@@ -7,6 +7,13 @@ Ada is a personal assistant and working partner for its owner.
 **Ada's harness**:
 Ada's own runtime for coordinating models, context, tools, and work. Other harnesses are references for learning about mechanisms and tradeoffs, not the foundation Ada wraps or adopts.
 
+**Task**:
+A piece of work toward an outcome whose continuity is independent of the current conversation. A task can continue while the owner discusses something else or moves to another interface.
+_Avoid_: Conversation or model call as synonyms for task.
+
+**Conversation**:
+An exchange with Ada that can include notes, discussion, and messages concerning several tasks. Changing the subject does not by itself pause ongoing work.
+
 **Triggered work**:
 Work initiated by an explicit request from the owner. It remains triggered work when Ada carries it out unattended.
 _Avoid_: Attended work, when describing who initiated it.
