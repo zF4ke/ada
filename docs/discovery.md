@@ -2,7 +2,7 @@
 
 Status: initial synthesis for discussion, not an approved implementation specification.
 
-Source: [brain.txt](../brain.txt), the owner's original brief. Keep it intact. This document organizes that brief and records open questions; it does not replace it. No language, framework, database, model provider, or deployment topology has been selected.
+Source: [brain.txt](notes/brain.txt), the owner's original brief. Keep it intact. This document organizes that brief and records open questions; it does not replace it. No language, framework, database, model provider, or deployment topology has been selected.
 
 ## Purpose
 
@@ -81,6 +81,6 @@ The owner has confirmed that `brain.txt` is sufficient for discovery and does no
 
 The owner's subsequent memory and evaluation notes are preserved verbatim in [memory-and-evaluation.txt](notes/memory-and-evaluation.txt). They propose an intermediate context-assembly pass, graph-like grouping inspired by Obsidian, shared knowledge underlying skills, and independent evaluation with benchmarks and different models. These mechanisms remain hypotheses to investigate.
 
-The agreed wayfinding destination is a researched, defensible architecture and staged development plan for Ada. The GitHub map records the owner's clarified preferences and the decisions still open.
+The agreed wayfinding destination is a researched, defensible architecture and staged development plan for Ada. The [GitHub map](https://github.com/zF4ke/ada/issues/1) records the owner's clarified preferences and the decisions still open. Its child research tickets link to evidence on separate research branches; recommendations there are not adopted architecture decisions.
 
 The whiteboard-defense reference supplied by the owner is https://x.com/mitchellh/status/2100249348345057389. Direct retrieval was blocked during initial discovery; do not treat this document as a verified account of the post. The owner's requirement to understand Ada stands independently of that reference.
