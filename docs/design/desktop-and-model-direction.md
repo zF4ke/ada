@@ -6,6 +6,7 @@ Status: owner preferences and discussion proposals, not an implementation specif
 
 - Prefer TypeScript. The owner also knows JavaScript, Java, C, and Python.
 - Build a minimal Electron client with a separate server. Desktop is preferred over a web page for the first interface.
+- Target Windows only initially. The owner has no Mac. A possible Linux port is a much later consideration and should not drive current design work.
 - Aim for a clean, smooth, restrained, Apple-like experience. The initial window should feel closer to Raycast: compact and centered, with floating panels appearing when useful and smooth spring expansion when more space is needed.
 - Use proper reusable hooks and components. The owner likes shadcn/ui; adopting particular components or its lint tool still needs judgment.
 - Let the owner choose which models are available and influence their assignments. Support experimentation and cost awareness without a large matrix of models for narrowly separated functions. This policy can evolve.
@@ -18,17 +19,19 @@ The repertoire is at `C:/Users/yFake/OneDrive/Ambiente de Trabalho/www/repertoir
 
 Relevant principles include restrained color, hierarchy through typography and spacing, purposeful motion, stable inputs and layouts, reduced-motion support, and consistent reusable components. Context matters: preferences from a particular previous product should not automatically dictate Ada's design. The owner's current direction takes precedence.
 
-## Model-selection proposal
+## Agreed model-selection direction
 
-Start with a small owner-enabled model list, one default, and an explicit per-task override. Consider one optional helper assignment for less demanding work if it proves useful. Avoid requiring a model choice for every internal operation.
+Start with a small owner-enabled model list, one default, and an explicit per-task override. The owner agreed to using that default with a small editable policy for helpers and capability requirements such as vision. Do not silently expand the enabled roster. Avoid requiring a model choice for every internal operation.
 
-Ada should explain which model ran and expose available usage/cost information. Capability requirements, such as image input, must influence eligibility. A model being inexpensive does not establish that it can perform a task adequately. Whether Ada may choose alternatives automatically, and under what fallback policy, remains to be agreed. No specific model, provider, or subscription integration is selected here.
+Ada should explain which model ran and expose available usage/cost information. Capability requirements, such as image input, must influence eligibility. A model being inexpensive does not establish that it can perform a task adequately. Exact fallback behavior when an eligible model is unavailable remains to be specified. No specific model, provider, or subscription integration is selected here.
 
 ## Client and server proposal
 
-Keep task execution, durable conversation state, knowledge, and model access in the server. The client presents that state and sends owner input. Hiding the client should not cancel work or erase a draft. Distinguish hiding the interface, quitting the client, and stopping Ada explicitly. These lifecycle details remain proposals.
+Keep task execution, durable conversation state, knowledge, and model access in the server. The client presents that state and sends owner input. The owner agreed that dismissing the interface leaves work running, reopening restores the conversation and draft, routine progress stays quiet, and blockers or completed results may attract attention. Stopping work is explicit.
 
-The compact window is an entry point. Long conversations, code, documents, and graph inspection must have enough space for sustained work. The owner has not yet chosen whether floating panels are independent desktop windows, panels within the main window, or both.
+The owner also expects recovery after a crash, unless Ada or the relevant work was explicitly stopped or told to stop. Preserve explicit stop intent across restart. Restoration of visible state and resumption of interrupted execution are separate concerns. Proposed engineering requirement: inspect uncertain action outcomes before retrying, so a crash after an external action does not cause blind repetition. Persistent failure should remain visible rather than causing an endless restart/retry loop. The recovery mechanism and Windows startup behavior remain unspecified; keep recovery proportionate to the earlier preference for simple checkpoints.
+
+The compact window is an entry point. Long conversations, code, documents, and graph inspection must have enough space for sustained work. The owner wants room to be surprised and needs to feel the interface before settling the panel arrangement. Independent windows versus internal panels remains a design exploration for implementation, not another questionnaire or an authorization for a demo page now. Reliability is a requirement: assess focus, keyboard interaction, panel placement, resizing, dismissal, and restoration on Windows when implementing it.
 
 ## Tooling assessment
 
@@ -40,9 +43,9 @@ Electron's [window API](https://www.electronjs.org/docs/latest/api/base-window) 
 
 ## Questions still open
 
-- Should Ada normally use the selected default until the owner overrides it, or choose among enabled models under a small editable policy?
-- Should floating panels detach into movable desktop windows, remain inside the main window, or support both?
-- How should hiding, reopening, quitting, and continuing local work behave?
+- What fallback should apply when the selected model is unavailable or lacks a required capability and no configured alternative can handle the task?
+- Determine the panel arrangement through the owner's experience during implementation; do not force that choice in advance.
+- Specify crash recovery, explicit stop persistence, client quit, and Windows startup behavior without a large recovery framework.
 - How should quiet note capture and task notifications fit this interface without requiring separate note entry?
 
 The interaction discussion is tracked in [Choose the first interaction and continuity expectations](https://github.com/zF4ke/ada/issues/8).
