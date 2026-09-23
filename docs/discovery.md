@@ -2,7 +2,7 @@
 
 Status: initial synthesis for discussion, not an approved implementation specification.
 
-Source: [brain.txt](notes/brain.txt), the owner's original brief. Keep it intact. This document organizes that brief and records open questions; it does not replace it. No language, framework, database, model provider, or deployment topology has been selected.
+Source: [brain.txt](notes/brain.txt), the owner's original brief. Keep it intact. This document organizes that brief and records open questions; it does not replace it. The owner now prefers TypeScript and a minimal Electron client with a separate server. Database, model providers, and detailed deployment choices remain open.
 
 ## Purpose
 
@@ -81,6 +81,8 @@ Candidate exercises for discovery, not a committed implementation sequence:
 The owner has confirmed that `brain.txt` is sufficient for discovery and does not want to provide more notes yet. Use that brief and clearly identified hypothetical scenarios. Additional personal examples are not a prerequisite. Use wayfinding to settle the planning destination, identify open decisions, and investigate the facts those decisions depend on before selecting a stack.
 
 ## Follow-up source
+
+The [desktop and model direction](design/desktop-and-model-direction.md) records the owner's compact desktop interface, motion, reusable component, and simple model-control preferences. It separates those preferences from proposed routing and window behavior, and assesses shadcn lint as optional development tooling.
 
 The [memory design exploration](design/memory-exploration.md) preserves the later discussion's reasoning about emergent skills, delayed reinforcement, contextual connections, dreaming, graph visualization, and simplicity. Read it before proposing a memory architecture; its hypotheses and open questions are not settled implementation decisions.
 
