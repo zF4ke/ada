@@ -18,7 +18,7 @@ Ada is a personal assistant and working partner for one owner. It should preserv
 - Maintain continuity across devices and interfaces. Investigate desktop, terminal, mobile, web, temporary remote access, screen viewing, browser control, computer control, and Tailscale-connected machines.
 - Research, use tools, delegate work where useful, and develop missing capabilities. Eventually use Ada to continue building Ada, including remote deployment when appropriate.
 - Improve behavior and implementation through experiments and evidence, including real use and owner judgment. Test counts alone are not evidence of improvement.
-- Preserve recoverable backups and checkpoints, with local and online options to investigate.
+- Keep checkpoints simple as a fallback for reverting changes. The owner understands that they do not undo external actions; comprehensive recovery machinery is not a design objective.
 - Favor automatic approval within the owner's rules. Control spending and background work. Offer useful unsolicited observations without manufacturing urgency or repeatedly interrupting.
 - Develop a comfortable personality while reasoning independently, challenging mistakes, and supporting the owner's success.
 - Keep implementation comprehensible. Use explanations and diagrams where they help the owner understand decisions, behavior, and failure modes.
@@ -35,7 +35,6 @@ These are proposed distinctions, not an agreed glossary or storage schema.
 | Skill | A reusable ability with conditions for use and ways to assess results | What belongs in instructions, executable code, examples, or learned selection? |
 | Asset | Reusable material such as a visual component or template | How is its origin, version, and suitability recorded? |
 | Preference | A stated or inferred tendency in what the owner wants | When may an inference influence behavior, and how can it be corrected? |
-| Harness | The runtime that coordinates models, context, tools, and execution | Which responsibilities should Ada own versus reuse? |
 | Improvement | A change with demonstrated benefit against an agreed criterion | Who evaluates it and what makes it eligible for deployment? |
 
 ## Design tensions to investigate
@@ -54,7 +53,7 @@ The following are assistant observations and proposals, not decisions made by th
 
 Research should answer a named decision, identify primary sources and limitations, and suggest a practical way to check the finding. Findings and decision status belong in the GitHub wayfinding map and its child tickets.
 
-1. Which existing harnesses can support the needed execution, extension, context, model access, interruption, and recovery behavior? What would adapting them cost compared with building the missing parts?
+1. Which mechanisms and mistakes in existing harnesses can inform Ada's own implementation of execution, extension, context, model access, and interruption? Research is for inspiration and comparison, not selecting a harness to adopt or wrap.
 2. What memory approaches handle corrections, provenance, changing preferences, bulk ingestion, and useful retrieval? Where do relationships materially improve results?
 3. How can skill selection and preference learning improve without continually adding instructions or overgeneralizing from one correction?
 4. How can self-improvement be evaluated through task outcomes, owner review, regressions, cost, and explanation quality? How can unsuccessful changes be reversed?
@@ -80,6 +79,8 @@ The owner has confirmed that `brain.txt` is sufficient for discovery and does no
 ## Follow-up source
 
 The owner's subsequent memory and evaluation notes are preserved verbatim in [memory-and-evaluation.txt](notes/memory-and-evaluation.txt). They propose an intermediate context-assembly pass, graph-like grouping inspired by Obsidian, shared knowledge underlying skills, and independent evaluation with benchmarks and different models. These mechanisms remain hypotheses to investigate.
+
+The owner clarified that Ada will have its own harness. The earlier research framing around runtime reuse was the assistant's misinterpretation. Useful observations about other implementations remain evidence; their adoption recommendations do not guide this project. Checkpoints should stay simple and secondary, with no expectation that restoring local state undoes external actions.
 
 The agreed wayfinding destination is a researched, defensible architecture and staged development plan for Ada. The [GitHub map](https://github.com/zF4ke/ada/issues/1) records the owner's clarified preferences and the decisions still open. Its child research tickets link to evidence on separate research branches; recommendations there are not adopted architecture decisions.
 
