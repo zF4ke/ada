@@ -78,6 +78,8 @@ The owner has confirmed that `brain.txt` is sufficient for discovery and does no
 
 ## Follow-up source
 
+The [memory design exploration](design/memory-exploration.md) preserves the later discussion's reasoning about emergent skills, delayed reinforcement, contextual connections, dreaming, graph visualization, and simplicity. Read it before proposing a memory architecture; its hypotheses and open questions are not settled implementation decisions.
+
 The owner's subsequent memory and evaluation notes are preserved verbatim in [memory-and-evaluation.txt](notes/memory-and-evaluation.txt). They propose an intermediate context-assembly pass, graph-like grouping inspired by Obsidian, shared knowledge underlying skills, and independent evaluation with benchmarks and different models. These mechanisms remain hypotheses to investigate.
 
 The owner clarified that Ada will have its own harness. The earlier research framing around runtime reuse was the assistant's misinterpretation. Useful observations about other implementations remain evidence; their adoption recommendations do not guide this project. Checkpoints should stay simple and secondary, with no expectation that restoring local state undoes external actions.
