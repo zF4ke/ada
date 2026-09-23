@@ -1,0 +1,9 @@
+Memory is tough and not really a solved problem.
+and we can't really change the model weights (if we wanna use the smartest best models) so it has to be all prompt / context injection.
+
+Idea: We could possibly add a separate intermediate model pass that would look at the memories and recreate a prompt with the context and appropriate memories, rather than having a fixed one. Still tough.
+
+The idea of a graph is just a way to group memories. I'm inspiring myself on Obsidian nodes with tags.
+I think we could use that to group memories to do more complicated things like create "skills" and be able to create new ones without having to repeat things the model has already learned. For example what good design is, or how to write correctly. The thing is that might also change from "skill" to "skill" but at least it has a good baseline. I'm using quotes because these are not skills in exact the same way the industry is using them right now, and that makes sense.
+
+I agree that self-improvement needs an independent standard. It could be a set of benchmarks for more objective things. We could also use other models from very different labs as different perspectives. I'm not fully convinced as well though.

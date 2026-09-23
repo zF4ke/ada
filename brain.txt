@@ -1,0 +1,71 @@
+I think the idea for this is to create a super assistant, a second brain, a super powered toolkit, a partner to tackle anything. So, I wrote a bunch of things I could visualize for it, from which we could generalize. I'm obviously not going to be able to describe or even come up with everything so this is just a part of it, as you can understand.
+
+Be able to store a lot of memory/knowledge
+Relate it in some kind of memory/knowledge graph.
+Be able to update memory/knowledge.
+
+Be able to choose any model or use any subscriptions: openrouter/opencode/codex/claude.
+
+I must be able to understand all the code behind it so we might need Class Diagrams and such.
+
+Must be able to generate good visualizations that are tuned to my visual preferences. This may imply it has skills, which are different to knowledge but linked. And I mean skill not just as a list of instructions just part of knowledge that "activate" like neurons when necessary.
+I'm using things I need it to do to come up with tools and things it needs, that obviously can generalize and serve for other practical uses other than the first one I came up with. For example good visualizations might require a database of UI/UX components - this could be another form of knowledge that is more like a hard drive folder than a thought or memory.
+
+Developing those activations mechanisms are hard as is, so we need to do it well.
+That said, self-improvement is a must, which require self-prototyping and being able to assess what's better without only spamming tests. We might need a framework for that (or a skill?) - we need a glossary too - or definitions as knowledge.
+
+Try to reduce redundancy of information to avoid partially outdated knowledge, while still creating strong references,  connections and rewards to certain information.
+
+Maybe be presentable in one of more interfaces. For example a terminal or a desktop app, or a mobile app or even a web app, depending on where I'm accessing it from, and I'd need to personally visually verify each one and make sure they have the right feeling. At some point we would use it to continue building itself and it should learn what I consider good so that I'd have to steer is less and less with time. For example, it would learn what I like visually at some point.
+
+It could be in multiple platforms and if so it should be able to communicate with each other and resume from one place to other.
+Possibly if I'm at someone else's computer we could even spin up a url, screenshare and have it be able to give it access to solve a problem or give suggestions.
+
+Should be able to import and digest information and then store it. Especially in bulk if it's at the start and test itself to see if the way it arranged is good.
+
+Should probably have backups and checkpoints. Local or online.
+
+Should obviously have a lot of tools and be able to do anything.
+
+Should have rules but rely on auto approve.
+
+Should be on par with the best harness, should learn from them, should know how to do research and identify where it's being. Should build up those skills itself autonomously. We need to be a top class harness even if we need to clone and look at 100 of them or decompile others (For example pi is an example of a self customizable harness but i don't think it's quite enough and it doesn't have some of the features like sub agents). This is where the agent will live so it has to have a good foundation or we'll run into more core problems that we need massive redesigns.
+
+Hardcoded behaviors are dangerous.
+
+Should not be an overengineered mess, I must understand every part of it and it should be able to explain itself to the user.
+
+It is only made for me, not anyone else.
+
+The design of the system should not take any shortcuts and may be resilient, which is why we should think ahead before starting and plan it well, every detail.
+
+We might need to learn from the human brain and do a lot of research to find useful behaviors we could recreate, if they aggregate value, even if it was never done before.
+
+It should have a personality I can be comfortable interacting with, which could also change as it interacts and learns with me.
+
+Everything could be updated by the agent, as you can extrapolate from what I said already.
+
+I realize it will take a long time to develop since every feature, every line of code even, must be carefully crafted and used by me.
+
+I also realize there are a million things I haven't even considered yet that are most likely fundamental to what this will be which is why researching and brainstorming is one of the most important steps, not matter how much we want to see this thing started/done.
+
+The agent should act as my die hard partner and should totally aligned with my success. It should not agree with me unless he reasons and validates my idea (or thing I'm saying) and should push back if they disagree - all on due time and depending on the circumstance of course.
+
+It may think in the background and text me first if has something worth saying. It should continuously learn what that is like to avoid spamming all the time which I'd hate. It should also not attempt to fabricate something it think is important to it can interact. And it should not burn tokens thinking on the background. We need to have a reasonable system to balance things.
+
+I should've mentioned this. I have a lot of notes I take an just put them on a discord chat and they're all random and unorganized. Some has different purposes. I wish I could just dump and notes into this as well and have it know that. It doesnt need to answer sometimes so we'll kinda have to find a way to make it usable still. I wouldn't want something like a special place to introduce notes. Ideally all the inputs comes from the chat (unless there's some interactive thing I'd need to feel of course - building a great UI is part of it).
+
+Would extremely helpful if it could navigate a browser or do computer use.
+Would be extremely cool if I ask it to do something I couldn't do so we decide to have it go work on a feature and it would deploy itself somewhere and do it while I do other things.
+Would be useful if it could remote into other machines on tailscale to do those things I just mentioned.
+
+It should be able to view images (we need to route to a model with vision).
+It should be able to view my screen.
+
+It should manage context and everything by itself.
+
+It should control costs.
+
+Related to be needing to know everything, we could base part of it in the "whiteboard defense" from this tweet: https://x.com/mitchellh/status/2100249348345057389.
+
+I think we can call it Ada. it's easy to type.
