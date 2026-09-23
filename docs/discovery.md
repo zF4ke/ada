@@ -41,6 +41,8 @@ These are proposed distinctions, not an agreed glossary or storage schema.
 
 Project-wide owner constraint: concerns about oversimplification apply to every part of Ada. Keep the implementation understandable without omitting essential behavior, evidence, or distinctions. A small experiment may have narrow scope, but it must exercise the difficult interactions relevant to its question.
 
+Planning workflow: continue defining the system in written discussion, then prepare the specifications and implementation plan. The owner understood the memory demonstration but disliked its page design and does not want further demonstration pages as a planning step. Do not create more unless requested. This feedback does not remove the eventual requirement for a high-quality interface and memory visualization, and it does not validate the prototype's implementation as Ada's architecture.
+
 The following are assistant observations and proposals, not decisions made by the owner.
 
 - Planning every detail before experimentation conflicts with learning from actual use. Investigate expensive-to-reverse choices early and use small, disposable experiments to resolve uncertain behavior.
