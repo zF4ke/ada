@@ -1,6 +1,6 @@
 # Delayed reinforcement and visible emergent abilities
 
-Research for [issue #10](https://github.com/zF4ke/ada/issues/10), informing the open [memory decision](https://github.com/zF4ke/ada/issues/6). This report proposes experiments; it does not select an architecture.
+Research for [Assess delayed reinforcement and visible emergent skills](https://github.com/zF4ke/ada/issues/10), informing [Define memory, knowledge, and skill behavior for Ada](https://github.com/zF4ke/ada/issues/6). Investigated 2026-09-23. This report proposes experiments; it does not select an architecture.
 
 ## Assessment
 
