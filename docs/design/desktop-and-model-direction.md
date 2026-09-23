@@ -7,6 +7,7 @@ Status: owner preferences and discussion proposals, not an implementation specif
 - Prefer TypeScript. The owner also knows JavaScript, Java, C, and Python.
 - Build a minimal Electron client with a separate server. Desktop is preferred over a web page for the first interface.
 - Target Windows only initially. The owner has no Mac. A possible Linux port is a much later consideration and should not drive current design work.
+- Smooth spring animations, including the expanding window experience, remain an explicit Windows requirement. Electron's built-in limitations do not justify dropping or degrading that goal. Investigate and verify an appropriate implementation on Windows; the mechanism remains open.
 - Aim for a clean, smooth, restrained, Apple-like experience. The initial window should feel closer to Raycast: compact and centered, with floating panels appearing when useful and smooth spring expansion when more space is needed.
 - Use proper reusable hooks and components. The owner likes shadcn/ui; adopting particular components or its lint tool still needs judgment.
 - Let the owner choose which models are available and influence their assignments. Support experimentation and cost awareness without a large matrix of models for narrowly separated functions. This policy can evolve.
@@ -40,6 +41,8 @@ The [shadcn lint repository](https://github.com/shadcn-ui/lint) describes a conf
 Recommendation: consider it after Ada has real design tokens and component conventions to enforce. Start with useful, narrow rules rather than treating every default as a permanent design constraint. Lint compliance does not establish visual quality. The [inline-style rule](https://github.com/shadcn-ui/lint/blob/main/docs/rules/no-inline-styles.md) supports exceptions, which may matter for animation and dynamic geometry.
 
 Electron's [window API](https://www.electronjs.org/docs/latest/api/base-window) documents the built-in animated bounds/size option as macOS-only. Smooth spring motion inside the renderer and smooth native window resizing are separate engineering concerns. The Windows experience must be checked during implementation; this finding does not establish that the requested interaction is impossible.
+
+The owner explicitly reaffirmed Windows spring motion after this limitation was explained. Evaluate candidate approaches against visible smoothness, input responsiveness, focus stability, and correct behavior across display scaling and multiple monitors. Choose the window implementation to satisfy that experience rather than treating a missing convenience API as a product constraint. Do not claim an approach works before testing it on Windows.
 
 ## Questions still open
 
