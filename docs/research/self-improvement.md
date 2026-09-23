@@ -1,6 +1,6 @@
 # Evidence and recovery for Ada's self-improvement
 
-Research date: 2026-09-23. Addresses [investigation #4](https://github.com/zF4ke/ada/issues/4), under [map #1](https://github.com/zF4ke/ada/issues/1). This is a bounded feasibility investigation, not an authority policy or an implementation choice.
+Research date: 2026-09-23. Addresses [Research evidence and recovery for unrestricted self-modification](https://github.com/zF4ke/ada/issues/4), under [Ada: find a defensible architecture and staged development plan](https://github.com/zF4ke/ada/issues/1). This is a bounded feasibility investigation, not an authority policy or an implementation choice.
 
 ## Finding
 
