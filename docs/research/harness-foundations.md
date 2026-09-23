@@ -1,6 +1,6 @@
 # Harness foundations for Ada
 
-Research for [issue #2](https://github.com/zF4ke/ada/issues/2), part of [map #1](https://github.com/zF4ke/ada/issues/1). Observed 2026-09-23. This is a shortlist and experiment proposal, not an architecture decision.
+Research for [Research viable harness foundations and model-access constraints](https://github.com/zF4ke/ada/issues/2), part of [Ada: find a defensible architecture and staged development plan](https://github.com/zF4ke/ada/issues/1). Observed 2026-09-23. This is a shortlist and experiment proposal, not an architecture decision.
 
 ## Finding
 
