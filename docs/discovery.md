@@ -39,6 +39,8 @@ These are proposed distinctions, not an agreed glossary or storage schema.
 
 ## Design tensions to investigate
 
+Project-wide owner constraint: concerns about oversimplification apply to every part of Ada. Keep the implementation understandable without omitting essential behavior, evidence, or distinctions. A small experiment may have narrow scope, but it must exercise the difficult interactions relevant to its question.
+
 The following are assistant observations and proposals, not decisions made by the owner.
 
 - Planning every detail before experimentation conflicts with learning from actual use. Investigate expensive-to-reverse choices early and use small, disposable experiments to resolve uncertain behavior.
@@ -79,6 +81,8 @@ The owner has confirmed that `brain.txt` is sufficient for discovery and does no
 ## Follow-up source
 
 The [memory design exploration](design/memory-exploration.md) preserves the later discussion's reasoning about emergent skills, delayed reinforcement, contextual connections, dreaming, graph visualization, and simplicity. Read it before proposing a memory architecture; its hypotheses and open questions are not settled implementation decisions.
+
+The [hypothetical memory walkthrough](design/memory-walkthrough.md) follows one task through delayed feedback, scoped correction, reuse, and possible consolidation. It identifies behavioral requirements and remaining questions; it is not a completed experiment or personal data about the owner.
 
 The owner's subsequent memory and evaluation notes are preserved verbatim in [memory-and-evaluation.txt](notes/memory-and-evaluation.txt). They propose an intermediate context-assembly pass, graph-like grouping inspired by Obsidian, shared knowledge underlying skills, and independent evaluation with benchmarks and different models. These mechanisms remain hypotheses to investigate.
 
