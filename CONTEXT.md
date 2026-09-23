@@ -14,6 +14,9 @@ _Avoid_: Conversation or model call as synonyms for task.
 **Conversation**:
 An exchange with Ada that can include notes, discussion, and messages concerning several tasks. Changing the subject does not by itself pause ongoing work.
 
+**Quiet capture**:
+Retaining a note received through the shared conversation with a subtle visible acknowledgment instead of a conversational reply. It does not imply that the note is an instruction or an established fact.
+
 **Triggered work**:
 Work initiated by an explicit request from the owner. It remains triggered work when Ada carries it out unattended.
 _Avoid_: Attended work, when describing who initiated it.

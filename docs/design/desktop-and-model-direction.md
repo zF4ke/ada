@@ -1,6 +1,6 @@
 # Desktop and model direction
 
-Status: owner preferences and discussion proposals, not an implementation specification.
+Status: initial interaction direction agreed with the owner. Implementation mechanisms and explicitly marked proposals remain open; this is not an implementation specification. The linked issue holds the canonical decision resolution.
 
 ## Owner direction
 
@@ -44,11 +44,25 @@ Electron's [window API](https://www.electronjs.org/docs/latest/api/base-window) 
 
 The owner explicitly reaffirmed Windows spring motion after this limitation was explained. Evaluate candidate approaches against visible smoothness, input responsiveness, focus stability, and correct behavior across display scaling and multiple monitors. Choose the window implementation to satisfy that experience rather than treating a missing convenience API as a product constraint. Do not claim an approach works before testing it on Windows.
 
-## Questions still open
+## Agreed shared-chat behavior
+
+The owner agreed to the following behavior on 2026-09-24:
+
+- A clear request starts work.
+- A standalone note is captured quietly with a subtle visible acknowledgment.
+- A correction updates the relevant knowledge and reaches affected ongoing tasks.
+- A thought or tentative idea stays tentative. Discussion does not turn it into an instruction or established fact.
+- One message can combine these purposes; do not force a single exclusive classification.
+- Ask when a mistaken interpretation would materially change what Ada does. Otherwise proceed with a reasonable, correctable interpretation.
+- Ordinary conversation is the default, with quiet capture when a message clearly needs no reply. Natural wording such as "just saving this" works without a separate notes mode.
+
+Hypothetical example: "I'm starting to dislike blue interfaces" records an emerging preference. It does not authorize redesigning active projects or establish a permanent ban on blue. These are behavioral expectations, not a requirement for hardcoded phrase matching.
+
+## Details carried forward
 
 - What fallback should apply when the selected model is unavailable or lacks a required capability and no configured alternative can handle the task?
 - Determine the panel arrangement through the owner's experience during implementation; do not force that choice in advance.
 - Specify crash recovery, explicit stop persistence, client quit, and Windows startup behavior without a large recovery framework.
-- How should quiet note capture and task notifications fit this interface without requiring separate note entry?
+- Implement and verify shared-chat interpretation and subtle capture feedback against the agreed behavior above.
 
 The interaction discussion is tracked in [Choose the first interaction and continuity expectations](https://github.com/zF4ke/ada/issues/8).

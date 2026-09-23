@@ -82,7 +82,7 @@ The owner has confirmed that `brain.txt` is sufficient for discovery and does no
 
 ## Follow-up source
 
-The [desktop and model direction](design/desktop-and-model-direction.md) records the owner's compact desktop interface, motion, reusable component, and simple model-control preferences. It separates those preferences from proposed routing and window behavior, and assesses shadcn lint as optional development tooling.
+The [desktop and model direction](design/desktop-and-model-direction.md) records the agreed Windows-first interaction direction, required spring motion, simple model controls, continuity, and shared-chat behavior. It separates agreed behavior from remaining implementation choices and assesses shadcn lint as optional development tooling. [Choose the first interaction and continuity expectations](https://github.com/zF4ke/ada/issues/8) holds the canonical resolution.
 
 The [memory design exploration](design/memory-exploration.md) preserves the later discussion's reasoning about emergent skills, delayed reinforcement, contextual connections, dreaming, graph visualization, and simplicity. Read it before proposing a memory architecture; its hypotheses and open questions are not settled implementation decisions.
 
