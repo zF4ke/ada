@@ -1,6 +1,6 @@
 # Connected memory and adaptive context assembly
 
-Research for [issue #3](https://github.com/zF4ke/ada/issues/3), part of [the architecture map](https://github.com/zF4ke/ada/issues/1). Investigated 2026-09-23. This is a bounded literature and source review, not an Ada benchmark, implementation, or architecture decision.
+Research for [Research connected memory and adaptive context assembly](https://github.com/zF4ke/ada/issues/3), part of [Ada: find a defensible architecture and staged development plan](https://github.com/zF4ke/ada/issues/1). Investigated 2026-09-23. This is a bounded literature and source review, not an Ada benchmark, implementation, or architecture decision.
 
 ## Finding
 
