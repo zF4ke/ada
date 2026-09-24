@@ -43,6 +43,8 @@ Project-wide owner constraint: concerns about oversimplification apply to every 
 
 Planning workflow: continue defining the system in written discussion, then prepare the specifications and implementation plan. The owner understood the memory demonstration but disliked its page design and does not want further demonstration pages as a planning step. Do not create more unless requested. This feedback does not remove the eventual requirement for a high-quality interface and memory visualization, and it does not validate the prototype's implementation as Ada's architecture.
 
+The owner rejected delivering weaker versions of the foundations merely to reach an early milestone. Taking longer is acceptable. Design the intended architecture and its difficult interactions first, explain it with useful diagrams and optionally LaTeX/PDF, then derive the implementation order. Intermediate experiments may resolve uncertainty without lowering the intended quality. The [superseded milestone proposal and correction](design/foundation-milestone.md) preserve the distinction. Earlier explicit deferrals such as autonomous initiation, cloud operation, and Linux remain intact.
+
 The following are assistant observations and proposals, not decisions made by the owner.
 
 - Planning every detail before experimentation conflicts with learning from actual use. Investigate expensive-to-reverse choices early and use small, disposable experiments to resolve uncertain behavior.

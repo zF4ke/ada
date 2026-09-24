@@ -1,6 +1,29 @@
-# First foundation milestone
+# Foundation planning: superseded milestone proposal
 
-Status: proposed acceptance detail for the direction discussed with the owner. The latest confirmation supports the personal-toolkit vision and overall direction; it does not imply separate approval of every criterion below. [Choose the first foundation milestone and evidence for advancing](https://github.com/zF4ke/ada/issues/9) tracks the open decision.
+Status: the owner rejected the reduced-foundation framing below. Retained as discussion history, not the current plan. The [architecture and development planning decision](https://github.com/zF4ke/ada/issues/9) tracks the corrected direction.
+
+## Owner correction and current direction
+
+The owner prefers taking longer to build Ada well over delivering weaker versions of memory, understanding, interface, or their integration merely to reach a milestone. The proposed workflow already depends on these parts working well together. Deferring good connections and contextual learning as later polish would undermine the foundation it claims to validate.
+
+Design the intended architecture and its difficult interactions before choosing an implementation sequence. Intermediate development and focused experiments may verify mechanisms; they do not lower the product requirements or establish that a reduced assistant is an acceptable deliverable. Previously explicit deferrals such as autonomous initiation, cloud operation, Linux, and concrete personal applications still stand.
+
+The owner must understand the proposal. Use explanatory component, domain/class, sequence, state, and user-flow diagrams where each answers a real question. LaTeX/PDF is welcome for a readable architecture document. Diagrams must expose responsibilities, data ownership, interactions, and unresolved choices rather than decorate an incomplete design.
+
+The next architecture proposal should explain:
+
+- The intended system as a whole, its responsibilities, and why its boundaries exist.
+- Memory representation, meaningful relationships, source/interpretation distinctions, retrieval, context assembly, corrections, experience, and learning. Identify mechanisms and evidence gaps rather than hiding them behind a box labelled memory.
+- Conversation interpretation, task coordination, model/tool execution, interruption, persistence, and recovery through concrete end-to-end scenarios.
+- Windows client behavior, spring motion, and state continuity, including how the implementation can be verified on Windows.
+- Model access and selection, capability development, and the integration boundary for the personal toolkit.
+- Self-change evaluation and simple checkpoints, retaining the owner's freedom-first direction.
+- Tradeoffs, alternatives, uncertainty, and focused investigations needed before committing to unresolved mechanisms.
+- An implementation order derived from these dependencies, preserving the agreed quality bar.
+
+No document can prove an untested memory mechanism reliable. Uncertainty must remain visible and be investigated; it must not silently become an excuse to substitute a weaker requirement.
+
+## Historical proposal, superseded
 
 ## Intended experience
 
