@@ -1,0 +1,110 @@
+# Ada design system
+
+This is the working guide for designing Ada. The owner accepted the compact dark-glass direction on 2026-09-24 and asked to make it a design system. Individual values remain adjustable through actual use. Preserve the direction while improving the details.
+
+## Character
+
+Ada is a focused desktop companion. The main input leads; useful content appears close to it. The window feels light through translucency, precise edges, and responsive motion. It can become spacious when the work requires it.
+
+Keep the Raycast-like compact layout, dark mode, and modern glass. The owner's tentative Frutiger Aero reference informs reflected light, material depth, and restrained gloss. It does not prescribe scenery, ornamental bubbles, or a retro theme. Let the real desktop contribute color through the native backdrop.
+
+The owner explicitly rejected the branding icon, tall empty header, bottom composer, loose message spacing, sentimental placeholder, newline hint, and permanent implementation-status footer. Do not reintroduce these as default chrome. Use "Message Ada…" for the main placeholder. Operational problems appear when relevant.
+
+## Design a new view
+
+1. Name what the owner needs to do or understand in this view. Put that action or content first.
+2. Start with the existing top input, content rows, and contextual controls. Give sustained reading or editing enough room. Compactness must not force tiny text or cramped documents.
+3. Reuse semantic tokens and existing components. Add a component when it has its own interaction or a repeated visual responsibility. Avoid copying styles into each feature.
+4. Define empty, loading, ready, pending, error, disabled, hover, pressed, and keyboard-focus behavior where applicable. Empty views should collapse instead of filling space with a slogan or invented suggestions.
+5. Explain any motion through the change it represents. Keep the input, focus, selection, and draft stable throughout.
+6. Inspect the actual Windows build with realistic content and desktop backgrounds. Record owner feedback and update this guide when a design decision changes.
+
+Future model selection, tools, and artifact views should feel related through these rules. Their exact layouts are still open. Do not present an unbuilt component as an established pattern.
+
+## Materials and edges
+
+| Layer | Treatment | Purpose |
+| --- | --- | --- |
+| Native window | Windows acrylic, native rounding, outline, and shadow | Separates Ada from the desktop |
+| Content surface | Dark translucent tint with a faint cool reflection | Keeps text readable as the background changes |
+| Composer | Very shallow top reflection | Establishes the primary interaction |
+| Content rows | Fine horizontal dividers and a subtle hover fill | Separates adjacent messages without a card around each |
+| Primary control | Muted pale teal glass highlight | Identifies the immediate action |
+
+**One owner draws the outside edge.** Windows owns native-window corners, outline, clipping, and shadow. The renderer paints to the client edges and adds no competing outer radius, border, or inset perimeter shadow. A previous 12px CSS frame inside the native rounded frame produced the visible doubled corner and exposed crescents. Native sizing must include the difference between client and outer bounds.
+
+The panel-radius token is for content inside a window, such as a future popover. It is not the operating system's window radius. An embedded view without a native frame may need its own surface boundary; make that ownership explicit.
+
+Microsoft documents the system-owned rounding and frame behavior in [rounded desktop corners](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-rounded-corners). Keep that native boundary separate from renderer geometry.
+
+Use an opaque fallback when acrylic is unavailable or transparency is reduced. High-contrast settings also take precedence. Check text and controls over bright, dark, saturated, and detailed backgrounds. A renderer screenshot does not establish native desktop appearance.
+
+## Typography and spacing
+
+Use Segoe UI Variable with Segoe UI and sans-serif fallbacks. Ada's workhorse interface uses one family. Establish hierarchy with position, weight, and contrast before introducing another size or font.
+
+| Role | Current baseline |
+| --- | --- |
+| Main input | 17px, 24px line height |
+| Message body | 14px, 1.6 line height |
+| Inline status/error | 12px |
+| Timestamps and receipts | 11px, tabular numerals |
+| Spacing scale | 4, 8, 12, 16, 20, 24px |
+| Main horizontal content inset | 24px |
+| Compact control | 32px square with an 18px icon |
+| Control corner radius | 8px |
+| Internal panel corner radius | 12px |
+
+These are CSS pixels. Native bounds use Electron's device-independent coordinates. Test operating-system scaling rather than multiplying layout values manually.
+
+Use optical adjustments where they improve alignment, such as the current 18px row inset or 10px control gap. Document recurring exceptions instead of growing an arbitrary second spacing scale. Long text wraps; secondary metadata should not squeeze the main content into an unusable column.
+
+## Color and emphasis
+
+Use semantic roles from `tokens.css`: primary/body/muted text, warning, danger, success, divider, surface, control, and action. The material's backdrop changes; semantic meaning should not.
+
+Teal is the restrained action accent. Warning and danger colors are reserved for actual states. Pair state color with text or an accessible icon. Missing data is not zero, and uncertainty is not a failure color by default. Do not add decorative badges or repeated status labels to make an otherwise quiet view look busy.
+
+## Components and behavior
+
+| Component | Rule |
+| --- | --- |
+| `Icon` | Shared 24px view box, consistent outline stroke, centered by geometry |
+| `IconButton` | Required accessible label, quiet or primary treatment, stable square hit target, explicit hover/press/focus/disabled states |
+| `MessageRow` | Readable content column, separate metadata column, clear divider, brief arrival transition |
+| `InlineNotice` | Relevant warning or error with a useful recovery action when one exists |
+| Main composer | One mounted textarea, direct placeholder, multiline growth, nearby primary action and dismiss control |
+
+Use a quiet checkmark and timestamp for acknowledged input. Keep pending and failed delivery explicit. Preserve entered text through errors. A saved receipt does not mean the requested work completed.
+
+The top input is the entry point. History grows below it, then scrolls within a bounded area. Dismissing the window preserves work. New surfaces must respect that continuity rather than creating separate copies of task or artifact state.
+
+## Motion
+
+Native content expansion uses one retargetable height spring, currently stiffness 420 and damping 38 with unit mass. Retarget from the current position and velocity. Preserve the top input's position unless fitting within the display requires movement. User resizing takes priority. Stop animation work while hidden.
+
+Renderer baselines are 140ms for control feedback, 180ms for hover, 220ms for press response, and 320ms for content arrival. Use transform and opacity for local effects. Messages enter by 6px and fade in; buttons compress slightly under a press. Stable keyed content must not replay its arrival animation on every update.
+
+Use motion to communicate expansion, arrival, dismissal, or direct manipulation. Avoid idle shimmer, repeated wobble, and effects added solely to make a view busier. Reduced motion skips spatial transitions while keeping all functions available. Exact tuning remains subject to owner use and Windows performance checks.
+
+## Writing and disclosure
+
+Use sentence case, direct labels, and concrete errors. "Message Ada…", "Retry", and "Waiting to send" are appropriate. "A thought, a note, a place to begin…" was rejected.
+
+Show information when it helps the owner decide or act. Keep technical explanations in deliberate disclosure, diagnostics, or documentation. Remove permanent implementation caveats and redundant shortcut instructions from routine UI. Keep accessible labels and keyboard support even when visible labels are unnecessary.
+
+## Source of truth and evolution
+
+- This document explains the design intent and rules for extending it.
+- [Semantic tokens](../../apps/desktop/src/renderer/design-system/tokens.css) hold the current renderer values.
+- [Shared components](../../apps/desktop/src/renderer/design-system/components.tsx) and their CSS implement the reusable treatments.
+- [Presentation coordinator](../../apps/desktop/src/presentation.ts) owns native material, fallback, bounds, and the height spring.
+- [Launcher research](../research/launcher-design.md) records external references. Owner feedback takes precedence over those references.
+
+Change the existing token or component when a refinement applies everywhere. Add a new semantic role only when the meaning differs. A feature-specific composition can stay local until reuse becomes real. Keep documentation and code aligned in the same change.
+
+## Review before delivery
+
+Inspect empty and populated views, adjacent and long messages, multiline input, pending/error states, narrow widths, keyboard focus, and reduced motion. Check that typing and selection survive resize and incoming content. Verify actual native corners and glass over contrasting desktop backgrounds. Check multiple display scales and monitors for changes involving native geometry.
+
+The owner has accepted the overall direction, not every future component or the entire Windows validation matrix. Pinned panels, the model picker, mixed-DPI behavior, and long-cycle motion checks remain open in [the Windows UI ticket](https://github.com/zF4ke/ada/issues/28).

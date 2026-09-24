@@ -1,37 +1,23 @@
-:root { color-scheme: dark; font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif; color: #f0f2f5; background: transparent; font-synthesis: none; --muted: #a4abb9; --accent: #b9dbdc; --line: #e0ecff17; }
+@import './design-system/tokens.css';
+
+:root { font-family: var(--font-ui); color: var(--text-primary); background: transparent; font-synthesis: none; }
 * { box-sizing: border-box; }
 body { margin: 0; overflow: hidden; }
 button, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; }
-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.workspace { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; border: 1px solid #eff6ff30; border-radius: 12px; background: linear-gradient(125deg, #c4dfff09, transparent 48%, #a9cfc907), #14171d78; box-shadow: inset 0 1px 0 #ffffff0d; }
-.compose-area { position: relative; flex: none; background: linear-gradient(#ffffff05, #ffffff00); }
+button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Windows owns the outer radius, outline and shadow. A second CSS frame leaves
+   unpainted crescents between the two curves, especially at scaled DPI. */
+.workspace { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--surface-reflection), var(--surface-glass); }
+.compose-area { position: relative; flex: none; background: var(--surface-composer); }
 .drag-strip { position: absolute; inset: 0 0 auto; height: 10px; -webkit-app-region: drag; }
-.composer { display: flex; align-items: flex-start; gap: 18px; padding: 20px 16px 20px 24px; min-height: 74px; }
-textarea { flex: 1; min-width: 0; display: block; resize: none; border: 0; outline: none; background: transparent; padding: 4px 0; font-size: 17px; line-height: 24px; color: #f0f2f5; caret-color: #c7eeec; scrollbar-width: thin; }
-textarea::placeholder { color: #a9afbc; }
-.composer-actions { display: flex; align-items: center; gap: 10px; height: 32px; }
-.icon-button { -webkit-app-region: no-drag; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; color: #aeb7c5; border: 1px solid transparent; background: transparent; border-radius: 8px; transition: background 140ms ease, color 140ms ease, transform 220ms cubic-bezier(.2,1.5,.4,1), box-shadow 140ms ease; }
-.icon-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.icon-button:hover:enabled { background: #ffffff10; color: #f2f7fc; }
-.icon-button:active:enabled { transform: scale(.90); }
-.control-divider { height: 18px; width: 1px; background: var(--line); }
-.save-button { border-color: #d5eeeb24; color: #142626; background: linear-gradient(#c4e1de, #a2c4c3); box-shadow: inset 0 1px 0 #ffffff40, 0 2px 8px #071b2420; }
-.save-button:hover:enabled { background: linear-gradient(#d7efec, #b4d6d4); color: #142626; box-shadow: inset 0 1px 0 #ffffff60, 0 2px 12px #a9d5d222; }
-.save-button:disabled { background: #ffffff06; color: #747f8e; border-color: #d5eeeb12; box-shadow: none; }
-.conversation { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #c8d8ed35 transparent; }
+.composer { display: flex; align-items: flex-start; gap: 18px; padding: var(--space-5) var(--space-4) var(--space-5) var(--space-6); min-height: 76px; }
+textarea { flex: 1; min-width: 0; display: block; resize: none; border: 0; outline: none; background: transparent; padding: var(--space-1) 0; font-size: var(--text-input-size); line-height: var(--line-input); color: var(--text-primary); caret-color: var(--caret); scrollbar-width: thin; }
+textarea::placeholder { color: var(--text-placeholder); }
+.composer-actions { display: flex; align-items: center; gap: 10px; height: var(--control-size); }
+.control-divider { height: var(--icon-size); width: 1px; background: var(--border-divider); }
+.conversation { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
 .messages { list-style: none; margin: 0; padding: 0; }
-.message { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 24px; align-items: start; padding: 18px 24px; border-top: 1px solid var(--line); background: #11141b16; animation: arrive 320ms cubic-bezier(.2,.85,.25,1) both; transition: background 180ms ease; }
-.message:hover { background: #e4f0ff07; }
-.message p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; font-size: 14px; margin: 0; color: #e2e7ee; }
-.receipt { color: var(--muted); font-size: 11px; display: flex; align-items: center; gap: 7px; padding-top: 5px; line-height: 14px; font-variant-numeric: tabular-nums; }
-.receipt svg { width: 12px; height: 12px; fill: none; stroke: #a0c8be; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.pending .receipt { color: #dfc99b; max-width: 160px; }
-.connection-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #dfc99b; font-size: 12px; margin: 0 24px 14px; }
-.connection-note button { background: none; border: 0; color: #d0e5e2; text-decoration: underline; padding: 6px; border-radius: 4px; }
-.error { font-size: 12px; color: #ffc0b9; margin: 0 24px 16px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
-@keyframes arrive { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) { .workspace { background: #202329; } }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) { .workspace { background: var(--surface-opaque); } }

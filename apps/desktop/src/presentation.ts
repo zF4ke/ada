@@ -32,7 +32,8 @@ export function attachPresentation(view: BrowserWindow) {
   const fit = (height: number, reducedMotion: boolean) => {
     if (!Number.isFinite(height) || typeof reducedMotion !== 'boolean') throw new Error('Invalid window measurement.');
     if (directResize) return;
-    target = Math.max(76, Math.min(Math.ceil(height), 620));
+    const frameHeight = view.getBounds().height - view.getContentBounds().height;
+    target = Math.max(76, Math.min(Math.ceil(height) + frameHeight, 620));
     if (reducedMotion || !view.isVisible()) {
       cancel(); position = target; velocity = 0; applyHeight(target); return;
     }

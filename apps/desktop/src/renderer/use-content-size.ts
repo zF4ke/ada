@@ -30,7 +30,7 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
       frame = requestAnimationFrame(() => {
         const composer = element.querySelector('.compose-area')!;
         const messages = element.querySelector('.messages');
-        const height = composer.getBoundingClientRect().height + Math.min(messages?.scrollHeight ?? 0, 420) + 2;
+        const height = composer.getBoundingClientRect().height + Math.min(messages?.scrollHeight ?? 0, 420);
         void window.ada.fitContent(height, motion.matches).catch(() => undefined);
       });
     };

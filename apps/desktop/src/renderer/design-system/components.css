@@ -1,0 +1,43 @@
+@import './tokens.css';
+
+.ui-icon { width: var(--icon-size); height: var(--icon-size); fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.icon-button {
+  -webkit-app-region: no-drag;
+  width: var(--control-size);
+  height: var(--control-size);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--control-foreground);
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: var(--radius-control);
+  transition: background var(--motion-fast) ease, color var(--motion-fast) ease, transform var(--motion-press) var(--ease-press), box-shadow var(--motion-fast) ease;
+}
+.icon-button:hover:enabled { background: var(--control-hover); color: var(--control-hover-foreground); }
+.icon-button:active:enabled { transform: scale(.90); }
+.icon-button-primary { border-color: var(--action-border); color: var(--text-action); background: var(--action-fill); box-shadow: var(--action-shadow); }
+.icon-button-primary:hover:enabled { background: var(--action-hover); color: var(--text-action); box-shadow: var(--action-hover-shadow); }
+.icon-button:disabled { background: var(--control-disabled); color: var(--control-disabled-foreground); border-color: var(--control-disabled-border); box-shadow: none; }
+.message {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: var(--space-6);
+  align-items: start;
+  padding: 18px var(--space-6);
+  border-top: 1px solid var(--border-divider);
+  background: var(--surface-row);
+  animation: arrive var(--motion-enter) var(--ease-enter) both;
+  transition: background var(--motion-hover) ease;
+}
+.message:hover { background: var(--surface-row-hover); }
+.message p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--line-body); font-size: var(--text-body-size); margin: 0; color: var(--text-body); }
+.receipt { color: var(--text-muted); font-size: var(--text-meta-size); display: flex; align-items: center; gap: 7px; padding-top: 5px; line-height: 14px; font-variant-numeric: tabular-nums; }
+.receipt .ui-icon { width: 12px; height: 12px; color: var(--text-success); }
+.pending .receipt { color: var(--text-warning); max-width: 160px; }
+.inline-notice { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); font-size: var(--text-status-size); margin: 0 var(--space-6) var(--space-4); }
+.inline-notice-warning { color: var(--text-warning); }
+.inline-notice-danger { color: var(--text-danger); }
+.inline-notice button { background: none; border: 0; color: var(--text-link); text-decoration: underline; padding: 6px; border-radius: var(--space-1); }
+@keyframes arrive { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }

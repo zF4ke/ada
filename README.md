@@ -33,6 +33,8 @@ The packaged desktop check launches the real application with disposable data in
 
 ## Code map
 
+Read [the design system](docs/design/design-system.md) before adding or changing UI. It explains the accepted visual direction, composition rules, materials, typography, shared components, motion, and review criteria.
+
 - `apps/server`: source capture, atomic receipts, SQLite worker, authenticated loopback HTTP, event replay, and coordinator ownership.
 - `apps/desktop`: isolated Electron bridge, durable local drafts/outbox, reconnect controller, and React presentation.
 - `packages/protocol`: typed commands, receipts, snapshots, input validation, and event deduplication.

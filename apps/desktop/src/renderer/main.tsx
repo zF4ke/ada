@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { maxTextLength, type DesktopBridge, type DesktopState } from '../../../../packages/protocol/src/index.ts';
 import './style.css';
 import { useContentSize } from './use-content-size.ts';
+import { Icon, IconButton, InlineNotice, MessageRow } from './design-system/components.tsx';
 
 declare global { interface Window { ada: DesktopBridge } }
 
@@ -68,32 +69,24 @@ function App() {
           }} />
         <div className="composer-actions">
           <span className="sr-only" role="status">{error ? 'Draft not saved' : saving ? 'Saving draft…' : draft ? 'Draft saved' : ''}</span>
-          <button className="icon-button save-button" aria-label="Save message" title="Save message" type="submit" disabled={!draft.trim() || submitting || !state}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" /></svg>
-          </button>
+          <IconButton icon="send" label="Save message" variant="primary" type="submit" disabled={!draft.trim() || submitting || !state} />
           <span className="control-divider" />
-          <button className="icon-button dismiss" type="button" title="Hide Ada" aria-label="Hide Ada" onClick={() => void window.ada.hide()}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17" /></svg>
-          </button>
+          <IconButton icon="close" label="Hide Ada" onClick={() => void window.ada.hide()} />
         </div>
       </form>
-      {state?.connection === 'disconnected' && <div className="connection-note" role="status"><span>{state.error}</span><button onClick={() => void window.ada.retry()}>Retry</button></div>}
-      {error && <p className="error" role="alert">{error}</p>}
+      {state?.connection === 'disconnected' && <InlineNotice><span>{state.error}</span><button onClick={() => void window.ada.retry()}>Retry</button></InlineNotice>}
+      {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     </header>
     <div className="conversation" ref={scroll} onScroll={() => {
       const view = scroll.current; if (view) follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 50;
     }}>
       <ol className="messages" aria-label="Conversation">
-        {state?.snapshot.messages.map(message => <li className="message" key={message.commandId}>
-          <p>{message.content}</p>
-          <span className="receipt" title="Saved"><span className="sr-only">Saved</span>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3 3 7-7" /></svg>
+        {state?.snapshot.messages.map(message => <MessageRow key={message.commandId} metadata={<>
+            <span className="sr-only">Saved</span><Icon name="check" />
             <time dateTime={message.receivedAt}>{new Date(message.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
-          </span>
-        </li>)}
-        {state?.local.outbox.filter(entry => !state.snapshot.messages.some(message => message.commandId === entry.command.commandId)).map(entry => <li className="message pending" key={entry.command.commandId}>
-          <p>{entry.command.content}</p><span className="receipt">{entry.error ?? 'Waiting to send'}</span>
-        </li>)}
+          </>}>{message.content}</MessageRow>)}
+        {state?.local.outbox.filter(entry => !state.snapshot.messages.some(message => message.commandId === entry.command.commandId)).map(entry =>
+          <MessageRow pending key={entry.command.commandId} metadata={entry.error ?? 'Waiting to send'}>{entry.command.content}</MessageRow>)}
       </ol>
     </div>
   </main>;

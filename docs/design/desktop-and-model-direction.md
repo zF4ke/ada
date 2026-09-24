@@ -4,6 +4,8 @@ Status: initial interaction direction agreed with the owner. Implementation mech
 
 ## Owner direction
 
+- The owner accepted the revised dark-glass launcher direction and asked for both reusable code and written guidance. [The design system](design-system.md) is the guide for continuing the UI design; this document preserves the original direction and context.
+
 - Prefer TypeScript. The owner also knows JavaScript, Java, C, and Python.
 - Build a minimal Electron client with a separate server. Desktop is preferred over a web page for the first interface.
 - Target Windows only initially. The owner has no Mac. A possible Linux port is a much later consideration and should not drive current design work.

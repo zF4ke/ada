@@ -31,6 +31,8 @@ Windows 11 22H2 and later use native acrylic with a dark tint and fine edge refl
 
 ## Evidence
 
+The [design system](../design/design-system.md) records the accepted direction and rules for future UI. The renderer now uses shared semantic tokens, icons, icon buttons, message rows, and inline notices. Native Windows owns the outer edge; removing the competing CSS radius and border corrected the doubled corners. Native height fitting also accounts for non-client frame height so short histories do not gain a scrollbar from a two-pixel size mismatch.
+
 Automated checks exercise real foreign-key and ownership constraints, transaction rollback, original-text retention, retry conflicts, persisted receipts, HTTP authentication, replay, draft/outbox reopening, failed draft writes, repeated server outages, and duplicate HTTP/event delivery. The packaged Windows check uses spaces and non-ASCII characters in its isolated data path and verifies that the native libraries load in the standalone server. It also checks draft reload, dismissal, repeated quit requests, desktop relaunch, server crash recovery, and renderer isolation. Screenshots are reviewed as implementation evidence, not owner approval.
 
 The implementation follows Electron's [security guidance](https://www.electronjs.org/docs/latest/tutorial/security) and [context isolation guidance](https://www.electronjs.org/docs/latest/tutorial/context-isolation). The lockfile pins the Electron/React/build dependencies selected during implementation.
