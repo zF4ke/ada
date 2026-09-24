@@ -2,6 +2,8 @@
 
 Research date: 2026-09-24. Resolves [Specify model and subscription access adapters](https://github.com/zF4ke/ada/issues/16). This is an implementation policy and documentation investigation, not an authenticated integration test. No credentials were read, no login was started, and no paid model request was made.
 
+Revision note: the affordability correction below supersedes the initial model-selection policy. The owner requires a free OpenRouter default, prioritizes direct OpenCode Zen free access, and values Codex subscription access. Paid frontier API usage is not the assumed daily route. OpenCode Zen is a direct model gateway distinct from the OpenCode agent server; the initial investigation did not cover it adequately.
+
 ## Decision
 
 Implement an OpenRouter model adapter first, using its HTTP Chat Completions API. Ada owns context assembly, the tool loop, task identity, memory, scheduling, cancellation intent, and recovery. Keep direct OpenAI Responses and Anthropic Messages adapters as additional model paths when credentials or provider-specific capabilities justify them. Do not adopt an agent framework to obtain model access.
@@ -124,3 +126,57 @@ After an account is explicitly connected, test the enabled routes with a small k
 ## Relationship to earlier research
 
 The [earlier harness investigation](https://github.com/zF4ke/ada/blob/62ce2db9b0a300681c0e97ac6d9ad15847521d60/docs/research/harness-foundations.md) remains historical evidence. Its runtime-reuse recommendation was superseded by the owner's own-harness decision. This report adds concrete model/executor boundaries and the current Claude subscription qualification. It does not reopen the decision to build Ada's runtime or require provider selection from the owner before offline implementation can proceed.
+
+## Affordability correction and connector priorities
+
+The owner clarified that affordability is fundamental. Configure a free OpenRouter model as the default. Prioritize a direct Zen connector alongside it and a supported Codex subscription integration. Keep paid API models available only when explicitly enabled; no hidden paid fallback. This does not impose a task token cap or justify weakening memory and execution design.
+
+### Concrete free OpenRouter default
+
+Select `qwen/qwen3.8-27b:free` as the initial configured candidate, subject to the live tool/image smoke test when the owner's account is connected. This recommendation rests on its advertised tools and visual inputs and the verified zero-price endpoint, not a claim that it wins a quality benchmark. The default can change after behavioral evaluation while the requirement to remain free persists.
+
+Public catalog checks on 2026-09-24 produced this small shortlist:
+
+| Model ID | Inputs | Context | Listed tools | Input/output price |
+| --- | --- | --- | --- | --- |
+| `qwen/qwen3.8-27b:free` | Text, image, video | 262,144 | Yes | Zero |
+| `google/gemma-4-31b-it:free` | Text, image, video | 262,144 | Yes | Zero |
+| `nvidia/nemotron-3-ultra-550b-a55b:free` | Text | 1,000,000 | Yes | Zero |
+
+These are catalog capabilities, not successful inference tests. [OpenRouter catalog](https://openrouter.ai/api/v1/models)
+
+The Qwen endpoint lists ModelRun, tag `modelrun/fp4`, with prompt and completion prices both `0`, plus `tools`, `tool_choice`, and structured output support. Its advertised `tool_choice: none` is unsupported, so omit tools when none are intended instead of assuming every choice mode works. [Qwen endpoints](https://openrouter.ai/api/v1/models/qwen/qwen3.8-27b:free/endpoints)
+
+Gemma lists Google AI Studio with zero prompt/completion pricing and tools; Nemotron lists Nvidia with zero prompt/completion pricing and tools. [Gemma endpoints](https://openrouter.ai/api/v1/models/google/gemma-4-31b-it:free/endpoints), [Nemotron endpoints](https://openrouter.ai/api/v1/models/nvidia/nemotron-3-ultra-550b-a55b:free/endpoints)
+
+Ada should check provider endpoint prices before admission and retain that snapshot. The free policy excludes paid variants, extra paid plugins, and paid fallback, even if their names resemble the selected model. Unknown pricing is not zero pricing. Free routing must remain within compatible enabled free endpoints. If none is available, retain the task and report availability or wait according to retry policy. Do not silently replace it with paid inference. Catalog checks have no account-specific access guarantee.
+
+OpenRouter documents free-model request quotas and account-specific remaining counters on `GET /api/v1/key`. Rate limits can originate at OpenRouter or the hosting provider. Ada should use the actual reported quota and retry information rather than bake a remembered daily limit into its scheduler. No authenticated quota check was performed. [Limits](https://openrouter.ai/docs/api_reference/limits)
+
+### Named model clarification
+
+The current catalogs show GLM **5.3** Flash, not the requested GLM **6.3** Flash. Do not silently substitute the name. The OpenRouter snapshot lists `z-ai/glm-5.3-flash` at $0.15/$0.50 per million input/output tokens, `deepseek/deepseek-v4-flash` at approximately $0.088606/$0.177212, `deepseek/deepseek-v4-pro` at $0.9396/$1.8792, and `xiaomi/mimo-v2.6-pro` at $0.435/$0.87. All list tools. GLM and MiMo list image input; those two DeepSeek variants list text input. These particular IDs are paid, not free defaults. Prices and routes can change. [Catalog snapshot source](https://openrouter.ai/api/v1/models)
+
+### Sophia establishes the direct Zen route
+
+Read-only inspection used Sophia commit `c9678fa5a302bf52fae2e04fc8d6b66f5438dde0`, specifically `src/ai/ResponsesAdapter.ts`, `src/ai/ModelGateway.ts`, `src/app/modelProfiles.ts`, and `website/src/content/docs/setup/models.md`. No `.env`, saved settings, auth storage, runtime logs, or account data were read.
+
+Sophia selects `muse-spark-1.3-contributor-free` at `https://opencode.ai/zen/v1` with explicit `api: "responses"`. Its adapter calls `client.responses.create`, translates tools to flat function definitions, and uses `function_call`/`function_call_output` items with matching call IDs. Text and images map to Responses content. The source records a Chat Completions failure for that route; this research did not reproduce it. Choosing the correct endpoint is the observed fix, not bypassing authentication.
+
+Sophia uses a configured `OPENCODE_API_KEY`, disables SDK retries, and sends `x-opencode-session` tied to its task plus honest `x-opencode-client` and `User-Agent` identity. Ada should use its own identity and session metadata. These headers are observed Sophia behavior, not established here as universally required API fields. Ada should retain native provider continuation and complete streaming/error semantics rather than copy Sophia's normalization wholesale.
+
+Official Zen docs independently list Muse Spark 1.3 Contributor Free at `/zen/v1/responses`, MiMo-V2.6-Flash Free at `/zen/v1/chat/completions`, and free prices for both. MiMo Flash Free is distinct from MiMo Pro. The public models endpoint also includes `deepseek-v4-flash-free`, although the pricing table does not establish that entry's current terms. Muse Contributor permits training on prompts/completions; several other free offers are temporary or have data-use conditions. Do not treat free pricing as a uniform privacy policy. [Zen endpoints, pricing, and privacy](https://opencode.ai/docs/zen/), [Zen public catalog](https://opencode.ai/zen/v1/models)
+
+Implement Zen as a first-class direct model adapter with explicit protocol per model and the same Ada-owned tool loop. Prioritize the Sophia Muse route for verification. Free-model availability and privacy acceptance are per route; no paid Zen fallback or automatic credit reload belongs in the default policy. Zen is a high-priority alternative, while OpenRouter remains the requested default.
+
+### Codex subscription is a priority integration, with an honest boundary
+
+Official documentation lists `gpt-6-astra` for Codex and says model availability depends on sign-in, rollout, client, and account. The owner's requested subscription route therefore deserves implementation attention rather than being dismissed as a distant extra. This research did not check the account's available models or quota. [Codex models](https://learn.chatgpt.com/docs/models)
+
+The installed CLI generated experimental TypeScript protocol bindings without launching inference. `ThreadStartParams` includes model, configuration, base/developer instructions, sandbox or permission profile, ephemeral/history options, environments, capability roots, and dynamic tools. This confirms configurable Codex integration, not a raw subscription model endpoint. Dynamic tools do not by themselves mean that built-in tools disappear or context management becomes Ada's own.
+
+The official sample configuration exposes `features.shell_tool`, `features.unified_exec`, apps/hooks and agent controls, plus disabled web-search mode. Those provide concrete controls to investigate. Setting a few flags is not proof that every built-in effect is removed. [Sample configuration](https://learn.chatgpt.com/docs/config-file/config-sample)
+
+Implement an isolated app-server integration with managed ChatGPT login, model availability checks, pinned protocol, selected Ada dynamic tools, and minimal built-ins. Before treating it as an Ada-controlled executor, verify the resulting effective tool set and attempt adversarial shell/file/network calls in a temporary Windows workspace. Test that every allowed effect is mediated, stop/correction races work, and imported ambient instructions or plugins cannot alter the intended boundary. A configuration that cannot establish these properties remains an explicitly delegated executor with isolation, not a transparent model adapter.
+
+No official source inspected here documents arbitrary raw Responses inference billed to a ChatGPT subscription outside the supported Codex integration. Do not extract bearer tokens or depend on private backend endpoints. App-server can still provide substantial value as a constrained reasoning/execution integration; its retained internal agent behavior must remain explicit. The initial word "optional" describes replaceability, not low priority or permission to omit the owner's preferred affordable access.
