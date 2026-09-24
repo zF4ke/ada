@@ -30,6 +30,8 @@ On 2026-09-24 the owner clarified that a free model through OpenRouter should be
 
 The same clarification retains Sophia's cheap paid OpenRouter choices, GLM Flash and DeepSeek V4, and adds MiMo-V2.6-Pro. These are selectable paid options alongside the free default. MiMo Pro must not be replaced with a free Flash variant merely because the default is free.
 
+The owner subsequently specified `deepseek/deepseek-v4-flash-0731`, added `inclusionai/ling-3.0-flash-vl`, and confirmed `xiaomi/mimo-v2.6-pro`. Retain GLM 5.3 Flash as well. The model picker must show intelligence scores and pricing in a polished compact UI. The runtime policy defines source attribution, comparable score versions, missing-data states, route-aware prices, and keyboard behavior; final visual feel still needs owner use.
+
 ## Client and server proposal
 
 Keep task execution, durable conversation state, knowledge, and model access in the server. The client presents that state and sends owner input. The owner agreed that dismissing the interface leaves work running, reopening restores the conversation and draft, routine progress stays quiet, and blockers or completed results may attract attention. Stopping work is explicit.

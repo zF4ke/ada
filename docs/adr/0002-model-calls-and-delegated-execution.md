@@ -4,7 +4,7 @@ Status: selected implementation direction; account eligibility and live compatib
 
 Ada's direct model interface never executes tools itself. OpenRouter is the baseline connector with a verified free model as the initial default; Ada owns context, tool admission, task state, and memory. Embeddings use a separate affordable configured model/index generation. Model and provider fallbacks are explicit enabled policy, not silently discovered alternatives. Free-only routes cannot fall back to paid inference. The owner clarified that paid frontier-model tokens are not a sustainable default.
 
-The owner does want cheap paid OpenRouter choices alongside that free default: Sophia's GLM Flash and DeepSeek V4 choices, plus MiMo-V2.6-Pro. Preserve that small roster and deliberate paid selection; affordability does not mean a free-only catalog. The runtime policy records exact identifiers and the unverified DeepSeek variant.
+The owner wants cheap paid OpenRouter choices alongside that free default: GLM Flash, DeepSeek V4 Flash 0731, Ling 3.0 Flash VL, and MiMo-V2.6-Pro. Preserve that small roster and deliberate paid selection; affordability does not mean a free-only catalog. The runtime policy records the owner-confirmed exact identifiers and the picker requirements for sourced intelligence scores and pricing.
 
 OpenCode Zen direct access is early implementation work. Sophia's Responses integration and Zen's official endpoint documentation establish that it need not run the OpenCode harness. Treating all OpenCode access as delegated execution was too broad; this revises that initial proposal before implementation.
 

@@ -10,3 +10,10 @@ A free model through OpenRouter
 
 Further owner clarification, verbatim:
 I meant the MiMo for the openrouter model choices (i told you to use the same paid cheap ones i had on sophia)
+
+Further owner instruction, verbatim:
+Okay more cheap models:
+- deepseek/deepseek-v4-flash-0731
+- inclusionai/ling-3.0-flash-vl
+- xiaomi/mimo-v2.6-pro
+In the picker we should show an intelligence score and pricing (in good UI).
