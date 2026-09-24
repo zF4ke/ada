@@ -18,7 +18,7 @@
 \fancyhf{}
 \fancyhead[L]{\small\color{muted}ADA / ARCHITECTURE PROPOSAL}
 \fancyhead[R]{\small\color{muted}24 September 2026}
-\fancyfoot[L]{\small\color{muted}Design revision 1 / Evidence gaps remain explicit}
+\fancyfoot[L]{\small\color{muted}Design revision 2 / Validation gates remain explicit}
 \fancyfoot[R]{\small\thepage}
 \renewcommand{\headrulewidth}{0.2pt}
 \newcommand{\chapterpage}[2]{\clearpage{\small\color{accent}#1}\par\vspace{2mm}{\LARGE\bfseries\color{ink}#2}\par\vspace{3mm}}
@@ -100,7 +100,7 @@ A separate assembler is an optional internal strategy. Give it evidence identifi
 Compare assembly strategies using the same information and acting model. Strong retrieval without a second pass remains a comparison condition, not a reduced product the owner must accept. Retain whichever combination meets the behavior requirements with understandable cost and latency.
 
 \sub{Technical recommendation}
-Use SQLite for canonical records and revision relationships, with lexical and semantic indexes treated as replaceable derivatives. Large binary assets remain referenced files. A graph view does not force a graph database. Keep live data in local application storage outside this repository's OneDrive folder. Verify the binding's actual SQLite version and the semantic index before package selection. Embedding model, dimensions, and index generation must remain identifiable. See the memory and execution reports for current upstream constraints.
+Use SQLite for canonical records and revision relationships, with lexical and semantic indexes treated as replaceable derivatives. Large binary assets remain referenced files. A graph view does not force a graph database. Keep live data in local application storage outside this repository's OneDrive folder. The selected Windows binding and exact semantic method passed a compatibility probe; repeat the checks on the packaged build. Embedding model, dimensions, and index generation must remain identifiable.
 
 \chapterpage{05 / LEARNING}{Connections can improve without becoming dogma}
 \sub{Evidence before a strength formula}
@@ -136,7 +136,7 @@ Claims and task revisions prevent stale local results from being accepted. They 
 
 \chapterpage{07 / MODEL AND TOOL ACCESS}{Keep control in Ada}
 \sub{Model access}
-Maintain the small enabled model set, a default, task overrides, and an editable helper/capability policy. The selection result includes the chosen model and relevant capability checks. Cost accounting belongs alongside actual invocation records; missing or estimated prices must be labelled. The absence of a preset task budget does not justify invisible retries or runaway loops.
+Maintain the small enabled model set, a default, task overrides, and an editable helper/capability policy. The owner selected a free OpenRouter model as the initial default; affordable Zen and Codex subscription access are early priorities. Free-only routing cannot silently incur charges. Missing or estimated costs must be labelled. The absence of a preset task budget does not justify invisible retries or runaway loops.
 
 Provider adapters expose supported operations, context limits, streaming behavior, cancellation, tool-call semantics, vision, and usage reporting. Do not erase meaningful differences behind a falsely universal interface. Preserve provider request identifiers and native response metadata where useful for reconciliation. Secrets stay in credential storage, not general knowledge or prompts.
 
@@ -227,7 +227,7 @@ Use authored truth where possible, direct inspection of resulting artifacts, bli
 
 \chapterpage{12 / DEVELOPMENT ORDER}{Build according to dependencies and evidence}
 \sub{First, resolve architecture risks}
-Review the memory representation and correction trace against difficult examples. Choose the storage binding and index strategy after verifying current implementation constraints. Verify the model integrations intended for development. Compare Windows geometry approaches on actual Windows. These are focused engineering investigations, not reduced product milestones or more planning demo pages.
+Review the memory representation and correction trace against difficult examples. The storage binding and index strategy are selected with compatibility evidence; verify them at workload scale. Verify the model integrations intended for development. Compare Windows geometry approaches on actual Windows. These are focused engineering investigations, not reduced product milestones or more planning demo pages.
 
 \sub{Then, implement the real foundations}
 Implement durable records and task state with the same interfaces that the complete system will use. Build memory revisions, evidence, relationships, retrieval, and change propagation together with their behavioral checks. Use tool and provider adapters to exercise real coordination, interruption, and uncertain outcomes. Keep the client responsive while these operations run.
@@ -242,7 +242,7 @@ Capability development, graph exploration, and self-change should follow their a
 \sub{When to backtrack or consult}
 Backtrack when evidence shows a mechanism misses requirements, imposes unjustified complexity, or makes the owner unable to understand the design. Routine alternatives can be evaluated and adopted independently with a recorded reason. Consult before replacing the custom harness, weakening connected adaptive memory, abandoning Windows motion, adding a spending cap on triggered work, or changing the personal/local commitments.
 
-The present proposal has not earned an implementation-ready label. The research reports and remaining investigations constrain the next revision. The planning issue stays open until the design choices and implementation specification are sufficiently concrete; closing prior behavioral decisions did not remove this work.
+The implementation handoff selects concrete methods and makes the remaining validation work part of the development sequence. It does not claim that the product is already reliable. Each completed slice exercises real behavior; final acceptance examines the integrated system, including memory quality and the owner's experience of the interface.
 
 \chapterpage{13 / TRACEABILITY}{What is known, what still needs proof}
 \sub{Established by the owner}
@@ -265,7 +265,7 @@ One local server with cohesive modules; SQLite canonical records plus asset file
 The owner need not approve each schema field or inspect every connection. The architecture should make it possible to explain a request end to end, inspect the important records and transitions, and challenge a design choice. UI review concerns lived interaction. Experimental evidence should do the work of narrowing technical choices before they are brought to the owner.
 
 \sub{A concrete next technical sequence}
-Consolidate the three mechanism reports into a selected storage and execution design, then draft the module interfaces and persistence schema with a complete correction/recovery example. In parallel, specify the Windows motion comparison. Use the simulation design to test assumptions as those implementations become available. Keep the unresolved gates above visible in the planning issue.
+The technical supplements now define module contracts, an executable schema proposal, retrieval and learning policy, provider/tool contracts, Windows geometry comparison, and simulation acceptance. Implement according to the dependency-linked specification. Use the gates above to reject or revise mechanisms that fail; they are experimental obligations, not permission to omit required behavior.
 
 \chapterpage{14 / DATA LIFECYCLE}{Imports, deletion, and index repair}
 \sub{Capture and ingestion}
@@ -278,14 +278,33 @@ Keep newly captured material reachable through its identity, recent conversation
 \sub{Revisions and deletion}
 Retention is the default, with explicit deletion supported. A deletion needs a defined scope: original content, derived summaries and embeddings, cached activations, asset copies, and relevant application records. Keep a content-free deletion marker where historical structure needs an explanation. Do not resurrect deleted text through an old summary or diagnostic log.
 
-Existing backups and remote providers have separate retention behavior. Report that distinction rather than promise immediate erasure everywhere. Before restoration, reconcile current deletion markers as well as explicit stops and completed-operation records. The exact backup retention policy remains open; it must not be invented implicitly by a restore script.
+Existing backups and remote providers have separate retention behavior. Report affected snapshots after deletion. Before restoration, reconcile current deletion markers, explicit stops, and operation records. Initially keep three verified automatic restore points, the previous known usable point during replacement, and owner-pinned points. Prune only after a new point verifies. These defaults remain editable.
 
 \sub{Storage correctness before speed claims}
 Start the proposed SQLite configuration with verified foreign-key enforcement, short transactions, and durable commit settings appropriate to acknowledged input. The research identifies a current WAL-reset fix that must be present in the actual bundled engine. Test process crashes separately from power-loss behavior. A database WAL checkpoint is maintenance, not an Ada restore point.
 
-FTS5 is the leading lexical-search candidate. Exact vector search is a useful reference for validating semantic indexes and eligibility filters; sqlite-vec and alternatives require Windows packaging and query tests. Keep embedding model, input hash, dimensions, and index generation explicit. Re-embedding builds a new generation rather than mixing incompatible vector spaces. If workload measurements justify a different database or search engine, the Knowledge interface should preserve behavior while that implementation changes.
+FTS5 and sqlite-vec scalar cosine over eligible rows are selected with Windows compatibility evidence. Exact search supplies a reference for evaluating later acceleration. Keep embedding model, input hash, dimensions, and index generation explicit. Re-embedding builds a new generation rather than mixing incompatible vector spaces. If workload measurements justify a different database or search engine, the Knowledge interface should preserve behavior while that implementation changes.
 
-\chapterpage{15 / SOURCES}{Evidence and project records}
+\chapterpage{15 / SELECTED METHODS}{Concrete choices for implementation}
+\sub{Storage and transaction design}
+Select Node 24.21.0, better-sqlite3 13.0.3, sqlite-vec 0.1.9, FTS5, and exact cosine ranking over eligible relational embedding rows. The Windows probe verified loading, SQLite 3.53.4, basic queries, transactions, and backup/reopen. Corpus performance and recovery still need implementation tests. One private persistence interface commits task, knowledge, and notification obligations together.
+
+The SQL proposal includes constrained identities/revisions, contextual references, commands, tasks/transitions, activations, operations/attempts, deliveries, indexes, deletion markers, and restore records. Fourteen local integrity checks passed. These checks do not validate semantic interpretation or implement the transaction coordinator.
+
+\sub{Retrieval and learning}
+Start with scoped explicit instructions, lexical/semantic candidate pools, experience retrieval, relationship expansion, provenance deduplication, and reciprocal rank fusion. Initial pool sizes and ranking offset are versioned experimental configuration. The acting model performs structured selection in its retrieval loop; a separate assembler is an ablation through the same interface. Neither may silently drop required qualifications.
+
+Retain meaningful relationship proposals and feedback lineage before giving numeric strength influence. Learning and selective consolidation revise interpretations with source evidence; repeated exposure is not reward. Exact search supplies a correctness reference for indexing, not proof that the embedding or selection understands a task.
+
+\sub{Model access and Windows protocol}
+OpenRouter is the baseline, with a free default and selectable cheap paid GLM Flash, DeepSeek V4, and MiMo-V2.6-Pro options. No silent paid fallback. The free candidate is Qwen3.8 27B, pending live checks. Zen's direct Muse Responses route and Codex subscription access are early priorities. Codex retains a separate execution contract until control is verified. Embeddings are configured separately. No authenticated inference was tested.
+
+Use authenticated local command/snapshot HTTP and resumable events. The Electron bridge exposes semantic commands, while the window coordinator owns geometry, focus, and display behavior. Spring-driven native bounds is the first Windows comparison candidate; bounded rendering with correct input shaping is the alternative. Actual packaged behavior and owner UI judgment still decide whether the result is good enough.
+
+\sub{Technical detail and validation}
+The \refurl{https://github.com/zF4ke/ada/tree/master/docs/architecture}{architecture index} links module contracts, the schema, memory policy, runtime/desktop policy, and long-history validation. The specification and dependency-linked implementation plan preserve the full intended quality. No production implementation or behavioral simulation result is claimed by this document.
+
+\chapterpage{16 / SOURCES}{Evidence and project records}
 \sub{Owner decisions and project material}
 \begin{itemize}
 \item \refurl{https://github.com/zF4ke/ada/issues/1}{Ada planning map}, with linked task, memory, interaction, and self-improvement decisions.
@@ -295,6 +314,8 @@ FTS5 is the leading lexical-search candidate. Exact vector search is a useful re
 
 \sub{New mechanism investigations}
 \begin{itemize}
+\item \refurl{https://github.com/zF4ke/ada/blob/31f79a814dc10d6b4530dfbcb39df7e5d32cef28/docs/research/storage-selection.md}{Windows storage selection and compatibility probe}.
+\item \refurl{https://github.com/zF4ke/ada/blob/2b5bd7ea747840a8129cc961cdc922cd7f3173e1/docs/research/provider-selection.md}{Affordable model and subscription adapter selection}, including Sophia's direct Zen route.
 \item \refurl{https://github.com/zF4ke/ada/blob/f62bf9e84f411c3f325cdee2d9bfef9bff426a79/docs/research/memory-mechanisms.md}{Memory representation and retrieval mechanisms}. Cited report with storage alternatives and experiments.
 \item \refurl{https://github.com/zF4ke/ada/blob/7c3421f7169f8dcb21c368b89062e69fc4b67ae2/docs/research/execution-mechanisms.md}{Execution persistence and recovery mechanisms}. Cited report and failure semantics.
 \item \refurl{https://github.com/zF4ke/ada/blob/c0b4a671d98967dfed690ce570eb0f824506109a/docs/research/windows-interaction.md}{Smooth Windows desktop interaction}. Current API/source evidence and untested candidate strategies.

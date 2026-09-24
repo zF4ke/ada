@@ -2,9 +2,18 @@
 
 [Read the PDF](../../output/pdf/ada-architecture.pdf). The editable source is [ada-architecture.tex](ada-architecture.tex); diagrams are Graphviz source in [diagrams](diagrams). This is an architecture proposal with explicit evidence gaps, not implementation or reported simulation results.
 
-The [architecture planning issue](https://github.com/zF4ke/ada/issues/9) tracks its status. Owner requirements and prior decisions remain in the linked map and design records. [The working agreement](../design/working-agreement.md) governs independent progress and consultation before drastic changes.
+The [implementation specification](https://github.com/zF4ke/ada/issues/17) is the canonical build handoff, with dependency-linked child tickets. The [architecture planning issue](https://github.com/zF4ke/ada/issues/9) records its resolution. Owner requirements and prior decisions remain in the linked map and design records. [The working agreement](../design/working-agreement.md) governs independent progress and consultation before drastic changes.
 
-[Module contracts and persistence design](contracts-and-persistence.md) refines the PDF's high-level proposal with ownership, atomic writes, record families, and request/correction/stop/recovery traces. It is a later technical supplement; its refinements have not yet been folded into a new PDF revision.
+[Module contracts and persistence design](contracts-and-persistence.md) refines the PDF's high-level proposal with ownership, atomic writes, record families, and request/correction/stop/recovery traces. PDF revision 2 summarizes the selected methods; the supplements hold the detailed contracts.
+
+The implementation design is specified in:
+
+- [Executable schema proposal](schema.sql), [schema constraints and limits](schema-notes.md), and [focused verification](verify-schema.mjs).
+- [Retrieval and learning policy](memory-policy.md), including source-aware selection, relation proposals, delayed feedback, and consolidation.
+- [Runtime and Windows design](runtime-and-desktop.md), including the selected storage stack, provider/executor distinction, toolkit integration, and motion comparison.
+- [Validation and long-history simulations](validation-plan.md), with concrete families and acceptance rules.
+
+These documents select implementation methods and define how to reject or revise them when evidence fails. They do not report completed application simulations or final UI approval.
 
 Build from the repository root with `docs/architecture/build.ps1`. Requires Graphviz, Tectonic, and Poppler for rendering checks. Generated intermediate files go to `tmp/pdfs`; the final PDF goes to `output/pdf`.
 
@@ -15,3 +24,5 @@ New mechanism reports are preserved on research branches:
 - [Memory representation and retrieval](https://github.com/zF4ke/ada/blob/f62bf9e84f411c3f325cdee2d9bfef9bff426a79/docs/research/memory-mechanisms.md)
 - [Execution persistence and recovery](https://github.com/zF4ke/ada/blob/7c3421f7169f8dcb21c368b89062e69fc4b67ae2/docs/research/execution-mechanisms.md)
 - [Smooth Windows interaction](https://github.com/zF4ke/ada/blob/c0b4a671d98967dfed690ce570eb0f824506109a/docs/research/windows-interaction.md)
+- [Selected storage stack and Windows probe](https://github.com/zF4ke/ada/blob/31f79a814dc10d6b4530dfbcb39df7e5d32cef28/docs/research/storage-selection.md)
+- [Affordable model and subscription adapter policy](https://github.com/zF4ke/ada/blob/2b5bd7ea747840a8129cc961cdc922cd7f3173e1/docs/research/provider-selection.md), including the free OpenRouter default candidate, Sophia's direct Zen route, and priority Codex subscription work.

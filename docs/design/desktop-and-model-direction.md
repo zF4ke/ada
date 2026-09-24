@@ -24,7 +24,11 @@ Relevant principles include restrained color, hierarchy through typography and s
 
 Start with a small owner-enabled model list, one default, and an explicit per-task override. The owner agreed to using that default with a small editable policy for helpers and capability requirements such as vision. Do not silently expand the enabled roster. Avoid requiring a model choice for every internal operation.
 
-Ada should explain which model ran and expose available usage/cost information. Capability requirements, such as image input, must influence eligibility. A model being inexpensive does not establish that it can perform a task adequately. Exact fallback behavior when an eligible model is unavailable remains to be specified. No specific model, provider, or subscription integration is selected here.
+Ada should explain which model ran and expose available usage/cost information. Capability requirements, such as image input, must influence eligibility. A model being inexpensive does not establish that it can perform a task adequately.
+
+On 2026-09-24 the owner clarified that a free model through OpenRouter should be the initial default. Paid frontier-model tokens are not a sustainable assumption. Sophia's OpenCode Zen access and Codex subscription access deserve early integration work. Preserve a small enabled set and no silent paid fallback. The [runtime policy](../architecture/runtime-and-desktop.md) and [provider investigation](https://github.com/zF4ke/ada/issues/16) specify access, fallback, and live-verification requirements; [the original note](../notes/affordable-model-access.txt) retains the owner's wording.
+
+The same clarification retains Sophia's cheap paid OpenRouter choices, GLM Flash and DeepSeek V4, and adds MiMo-V2.6-Pro. These are selectable paid options alongside the free default. MiMo Pro must not be replaced with a free Flash variant merely because the default is free.
 
 ## Client and server proposal
 

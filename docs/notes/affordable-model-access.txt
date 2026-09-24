@@ -1,0 +1,12 @@
+Owner note, 2026-09-24, verbatim:
+
+I want to say in Sophia I managed to use OpenCode Zen free models in the harness by doing some workarounds. I believe it's VERY worth it since it gives us an amazingly smart model for free. If it was possible to do the same with Codex I very much think it would be too since we could use you (GPT-6-Astra). Buying tokens for those on OpenRouter is not sustainable. I basically can only use the models I have on Sophia (GLM 6.3-Flash and the DeepSeek V4 one) and maybe we could add the new MiMo V2.6 Pro (idk how it's called, you can look it up). That said I still think OpenRouter is the sane baseline, but I really also want to use OpenRouter thing for the free model as default as long as I can.
+
+Clarification asked:
+By "the free model as default," did you mean Sophia's OpenCode Zen route, or a free model through OpenRouter?
+
+Owner answer, verbatim:
+A free model through OpenRouter
+
+Further owner clarification, verbatim:
+I meant the MiMo for the openrouter model choices (i told you to use the same paid cheap ones i had on sophia)
