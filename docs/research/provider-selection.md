@@ -4,6 +4,8 @@ Research date: 2026-09-24. Resolves [Specify model and subscription access adapt
 
 Revision note: the affordability correction below supersedes the initial model-selection policy. The owner requires a free OpenRouter default, prioritizes direct OpenCode Zen free access, and values Codex subscription access. Paid frontier API usage is not the assumed daily route. OpenCode Zen is a direct model gateway distinct from the OpenCode agent server; the initial investigation did not cover it adequately.
 
+Latest owner clarification: retain the free OpenRouter default and enable the inexpensive paid OpenRouter choices described in the final clarification below. MiMo means MiMo-V2.6-Pro on OpenRouter, not a substituted free Zen Flash model.
+
 ## Decision
 
 Implement an OpenRouter model adapter first, using its HTTP Chat Completions API. Ada owns context assembly, the tool loop, task identity, memory, scheduling, cancellation intent, and recovery. Keep direct OpenAI Responses and Anthropic Messages adapters as additional model paths when credentials or provider-specific capabilities justify them. Do not adopt an agent framework to obtain model access.
@@ -180,3 +182,13 @@ The official sample configuration exposes `features.shell_tool`, `features.unifi
 Implement an isolated app-server integration with managed ChatGPT login, model availability checks, pinned protocol, selected Ada dynamic tools, and minimal built-ins. Before treating it as an Ada-controlled executor, verify the resulting effective tool set and attempt adversarial shell/file/network calls in a temporary Windows workspace. Test that every allowed effect is mediated, stop/correction races work, and imported ambient instructions or plugins cannot alter the intended boundary. A configuration that cannot establish these properties remains an explicitly delegated executor with isolation, not a transparent model adapter.
 
 No official source inspected here documents arbitrary raw Responses inference billed to a ChatGPT subscription outside the supported Codex integration. Do not extract bearer tokens or depend on private backend endpoints. App-server can still provide substantial value as a constrained reasoning/execution integration; its retained internal agent behavior must remain explicit. The initial word "optional" describes replaceability, not low priority or permission to omit the owner's preferred affordable access.
+
+### Final clarification of the enabled OpenRouter choices
+
+The owner clarified: "I meant the MiMo for the openrouter model choices (i told you to use the same paid cheap ones i had on sophia)". Keep the free OpenRouter default and these owner-authorized inexpensive paid choices:
+
+- `z-ai/glm-5.3-flash`. Sophia's checked-in `resources/models/model-profiles.json`, inspected by the coordinating agent, confirms GLM 5.3 Flash. The earlier 6.3 wording does not establish a different available model.
+- `deepseek/deepseek-v4-flash` as the initial inexpensive DeepSeek V4 candidate. The checked-in Sophia profiles contain no DeepSeek entry, so the owner's previously used exact variant is unverified. Do not claim this candidate was recovered from Sophia configuration.
+- `xiaomi/mimo-v2.6-pro`. This is the intended MiMo choice on OpenRouter. Do not replace it with MiMo Flash Free on Zen.
+
+These are enabled options, not a larger list of disabled alternatives. Paid options remain selectable through the owner's model policy and task overrides. Keeping a free default does not prohibit their deliberate use. Conversely, enabling them does not authorize automatic free-to-paid fallback unless that fallback is explicitly configured. The earlier free shortlist supplies fallback evaluation evidence; it is not an instruction to expand the enabled roster. Zen's separate Muse route and Codex subscription integration retain their previously established priorities.
