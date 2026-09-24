@@ -20,7 +20,14 @@ async function closeDesktop() {
   desktop = undefined;
   // Observe actual process exit; the application intentionally keeps a detached server.
   const exited = new Promise(resolveExit => running.process().once('exit', resolveExit));
-  void running.evaluate(({ app }) => app.quit()).catch(() => undefined);
+  const heldOpen = await running.evaluate(({ app, BrowserWindow }) => {
+    const view = BrowserWindow.getAllWindows()[0];
+    app.quit();
+    app.quit();
+    view.close();
+    return !view.isDestroyed();
+  });
+  assert.equal(heldOpen, true, 'Repeated quit/close must wait for pending persistence');
   let forced = false;
   const timer = setTimeout(() => { forced = true; running.process().kill(); }, 10_000);
   try { await exited; } finally { clearTimeout(timer); }

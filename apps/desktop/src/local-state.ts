@@ -6,6 +6,8 @@ import { maxTextLength, parseInput, type LocalState } from '../../../packages/pr
 /** Serialized, replace-on-commit writes keep drafts and retry identities together. */
 export class LocalStateStore {
   private value: LocalState = { version: 1, draft: '', outbox: [] };
+  private latestDraft = '';
+  private writeFailure?: unknown;
   private tail: Promise<unknown> = Promise.resolve();
   constructor(private readonly path: string) {}
   async load() {
@@ -19,23 +21,28 @@ export class LocalStateStore {
     }
     for (const entry of value.outbox) parseInput(entry.command);
     this.value = value;
+    this.latestDraft = value.draft;
   }
   read(): LocalState { return structuredClone(this.value); }
   change(update: (current: LocalState) => LocalState): Promise<void> {
     const write = this.tail.then(async () => {
-      const next = update(this.read());
+      const draftAtStart = this.latestDraft;
+      const next = update({ ...this.read(), draft: draftAtStart });
       const temporary = `${this.path}.next`;
       const file = await open(temporary, 'w', 0o600);
       try { await file.writeFile(JSON.stringify(next)); await file.sync(); } finally { await file.close(); }
       await rename(temporary, this.path);
       this.value = next;
+      if (this.latestDraft === draftAtStart) this.latestDraft = next.draft;
+      this.writeFailure = undefined;
     });
-    this.tail = write.catch(() => undefined);
+    this.tail = write.catch(error => { this.writeFailure = error; });
     return write;
   }
   saveDraft(content: string) {
     if (typeof content !== 'string' || content.length > maxTextLength) throw new Error('Draft is too long.');
-    return this.change(state => ({ ...state, draft: content }));
+    this.latestDraft = content;
+    return this.change(state => state);
   }
   submit(content: string) {
     const command = parseInput({ version: 1, commandId: randomUUID(), conversationId: 'main', content });
@@ -43,5 +50,9 @@ export class LocalStateStore {
   }
   acknowledge(ids: Set<string>) { return this.change(state => ({ ...state, outbox: state.outbox.filter(entry => !ids.has(entry.command.commandId)) })); }
   reject(id: string) { return this.change(state => ({ ...state, outbox: state.outbox.map(entry => entry.command.commandId === id ? { ...entry, error: 'This input conflicts with an existing receipt. Your text is retained.' } : entry) })); }
-  async flush() { await this.tail; }
+  async flush() {
+    let pending;
+    do { pending = this.tail; await pending; } while (pending !== this.tail);
+    if (this.writeFailure) throw this.writeFailure;
+  }
 }

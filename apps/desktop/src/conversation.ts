@@ -8,9 +8,10 @@ export class ConversationClient extends EventEmitter {
   private snapshot: Snapshot = { version: 1, sequence: 0, messages: [] };
   private connectionState: DesktopState['connection'] = 'connecting';
   private connection?: Connection;
-  private readonly lifetime = new AbortController();
+  private lifetime = new AbortController();
   private requestController?: AbortController;
   private sending = false;
+  private delivery: Promise<void> = Promise.resolve();
   private sendAgain = false;
   private problem?: string;
   private runner?: Promise<void>;
@@ -21,10 +22,11 @@ export class ConversationClient extends EventEmitter {
   async submit(content: string) {
     await this.local.submit(content);
     this.publish();
-    void this.flush();
+    this.deliverPending();
   }
   start() {
     if (this.runner) return;
+    if (this.lifetime.signal.aborted) this.lifetime = new AbortController();
     this.runner = this.run().finally(() => { this.runner = undefined; });
   }
   retry() { this.problem = undefined; this.start(); this.requestController?.abort(); }
@@ -32,6 +34,7 @@ export class ConversationClient extends EventEmitter {
     this.lifetime.abort();
     this.requestController?.abort();
     await this.runner;
+    await this.delivery;
     await this.local.flush();
   }
   private request(path: string, options: RequestInit = {}) {
@@ -49,6 +52,7 @@ export class ConversationClient extends EventEmitter {
   private async run() {
     let failures = 0;
     while (!this.lifetime.signal.aborted && failures < 3) {
+      let healthySince: number | undefined;
       try {
         this.connectionState = 'connecting'; this.publish();
         this.connection = await this.connect();
@@ -63,7 +67,8 @@ export class ConversationClient extends EventEmitter {
           signal: AbortSignal.any([this.lifetime.signal, this.requestController.signal]),
         });
         if (!events.ok || !events.body) throw new Error('Event connection unavailable.');
-        void this.flush();
+        healthySince = Date.now();
+        this.deliverPending();
         const reader = events.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = '';
         try {
@@ -86,6 +91,8 @@ export class ConversationClient extends EventEmitter {
         throw new Error('Connection ended.');
       } catch {
         if (this.lifetime.signal.aborted) break;
+        // Separate incidents get a fresh budget; rapid connect/drop loops stay bounded.
+        if (healthySince !== undefined && Date.now() - healthySince >= 30_000) failures = 0;
         failures++;
         this.connection = undefined;
         this.connectionState = 'disconnected';
@@ -94,6 +101,10 @@ export class ConversationClient extends EventEmitter {
         if (failures < 3) await delay(500 * 2 ** failures, undefined, { signal: this.lifetime.signal }).catch(() => undefined);
       }
     }
+  }
+  private deliverPending() {
+    this.sendAgain = true;
+    if (!this.sending) this.delivery = this.flush();
   }
   private async flush() {
     this.sendAgain = true;

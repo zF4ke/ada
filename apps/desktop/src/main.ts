@@ -12,9 +12,15 @@ const ownsInstance = app.requestSingleInstanceLock();
 let window: BrowserWindow | undefined;
 let tray: Tray | undefined;
 let client: ConversationClient | undefined;
+let localState: LocalStateStore | undefined;
 let quitting = false;
+let readyToQuit = false;
 
 function show() { window?.show(); window?.focus(); }
+async function hide() {
+  try { await localState?.flush(); window?.hide(); }
+  catch { show(); dialog.showErrorBox('Your latest input could not be saved', 'Ada will stay open. Try editing or saving your input again.'); }
+}
 async function main() {
   await app.whenReady();
   Menu.setApplicationMenu(null);
@@ -26,6 +32,7 @@ async function main() {
   });
   const local = new LocalStateStore(join(dataDirectory, 'desktop', 'input.json'));
   await local.load();
+  localState = local;
   const runtimeDirectory = app.isPackaged ? join(process.resourcesPath, 'server') : join(__dirname, '..', 'server');
   const nodePath = app.isPackaged ? join(runtimeDirectory, 'node.exe') : process.env.ADA_NODE_PATH;
   if (!nodePath) throw new Error('Start development with npm start so the standalone Node runtime is selected.');
@@ -39,7 +46,7 @@ async function main() {
   const view = window;
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   view.webContents.on('will-navigate', event => event.preventDefault());
-  view.on('close', event => { if (!quitting) { event.preventDefault(); view.hide(); } });
+  view.on('close', event => { if (!readyToQuit) { event.preventDefault(); if (!quitting) void hide(); } });
   view.webContents.on('render-process-gone', () => { if (!quitting) void view.loadURL('ada://app/index.html'); });
   const guard = (event: Electron.IpcMainInvokeEvent) => {
     if (event.sender !== view.webContents || event.senderFrame !== view.webContents.mainFrame || event.senderFrame.url !== 'ada://app/index.html') throw new Error('Invalid desktop sender.');
@@ -48,7 +55,7 @@ async function main() {
   ipcMain.handle('ada:draft', (event, text: string) => { guard(event); return local.saveDraft(text); });
   ipcMain.handle('ada:submit', (event, text: string) => { guard(event); return conversation.submit(text); });
   ipcMain.handle('ada:retry', event => { guard(event); conversation.retry(); });
-  ipcMain.handle('ada:hide', async event => { guard(event); await local.flush(); view.hide(); });
+  ipcMain.handle('ada:hide', async event => { guard(event); await hide(); });
   conversation.on('state', state => { if (!view.isDestroyed()) view.webContents.send('ada:state-change', state); });
   // Tray entry keeps a dismissed window discoverable even if the shortcut is occupied.
   const icon = nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAIElEQVQ4T2NkYGD4z0ABYBw1gGE0DBhGwwBgNAwYRgMDAF8hAR+L2nQxAAAAAElFTkSuQmCC');
@@ -56,7 +63,7 @@ async function main() {
   tray.setToolTip('Ada');
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Ada', click: show }, { type: 'separator' }, { label: 'Quit desktop', click: () => app.quit() }]));
   tray.on('click', show);
-  globalShortcut.register('CommandOrControl+Shift+Space', () => { if (view.isVisible() && view.isFocused()) view.hide(); else show(); });
+  globalShortcut.register('CommandOrControl+Shift+Space', () => { if (view.isVisible() && view.isFocused()) void hide(); else show(); });
   await view.loadURL('ada://app/index.html');
   show();
   conversation.start();
@@ -67,11 +74,22 @@ else {
   app.on('activate', show);
   app.on('window-all-closed', () => { /* The tray owns desktop lifetime. */ });
   app.on('before-quit', event => {
+    if (readyToQuit) return;
+    event.preventDefault();
     if (quitting) return;
-    event.preventDefault(); quitting = true;
-    globalShortcut.unregisterAll(); tray?.destroy();
-    void client?.dispose().finally(() => app.quit());
-    if (!client) app.quit();
+    quitting = true;
+    void (async () => {
+      try {
+        await localState?.flush();
+        await client?.dispose();
+        globalShortcut.unregisterAll(); tray?.destroy();
+        readyToQuit = true;
+        app.quit();
+      } catch {
+        quitting = false; client?.start(); show();
+        dialog.showErrorBox('Your latest input could not be saved', 'Ada will stay open. Try editing or saving your input again.');
+      }
+    })();
   });
   main().catch(error => { dialog.showErrorBox('Ada could not open', error instanceof Error ? error.message : 'Startup failed.'); app.quit(); });
 }

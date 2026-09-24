@@ -17,7 +17,7 @@ The packaged server uses Node 24.21.0, better-sqlite3 13.0.3, sqlite-vec 0.1.9, 
 
 An OS-owned named pipe admits only one coordinator for the canonical local directory. It disappears on process exit, including a forced exit. The server publishes an atomically replaced connection descriptor with a random bearer token and instance identity. The desktop checks that identity rather than trusting a PID or stale descriptor. The listener accepts loopback connections only and refuses browser-origin requests. Renderer content is local, sandboxed, isolated, and restricted by CSP; credentials remain in main.
 
-The desktop can exit independently of the detached server. A live desktop reconnects or restarts a failed server with three bounded attempts before showing a persistent problem and Retry. There is no login service or independent crash supervisor yet. Those belong to the recovery ticket; this does not claim task recovery, since tasks are not implemented.
+The desktop can exit independently of the detached server. Dismissal and quitting wait for local writes; a failed write keeps the window open and the latest draft available to retry. Repeated quit or close requests cannot bypass that wait. A live desktop reconnects or restarts a failed server with three bounded attempts before showing a persistent problem and Retry. A connection lasting at least 30 seconds resets the retry budget for a separate outage. There is no login service or independent crash supervisor yet. Those belong to the recovery ticket; this does not claim task recovery, since tasks are not implemented.
 
 ## Migration and limits
 
@@ -29,6 +29,6 @@ The initial client uses dark neutral surfaces, compact centered bounds, and rest
 
 ## Evidence
 
-Automated checks exercise real transaction rollback, original-text retention, retry conflicts, persisted receipts, HTTP authentication, replay, draft/outbox reopening, and duplicate HTTP/event delivery. The packaged Windows check uses spaces and non-ASCII characters in its isolated data path and verifies that the native libraries load in the standalone server. Screenshots are reviewed as implementation evidence, not owner approval.
+Automated checks exercise real foreign-key and ownership constraints, transaction rollback, original-text retention, retry conflicts, persisted receipts, HTTP authentication, replay, draft/outbox reopening, failed draft writes, repeated server outages, and duplicate HTTP/event delivery. The packaged Windows check uses spaces and non-ASCII characters in its isolated data path and verifies that the native libraries load in the standalone server. It also checks draft reload, dismissal, repeated quit requests, desktop relaunch, server crash recovery, and renderer isolation. Screenshots are reviewed as implementation evidence, not owner approval.
 
 The implementation follows Electron's [security guidance](https://www.electronjs.org/docs/latest/tutorial/security) and [context isolation guidance](https://www.electronjs.org/docs/latest/tutorial/context-isolation). The lockfile pins the Electron/React/build dependencies selected during implementation.

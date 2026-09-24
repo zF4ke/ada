@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile, mkdir, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -9,6 +9,7 @@ import { ConversationStore } from '../apps/server/src/store.ts';
 import { startServer } from '../apps/server/src/http.ts';
 import { LocalStateStore } from '../apps/desktop/src/local-state.ts';
 import { ConversationClient } from '../apps/desktop/src/conversation.ts';
+import { ensureServer } from '../apps/desktop/src/connection.ts';
 import { mergeEvent, type InputCommand } from '../packages/protocol/src/index.ts';
 
 const command = (content = 'Keep the original\n  spacing, café and 日本語.') : InputCommand => ({ version: 1, commandId: randomUUID(), conversationId: 'main', content });
@@ -16,7 +17,7 @@ async function temporary() { return mkdtemp(join(tmpdir(), 'Ada continuity café
 async function removeTemporary(directory: string) {
   assert.equal(dirname(resolve(directory)), resolve(tmpdir()));
   assert.ok(basename(directory).startsWith('Ada continuity café '));
-  await rm(directory, { recursive: true, force: true });
+  await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 async function until(predicate: () => boolean, timeout = 5000) {
   const start = Date.now();
@@ -47,6 +48,12 @@ test('receipt is atomic, retry-stable, and survives closing the actual SQLite da
     const database = new Database(path);
     assert.equal((database.prepare('SELECT count(*) AS n FROM knowledge_record').get() as { n: number }).n, 1);
     assert.deepEqual(database.pragma('foreign_key_check'), []);
+    database.pragma('foreign_keys = ON');
+    assert.throws(() => database.prepare("UPDATE input_command SET source_revision_id='missing'").run(), /FOREIGN KEY/);
+    store.accept(command('Independent source'));
+    const records = database.prepare('SELECT record_id,current_revision_id FROM knowledge_record').all() as { record_id: string; current_revision_id: string }[];
+    assert.throws(() => database.prepare('UPDATE knowledge_record SET current_revision_id=? WHERE record_id=?').run(records[1]!.current_revision_id, records[0]!.record_id), /FOREIGN KEY/);
+    assert.throws(() => database.prepare("UPDATE payload SET deleted_at='now' WHERE inline_text IS NOT NULL").run(), /CHECK/);
     database.close();
   } finally { store.close(); await removeTemporary(directory); }
 });
@@ -139,5 +146,100 @@ test('desktop outbox reconnects, removes acknowledged entries, and deduplicates 
     const snapshot = client.state().snapshot;
     assert.deepEqual(mergeEvent(snapshot, snapshot.messages[0]!), snapshot);
     assert.equal(new Set(snapshot.messages.map(entry => entry.commandId)).size, 2);
+  } finally { await client.dispose(); await server.close(); await removeTemporary(directory); }
+});
+
+test('new offline input is delivered once after a server replacement', async () => {
+  const directory = await temporary();
+  let server = await startServer(directory);
+  let online = true;
+  const local = new LocalStateStore(join(directory, 'desktop', 'input.json')); await local.load();
+  const client = new ConversationClient(local, async () => {
+    if (!online) throw new Error('offline');
+    return server.connection;
+  });
+  try {
+    client.start();
+    await until(() => client.state().connection === 'connected');
+    await client.submit('Before interruption');
+    await until(() => client.state().snapshot.messages.length === 1);
+    online = false;
+    await server.close();
+    await until(() => client.state().connection === 'disconnected');
+    await local.saveDraft('While offline');
+    await client.submit('While offline');
+    assert.equal(client.state().local.outbox.length, 1);
+    server = await startServer(directory);
+    online = true;
+    await until(() => client.state().snapshot.messages.length === 2 && client.state().local.outbox.length === 0);
+    assert.deepEqual(client.state().snapshot.messages.map(message => message.content), ['Before interruption', 'While offline']);
+  } finally { await client.dispose(); await server.close(); await removeTemporary(directory); }
+});
+
+test('simultaneous desktop starts share one OS-owned standalone coordinator', async () => {
+  const directory = await temporary();
+  let serverPid: number | undefined;
+  try {
+    const entry = join(__dirname, '..', 'server', 'main.cjs');
+    const [first, second] = await Promise.all([
+      ensureServer(directory, process.execPath, entry),
+      ensureServer(directory, process.execPath, entry),
+    ]);
+    serverPid = first.pid;
+    assert.equal(first.instanceId, second.instanceId);
+    assert.equal(first.pid, second.pid);
+    assert.equal((await ensureServer(directory, process.execPath, entry)).instanceId, first.instanceId);
+  } finally {
+    if (serverPid) process.kill(serverPid);
+    await removeTemporary(directory);
+  }
+});
+
+test('failed draft persistence blocks flush, and later successful writes preserve that draft', async () => {
+  const directory = await temporary();
+  const path = join(directory, 'input.json');
+  const local = new LocalStateStore(path); await local.load();
+  try {
+    await local.saveDraft('Original draft');
+    await mkdir(`${path}.next`); // Block atomic staging without changing the retained file.
+    const write = local.saveDraft('New draft that must not vanish');
+    await assert.rejects(write);
+    await assert.rejects(local.flush());
+    assert.equal(JSON.parse(await readFile(path, 'utf8')).draft, 'Original draft');
+    await rmdir(`${path}.next`);
+    await local.acknowledge(new Set()); // Unrelated successful persistence must include the latest draft.
+    await local.flush();
+    assert.equal(JSON.parse(await readFile(path, 'utf8')).draft, 'New draft that must not vanish');
+    await mkdir(`${path}.next`);
+    await assert.rejects(local.submit('New draft that must not vanish'));
+    await assert.rejects(local.flush());
+    await rmdir(`${path}.next`);
+    await local.acknowledge(new Set());
+    assert.equal(local.read().draft, 'New draft that must not vanish');
+    assert.equal(local.read().outbox.length, 0, 'A failed submit must not become a second queued command on retry');
+  } finally { await removeTemporary(directory); }
+});
+
+test('separate outages after healthy sessions each receive a fresh reconnect budget', async context => {
+  const directory = await temporary();
+  let server = await startServer(directory);
+  const local = new LocalStateStore(join(directory, 'desktop', 'input.json')); await local.load();
+  const client = new ConversationClient(local, async () => server.connection);
+  const realNow = Date.now.bind(Date);
+  let elapsed = 0;
+  context.mock.method(Date, 'now', () => realNow() + elapsed);
+  try {
+    client.start();
+    for (let round = 0; round < 4; round++) {
+      await until(() => client.state().connection === 'connected');
+      await client.submit(`Session ${round}`);
+      await until(() => client.state().snapshot.messages.length === round + 1 && client.state().local.outbox.length === 0);
+      elapsed += 60_000; // A healthy minute; no wall-clock wait needed.
+      await server.close();
+      await until(() => client.state().connection === 'disconnected');
+      server = await startServer(directory);
+    }
+    await until(() => client.state().connection === 'connected');
+    assert.equal(client.state().snapshot.messages.length, 4);
   } finally { await client.dispose(); await server.close(); await removeTemporary(directory); }
 });

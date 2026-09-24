@@ -11,14 +11,22 @@ function App() {
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const submissionInFlight = useRef(false);
   const scroll = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const draftVersion = useRef(0);
   const follow = useRef(true);
   useEffect(() => {
     let alive = true;
-    const unsubscribe = window.ada.subscribe(next => { if (alive) setState(next); });
-    void window.ada.state().then(initial => { if (alive) { setState(initial); setDraft(initial.local.draft); field.current?.focus(); } });
+    let initialized = false;
+    let receivedEvent = false;
+    const receive = (next: DesktopState) => {
+      if (!alive) return;
+      setState(next);
+      if (!initialized) { initialized = true; setDraft(next.local.draft); }
+    };
+    const unsubscribe = window.ada.subscribe(next => { receivedEvent = true; receive(next); });
+    void window.ada.state().then(initial => { if (!receivedEvent) receive(initial); }).catch(() => setError('Could not load your conversation. Reopen Ada to try again.'));
     return () => { alive = false; unsubscribe(); };
   }, []);
   const count = (state?.snapshot.messages.length ?? 0) + (state?.local.outbox.length ?? 0);
@@ -31,7 +39,8 @@ function App() {
     finally { if (revision === draftVersion.current) setSaving(false); }
   }
   async function submit() {
-    if (!draft.trim() || submitting) return;
+    if (!draft.trim() || submissionInFlight.current) return;
+    submissionInFlight.current = true;
     const content = draft;
     setSubmitting(true); setError(undefined);
     try {
@@ -39,7 +48,7 @@ function App() {
       setDraft(current => current === content ? '' : current);
       follow.current = true;
     } catch { setError('Could not save your input. Your text is still here.'); }
-    finally { setSubmitting(false); field.current?.focus(); }
+    finally { submissionInFlight.current = false; setSubmitting(false); field.current?.focus(); }
   }
   return <main className="workspace">
     <header className="titlebar">
