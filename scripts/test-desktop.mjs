@@ -10,6 +10,7 @@ await mkdir(screenshotDirectory, { recursive: true });
 const executablePath = resolve(process.env.ADA_PACKAGE_DIR ?? 'release/Ada', 'Ada.exe');
 const env = { ...process.env, ADA_DATA_DIR: dataDirectory };
 delete env.ELECTRON_RUN_AS_NODE;
+delete env.OPENROUTER_API_KEY;
 let desktop;
 let lastServerPid;
 const descriptor = async () => JSON.parse(await readFile(join(dataDirectory, 'connection.json'), 'utf8'));
@@ -52,7 +53,7 @@ try {
   let page = await connectPage();
   assert.equal(await page.evaluate(() => typeof require), 'undefined');
   assert.equal(await page.evaluate(async () => 'token' in await window.ada.state()), false);
-  await until(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds().height < 100));
+  await until(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds().height < 140));
   assert.equal(await page.getByLabel('Message', { exact: true }).evaluate(field => document.activeElement === field), true);
   const centered = await page.getByRole('button', { name: 'Hide Ada' }).evaluate(button => {
     const control = button.getBoundingClientRect();
@@ -66,7 +67,7 @@ try {
   await until(() => page.evaluate(async () => (await window.ada.state()).local.draft === document.querySelector('textarea').value));
   await page.reload();
   await page.waitForFunction(() => document.querySelector('textarea')?.value === 'A note that survives reopening. Café 日本語.');
-  await page.getByRole('button', { name: 'Save', exact: false }).click();
+  await page.getByRole('button', { name: 'Save message', exact: true }).click();
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.messages.length === 1));
   await page.getByLabel('Message', { exact: true }).fill('This unfinished draft stays with me.');
   await until(() => page.evaluate(async () => (await window.ada.state()).local.draft === document.querySelector('textarea').value));
@@ -90,7 +91,7 @@ try {
   const restarted = await descriptor(); lastServerPid = restarted.pid;
   assert.notEqual(restarted.instanceId, firstConnection.instanceId);
   assert.equal(await page.evaluate(async () => (await window.ada.state()).snapshot.messages.length), 1);
-  await page.getByRole('button', { name: 'Save', exact: false }).click();
+  await page.getByRole('button', { name: 'Save message', exact: true }).click();
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.messages.length === 2));
   await until(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds().height > 180));
   const layout = await page.evaluate(() => {
@@ -108,6 +109,15 @@ try {
     return history.scrollHeight <= history.clientHeight + 1;
   }));
   await page.screenshot({ path: join(screenshotDirectory, 'recovered.png') });
+  await page.locator('.message').first().hover();
+  await page.getByRole('button', { name: 'Dismiss saved input', exact: true }).first().click();
+  await until(() => page.locator('.message').count().then(count => count === 1));
+  assert.equal(await page.evaluate(async () => (await window.ada.state()).snapshot.messages.length), 2, 'Dismissing changes the view, not the saved source');
+  await page.reload();
+  await page.getByRole('button', { name: 'Show dismissed inputs', exact: true }).waitFor();
+  assert.equal(await page.locator('.message').count(), 1, 'Dismissal survives renderer reload');
+  await page.getByRole('button', { name: 'Show dismissed inputs', exact: true }).click();
+  await until(() => page.locator('.message').count().then(count => count === 2));
   const nativeImage = await desktop.evaluate(async ({ desktopCapturer, BrowserWindow }) => {
     const view = BrowserWindow.getAllWindows()[0];
     const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1500, height: 1000 } });
@@ -164,6 +174,24 @@ try {
     return history.scrollHeight > history.clientHeight;
   }), true);
   await page.screenshot({ path: join(screenshotDirectory, 'narrow-history.png') });
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(680, 500));
+  await page.getByRole('button', { name: 'Qwen 3.8 27B', exact: false }).click();
+  await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
+  const selectedModel = page.getByRole('radio', { name: /Qwen 3.8 27B/ });
+  await selectedModel.focus();
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.getByRole('radio', { name: /GLM 5.3 Flash/ }).evaluate(button => document.activeElement === button), true);
+  assert.equal(await selectedModel.getAttribute('aria-checked'), 'true', 'Arrow navigation does not silently enable paid models');
+  await until(() => page.getByRole('button', { name: 'Refresh', exact: true }).isEnabled());
+  assert.equal(await page.getByRole('radio', { name: /GLM 5.3 Flash/ }).evaluate(button => document.activeElement === button), true, 'Refreshing metadata preserves keyboard focus');
+  assert.equal(await selectedModel.getAttribute('aria-checked'), 'true', 'Refreshing metadata preserves selection');
+  await page.screenshot({ path: join(screenshotDirectory, 'model-picker.png') });
+  assert.equal(await page.locator('.model-panel .brand-icon img').evaluateAll(images => images.length === 6 && images.every(image => image.complete && image.naturalWidth > 0)), true, 'All bundled model and provider logos render');
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(460, 600));
+  await until(() => page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth));
+  await page.screenshot({ path: join(screenshotDirectory, 'model-picker-narrow.png') });
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByRole('dialog', { name: 'Model settings' }).count(), 0);
   console.log('Packaged Windows checks passed: native loading, capture, draft reload, dismissal, desktop relaunch, detached server, server crash recovery, isolated renderer.');
 } finally {
   await closeDesktop();

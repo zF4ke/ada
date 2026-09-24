@@ -70,6 +70,7 @@ Teal is the restrained action accent. Warning and danger colors are reserved for
 | Component | Rule |
 | --- | --- |
 | `Icon` | Shared 24px view box, consistent outline stroke, centered by geometry |
+| `BrandIcon` / `ModelBrandIcon` | Bundled maker/provider logo, 28px in model rows and 16px in compact controls; retain the adjacent name |
 | `IconButton` | Required accessible label, quiet or primary treatment, stable square hit target, explicit hover/press/focus/disabled states |
 | `MessageRow` | Readable content column, separate metadata column, clear divider, brief arrival transition |
 | `InlineNotice` | Relevant warning or error with a useful recovery action when one exists |
@@ -77,11 +78,19 @@ Teal is the restrained action accent. Warning and danger colors are reserved for
 
 Use a quiet checkmark and timestamp for acknowledged input. Keep pending and failed delivery explicit. Preserve entered text through errors. A saved receipt does not mean the requested work completed.
 
+Saved inputs can be dismissed from the launcher with a row control revealed on hover or keyboard focus. This is local view state, not deletion, cancellation, or a queue operation. The history control restores dismissed inputs. Unacknowledged inputs retain their delivery status and cannot be hidden this way.
+
+Use icons where they help identify a model, provider, or action. Model rows show the maker's logo; the connection form shows the access provider's logo. Keep the serving endpoint in route text so these identities remain distinct. Preserve each logo's proportions and original colors; render monochrome marks light against the dark glass. Use a neutral model icon when no mark is available. The small [local asset set](../../apps/desktop/src/renderer/design-system/brands/README.md) includes its source and license.
+
+Action icons use the shared outline set. Refresh, connection, test, and stop controls retain direct text labels, with 14px icons and a 6px gap. Icons beside names are decorative to assistive technology; icon-only buttons require a label. Do not replace important names with logos or add a branding icon to the main composer. Brand color identifies a maker, never price, selection, or status.
+
 The top input is the entry point. History grows below it, then scrolls within a bounded area. Dismissing the window preserves work. New surfaces must respect that continuity rather than creating separate copies of task or artifact state.
 
 ## Motion
 
 Native content expansion uses one retargetable height spring, currently stiffness 420 and damping 38 with unit mass. Retarget from the current position and velocity. Preserve the top input's position unless fitting within the display requires movement. User resizing takes priority. Stop animation work while hidden.
+
+After a manual resize, the current view fills the chosen client height. The model panel and conversation own their scrolling. Do not put a fixed height cap on content inside a larger window; cap only the automatic window-size request. Keep intrinsic content measurements separate from the stretched layout to avoid resize feedback. Dismissing the window returns it to automatic sizing for the next opening. Nested notices align with the content inset of their parent rather than adding the global inset a second time.
 
 Renderer baselines are 140ms for control feedback, 180ms for hover, 220ms for press response, and 320ms for content arrival. Use transform and opacity for local effects. Messages enter by 6px and fade in; buttons compress slightly under a press. Stable keyed content must not replay its arrival animation on every update.
 

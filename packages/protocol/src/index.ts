@@ -1,4 +1,5 @@
 export const protocolVersion = 1;
+import type { ModelAttempt, ModelConfiguration, ModelState } from './models.ts';
 export const maxTextLength = 64_000;
 
 export type InputCommand = {
@@ -18,7 +19,7 @@ export type Snapshot = { version: 1; sequence: number; messages: ConversationEve
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
 export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number };
 export type PendingInput = { command: InputCommand; error?: string };
-export type LocalState = { version: 1; draft: string; outbox: PendingInput[] };
+export type LocalState = { version: 1; draft: string; outbox: PendingInput[]; dismissed?: string[] };
 export type DesktopState = {
   connection: 'connecting' | 'connected' | 'disconnected';
   snapshot: Snapshot;
@@ -29,9 +30,17 @@ export type DesktopBridge = {
   state(): Promise<DesktopState>;
   saveDraft(content: string): Promise<void>;
   submit(content: string): Promise<void>;
+  dismissInput(id: string): Promise<void>;
+  restoreInputs(): Promise<void>;
   retry(): Promise<void>;
   hide(): Promise<void>;
   fitContent(height: number, reducedMotion: boolean): Promise<void>;
+  models(refresh?: boolean): Promise<ModelState>;
+  configureModels(configuration: ModelConfiguration): Promise<ModelState>;
+  connectOpenRouter(key: string): Promise<ModelState>;
+  testModel(id: string): Promise<ModelAttempt>;
+  modelAttempt(id: string): Promise<ModelAttempt | null>;
+  cancelModel(id: string): Promise<void>;
   subscribe(listener: (state: DesktopState) => void): () => void;
 };
 

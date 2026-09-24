@@ -4,6 +4,7 @@ import { maxTextLength, type DesktopBridge, type DesktopState } from '../../../.
 import './style.css';
 import { useContentSize } from './use-content-size.ts';
 import { Icon, IconButton, InlineNotice, MessageRow } from './design-system/components.tsx';
+import { ModelPicker } from './models.tsx';
 
 declare global { interface Window { ada: DesktopBridge } }
 
@@ -13,11 +14,12 @@ function App() {
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [modelsOpen, setModelsOpen] = useState(false);
   const submissionInFlight = useRef(false);
   const scroll = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  useContentSize(root, field, draft);
+  useContentSize(root, field, draft, modelsOpen);
   const draftVersion = useRef(0);
   const follow = useRef(true);
   const ready = state !== undefined;
@@ -36,6 +38,7 @@ function App() {
     return () => { alive = false; unsubscribe(); };
   }, []);
   const count = (state?.snapshot.messages.length ?? 0) + (state?.local.outbox.length ?? 0);
+  const dismissed = new Set(state?.local.dismissed ?? []);
   useEffect(() => { if (follow.current) scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); }, [count]);
   async function saveDraft(content: string) {
     setDraft(content); setSaving(true); setError(undefined);
@@ -56,7 +59,7 @@ function App() {
     } catch { setError('Could not save your input. Your text is still here.'); }
     finally { submissionInFlight.current = false; setSubmitting(false); field.current?.focus(); }
   }
-  return <main className="workspace" ref={root}>
+  return <main className="workspace" data-models-open={modelsOpen} ref={root}>
     <header className="compose-area">
       <div className="drag-strip" aria-hidden="true" />
       <form className="composer" onSubmit={event => { event.preventDefault(); void submit(); }}>
@@ -74,14 +77,19 @@ function App() {
           <IconButton icon="close" label="Hide Ada" onClick={() => void window.ada.hide()} />
         </div>
       </form>
+      <ModelPicker connected={state?.connection === 'connected'} onOpenChange={setModelsOpen} trailing={dismissed.size > 0 && <IconButton icon="history" label="Show dismissed inputs" onClick={() => {
+        void window.ada.restoreInputs().catch(() => setError('Could not restore the saved inputs. Try again.'));
+      }} />} />
       {state?.connection === 'disconnected' && <InlineNotice><span>{state.error}</span><button onClick={() => void window.ada.retry()}>Retry</button></InlineNotice>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     </header>
-    <div className="conversation" ref={scroll} onScroll={() => {
+    <div className="conversation" hidden={modelsOpen} ref={scroll} onScroll={() => {
       const view = scroll.current; if (view) follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 50;
     }}>
       <ol className="messages" aria-label="Conversation">
-        {state?.snapshot.messages.map(message => <MessageRow key={message.commandId} metadata={<>
+        {state?.snapshot.messages.filter(message => !dismissed.has(message.commandId)).map(message => <MessageRow key={message.commandId} onDismiss={() => {
+          void window.ada.dismissInput(message.commandId).catch(() => setError('Could not dismiss this input. Try again.'));
+        }} metadata={<>
             <span className="sr-only">Saved</span><Icon name="check" />
             <time dateTime={message.receivedAt}>{new Date(message.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
           </>}>{message.content}</MessageRow>)}

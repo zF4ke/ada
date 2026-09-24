@@ -11,13 +11,14 @@ button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px
    unpainted crescents between the two curves, especially at scaled DPI. */
 .workspace { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--surface-reflection), var(--surface-glass); }
 .compose-area { position: relative; flex: none; background: var(--surface-composer); }
+.workspace[data-models-open=true] .compose-area { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .drag-strip { position: absolute; inset: 0 0 auto; height: 10px; -webkit-app-region: drag; }
-.composer { display: flex; align-items: flex-start; gap: 18px; padding: var(--space-5) var(--space-4) var(--space-5) var(--space-6); min-height: 76px; }
+.composer { display: flex; flex: none; align-items: flex-start; gap: 18px; padding: var(--space-5) var(--space-4) var(--space-5) var(--space-6); min-height: 76px; }
 textarea { flex: 1; min-width: 0; display: block; resize: none; border: 0; outline: none; background: transparent; padding: var(--space-1) 0; font-size: var(--text-input-size); line-height: var(--line-input); color: var(--text-primary); caret-color: var(--caret); scrollbar-width: thin; }
 textarea::placeholder { color: var(--text-placeholder); }
 .composer-actions { display: flex; align-items: center; gap: 10px; height: var(--control-size); }
 .control-divider { height: var(--icon-size); width: 1px; background: var(--border-divider); }
-.conversation { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+.conversation { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
 .messages { list-style: none; margin: 0; padding: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) { .workspace { background: var(--surface-opaque); } }

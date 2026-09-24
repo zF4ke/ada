@@ -1,0 +1,30 @@
+export const modelChoices = [
+  { id: 'qwen/qwen3.8-27b:free', name: 'Qwen 3.8 27B', free: true },
+  { id: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', free: false },
+  { id: 'deepseek/deepseek-v4-flash-0731', name: 'DeepSeek V4 Flash 0731', free: false },
+  { id: 'inclusionai/ling-3.0-flash-vl', name: 'Ling 3.0 Flash VL', free: false },
+  { id: 'xiaomi/mimo-v2.6-pro', name: 'MiMo V2.6 Pro', free: false },
+] as const;
+export const embeddingCandidate = 'openai/text-embedding-3-small';
+export type Price = { input: number | null; output: number | null; baseFree: boolean; other: Record<string, number | null> };
+export type ModelEndpoint = { provider: string; name: string; price: Price; parameters: string[]; contextLength: number };
+export type IntelligenceScore = { value: number; benchmark: string; version: string | null; reasoning: string | null; modelRevision: string; source: string; observedAt: string };
+export type ModelMetadata = {
+  id: string; name: string; observedAt: string; modalities: string[]; endpoints: ModelEndpoint[];
+  intelligence: IntelligenceScore | null; error?: string;
+};
+export type ModelConfiguration = {
+  version: 1;
+  selected: string;
+  routes: { model: string; providers: string[]; charging: 'free' | 'paid' }[];
+  embedding: { model: string; dimensions: number; generation: string; providers: string[] } | null;
+};
+export type ModelState = { configuration: ModelConfiguration; catalog: ModelMetadata[]; embeddingMetadata: ModelMetadata | null; configured: boolean; liveVerified: string[] };
+export type ModelUsage = { inputTokens: number | null; outputTokens: number | null; cost: number | null; accounting: 'observed' | 'unknown' };
+export type ModelAttempt = {
+  id: string; model: string; startedAt: string; endedAt?: string; providerId?: string;
+  status: 'running' | 'complete' | 'limited' | 'refused' | 'failed' | 'interrupted';
+  text: string; usage: ModelUsage; error?: string; continuation?: Record<string, unknown>;
+  finishReason?: string; nativeFinishReason?: string;
+  route?: { configuration: ModelConfiguration['routes'][number]; metadata: ModelMetadata };
+};

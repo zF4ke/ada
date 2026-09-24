@@ -1,7 +1,7 @@
 import { useLayoutEffect, type RefObject } from 'react';
 
 /** Measure intrinsic content, never the animated window, to avoid resize feedback. */
-export function useContentSize(root: RefObject<HTMLElement | null>, field: RefObject<HTMLTextAreaElement | null>, draft: string) {
+export function useContentSize(root: RefObject<HTMLElement | null>, field: RefObject<HTMLTextAreaElement | null>, draft: string, modelsOpen: boolean) {
   useLayoutEffect(() => {
     if (!field.current) return;
     field.current.style.height = '0px';
@@ -28,16 +28,31 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
     const measure = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const composer = element.querySelector('.compose-area')!;
+        const composer = element.querySelector('.composer')!;
+        const bar = element.querySelector('.model-bar')!;
+        const barStyle = getComputedStyle(bar);
+        const chrome = composer.getBoundingClientRect().height + bar.getBoundingClientRect().height + parseFloat(barStyle.marginTop) + parseFloat(barStyle.marginBottom);
+        const notices = [...element.querySelectorAll('.compose-area > .inline-notice')].reduce((height, notice) => {
+          const style = getComputedStyle(notice);
+          return height + notice.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
+        }, 0);
+        const panel = element.querySelector('.model-panel-content');
         const messages = element.querySelector('.messages');
-        const height = composer.getBoundingClientRect().height + Math.min(messages?.scrollHeight ?? 0, 420);
+        const height = chrome + notices + (modelsOpen ? Math.min(panel?.scrollHeight ?? 0, 440) + 1 : Math.min(messages?.scrollHeight ?? 0, 420));
         void window.ada.fitContent(height, motion.matches).catch(() => undefined);
       });
     };
     const observer = new ResizeObserver(measure);
-    element.querySelectorAll('.compose-area, .messages').forEach(child => observer.observe(child));
+    const observe = () => {
+      observer.disconnect();
+      element.querySelectorAll('.composer, .model-bar, .model-panel-content, .messages, .compose-area > .inline-notice').forEach(child => observer.observe(child));
+      measure();
+    };
+    const changes = new MutationObserver(observe);
+    changes.observe(element, { childList: true, subtree: true });
+    observe();
     motion.addEventListener('change', measure);
     measure();
-    return () => { observer.disconnect(); cancelAnimationFrame(frame); motion.removeEventListener('change', measure); };
-  }, [root]);
+    return () => { changes.disconnect(); observer.disconnect(); cancelAnimationFrame(frame); motion.removeEventListener('change', measure); };
+  }, [root, modelsOpen]);
 }

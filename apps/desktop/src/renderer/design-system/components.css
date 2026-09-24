@@ -35,6 +35,11 @@
 .receipt { color: var(--text-muted); font-size: var(--text-meta-size); display: flex; align-items: center; gap: 7px; padding-top: 5px; line-height: 14px; font-variant-numeric: tabular-nums; }
 .receipt .ui-icon { width: 12px; height: 12px; color: var(--text-success); }
 .pending .receipt { color: var(--text-warning); max-width: 160px; }
+.message-aside { display: flex; align-items: flex-start; gap: var(--space-2); }
+.message-dismiss { width: 24px; height: 24px; opacity: 0; }
+.message-dismiss .ui-icon { width: 14px; height: 14px; }
+.message:hover .message-dismiss, .message:focus-within .message-dismiss { opacity: 1; }
+@media (hover: none) { .message-dismiss { opacity: .8; } }
 .inline-notice { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); font-size: var(--text-status-size); margin: 0 var(--space-6) var(--space-4); }
 .inline-notice-warning { color: var(--text-warning); }
 .inline-notice-danger { color: var(--text-danger); }

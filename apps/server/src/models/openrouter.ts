@@ -1,0 +1,141 @@
+import Ajv from 'ajv';
+import type { ModelUsage } from '../../../../packages/protocol/src/models.ts';
+import { ModelError, number, object } from './json.ts';
+import { readSse } from './sse.ts';
+import type { ChatMessage, ToolSchema } from './request.ts';
+export type { ChatMessage, ToolSchema } from './request.ts';
+
+export type ModelStreamEvent =
+  | { kind: 'identity'; id: string }
+  | { kind: 'text'; text: string }
+  | { kind: 'usage'; usage: ModelUsage }
+  | { kind: 'result'; status: 'complete' | 'limited' | 'refused'; finishReason: string; nativeFinishReason?: string; continuation: Record<string, unknown>; tools: { id: string; name: string; arguments: Record<string, unknown> }[] };
+export const unknownUsage = (): ModelUsage => ({ inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' });
+export function parseUsage(value: unknown): ModelUsage {
+  const raw = object(value), cost = number(raw.cost);
+  return { inputTokens: number(raw.prompt_tokens), outputTokens: number(raw.completion_tokens), cost, accounting: cost === null ? 'unknown' : 'observed' };
+}
+export function mergeUsage(previous: ModelUsage, next: ModelUsage): ModelUsage {
+  const cost = next.cost ?? previous.cost;
+  return { inputTokens: next.inputTokens ?? previous.inputTokens, outputTokens: next.outputTokens ?? previous.outputTokens,
+    cost, accounting: cost === null ? 'unknown' : 'observed' };
+}
+function responseError(status: number): ModelError {
+  const code = status === 401 || status === 403 ? 'authentication' : status === 402 ? 'credit_exhausted' : status === 429 ? 'rate_limited' : 'provider_error';
+  return new ModelError(code, status === 401 || status === 403 ? 'Check your OpenRouter API key.' : status === 402 ? 'OpenRouter credits are unavailable.' : status === 429 ? 'This route is rate limited. Try again later.' : `The model provider returned HTTP ${status}.`, status >= 500);
+}
+
+/** A direct model transport. Produces tool proposals and never executes them. */
+export class OpenRouter {
+  constructor(private readonly transport: typeof fetch = fetch) {}
+  async *chat(request: { model: string; messages: ChatMessage[]; provider: Record<string, unknown>; tools?: ToolSchema[] }, key: string, signal: AbortSignal): AsyncGenerator<ModelStreamEvent> {
+    const validators = new Map((request.tools ?? []).map(tool => [tool.function.name, new Ajv({ allErrors: true, strict: false }).compile(tool.function.parameters)]));
+    const response = await this.transport('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-OpenRouter-Title': 'Ada' },
+      body: JSON.stringify({ ...request, stream: true, stream_options: { include_usage: true }, plugins: [], service_tier: 'default',
+        ...(request.tools?.length ? {} : { tools: undefined }) }), signal, redirect: 'error',
+    });
+    if (!response.ok) throw responseError(response.status);
+    if (!response.body || !response.headers.get('content-type')?.includes('text/event-stream')) throw new ModelError('invalid_stream', 'The provider did not return an event stream.');
+    let id: string | undefined, text = '', refusal = '', reasoningText = '', finish: string | undefined, nativeFinish: string | undefined, done = false;
+    const reasoning: unknown[] = [];
+    const calls = new Map<number, { id: string; name: string; arguments: string }>();
+    for await (const data of readSse(response.body)) {
+      if (data === '[DONE]') { done = true; break; }
+      let frame: Record<string, unknown>;
+      try { frame = object(JSON.parse(data)); } catch { throw new ModelError('invalid_stream', 'The provider sent an invalid event.'); }
+      if (frame.error) {
+        const error = object(frame.error);
+        throw new ModelError('provider_error', `The provider interrupted this response${typeof error.code === 'number' ? ` (${error.code})` : ''}.`);
+      }
+      if (typeof frame.id === 'string') {
+        if (id && id !== frame.id) throw new ModelError('invalid_stream', 'The provider changed response identity.');
+        if (!id) { id = frame.id; yield { kind: 'identity', id }; }
+      }
+      if (frame.usage) yield { kind: 'usage', usage: parseUsage(frame.usage) };
+      const choices = frame.choices;
+      if (!Array.isArray(choices)) continue;
+      for (const value of choices) {
+        const choice = object(value);
+        if (choice.index !== 0) throw new ModelError('invalid_stream', 'Unexpected response choice.');
+        const delta = choice.delta ? object(choice.delta) : {};
+        if (typeof delta.content === 'string' && delta.content) {
+          if (finish) throw new ModelError('invalid_stream', 'Content arrived after termination.');
+          text += delta.content; yield { kind: 'text', text: delta.content };
+        }
+        if (finish && (delta.refusal || delta.reasoning || (Array.isArray(delta.reasoning_details) && delta.reasoning_details.length))) throw new ModelError('invalid_stream', 'Response data arrived after termination.');
+        if (typeof delta.refusal === 'string') refusal += delta.refusal;
+        if (typeof delta.reasoning === 'string') reasoningText += delta.reasoning;
+        // OpenRouter documents continuation as the complete, ordered chunk sequence.
+        if (Array.isArray(delta.reasoning_details)) reasoning.push(...delta.reasoning_details);
+        for (const rawCall of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
+          if (finish) throw new ModelError('invalid_stream', 'Tool data arrived after termination.');
+          const call = object(rawCall), index = call.index;
+          if (!Number.isSafeInteger(index) || Number(index) < 0) throw new ModelError('invalid_stream', 'Invalid tool index.');
+          const current = calls.get(Number(index)) ?? { id: '', name: '', arguments: '' };
+          if (typeof call.id === 'string') { if (current.id && current.id !== call.id) throw new ModelError('invalid_stream', 'Tool identity changed.'); current.id = call.id; }
+          const fn = call.function ? object(call.function) : {};
+          if (typeof fn.name === 'string') current.name += fn.name;
+          if (typeof fn.arguments === 'string') current.arguments += fn.arguments;
+          if (current.arguments.length > 4_000_000) throw new ModelError('invalid_stream', 'Tool arguments exceeded the transport limit.');
+          calls.set(Number(index), current);
+        }
+        if (typeof choice.finish_reason === 'string') {
+          if (finish && finish !== choice.finish_reason) throw new ModelError('invalid_stream', 'Conflicting termination reasons.');
+          finish = choice.finish_reason;
+        }
+        if (typeof choice.native_finish_reason === 'string') nativeFinish = choice.native_finish_reason;
+      }
+    }
+    if (!done || !id || !finish) throw new ModelError('incomplete_stream', 'The response ended before completion. Partial output is retained.');
+    if (!['stop', 'tool_calls', 'length', 'content_filter'].includes(finish)) throw new ModelError('invalid_stream', 'Unsupported response termination.');
+    const tools: { id: string; name: string; arguments: Record<string, unknown> }[] = [];
+    if (finish === 'tool_calls') {
+      if (!calls.size) throw new ModelError('invalid_tool', 'The provider ended without its proposed tools.');
+      const identities = new Set<string>();
+      for (const call of calls.values()) {
+        let args: Record<string, unknown>;
+        try { args = object(JSON.parse(call.arguments)); } catch { throw new ModelError('invalid_tool', 'Tool arguments were incomplete or invalid.'); }
+        const validate = validators.get(call.name);
+        if (!call.id || identities.has(call.id) || !validate || !validate(args)) throw new ModelError('invalid_tool', 'The proposed tool did not match its schema.');
+        identities.add(call.id); tools.push({ id: call.id, name: call.name, arguments: args });
+      }
+    } else if (finish === 'stop' && calls.size) throw new ModelError('invalid_tool', 'Tools arrived without a tool-call termination.');
+    yield { kind: 'result', status: refusal || finish === 'content_filter' ? 'refused' : finish === 'length' ? 'limited' : 'complete', tools, finishReason: finish, nativeFinishReason: nativeFinish,
+      continuation: { role: 'assistant', content: text || null, ...(refusal ? { refusal } : {}),
+        ...(reasoningText ? { reasoning: reasoningText } : {}),
+        ...(reasoning.length ? { reasoning_details: reasoning } : {}),
+        ...(calls.size ? { tool_calls: [...calls.values()].map(call => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } })) } : {}) } };
+  }
+  async usage(id: string, key: string, signal: AbortSignal) {
+    const response = await this.transport(`https://openrouter.ai/api/v1/generation?id=${encodeURIComponent(id)}`, {
+      headers: { Authorization: `Bearer ${key}` }, redirect: 'error', signal,
+    });
+    if (!response.ok) throw responseError(response.status);
+    const data = object(object(await response.json()).data);
+    if (data.id !== id) throw new ModelError('invalid_accounting', 'Usage did not match this model response.');
+    return parseUsage({ prompt_tokens: data.native_tokens_prompt ?? data.tokens_prompt,
+      completion_tokens: data.native_tokens_completion ?? data.tokens_completion, cost: data.total_cost });
+  }
+  async embed(request: { model: string; input: string[]; dimensions: number; generation: string; provider: Record<string, unknown> }, key: string, signal: AbortSignal) {
+    if (!request.input.length || !Number.isSafeInteger(request.dimensions) || request.dimensions < 1 || !request.generation) throw new ModelError('invalid_embedding', 'Invalid embedding configuration.');
+    const response = await this.transport('https://openrouter.ai/api/v1/embeddings', {
+      method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-OpenRouter-Title': 'Ada' },
+      body: JSON.stringify({ model: request.model, input: request.input, dimensions: request.dimensions, encoding_format: 'float', provider: request.provider }), signal, redirect: 'error',
+    });
+    if (!response.ok) throw responseError(response.status);
+    const body = object(await response.json());
+    if (body.error || body.model !== request.model || !Array.isArray(body.data) || body.data.length !== request.input.length) throw new ModelError('invalid_embedding', 'The embedding response did not match the request.');
+    const vectors: number[][] = Array.from({ length: request.input.length });
+    for (const raw of body.data) {
+      const row = object(raw), index = row.index, vector = row.embedding;
+      if (!Number.isSafeInteger(index) || Number(index) < 0 || Number(index) >= vectors.length || vectors[Number(index)] ||
+          !Array.isArray(vector) || vector.length !== request.dimensions || !vector.every(value => typeof value === 'number' && Number.isFinite(value))) {
+        throw new ModelError('invalid_embedding', 'Embedding dimensions or indices did not match the configured generation.');
+      }
+      vectors[Number(index)] = vector;
+    }
+    return { model: request.model, generation: request.generation, dimensions: request.dimensions, vectors,
+      usage: body.usage ? parseUsage(body.usage) : unknownUsage() };
+  }
+}

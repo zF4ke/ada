@@ -2,6 +2,7 @@ import { Worker } from 'node:worker_threads';
 import { join } from 'node:path';
 import type { InputCommand, ConversationEvent, Snapshot, RuntimeInfo } from '../../../packages/protocol/src/index.ts';
 import type { StoreRequest } from './worker.ts';
+import type { ModelAttempt, ModelConfiguration } from '../../../packages/protocol/src/models.ts';
 
 type Request = StoreRequest extends infer R ? R extends StoreRequest ? Omit<R, 'id'> : never : never;
 export class Persistence {
@@ -37,5 +38,11 @@ export class Persistence {
   accept(command: InputCommand) { return this.request<ConversationEvent>({ kind: 'accept', command }); }
   snapshot() { return this.request<Snapshot>({ kind: 'snapshot' }); }
   events(after: number) { return this.request<ConversationEvent[]>({ kind: 'events', after }); }
+  modelConfiguration() { return this.request<ModelConfiguration | undefined>({ kind: 'modelConfiguration' }); }
+  saveModelConfiguration(configuration: ModelConfiguration) { return this.request<void>({ kind: 'saveModelConfiguration', configuration }); }
+  modelAttempt(attemptId: string) { return this.request<ModelAttempt | undefined>({ kind: 'modelAttempt', attemptId }); }
+  beginModelAttempt(attempt: ModelAttempt, fingerprint: string) { return this.request<{ attempt: ModelAttempt; created: boolean }>({ kind: 'beginModelAttempt', attempt, fingerprint }); }
+  saveModelAttempt(attempt: ModelAttempt) { return this.request<void>({ kind: 'saveModelAttempt', attempt }); }
+  recoverModelAttempts() { return this.request<void>({ kind: 'recoverModelAttempts' }); }
   async close() { await this.worker.terminate(); }
 }

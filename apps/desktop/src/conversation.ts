@@ -24,12 +24,29 @@ export class ConversationClient extends EventEmitter {
     this.publish();
     this.deliverPending();
   }
+  async dismissInput(id: string) {
+    if (!this.snapshot.messages.some(message => message.commandId === id)) throw new Error('Only saved inputs can be dismissed.');
+    await this.local.change(state => ({ ...state, dismissed: [...new Set([...(state.dismissed ?? []), id])] }));
+    this.publish();
+  }
+  async restoreInputs() {
+    await this.local.change(state => ({ ...state, dismissed: [] }));
+    this.publish();
+  }
   start() {
     if (this.runner) return;
     if (this.lifetime.signal.aborted) this.lifetime = new AbortController();
     this.runner = this.run().finally(() => { this.runner = undefined; });
   }
   retry() { this.problem = undefined; this.start(); this.requestController?.abort(); }
+  async modelRequest<T>(path: string, payload?: unknown, post = false): Promise<T> {
+    const response = await this.request(`/v1/models${path}`, { ...(post ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload ?? {}) } : {}),
+      signal: AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(45_000)]) });
+    const value = await response.json() as { message?: string };
+    if (response.status === 404) throw new Error('Ada’s background server is still running an older version.');
+    if (!response.ok) throw new Error(value.message ?? 'Model settings are unavailable.');
+    return value as T;
+  }
   async dispose() {
     this.lifetime.abort();
     this.requestController?.abort();

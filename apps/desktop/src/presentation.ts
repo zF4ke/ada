@@ -9,6 +9,7 @@ export function attachPresentation(view: BrowserWindow) {
   let velocity = 0;
   let lastFrame = 0;
   let directResize = false;
+  let manualSize = false;
   const cancel = () => { clearTimeout(timer); timer = undefined; };
   const applyHeight = (height: number) => {
     const bounds = view.getBounds();
@@ -31,9 +32,9 @@ export function attachPresentation(view: BrowserWindow) {
   };
   const fit = (height: number, reducedMotion: boolean) => {
     if (!Number.isFinite(height) || typeof reducedMotion !== 'boolean') throw new Error('Invalid window measurement.');
-    if (directResize) return;
     const frameHeight = view.getBounds().height - view.getContentBounds().height;
     target = Math.max(76, Math.min(Math.ceil(height) + frameHeight, 620));
+    if (directResize || manualSize) return;
     if (reducedMotion || !view.isVisible()) {
       cancel(); position = target; velocity = 0; applyHeight(target); return;
     }
@@ -48,9 +49,9 @@ export function attachPresentation(view: BrowserWindow) {
   nativeTheme.themeSource = 'dark';
   updateMaterial();
   nativeTheme.on('updated', updateMaterial);
-  view.on('will-resize', () => { directResize = true; cancel(); velocity = 0; });
+  view.on('will-resize', () => { directResize = true; manualSize = true; cancel(); velocity = 0; });
   view.on('resized', () => { directResize = false; position = view.getBounds().height; });
-  view.on('hide', () => { cancel(); position = target; velocity = 0; applyHeight(target); });
+  view.on('hide', () => { cancel(); manualSize = false; position = target; velocity = 0; applyHeight(target); });
   view.on('closed', () => { cancel(); nativeTheme.off('updated', updateMaterial); });
   return { fit };
 }

@@ -20,6 +20,7 @@ export class LocalStateStore {
       throw new Error('The saved draft could not be read. It has been left untouched.');
     }
     for (const entry of value.outbox) parseInput(entry.command);
+    if (value.dismissed !== undefined && (!Array.isArray(value.dismissed) || !value.dismissed.every(id => typeof id === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)))) throw new Error('The saved view state could not be read. It has been left untouched.');
     this.value = value;
     this.latestDraft = value.draft;
   }

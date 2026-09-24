@@ -5,11 +5,26 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Persistence } from './persistence.ts';
 import { CommandError, parseInput, type Connection } from '../../../packages/protocol/src/index.ts';
+import { ModelService } from './models/service.ts';
+import { ModelError } from './models/json.ts';
+
+async function readJson(request: import('node:http').IncomingMessage) {
+  if (request.headers['content-type'] !== 'application/json') throw new ModelError('invalid_request', 'Expected JSON.');
+  const chunks: Buffer[] = []; let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > 400_000) throw new ModelError('invalid_request', 'Request is too large.');
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+}
 
 export async function startServer(dataDirectory: string) {
   await mkdir(dataDirectory, { recursive: true });
   const persistence = new Persistence(join(dataDirectory, 'ada.sqlite'));
   const runtime = await persistence.ready.catch(async error => { await persistence.close(); throw error; });
+  const models = new ModelService(persistence, dataDirectory);
+  await models.initialize().catch(async error => { await persistence.close(); throw error; });
   const token = randomBytes(32).toString('hex');
   const instanceId = randomUUID();
   const changes = new EventEmitter();
@@ -29,7 +44,23 @@ export async function startServer(dataDirectory: string) {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     try {
       if (request.method === 'GET' && url.pathname === '/v1/health') {
-        answer(response, 200, { version: 1, instanceId, runtime });
+        answer(response, 200, { version: 1, instanceId, runtime, features: ['models'] });
+      } else if (request.method === 'GET' && url.pathname === '/v1/models') {
+        answer(response, 200, models.state());
+      } else if (request.method === 'POST' && url.pathname === '/v1/models/refresh') {
+        answer(response, 200, await models.refresh());
+      } else if (request.method === 'POST' && url.pathname === '/v1/models/configuration') {
+        answer(response, 200, await models.configure(await readJson(request)));
+      } else if (request.method === 'POST' && url.pathname === '/v1/models/key') {
+        answer(response, 200, await models.connect(await readJson(request)));
+      } else if (request.method === 'POST' && url.pathname === '/v1/models/invoke') {
+        answer(response, 200, await models.invoke(await readJson(request)));
+      } else if (request.method === 'GET' && url.pathname === '/v1/models/attempt') {
+        answer(response, 200, await models.attempt(url.searchParams.get('id') ?? '') ?? null);
+      } else if (request.method === 'POST' && url.pathname === '/v1/models/cancel') {
+        const id = await readJson(request);
+        if (typeof id !== 'string') throw new ModelError('invalid_request', 'Invalid attempt.');
+        models.cancel(id); answer(response, 200, { requested: true });
       } else if (request.method === 'GET' && url.pathname === '/v1/conversation') {
         answer(response, 200, await persistence.snapshot());
       } else if (request.method === 'POST' && url.pathname === '/v1/input') {
@@ -81,6 +112,7 @@ export async function startServer(dataDirectory: string) {
         void pump();
       } else answer(response, 404, { error: 'not_found' });
     } catch (error) {
+      if (error instanceof ModelError) { answer(response, 400, { error: error.code, message: error.message }); return; }
       const code = error instanceof CommandError ? error.code : error instanceof Error ? error.message : '';
       const status = code === 'conflict' ? 409 : error instanceof SyntaxError || code === 'invalid_input' ? 400 : 503;
       answer(response, status, { error: status === 503 ? 'storage_unavailable' : code || 'invalid_json' });
@@ -95,6 +127,7 @@ export async function startServer(dataDirectory: string) {
     connection,
     runtime,
     async close() {
+      await models.close();
       for (const stream of streams) stream.destroy();
       await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
       await persistence.close();

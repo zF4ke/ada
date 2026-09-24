@@ -1,0 +1,5 @@
+.brand-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 28px; width: 28px; height: 28px; color: var(--text-body); }
+.brand-icon img { display: block; width: 100%; height: 100%; object-fit: contain; user-select: none; }
+.brand-icon .brand-monochrome { filter: invert(1); opacity: .9; }
+.brand-icon-compact { flex-basis: 16px; width: 16px; height: 16px; }
+@media (forced-colors: active) { .brand-icon { forced-color-adjust: none; } }

@@ -11,6 +11,8 @@ const appDirectory = join(root, 'resources/app');
 await mkdir(appDirectory, { recursive: true });
 await writeFile(join(appDirectory, 'package.json'), JSON.stringify({ name: 'ada', version: '0.1.0', main: 'main.cjs' }));
 await cp('dist/desktop', appDirectory, { recursive: true });
+await mkdir(join(appDirectory, 'licenses'), { recursive: true });
+await copyFile('apps/desktop/src/renderer/design-system/brands/LICENSE', join(appDirectory, 'licenses/lobe-icons.txt'));
 await cp('dist/server', join(root, 'resources/server'), { recursive: true });
 await copyFile(process.execPath, join(root, 'resources/server/node.exe'));
 const copied = new Set();
@@ -25,5 +27,6 @@ async function copyDependency(name) {
 await copyDependency('better-sqlite3');
 await copyDependency('sqlite-vec');
 await copyDependency('sqlite-vec-windows-x64');
+await copyDependency('ajv');
 await copyFile(join(root, 'electron.exe'), join(root, 'Ada.exe'));
 console.log(`Portable Windows build: ${root}/Ada.exe`);

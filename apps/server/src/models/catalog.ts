@@ -1,0 +1,104 @@
+import { modelChoices, embeddingCandidate, type ModelMetadata, type ModelEndpoint, type Price, type ModelConfiguration } from '../../../../packages/protocol/src/models.ts';
+import { ModelError, number, object, strings } from './json.ts';
+
+const api = 'https://openrouter.ai/api/v1';
+export const metadataLifetime = 15 * 60_000;
+export function parsePrice(value: unknown): Price {
+  const raw = object(value);
+  const discount = raw.discount === undefined ? 0 : number(raw.discount);
+  const adjusted = (value: unknown) => { const amount = number(value); return amount === null || discount === null || discount > 1 ? null : amount * (1 - discount); };
+  const baseFree = number(raw.prompt) === 0 && number(raw.completion) === 0 && Object.entries(raw).filter(([key]) => key !== 'discount').every(([, value]) => number(value) === 0);
+  return { input: adjusted(raw.prompt), output: adjusted(raw.completion), baseFree, other: Object.fromEntries(
+    Object.entries(raw).filter(([key]) => !['prompt', 'completion', 'discount'].includes(key)).map(([key, value]) => [key, adjusted(value)])) };
+}
+export function isFree(endpoint: ModelEndpoint) {
+  return endpoint.price.baseFree && endpoint.price.input === 0 && endpoint.price.output === 0 && Object.values(endpoint.price.other).every(value => value === 0);
+}
+export function parseMetadata(id: string, catalog: unknown, endpointData: unknown, now = new Date().toISOString()): ModelMetadata {
+  const model = object(catalog), detail = object(endpointData), architecture = object(model.architecture);
+  const endpoints = (Array.isArray(detail.endpoints) ? detail.endpoints : []).filter(value => Number(object(value).status ?? 0) >= 0).map(value => {
+    const endpoint = object(value);
+    if (typeof endpoint.tag !== 'string' || !endpoint.tag) throw new ModelError('metadata_invalid', 'Provider identity is missing.');
+    return { provider: endpoint.tag, name: String(endpoint.name ?? endpoint.tag), price: parsePrice(endpoint.pricing),
+      parameters: strings(endpoint.supported_parameters), contextLength: number(endpoint.context_length) ?? 0 };
+  });
+  // Missing benchmark version/reasoning stays unknown; it is not inferred from a related model.
+  const benchmarks = model.benchmarks ? object(model.benchmarks) : {};
+  const aa = benchmarks.artificial_analysis ? object(benchmarks.artificial_analysis) : {};
+  const score = number(aa.intelligence_index);
+  return { id, name: String(model.name ?? id), observedAt: now, modalities: strings(architecture.input_modalities), endpoints,
+    intelligence: score === null ? null : { value: score, benchmark: 'Artificial Analysis Intelligence Index via OpenRouter',
+      version: typeof aa.version === 'string' ? aa.version : null, reasoning: typeof aa.reasoning === 'string' ? aa.reasoning : null,
+      modelRevision: String(model.canonical_slug ?? id), source: `${api}/models`, observedAt: now } };
+}
+export class ModelCatalog {
+  private entries: ModelMetadata[] = [];
+  private embeddingEntry: ModelMetadata | null = null;
+  private refreshing?: Promise<ModelMetadata[]>;
+  constructor(private readonly transport: typeof fetch = fetch) {}
+  read() { return structuredClone(this.entries); }
+  readEmbedding() { return structuredClone(this.embeddingEntry); }
+  refresh(): Promise<ModelMetadata[]> {
+    if (this.refreshing) return this.refreshing;
+    this.refreshing = Promise.all([this.load(), this.loadEmbedding()]).then(([models]) => models).finally(() => { this.refreshing = undefined; });
+    return this.refreshing;
+  }
+  private async get(path: string) {
+    const response = await this.transport(`${api}${path}`, { signal: AbortSignal.timeout(15_000), redirect: 'error' });
+    if (!response.ok) throw new ModelError('metadata_unavailable', 'Could not refresh model information.');
+    return object(await response.json()).data;
+  }
+  private async load() {
+    const data = await this.get('/models');
+    if (!Array.isArray(data)) throw new ModelError('metadata_invalid', 'Invalid model catalog.');
+    this.entries = await Promise.all(modelChoices.map(async choice => {
+      try {
+        const raw = data.find(value => object(value).id === choice.id);
+        if (!raw) throw new Error('Missing model.');
+        return parseMetadata(choice.id, raw, await this.get(`/models/${choice.id}/endpoints`));
+      } catch {
+        const prior = this.entries.find(entry => entry.id === choice.id);
+        return { ...(prior ?? { id: choice.id, name: choice.name, observedAt: '', modalities: [], endpoints: [], intelligence: null }), error: 'Metadata unavailable' };
+      }
+    }));
+    return this.read();
+  }
+  private async loadEmbedding() {
+    try {
+      const data = await this.get('/embeddings/models');
+      const model = Array.isArray(data) ? data.find(value => object(value).id === embeddingCandidate) : undefined;
+      if (!model) throw new Error('Missing embedding model.');
+      this.embeddingEntry = parseMetadata(embeddingCandidate, model, await this.get(`/models/${embeddingCandidate}/endpoints`));
+    } catch {
+      this.embeddingEntry = { ...(this.embeddingEntry ?? { id: embeddingCandidate, name: 'Text embedding 3 small', observedAt: '', modalities: [], endpoints: [], intelligence: null }), error: 'Metadata unavailable' };
+    }
+  }
+  async admit(configuration: ModelConfiguration, model: string, capabilities: { tools: boolean; images: boolean }) {
+    const route = configuration.routes.find(route => route.model === model);
+    if (!route || !route.providers.length) throw new ModelError('model_disabled', 'Enable this model before using it.');
+    // Refresh before admission; a failed refresh never authorizes from old zero prices.
+    await this.refresh();
+    const metadata = this.entries.find(entry => entry.id === model);
+    if (!metadata || metadata.error || Date.now() - Date.parse(metadata.observedAt) > metadataLifetime) throw new ModelError('metadata_unavailable', 'Current route pricing could not be verified.');
+    if (capabilities.images && !metadata.modalities.includes('image')) throw new ModelError('capability_unavailable', 'This model does not support images.');
+    const endpoints = metadata.endpoints.filter(endpoint => route.providers.includes(endpoint.provider));
+    if (endpoints.length !== route.providers.length || endpoints.some(endpoint => capabilities.tools && !endpoint.parameters.includes('tools'))) {
+      throw new ModelError('route_unavailable', 'The configured provider route does not support this request.');
+    }
+    if (route.charging === 'free' && endpoints.some(endpoint => !isFree(endpoint))) throw new ModelError('price_changed', 'This route is no longer verified free. Your work is retained.');
+    return { only: route.providers, order: route.providers, allow_fallbacks: false, require_parameters: true,
+      ...(route.charging === 'free' ? { max_price: { prompt: '0', completion: '0', request: '0', image: '0', audio: '0' } } : {}) };
+  }
+  async admitEmbedding(configuration: NonNullable<ModelConfiguration['embedding']>) {
+    const data = await this.get('/embeddings/models');
+    if (configuration.model !== embeddingCandidate || !Array.isArray(data) || !data.some(value => object(value).id === configuration.model)) {
+      throw new ModelError('embedding_unavailable', 'The configured embedding model is unavailable.');
+    }
+    const detail = object(await this.get(`/models/${configuration.model}/endpoints`));
+    const endpoints = Array.isArray(detail.endpoints) ? detail.endpoints.map(object) : [];
+    if (configuration.providers.some(provider => !endpoints.some(endpoint => endpoint.tag === provider && Number(endpoint.status ?? 0) >= 0 && number(object(endpoint.pricing).prompt) !== null))) {
+      throw new ModelError('embedding_unavailable', 'The configured embedding provider or pricing is unavailable.');
+    }
+    return { only: configuration.providers, order: configuration.providers, allow_fallbacks: false, require_parameters: true };
+  }
+}

@@ -1,0 +1,242 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { OpenRouter, type ModelStreamEvent } from '../apps/server/src/models/openrouter.ts';
+import { ModelCatalog, parsePrice } from '../apps/server/src/models/catalog.ts';
+import { defaultConfiguration, ModelService, validateConfiguration } from '../apps/server/src/models/service.ts';
+import { modelChoices } from '../packages/protocol/src/models.ts';
+import { ModelCredentials } from '../apps/server/src/models/credentials.ts';
+import { Persistence } from '../apps/server/src/persistence.ts';
+import { ConversationStore } from '../apps/server/src/store.ts';
+import { parseModelRequest } from '../apps/server/src/models/request.ts';
+
+function stream(events: unknown[], terminate = true) {
+  const bytes = new TextEncoder().encode(': keepalive\r\n\r\n' + events.map(event => `data: ${JSON.stringify(event)}\r\n\r\n`).join('') + (terminate ? 'data: [DONE]\r\n\r\n' : ''));
+  let index = 0;
+  return new Response(new ReadableStream({ pull(controller) { if (index === bytes.length) controller.close(); else controller.enqueue(bytes.slice(index, ++index)); } }), { headers: { 'Content-Type': 'text/event-stream' } });
+}
+const frame = (delta: unknown, finish: string | null = null) => ({ id: 'gen-one', choices: [{ index: 0, delta, finish_reason: finish }] });
+async function collect(adapter: OpenRouter, tools?: Parameters<OpenRouter['chat']>[0]['tools']) {
+  const result: ModelStreamEvent[] = [];
+  for await (const event of adapter.chat({ model: modelChoices[0].id, messages: [{ role: 'user', content: 'A test' }], provider: {}, tools }, 'fixture-key', new AbortController().signal)) result.push(event);
+  return result;
+}
+test('fragmented UTF-8, comments, repeated finish and accounting frames retain one response', async () => {
+  const usage = { prompt_tokens: 10, completion_tokens: 3, cost: .001 };
+  const adapter = new OpenRouter(async (_url, options) => {
+    const request = JSON.parse(String(options?.body));
+    assert.equal(request.tools, undefined); assert.equal(request.tool_choice, undefined);
+    assert.deepEqual(request.plugins, []); assert.equal(request.service_tier, 'default');
+    return stream([frame({ content: 'Café 日本語' }), frame({}, 'stop'), { ...frame({}, 'stop'), usage }, { choices: [], usage }]);
+  });
+  const result = await collect(adapter);
+  assert.equal(result.filter(event => event.kind === 'result').length, 1);
+  assert.equal(result.find(event => event.kind === 'text')?.text, 'Café 日本語');
+  const observations = result.filter(event => event.kind === 'usage');
+  assert.equal(observations.at(-1)?.usage.cost, .001);
+  assert.equal(result.at(-1)?.kind, 'result');
+});
+test('HTTP 200 errors, abrupt EOF and output limits do not become successful complete output', async () => {
+  await assert.rejects(() => collect(new OpenRouter(async () => stream([frame({ content: 'Partial' }), { error: { code: 503, message: 'secret request data must not escape' } }]))), /interrupted/);
+  await assert.rejects(() => collect(new OpenRouter(async () => stream([frame({ content: 'Partial' }), frame({}, 'stop')], false))), /before completion/);
+  const limited = await collect(new OpenRouter(async () => stream([frame({ content: 'Partial' }), frame({}, 'length')])));
+  const limitedResult = limited.at(-1);
+  assert.equal(limitedResult?.kind === 'result' && limitedResult.status, 'limited');
+  const refused = await collect(new OpenRouter(async () => stream([frame({ refusal: 'Cannot comply' }), frame({}, 'stop')])));
+  const refusedResult = refused.at(-1);
+  assert.equal(refusedResult?.kind === 'result' && refusedResult.status, 'refused');
+});
+test('tool arguments are assembled and schema checked without running any tools', async () => {
+  const tools = [{ type: 'function' as const, function: { name: 'read_note', description: 'Read a note', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } } }];
+  const adapter = new OpenRouter(async () => stream([
+    frame({ tool_calls: [{ index: 0, id: 'call-one', function: { name: 'read_note', arguments: '{"id":' } }] }),
+    frame({ tool_calls: [{ index: 0, function: { arguments: '"note-one"}' } }] }), frame({}, 'tool_calls'),
+  ]));
+  const result = (await collect(adapter, tools)).at(-1);
+  assert.equal(result?.kind, 'result');
+  if (result?.kind === 'result') assert.deepEqual(result.tools, [{ id: 'call-one', name: 'read_note', arguments: { id: 'note-one' } }]);
+  for (const args of ['{"id":', '{"id":123}', '{"id":"valid","extra":true}']) {
+    await assert.rejects(() => collect(new OpenRouter(async () => stream([frame({ tool_calls: [{ index: 0, id: 'call-one', function: { name: 'read_note', arguments: args } }] }), frame({}, 'tool_calls')])), tools));
+  }
+});
+test('embeddings are reordered by index, bound to a generation, and reject invalid vectors', async () => {
+  const request = { model: 'openai/text-embedding-3-small', input: ['a', 'b'], dimensions: 2, generation: 'index-v1', provider: {} };
+  const rows = [{ index: 1, embedding: [3, 4] }, { index: 0, embedding: [1, 2] }];
+  const adapter = new OpenRouter(async () => Response.json({ model: request.model, data: rows }));
+  const result = await adapter.embed(request, 'fixture-key', new AbortController().signal);
+  assert.deepEqual(result.vectors, [[1, 2], [3, 4]]); assert.equal(result.generation, 'index-v1'); assert.equal(result.usage.cost, null);
+  for (const data of [[rows[0], rows[0]], [{ index: 0, embedding: [1] }, rows[1]], [{ index: 4, embedding: [1, 2] }, rows[1]]]) {
+    await assert.rejects(() => new OpenRouter(async () => Response.json({ model: request.model, data })).embed(request, 'fixture-key', new AbortController().signal));
+  }
+});
+test('free admission pins the exact route and rejects repricing, malformed prices and stale metadata', async () => {
+  let price = '0', offline = false;
+  const catalog = new ModelCatalog(async url => {
+    if (offline) return new Response('', { status: 503 });
+    if (String(url).endsWith('/models')) return Response.json({ data: modelChoices.map(choice => ({ id: choice.id, architecture: { input_modalities: ['text'] } })) });
+    return Response.json({ data: { endpoints: [{ tag: 'modelrun/fp4', pricing: { prompt: price, completion: '0' }, supported_parameters: ['tools'] }] } });
+  });
+  const configuration = defaultConfiguration();
+  const provider = await catalog.admit(configuration, configuration.selected, { tools: true, images: false });
+  assert.deepEqual(provider.only, ['modelrun/fp4']); assert.equal(provider.allow_fallbacks, false);
+  assert.deepEqual(provider.max_price, { prompt: '0', completion: '0', request: '0', image: '0', audio: '0' });
+  price = '.000001'; await assert.rejects(() => catalog.admit(configuration, configuration.selected, { tools: false, images: false }), /no longer verified free/);
+  price = 'unknown'; await assert.rejects(() => catalog.admit(configuration, configuration.selected, { tools: false, images: false }));
+  offline = true; await assert.rejects(() => catalog.admit(configuration, configuration.selected, { tools: false, images: false }));
+  assert.equal(parsePrice({ prompt: 'unknown', completion: '0' }).input, null);
+  assert.equal(parsePrice({ prompt: '   ', completion: '0' }).input, null);
+  assert.equal(parsePrice({ prompt: '0x0', completion: '0' }).input, null);
+  assert.throws(() => validateConfiguration({ ...configuration, routes: [{ model: 'openrouter/free', providers: ['random'], charging: 'free' }] }));
+  assert.throws(() => validateConfiguration({ ...configuration, routes: [{ ...configuration.routes[0], charging: 'paid' }] }));
+});
+
+test('provider continuation keeps ordered reasoning fragments, signatures and native termination', async () => {
+  const blocks = [
+    { type: 'reasoning.text', text: 'First ', id: 'r1', index: 0, signature: null },
+    { type: 'reasoning.text', text: 'then second', id: 'r1', index: 0, signature: 'signed-data' },
+    { type: 'reasoning.encrypted', data: 'opaque-data', id: 'r2', index: 1 },
+  ];
+  const events = await collect(new OpenRouter(async () => stream([
+    ...blocks.map(block => frame({ reasoning_details: [block] })),
+    { id: 'gen-one', choices: [{ index: 0, delta: { content: 'Answer' }, finish_reason: 'stop', native_finish_reason: 'end_turn' }] },
+  ])));
+  const result = events.at(-1);
+  assert.equal(result?.kind, 'result');
+  if (result?.kind !== 'result') return;
+  assert.equal(result.nativeFinishReason, 'end_turn');
+  assert.deepEqual(result.continuation.reasoning_details, blocks);
+  const next = parseModelRequest({ id: randomUUID(), model: modelChoices[0].id, messages: [result.continuation] });
+  assert.deepEqual(next.messages[0]?.reasoning_details, blocks);
+});
+
+test('request validation accepts mixed vision content and rejects malformed messages and duplicate tools', () => {
+  const request = { id: randomUUID(), model: modelChoices[0].id, messages: [{ role: 'user', content: [{ type: 'text', text: 'Describe this.' }, { type: 'image_url', image_url: { url: 'https://example.com/image.png' } }] }] };
+  assert.deepEqual(parseModelRequest(request).messages, request.messages);
+  for (const messages of [[null], [{ role: 'user', content: [null] }], [{ role: 'user', content: null }], [{ role: 'tool', content: 'missing call id' }], [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'file:///private.png' } }] }]]) {
+    assert.throws(() => parseModelRequest({ ...request, messages }));
+  }
+  const tool = { type: 'function', function: { name: 'read', description: 'Read', parameters: { type: 'object' } } };
+  assert.throws(() => parseModelRequest({ ...request, tools: [tool, tool] }));
+});
+
+async function removeTemporary(directory: string) {
+  assert.equal(dirname(resolve(directory)), resolve(tmpdir()));
+  assert.ok(basename(directory).startsWith('Ada models '));
+  await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}
+function fixtureCatalog() {
+  return new ModelCatalog(async url => String(url).endsWith('/models')
+    ? Response.json({ data: modelChoices.map(choice => ({ id: choice.id, architecture: { input_modalities: ['text', 'image'] } })) })
+    : Response.json({ data: { endpoints: [{ tag: 'modelrun/fp4', pricing: { prompt: '0', completion: '0' }, supported_parameters: ['tools'] }] } }));
+}
+async function finished(service: ModelService, id: string) {
+  for (let count = 0; count < 250; count++) {
+    const attempt = await service.attempt(id);
+    if (attempt?.status !== 'running') return attempt;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  throw new Error('Model fixture did not finish.');
+}
+
+test('durable attempts deduplicate concurrent delivery, reconcile usage and recover interrupted work without replay', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada models '));
+  const persistence = new Persistence(join(directory, 'ada.sqlite'));
+  await persistence.ready;
+  let calls = 0;
+  const adapter = new OpenRouter(async url => {
+    if (String(url).includes('/generation?')) return Response.json({ data: { id: 'gen-one', native_tokens_prompt: 10, native_tokens_completion: 2, total_cost: 0 } });
+    calls++;
+    return stream([frame({ content: 'Reply' }), frame({}, 'stop'), { choices: [], usage: { prompt_tokens: 10, completion_tokens: 2 } }]);
+  });
+  const credentials = new ModelCredentials(directory, 'fixture-key');
+  let service = new ModelService(persistence, directory, fixtureCatalog(), adapter, credentials);
+  try {
+    await service.initialize();
+    // Selecting an unchanged enabled route is possible before fetching metadata.
+    await service.configure(defaultConfiguration());
+    const request = { id: randomUUID(), model: modelChoices[0].id, messages: [{ role: 'user', content: 'Hello' }] };
+    const attempts = await Promise.all(Array.from({ length: 5 }, () => service.invoke(request)));
+    assert.ok(attempts.every(attempt => attempt.id === request.id));
+    await finished(service, request.id);
+    await service.close(); // Includes the accounting lookup, without another inference request.
+    assert.equal(calls, 1);
+    const result = await service.attempt(request.id);
+    assert.equal(result?.text, 'Reply'); assert.equal(result?.status, 'complete');
+    assert.deepEqual(result?.usage, { inputTokens: 10, outputTokens: 2, cost: 0, accounting: 'observed' });
+    assert.deepEqual(result?.route?.configuration.providers, ['modelrun/fp4']);
+    assert.deepEqual(await service.invoke(request), result);
+    await assert.rejects(() => service.invoke({ ...request, messages: [{ role: 'user', content: 'Changed' }] }), /conflict/);
+    const interruptedId = randomUUID();
+    await persistence.beginModelAttempt({ id: interruptedId, model: request.model, startedAt: new Date().toISOString(), status: 'running', text: 'Partial', usage: { inputTokens: 10, outputTokens: null, cost: null, accounting: 'unknown' } }, 'fixture-interruption');
+    service = new ModelService(persistence, directory, fixtureCatalog(), adapter, credentials);
+    await service.initialize();
+    const recovered = await service.attempt(interruptedId);
+    assert.equal(recovered?.status, 'interrupted'); assert.equal(recovered?.text, 'Partial'); assert.equal(recovered?.usage.cost, null);
+    assert.equal(calls, 1);
+  } finally { await service.close(); await persistence.close(); await removeTemporary(directory); }
+});
+
+test('embedding generation identity survives disable, reconfiguration and database reopen', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada models '));
+  const path = join(directory, 'ada.sqlite');
+  let store = new ConversationStore(path);
+  const configuration = { ...defaultConfiguration(), embedding: { model: 'openai/text-embedding-3-small', dimensions: 1536, generation: 'first', providers: ['openai'] } };
+  try {
+    store.saveModelConfiguration(configuration);
+    store.saveModelConfiguration(defaultConfiguration());
+    store.close(); store = new ConversationStore(path);
+    assert.throws(() => store.saveModelConfiguration({ ...configuration, embedding: { ...configuration.embedding, dimensions: 768 } }), /generation/);
+    assert.equal(store.modelConfiguration()?.embedding, null, 'Rejected changes do not partially replace configuration');
+    store.saveModelConfiguration({ ...configuration, embedding: { ...configuration.embedding, generation: 'second', dimensions: 768 } });
+    assert.equal(store.modelConfiguration()?.embedding?.generation, 'second');
+  } finally { store.close(); await removeTemporary(directory); }
+});
+
+test('cancelling a streamed attempt retains partial output and unknown cost without retrying inference', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada models '));
+  const persistence = new Persistence(join(directory, 'ada.sqlite'));
+  await persistence.ready;
+  let calls = 0;
+  const adapter = new OpenRouter(async (url, options) => {
+    if (String(url).includes('/generation?')) return new Response('', { status: 404 });
+    calls++;
+    options?.signal?.throwIfAborted();
+    return new Response(new ReadableStream({ start(controller) {
+      controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame({ content: 'Partial response' }))}\n\n`));
+      options?.signal?.addEventListener('abort', () => controller.error(new Error('Aborted')), { once: true });
+    } }), { headers: { 'Content-Type': 'text/event-stream' } });
+  });
+  const service = new ModelService(persistence, directory, fixtureCatalog(), adapter, new ModelCredentials(directory, 'fixture-key'));
+  try {
+    await service.initialize();
+    const received = new Promise(resolve => service.on('attempt', attempt => { if (attempt.text === 'Partial response') resolve(undefined); }));
+    const request = { id: randomUUID(), model: modelChoices[0].id, messages: [{ role: 'user', content: 'Hello' }] };
+    await service.invoke(request); await received;
+    service.cancel(request.id);
+    const outcome = await finished(service, request.id);
+    await service.close();
+    assert.equal(outcome?.status, 'interrupted'); assert.equal(outcome?.text, 'Partial response');
+    assert.equal(outcome?.providerId, 'gen-one'); assert.equal(outcome?.usage.cost, null);
+    assert.equal(calls, 1);
+    assert.equal((await service.invoke(request)).status, 'interrupted');
+    assert.equal(calls, 1);
+  } finally { await service.close(); await persistence.close(); await removeTemporary(directory); }
+});
+
+test('Windows credential writes are serialized and only DPAPI ciphertext is stored', { skip: process.platform !== 'win32' }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada models '));
+  try {
+    const credentials = new ModelCredentials(directory, '');
+    await credentials.load(); assert.equal(credentials.configured(), false);
+    await Promise.all([credentials.set('fixture-first-key'), credentials.set('fixture-second-key')]);
+    const stored = await readFile(join(directory, 'openrouter.key.dpapi'));
+    assert.equal(stored.includes(Buffer.from('fixture-')), false);
+    const reopened = new ModelCredentials(directory, '');
+    await reopened.load(); assert.equal(reopened.get(), 'fixture-second-key');
+    await assert.rejects(() => reopened.set('bad key'));
+    assert.equal(reopened.get(), 'fixture-second-key');
+  } finally { await removeTemporary(directory); }
+});

@@ -5,6 +5,8 @@ import { ConversationClient } from './conversation.ts';
 import { LocalStateStore } from './local-state.ts';
 import { ensureServer } from './connection.ts';
 import { attachPresentation } from './presentation.ts';
+import { randomUUID } from 'node:crypto';
+import type { ModelState } from '../../../packages/protocol/src/models.ts';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'ada', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 const dataDirectory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
@@ -56,9 +58,22 @@ async function main() {
   ipcMain.handle('ada:state', event => { guard(event); return conversation.state(); });
   ipcMain.handle('ada:draft', (event, text: string) => { guard(event); return local.saveDraft(text); });
   ipcMain.handle('ada:submit', (event, text: string) => { guard(event); return conversation.submit(text); });
+  ipcMain.handle('ada:dismiss-input', (event, id: string) => { guard(event); return conversation.dismissInput(id); });
+  ipcMain.handle('ada:restore-inputs', event => { guard(event); return conversation.restoreInputs(); });
   ipcMain.handle('ada:retry', event => { guard(event); conversation.retry(); });
   ipcMain.handle('ada:hide', async event => { guard(event); await hide(); });
   ipcMain.handle('ada:fit', (event, height: number, reducedMotion: boolean) => { guard(event); presentation.fit(height, reducedMotion); });
+  ipcMain.handle('ada:models', (event, refresh: boolean) => { guard(event); return conversation.modelRequest(refresh ? '/refresh' : '', undefined, Boolean(refresh)); });
+  ipcMain.handle('ada:model-configure', (event, configuration: unknown) => { guard(event); return conversation.modelRequest('/configuration', configuration, true); });
+  ipcMain.handle('ada:model-key', (event, key: unknown) => { guard(event); return conversation.modelRequest('/key', key, true); });
+  ipcMain.handle('ada:model-test', async (event, model: string) => {
+    guard(event);
+    const state = await conversation.modelRequest<ModelState>('');
+    if (model !== state.configuration.selected) throw new Error('Select this model before testing it.');
+    return conversation.modelRequest('/invoke', { id: randomUUID(), model, messages: [{ role: 'user', content: 'Reply with one short sentence confirming you can respond.' }] }, true);
+  });
+  ipcMain.handle('ada:model-attempt', (event, id: string) => { guard(event); return conversation.modelRequest(`/attempt?id=${encodeURIComponent(id)}`); });
+  ipcMain.handle('ada:model-cancel', (event, id: string) => { guard(event); return conversation.modelRequest('/cancel', id, true); });
   conversation.on('state', state => { if (!view.isDestroyed()) view.webContents.send('ada:state-change', state); });
   // Tray entry keeps a dismissed window discoverable even if the shortcut is occupied.
   const icon = nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAIElEQVQ4T2NkYGD4z0ABYBw1gGE0DBhGwwBgNAwYRgMDAF8hAR+L2nQxAAAAAElFTkSuQmCC');

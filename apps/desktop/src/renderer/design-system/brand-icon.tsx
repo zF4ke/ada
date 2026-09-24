@@ -1,0 +1,31 @@
+import qwen from './brands/qwen-color.svg';
+import zai from './brands/zai.svg';
+import deepseek from './brands/deepseek-color.svg';
+import antgroup from './brands/antgroup-color.svg';
+import mimo from './brands/xiaomimimo.svg';
+import openrouter from './brands/openrouter.svg';
+import { Icon } from './components.tsx';
+import './brand-icon.css';
+
+const brands = {
+  qwen: { image: qwen, label: 'Qwen', monochrome: false },
+  'z-ai': { image: zai, label: 'Z.ai', monochrome: true },
+  deepseek: { image: deepseek, label: 'DeepSeek', monochrome: false },
+  inclusionai: { image: antgroup, label: 'inclusionAI / Ant Group', monochrome: false },
+  xiaomi: { image: mimo, label: 'Xiaomi MiMo', monochrome: true },
+  openrouter: { image: openrouter, label: 'OpenRouter', monochrome: true },
+} as const;
+type Brand = keyof typeof brands;
+function knownBrand(value: string): value is Brand { return Object.hasOwn(brands, value); }
+
+/** Identity only. Routing, capabilities, and prices never depend on this map. */
+export function BrandIcon({ brand, compact = false }: { brand: string; compact?: boolean }) {
+  const mark = knownBrand(brand) ? brands[brand] : undefined;
+  return <span className={`brand-icon ${compact ? 'brand-icon-compact' : ''}`} title={mark?.label ?? 'Model'} aria-hidden="true">
+    {mark ? <img className={mark.monochrome ? 'brand-monochrome' : undefined} src={mark.image} alt="" draggable={false} /> : <Icon name="model" />}
+  </span>;
+}
+
+export function ModelBrandIcon({ model, compact = false }: { model: string; compact?: boolean }) {
+  return <BrandIcon brand={model.split('/')[0] ?? ''} compact={compact} />;
+}

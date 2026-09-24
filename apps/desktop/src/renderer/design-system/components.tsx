@@ -1,11 +1,18 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
 import './components.css';
 
-export type IconName = 'close' | 'send' | 'check';
+export type IconName = 'close' | 'send' | 'check' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history';
 const paths: Record<IconName, string> = {
   close: 'm7 7 10 10M17 7 7 17',
   send: 'M12 19V5m-6 6 6-6 6 6',
   check: 'm5 12 4 4L19 6',
+  chevron: 'm7 10 5 5 5-5',
+  refresh: 'M20 7v5h-5M4 17v-5h5M6.1 6.1a8.3 8.3 0 0 1 13.7 5.1M4.2 12.8a8.3 8.3 0 0 0 13.7 5.1',
+  key: 'M14 9a5 5 0 1 1 2 4L9 20H5v-4l7-7h2M18 6h.01',
+  play: 'm8 5 11 7-11 7V5Z',
+  stop: 'M6 6h12v12H6z',
+  model: 'm12 3 9 5v8l-9 5-9-5V8l9-5ZM3 8l9 5 9-5M12 13v8',
+  history: 'M3 4v5h5M3.4 9a9 9 0 1 1 0 6M12 7v5l3 2',
 };
 
 /** All icons share a box and stroke; font metrics never position a control. */
@@ -25,8 +32,10 @@ export function IconButton({ label, icon, variant = 'quiet', className = '', typ
 }
 
 /** Secondary receipt/status content is aligned separately from readable text. */
-export function MessageRow({ children, metadata, pending = false }: { children: ReactNode; metadata: ReactNode; pending?: boolean }) {
-  return <li className={`message ${pending ? 'pending' : ''}`}><p>{children}</p><span className="receipt">{metadata}</span></li>;
+export function MessageRow({ children, metadata, pending = false, onDismiss }: { children: ReactNode; metadata: ReactNode; pending?: boolean; onDismiss?(): void }) {
+  return <li className={`message ${pending ? 'pending' : ''}`}><p>{children}</p><div className="message-aside"><span className="receipt">{metadata}</span>
+    {onDismiss && <IconButton className="message-dismiss" icon="close" label="Dismiss saved input" onClick={onDismiss} />}
+  </div></li>;
 }
 
 export function InlineNotice({ children, tone = 'warning', className = '', ...props }: HTMLAttributes<HTMLDivElement> & { tone?: 'warning' | 'danger' }) {

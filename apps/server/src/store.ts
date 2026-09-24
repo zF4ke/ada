@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CommandError, parseInput, type ConversationEvent, type InputCommand, type RuntimeInfo, type Snapshot } from '../../../packages/protocol/src/index.ts';
+import type { ModelAttempt, ModelConfiguration } from '../../../packages/protocol/src/models.ts';
 
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const eventQuery = `SELECT e.sequence, c.command_id AS commandId, c.received_at AS receivedAt,
@@ -37,11 +38,16 @@ export class ConversationStore {
         throw new Error('The loaded storage engine does not match the verified runtime.');
       }
       const version = Number(this.database.pragma('user_version', { simple: true }));
-      if (version > 1) throw new Error('This database requires a newer Ada version.');
+      if (version > 2) throw new Error('This database requires a newer Ada version.');
       if (version === 0) this.database.transaction(() => {
         this.database.exec(migration);
         this.database.prepare('INSERT INTO schema_version VALUES (1,?)').run(new Date().toISOString());
         this.database.pragma('user_version = 1');
+      })();
+      if (version < 2) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-2.sql'), 'utf8'));
+        this.database.prepare('INSERT INTO schema_version VALUES (2,?)').run(new Date().toISOString());
+        this.database.pragma('user_version = 2');
       })();
       this.database.prepare('INSERT OR IGNORE INTO conversation VALUES (?,?)').run('main', new Date().toISOString());
     } catch (error) { this.database.close(); throw error; }
@@ -77,6 +83,41 @@ export class ConversationStore {
   }
   events(after: number): ConversationEvent[] {
     return this.database.prepare(`${eventQuery} WHERE e.sequence>? ORDER BY e.sequence LIMIT 100`).all(after) as ConversationEvent[];
+  }
+  modelConfiguration(): ModelConfiguration | undefined {
+    const row = this.database.prepare('SELECT value FROM model_configuration WHERE singleton=1').get() as { value: string } | undefined;
+    return row ? JSON.parse(row.value) as ModelConfiguration : undefined;
+  }
+  saveModelConfiguration(configuration: ModelConfiguration) {
+    this.database.transaction(() => {
+      const embedding = configuration.embedding;
+      if (embedding) {
+        const prior = this.database.prepare('SELECT model,dimensions FROM embedding_generation WHERE generation=?').get(embedding.generation) as { model: string; dimensions: number } | undefined;
+        if (prior && (prior.model !== embedding.model || prior.dimensions !== embedding.dimensions)) throw new CommandError('conflict', 'An embedding generation cannot change its model or dimensions.');
+        this.database.prepare('INSERT OR IGNORE INTO embedding_generation VALUES(?,?,?)').run(embedding.generation, embedding.model, embedding.dimensions);
+      }
+      this.database.prepare('INSERT INTO model_configuration VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET value=excluded.value').run(JSON.stringify(configuration));
+    })();
+  }
+  modelAttempt(id: string): ModelAttempt | undefined {
+    const row = this.database.prepare('SELECT value FROM model_attempt WHERE attempt_id=?').get(id) as { value: string } | undefined;
+    return row ? JSON.parse(row.value) as ModelAttempt : undefined;
+  }
+  beginModelAttempt(attempt: ModelAttempt, fingerprint: string): { attempt: ModelAttempt; created: boolean } {
+    const prior = this.database.prepare('SELECT fingerprint,value FROM model_attempt WHERE attempt_id=?').get(attempt.id) as { fingerprint: string; value: string } | undefined;
+    if (prior) {
+      if (prior.fingerprint !== fingerprint) throw new CommandError('conflict', 'That attempt identity already has different input.');
+      return { attempt: JSON.parse(prior.value) as ModelAttempt, created: false };
+    }
+    this.database.prepare('INSERT INTO model_attempt VALUES(?,?,?)').run(attempt.id, fingerprint, JSON.stringify(attempt));
+    return { attempt, created: true };
+  }
+  saveModelAttempt(attempt: ModelAttempt) {
+    if (this.database.prepare('UPDATE model_attempt SET value=? WHERE attempt_id=?').run(JSON.stringify(attempt), attempt.id).changes !== 1) throw new Error('Unknown attempt.');
+  }
+  recoverModelAttempts() {
+    this.database.prepare(`UPDATE model_attempt SET value=json_set(value,'$.status','interrupted','$.error','The server restarted during this attempt. Output and known usage are retained.','$.endedAt',?)
+      WHERE json_extract(value,'$.status')='running'`).run(new Date().toISOString());
   }
   close() { this.database.close(); }
 }

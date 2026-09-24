@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit",
     "test": "npm run build && node --test dist/tests/*.test.cjs",
     "test:desktop": "node scripts/test-desktop.mjs",
+    "test:layout": "node scripts/test-layout.mjs",
     "start": "node scripts/start.mjs",
     "package": "npm run build && node scripts/package.mjs"
   },
