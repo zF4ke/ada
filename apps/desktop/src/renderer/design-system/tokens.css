@@ -19,6 +19,10 @@
   --surface-composer: linear-gradient(#ffffff05, #ffffff00);
   --surface-row: #11141b16;
   --surface-row-hover: #e4f0ff07;
+  --surface-panel: #13172065;
+  --surface-field: #00000015;
+  --selection-fill: #bddfdc10;
+  --selection-border: #bddfdc25;
   --border-divider: #e0ecff17;
   --scroll-thumb: #c8d8ed35;
   --control-foreground: #aeb7c5;

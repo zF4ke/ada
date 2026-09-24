@@ -26,5 +26,6 @@ export type ModelAttempt = {
   status: 'running' | 'complete' | 'limited' | 'refused' | 'failed' | 'interrupted';
   text: string; usage: ModelUsage; error?: string; continuation?: Record<string, unknown>;
   finishReason?: string; nativeFinishReason?: string;
+  accountingPending?: boolean;
   route?: { configuration: ModelConfiguration['routes'][number]; metadata: ModelMetadata };
 };

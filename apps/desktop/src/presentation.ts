@@ -18,7 +18,8 @@ export function attachPresentation(view: BrowserWindow) {
     view.setBounds({ ...bounds, height: nextHeight, y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - nextHeight)) });
   };
   const step = () => {
-    if (view.isDestroyed()) return;
+    // A callback already queued by native resize reentrancy can outlive clearTimeout.
+    if (view.isDestroyed() || directResize || manualSize) { cancel(); return; }
     const now = performance.now();
     const dt = Math.min((now - lastFrame) / 1000, .032);
     lastFrame = now;

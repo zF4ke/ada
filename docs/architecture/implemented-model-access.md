@@ -6,7 +6,7 @@ This describes the current code for #19. It does not claim that Ada's conversati
 
 The picker offers free Qwen 3.8 27B and the requested paid GLM Flash, DeepSeek V4 Flash 0731, Ling VL, and MiMo Pro. Selecting a paid model enables that explicit route. It never becomes a fallback for the free model. Maker logos come from a small bundled, attributed asset set. OpenRouter's separate logo identifies the account connection.
 
-The displayed prices come from the configured endpoints. Before a model is enabled, the row describes the available range. Conditional pricing is marked Variable. Intelligence scores come from the exact catalog model row, with the canonical revision and observation date. Benchmark version and reasoning setup stay unknown when the source does not provide them. The UI does not claim the score measures a particular serving endpoint.
+The displayed prices come from the configured endpoints. Before a model is enabled, the row describes the available range. Conditional pricing is marked Variable. Intelligence scores come from the exact catalog model row, with the canonical revision and observation date. The comparison column requires a known, shared benchmark version and known reasoning setup. Incomplete scores appear only in the expanded source details, with their missing qualifications. The UI does not claim the score measures a particular serving endpoint.
 
 Opening the picker requests public metadata. Connecting a key encrypts it with Windows DPAPI. Pressing Test selected model starts the actual account request. The ordinary top input still captures source material for the future interpretation pipeline.
 
@@ -17,7 +17,7 @@ Opening the picker requests public metadata. Connecting a key encrypts it with W
 3. `ModelCatalog` refreshes price and capability evidence. Admission requires an enabled model and its configured provider tags. A free call also requires zero-price evidence and service-side zero ceilings. Fallbacks, plugins, and premium service tiers are disabled.
 4. The persistence worker reserves the attempt atomically before `OpenRouter` sends the request. The attempt retains the configuration and observed route metadata.
 5. The transport parses incremental UTF-8/SSE, streams text and accounting, assembles tool arguments, validates complete tool proposals, and preserves provider continuation separately from visible text. It never runs tools.
-6. The service records text, response identity, usage, and the terminal outcome. Missing accounting remains unknown. Repeated usage observations replace fields instead of being added. A known generation ID permits a bounded metadata lookup for later cost, without repeating inference.
+6. The service records text, response identity, usage, and the terminal outcome. Missing accounting remains unknown. Repeated usage observations replace fields instead of being added. A known generation ID permits a bounded metadata lookup for later cost, without repeating inference. The desktop keeps observing a terminal attempt while that lookup is pending.
 
 Refusal, output limits, provider failure, interruption, and normal completion remain distinct. A stream without the terminal sentinel is incomplete. On server startup, previously running attempts become interrupted; startup never blindly replays them.
 
@@ -37,4 +37,4 @@ The packaged Windows checks cover the picker, its locally bundled icons, stable 
 
 The owner's older detached server still needs an upgrade. Its authenticated health endpoint works, but `/v1/models` returns 404. A consistent local database checkpoint was created before attempting replacement. Automatic approval review rejected the process replacement with only "blocked by policy"; the legacy process was left running. Current verification uses isolated temporary data. A supported server update/handoff remains work for runtime recovery.
 
-Other remaining integration work includes task-owned attempt resumption and provider changes, persistent accounting reconciliation after a restart, and committing embedding results with index coverage. The relevant task, recovery, and memory tickets remain open. A successful model test is not evidence that those pipelines exist.
+Other remaining integration work includes task-owned retries and provider changes, persistent accounting reconciliation after a restart, and committing embedding results with index coverage. Each transport invocation records one attempt. Work will own bounded retries with separate attempt identities, cancellation checks, and accounting. The relevant task, recovery, and memory tickets remain open. A successful model test is not evidence that those pipelines exist.

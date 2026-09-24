@@ -13,8 +13,8 @@ import { Persistence } from '../apps/server/src/persistence.ts';
 import { ConversationStore } from '../apps/server/src/store.ts';
 import { parseModelRequest } from '../apps/server/src/models/request.ts';
 
-function stream(events: unknown[], terminate = true) {
-  const bytes = new TextEncoder().encode(': keepalive\r\n\r\n' + events.map(event => `data: ${JSON.stringify(event)}\r\n\r\n`).join('') + (terminate ? 'data: [DONE]\r\n\r\n' : ''));
+function stream(events: unknown[], terminate = true, newline = '\r\n') {
+  const bytes = new TextEncoder().encode(': keepalive' + newline.repeat(2) + events.map(event => `data: ${JSON.stringify(event)}${newline.repeat(2)}`).join('') + (terminate ? 'data: [DONE]' + newline.repeat(2) : ''));
   let index = 0;
   return new Response(new ReadableStream({ pull(controller) { if (index === bytes.length) controller.close(); else controller.enqueue(bytes.slice(index, ++index)); } }), { headers: { 'Content-Type': 'text/event-stream' } });
 }
@@ -48,6 +48,12 @@ test('HTTP 200 errors, abrupt EOF and output limits do not become successful com
   const refused = await collect(new OpenRouter(async () => stream([frame({ refusal: 'Cannot comply' }), frame({}, 'stop')])));
   const refusedResult = refused.at(-1);
   assert.equal(refusedResult?.kind === 'result' && refusedResult.status, 'refused');
+});
+test('all SSE line endings preserve the complete terminal frame, including a final CR at EOF', async () => {
+  for (const newline of ['\n', '\r\n', '\r']) {
+    const events = await collect(new OpenRouter(async () => stream([frame({ content: 'Complete' }), frame({}, 'stop')], true, newline)));
+    assert.equal(events.at(-1)?.kind, 'result');
+  }
 });
 test('tool arguments are assembled and schema checked without running any tools', async () => {
   const tools = [{ type: 'function' as const, function: { name: 'read_note', description: 'Read a note', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } } }];

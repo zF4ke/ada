@@ -117,7 +117,8 @@ export class ConversationStore {
   }
   recoverModelAttempts() {
     this.database.prepare(`UPDATE model_attempt SET value=json_set(value,'$.status','interrupted','$.error','The server restarted during this attempt. Output and known usage are retained.','$.endedAt',?)
-      WHERE json_extract(value,'$.status')='running'`).run(new Date().toISOString());
+        WHERE json_extract(value,'$.status')='running'`).run(new Date().toISOString());
+    this.database.prepare(`UPDATE model_attempt SET value=json_set(value,'$.accountingPending',json('false')) WHERE json_extract(value,'$.accountingPending')=1`).run();
   }
   close() { this.database.close(); }
 }

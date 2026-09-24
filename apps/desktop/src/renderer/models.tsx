@@ -19,7 +19,7 @@ function priceRange(endpoints: ModelEndpoint[], side: 'input' | 'output') {
 function ModelDetails({ metadata, endpoints }: { metadata: ModelMetadata; endpoints: ModelEndpoint[] }) {
   const intelligence = metadata.intelligence;
   return <details className="model-details"><summary>Score and pricing details</summary>
-    <p>{intelligence ? `${intelligence.benchmark}. Revision: ${intelligence.modelRevision}. Benchmark version: ${intelligence.version ?? 'not supplied'}. Reasoning setup: ${intelligence.reasoning ?? 'not supplied'}.` : 'No matching intelligence score is available.'}</p>
+    <p>{intelligence ? `${intelligence.benchmark}: reported ${intelligence.value.toFixed(1)}. Revision: ${intelligence.modelRevision}. Benchmark version: ${intelligence.version ?? 'not supplied'}. Reasoning setup: ${intelligence.reasoning ?? 'not supplied'}.` : 'No matching intelligence score is available.'}</p>
     {intelligence && <p>Reported index, not a measured score for this provider endpoint. Source: {intelligence.source}</p>}
     <p>Observed {new Date(metadata.observedAt).toLocaleString()}. Input and output prices are USD per million tokens.</p>
     {endpoints.map(endpoint => <p key={endpoint.provider}>{endpoint.provider}: {price(endpoint.price.input)} input, {price(endpoint.price.output)} output.
@@ -37,6 +37,7 @@ export function ModelPicker({ connected, onOpenChange, trailing }: { connected: 
   const panel = useRef<HTMLDivElement>(null);
   const selected = state?.configuration.selected ?? modelChoices[0].id;
   const selectedMetadata = state?.catalog.find(model => model.id === selected);
+  const comparisonVersions = new Set(state?.catalog.flatMap(model => model.intelligence?.version ? [`${model.intelligence.benchmark}/${model.intelligence.version}`] : []));
   async function action(work: () => Promise<void>) {
     setBusy(true); setError('');
     try { await work(); } catch (failure) { setError(failure instanceof Error ? failure.message.split('Error: ').at(-1)! : 'Model settings are unavailable.'); }
@@ -49,7 +50,7 @@ export function ModelPicker({ connected, onOpenChange, trailing }: { connected: 
     void action(async () => setState(await window.ada.models(true)));
   }, [open]);
   useEffect(() => {
-    if (!attempt || attempt.status !== 'running') return;
+    if (!attempt || (attempt.status !== 'running' && !attempt.accountingPending)) return;
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
@@ -58,7 +59,7 @@ export function ModelPicker({ connected, onOpenChange, trailing }: { connected: 
       if (alive) timer = setTimeout(poll, 200);
     };
     void poll(); return () => { alive = false; clearTimeout(timer); };
-  }, [attempt?.id, attempt?.status]);
+  }, [attempt?.id, attempt?.status, attempt?.accountingPending]);
   function toggle(value: boolean) { setOpen(value); onOpenChange(value); }
   function close() { toggle(false); trigger.current?.focus(); }
   async function select(id: string) {
@@ -101,7 +102,7 @@ export function ModelPicker({ connected, onOpenChange, trailing }: { connected: 
           const stale = metadata && (metadata.error || Date.now() - Date.parse(metadata.observedAt) > 15 * 60_000);
           return <button key={choice.id} role="radio" aria-checked={selected === choice.id} className="model-option" onClick={() => void select(choice.id)}>
             <span className="model-identity"><ModelBrandIcon model={choice.id} /><span className="model-name">{choice.name}<small>{choice.free ? 'Free route' : providers ? providers.join(', ') : 'Paid, select to enable'}{stale ? ' / stale' : ''}</small></span></span>
-            <span className="model-score">{metadata?.intelligence ? metadata.intelligence.value.toFixed(1) : 'Not rated'}</span>
+            <span className="model-score">{metadata?.intelligence?.version && metadata.intelligence.reasoning && comparisonVersions.size === 1 ? metadata.intelligence.value.toFixed(1) : 'Not rated'}</span>
             <span className="model-price">{priceRange(endpoints, 'input')} / {priceRange(endpoints, 'output')}<small>USD / 1M tokens</small></span>
           </button>;
         })}

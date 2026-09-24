@@ -102,6 +102,7 @@ export class ModelService extends EventEmitter {
         if (event.kind === 'result') {
           attempt.status = event.status; attempt.continuation = event.continuation;
           attempt.finishReason = event.finishReason; attempt.nativeFinishReason = event.nativeFinishReason;
+          attempt.accountingPending = Boolean(attempt.providerId && attempt.usage.cost === null);
           if (event.status === 'complete' && attempt.text) this.verified.add(attempt.model);
         }
         await this.persistence.saveModelAttempt(attempt); this.emit('attempt', structuredClone(attempt));
@@ -111,12 +112,14 @@ export class ModelService extends EventEmitter {
       attempt.error = signal.aborted ? 'Stopped. Any partial output and known usage are retained.' : error instanceof ModelError ? error.message : 'The model connection failed. Partial output and known usage are retained.';
     } finally {
       attempt.endedAt = new Date().toISOString();
+      attempt.accountingPending = Boolean(attempt.providerId && attempt.usage.cost === null);
       await this.persistence.saveModelAttempt(attempt); this.emit('attempt', structuredClone(attempt));
-      if (attempt.providerId && attempt.usage.cost === null) {
+      if (attempt.providerId && attempt.accountingPending) {
         try {
           attempt.usage = mergeUsage(attempt.usage, await this.adapter.usage(attempt.providerId, key, AbortSignal.timeout(5000)));
-          await this.persistence.saveModelAttempt(attempt); this.emit('attempt', structuredClone(attempt));
         } catch { /* Unavailable accounting remains unknown. Never repeat inference to recover cost. */ }
+        attempt.accountingPending = false;
+        await this.persistence.saveModelAttempt(attempt); this.emit('attempt', structuredClone(attempt));
       }
     }
   }

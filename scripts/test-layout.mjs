@@ -10,6 +10,14 @@ import assert from 'node:assert/strict';
 // This isolates the two reported layout failures from external provider availability.
 const directory = await mkdtemp(join(tmpdir(), 'Ada layout '));
 const instanceId = randomUUID(), token = randomBytes(32).toString('hex');
+let modelsAvailable = false, accountingPolls = 0;
+const model = 'qwen/qwen3.8-27b:free';
+const modelState = { configured: true, liveVerified: [], embeddingMetadata: null,
+  configuration: { version: 1, selected: model, routes: [{ model, providers: ['fixture'], charging: 'free' }], embedding: null },
+  catalog: [{ id: model, name: 'Qwen 3.8 27B', observedAt: new Date().toISOString(), modalities: ['text'], endpoints: [],
+    intelligence: { value: 33.7, benchmark: 'Fixture index', version: null, reasoning: null, modelRevision: 'fixture-revision', source: 'fixture', observedAt: new Date().toISOString() } }] };
+const modelAttempt = { id: 'accounting-fixture', model, startedAt: new Date().toISOString(), text: 'Fixture reply', status: 'complete',
+  accountingPending: true, usage: { inputTokens: 10, outputTokens: 2, cost: null, accounting: 'unknown' } };
 const server = createServer((request, response) => {
   if (request.headers.authorization !== `Bearer ${token}`) { response.writeHead(401); response.end(); return; }
   const path = new URL(request.url, 'http://localhost').pathname;
@@ -17,6 +25,13 @@ const server = createServer((request, response) => {
   response.setHeader('Content-Type', 'application/json');
   if (path === '/v1/health') response.end(JSON.stringify({ version: 1, instanceId }));
   else if (path === '/v1/conversation') response.end(JSON.stringify({ version: 1, sequence: 0, messages: [] }));
+  else if (modelsAvailable && (path === '/v1/models' || path === '/v1/models/refresh')) response.end(JSON.stringify(modelState));
+  else if (modelsAvailable && path === '/v1/models/invoke') response.end(JSON.stringify({ ...modelAttempt, status: 'running' }));
+  else if (modelsAvailable && path === '/v1/models/attempt') {
+    accountingPolls++;
+    response.end(JSON.stringify(accountingPolls < 3 ? modelAttempt : { ...modelAttempt, accountingPending: false,
+      usage: { inputTokens: 10, outputTokens: 2, cost: .002, accounting: 'observed' } }));
+  }
   else { response.writeHead(503); response.end(JSON.stringify({ message: 'Model settings are unavailable.' })); }
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -43,10 +58,18 @@ try {
     return { errorInset: Math.round(notice.left - account.left), unusedHeight: Math.round(innerHeight - panel.bottom), panelHeight: Math.round(panel.height), viewport: innerHeight };
   });
   console.log(JSON.stringify(geometry));
+  assert.ok(geometry.viewport >= 790, 'Automatic measurement must not undo the manual resize');
   await mkdir('tmp/desktop', { recursive: true });
   await page.screenshot({ path: 'tmp/desktop/layout-resize.png' });
   assert.ok(Math.abs(geometry.errorInset) <= 1, 'Error aligns with adjacent settings content');
   assert.ok(Math.abs(geometry.unusedHeight) <= 1, 'Settings content fills a manually enlarged window');
+  modelsAvailable = true;
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await page.getByRole('button', { name: 'Test selected model', exact: true }).waitFor();
+  assert.ok((await page.getByRole('radio', { name: /Qwen 3.8 27B/ }).textContent()).includes('Not rated'), 'Unversioned scores are not presented as comparable');
+  await page.getByRole('button', { name: 'Test selected model', exact: true }).click();
+  await page.getByText('complete / $0.002000', { exact: true }).waitFor({ timeout: 5000 });
+  assert.ok(accountingPolls >= 3, 'Terminal text does not stop polling while accounting is pending');
   console.log('Model error alignment and manual resize passed.');
 } finally {
   if (desktop) await desktop.close();

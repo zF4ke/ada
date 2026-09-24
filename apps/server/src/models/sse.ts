@@ -8,8 +8,9 @@ export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator
   try {
     for (;;) {
       const chunk = await reader.read();
-      if (chunk.done) { decoder.decode(); break; }
-      buffer += decoder.decode(chunk.value, { stream: true });
+      buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
+      // EOF proves a pending CR is a complete line ending, not half a CRLF.
+      if (chunk.done && buffer.endsWith('\r')) buffer += '\n';
       if (buffer.length > 4_000_000) throw new ModelError('invalid_stream', 'Provider frame exceeded the transport limit.');
       let end: number;
       while ((end = buffer.search(/[\r\n]/)) !== -1) {
@@ -25,6 +26,7 @@ export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator
           data.push(line.slice(5).replace(/^ /, ''));
         }
       }
+      if (chunk.done) break;
     }
     // The caller requires a terminal sentinel; unterminated frames never become results.
   } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
