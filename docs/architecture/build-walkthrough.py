@@ -155,9 +155,9 @@ row([("Source", "Original message, document, image or observation."), ("Interpre
 note("Records are not proof of understanding", "The store validates identity, evidence and revision conflicts. Model evaluation must still establish that an interpretation follows from its cited source.")
 
 page("Retrieval assembles a task-specific activation", "The owner request stays explicit. Required instructions do not compete with popular memories.",
-     "Design", "Candidate generation, selection and freshness: memory-policy.md and contracts-and-persistence.md.")
+     "Candidate generation implemented", "Search evidence and remaining integration: implemented-retrieval.md. Activation and admission remain pending.")
 row([("Information need", "Current goal, task state, entities and direct references."), ("Candidates", "Direct instructions, lexical and semantic search, relations and experience."),
-     ("Selection", "Check scope, exceptions, contradictory evidence and gaps."), ("Activation", "Current revisions and source excerpts for this step.")], height=165, planned=True)
+     ("Selection", "Check scope, exceptions, contradictory evidence and gaps."), ("Activation", "Current revisions and source excerpts for this step.")], height=165, planned={0, 2, 3})
 note("The model can ask for more evidence", "Retrieval limits bound one pass. They do not authorize silently dropping an applicable instruction. Index coverage and missing evidence remain visible in diagnostics.", y=395, color=BLUE)
 
 page("An ability emerges from connected experience", "An activation ends. Its knowledge, relationships and experience remain available for later use.",
@@ -188,7 +188,7 @@ note("Unrelated work can continue", "A targeted unresolved correction blocks con
 page("Model access has an explicit owner policy", "A small enabled roster controls what Ada may call. Catalog discovery does not enable a paid route.",
      "Mixed implementation and design", "Implemented OpenRouter path: implemented-model-access.md. Subscription direction: ADR 0002.")
 node(44, 180, 263, "Direct model calls", "OpenRouter supplies model responses. Ada owns context, tools and the task loop.", 163, "Implemented")
-node(348, 180, 263, "Separate embeddings", "Model, dimensions and index generation remain independent of the chat choice.", 163, "Configured; indexing pending")
+node(348, 180, 263, "Separate embeddings", "Model, dimensions and index generation remain independent of the chat choice.", 163, "Index records; worker pending")
 node(652, 180, 264, "Subscription access", "Zen direct access and Codex integration need supported account and behavior verification.", 163, "Pending", planned=True)
 note("One attempt has one accounting record", "The free route cannot fall back to paid inference. Eligible retries have new identities and retained cost evidence. Unknown cost remains unknown.")
 

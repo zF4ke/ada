@@ -8,6 +8,7 @@ import type { ModelAttempt, ModelConfiguration } from '../../../packages/protoco
 import { WorkStore } from './work/store.ts';
 import { InterpretationStore } from './conversation/store.ts';
 import { KnowledgeStore } from './knowledge/store.ts';
+import { KnowledgeSearch } from './knowledge/search.ts';
 
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const eventQuery = `SELECT e.sequence, c.command_id AS commandId, c.received_at AS receivedAt,
@@ -23,6 +24,7 @@ export class ConversationStore {
   readonly work: WorkStore;
   readonly interpretation: InterpretationStore;
   readonly knowledge: KnowledgeStore;
+  readonly search: KnowledgeSearch;
 
   constructor(path: string, migration = readFileSync(join(__dirname, 'migration.sql'), 'utf8')) {
     this.database = new Database(path);
@@ -44,7 +46,7 @@ export class ConversationStore {
         throw new Error('The loaded storage engine does not match the verified runtime.');
       }
       const version = Number(this.database.pragma('user_version', { simple: true }));
-      if (version > 5) throw new Error('This database requires a newer Ada version.');
+      if (version > 6) throw new Error('This database requires a newer Ada version.');
       if (version === 0) this.database.transaction(() => {
         this.database.exec(migration);
         this.database.prepare('INSERT INTO schema_version VALUES (1,?)').run(new Date().toISOString());
@@ -72,6 +74,12 @@ export class ConversationStore {
         this.database.pragma('user_version = 5');
       })();
       this.knowledge = new KnowledgeStore(this.database);
+      if (version < 6) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-6.sql'), 'utf8'));
+        this.database.prepare('INSERT INTO schema_version VALUES (6,?)').run(new Date().toISOString());
+        this.database.pragma('user_version = 6');
+      })();
+      this.search = new KnowledgeSearch(this.database, this.knowledge);
       this.interpretation = new InterpretationStore(this.database, this.work, this.knowledge);
       this.database.prepare('INSERT OR IGNORE INTO conversation VALUES (?,?)').run('main', new Date().toISOString());
     } catch (error) { this.database.close(); throw error; }

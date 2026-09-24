@@ -4,7 +4,9 @@ import type { KnowledgeContent, KnowledgeLink, SourceContent } from '../../../..
 
 const text = { type: 'string', minLength: 1, maxLength: 200_000 }, uuid = { type: 'string', pattern: '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$' };
 const shape = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: 'object', additionalProperties: false, required, properties });
-const scope = shape({ mode: { enum: ['global', 'contextual', 'unknown'] }, basis: { enum: ['explicit', 'inferred'] }, description: { type: 'string', maxLength: 64_000 }, entities: { type: 'array', uniqueItems: true, items: text } });
+const scope = shape({ mode: { enum: ['global', 'contextual', 'unknown'] }, basis: { enum: ['explicit', 'inferred'] }, description: { type: 'string', maxLength: 64_000 }, entities: { type: 'array', uniqueItems: true, items: text },
+  targets: { ...shape({ taskIds: { type: 'array', minItems: 1, uniqueItems: true, items: uuid }, applications: { type: 'array', minItems: 1, uniqueItems: true, items: text } }, []), minProperties: 1 },
+}, ['mode', 'basis', 'description', 'entities']);
 const ajv = new Ajv({ strict: true, allErrors: false });
 const validateSourceShape = ajv.compile(shape({ kind: { const: 'source' }, origin: { enum: ['owner', 'import', 'observation'] },
   text: { type: 'string', minLength: 1, maxLength: 4_000_000 }, author: text, occurredAt: { type: 'string', maxLength: 64 },
@@ -30,6 +32,7 @@ const validateLinks = ajv.compile({ type: 'array', maxItems: 1000, items: shape(
 export function validateKnowledge(content: unknown, links: unknown): asserts content is KnowledgeContent {
   if (!validateContent(content) || !validateLinks(links)) throw new CommandError('invalid_input', 'Invalid knowledge content or references.');
   const typed = content as KnowledgeContent, refs = links as KnowledgeLink[];
+  if ('scope' in typed && typed.scope.targets && typed.scope.mode !== 'contextual') throw new CommandError('invalid_input', 'Explicit targets require contextual scope.');
   if (!refs.some(link => link.role === 'derived_from' && link.revisionId)) throw new CommandError('invalid_input', 'Derived knowledge needs exact source evidence.');
   if (typed.kind === 'relationship' && new Set(refs.filter(link => link.role === 'participant').map(link => link.recordId)).size < 2) throw new CommandError('invalid_input', 'A relationship needs distinct participants.');
   if (typed.kind === 'group' && !refs.some(link => link.role === 'member')) throw new CommandError('invalid_input', 'A group needs referenced members.');

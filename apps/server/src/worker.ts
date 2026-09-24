@@ -5,6 +5,7 @@ import type { ModelAttempt, ModelConfiguration } from '../../../packages/protoco
 import { executeWork, type WorkRequest } from './work/persistence.ts';
 import { executeInterpretation, type InterpretationRequest } from './conversation/store.ts';
 import { executeKnowledge, type KnowledgeRequest } from './knowledge/store.ts';
+import { executeSearch, type SearchRequest } from './knowledge/search.ts';
 
 export type StoreRequest = { id: number } & (
   { kind: 'accept'; command: InputCommand } | { kind: 'snapshot' } |
@@ -12,7 +13,7 @@ export type StoreRequest = { id: number } & (
   { kind: 'modelConfiguration' } | { kind: 'saveModelConfiguration'; configuration: ModelConfiguration } |
   { kind: 'modelAttempt'; attemptId: string } | { kind: 'beginModelAttempt'; attempt: ModelAttempt; fingerprint: string } |
   { kind: 'saveModelAttempt'; attempt: ModelAttempt } | { kind: 'recoverModelAttempts' } |
-  { kind: 'work'; request: WorkRequest } | { kind: 'interpretation'; request: InterpretationRequest } | { kind: 'knowledge'; request: KnowledgeRequest }
+  { kind: 'work'; request: WorkRequest } | { kind: 'interpretation'; request: InterpretationRequest } | { kind: 'knowledge'; request: KnowledgeRequest } | { kind: 'search'; request: SearchRequest }
 );
 const port = parentPort!;
 try {
@@ -35,6 +36,7 @@ try {
         case 'work': value = executeWork(store.work, request.request); break;
         case 'interpretation': value = executeInterpretation(store.interpretation, request.request); break;
         case 'knowledge': value = executeKnowledge(store.knowledge, request.request); break;
+        case 'search': value = executeSearch(store.search, request.request); break;
         case 'close': store.close(); port.close(); break;
       }
       port.postMessage({ id: request.id, value });

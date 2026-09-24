@@ -1,0 +1,178 @@
+import type Database from 'better-sqlite3';
+import { createHash } from 'node:crypto';
+import { CommandError } from '../../../../packages/protocol/src/index.ts';
+import type { KnowledgeRevision } from '../../../../packages/protocol/src/knowledge.ts';
+import type { KnowledgeCandidate, KnowledgeCandidates, RetrievalPolicy, RetrievalQuery } from '../../../../packages/protocol/src/retrieval.ts';
+import type { KnowledgeStore } from './store.ts';
+
+const digest = (text: string) => createHash('sha256').update(text).digest('hex');
+const invalid = (message: string): never => { throw new CommandError('invalid_input', message); };
+export const retrievalPolicy: RetrievalPolicy = { version: 'hybrid-v1', lexical: 40, semantic: 40, experiences: 20, related: 64, rankOffset: 60 };
+type Ref = { recordId: string; revisionId: string };
+const eligible = `WITH RECURSIVE inaccessible(revision_id) AS (
+  SELECT r.revision_id FROM knowledge_revision r JOIN knowledge_record k USING(record_id) LEFT JOIN payload p ON p.payload_id=r.content_payload_id
+    WHERE k.deleted_at IS NOT NULL OR p.payload_id IS NULL OR p.deleted_at IS NOT NULL
+  UNION SELECT l.owner_revision_id FROM knowledge_link l JOIN inaccessible i ON i.revision_id=l.target_revision_id WHERE l.role='derived_from'
+) SELECT k.record_id AS recordId,r.revision_id AS revisionId,k.kind,CASE WHEN k.kind<>'source' THEN p.inline_text END AS body
+  FROM knowledge_record k JOIN knowledge_revision r ON r.revision_id=k.current_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
+  WHERE k.deleted_at IS NULL AND p.deleted_at IS NULL AND (r.valid_from IS NULL OR r.valid_from<=@at)
+    AND (r.valid_until IS NULL OR r.valid_until>@at) AND r.revision_id NOT IN (SELECT revision_id FROM inaccessible)
+    AND CASE WHEN k.kind IN ('statement','relationship') AND json_extract(p.inline_text,'$.scope.basis')='explicit' THEN
+      (json_type(p.inline_text,'$.scope.targets.taskIds') IS NULL OR @taskId IS NULL OR EXISTS(SELECT 1 FROM json_each(p.inline_text,'$.scope.targets.taskIds') WHERE value=@taskId))
+      AND (json_type(p.inline_text,'$.scope.targets.applications') IS NULL OR @application IS NULL OR EXISTS(SELECT 1 FROM json_each(p.inline_text,'$.scope.targets.applications') WHERE value=@application))
+      ELSE 1 END`;
+
+function searchable(record: KnowledgeRevision): string {
+  const value = record.content;
+  switch (value.kind) {
+    case 'source': return value.text;
+    case 'statement': return [value.text, value.scope.description, ...value.scope.entities].join('\n');
+    case 'relationship': return [value.relation, value.description, value.scope.description, ...value.scope.entities].join('\n');
+    case 'experience': return value.summary;
+    case 'asset': return `${value.name}\n${value.purpose}`;
+    case 'group': return `${value.name}\n${value.purpose}`;
+  }
+}
+function vectorBytes(vector: number[], dimensions: number) {
+  if (!Array.isArray(vector) || vector.length !== dimensions || !vector.every(value => Number.isFinite(value))) invalid('The vector does not match its embedding generation.');
+  const values = Float32Array.from(vector);
+  if (![...values].every(Number.isFinite) || !values.some(value => value !== 0)) invalid('The vector has no valid cosine direction.');
+  return Buffer.from(values.buffer);
+}
+
+/** Rebuildable search projections. Canonical revisions remain authoritative at read time. */
+export class KnowledgeSearch {
+  constructor(private readonly db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'inspect' | 'lineage'>) {}
+  synchronize() {
+    return this.db.transaction(() => {
+      const after = (this.db.prepare('SELECT coverage_sequence AS n FROM knowledge_search_state WHERE singleton=1').get() as { n: number }).n;
+      const through = (this.db.prepare('SELECT coalesce(max(sequence),0) AS n FROM memory_change').get() as { n: number }).n;
+      const changed = this.db.prepare(`SELECT DISTINCT record_id AS recordId FROM knowledge_change_record WHERE change_sequence>? AND change_sequence<=?`).all(after, through) as { recordId: string }[];
+      for (const { recordId } of changed) {
+        const record = this.knowledge.inspect(recordId);
+        if (!record) { this.db.prepare('DELETE FROM knowledge_search_record WHERE record_id=?').run(recordId); continue; }
+        const body = searchable(record);
+        this.db.prepare(`INSERT INTO knowledge_search_record VALUES(?,?,?,?) ON CONFLICT(record_id) DO UPDATE SET revision_id=excluded.revision_id,body=excluded.body,input_hash=excluded.input_hash`)
+          .run(recordId, record.revisionId, body, digest(body));
+      }
+      this.db.prepare('UPDATE knowledge_search_state SET coverage_sequence=? WHERE singleton=1').run(through);
+      return through;
+    })();
+  }
+  private generation(id: string) {
+    const space = this.db.prepare('SELECT generation,model,dimensions FROM embedding_generation WHERE generation=?').get(id) as { generation: string; model: string; dimensions: number } | undefined ?? invalid('Unknown embedding generation.');
+    this.db.prepare("INSERT OR IGNORE INTO knowledge_index_generation VALUES(?,'typed-record-v1','cosine','none')").run(id);
+    const contract = this.db.prepare('SELECT input_version AS version FROM knowledge_index_generation WHERE generation=?').get(id) as { version: string };
+    if (contract.version !== 'typed-record-v1') throw new CommandError('conflict', 'A new input representation requires a new embedding generation.');
+    return space;
+  }
+  embeddingInputs(generation: string, limit = 16) {
+    this.generation(generation);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) invalid('Invalid embedding page.');
+    this.synchronize();
+    return this.db.prepare(`WITH eligible AS (${eligible}) SELECT s.record_id AS recordId,s.revision_id AS revisionId,s.body,s.input_hash AS inputHash
+      FROM knowledge_search_record s JOIN eligible e ON e.revisionId=s.revision_id
+      LEFT JOIN knowledge_vector v ON v.revision_id=s.revision_id AND v.generation=@generation AND v.input_hash=s.input_hash
+      WHERE v.revision_id IS NULL ORDER BY s.rowid LIMIT @limit`).all({ generation, limit, at: new Date().toISOString(), taskId: null, application: null }) as (Ref & { body: string; inputHash: string })[];
+  }
+  storeVectors(generation: string, values: { revisionId: string; inputHash: string; vector: number[] }[]) {
+    const space = this.generation(generation);
+    if (!Array.isArray(values) || !values.length || values.length > 100 || new Set(values.map(item => item.revisionId)).size !== values.length) invalid('Invalid embedding batch.');
+    return this.db.transaction(() => {
+      this.synchronize();
+      for (const value of values) {
+        const current = this.db.prepare(`WITH eligible AS (${eligible}) SELECT s.input_hash AS hash FROM knowledge_search_record s JOIN eligible e ON e.revisionId=s.revision_id
+          WHERE s.revision_id=@revision`).get({ revision: value.revisionId, at: new Date().toISOString(), taskId: null, application: null }) as { hash: string } | undefined;
+        if (!current || current.hash !== value.inputHash) throw new CommandError('conflict', 'The embedding input is no longer current.');
+        const bytes = vectorBytes(value.vector, space.dimensions);
+        const prior = this.db.prepare('SELECT input_hash AS hash,vector FROM knowledge_vector WHERE generation=? AND revision_id=?').get(generation, value.revisionId) as { hash: string; vector: Buffer } | undefined;
+        if (prior && (prior.hash !== value.inputHash || !prior.vector.equals(bytes))) throw new CommandError('conflict', 'That embedding identity already has a different result.');
+        this.db.prepare('INSERT OR IGNORE INTO knowledge_vector VALUES(?,?,?,?,?)').run(generation, value.revisionId, value.inputHash, bytes, new Date().toISOString());
+      }
+    })();
+  }
+  query(request: RetrievalQuery): KnowledgeCandidates {
+    if (!request || typeof request.text !== 'string' || request.text.length > 64_000 || request.directIds && (!Array.isArray(request.directIds) || request.directIds.some(id => typeof id !== 'string'))) invalid('Invalid knowledge query.');
+    const policy = request.policy ?? retrievalPolicy;
+    if (!policy.version || [policy.lexical, policy.semantic, policy.experiences, policy.related, policy.rankOffset].some(value => !Number.isSafeInteger(value) || value < 1 || value > 10_000)) invalid('Invalid retrieval policy.');
+    const date = request.at === undefined ? new Date() : new Date(request.at);
+    if (!Number.isFinite(date.getTime())) invalid('Invalid retrieval time.');
+    return this.db.transaction(() => {
+      const memorySequence = this.synchronize(), filters = { at: date.toISOString(), taskId: request.taskId ?? null, application: request.application ?? null };
+      const refs = this.db.prepare(eligible).all(filters) as (Ref & { kind: string; body: string })[];
+      const eligibleIds = new Set(refs.map(row => row.recordId)), kinds = new Map(refs.map(row => [row.recordId, row.kind])), selected = new Map<string, KnowledgeCandidate>();
+      const add = (ref: Ref, reason: KnowledgeCandidate['reasons'][number], rank?: number) => {
+        if (!eligibleIds.has(ref.recordId)) return;
+        const record = this.knowledge.inspect(ref.recordId, ref.revisionId);
+        if (!record?.current) return;
+        let candidate = selected.get(ref.recordId);
+        if (!candidate) {
+          candidate = { record, reasons: [], rankScore: 0, requiredBy: [], lineage: this.knowledge.lineage(record.recordId).map(({ recordId, revisionId }) => ({ recordId, revisionId })) };
+          selected.set(ref.recordId, candidate);
+        }
+        if (!candidate.reasons.includes(reason)) { candidate.reasons.push(reason); if (rank !== undefined) candidate.rankScore += 1 / (policy.rankOffset + rank + 1); }
+      };
+      for (const ref of refs) {
+        if (request.directIds?.includes(ref.recordId)) add(ref, 'direct');
+        if (ref.kind === 'statement') {
+          const value = JSON.parse(ref.body);
+          if (value.mode === 'instruction' && value.uncertainty === 'asserted') add(ref, 'instruction');
+        }
+      }
+      // Quote tokens independently: owner text is never executable FTS syntax.
+      const tokens = [...new Set(request.text.match(/[\p{L}\p{N}\p{M}_]+/gu) ?? [])];
+      const expression = tokens.map(token => `"${token.replaceAll('"', '""')}"`).join(' OR ');
+      const lexical = expression ? this.db.prepare(`WITH eligible AS (${eligible})
+        SELECT e.recordId,e.revisionId FROM knowledge_fts JOIN eligible e ON e.revisionId=knowledge_fts.revision_id
+        WHERE knowledge_fts MATCH @expression ORDER BY bm25(knowledge_fts),e.recordId`).all({ ...filters, expression }) as Ref[] : [];
+      lexical.slice(0, policy.lexical).forEach((ref, index) => add(ref, 'lexical', index));
+      lexical.filter(ref => kinds.get(ref.recordId) === 'experience').slice(0, policy.experiences).forEach((ref, index) => add(ref, 'experience', index));
+      let embedded = 0;
+      if (request.embedding) {
+        const space = this.generation(request.embedding.generation), query = vectorBytes(request.embedding.vector, space.dimensions);
+        const semantic = this.db.prepare(`WITH eligible AS (${eligible}) SELECT e.recordId,e.revisionId,vec_distance_cosine(v.vector,@query) AS distance
+          FROM eligible e JOIN knowledge_search_record s ON s.revision_id=e.revisionId JOIN knowledge_vector v ON v.revision_id=e.revisionId
+          WHERE v.generation=@generation AND v.input_hash=s.input_hash ORDER BY distance,e.recordId`).all({ ...filters, query, generation: space.generation }) as (Ref & { distance: number })[];
+        embedded = semantic.length;
+        semantic.slice(0, policy.semantic).forEach((ref, index) => add(ref, 'semantic', index));
+        semantic.filter(ref => kinds.get(ref.recordId) === 'experience').slice(0, policy.experiences).forEach((ref, index) => add(ref, 'experience', index));
+      }
+      const neighbors = (seed: KnowledgeCandidate) => this.db.prepare(`SELECT k.record_id AS recordId,k.current_revision_id AS revisionId,l.role,l.owner_revision_id=@revision AS outbound FROM knowledge_link l
+          JOIN knowledge_record k ON k.record_id=CASE WHEN l.owner_revision_id=@revision THEN l.target_record_id ELSE (SELECT record_id FROM knowledge_revision WHERE revision_id=l.owner_revision_id) END
+          WHERE l.owner_revision_id=@revision OR l.target_record_id=@record AND l.owner_revision_id IN (SELECT current_revision_id FROM knowledge_record WHERE deleted_at IS NULL)
+          ORDER BY CASE l.role WHEN 'challenges' THEN 0 WHEN 'qualifies' THEN 1 WHEN 'derived_from' THEN 2 WHEN 'supersedes' THEN 3 ELSE 4 END,k.record_id`).all({ revision: seed.record.revisionId, record: seed.record.recordId }) as (Ref & { role: string; outbound: number })[];
+      const seeds = [...selected.values()].sort((a, b) => b.rankScore - a.rankScore || a.record.recordId.localeCompare(b.record.recordId));
+      const queue = seeds.filter(seed => seed.reasons.includes('instruction') || seed.reasons.includes('direct')).map(seed => ({ seed, root: seed.record.recordId }));
+      const visited = new Set<string>();
+      for (let index = 0; index < queue.length; index++) {
+        const { seed, root } = queue[index]!;
+        if (visited.has(`${seed.record.recordId}:${root}`)) continue;
+        visited.add(`${seed.record.recordId}:${root}`);
+        for (const ref of neighbors(seed)) {
+          if (!['challenges', 'qualifies', 'derived_from', 'supports', 'supersedes'].includes(ref.role) || ref.role === 'derived_from' && !ref.outbound || !eligibleIds.has(ref.recordId)) continue;
+          add(ref, 'related'); const candidate = selected.get(ref.recordId)!;
+          if (!candidate.requiredBy.includes(root)) candidate.requiredBy.push(root);
+          queue.push({ seed: candidate, root });
+        }
+      }
+      let related = 0;
+      for (const seed of seeds) {
+        for (const ref of neighbors(seed)) {
+          if (selected.has(ref.recordId) || !eligibleIds.has(ref.recordId)) continue;
+          if (related >= policy.related) continue;
+          add(ref, 'related'); related++;
+        }
+      }
+      const guidance = [...selected.values()].filter(item => item.reasons.includes('instruction') || item.reasons.includes('direct'));
+      const candidates = [...selected.values()].filter(item => !guidance.includes(item)).sort((a, b) => b.rankScore - a.rankScore || a.record.recordId.localeCompare(b.record.recordId));
+      const missingDirectIds = [...new Set(request.directIds ?? [])].filter(id => !eligibleIds.has(id));
+      return { memorySequence, policy: { ...policy }, guidance, candidates, coverage: { lexicalVersion: 'typed-record-v1', lexicalSequence: memorySequence,
+        eligible: refs.length, embedded, generation: request.embedding?.generation ?? null, missingDirectIds,
+        limited: !request.embedding || embedded < refs.length || embedded > policy.semantic || lexical.length > policy.lexical || related >= policy.related || missingDirectIds.length > 0 } };
+    })();
+  }
+}
+
+export type SearchMethod = keyof KnowledgeSearch;
+export type SearchRequest = { [K in SearchMethod]: { method: K; args: Parameters<KnowledgeSearch[K]> } }[SearchMethod];
+export function executeSearch(store: KnowledgeSearch, request: SearchRequest): unknown { return Reflect.apply(store[request.method], store, request.args); }

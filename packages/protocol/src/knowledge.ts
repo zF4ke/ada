@@ -1,5 +1,6 @@
 export type KnowledgeKind = 'source' | 'statement' | 'relationship' | 'experience' | 'asset' | 'group';
-export type KnowledgeScope = { mode: 'global' | 'contextual' | 'unknown'; basis: 'explicit' | 'inferred'; description: string; entities: string[] };
+export type KnowledgeScope = { mode: 'global' | 'contextual' | 'unknown'; basis: 'explicit' | 'inferred'; description: string; entities: string[];
+  targets?: { taskIds?: string[]; applications?: string[] } };
 export type KnowledgeLink = {
   recordId: string; revisionId?: string;
   role: 'derived_from' | 'supports' | 'challenges' | 'supersedes' | 'qualifies' | 'participant' | 'choice' | 'outcome' | 'feedback' | 'member' | 'related';
