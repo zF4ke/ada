@@ -1,0 +1,23 @@
+digraph State {
+ graph [rankdir=TB,bgcolor="transparent",pad=0.1,nodesep=0.3,ranksep=0.4];
+ node [shape=box,style="rounded,filled",fillcolor="#F1F5F9",color="#94A3B8",fontname="Segoe UI",fontsize=11];
+ edge [color="#64748B",fontname="Segoe UI",fontsize=9];
+ ready [label="Ready"];
+ run [label="Running"];
+ wait [label="Waiting\ninput / child / resource / provider"];
+ recover [label="Recovering\nreconcile uncertain attempts",fillcolor="#FEF3C7"];
+ complete [label="Completed",fillcolor="#DCFCE7"];
+ stopped [label="Stopped\nExplicit stop from any active state",fillcolor="#FEE2E2"];
+ failed [label="Failed\nactionable outcome recorded"];
+ ready -> run [label="claim revision"];
+ run -> wait [label="durable wait reason"];
+ wait -> ready [label="condition resolved",constraint=false];
+ run -> ready [label="correction / next step",constraint=false];
+ run -> complete [label="outcome verified"];
+ run -> failed [label="cannot continue"];
+ run -> recover [label="lost process"];
+ recover -> ready [label="safe continuation",constraint=false];
+ recover -> wait [label="outcome uncertain"];
+ run -> stopped [label="persist stop intent"];
+ stopped -> ready [label="explicit resume only",style=dashed,constraint=false];
+}

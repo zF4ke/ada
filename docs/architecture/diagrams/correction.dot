@@ -1,0 +1,20 @@
+digraph Correction {
+ graph [rankdir=TB,bgcolor="transparent",pad=0.2,nodesep=0.5,ranksep=0.35];
+ node [shape=box,style="rounded,filled",fillcolor="#F1F5F9",color="#94A3B8",fontname="Segoe UI",fontsize=11];
+ edge [fontname="Segoe UI",fontsize=9,color="#64748B"];
+ input [label="Owner supplies a correction"];
+ retain [label="Retain original message\nAcknowledge receipt separately from interpretation"];
+ interpret [label="Resolve intended correction and scope\nAmbiguous material consequence: ask"];
+ commit [label="Commit revision + dependency marks + change event\nOne local transaction",fillcolor="#DBEAFE"];
+ exact [label="Invalidate known dependents\nSummaries / activations / indexes"];
+ fresh [label="Recheck active task intents\nNewly applicable evidence may have no prior link"];
+ gate [label="Before next consequential action\nCheck task revision + memory changes + stop intent"];
+ dispatch [label="Prepare action for current revision"];
+ inflight [label="Already dispatched?\nKeep outcome; reconsider remaining work",fillcolor="#FEF3C7"];
+ input -> retain -> interpret -> commit;
+ commit -> exact; commit -> fresh;
+ exact -> gate; fresh -> gate;
+ gate -> dispatch [label="current"];
+ gate -> interpret [label="needs context refresh"];
+ commit -> inflight [style=dashed,label="no retroactive undo"];
+}

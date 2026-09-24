@@ -84,6 +84,10 @@ The owner has confirmed that `brain.txt` is sufficient for discovery and does no
 
 ## Follow-up source
 
+The [illustrated architecture proposal](architecture/README.md) develops the selected behavioral direction into a candidate system design, with a PDF, editable diagram sources, a long-horizon simulation strategy, and explicit evidence gaps. It does not claim implementation readiness or completed experiments.
+
+The [working agreement](design/working-agreement.md) records the owner's authorization for independent progress and backtracking, consultation before drastic changes, later personal UI review, and short/long simulations during or after implementation.
+
 The [self-improvement and toolkit direction](design/self-improvement-and-toolkit.md) records provisional adoption, evaluation, simple checkpoints, development of missing capabilities, and possible custom or adapted applications for the owner. The application examples are possibilities to pursue when needed, not a committed feature backlog.
 
 The [desktop and model direction](design/desktop-and-model-direction.md) records the agreed Windows-first interaction direction, required spring motion, simple model controls, continuity, and shared-chat behavior. It separates agreed behavior from remaining implementation choices and assesses shadcn lint as optional development tooling. [Choose the first interaction and continuity expectations](https://github.com/zF4ke/ada/issues/8) holds the canonical resolution.
