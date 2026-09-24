@@ -10,6 +10,7 @@ import { ModelError } from './models/json.ts';
 import { WorkCoordinator } from './work/coordinator.ts';
 import { LocalTools } from './work/tools.ts';
 import type { TaskCommand } from '../../../packages/protocol/src/work.ts';
+import { ConversationInterpreter } from './conversation/interpreter.ts';
 
 async function readJson(request: import('node:http').IncomingMessage) {
   if (request.headers['content-type'] !== 'application/json') throw new ModelError('invalid_request', 'Expected JSON.');
@@ -35,6 +36,9 @@ export async function startServer(dataDirectory: string) {
   const work = new WorkCoordinator(persistence, models, new LocalTools(dataDirectory));
   work.on('change', () => changes.emit('commit'));
   await work.initialize().catch(async error => { await models.close(); await persistence.close(); throw error; });
+  const interpreter = new ConversationInterpreter(persistence, models, work);
+  interpreter.on('change', () => changes.emit('commit'));
+  interpreter.kick();
   const streams = new Set<ServerResponse>();
   const answer = (response: ServerResponse, status: number, data: unknown) => {
     response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -50,7 +54,7 @@ export async function startServer(dataDirectory: string) {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     try {
       if (request.method === 'GET' && url.pathname === '/v1/health') {
-        answer(response, 200, { version: 1, instanceId, runtime, features: ['models', 'tasks'] });
+        answer(response, 200, { version: 1, instanceId, runtime, features: ['models', 'tasks', 'interpretation'] });
       } else if (request.method === 'GET' && url.pathname === '/v1/tasks') {
         answer(response, 200, await work.snapshot());
       } else if (request.method === 'POST' && url.pathname === '/v1/tasks/command') {
@@ -63,8 +67,10 @@ export async function startServer(dataDirectory: string) {
         answer(response, 200, await models.refresh());
       } else if (request.method === 'POST' && url.pathname === '/v1/models/configuration') {
         answer(response, 200, await models.configure(await readJson(request)));
+        interpreter.kick();
       } else if (request.method === 'POST' && url.pathname === '/v1/models/key') {
         answer(response, 200, await models.connect(await readJson(request)));
+        interpreter.kick();
       } else if (request.method === 'POST' && url.pathname === '/v1/models/invoke') {
         answer(response, 200, await models.invoke(await readJson(request)));
       } else if (request.method === 'GET' && url.pathname === '/v1/models/attempt') {
@@ -75,6 +81,10 @@ export async function startServer(dataDirectory: string) {
         models.cancel(id); answer(response, 200, { requested: true });
       } else if (request.method === 'GET' && url.pathname === '/v1/conversation') {
         answer(response, 200, await persistence.snapshot());
+      } else if (request.method === 'POST' && url.pathname === '/v1/input/retry') {
+        const commandId = await readJson(request);
+        if (typeof commandId !== 'string') throw new CommandError('invalid_input', 'Invalid input identity.');
+        await interpreter.retry(commandId); answer(response, 200, { requested: true });
       } else if (request.method === 'POST' && url.pathname === '/v1/input') {
         if (request.headers['content-type'] !== 'application/json') { answer(response, 415, { error: 'content_type' }); return; }
         const chunks: Buffer[] = [];
@@ -87,6 +97,7 @@ export async function startServer(dataDirectory: string) {
         const command = parseInput(JSON.parse(Buffer.concat(chunks).toString('utf8')));
         const receipt = await persistence.accept(command);
         changes.emit('commit');
+        interpreter.kick();
         answer(response, 200, receipt);
       } else if (request.method === 'POST' && url.pathname === '/v1/events/ack') {
         const sequence = await readJson(request);
@@ -143,6 +154,7 @@ export async function startServer(dataDirectory: string) {
     connection,
     runtime,
     async close() {
+      await interpreter.close();
       await work.close();
       await models.close();
       for (const stream of streams) stream.destroy();

@@ -21,10 +21,19 @@ export class ConversationClient extends EventEmitter {
   constructor(readonly local: LocalStateStore, private readonly connect: () => Promise<Connection>) { super(); }
   state(): DesktopState { return { connection: this.connectionState, snapshot: this.snapshot, local: this.local.read(), error: this.problem }; }
   private publish() { this.emit('state', this.state()); }
-  async submit(content: string) {
-    await this.local.submit(content);
+  async submit(content: string, targetTaskId?: string) {
+    if (targetTaskId && !this.snapshot.tasks?.some(task => task.id === targetTaskId)) throw new Error('Unknown task.');
+    await this.local.submit(content, targetTaskId);
     this.publish();
     this.deliverPending();
+  }
+  async targetTask(id?: string) {
+    if (id !== undefined && !this.snapshot.tasks?.some(task => task.id === id)) throw new Error('Unknown task.');
+    await this.local.change(state => ({ ...state, draftTargetId: id })); this.publish();
+  }
+  async retryInput(id: string) {
+    const response = await this.request('/v1/input/retry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(id) });
+    if (!response.ok) throw new Error('Could not retry this message.');
   }
   async dismissInput(id: string) {
     if (!this.snapshot.messages.some(message => message.commandId === id)) throw new Error('Only saved inputs can be dismissed.');

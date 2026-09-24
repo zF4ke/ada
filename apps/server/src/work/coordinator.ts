@@ -52,6 +52,13 @@ export class WorkCoordinator extends EventEmitter {
     this.kick();
   }
   snapshot() { return this.persistence.work('snapshot'); }
+  async refresh() {
+    for (const [id, running] of this.active) {
+      const current = await this.persistence.work('task', id);
+      if (!current || current.intent !== 'run' || current.revision !== running.claim.revision) running.abort.abort();
+    }
+    this.emit('change'); this.kick();
+  }
   events(after: number) { return this.persistence.work('events', after); }
   async command(command: TaskCommand) {
     if (this.closed || this.failure) throw new Error('Task scheduling is unavailable.');

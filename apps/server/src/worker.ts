@@ -3,6 +3,7 @@ import { ConversationStore } from './store.ts';
 import { CommandError, type InputCommand } from '../../../packages/protocol/src/index.ts';
 import type { ModelAttempt, ModelConfiguration } from '../../../packages/protocol/src/models.ts';
 import { executeWork, type WorkRequest } from './work/persistence.ts';
+import { executeInterpretation, type InterpretationRequest } from './conversation/store.ts';
 
 export type StoreRequest = { id: number } & (
   { kind: 'accept'; command: InputCommand } | { kind: 'snapshot' } |
@@ -10,7 +11,7 @@ export type StoreRequest = { id: number } & (
   { kind: 'modelConfiguration' } | { kind: 'saveModelConfiguration'; configuration: ModelConfiguration } |
   { kind: 'modelAttempt'; attemptId: string } | { kind: 'beginModelAttempt'; attempt: ModelAttempt; fingerprint: string } |
   { kind: 'saveModelAttempt'; attempt: ModelAttempt } | { kind: 'recoverModelAttempts' } |
-  { kind: 'work'; request: WorkRequest }
+  { kind: 'work'; request: WorkRequest } | { kind: 'interpretation'; request: InterpretationRequest }
 );
 const port = parentPort!;
 try {
@@ -31,6 +32,7 @@ try {
         case 'saveModelAttempt': store.saveModelAttempt(request.attempt); break;
         case 'recoverModelAttempts': store.recoverModelAttempts(); break;
         case 'work': value = executeWork(store.work, request.request); break;
+        case 'interpretation': value = executeInterpretation(store.interpretation, request.request); break;
         case 'close': store.close(); port.close(); break;
       }
       port.postMessage({ id: request.id, value });

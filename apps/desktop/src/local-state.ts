@@ -21,6 +21,7 @@ export class LocalStateStore {
       throw new Error('The saved draft could not be read. It has been left untouched.');
     }
     for (const entry of value.outbox) parseInput(entry.command);
+    if (value.draftTargetId !== undefined && (typeof value.draftTargetId !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value.draftTargetId))) throw new Error('The saved task target could not be read.');
     if (value.controls !== undefined) {
       if (!Array.isArray(value.controls)) throw new Error('The saved task controls could not be read.');
       for (const entry of value.controls) parseTaskControl(entry.command);
@@ -50,9 +51,10 @@ export class LocalStateStore {
     this.latestDraft = content;
     return this.change(state => state);
   }
-  submit(content: string) {
-    const command = parseInput({ version: 1, commandId: randomUUID(), conversationId: 'main', content });
-    return this.change(state => ({ ...state, draft: state.draft === content ? '' : state.draft, outbox: [...state.outbox, { command }] }));
+  submit(content: string, targetTaskId?: string) {
+    const command = parseInput({ version: 1, commandId: randomUUID(), conversationId: 'main', content, ...(targetTaskId ? { targetTaskId } : {}) });
+    return this.change(state => ({ ...state, draft: state.draft === content ? '' : state.draft,
+      draftTargetId: state.draft === content && state.draftTargetId === targetTaskId ? undefined : state.draftTargetId, outbox: [...state.outbox, { command }] }));
   }
   acknowledge(ids: Set<string>) { return this.change(state => ({ ...state, outbox: state.outbox.filter(entry => !ids.has(entry.command.commandId)) })); }
   reject(id: string) { return this.change(state => ({ ...state, outbox: state.outbox.map(entry => entry.command.commandId === id ? { ...entry, error: 'This input conflicts with an existing receipt. Your text is retained.' } : entry) })); }

@@ -112,9 +112,9 @@ arrow(392, 181, 392, 154); arrow(392, 154, 834, 154); arrow(834, 154, 834, 167)
 text("Model proposals return to Ada for admission before any tool runs.", 44, 438, 865, 16, GREEN)
 
 page("Receipt comes before interpretation", "Saving a message and deciding what it means are separate durable steps.",
-     "Mixed implementation and design", "Implemented capture: store.ts and conversation.ts. Interpreter specification: issue #23.")
+     "Implemented", "Source and handling: implemented-conversation.md. Live interpretation quality still needs evaluation.")
 row([("Local outbox", "Save text and a stable command ID."), ("Source receipt", "Commit the original source and receipt together."),
-     ("Interpretation", "Propose meanings linked to exact source spans."), ("Consequences", "Reply, capture quietly, start work or steer a task.")], height=151, planned={2, 3})
+     ("Interpretation", "Propose meanings linked to exact source spans."), ("Consequences", "Reply, capture quietly, start work or steer a task.")], height=151)
 note("A message can have several consequences", '"Keep this note, and update the report" should retain the note and route the requested change. Imported quotations do not acquire the owner\'s authority.')
 
 page("A task advances through observed results", "A model proposal becomes an operation only after Ada checks the current task and its resources.",
@@ -208,14 +208,15 @@ page("The code follows a small set of responsibilities", "These are the current 
      "Implemented", "Code map: apps/server/src, apps/desktop/src and packages/protocol/src.")
 rows = [
     ("Desktop", "ConversationClient + LocalStateStore", "Drafts, outbox, replay and owner controls"),
+    ("Conversation", "ConversationInterpreter + InterpretationStore", "Source-linked meanings, replies and task commands"),
     ("Work", "WorkCoordinator + WorkStore", "Scheduling, intent, revisions and atomic changes"),
     ("Models", "ModelService + ModelCatalog + OpenRouter", "Attempt lifecycle, route admission and transport"),
     ("Local tools", "WorkspaceFiles + WindowsProcess + AdaJob", "Verified file operations and process ownership"),
     ("Persistence", "Persistence + ConversationStore + worker", "One writer and consistent committed projections"),
 ]
 for index, (label, modules, role) in enumerate(rows):
-    y = 173+index*59
-    c.setStrokeColor(HexColor(LINE)); c.line(44, H-y-50, 916, H-y-50)
+    y = 161+index*52
+    c.setStrokeColor(HexColor(LINE)); c.line(44, H-y-45, 916, H-y-45)
     text(label, 44, y, 130, 14, GREEN, True)
     text(modules, 188, y, 700, 16, TEXT, True, 25)
     text(role, 188, y+25, 700, 12, MUTED, max_height=20)

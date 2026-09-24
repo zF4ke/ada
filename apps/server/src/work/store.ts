@@ -131,6 +131,7 @@ export class WorkStore {
   hold(commandId: string, taskId: string, revision: number) {
     return this.db.transaction(() => {
       const task = this.requireTask(taskId);
+      if (terminal(task)) conflict('A correction cannot reopen terminal work.');
       if (task.revision !== revision) conflict('The hold targets an old task revision.');
       if (this.db.prepare('SELECT 1 FROM control_hold WHERE command_id=? AND task_id=?').get(commandId, taskId)) return task;
       this.db.prepare('INSERT INTO control_hold VALUES(?,?)').run(commandId, taskId);

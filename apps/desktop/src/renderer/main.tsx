@@ -6,6 +6,7 @@ import { useContentSize } from './use-content-size.ts';
 import { Icon, IconButton, InlineNotice, MessageRow } from './design-system/components.tsx';
 import { ModelPicker } from './models.tsx';
 import { Tasks } from './tasks.tsx';
+import { Conversation } from './conversation.tsx';
 
 declare global { interface Window { ada: DesktopBridge } }
 
@@ -38,8 +39,13 @@ function App() {
     void window.ada.state().then(initial => { if (!receivedEvent) receive(initial); }).catch(() => setError('Could not load your conversation. Reopen Ada to try again.'));
     return () => { alive = false; unsubscribe(); };
   }, []);
-  const count = (state?.snapshot.messages.length ?? 0) + (state?.local.outbox.length ?? 0);
+  const count = (state?.snapshot.messages.length ?? 0) + (state?.local.outbox.length ?? 0) + (state?.snapshot.handling?.reduce((sum, item) => sum + item.consequences.length, 0) ?? 0);
   const dismissed = new Set(state?.local.dismissed ?? []);
+  const target = state?.snapshot.tasks?.find(task => task.id === state.local.draftTargetId);
+  async function targetTask(id?: string) {
+    try { await window.ada.targetTask(id); field.current?.focus(); }
+    catch { setError('Could not select that task. Try again.'); }
+  }
   useEffect(() => { if (follow.current) scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); }, [count]);
   async function saveDraft(content: string) {
     setDraft(content); setSaving(true); setError(undefined);
@@ -54,7 +60,7 @@ function App() {
     const content = draft;
     setSubmitting(true); setError(undefined);
     try {
-      await window.ada.submit(content);
+      await window.ada.submit(content, state?.local.draftTargetId);
       setDraft(current => current === content ? '' : current);
       follow.current = true;
     } catch { setError('Could not save your input. Your text is still here.'); }
@@ -78,6 +84,7 @@ function App() {
           <IconButton icon="close" label="Hide Ada" onClick={() => void window.ada.hide()} />
         </div>
       </form>
+      {target && <div className="task-target"><Icon name="reply" /><span>{target.goal}</span><IconButton icon="close" label="Clear task target" onClick={() => void targetTask()} /></div>}
       <ModelPicker connected={state?.connection === 'connected'} onOpenChange={setModelsOpen} trailing={dismissed.size > 0 && <IconButton icon="history" label="Show dismissed inputs" onClick={() => {
         void window.ada.restoreInputs().catch(() => setError('Could not restore the saved inputs. Try again.'));
       }} />} />
@@ -88,14 +95,11 @@ function App() {
       const view = scroll.current; if (view) follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 50;
     }}>
       <div className="conversation-content">
-      <Tasks tasks={state?.snapshot.tasks ?? []} controls={state?.local.controls} />
+      <Tasks tasks={state?.snapshot.tasks ?? []} controls={state?.local.controls} onTarget={id => void targetTask(id)} />
       <ol className="messages" aria-label="Conversation">
-        {state?.snapshot.messages.filter(message => !dismissed.has(message.commandId)).map(message => <MessageRow key={message.commandId} onDismiss={() => {
-          void window.ada.dismissInput(message.commandId).catch(() => setError('Could not dismiss this input. Try again.'));
-        }} metadata={<>
-            <span className="sr-only">Saved</span><Icon name="check" />
-            <time dateTime={message.receivedAt}>{new Date(message.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
-          </>}>{message.content}</MessageRow>)}
+        {state && <Conversation snapshot={state.snapshot} dismissed={dismissed} onDismiss={id => {
+          void window.ada.dismissInput(id).catch(() => setError('Could not dismiss this input. Try again.'));
+        }} />}
         {state?.local.outbox.filter(entry => !state.snapshot.messages.some(message => message.commandId === entry.command.commandId)).map(entry =>
           <MessageRow pending key={entry.command.commandId} metadata={entry.error ?? 'Waiting to send'}>{entry.command.content}</MessageRow>)}
       </ol>

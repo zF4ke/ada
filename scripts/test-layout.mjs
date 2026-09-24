@@ -11,6 +11,13 @@ import assert from 'node:assert/strict';
 const directory = await mkdtemp(join(tmpdir(), 'Ada layout '));
 const instanceId = randomUUID(), token = randomBytes(32).toString('hex');
 let modelsAvailable = false, accountingPolls = 0;
+const noteId = randomUUID(), replyId = randomUUID();
+const source = 'Summarize the report and keep the original notes.';
+const conversation = { version: 1, sequence: 2,
+  messages: [{ kind: 'input.accepted', commandId: noteId, sequence: 1, handling: 'pending', receivedAt: new Date().toISOString(), content: 'I prefer a compact reading view.' },
+    { kind: 'input.accepted', commandId: replyId, sequence: 2, handling: 'pending', receivedAt: new Date().toISOString(), content: source }],
+  handling: [{ commandId: noteId, revision: 2, status: 'handled', taskIds: [], consequences: [] },
+    { commandId: replyId, revision: 2, status: 'handled', taskIds: [], consequences: [{ kind: 'reply', text: 'The report compares two approaches. The first is easier to maintain; the second is faster when the collection grows. Your original notes are retained.', span: { start: 0, end: source.length, quote: source } }] }] };
 const model = 'qwen/qwen3.8-27b:free';
 const modelState = { configured: true, liveVerified: [], embeddingMetadata: null,
   configuration: { version: 1, selected: model, routes: [{ model, providers: ['fixture'], charging: 'free' }], embedding: null },
@@ -24,7 +31,7 @@ const server = createServer((request, response) => {
   if (path === '/v1/events') { response.writeHead(200, { 'Content-Type': 'text/event-stream' }); response.write(': ready\n\n'); return; }
   response.setHeader('Content-Type', 'application/json');
   if (path === '/v1/health') response.end(JSON.stringify({ version: 1, instanceId }));
-  else if (path === '/v1/conversation') response.end(JSON.stringify({ version: 1, sequence: 0, messages: [] }));
+  else if (path === '/v1/conversation') response.end(JSON.stringify(conversation));
   else if (modelsAvailable && (path === '/v1/models' || path === '/v1/models/refresh')) response.end(JSON.stringify(modelState));
   else if (modelsAvailable && path === '/v1/models/invoke') response.end(JSON.stringify({ ...modelAttempt, status: 'running' }));
   else if (modelsAvailable && path === '/v1/models/attempt') {
@@ -70,6 +77,13 @@ try {
   await page.getByRole('button', { name: 'Test selected model', exact: true }).click();
   await page.getByText('complete / $0.002000', { exact: true }).waitFor({ timeout: 5000 });
   assert.ok(accountingPolls >= 3, 'Terminal text does not stop polling while accounting is pending');
+  await page.getByRole('button', { name: /Qwen 3.8 27B/ }).click();
+  await page.locator('.ada-response').waitFor();
+  assert.equal(await page.locator('.ada-response').count(), 1, 'Quiet capture does not manufacture an assistant reply');
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(560, 480));
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.screenshot({ path: 'tmp/desktop/conversation-handling.png' });
   console.log('Model error alignment and manual resize passed.');
 } finally {
   if (desktop) await desktop.close();

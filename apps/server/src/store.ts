@@ -6,10 +6,11 @@ import { join } from 'node:path';
 import { CommandError, parseInput, type InputAcceptedEvent, type ConversationEvent, type InputCommand, type RuntimeInfo, type Snapshot } from '../../../packages/protocol/src/index.ts';
 import type { ModelAttempt, ModelConfiguration } from '../../../packages/protocol/src/models.ts';
 import { WorkStore } from './work/store.ts';
+import { InterpretationStore } from './conversation/store.ts';
 
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const eventQuery = `SELECT e.sequence, c.command_id AS commandId, c.received_at AS receivedAt,
-  c.handling, e.kind, p.inline_text AS content
+  'pending' AS handling, e.kind, p.inline_text AS content
   FROM client_event e JOIN input_command c USING(command_id)
   JOIN knowledge_revision r ON r.revision_id=c.source_revision_id
   JOIN payload p ON p.payload_id=r.content_payload_id`;
@@ -19,6 +20,7 @@ export class ConversationStore {
   private readonly database: Database.Database;
   readonly runtime: RuntimeInfo;
   readonly work: WorkStore;
+  readonly interpretation: InterpretationStore;
 
   constructor(path: string, migration = readFileSync(join(__dirname, 'migration.sql'), 'utf8')) {
     this.database = new Database(path);
@@ -40,7 +42,7 @@ export class ConversationStore {
         throw new Error('The loaded storage engine does not match the verified runtime.');
       }
       const version = Number(this.database.pragma('user_version', { simple: true }));
-      if (version > 3) throw new Error('This database requires a newer Ada version.');
+      if (version > 4) throw new Error('This database requires a newer Ada version.');
       if (version === 0) this.database.transaction(() => {
         this.database.exec(migration);
         this.database.prepare('INSERT INTO schema_version VALUES (1,?)').run(new Date().toISOString());
@@ -57,6 +59,12 @@ export class ConversationStore {
         this.database.pragma('user_version = 3');
       })();
       this.work = new WorkStore(this.database);
+      if (version < 4) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-4.sql'), 'utf8'));
+        this.database.prepare('INSERT INTO schema_version VALUES (4,?)').run(new Date().toISOString());
+        this.database.pragma('user_version = 4');
+      })();
+      this.interpretation = new InterpretationStore(this.database, this.work);
       this.database.prepare('INSERT OR IGNORE INTO conversation VALUES (?,?)').run('main', new Date().toISOString());
     } catch (error) { this.database.close(); throw error; }
   }
@@ -68,7 +76,7 @@ export class ConversationStore {
       const previous = this.database.prepare('SELECT fingerprint FROM input_command WHERE command_id=?').get(command.commandId) as { fingerprint: string } | undefined;
       if (previous) {
         if (previous.fingerprint !== fingerprint) throw new CommandError('conflict', 'That command identity already belongs to different input.');
-        return this.database.prepare(`${eventQuery} WHERE c.command_id=?`).get(command.commandId) as InputAcceptedEvent;
+        return this.database.prepare(`${eventQuery} WHERE c.command_id=? AND e.kind='input.accepted'`).get(command.commandId) as InputAcceptedEvent;
       }
       const now = new Date().toISOString();
       const payload = randomUUID(), record = randomUUID(), revision = randomUUID();
@@ -79,21 +87,23 @@ export class ConversationStore {
         VALUES(?,?,1,?,?,'owner','current',?)`).run(revision, record, change, payload, now);
       this.database.prepare("INSERT INTO input_command VALUES (?,?,?,?,?,'pending',NULL)").run(command.commandId, command.conversationId, revision, fingerprint, now);
       const event = this.database.prepare("INSERT INTO client_event(event_id,conversation_id,command_id,kind,committed_at) VALUES(?,?,?,'input.accepted',?)").run(randomUUID(), command.conversationId, command.commandId, now);
+      this.interpretation.enqueue(command.commandId, command.targetTaskId ?? null);
       return { commandId: command.commandId, sequence: Number(event.lastInsertRowid), receivedAt: now, handling: 'pending', kind: 'input.accepted', content: command.content };
     })();
   }
 
   snapshot(): Snapshot {
     return this.database.transaction((): Snapshot => {
-      const messages = this.database.prepare(`${eventQuery} ORDER BY e.sequence`).all() as InputAcceptedEvent[];
+      const messages = this.database.prepare(`${eventQuery} WHERE e.kind='input.accepted' ORDER BY e.sequence`).all() as InputAcceptedEvent[];
       const sequence = (this.database.prepare('SELECT coalesce(max(sequence),0) AS n FROM client_event').get() as { n: number }).n;
-      return { version: 1, sequence, messages, tasks: this.work.snapshot().tasks };
+      return { version: 1, sequence, messages, tasks: this.work.snapshot().tasks, handling: this.interpretation.snapshot() };
     })();
   }
   events(after: number): ConversationEvent[] {
-    const rows = this.database.prepare(`SELECT e.sequence,e.kind,e.command_id AS commandId,t.value FROM client_event e
+    const rows = this.database.prepare(`SELECT e.sequence,e.kind,e.command_id AS commandId,coalesce(t.value,e.value) AS value FROM client_event e
       LEFT JOIN task_transition t ON t.sequence=e.task_event_sequence WHERE e.sequence>? ORDER BY e.sequence LIMIT 100`).all(after) as { sequence: number; kind: string; commandId: string | null; value: string | null }[];
     return rows.map(row => row.kind === 'task.changed' ? { kind: 'task.changed', sequence: row.sequence, task: JSON.parse(row.value!) } :
+      row.kind === 'input.handled' ? { kind: 'input.handled', sequence: row.sequence, handling: JSON.parse(row.value!) } :
       this.database.prepare(`${eventQuery} WHERE e.sequence=?`).get(row.sequence) as InputAcceptedEvent);
   }
   acknowledgeEvents(sequence: number) {

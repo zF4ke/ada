@@ -201,6 +201,15 @@ try {
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'waiting'));
   const taskRow = page.getByRole('list', { name: 'Tasks', exact: true }).locator('.task-row');
   await taskRow.locator('summary').click();
+  await taskRow.getByRole('button', { name: 'Discuss this task', exact: true }).click();
+  await until(() => page.evaluate(async () => Boolean((await window.ada.state()).local.draftTargetId)));
+  assert.equal(await page.locator('.task-target').innerText(), command.goal);
+  await page.reload();
+  await page.getByRole('button', { name: 'Clear task target', exact: true }).waitFor();
+  assert.equal(await page.evaluate(async () => (await window.ada.state()).local.draftTargetId), command.taskId);
+  await page.getByRole('button', { name: 'Clear task target', exact: true }).click();
+  await until(() => page.evaluate(async () => !(await window.ada.state()).local.draftTargetId));
+  await taskRow.locator('summary').click();
   await page.screenshot({ path: join(screenshotDirectory, 'task-waiting.png') });
   await taskRow.getByRole('button', { name: 'Stop task', exact: true }).click();
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'stopped'));

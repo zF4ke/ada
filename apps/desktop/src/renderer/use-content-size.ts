@@ -32,7 +32,7 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
         const bar = element.querySelector('.model-bar')!;
         const barStyle = getComputedStyle(bar);
         const chrome = composer.getBoundingClientRect().height + bar.getBoundingClientRect().height + parseFloat(barStyle.marginTop) + parseFloat(barStyle.marginBottom);
-        const notices = [...element.querySelectorAll('.compose-area > .inline-notice')].reduce((height, notice) => {
+        const notices = [...element.querySelectorAll('.compose-area > .inline-notice, .task-target')].reduce((height, notice) => {
           const style = getComputedStyle(notice);
           return height + notice.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
         }, 0);
@@ -45,7 +45,7 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
     const observer = new ResizeObserver(measure);
     const observe = () => {
       observer.disconnect();
-      element.querySelectorAll('.composer, .model-bar, .model-panel-content, .conversation-content, .compose-area > .inline-notice').forEach(child => observer.observe(child));
+      element.querySelectorAll('.composer, .model-bar, .model-panel-content, .conversation-content, .compose-area > .inline-notice, .task-target').forEach(child => observer.observe(child));
       measure();
     };
     const changes = new MutationObserver(observe);

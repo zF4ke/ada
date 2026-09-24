@@ -9,7 +9,7 @@ function status(task: Task) {
   if (task.intent === 'pause') return 'Paused';
   return { ready: 'Ready', running: 'Working', waiting: 'Waiting', completed: 'Done', failed: 'Failed', stopped: 'Stopped' }[task.status];
 }
-function TaskRow({ task, controls }: { task: Task; controls: LocalState['controls'] }) {
+function TaskRow({ task, controls, onTarget }: { task: Task; controls: LocalState['controls']; onTarget(id: string): void }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>();
   const pending = controls?.find(entry => entry.command.taskId === task.id && !entry.error);
   const rejected = controls?.find(entry => entry.command.taskId === task.id && entry.error);
@@ -34,6 +34,7 @@ function TaskRow({ task, controls }: { task: Task; controls: LocalState['control
         {task.waitReason && <p className="task-wait">{task.waitReason}</p>}
         {complete && result?.summary && <p>{result.summary}</p>}
         {complete && result?.files?.length ? <ul className="task-files">{result.files.map(file => <li key={file.path}><Icon name="document" /><span>{file.path}</span></li>)}</ul> : null}
+        <IconButton icon="reply" label="Discuss this task" onClick={() => onTarget(task.id)} />
       </div>
     </details>
     {!complete && <div className="task-controls">
@@ -44,7 +45,7 @@ function TaskRow({ task, controls }: { task: Task; controls: LocalState['control
     {(error || rejected?.error) && <InlineNotice tone="danger">{error ?? rejected?.error}</InlineNotice>}
   </li>;
 }
-export function Tasks({ tasks, controls }: { tasks: Task[]; controls: LocalState['controls'] }) {
+export function Tasks({ tasks, controls, onTarget }: { tasks: Task[]; controls: LocalState['controls']; onTarget(id: string): void }) {
   if (!tasks.length) return null;
-  return <ul className="tasks" aria-label="Tasks">{tasks.map(task => <TaskRow key={task.id} task={task} controls={controls} />)}</ul>;
+  return <ul className="tasks" aria-label="Tasks">{tasks.map(task => <TaskRow key={task.id} task={task} controls={controls} onTarget={onTarget} />)}</ul>;
 }

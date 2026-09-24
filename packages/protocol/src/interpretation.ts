@@ -1,0 +1,50 @@
+import { CommandError } from './index.ts';
+
+export type SourceSpan = { start: number; end: number; quote: string };
+type Evidence = { span: SourceSpan };
+export type Consequence = Evidence & (
+  { kind: 'note' | 'tentative'; meaning: string } |
+  { kind: 'reply' | 'clarify'; text: string } |
+  { kind: 'start'; goal: string } |
+  { kind: 'steer'; taskId: string; revision: number; goal: string } |
+  { kind: 'stop' | 'pause' | 'resume'; taskId: string; revision: number } |
+  { kind: 'hold'; taskId: string; revision: number; question: string } |
+  { kind: 'resolve'; taskId: string; sourceCommandId: string; resolution: 'applied' | 'withdrawn' }
+);
+export type Handling = {
+  commandId: string; revision: number; status: 'pending' | 'interpreting' | 'handled' | 'needs_input' | 'failed';
+  consequences: Consequence[]; taskIds: string[]; error?: string;
+};
+export type HandlingEvent = { kind: 'input.handled'; sequence: number; handling: Handling };
+
+const uuid = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
+const invalid = (): never => { throw new CommandError('invalid_input', 'Invalid interpretation or source evidence.'); };
+/** Validates the proposal's shape and exact evidence. Semantic quality needs separate evaluation. */
+export function parseConsequences(raw: unknown, source: string): Consequence[] {
+  if (!Array.isArray(raw) || raw.length > 64) return invalid();
+  const targets = new Set<string>();
+  return raw.map(value => {
+    if (!value || typeof value !== 'object' || !value.span || typeof value.span !== 'object') return invalid();
+    const span = value.span;
+    if (!Number.isSafeInteger(span.start) || !Number.isSafeInteger(span.end) || span.start < 0 || span.end <= span.start || span.end > source.length || source.slice(span.start, span.end) !== span.quote) return invalid();
+    const base = ['kind', 'span'];
+    const fields: Record<string, string[]> = {
+      note: ['meaning'], tentative: ['meaning'], reply: ['text'], clarify: ['text'], start: ['goal'],
+      steer: ['taskId', 'revision', 'goal'], stop: ['taskId', 'revision'], pause: ['taskId', 'revision'], resume: ['taskId', 'revision'],
+      hold: ['taskId', 'revision', 'question'], resolve: ['taskId', 'sourceCommandId', 'resolution'],
+    };
+    const allowed = typeof value.kind === 'string' && Object.hasOwn(fields, value.kind) ? fields[value.kind] : undefined;
+    if (!allowed || Object.keys(value).some(key => ![...base, ...allowed].includes(key)) || Object.keys(span).some(key => !['start', 'end', 'quote'].includes(key))) return invalid();
+    for (const key of allowed) {
+      if (key === 'revision') { if (!Number.isSafeInteger(value[key]) || value[key] < 1) return invalid(); }
+      else if (key === 'taskId' || key === 'sourceCommandId') { if (!uuid(value[key])) return invalid(); }
+      else if (typeof value[key] !== 'string' || !value[key].trim() || value[key].length > 64_000) return invalid();
+    }
+    if (value.kind === 'resolve' && !['applied', 'withdrawn'].includes(value.resolution)) return invalid();
+    if (value.taskId && value.kind !== 'resolve') {
+      if (targets.has(value.taskId)) return invalid();
+      targets.add(value.taskId);
+    }
+    return structuredClone(value) as Consequence;
+  });
+}

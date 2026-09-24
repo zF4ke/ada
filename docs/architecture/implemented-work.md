@@ -1,6 +1,6 @@
 # Implemented task execution
 
-This describes the current implementation for #21. Conversation interpretation, knowledge activation, subscription adapters, and full recovery are still separate open work. The task coordinator is running in the server, but the ordinary chat input still captures sources until the interpreter connects them to task commands.
+This describes the current implementation for #21. [Conversation interpretation](implemented-conversation.md) now connects new input to task commands. Knowledge activation, subscription adapters, and full recovery remain open work.
 
 ## One task from request to result
 

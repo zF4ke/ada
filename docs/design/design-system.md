@@ -119,6 +119,10 @@ Inspect empty and populated views, adjacent and long messages, multiline input, 
 The owner has accepted the overall direction, not every future component or the entire Windows validation matrix. Pinned panels, the model picker, mixed-DPI behavior, and long-cycle motion checks remain open in [the Windows UI ticket](https://github.com/zF4ke/ada/issues/28).
 ## Task status and controls
 
+Replies appear below the source they answer, with a small Ada label and the same text measure as other messages. Quiet capture adds no empty reply or placeholder. Interpretation failures explain the problem beside a Retry action. The saved checkmark always means receipt, independently of handling.
+
+The reply icon in task details targets the composer at that task. Show one compact target row below the input with a clear control. Persist the target with the draft, include it in height measurement, and remove it when that draft is submitted. It is a reference, not a chat mode.
+
 Task rows use the existing divided list and glass panel tokens. Show the task's goal and current status together. Stop and Pause stay visible while work runs. Continue is available when work is paused, stopped, or waiting. Details disclose the wait reason, completion summary, and delivered files.
 
 Keep pending controls distinct from committed intent. Show "Stop pending" while a saved control has not reached the server; "Stopping" means stop intent is committed but cleanup remains. A note's dismiss control does not belong to this task-control system. Never label source capture as task completion.

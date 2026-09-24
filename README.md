@@ -1,6 +1,6 @@
 # Ada
 
-Ada is a personal assistant and toolkit built around its own TypeScript harness. Conversation capture, the dark Windows client, direct OpenRouter access, and durable task execution are implemented. Ordinary conversation input still awaits the interpreter that will connect notes, discussion, and task requests to those capabilities.
+Ada is a personal assistant and toolkit built around its own TypeScript harness. The dark Windows client, direct OpenRouter access, conversation interpretation, and durable task execution are implemented. Knowledge activation, learning, broader tools, subscription access, and full recovery remain in development. Live model behavior still needs evaluation.
 
 ## Run on Windows
 
@@ -14,7 +14,7 @@ npm start
 
 The compact client opens centered with a top input and expands downward for messages. Native acrylic is enabled on Windows 11 22H2 or later unless reduced transparency or high contrast is enabled. Earlier Windows versions use an opaque background. **Enter** saves input; **Shift + Enter** inserts a line break. **Escape**, the close control, and **Ctrl + Shift + Space** hide it. The same shortcut or the tray icon reopens it. If another application owns the shortcut, use the tray.
 
-The tray's **Quit desktop** ends the client. Its separate server keeps running. Inputs show a saved checkmark only after the server commits them; disconnected submissions remain **Waiting to send**. Saved input is awaiting interpretation, not a claim that a task was performed. The dismiss control hides a saved input locally, and the history control restores dismissed inputs. This does not delete the source or cancel work.
+The tray's **Quit desktop** ends the client. Its separate server keeps running. Inputs show a saved checkmark only after the server commits them; disconnected submissions remain **Waiting to send**. With a model connected, Ada interprets new input into notes, replies, or task changes. A saved checkmark does not claim that a task was performed. The dismiss control hides a saved input locally, and the history control restores dismissed inputs. This does not delete the source or cancel work.
 
 The model picker fetches public OpenRouter metadata when opened. It shows maker logos, endpoint pricing, and sourced intelligence indices. Scores without benchmark/version qualifications appear only in the expanded details. Connect an OpenRouter key in the picker, then deliberately choose **Test selected model** to make an inference request. Paid choices remain explicit; the default free route cannot fall back to paid providers. Embedding configuration is separate and initially disabled. Keys saved through settings use Windows DPAPI and are never returned to the renderer. An existing `OPENROUTER_API_KEY` environment variable is a fallback when no saved key exists.
 
@@ -51,3 +51,5 @@ Start with [the runtime walkthrough](docs/architecture/implemented-continuity.md
 [Model-access implementation](docs/architecture/implemented-model-access.md) explains the implemented request path, accounting, configuration, and remaining verification.
 
 [Task execution](docs/architecture/implemented-work.md) follows a task through model proposals, admission, file/process operations, verification, stop, and event delivery. It states the current recovery and knowledge-integration limits.
+
+[Conversation handling](docs/architecture/implemented-conversation.md) follows receipt, interpretation, task routing, corrections, and replies, including the remaining evaluation gaps.

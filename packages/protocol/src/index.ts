@@ -1,6 +1,7 @@
 export const protocolVersion = 1;
 import type { ModelAttempt, ModelConfiguration, ModelState } from './models.ts';
 import type { Task, TaskControl } from './work.ts';
+import type { Handling, HandlingEvent } from './interpretation.ts';
 export const maxTextLength = 64_000;
 
 export type InputCommand = {
@@ -8,6 +9,7 @@ export type InputCommand = {
   commandId: string;
   conversationId: 'main';
   content: string;
+  targetTaskId?: string;
 };
 export type Receipt = {
   commandId: string;
@@ -16,12 +18,12 @@ export type Receipt = {
   handling: 'pending';
 };
 export type InputAcceptedEvent = Receipt & { kind: 'input.accepted'; content: string };
-export type ConversationEvent = InputAcceptedEvent | { sequence: number; kind: 'task.changed'; task: Task };
-export type Snapshot = { version: 1; sequence: number; messages: InputAcceptedEvent[]; tasks?: Task[] };
+export type ConversationEvent = InputAcceptedEvent | HandlingEvent | { sequence: number; kind: 'task.changed'; task: Task };
+export type Snapshot = { version: 1; sequence: number; messages: InputAcceptedEvent[]; tasks?: Task[]; handling?: Handling[] };
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
 export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number };
 export type PendingInput = { command: InputCommand; error?: string };
-export type LocalState = { version: 1; draft: string; outbox: PendingInput[]; dismissed?: string[]; controls?: { command: TaskControl; error?: string }[] };
+export type LocalState = { version: 1; draft: string; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; controls?: { command: TaskControl; error?: string }[] };
 export type DesktopState = {
   connection: 'connecting' | 'connected' | 'disconnected';
   snapshot: Snapshot;
@@ -31,7 +33,9 @@ export type DesktopState = {
 export type DesktopBridge = {
   state(): Promise<DesktopState>;
   saveDraft(content: string): Promise<void>;
-  submit(content: string): Promise<void>;
+  submit(content: string, targetTaskId?: string): Promise<void>;
+  targetTask(id?: string): Promise<void>;
+  retryInput(id: string): Promise<void>;
   dismissInput(id: string): Promise<void>;
   restoreInputs(): Promise<void>;
   retry(): Promise<void>;
@@ -57,13 +61,19 @@ export function parseInput(value: unknown): InputCommand {
   if (input.version !== protocolVersion || input.conversationId !== 'main' ||
       typeof input.commandId !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(input.commandId) ||
       typeof input.content !== 'string' || !input.content.trim() || input.content.length > maxTextLength ||
-      Object.keys(input).some(key => !['version', 'conversationId', 'commandId', 'content'].includes(key))) {
+      input.targetTaskId !== undefined && (typeof input.targetTaskId !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(input.targetTaskId)) ||
+      Object.keys(input).some(key => !['version', 'conversationId', 'commandId', 'content', 'targetTaskId'].includes(key))) {
     throw new CommandError('invalid_input', 'The input is empty, too long, or has an invalid identity.');
   }
-  return { version: 1, conversationId: 'main', commandId: input.commandId, content: input.content };
+  return { version: 1, conversationId: 'main', commandId: input.commandId, content: input.content, ...(input.targetTaskId ? { targetTaskId: input.targetTaskId as string } : {}) };
 }
 
 export function mergeEvent(snapshot: Snapshot, event: ConversationEvent): Snapshot {
+  if (event.kind === 'input.handled') {
+    const handling = snapshot.handling ?? [], prior = handling.find(item => item.commandId === event.handling.commandId);
+    return { ...snapshot, sequence: Math.max(snapshot.sequence, event.sequence),
+      handling: prior && prior.revision >= event.handling.revision ? handling : [...handling.filter(item => item.commandId !== event.handling.commandId), event.handling] };
+  }
   if (event.kind === 'task.changed') {
     const tasks = snapshot.tasks ?? [], prior = tasks.find(task => task.id === event.task.id);
     return { ...snapshot, sequence: Math.max(snapshot.sequence, event.sequence),

@@ -4,7 +4,9 @@ import type { DesktopBridge, DesktopState } from '../../../packages/protocol/src
 const bridge: DesktopBridge = {
   state: () => ipcRenderer.invoke('ada:state'),
   saveDraft: content => ipcRenderer.invoke('ada:draft', content),
-  submit: content => ipcRenderer.invoke('ada:submit', content),
+  submit: (content, targetTaskId) => ipcRenderer.invoke('ada:submit', content, targetTaskId),
+  targetTask: id => ipcRenderer.invoke('ada:target-task', id),
+  retryInput: id => ipcRenderer.invoke('ada:retry-input', id),
   dismissInput: id => ipcRenderer.invoke('ada:dismiss-input', id),
   restoreInputs: () => ipcRenderer.invoke('ada:restore-inputs'),
   retry: () => ipcRenderer.invoke('ada:retry'),

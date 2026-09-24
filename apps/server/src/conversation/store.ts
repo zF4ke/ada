@@ -1,0 +1,142 @@
+import type Database from 'better-sqlite3';
+import { randomUUID } from 'node:crypto';
+import { CommandError } from '../../../../packages/protocol/src/index.ts';
+import { parseConsequences, type Handling } from '../../../../packages/protocol/src/interpretation.ts';
+import type { parseModelRequest } from '../models/request.ts';
+type ModelRequest = ReturnType<typeof parseModelRequest>;
+import type { WorkStore } from '../work/store.ts';
+
+export type InterpretationJob = { commandId: string; content: string; sourceRevisionId: string; targetId: string | null; attemptId: string | null; request: ModelRequest | null };
+const inputQuery = `SELECT c.command_id AS commandId,c.source_revision_id AS sourceRevisionId,p.inline_text AS content,
+  h.explicit_task_id AS targetId,h.attempt_id AS attemptId,a.request FROM input_handling h JOIN input_command c USING(command_id)
+  JOIN knowledge_revision r ON r.revision_id=c.source_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
+  LEFT JOIN interpretation_attempt a ON a.attempt_id=h.attempt_id`;
+
+export class InterpretationStore {
+  constructor(private readonly db: Database.Database, private readonly work: WorkStore) {}
+  enqueue(commandId: string, targetId: string | null = null) {
+    if (targetId && !this.work.task(targetId)) throw new CommandError('invalid_input', 'Unknown task target.');
+    const value: Handling = { commandId, revision: 1, status: 'pending', consequences: [], taskIds: [] };
+    this.db.prepare("INSERT INTO input_handling(command_id,status,explicit_task_id,value) VALUES(?,'pending',?,?)").run(commandId, targetId, JSON.stringify(value));
+  }
+  get(commandId: string): Handling | undefined {
+    const row = this.db.prepare('SELECT value FROM input_handling WHERE command_id=?').get(commandId) as { value: string } | undefined;
+    return row ? JSON.parse(row.value) : undefined;
+  }
+  snapshot(): Handling[] { return (this.db.prepare('SELECT value FROM input_handling ORDER BY rowid').all() as { value: string }[]).map(row => JSON.parse(row.value)); }
+  next(): InterpretationJob | undefined {
+    const row = this.db.prepare(`${inputQuery} WHERE h.status IN ('pending','interpreting') ORDER BY c.rowid LIMIT 1`).get() as Omit<InterpretationJob, 'request'> & { request: string | null } | undefined;
+    return row ? { ...row, request: row.request ? JSON.parse(row.request) : null } : undefined;
+  }
+  private change(commandId: string, patch: Partial<Handling>) {
+    const prior = this.get(commandId);
+    if (!prior) throw new CommandError('conflict', 'Unknown interpretation.');
+    const next = { ...prior, ...patch, revision: prior.revision + 1 };
+    if (next.error === undefined) delete next.error;
+    this.db.prepare('UPDATE input_handling SET revision=?,status=?,value=? WHERE command_id=?').run(next.revision, next.status, JSON.stringify(next), commandId);
+    this.db.prepare('UPDATE input_command SET handling=? WHERE command_id=?').run(next.status, commandId);
+    this.db.prepare("INSERT INTO client_event(event_id,conversation_id,command_id,kind,value,committed_at) VALUES(?,'main',?,'input.handled',?,?)")
+      .run(randomUUID(), commandId, JSON.stringify(next), new Date().toISOString());
+    return next;
+  }
+  prepare(commandId: string, request: ModelRequest): InterpretationJob {
+    return this.db.transaction(() => {
+      const next = this.next();
+      if (!next || next.commandId !== commandId || next.attemptId) throw new CommandError('conflict', 'Input interpretation changed.');
+      this.db.prepare("INSERT INTO interpretation_attempt VALUES(?,?,?,'prepared',NULL,NULL,?)").run(request.id, commandId, JSON.stringify(request), new Date().toISOString());
+      this.db.prepare('UPDATE input_handling SET attempt_id=? WHERE command_id=?').run(request.id, commandId);
+      this.change(commandId, { status: 'interpreting', error: undefined });
+      return { ...next, attemptId: request.id, request };
+    })();
+  }
+  fail(commandId: string, attemptId: string, error: string) {
+    return this.db.transaction(() => {
+      const active = this.db.prepare("SELECT 1 FROM input_handling WHERE command_id=? AND attempt_id=? AND status='interpreting'").get(commandId, attemptId);
+      if (!active) return this.get(commandId);
+      this.db.prepare("UPDATE interpretation_attempt SET status='failed',error=? WHERE attempt_id=?").run(error, attemptId);
+      return this.change(commandId, { status: 'failed', error });
+    })();
+  }
+  retry(commandId: string) {
+    return this.db.transaction(() => {
+      const prior = this.get(commandId);
+      if (!prior || prior.status !== 'failed') throw new CommandError('conflict', 'Only failed interpretation can be retried.');
+      this.db.prepare('UPDATE input_handling SET attempt_id=NULL WHERE command_id=?').run(commandId);
+      return this.change(commandId, { status: 'pending', error: undefined });
+    })();
+  }
+  holds() { return this.db.prepare('SELECT command_id AS sourceCommandId,task_id AS taskId FROM control_hold').all() as { sourceCommandId: string; taskId: string }[]; }
+  history(commandId: string, query = '', cursor?: number, direction: 'before' | 'after' = 'before') {
+    const boundary = cursor ?? (direction === 'before' ? Number.MAX_SAFE_INTEGER : 0);
+    if (typeof query !== 'string' || query.length > 1000 || !Number.isSafeInteger(boundary) || boundary < 0 || !['before', 'after'].includes(direction)) throw new CommandError('invalid_input', 'Invalid history lookup.');
+    const range = direction === 'before' ? 'e.sequence < min' : 'e.sequence > max';
+    const items = this.db.prepare(`SELECT e.sequence,c.command_id AS commandId,p.inline_text AS content,h.value AS handling
+      FROM client_event e JOIN input_command c USING(command_id) JOIN knowledge_revision r ON r.revision_id=c.source_revision_id
+      JOIN payload p ON p.payload_id=r.content_payload_id LEFT JOIN input_handling h USING(command_id)
+      WHERE e.kind='input.accepted' AND ${range}(?,(SELECT sequence FROM client_event WHERE command_id=? AND kind='input.accepted'))
+      AND p.deleted_at IS NULL AND instr(lower(p.inline_text),lower(?))>0 ORDER BY e.sequence ${direction === 'before' ? 'DESC' : 'ASC'} LIMIT 13`).all(boundary, commandId, query) as { sequence: number; commandId: string; content: string; handling: string | null }[];
+    return { items: items.slice(0, 12).map(item => ({ ...item, handling: item.handling ? JSON.parse(item.handling) as Handling : null })),
+      direction, nextCursor: items.length > 12 ? items[11]!.sequence : null };
+  }
+  continue(commandId: string, attemptId: string, request: ModelRequest) {
+    return this.db.transaction(() => {
+      const job = this.next();
+      if (!job || job.commandId !== commandId || job.attemptId !== attemptId) throw new CommandError('conflict', 'The interpretation is no longer current.');
+      this.db.prepare("UPDATE interpretation_attempt SET status='continued' WHERE attempt_id=?").run(attemptId);
+      this.db.prepare("INSERT INTO interpretation_attempt VALUES(?,?,?,'prepared',NULL,NULL,?)").run(request.id, commandId, JSON.stringify(request), new Date().toISOString());
+      this.db.prepare('UPDATE input_handling SET attempt_id=? WHERE command_id=?').run(request.id, commandId);
+      return { ...job, attemptId: request.id, request };
+    })();
+  }
+  commit(commandId: string, attemptId: string, raw: unknown): Handling {
+    return this.db.transaction(() => {
+      const stored = this.db.prepare('SELECT status,proposal FROM interpretation_attempt WHERE attempt_id=? AND command_id=?').get(attemptId, commandId) as { status: string; proposal: string | null } | undefined;
+      if (stored?.status === 'committed') {
+        if (stored.proposal !== JSON.stringify(raw)) throw new CommandError('conflict', 'That interpretation already committed different consequences.');
+        return this.get(commandId)!;
+      }
+      const job = this.next();
+      if (!job || job.commandId !== commandId || job.attemptId !== attemptId || !job.request || stored?.status !== 'prepared') throw new CommandError('conflict', 'The interpretation is no longer current.');
+      const consequences = parseConsequences(raw, job.content), taskIds: string[] = [];
+      for (const [ordinal, item] of consequences.entries()) {
+        let taskId: string | null = 'taskId' in item ? item.taskId : null;
+        let revision = 'revision' in item ? item.revision : undefined;
+        if (revision !== undefined && taskId) {
+          const current = this.work.task(taskId);
+          // Model latency can span many execution steps. Rebase progress, never newer owner intent.
+          if (current && current.revision > revision && item.kind !== 'stop') {
+            const observed = this.db.prepare('SELECT 1 FROM task_transition WHERE task_id=? AND revision=?').get(taskId, revision);
+            const changedIntent = this.db.prepare(`SELECT 1 FROM task_transition WHERE task_id=? AND revision>? AND kind NOT IN
+              ('task.claimed','task.advanced','task.worker-ended','task.settled','task.resource-wait','task.child-wait','task.woken') LIMIT 1`).get(taskId, revision);
+            if (!observed || changedIntent) throw new CommandError('conflict', 'Task intent changed during interpretation.');
+            revision = current.revision;
+          }
+        }
+        if (item.kind === 'start') {
+          taskId = randomUUID();
+          this.work.apply({ kind: 'start', commandId: randomUUID(), taskId, sourceCommandId: commandId, goal: item.goal, model: job.request.model });
+        } else if (item.kind === 'hold') {
+          this.work.hold(commandId, item.taskId, revision!);
+        } else if (['steer', 'stop', 'pause', 'resume'].includes(item.kind)) {
+          if (item.kind === 'steer') this.work.apply({ kind: item.kind, commandId: randomUUID(), taskId: item.taskId, revision: revision!, goal: item.goal });
+          else if (item.kind === 'stop' || item.kind === 'pause' || item.kind === 'resume') this.work.apply({ kind: item.kind, commandId: randomUUID(), taskId: item.taskId, revision: revision! });
+        }
+        if (taskId) taskIds.push(taskId);
+        this.db.prepare('INSERT INTO interpretation_consequence VALUES(?,?,?,?,?,?,?)').run(attemptId, ordinal, job.sourceRevisionId, item.span.start, item.span.end, JSON.stringify(item), taskId);
+      }
+      for (const item of consequences) if (item.kind === 'resolve') {
+        if (!this.holds().some(hold => hold.sourceCommandId === item.sourceCommandId && hold.taskId === item.taskId) ||
+            item.resolution === 'applied' && !consequences.some(change => 'taskId' in change && change.taskId === item.taskId && ['steer', 'stop', 'pause'].includes(change.kind))) {
+          throw new CommandError('conflict', 'Resolve the actual held correction with its outcome.');
+        }
+        this.work.releaseHold(item.sourceCommandId, item.taskId);
+      }
+      this.db.prepare("UPDATE interpretation_attempt SET status='committed',proposal=? WHERE attempt_id=?").run(JSON.stringify(raw), attemptId);
+      return this.change(commandId, { status: consequences.some(item => item.kind === 'clarify' || item.kind === 'hold') ? 'needs_input' : 'handled', consequences, taskIds: [...new Set(taskIds)], error: undefined });
+    })();
+  }
+}
+
+export type InterpretationMethod = keyof InterpretationStore;
+export type InterpretationRequest = { [K in InterpretationMethod]: { method: K; args: Parameters<InterpretationStore[K]> } }[InterpretationMethod];
+export function executeInterpretation(store: InterpretationStore, request: InterpretationRequest): unknown { return Reflect.apply(store[request.method], store, request.args); }

@@ -57,7 +57,9 @@ async function main() {
   };
   ipcMain.handle('ada:state', event => { guard(event); return conversation.state(); });
   ipcMain.handle('ada:draft', (event, text: string) => { guard(event); return local.saveDraft(text); });
-  ipcMain.handle('ada:submit', (event, text: string) => { guard(event); return conversation.submit(text); });
+  ipcMain.handle('ada:submit', (event, text: string, targetTaskId?: string) => { guard(event); return conversation.submit(text, targetTaskId); });
+  ipcMain.handle('ada:target-task', (event, id?: string) => { guard(event); return conversation.targetTask(id); });
+  ipcMain.handle('ada:retry-input', (event, id: string) => { guard(event); return conversation.retryInput(id); });
   ipcMain.handle('ada:dismiss-input', (event, id: string) => { guard(event); return conversation.dismissInput(id); });
   ipcMain.handle('ada:restore-inputs', event => { guard(event); return conversation.restoreInputs(); });
   ipcMain.handle('ada:retry', event => { guard(event); conversation.retry(); });

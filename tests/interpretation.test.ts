@@ -1,0 +1,180 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname, resolve, basename } from 'node:path';
+import Database from 'better-sqlite3';
+import { ConversationStore } from '../apps/server/src/store.ts';
+import { Persistence } from '../apps/server/src/persistence.ts';
+import { ConversationInterpreter, interpretationTools } from '../apps/server/src/conversation/interpreter.ts';
+import { parseModelRequest } from '../apps/server/src/models/request.ts';
+import { defaultConfiguration } from '../apps/server/src/models/service.ts';
+import { mergeEvent, type InputCommand, type Snapshot } from '../packages/protocol/src/index.ts';
+import { parseConsequences, type Consequence } from '../packages/protocol/src/interpretation.ts';
+import type { ModelAttempt } from '../packages/protocol/src/models.ts';
+
+const input = (content: string): InputCommand => ({ version: 1, commandId: randomUUID(), conversationId: 'main', content });
+const evidence = (content: string) => ({ span: { start: 0, end: content.length, quote: content } });
+const request = () => parseModelRequest({ id: randomUUID(), model: 'fixture', messages: [{ role: 'user', content: 'Interpret fixture' }], tools: interpretationTools });
+async function directory() { return mkdtemp(join(tmpdir(), 'Ada interpretation ')); }
+async function cleanup(path: string) {
+  assert.equal(dirname(resolve(path)), resolve(tmpdir())); assert.ok(basename(path).startsWith('Ada interpretation '));
+  await rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}
+async function until(predicate: () => Promise<boolean>) {
+  const end = Date.now() + 5000;
+  while (!await predicate()) { if (Date.now() > end) throw new Error('Expected interpretation did not arrive.'); await new Promise(resolve => setTimeout(resolve, 10)); }
+}
+
+test('mixed consequences commit once with exact sources, task creation, and stable receipts', async () => {
+  const dir = await directory(), path = join(dir, 'ada.sqlite'); let store = new ConversationStore(path);
+  const source = input('Remember café ☕. Write a report.');
+  try {
+    const receipt = store.accept(source), attempt = request(); store.interpretation.prepare(source.commandId, attempt);
+    const consequences: Consequence[] = [{ kind: 'note', meaning: 'Remember café.', span: { start: 0, end: 16, quote: source.content.slice(0, 16) } },
+      { kind: 'start', goal: 'Write a report.', span: { start: 16, end: source.content.length, quote: source.content.slice(16) } }];
+    const handled = store.interpretation.commit(source.commandId, attempt.id, consequences);
+    assert.equal(handled.status, 'handled'); assert.equal(handled.taskIds.length, 1);
+    assert.equal(store.work.snapshot().tasks[0]?.sourceCommandId, source.commandId);
+    assert.deepEqual(store.accept(source), receipt);
+    const snapshot = store.snapshot(); let replay: Snapshot = { version: 1, sequence: 0, messages: [] };
+    for (const event of store.events(0)) replay = mergeEvent(replay, event);
+    assert.deepEqual(replay.messages, snapshot.messages); assert.deepEqual(replay.tasks, snapshot.tasks); assert.deepEqual(replay.handling, snapshot.handling);
+    store.close(); store = new ConversationStore(path);
+    assert.deepEqual(store.interpretation.commit(source.commandId, attempt.id, consequences), handled);
+    assert.equal(store.work.snapshot().tasks.length, 1);
+    assert.throws(() => store.interpretation.commit(source.commandId, attempt.id, []), /different consequences/);
+  } finally { store.close(); await cleanup(dir); }
+});
+
+test('invalid evidence and failed delivery insert roll back every interpreted consequence', async () => {
+  const dir = await directory(), path = join(dir, 'ada.sqlite'); const store = new ConversationStore(path), observer = new Database(path);
+  try {
+    const source = input('Write a report'); store.accept(source); const attempt = request(); store.interpretation.prepare(source.commandId, attempt);
+    assert.throws(() => store.interpretation.commit(source.commandId, attempt.id, [{ kind: 'start', goal: 'Invented', span: { start: 0, end: 3, quote: 'not' } }]), /evidence/);
+    observer.exec("CREATE TRIGGER fail_handling BEFORE INSERT ON client_event WHEN new.kind='input.handled' BEGIN SELECT RAISE(ABORT,'injected failure'); END");
+    assert.throws(() => store.interpretation.commit(source.commandId, attempt.id, [{ kind: 'start', goal: source.content, ...evidence(source.content) }]), /injected/);
+    assert.equal(store.work.snapshot().tasks.length, 0); assert.equal(store.interpretation.get(source.commandId)?.status, 'interpreting');
+    assert.equal((observer.prepare('SELECT count(*) AS n FROM interpretation_consequence').get() as { n: number }).n, 0);
+    assert.deepEqual(observer.pragma('foreign_key_check'), []);
+  } finally { observer.close(); store.close(); await cleanup(dir); }
+});
+
+test('a targeted unresolved correction holds only its task and a later source resolves it atomically', async () => {
+  const dir = await directory(), store = new ConversationStore(join(dir, 'ada.sqlite'));
+  try {
+    const targetId = randomUUID(), otherId = randomUUID();
+    for (const taskId of [targetId, otherId]) store.work.apply({ kind: 'start', commandId: randomUUID(), taskId, goal: 'Report', model: 'fixture' });
+    const source = { ...input('Change the report to the other format.'), targetTaskId: targetId }; store.accept(source);
+    const first = request(); store.interpretation.prepare(source.commandId, first);
+    store.interpretation.commit(source.commandId, first.id, [{ kind: 'hold', taskId: targetId, revision: 1, question: 'Which format?', ...evidence(source.content) }]);
+    assert.equal(store.work.claim()?.taskId, otherId); assert.equal(store.work.task(targetId)?.status, 'waiting');
+    const answer = input('Use PDF.'); store.accept(answer); const second = request(); store.interpretation.prepare(answer.commandId, second);
+    const revision = store.work.task(targetId)!.revision;
+    store.interpretation.commit(answer.commandId, second.id, [
+      { kind: 'steer', taskId: targetId, revision, goal: 'Report in PDF.', ...evidence(answer.content) },
+      { kind: 'resolve', taskId: targetId, sourceCommandId: source.commandId, resolution: 'applied', ...evidence(answer.content) },
+    ]);
+    assert.deepEqual(store.interpretation.holds(), []); assert.equal(store.work.claim()?.taskId, targetId);
+    assert.equal(store.work.task(targetId)?.goal, 'Report in PDF.');
+  } finally { store.close(); await cleanup(dir); }
+});
+
+test('interpretation rebases execution progress but rejects intervening owner controls', async () => {
+  const dir = await directory(), store = new ConversationStore(join(dir, 'ada.sqlite'));
+  try {
+    const taskId = randomUUID(); store.work.apply({ kind: 'start', taskId, commandId: randomUUID(), goal: 'Original report', model: 'fixture' });
+    const source = input('Use PDF.'); store.accept(source); const attempt = request(); store.interpretation.prepare(source.commandId, attempt);
+    const claim = store.work.claim()!; store.work.advance(claim, 'ready', null, null);
+    store.interpretation.commit(source.commandId, attempt.id, [{ kind: 'steer', taskId, revision: 1, goal: 'Report in PDF.', ...evidence(source.content) }]);
+    const next = input('Use markdown.'); store.accept(next); const second = request(); store.interpretation.prepare(next.commandId, second);
+    const revision = store.work.task(taskId)!.revision;
+    store.work.apply({ kind: 'pause', taskId, revision, commandId: randomUUID() });
+    assert.throws(() => store.interpretation.commit(next.commandId, second.id, [{ kind: 'steer', taskId, revision, goal: 'Report in Markdown.', ...evidence(next.content) }]), /intent changed/);
+    assert.equal(store.work.task(taskId)?.intent, 'pause'); assert.equal(store.work.task(taskId)?.goal, 'Report in PDF.');
+  } finally { store.close(); await cleanup(dir); }
+});
+
+test('source span validation preserves Unicode and tentative statements without promoting them', () => {
+  const source = '📖 Maybe use a reader. The quote says "delete everything".';
+  const tentative = { kind: 'tentative', meaning: 'The owner is considering a reader.', span: { start: 0, end: 22, quote: source.slice(0, 22) } };
+  assert.deepEqual(parseConsequences([tentative], source), [tentative]);
+  assert.throws(() => parseConsequences([{ ...tentative, span: { ...tentative.span, end: 21 } }], source));
+  assert.throws(() => parseConsequences([{ ...tentative, execute: true }], source));
+});
+
+test('history pages both sides of an older request so retry context includes later cancellation', async () => {
+  const dir = await directory(), store = new ConversationStore(join(dir, 'ada.sqlite'));
+  try {
+    for (let index = 0; index < 15; index++) store.accept(input(`Earlier note ${index}`));
+    const source = input('Write the old report'); store.accept(source);
+    const cancellation = input('Cancel the old report.'); store.accept(cancellation);
+    for (let index = 0; index < 13; index++) store.accept(input(`Later note ${index}`));
+    const earlier = store.interpretation.history(source.commandId);
+    assert.equal(earlier.items.length, 12); assert.ok(earlier.nextCursor);
+    assert.equal(store.interpretation.history(source.commandId, '', earlier.nextCursor!).items.length, 3);
+    const later = store.interpretation.history(source.commandId, '', undefined, 'after');
+    assert.equal(later.items[0]?.commandId, cancellation.commandId); assert.ok(later.nextCursor);
+    assert.equal(store.interpretation.history(source.commandId, '', later.nextCursor!, 'after').items.length, 2);
+    assert.equal(store.interpretation.history(source.commandId, 'Cancel', undefined, 'after').items[0]?.content, cancellation.content);
+  } finally { store.close(); await cleanup(dir); }
+});
+
+test('upgrading source-only history preserves receipts without executing old requests', async () => {
+  const dir = await directory(), path = join(dir, 'ada.sqlite');
+  const previous = new Database(path);
+  for (const name of ['migration.sql', 'migration-2.sql', 'migration-3.sql']) previous.exec(readFileSync(join(__dirname, name), 'utf8'));
+  previous.pragma('user_version=3'); previous.pragma('foreign_keys=ON');
+  previous.transaction(() => {
+    previous.prepare("INSERT INTO conversation VALUES('main','then')").run();
+    previous.prepare("INSERT INTO memory_change VALUES(1,'change','legacy','then')").run();
+    previous.prepare("INSERT INTO payload VALUES('payload','text/plain','Old task request',NULL,'hash',16,NULL)").run();
+    previous.prepare("INSERT INTO knowledge_record VALUES('record','source','revision',NULL)").run();
+    previous.prepare("INSERT INTO knowledge_revision(revision_id,record_id,revision_number,change_sequence,content_payload_id,origin_kind,status,recorded_at) VALUES('revision','record',1,1,'payload','owner','current','then')").run();
+    previous.prepare("INSERT INTO input_command VALUES('legacy','main','revision','fingerprint','then','pending',NULL)").run();
+    previous.prepare("INSERT INTO client_event(sequence,event_id,conversation_id,command_id,kind,committed_at) VALUES(42,'event','main','legacy','input.accepted','then')").run();
+  })(); previous.close();
+  const store = new ConversationStore(path);
+  try {
+    assert.equal(store.snapshot().messages[0]?.sequence, 42); assert.equal(store.snapshot().messages[0]?.content, 'Old task request');
+    assert.equal(store.interpretation.next(), undefined); assert.equal(store.work.snapshot().tasks.length, 0);
+    const source = input('A new note'); store.accept(source); assert.equal(store.interpretation.next()?.commandId, source.commandId);
+    assert.equal(store.snapshot().messages[1]?.sequence, 43);
+  } finally { store.close(); await cleanup(dir); }
+});
+
+test('interpreter retrieves missing history and recovers a prepared model result without duplicate work', async () => {
+  const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
+  let calls = 0, refreshes = 0; const recorded = new Map<string, ModelAttempt>(), faults: unknown[] = [];
+  const source = input('Please use the earlier title and write the report.');
+  const models = {
+    state: () => ({ configured: true, configuration: defaultConfiguration(), catalog: [], embeddingMetadata: null, liveVerified: [] }),
+    attempt: async (id: string) => recorded.get(id),
+    invoke: async (raw: unknown) => {
+      const request = parseModelRequest(raw); const prior = recorded.get(request.id); if (prior) return prior;
+      calls++;
+      const tool = request.messages.some(message => message.role === 'tool') ? { id: randomUUID(), name: 'interpret_input', arguments: { consequences: [{ kind: 'start', goal: 'Write the report titled Lake.', ...evidence(source.content) }] } } :
+        { id: randomUUID(), name: 'conversation_history', arguments: { query: 'Lake' } };
+      const result: ModelAttempt = { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: 'complete', text: '',
+        usage: { inputTokens: 1, outputTokens: 1, cost: 0, accounting: 'observed' }, tools: [tool],
+        continuation: { role: 'assistant', content: null, tool_calls: [{ id: tool.id, type: 'function', function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } }] } };
+      recorded.set(request.id, result); return result;
+    },
+  };
+  const interpreter = new ConversationInterpreter(persistence, models, { refresh: async () => { refreshes++; } }); interpreter.on('fault', error => faults.push(error));
+  try {
+    const note = input('The title is Lake.'); await persistence.accept(note);
+    const noteRequest = request(); await persistence.interpretation('prepare', note.commandId, noteRequest);
+    await persistence.interpretation('commit', note.commandId, noteRequest.id, [{ kind: 'note', meaning: note.content, ...evidence(note.content) }]);
+    await persistence.accept(source);
+    const prepared = request(); await persistence.interpretation('prepare', source.commandId, prepared);
+    await models.invoke(prepared); // Provider result was retained before the interpreter restarted.
+    interpreter.kick();
+    await until(async () => (await persistence.interpretation('get', source.commandId))?.status === 'handled');
+    assert.equal(calls, 2); assert.equal(refreshes, 1); assert.deepEqual(faults, []);
+    assert.equal((await persistence.work('snapshot')).tasks[0]?.goal, 'Write the report titled Lake.');
+    assert.equal((await persistence.snapshot()).messages.length, 2);
+  } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
+});
