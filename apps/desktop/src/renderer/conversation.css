@@ -3,6 +3,7 @@
 .ada-response p { margin: var(--space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-body-size); line-height: var(--line-body); color: var(--text-body); }
 .handling-error { display: flex; gap: var(--space-3); align-items: center; padding: var(--space-3) var(--space-6); color: var(--text-danger); font-size: var(--text-status-size); }
 .handling-error button { margin-left: auto; border: 0; background: transparent; color: var(--text-link); padding: var(--space-2); }
+.handling-error small { display: block; margin-top: var(--space-2); font-size: inherit; }
 .task-target { display: flex; align-items: center; gap: var(--space-2); margin: 0 var(--space-6) var(--space-3); color: var(--text-muted); font-size: var(--text-meta-size); }
 .task-target > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .task-target .icon-button { flex-shrink: 0; width: 24px; height: 24px; margin-left: auto; }

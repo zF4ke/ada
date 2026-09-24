@@ -100,18 +100,8 @@ export class InterpretationStore {
       const consequences = parseConsequences(raw, job.content), taskIds: string[] = [];
       for (const [ordinal, item] of consequences.entries()) {
         let taskId: string | null = 'taskId' in item ? item.taskId : null;
-        let revision = 'revision' in item ? item.revision : undefined;
-        if (revision !== undefined && taskId) {
-          const current = this.work.task(taskId);
-          // Model latency can span many execution steps. Rebase progress, never newer owner intent.
-          if (current && current.revision > revision && item.kind !== 'stop') {
-            const observed = this.db.prepare('SELECT 1 FROM task_transition WHERE task_id=? AND revision=?').get(taskId, revision);
-            const changedIntent = this.db.prepare(`SELECT 1 FROM task_transition WHERE task_id=? AND revision>? AND kind NOT IN
-              ('task.claimed','task.advanced','task.worker-ended','task.settled','task.resource-wait','task.child-wait','task.woken') LIMIT 1`).get(taskId, revision);
-            if (!observed || changedIntent) throw new CommandError('conflict', 'Task intent changed during interpretation.');
-            revision = current.revision;
-          }
-        }
+        // Natural controls may span execution progress, but cannot override newer owner intent.
+        const revision = 'revision' in item ? this.work.rebaseProgress(item.taskId, item.revision) : undefined;
         if (item.kind === 'start') {
           taskId = randomUUID();
           this.work.apply({ kind: 'start', commandId: randomUUID(), taskId, sourceCommandId: commandId, goal: item.goal, model: job.request.model });

@@ -3,14 +3,18 @@ import type { Snapshot } from '../../../../packages/protocol/src/index.ts';
 import { Icon, MessageRow } from './design-system/components.tsx';
 import './conversation.css';
 
-export function Conversation({ snapshot, dismissed, onDismiss }: { snapshot: Snapshot; dismissed: Set<string>; onDismiss(id: string): void }) {
-  const [retrying, setRetrying] = useState<string>(), [error, setError] = useState<string>();
-  async function retry(id: string) {
-    setRetrying(id); setError(undefined);
+function HandlingError({ id, message }: { id: string; message?: string }) {
+  const [retrying, setRetrying] = useState(false), [error, setError] = useState<string>();
+  async function retry() {
+    setRetrying(true); setError(undefined);
     try { await window.ada.retryInput(id); }
     catch { setError('Could not retry. Check the connection and try again.'); }
-    finally { setRetrying(undefined); }
+    finally { setRetrying(false); }
   }
+  return <li className="handling-error" role="status"><span>{message}{error && <small>{error}</small>}</span><button disabled={retrying} onClick={() => void retry()}>Retry</button></li>;
+}
+
+export function Conversation({ snapshot, dismissed, onDismiss }: { snapshot: Snapshot; dismissed: Set<string>; onDismiss(id: string): void }) {
   return <>{snapshot.messages.filter(message => !dismissed.has(message.commandId)).map(message => {
     const handling = snapshot.handling?.find(item => item.commandId === message.commandId);
     return <Fragment key={message.commandId}>
@@ -21,8 +25,7 @@ export function Conversation({ snapshot, dismissed, onDismiss }: { snapshot: Sna
       </>}>{message.content}</MessageRow>
       {handling?.consequences.map((item, index) => (item.kind === 'reply' || item.kind === 'clarify' || item.kind === 'hold') &&
         <li className="ada-response" key={index}><span className="response-author">Ada</span><p>{item.kind === 'hold' ? item.question : item.text}</p></li>)}
-      {handling?.status === 'failed' && <li className="handling-error" role="status"><span>{error ?? handling.error}</span>
-        <button disabled={retrying === message.commandId} onClick={() => void retry(message.commandId)}>Retry</button></li>}
+      {handling?.status === 'failed' && <HandlingError id={message.commandId} message={handling.error} />}
     </Fragment>;
   })}</>;
 }

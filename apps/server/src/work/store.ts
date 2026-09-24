@@ -43,6 +43,15 @@ export class WorkStore {
     // Releasing a process does not establish whether its external effect completed.
     return Boolean(this.db.prepare("SELECT 1 FROM operation_attempt a JOIN operation o USING(operation_id) WHERE o.task_id=? AND (a.released=0 OR a.outcome IN ('pending','uncertain')) LIMIT 1").get(id));
   }
+  rebaseProgress(id: string, revision: number) {
+    const current = this.requireTask(id);
+    if (current.revision <= revision) return revision;
+    const observed = this.db.prepare('SELECT 1 FROM task_transition WHERE task_id=? AND revision=?').get(id, revision);
+    const changedIntent = this.db.prepare(`SELECT 1 FROM task_transition WHERE task_id=? AND revision>? AND kind NOT IN
+      ('task.claimed','task.advanced','task.worker-ended','task.settled','task.resource-wait','task.child-wait','task.woken') LIMIT 1`).get(id, revision);
+    if (!observed || changedIntent) conflict('Task intent changed during interpretation.');
+    return current.revision;
+  }
   private dependencies(id: string, dependencies: string[]) {
     if (!Array.isArray(dependencies) || new Set(dependencies).size !== dependencies.length) invalid('Invalid task dependencies.');
     for (const prerequisite of dependencies) {

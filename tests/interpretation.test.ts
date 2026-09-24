@@ -105,6 +105,19 @@ test('source span validation preserves Unicode and tentative statements without 
   assert.throws(() => parseConsequences([{ ...tentative, execute: true }], source));
 });
 
+test('a delayed interpreted stop cannot override a newer explicit continue', async () => {
+  const dir = await directory(), store = new ConversationStore(join(dir, 'ada.sqlite'));
+  try {
+    const taskId = randomUUID(); store.work.apply({ kind: 'start', taskId, commandId: randomUUID(), goal: 'Report', model: 'fixture' });
+    const source = input('Stop the report.'); store.accept(source); const attempt = request(); store.interpretation.prepare(source.commandId, attempt);
+    store.work.apply({ kind: 'stop', taskId, revision: 1, commandId: randomUUID() });
+    store.work.apply({ kind: 'resume', taskId, revision: store.work.task(taskId)!.revision, commandId: randomUUID() });
+    assert.throws(() => store.interpretation.commit(source.commandId, attempt.id, [{ kind: 'stop', taskId, revision: 1, ...evidence(source.content) }]), /intent changed/);
+    assert.equal(store.work.task(taskId)?.intent, 'run');
+    assert.equal(store.interpretation.get(source.commandId)?.status, 'interpreting');
+  } finally { store.close(); await cleanup(dir); }
+});
+
 test('history pages both sides of an older request so retry context includes later cancellation', async () => {
   const dir = await directory(), store = new ConversationStore(join(dir, 'ada.sqlite'));
   try {
