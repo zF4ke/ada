@@ -68,6 +68,8 @@ Remote workers are an extension of the task protocol, not another authority over
 
 ## Windows client design contract
 
+The owner wants modern transparency with a tentative Frutiger Aero influence. Explore dark translucent glass, soft background blur, and subtle reflections within the compact Raycast-like layout. Validate the native Windows backdrop over varied desktop content, preserve text contrast, and support reduced transparency or an opaque fallback. Final material styling requires owner feedback; the current continuity client remains opaque.
+
 Build a dark, Raycast-like compact Electron client with a React/TypeScript renderer. Use reusable components/hooks, design tokens, and selective shadcn/ui components. Review the supplied repertoire's visual references before detailed styling, not only its written principles. Keep input mounted during geometry changes, preserve selection/composition, and separate durable task/artifact state from presentation state.
 
 The window coordinator accepts `present(contentIdentity, desiredSize, anchor, transitionId)` and `dismiss(windowIdentity)`. It owns native bounds, display changes, focus, and motion arbitration. Renderer measurement requests are coalesced; obsolete geometry samples never form a growing queue. Retarget a running spring using its current position and velocity. User drag/resize takes priority over automatic motion. Hidden windows stop animation work. Reduced motion changes transitions without disabling functions.
