@@ -26,6 +26,9 @@ The task-specific selection of knowledge and relationships used for current work
 **Experience**:
 A retained account linking a task's relevant inputs and choices to its result and any later feedback. Participation in an experience does not by itself establish which choices caused the outcome.
 
+**Personal toolkit**:
+Programs and integrations that extend what the owner and Ada can do together. They may be built specifically for the owner or adapted from existing software, and may provide direct interaction with Ada within the program.
+
 **Triggered work**:
 Work initiated by an explicit request from the owner. It remains triggered work when Ada carries it out unattended.
 _Avoid_: Attended work, when describing who initiated it.
