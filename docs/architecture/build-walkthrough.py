@@ -155,9 +155,9 @@ row([("Source", "Original message, document, image or observation."), ("Interpre
 note("Records are not proof of understanding", "The store validates identity, evidence and revision conflicts. Model evaluation must still establish that an interpretation follows from its cited source.")
 
 page("Retrieval assembles a task-specific activation", "The owner request stays explicit. Required instructions do not compete with popular memories.",
-     "Candidate generation implemented", "Search evidence and remaining integration: implemented-retrieval.md. Activation and admission remain pending.")
+     "Acting-model path implemented", "Selection and admission checks: implemented-retrieval.md. Live semantic quality and indexing worker remain pending.")
 row([("Information need", "Current goal, task state, entities and direct references."), ("Candidates", "Direct instructions, lexical and semantic search, relations and experience."),
-     ("Selection", "Check scope, exceptions, contradictory evidence and gaps."), ("Activation", "Current revisions and source excerpts for this step.")], height=165, planned={0, 2, 3})
+     ("Selection", "Check scope, exceptions, contradictory evidence and gaps."), ("Activation", "Current revisions and source excerpts for this step.")], height=165)
 note("The model can ask for more evidence", "Retrieval limits bound one pass. They do not authorize silently dropping an applicable instruction. Index coverage and missing evidence remain visible in diagnostics.", y=395, color=BLUE)
 
 page("An ability emerges from connected experience", "An activation ends. Its knowledge, relationships and experience remain available for later use.",
@@ -180,9 +180,9 @@ row([("Experience", "Retain relevant inputs, choices and outcomes."), ("Later fe
 note("Dreaming is a triggered review", "A review has a reason and an observable result. Repeated summaries do not create independent support, and an idle thought loop is not required.", color=BLUE)
 
 page("Corrections reach work that is already running", "Exact dependencies catch known use. Active-intent review catches newly relevant knowledge.",
-     "Design", "Correction protocol: contracts-and-persistence.md; memory freshness: memory-policy.md.")
+     "Mechanical checks implemented", "KnowledgeContext, WorkStore and correction-before-write fixture: implemented-retrieval.md. Semantic quality remains open.")
 row([("New source", "Preserve the correction and its original meaning."), ("Atomic revision", "Commit new understanding and delivery obligations together."),
-     ("Affected tasks", "Invalidate known use. Review new relevance against active goals."), ("Fresh admission", "Refresh the activation or hold affected dispatch.")], height=157, planned=True)
+     ("Affected tasks", "Invalidate known use. Review new relevance against active goals."), ("Fresh admission", "Refresh the activation or hold affected dispatch.")], height=157)
 note("Unrelated work can continue", "A targeted unresolved correction blocks consequential actions for the affected task. It does not freeze every task or treat every new note as globally relevant.", color=BLUE)
 
 page("Model access has an explicit owner policy", "A small enabled roster controls what Ada may call. Catalog discovery does not enable a paid route.",
@@ -234,6 +234,14 @@ row([("Proposed change", "Exact source evidence, expected base revision and type
      ("Commit together", "New revisions, current pointers, review and task delivery obligations."),
      ("Inspect", "Read originals, interpretations, evidence and revision history.")], height=164)
 note("Delivery is recorded; relevance review is still pending", "A stale proposal conflicts instead of overwriting newer understanding. Retrieval and task admission must still consume these obligations before memory freshness is complete.", y=397, color=GOLD)
+
+page("Selection is checked again before an action", "An earlier model response does not authorize using knowledge that has changed since selection.",
+     "Implemented", "Context offers, activation decisions and final dispatch checks: knowledge/activation.ts and work/store.ts.")
+row([("Knowledge offer", "Task goal, original request, current candidates and pending changes."),
+     ("Model selection", "Exact revisions, exclusions, change relevance and unresolved gaps."),
+     ("Atomic activation", "Retain selection and acknowledge reviewed changes together."),
+     ("Dispatch check", "Check task intent, current evidence and new changes before the effect.")], height=164)
+note("Verified correction race", "The fixture proposes a red report, then receives a correction to green. The red write never dispatches. The next model turn selects the correction and produces the green file.", y=397)
 
 c.save()
 print(f"Built {PAGE} pages: {OUTPUT}")

@@ -17,6 +17,7 @@ export type Resource = { key: string; mode: 'read' | 'write' };
 export type OperationRequest = {
   id: string; effectKey: string; adapter: string; request: unknown;
   resources: Resource[];
+  activationId?: string;
 };
 export type WorkAttempt = {
   id: string; operationId: string; taskId: string; taskRevision: number; generation: string;

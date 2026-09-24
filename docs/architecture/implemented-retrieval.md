@@ -1,6 +1,6 @@
 # Retrieval implementation in progress
 
-`KnowledgeSearch` implements candidate generation inside the private persistence worker. It is not yet connected to the acting model or final action admission. #25 remains open.
+`KnowledgeSearch` supplies candidates to the acting model. `KnowledgeContext` commits its selections and review of intervening changes. The work coordinator carries that activation into tool admission and rechecks it immediately before dispatch. #25 remains open for the remaining integration and quality evidence described below.
 
 ## Search and eligibility
 
@@ -18,8 +18,20 @@ Other candidates combine lexical and semantic rank with reciprocal rank fusion. 
 
 Results include the memory sequence, lexical projection version, eligible and embedded counts, missing direct references, and whether a pass was limited. No vector result does not mean there is no relevant knowledge. The current projection indexes whole typed records; structured document chunking, long-source token handling, and an embedding worker remain unfinished. Tests inject fixture vectors through the same persistence interface and do not perform paid inference.
 
-Candidate generation is only part of retrieval. Supersession-aware applicability, lineage-aware pool diversification, structured selection, exact historical evidence assembly, persisted activations, adaptive follow-up searches, and live embedding calls still need integration. Task execution does not yet consume this search result or enforce its knowledge watermark. Correction delivery and starvation checks remain required before acceptance.
+Supersession-aware applicability, lineage-aware pool diversification, long-source assembly and live embedding calls remain unfinished. The acting-model path currently uses lexical search and connected evidence; the semantic index has fixture coverage but no indexing worker. A separately invoked assembler for comparative evaluation also remains pending. Continuous intake, contextual irrelevance and live model judgments need simulations before acceptance.
+
+## Selection and correction delivery
+
+Each context offer records the task goal, original owner source, task revision, current candidates, prior activation, and up to 64 pending memory changes. An offer has a stable identity. Further search creates another offer; original records and exact revisions remain inspectable. The model selects knowledge with short purposes and explains exclusions of instructions, direct references, and their required evidence. These are concise decisions, not private reasoning transcripts.
+
+Selection checks task ownership, intervening owner controls, exact offered revisions, current eligibility, and complete review of the offered changes. The activation, selected references, relevance decisions and delivery acknowledgments commit together. Duplicate submission returns the same activation; a different decision under the same offer conflicts. Evidence assembly follows exact original source revisions. Selected evidence and cached offers become unavailable when their referenced material is deleted.
+
+The task model receives the actual goal and original request separately from retained knowledge. It can call `search_knowledge`, `inspect_knowledge`, or `select_knowledge`. It must use knowledge tools separately from execution tools. A ready activation persists across steps. Empty knowledge needs no model selection call. Unknown applicability produces a task wait with the unresolved reason; it does not disappear behind a later review watermark.
+
+Every coordinator-dispatched local tool operation records its activation identity. Both admission and the final dispatch check verify current task intent, selected revisions, accessible evidence, pending review obligations and intervening memory changes. If a correction arrives after inference, the old proposed action receives a context error and the next model turn reconsiders it. Already dispatched external effects remain observations and are not undone.
+
+Change review advances through bounded batches while retaining unchanged selected revisions. The current implementation deliberately reviews pending changes conservatively. The burst-intake fixture verifies catch-up over multiple batches; it does not establish freedom from starvation under unlimited continuous intake. Readiness checks apply to the coordinator's local tools. Future adapters must supply the same context contract rather than bypass it.
 
 ## Current checks
 
-Tests exercise rare instructions outside lexical candidate limits, direct qualifications, shared evidence without loss of distinct interpretations, obsolete FTS rows, validity windows, inaccessible evidence, incompatible generations, non-finite and zero vectors, current input hashes, and explicit versus inferred scope. These are mechanical checks. They do not measure relevance, instruction recall across long histories, interpretation quality, or task outcomes under correction races.
+Tests exercise rare instructions outside lexical candidate limits, qualifications, shared evidence, obsolete FTS rows, validity windows, inaccessible evidence, incompatible generations, vector magnitudes, input hashes, and explicit versus inferred scope. Activation tests cover atomic review, unresolved relevance, task ownership, newer controls, duplicate decisions, inaccessible cached offers, and bounded catch-up. A real task fixture injects an owner correction after inference and verifies that the old file write never dispatches and the final artifact uses the corrected value. These checks do not establish live relevance judgments or long-history instruction recall.

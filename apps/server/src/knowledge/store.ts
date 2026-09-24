@@ -35,7 +35,8 @@ export class KnowledgeStore {
       r.revision_number AS number,r.base_revision_id AS baseRevisionId,r.change_sequence AS changeSequence,r.origin_kind AS origin,
       r.recorded_at AS recordedAt,r.valid_from AS validFrom,r.valid_until AS validUntil,p.inline_text AS body,r.attributes_json AS attributes
       FROM knowledge_record k JOIN knowledge_revision r ON r.record_id=k.record_id JOIN payload p ON p.payload_id=r.content_payload_id
-      WHERE k.record_id=? AND r.revision_id=coalesce(?,k.current_revision_id) AND k.deleted_at IS NULL AND p.deleted_at IS NULL`).get(recordId, revisionId ?? null) as
+      WHERE k.record_id=? AND r.revision_id=coalesce(?,k.current_revision_id) AND k.deleted_at IS NULL AND p.deleted_at IS NULL
+        AND r.revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)`).get(recordId, revisionId ?? null) as
       Omit<KnowledgeRevision, 'content' | 'links' | 'current' | 'needsReview'> & { currentId: string; body: string; attributes: string } | undefined;
     if (!row) return undefined;
     const { currentId, body, attributes, ...record } = row;

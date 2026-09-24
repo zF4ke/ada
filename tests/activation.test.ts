@@ -1,0 +1,119 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, dirname, resolve, basename } from 'node:path';
+import Database from 'better-sqlite3';
+import { ConversationStore } from '../apps/server/src/store.ts';
+import type { KnowledgeOffer, KnowledgeDecision } from '../packages/protocol/src/activation.ts';
+
+async function fixture() {
+  const dir = await mkdtemp(join(tmpdir(), 'Ada activation ')), path = join(dir, 'ada.sqlite'), store = new ConversationStore(path), observer = new Database(path);
+  return { store, observer, close: async () => { observer.close(); store.close(); assert.equal(dirname(resolve(dir)), resolve(tmpdir())); assert.ok(basename(dir).startsWith('Ada activation ')); await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } };
+}
+function source(store: ConversationStore, text: string) { return store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text } }); }
+function start(store: ConversationStore) {
+  const taskId = randomUUID(); store.work.apply({ kind: 'start', taskId, commandId: randomUUID(), goal: 'Write the report.', model: 'fixture' }); return store.work.claim()!;
+}
+function select(offer: KnowledgeOffer): KnowledgeDecision {
+  return { offerId: offer.id, selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Fixture source evidence.' })),
+    exclusions: [], reviews: offer.changes.map(change => ({ sequence: change.sequence, disposition: 'irrelevant', reason: 'The fixture establishes that this change is unrelated.' })), gaps: [] };
+}
+
+test('activation selection preserves original evidence, deduplicates its receipt and checks task ownership', async () => {
+  const f = await fixture();
+  try {
+    const original = source(f.store, 'Keep uncertainty visible in the report.');
+    const claim = start(f.store), offer = f.store.context.offer(claim.taskId, claim.revision, { text: 'report', directIds: [original.recordId] });
+    assert.throws(() => f.store.context.accept(claim.taskId, { ...select(offer), selections: [] }), /omitted/);
+    const decision = select(offer), activation = f.store.context.accept(claim.taskId, decision);
+    assert.equal(activation.records[0]?.revisionId, original.revisionId); assert.equal(activation.evidence[0]?.revisionId, original.revisionId);
+    assert.deepEqual(f.store.context.accept(claim.taskId, decision), activation);
+    assert.throws(() => f.store.context.accept(randomUUID(), decision), /another task/);
+    assert.throws(() => f.store.context.accept(claim.taskId, { ...decision, gaps: ['Changed receipt.'] }), /another decision/);
+    f.store.context.assert(claim.taskId, activation.id);
+  } finally { await f.close(); }
+});
+
+test('a change between operation admission and dispatch prevents its first effect', async () => {
+  const f = await fixture();
+  try {
+    const claim = start(f.store), offer = f.store.context.offer(claim.taskId, claim.revision), activation = f.store.context.accept(claim.taskId, select(offer));
+    const attemptId = randomUUID();
+    f.store.work.admit(claim, { id: randomUUID(), adapter: 'fixture', effectKey: 'write', request: {}, resources: [], activationId: activation.id }, attemptId);
+    source(f.store, 'Change the report before writing it.');
+    assert.throws(() => f.store.work.markSent(claim, attemptId), /relevance review/);
+    assert.equal(f.store.work.attempt(attemptId)?.sentAt, null);
+    const next = f.store.context.offer(claim.taskId, claim.revision);
+    assert.equal(next.changes.length, 1);
+    assert.throws(() => f.store.context.accept(claim.taskId, { ...select(next), reviews: [] }), /every offered change/);
+  } finally { await f.close(); }
+});
+
+test('uncertain change review survives later offers and unrelated intake retains selected evidence', async () => {
+  const f = await fixture();
+  try {
+    const original = source(f.store, 'Report guidance.'), claim = start(f.store);
+    const initial = f.store.context.offer(claim.taskId, claim.revision, { text: 'report', directIds: [original.recordId] });
+    f.store.context.accept(claim.taskId, select(initial));
+    source(f.store, 'An ambiguous change.');
+    const next = f.store.context.offer(claim.taskId, claim.revision), uncertain = select(next);
+    uncertain.reviews = uncertain.reviews.map(review => ({ ...review, disposition: 'uncertain', reason: 'Which report does this concern?' }));
+    const held = f.store.context.accept(claim.taskId, uncertain);
+    assert.equal(held.ready, false); assert.throws(() => f.store.context.assert(claim.taskId, held.id));
+    source(f.store, 'The other report.');
+    const clarified = f.store.context.offer(claim.taskId, claim.revision);
+    assert.equal(clarified.changes.length, 2, 'An old unresolved review cannot vanish behind a newer watermark');
+    const resolved = f.store.context.accept(claim.taskId, select(clarified));
+    assert.ok(resolved.records.some(record => record.revisionId === original.revisionId));
+    f.store.context.assert(claim.taskId, resolved.id);
+  } finally { await f.close(); }
+});
+
+test('activation writes roll back with delivery review and newer owner intent rejects selection', async () => {
+  const f = await fixture();
+  try {
+    const claim = start(f.store); source(f.store, 'New report evidence.');
+    const offer = f.store.context.offer(claim.taskId, claim.revision);
+    f.observer.exec("CREATE TRIGGER reject_review BEFORE UPDATE ON knowledge_delivery BEGIN SELECT RAISE(ABORT,'fixture review failure'); END");
+    assert.throws(() => f.store.context.accept(claim.taskId, select(offer)), /review failure/);
+    assert.equal(f.store.context.current(claim.taskId), undefined);
+    assert.equal((f.observer.prepare('SELECT count(*) AS n FROM knowledge_activation').get() as { n: number }).n, 0);
+    f.observer.exec('DROP TRIGGER reject_review');
+    f.store.work.apply({ kind: 'pause', taskId: claim.taskId, revision: claim.revision, commandId: randomUUID() });
+    assert.throws(() => f.store.context.accept(claim.taskId, select(offer)), /intent changed/);
+  } finally { await f.close(); }
+});
+
+test('activation inspection and cached offers withhold deleted supporting quotations', async () => {
+  const f = await fixture();
+  try {
+    const original = source(f.store, 'Private report.'), claim = start(f.store), offer = f.store.context.offer(claim.taskId, claim.revision);
+    const activation = f.store.context.accept(claim.taskId, select(offer));
+    f.observer.prepare('UPDATE knowledge_record SET deleted_at=? WHERE record_id=?').run(new Date().toISOString(), original.recordId);
+    assert.equal(f.store.context.inspect(activation.id)?.ready, false);
+    assert.throws(() => f.store.context.offered(offer.id), /accessible/);
+    assert.throws(() => f.store.context.assert(claim.taskId, activation.id));
+  } finally { await f.close(); }
+});
+
+test('bounded change reviews catch up without discarding unchanged selected evidence', async () => {
+  const f = await fixture();
+  try {
+    const original = source(f.store, 'Report requirement.'), claim = start(f.store);
+    const initial = f.store.context.offer(claim.taskId, claim.revision); f.store.context.accept(claim.taskId, select(initial));
+    for (let i = 0; i < 130; i++) source(f.store, `Unrelated fixture note ${i}.`);
+    let batches = 0;
+    for (;;) {
+      const offer = f.store.context.offer(claim.taskId, claim.revision);
+      assert.ok(offer.changes.length <= 64);
+      const activated = f.store.context.accept(claim.taskId, select(offer));
+      assert.ok(activated.records.some(record => record.revisionId === original.revisionId));
+      batches++;
+      if (!offer.moreChanges) { f.store.context.assert(claim.taskId, activated.id); break; }
+      assert.throws(() => f.store.context.assert(claim.taskId, activated.id), /relevance review/);
+    }
+    assert.equal(batches, 3);
+  } finally { await f.close(); }
+});

@@ -18,7 +18,7 @@ const attemptQuery = `SELECT a.attempt_id AS id,a.operation_id AS operationId,o.
 
 /** All methods execute synchronously on the private SQLite worker. No external work occurs here. */
 export class WorkStore {
-  constructor(private readonly db: Database.Database) {}
+  constructor(private readonly db: Database.Database, private readonly checkContext: (taskId: string, activationId: string) => void) {}
 
   task(id: string): Task | undefined {
     const row = this.db.prepare(`${taskQuery} WHERE task_id=?`).get(id) as Omit<Task, 'continuation' | 'dependencies'> & { continuation: string } | undefined;
@@ -242,7 +242,8 @@ export class WorkStore {
       // Retrying belongs to the coordinator. This admission never invents a replacement attempt.
       if (prior) conflict('This operation already has an attempt. Reconcile it before retry admission.');
       if (this.conflictingResources(resources)) throw new CommandError('resource_conflict', 'A worker still owns a conflicting resource.');
-      this.db.prepare('INSERT INTO operation VALUES(?,?,?,?,?,?,?,?)').run(operation.id, claim.taskId, claim.revision, claim.generation, operation.effectKey, operation.adapter, JSON.stringify(operation.request), hash);
+      if (operation.activationId) this.checkContext(claim.taskId, operation.activationId);
+      this.db.prepare('INSERT INTO operation VALUES(?,?,?,?,?,?,?,?,?)').run(operation.id, claim.taskId, claim.revision, claim.generation, operation.effectKey, operation.adapter, JSON.stringify(operation.request), hash, operation.activationId ?? null);
       this.db.prepare("INSERT INTO operation_attempt(attempt_id,operation_id,attempt_number,outcome,admitted_at) VALUES(?,?,1,'pending',?)").run(attemptId, operation.id, new Date().toISOString());
       for (const resource of resources) this.db.prepare("INSERT INTO resource_claim VALUES(?,?,?,'owned')").run(resource.key, attemptId, resource.mode);
       return { attempt: this.attempt(attemptId)!, created: true };
@@ -253,6 +254,8 @@ export class WorkStore {
       this.current(claim);
       const attempt = this.attempt(attemptId) ?? conflict('Unknown attempt.');
       if (attempt.taskId !== claim.taskId || attempt.taskRevision !== claim.revision || attempt.generation !== claim.generation || attempt.outcome !== 'pending') conflict('The attempt does not belong to this claim.');
+      const operation = this.db.prepare('SELECT activation_id AS id FROM operation WHERE operation_id=?').get(attempt.operationId) as { id: string | null };
+      if (operation.id) this.checkContext(claim.taskId, operation.id);
       this.db.prepare('UPDATE operation_attempt SET sent_at=coalesce(sent_at,?) WHERE attempt_id=?').run(new Date().toISOString(), attemptId);
       return this.attempt(attemptId)!;
     })();

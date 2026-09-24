@@ -9,16 +9,10 @@ const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 const invalid = (message: string): never => { throw new CommandError('invalid_input', message); };
 export const retrievalPolicy: RetrievalPolicy = { version: 'hybrid-v1', lexical: 40, semantic: 40, experiences: 20, related: 64, rankOffset: 60 };
 type Ref = { recordId: string; revisionId: string };
-const eligible = `WITH RECURSIVE inaccessible(revision_id) AS (
-  SELECT r.revision_id FROM knowledge_revision r JOIN knowledge_record k USING(record_id) LEFT JOIN payload p ON p.payload_id=r.content_payload_id
-    WHERE k.deleted_at IS NOT NULL OR p.payload_id IS NULL OR p.deleted_at IS NOT NULL
-  UNION SELECT l.owner_revision_id FROM inaccessible i JOIN knowledge_record k ON k.current_revision_id=i.revision_id
-    JOIN knowledge_link l ON l.target_revision_id=i.revision_id OR l.target_revision_id IS NULL AND l.target_record_id=k.record_id
-  UNION SELECT l.owner_revision_id FROM knowledge_link l JOIN inaccessible i ON i.revision_id=l.target_revision_id
-) SELECT k.record_id AS recordId,r.revision_id AS revisionId,k.kind,CASE WHEN k.kind<>'source' THEN p.inline_text END AS body
+const eligible = `SELECT k.record_id AS recordId,r.revision_id AS revisionId,k.kind,CASE WHEN k.kind<>'source' THEN p.inline_text END AS body
   FROM knowledge_record k JOIN knowledge_revision r ON r.revision_id=k.current_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
   WHERE k.deleted_at IS NULL AND p.deleted_at IS NULL AND (r.valid_from IS NULL OR r.valid_from<=@at)
-    AND (r.valid_until IS NULL OR r.valid_until>@at) AND r.revision_id NOT IN (SELECT revision_id FROM inaccessible)
+    AND (r.valid_until IS NULL OR r.valid_until>@at) AND r.revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
     AND CASE WHEN k.kind IN ('statement','relationship') AND json_extract(p.inline_text,'$.scope.basis')='explicit' THEN
       (json_type(p.inline_text,'$.scope.targets.taskIds') IS NULL OR @taskId IS NULL OR EXISTS(SELECT 1 FROM json_each(p.inline_text,'$.scope.targets.taskIds') WHERE value=@taskId))
       AND (json_type(p.inline_text,'$.scope.targets.applications') IS NULL OR @application IS NULL OR EXISTS(SELECT 1 FROM json_each(p.inline_text,'$.scope.targets.applications') WHERE value=@application))

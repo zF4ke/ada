@@ -18,7 +18,7 @@ Experiences refer to actual tasks and observed attempts belonging to those tasks
 
 A batch checks expected base revisions, record kinds, validity intervals, and all references. New revisions, current pointers, review obligations, task delivery obligations, and the idempotent command receipt commit together. Any failure rolls back the entire batch. A stale writer must reconsider current understanding instead of silently replacing it.
 
-Revising evidence creates review obligations for current dependent interpretations. Each change also creates pending delivery for existing nonterminal tasks. These are durable obligations, not completed relevance decisions. The task coordinator does not yet consume them or enforce knowledge freshness at action admission; #25 supplies that integration. A new note does not automatically hold every task.
+Revising evidence creates review obligations for current dependent interpretations. Each change also creates pending delivery for existing nonterminal tasks. [Task context selection](implemented-retrieval.md) now reviews those deliveries and checks freshness at local-tool admission and dispatch. An unresolved review holds the affected task. Semantic review quality and throughput under continuous intake remain unproven.
 
 Conversation interpretation commits note meanings as provisional statements in the same transaction as replies and task commands. A note has inference mode and unknown certainty; a tentative thought retains tentative certainty. The interpreter does not yet infer a complete relationship graph or silently turn a note into an owner instruction.
 

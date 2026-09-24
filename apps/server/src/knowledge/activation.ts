@@ -1,0 +1,125 @@
+import type Database from 'better-sqlite3';
+import { randomUUID } from 'node:crypto';
+import Ajv from 'ajv';
+import { CommandError } from '../../../../packages/protocol/src/index.ts';
+import type { KnowledgeOffer, KnowledgeDecision, KnowledgeActivation } from '../../../../packages/protocol/src/activation.ts';
+import type { RetrievalQuery } from '../../../../packages/protocol/src/retrieval.ts';
+import type { KnowledgeStore } from './store.ts';
+import type { KnowledgeSearch } from './search.ts';
+import type { WorkStore } from '../work/store.ts';
+
+const text = { type: 'string', minLength: 1, maxLength: 64_000 };
+const shape = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
+export const knowledgeDecisionSchema = shape({ offerId: text,
+  selections: { type: 'array', items: shape({ recordId: text, revisionId: text, purpose: text }) },
+  exclusions: { type: 'array', items: shape({ recordId: text, reason: text }) },
+  reviews: { type: 'array', items: shape({ sequence: { type: 'integer', minimum: 1 }, disposition: { enum: ['applicable', 'irrelevant', 'uncertain'] }, reason: text }) },
+  gaps: { type: 'array', items: text },
+});
+const validate = new Ajv({ strict: true }).compile(knowledgeDecisionSchema);
+const conflict = (message: string): never => { throw new CommandError('context_stale', message); };
+
+/** Commits selected evidence and change review together; checks them again at dispatch. */
+export class KnowledgeContext {
+  constructor(private readonly db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'inspect' | 'lineage'>,
+    private readonly search: Pick<KnowledgeSearch, 'query'>, private readonly work: Pick<WorkStore, 'task' | 'rebaseProgress'>) {}
+  offer(taskId: string, revision: number, query?: RetrievalQuery): KnowledgeOffer {
+    return this.db.transaction(() => {
+      const task = this.work.task(taskId) ?? conflict('The task no longer exists.');
+      if (task.intent !== 'run' || this.work.rebaseProgress(taskId, revision) !== task.revision) conflict('Task intent changed before context selection.');
+      const previous = this.current(taskId) ?? null;
+      const sourceRef = task.sourceCommandId ? this.db.prepare(`SELECT r.record_id AS recordId,r.revision_id AS revisionId FROM input_command c
+        JOIN knowledge_revision r ON r.revision_id=c.source_revision_id WHERE c.command_id=?`).get(task.sourceCommandId) as { recordId: string; revisionId: string } | undefined : undefined;
+      const source = sourceRef ? this.knowledge.inspect(sourceRef.recordId, sourceRef.revisionId) ?? null : null;
+      const candidates = this.search.query({ ...query, text: query?.text ?? task.goal, taskId,
+        directIds: [...new Set([...(query?.directIds ?? []), ...(previous?.records.map(record => record.recordId) ?? [])])] });
+      const changes = this.db.prepare(`SELECT change_sequence AS sequence FROM knowledge_delivery WHERE task_id=? AND (change_sequence>? OR state='pending') AND change_sequence<=? ORDER BY change_sequence LIMIT 65`)
+        .all(taskId, previous?.reviewedSequence ?? 0, candidates.memorySequence) as { sequence: number }[];
+      const moreChanges = changes.length > 64;
+      const offered = changes.slice(0, 64).map(({ sequence }) => ({ sequence, records: this.db.prepare('SELECT record_id AS recordId,revision_id AS revisionId FROM knowledge_change_record WHERE change_sequence=?').all(sequence) as { recordId: string; revisionId: string }[] }));
+      const through = moreChanges ? offered.at(-1)!.sequence : candidates.memorySequence;
+      const offer: KnowledgeOffer = { id: randomUUID(), taskId, taskRevision: task.revision, goal: task.goal, source, candidates, previous, changes: offered, through, moreChanges };
+      this.db.prepare('INSERT INTO knowledge_offer VALUES(?,?,?,?,?)').run(offer.id, taskId, task.revision, JSON.stringify(offer), new Date().toISOString());
+      return offer;
+    })();
+  }
+  offered(id: string): KnowledgeOffer {
+    const stored = this.db.prepare('SELECT value FROM knowledge_offer WHERE offer_id=?').get(id) as { value: string } | undefined;
+    if (!stored) return conflict('Unknown context offer.');
+    const offer = JSON.parse(stored.value) as KnowledgeOffer;
+    for (const record of [...[...offer.candidates.guidance, ...offer.candidates.candidates].map(item => item.record), ...(offer.previous?.records ?? []), ...(offer.previous?.evidence ?? [])]) {
+      if (!this.knowledge.inspect(record.recordId, record.revisionId)) return conflict('An offered source is no longer accessible.');
+    }
+    if (offer.source && !this.knowledge.inspect(offer.source.recordId, offer.source.revisionId)) return conflict('The original request is no longer accessible.');
+    return offer;
+  }
+  accept(taskId: string, raw: unknown): KnowledgeActivation {
+    if (!validate(raw)) throw new CommandError('invalid_input', 'Invalid knowledge selection or change review.');
+    const decision = structuredClone(raw) as KnowledgeDecision;
+    return this.db.transaction(() => {
+      const prior = this.db.prepare('SELECT activation_id AS id,decision FROM knowledge_activation WHERE offer_id=?').get(decision.offerId) as { id: string; decision: string } | undefined;
+      if (prior) {
+        if (prior.decision !== JSON.stringify(decision)) conflict('This context offer already has another decision.');
+        const activation = this.inspect(prior.id)!;
+        if (activation.taskId !== taskId) return conflict('This context belongs to another task.');
+        return activation;
+      }
+      const offer = this.offered(decision.offerId), task = this.work.task(offer.taskId)!;
+      if (offer.taskId !== taskId) return conflict('This context belongs to another task.');
+      if (task.intent !== 'run' || this.work.rebaseProgress(task.id, offer.taskRevision) !== task.revision) conflict('Task intent changed during context selection.');
+      const available = new Map([...offer.candidates.guidance, ...offer.candidates.candidates].map(candidate => [candidate.record.recordId, candidate]));
+      const selected = new Set(decision.selections.map(item => item.recordId)), excluded = new Set(decision.exclusions.map(item => item.recordId));
+      if (selected.size !== decision.selections.length || excluded.size !== decision.exclusions.length || [...selected].some(id => excluded.has(id))) conflict('Each knowledge record needs one selection decision.');
+      const eligible = new Set([...this.search.query({ text: '', taskId: task.id, directIds: [...selected] }).guidance].map(item => item.record.recordId));
+      for (const item of decision.selections) {
+        const candidate = available.get(item.recordId), current = this.knowledge.inspect(item.recordId);
+        if (!candidate || candidate.record.revisionId !== item.revisionId || current?.revisionId !== item.revisionId || !eligible.has(item.recordId)) conflict('Selected knowledge changed or is unavailable.');
+      }
+      if (decision.exclusions.some(item => !available.has(item.recordId))) conflict('An exclusion refers to knowledge outside this offer.');
+      for (const candidate of available.values()) {
+        const id = candidate.record.recordId;
+        const required = candidate.reasons.includes('instruction') || candidate.reasons.includes('direct') || candidate.requiredBy.some(root => selected.has(root));
+        if (required && !selected.has(id) && !excluded.has(id)) conflict('Applicable guidance or its evidence was omitted without a reason.');
+      }
+      const reviewed = new Set(decision.reviews.map(item => item.sequence));
+      if (reviewed.size !== decision.reviews.length || reviewed.size !== offer.changes.length || offer.changes.some(change => !reviewed.has(change.sequence))) conflict('Review every offered change exactly once.');
+      const id = randomUUID();
+      this.db.prepare('INSERT INTO knowledge_activation VALUES(?,?,?,?,?,?,?)').run(id, offer.id, task.id, task.revision, offer.through, JSON.stringify(decision), new Date().toISOString());
+      for (const selection of decision.selections) this.db.prepare('INSERT INTO activation_selection VALUES(?,?,?,?)').run(id, selection.recordId, selection.revisionId, selection.purpose);
+      for (const review of decision.reviews) {
+        this.db.prepare('INSERT INTO task_memory_review VALUES(?,?,?,?)').run(id, review.sequence, review.disposition, review.reason);
+        if (review.disposition !== 'uncertain') this.db.prepare("UPDATE knowledge_delivery SET state='reviewed' WHERE task_id=? AND change_sequence=?").run(task.id, review.sequence);
+      }
+      this.db.prepare('INSERT INTO active_knowledge VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET activation_id=excluded.activation_id').run(task.id, id);
+      return this.inspect(id)!;
+    })();
+  }
+  inspect(id: string): KnowledgeActivation | undefined {
+    const row = this.db.prepare('SELECT task_id AS taskId,task_revision AS taskRevision,reviewed_sequence AS reviewedSequence,decision FROM knowledge_activation WHERE activation_id=?').get(id) as { taskId: string; taskRevision: number; reviewedSequence: number; decision: string } | undefined;
+    if (!row) return undefined;
+    const decision = JSON.parse(row.decision) as KnowledgeDecision;
+    const records = decision.selections.map(ref => this.knowledge.inspect(ref.recordId, ref.revisionId)).filter(record => record !== undefined);
+    const evidence = [...new Map(records.flatMap(record => this.knowledge.lineage(record.recordId, record.revisionId)).filter(Boolean).map(source => [source.revisionId, source])).values()];
+    return { ...row, id, decision, records, evidence, ready: records.length === decision.selections.length && !decision.reviews.some(review => review.disposition === 'uncertain') };
+  }
+  current(taskId: string) {
+    const row = this.db.prepare('SELECT activation_id AS id FROM active_knowledge WHERE task_id=?').get(taskId) as { id: string } | undefined;
+    return row ? this.inspect(row.id) : undefined;
+  }
+  assert(taskId: string, id: string) {
+    const activation = this.current(taskId), task = this.work.task(taskId);
+    if (!activation || activation.id !== id || !activation.ready || !task || this.work.rebaseProgress(taskId, activation.taskRevision) !== task.revision) return conflict('Knowledge context is unavailable or task intent changed.');
+    const pending = this.db.prepare("SELECT 1 FROM knowledge_delivery WHERE task_id=? AND (change_sequence>? OR state='pending') LIMIT 1").get(taskId, activation.reviewedSequence);
+    if (pending) conflict('New knowledge requires relevance review before this action.');
+    const current = this.search.query({ text: '', taskId, directIds: activation.records.map(record => record.recordId) });
+    const eligible = new Map([...current.guidance, ...current.candidates].map(item => [item.record.recordId, item.record]));
+    for (const record of activation.records) {
+      const next = eligible.get(record.recordId);
+      if (!next || next.revisionId !== record.revisionId || next.needsReview) conflict('Selected evidence changed before dispatch.');
+    }
+  }
+}
+
+export type ContextMethod = keyof KnowledgeContext;
+export type ContextRequest = { [K in ContextMethod]: { method: K; args: Parameters<KnowledgeContext[K]> } }[ContextMethod];
+export function executeContext(store: KnowledgeContext, request: ContextRequest): unknown { return Reflect.apply(store[request.method], store, request.args); }

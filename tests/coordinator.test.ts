@@ -11,6 +11,7 @@ import { WorkCoordinator } from '../apps/server/src/work/coordinator.ts';
 import { LocalTools } from '../apps/server/src/work/tools.ts';
 import { WindowsProcess } from '../apps/server/src/work/process.ts';
 import type { ChatMessage } from '../apps/server/src/models/request.ts';
+import type { KnowledgeOffer } from '../packages/protocol/src/activation.ts';
 
 type Invocation = { id: string; model: string; messages: ChatMessage[] };
 type Proposal = NonNullable<ModelAttempt['tools']>[number];
@@ -61,6 +62,40 @@ test('task pipeline writes an actual artifact, reads it, and finishes with obser
     const attempts = await f.persistence.work('attempts', command.taskId);
     assert.equal(attempts.length, 6); assert.ok(attempts.every(attempt => attempt.outcome === 'succeeded' && attempt.released));
     assert.equal((await f.work.snapshot()).tasks[0]?.intent, 'run');
+  } finally { await f.close(); }
+});
+
+test('a correction after inference replaces the proposed artifact before any write is dispatched', { timeout: 15000 }, async () => {
+  let injected = false, selections = 0;
+  const f = await fixture(async request => {
+    const block = JSON.parse(request.messages.at(-1)!.content as string) as { knowledge: { knowledgeOffer?: KnowledgeOffer; activation?: { records: { content: { text?: string } }[] } } };
+    const offer = block.knowledge.knowledgeOffer;
+    if (offer) {
+      selections++;
+      return response(request, [proposal('select_knowledge', {
+        offerId: offer.id,
+        selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Read the owner report requirement and its correction.' })),
+        exclusions: [], reviews: offer.changes.map(change => ({ sequence: change.sequence, disposition: 'applicable', reason: 'The owner corrected the report color.' })), gaps: [],
+      })]);
+    }
+    const previous = lastTool(request);
+    if (previous?.operationId && previous.result.text !== undefined) return response(request, [proposal('finish_task', { summary: 'Wrote the corrected report.', files: [{ path: 'report.txt', hash: previous.result.hash, bytes: previous.result.bytes }], evidence: [previous.operationId] })]);
+    if (previous?.operationId && previous.result.hash) return response(request, [proposal('read_file', { path: 'report.txt' })]);
+    const green = block.knowledge.activation?.records.some(record => record.content.text?.includes('green'));
+    if (!injected) {
+      injected = true;
+      await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Correction: use green in the report.' } });
+    }
+    return response(request, [proposal('write_file', { path: 'report.txt', text: green ? 'green' : 'red', expectedHash: null })]);
+  });
+  try {
+    await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Use red in the report.' } });
+    const command = start('Write the report.'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.equal(await readFile(join(f.directory, 'workspaces', command.taskId, 'report.txt'), 'utf8'), 'green');
+    assert.equal(selections, 2); assert.deepEqual(f.faults, []);
+    const writes = (await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'write_file');
+    assert.equal(writes.length, 1); assert.equal((writes[0]!.request as { text: string }).text, 'green');
   } finally { await f.close(); }
 });
 

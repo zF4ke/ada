@@ -9,6 +9,7 @@ import { WorkStore } from './work/store.ts';
 import { InterpretationStore } from './conversation/store.ts';
 import { KnowledgeStore } from './knowledge/store.ts';
 import { KnowledgeSearch } from './knowledge/search.ts';
+import { KnowledgeContext } from './knowledge/activation.ts';
 
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const eventQuery = `SELECT e.sequence, c.command_id AS commandId, c.received_at AS receivedAt,
@@ -25,6 +26,7 @@ export class ConversationStore {
   readonly interpretation: InterpretationStore;
   readonly knowledge: KnowledgeStore;
   readonly search: KnowledgeSearch;
+  readonly context: KnowledgeContext;
 
   constructor(path: string, migration = readFileSync(join(__dirname, 'migration.sql'), 'utf8')) {
     this.database = new Database(path);
@@ -46,7 +48,7 @@ export class ConversationStore {
         throw new Error('The loaded storage engine does not match the verified runtime.');
       }
       const version = Number(this.database.pragma('user_version', { simple: true }));
-      if (version > 6) throw new Error('This database requires a newer Ada version.');
+      if (version > 7) throw new Error('This database requires a newer Ada version.');
       if (version === 0) this.database.transaction(() => {
         this.database.exec(migration);
         this.database.prepare('INSERT INTO schema_version VALUES (1,?)').run(new Date().toISOString());
@@ -62,7 +64,7 @@ export class ConversationStore {
         this.database.prepare('INSERT INTO schema_version VALUES (3,?)').run(new Date().toISOString());
         this.database.pragma('user_version = 3');
       })();
-      this.work = new WorkStore(this.database);
+      this.work = new WorkStore(this.database, (taskId, activationId) => this.context.assert(taskId, activationId));
       if (version < 4) this.database.transaction(() => {
         this.database.exec(readFileSync(join(__dirname, 'migration-4.sql'), 'utf8'));
         this.database.prepare('INSERT INTO schema_version VALUES (4,?)').run(new Date().toISOString());
@@ -80,6 +82,12 @@ export class ConversationStore {
         this.database.pragma('user_version = 6');
       })();
       this.search = new KnowledgeSearch(this.database, this.knowledge);
+      if (version < 7) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-7.sql'), 'utf8'));
+        this.database.prepare('INSERT INTO schema_version VALUES (7,?)').run(new Date().toISOString());
+        this.database.pragma('user_version = 7');
+      })();
+      this.context = new KnowledgeContext(this.database, this.knowledge, this.search, this.work);
       this.interpretation = new InterpretationStore(this.database, this.work, this.knowledge);
       this.database.prepare('INSERT OR IGNORE INTO conversation VALUES (?,?)').run('main', new Date().toISOString());
     } catch (error) { this.database.close(); throw error; }

@@ -15,6 +15,7 @@ await copyFile('apps/server/src/migration-3.sql', 'dist/server/migration-3.sql')
 await copyFile('apps/server/src/migration-4.sql', 'dist/server/migration-4.sql');
 await copyFile('apps/server/src/migration-5.sql', 'dist/server/migration-5.sql');
 await copyFile('apps/server/src/migration-6.sql', 'dist/server/migration-6.sql');
+await copyFile('apps/server/src/migration-7.sql', 'dist/server/migration-7.sql');
 await copyFile('apps/desktop/src/renderer/index.html', 'dist/desktop/renderer/index.html');
 const tests = await readdir('tests').catch(() => []);
 if (tests.length) {
@@ -26,4 +27,5 @@ if (tests.length) {
   await copyFile('apps/server/src/migration-4.sql', 'dist/tests/migration-4.sql');
   await copyFile('apps/server/src/migration-5.sql', 'dist/tests/migration-5.sql');
   await copyFile('apps/server/src/migration-6.sql', 'dist/tests/migration-6.sql');
+  await copyFile('apps/server/src/migration-7.sql', 'dist/tests/migration-7.sql');
 }

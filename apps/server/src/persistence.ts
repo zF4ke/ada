@@ -8,6 +8,7 @@ import type { WorkStore } from './work/store.ts';
 import type { InterpretationStore, InterpretationMethod, InterpretationRequest } from './conversation/store.ts';
 import type { KnowledgeStore, KnowledgeMethod, KnowledgeRequest } from './knowledge/store.ts';
 import type { KnowledgeSearch, SearchMethod, SearchRequest } from './knowledge/search.ts';
+import type { KnowledgeContext, ContextMethod, ContextRequest } from './knowledge/activation.ts';
 
 type Request = StoreRequest extends infer R ? R extends StoreRequest ? Omit<R, 'id'> : never : never;
 export class Persistence {
@@ -54,6 +55,9 @@ export class Persistence {
     return this.request<WorkResult<K>>({ kind: 'work', request: { method, args } as WorkRequest });
   }
   async close() { await this.worker.terminate(); }
+  context<K extends ContextMethod>(method: K, ...args: Parameters<KnowledgeContext[K]>): Promise<ReturnType<KnowledgeContext[K]>> {
+    return this.request({ kind: 'context', request: { method, args } as ContextRequest });
+  }
   search<K extends SearchMethod>(method: K, ...args: Parameters<KnowledgeSearch[K]>): Promise<ReturnType<KnowledgeSearch[K]>> {
     return this.request({ kind: 'search', request: { method, args } as SearchRequest });
   }
