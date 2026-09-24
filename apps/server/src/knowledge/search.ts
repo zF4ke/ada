@@ -12,7 +12,9 @@ type Ref = { recordId: string; revisionId: string };
 const eligible = `WITH RECURSIVE inaccessible(revision_id) AS (
   SELECT r.revision_id FROM knowledge_revision r JOIN knowledge_record k USING(record_id) LEFT JOIN payload p ON p.payload_id=r.content_payload_id
     WHERE k.deleted_at IS NOT NULL OR p.payload_id IS NULL OR p.deleted_at IS NOT NULL
-  UNION SELECT l.owner_revision_id FROM knowledge_link l JOIN inaccessible i ON i.revision_id=l.target_revision_id WHERE l.role='derived_from'
+  UNION SELECT l.owner_revision_id FROM inaccessible i JOIN knowledge_record k ON k.current_revision_id=i.revision_id
+    JOIN knowledge_link l ON l.target_revision_id=i.revision_id OR l.target_revision_id IS NULL AND l.target_record_id=k.record_id
+  UNION SELECT l.owner_revision_id FROM knowledge_link l JOIN inaccessible i ON i.revision_id=l.target_revision_id
 ) SELECT k.record_id AS recordId,r.revision_id AS revisionId,k.kind,CASE WHEN k.kind<>'source' THEN p.inline_text END AS body
   FROM knowledge_record k JOIN knowledge_revision r ON r.revision_id=k.current_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
   WHERE k.deleted_at IS NULL AND p.deleted_at IS NULL AND (r.valid_from IS NULL OR r.valid_from<=@at)
@@ -35,8 +37,10 @@ function searchable(record: KnowledgeRevision): string {
 }
 function vectorBytes(vector: number[], dimensions: number) {
   if (!Array.isArray(vector) || vector.length !== dimensions || !vector.every(value => Number.isFinite(value))) invalid('The vector does not match its embedding generation.');
-  const values = Float32Array.from(vector);
-  if (![...values].every(Number.isFinite) || !values.some(value => value !== 0)) invalid('The vector has no valid cosine direction.');
+  const maximum = vector.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+  if (!maximum) invalid('The vector has no valid cosine direction.');
+  const scaled = vector.map(value => value / maximum), length = Math.hypot(...scaled);
+  const values = Float32Array.from(scaled, value => value / length);
   return Buffer.from(values.buffer);
 }
 
@@ -61,9 +65,9 @@ export class KnowledgeSearch {
   }
   private generation(id: string) {
     const space = this.db.prepare('SELECT generation,model,dimensions FROM embedding_generation WHERE generation=?').get(id) as { generation: string; model: string; dimensions: number } | undefined ?? invalid('Unknown embedding generation.');
-    this.db.prepare("INSERT OR IGNORE INTO knowledge_index_generation VALUES(?,'typed-record-v1','cosine','none')").run(id);
-    const contract = this.db.prepare('SELECT input_version AS version FROM knowledge_index_generation WHERE generation=?').get(id) as { version: string };
-    if (contract.version !== 'typed-record-v1') throw new CommandError('conflict', 'A new input representation requires a new embedding generation.');
+    this.db.prepare("INSERT OR IGNORE INTO knowledge_index_generation VALUES(?,'typed-record-v1','cosine','l2')").run(id);
+    const contract = this.db.prepare('SELECT input_version AS version,normalization FROM knowledge_index_generation WHERE generation=?').get(id) as { version: string; normalization: string };
+    if (contract.version !== 'typed-record-v1' || contract.normalization !== 'l2') throw new CommandError('conflict', 'A new input representation requires a new embedding generation.');
     return space;
   }
   embeddingInputs(generation: string, limit = 16) {
@@ -130,9 +134,10 @@ export class KnowledgeSearch {
       let embedded = 0;
       if (request.embedding) {
         const space = this.generation(request.embedding.generation), query = vectorBytes(request.embedding.vector, space.dimensions);
-        const semantic = this.db.prepare(`WITH eligible AS (${eligible}) SELECT e.recordId,e.revisionId,vec_distance_cosine(v.vector,@query) AS distance
+        const distances = this.db.prepare(`WITH eligible AS (${eligible}) SELECT e.recordId,e.revisionId,vec_distance_cosine(v.vector,@query) AS distance
           FROM eligible e JOIN knowledge_search_record s ON s.revision_id=e.revisionId JOIN knowledge_vector v ON v.revision_id=e.revisionId
           WHERE v.generation=@generation AND v.input_hash=s.input_hash ORDER BY distance,e.recordId`).all({ ...filters, query, generation: space.generation }) as (Ref & { distance: number })[];
+        const semantic = distances.filter(row => Number.isFinite(row.distance));
         embedded = semantic.length;
         semantic.slice(0, policy.semantic).forEach((ref, index) => add(ref, 'semantic', index));
         semantic.filter(ref => kinds.get(ref.recordId) === 'experience').slice(0, policy.experiences).forEach((ref, index) => add(ref, 'experience', index));
@@ -149,7 +154,7 @@ export class KnowledgeSearch {
         if (visited.has(`${seed.record.recordId}:${root}`)) continue;
         visited.add(`${seed.record.recordId}:${root}`);
         for (const ref of neighbors(seed)) {
-          if (!['challenges', 'qualifies', 'derived_from', 'supports', 'supersedes'].includes(ref.role) || ref.role === 'derived_from' && !ref.outbound || !eligibleIds.has(ref.recordId)) continue;
+          if (!['challenges', 'qualifies', 'derived_from', 'supports', 'supersedes'].includes(ref.role) || ['derived_from', 'supports'].includes(ref.role) && !ref.outbound || !eligibleIds.has(ref.recordId)) continue;
           add(ref, 'related'); const candidate = selected.get(ref.recordId)!;
           if (!candidate.requiredBy.includes(root)) candidate.requiredBy.push(root);
           queue.push({ seed: candidate, root });

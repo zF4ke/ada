@@ -33,7 +33,9 @@ test('rare instructions and their contrary evidence bypass ordinary candidate li
     exception.links.push({ role: 'qualifies', recordId: instruction.recordId, revisionId: instruction.revisionId });
     const challenge = statement(original, 'A separate qualification must also remain visible.');
     challenge.links.push({ role: 'challenges', recordId: instruction.recordId, revisionId: instruction.revisionId });
-    f.store.knowledge.commit(batch([instruction, exception, challenge]));
+    const unrelated = statement(original, 'Another interpretation sharing evidence.');
+    unrelated.links.push({ role: 'supports', recordId: original.recordId, revisionId: original.revisionId });
+    f.store.knowledge.commit(batch([instruction, exception, challenge, unrelated]));
     for (let i = 0; i < 8; i++) source(f.store, `Popular report report report ${i}.`);
     const result = f.store.search.query({ text: 'report', policy: { ...retrievalPolicy, lexical: 1, related: 1 } });
     assert.ok(result.guidance.some(item => item.record.recordId === instruction.recordId));
@@ -43,6 +45,41 @@ test('rare instructions and their contrary evidence bypass ordinary candidate li
     const interpretations = all(result).filter(item => [instruction.recordId, exception.recordId, challenge.recordId].includes(item.record.recordId));
     assert.ok(interpretations.every(item => item.lineage.length === 1 && item.lineage[0]!.recordId === original.recordId));
     assert.equal(interpretations.length, 3, 'Shared lineage does not discard distinct contrary interpretations');
+    assert.ok(!all(result).find(item => item.record.recordId === unrelated.recordId)?.requiredBy.includes(instruction.recordId), 'Supporting provenance does not make sibling interpretations mandatory');
+  } finally { await f.close(); }
+});
+
+test('deleted supporting quotations and floating references are withheld from retrieval and embedding input', async () => {
+  const f = await fixture();
+  try {
+    f.observer.prepare('INSERT INTO embedding_generation VALUES(?,?,?)').run('fixture-private', 'fixture-model', 2);
+    const publicSource = source(f.store, 'Public instructions.'), privateSource = source(f.store, 'Private quotation.'), linked = statement(publicSource, 'Interpretation using a private quotation.', true);
+    if (privateSource.content.kind !== 'source') throw new Error('Expected source');
+    linked.links.push({ role: 'supports', recordId: privateSource.recordId, revisionId: privateSource.revisionId, span: { start: 0, end: privateSource.content.text.length, quote: privateSource.content.text } });
+    const group = statement(publicSource, 'A floating dependency on the private interpretation.');
+    group.links.push({ role: 'related', recordId: linked.recordId });
+    f.store.knowledge.commit(batch([linked, group]));
+    f.store.search.synchronize();
+    f.observer.prepare('UPDATE knowledge_record SET deleted_at=? WHERE record_id=?').run(new Date().toISOString(), privateSource.recordId);
+    const result = f.store.search.query({ text: 'private', directIds: [linked.recordId, group.recordId] });
+    assert.ok(!JSON.stringify(result).includes('Private quotation.'));
+    assert.deepEqual(new Set(result.coverage.missingDirectIds), new Set([linked.recordId, group.recordId]));
+    assert.ok(f.store.search.embeddingInputs('fixture-private').every(item => ![privateSource.recordId, linked.recordId, group.recordId].includes(item.recordId)));
+  } finally { await f.close(); }
+});
+
+test('cosine rank is stable for tiny and huge finite vector magnitudes', async () => {
+  const f = await fixture();
+  try {
+    f.observer.prepare('INSERT INTO embedding_generation VALUES(?,?,?)').run('fixture-extremes', 'fixture-model', 2);
+    const parallel = source(f.store, 'Aligned'), orthogonal = source(f.store, 'Perpendicular');
+    f.store.search.storeVectors('fixture-extremes', f.store.search.embeddingInputs('fixture-extremes').map(item => ({ ...item, vector: item.recordId === parallel.recordId ? [1e-300, 0] : [0, 1e300] })));
+    for (const vector of [[1e-300, 0], [1e300, 0], [1, 0]]) {
+      const result = f.store.search.query({ text: '', embedding: { generation: 'fixture-extremes', vector } });
+      assert.deepEqual(result.candidates.map(item => item.record.recordId), [parallel.recordId, orthogonal.recordId]);
+      assert.equal(result.coverage.limited, false);
+    }
+    assert.equal((f.observer.prepare('SELECT normalization FROM knowledge_index_generation WHERE generation=?').get('fixture-extremes') as { normalization: string }).normalization, 'l2');
   } finally { await f.close(); }
 });
 

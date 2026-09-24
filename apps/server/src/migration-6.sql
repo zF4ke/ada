@@ -15,7 +15,7 @@ CREATE TRIGGER knowledge_search_delete AFTER DELETE ON knowledge_search_record B
 END;
 CREATE TABLE knowledge_index_generation (
   generation TEXT PRIMARY KEY REFERENCES embedding_generation(generation), input_version TEXT NOT NULL,
-  distance TEXT NOT NULL CHECK(distance='cosine'), normalization TEXT NOT NULL CHECK(normalization='none')
+  distance TEXT NOT NULL CHECK(distance='cosine'), normalization TEXT NOT NULL CHECK(normalization='l2')
 ) STRICT;
 CREATE TABLE knowledge_vector (
   generation TEXT NOT NULL REFERENCES knowledge_index_generation(generation), revision_id TEXT NOT NULL REFERENCES knowledge_revision(revision_id),
