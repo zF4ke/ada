@@ -1,6 +1,6 @@
 # Memory, reinforcement, and emergent abilities
 
-Status: design exploration, not an approved architecture or implementation specification. This records the argument and its qualifications from the discussion, rather than a verbatim transcript. The [memory decision](https://github.com/zF4ke/ada/issues/6) holds the discussion's decision status. Definitions below remain working distinctions unless also recorded in `CONTEXT.md`.
+Status: behavioral direction agreed; architecture and implementation remain to be designed. This records the argument and its qualifications from the discussion, rather than a verbatim transcript. The [memory decision](https://github.com/zF4ke/ada/issues/6) holds the canonical resolution. Historical proposals below retain their original context; the closure section records the owner's latest clarification. Definitions remain working distinctions unless also recorded in `CONTEXT.md`.
 
 ## Sources and reading context
 
@@ -125,11 +125,13 @@ Compare with a source-preserving retrieval baseline using the same information. 
 
 No graph database, numerical learning rule, automatic cluster detector, retention policy for every execution detail, or complete learning architecture has been selected. The desired outcome is a design that carries these distinctions with as few understandable mechanisms as practical.
 
-## Proposed closure of the behavioral decision
+## Closure of the behavioral decision
 
-Discussion proposal dated 2026-09-24, awaiting the owner's answers. The existing issue asks for a behavioral contract and a discriminating context-assembly experiment, not a complete storage implementation. Do not leave that issue open indefinitely because schema, algorithms, or scoring still require design.
+On 2026-09-24 the owner accepted the three behavioral recommendations below. Transfer should emerge naturally from Ada's use of knowledge and experience, rather than require a manually authored transfer rule for each situation. Automatic reorganization is fundamental to the intended system. Inspecting connections is primarily for debugging and should not be required in normal use, where it would demand too much attention. This does not remove the desired memory visualization. The owner should be able to enjoy or explore it without auditing edges to make Ada useful.
 
-The retained-source, prompt-correction, contextual-evidence, and emergent-ability requirements above remain the starting point. Three owner-facing choices need explicit resolution:
+The issue resolves a behavioral contract and records a recommended context-assembly experiment, not a complete storage implementation. The experiment below remains an engineering recommendation, not a completed validation or a separately confirmed owner choice.
+
+The retained-source, prompt-correction, contextual-evidence, and emergent-ability requirements above remain the starting point. The accepted recommendations are:
 
 1. Transfer: allow Ada to apply a lesson in a different situation when it can give a relevant reason, while retaining the transfer as an inference, checking exceptions, and respecting current instructions. Do not require approval for each generalization. Ask when uncertainty materially changes the action. A plausible transfer is not new outcome evidence.
 2. Reorganization: allow Ada to revise interpretations, relationships, summaries, and reusable groupings without approval for every edit. Keep their source basis and meaningful revision history inspectable. Preserve original material by default. Do not silently turn consolidation into irreversible source deletion or erase contrary evidence merely because it complicates a summary. This follows the existing freedom-first direction; it does not select a new permission framework.

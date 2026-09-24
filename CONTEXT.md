@@ -17,6 +17,15 @@ An exchange with Ada that can include notes, discussion, and messages concerning
 **Quiet capture**:
 Retaining a note received through the shared conversation with a subtle visible acknowledgment instead of a conversational reply. It does not imply that the note is an instruction or an established fact.
 
+**Skill**:
+A reusable ability emerging from connected knowledge and experience, applied in context. It is not necessarily a fixed instruction package or a separately maintained copy of knowledge.
+
+**Activation**:
+The task-specific selection of knowledge and relationships used for current work. Ending an activation does not discard its underlying knowledge or relevant experience.
+
+**Experience**:
+A retained account linking a task's relevant inputs and choices to its result and any later feedback. Participation in an experience does not by itself establish which choices caused the outcome.
+
 **Triggered work**:
 Work initiated by an explicit request from the owner. It remains triggered work when Ada carries it out unattended.
 _Avoid_: Attended work, when describing who initiated it.
