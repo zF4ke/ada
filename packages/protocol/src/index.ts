@@ -31,6 +31,7 @@ export type DesktopBridge = {
   submit(content: string): Promise<void>;
   retry(): Promise<void>;
   hide(): Promise<void>;
+  fitContent(height: number, reducedMotion: boolean): Promise<void>;
   subscribe(listener: (state: DesktopState) => void): () => void;
 };
 

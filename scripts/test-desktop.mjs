@@ -1,13 +1,13 @@
 import { _electron as electron } from 'playwright';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, mkdir } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname, basename } from 'node:path';
 
 const dataDirectory = await mkdtemp(join(tmpdir(), 'Ada desktop café '));
 const screenshotDirectory = resolve('tmp/desktop');
 await mkdir(screenshotDirectory, { recursive: true });
-const executablePath = resolve('release/Ada/Ada.exe');
+const executablePath = resolve(process.env.ADA_PACKAGE_DIR ?? 'release/Ada', 'Ada.exe');
 const env = { ...process.env, ADA_DATA_DIR: dataDirectory };
 delete env.ELECTRON_RUN_AS_NODE;
 let desktop;
@@ -52,15 +52,24 @@ try {
   let page = await connectPage();
   assert.equal(await page.evaluate(() => typeof require), 'undefined');
   assert.equal(await page.evaluate(async () => 'token' in await window.ada.state()), false);
+  await until(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds().height < 100));
+  assert.equal(await page.getByLabel('Message', { exact: true }).evaluate(field => document.activeElement === field), true);
+  const centered = await page.getByRole('button', { name: 'Hide Ada' }).evaluate(button => {
+    const control = button.getBoundingClientRect();
+    const icon = button.querySelector('svg').getBoundingClientRect();
+    return Math.abs(control.x + control.width / 2 - icon.x - icon.width / 2) < .5 && Math.abs(control.y + control.height / 2 - icon.y - icon.height / 2) < .5;
+  });
+  assert.equal(centered, true, 'Close icon is centered geometrically');
+  assert.equal(await page.getByLabel('Message', { exact: true }).getAttribute('placeholder'), 'Message Ada…');
   await page.screenshot({ path: join(screenshotDirectory, 'empty.png') });
   await page.getByLabel('Message', { exact: true }).fill('A note that survives reopening. Café 日本語.');
-  await page.getByText('Draft saved', { exact: true }).waitFor();
+  await until(() => page.evaluate(async () => (await window.ada.state()).local.draft === document.querySelector('textarea').value));
   await page.reload();
   await page.waitForFunction(() => document.querySelector('textarea')?.value === 'A note that survives reopening. Café 日本語.');
   await page.getByRole('button', { name: 'Save', exact: false }).click();
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.messages.length === 1));
   await page.getByLabel('Message', { exact: true }).fill('This unfinished draft stays with me.');
-  await page.getByText('Draft saved', { exact: true }).waitFor();
+  await until(() => page.evaluate(async () => (await window.ada.state()).local.draft === document.querySelector('textarea').value));
   await page.getByRole('button', { name: 'Hide Ada' }).click();
   assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show());
@@ -83,7 +92,78 @@ try {
   assert.equal(await page.evaluate(async () => (await window.ada.state()).snapshot.messages.length), 1);
   await page.getByRole('button', { name: 'Save', exact: false }).click();
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.messages.length === 2));
+  await until(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds().height > 180));
+  const layout = await page.evaluate(() => {
+    const input = document.querySelector('textarea').getBoundingClientRect();
+    const messages = [...document.querySelectorAll('.message')];
+    return { inputTop: input.top, firstMessageTop: messages[0].getBoundingClientRect().top,
+      separated: messages.every(message => getComputedStyle(message).borderTopWidth === '1px'),
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+  });
+  assert.ok(layout.inputTop < layout.firstMessageTop);
+  assert.equal(layout.separated, true);
+  assert.equal(layout.overflow, false);
+  await until(() => page.evaluate(() => {
+    const history = document.querySelector('.conversation');
+    return history.scrollHeight <= history.clientHeight + 1;
+  }));
   await page.screenshot({ path: join(screenshotDirectory, 'recovered.png') });
+  const nativeImage = await desktop.evaluate(async ({ desktopCapturer, BrowserWindow }) => {
+    const view = BrowserWindow.getAllWindows()[0];
+    const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1500, height: 1000 } });
+    return sources.find(source => source.id === view.getMediaSourceId())?.thumbnail.toPNG().toString('base64');
+  });
+  if (nativeImage) await writeFile(join(screenshotDirectory, 'native.png'), Buffer.from(nativeImage, 'base64'));
+  // Test only our own window against controlled desktop colors; no user content is captured.
+  for (const [name, color] of [['warm', '#efbb79'], ['cool', '#385ece']]) {
+    await desktop.evaluate(async ({ BrowserWindow }, backdropColor) => {
+      const view = BrowserWindow.getAllWindows().find(window => window.getTitle() === 'Ada');
+      const bounds = view.getBounds();
+      const backdrop = new BrowserWindow({ ...bounds, x: bounds.x - 24, y: bounds.y - 24, width: bounds.width + 48, height: bounds.height + 48,
+        title: 'Ada test backdrop', frame: false, backgroundColor: backdropColor, webPreferences: { sandbox: true } });
+      await backdrop.loadURL('data:text/html,<html><title>Ada test backdrop</title></html>');
+      backdrop.setBackgroundColor(backdropColor);
+      backdrop.setAlwaysOnTop(true);
+      view.setAlwaysOnTop(true); view.show(); view.moveTop(); view.focus();
+    }, color);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(screenshotDirectory, `glass-${name}.png`) });
+    const composed = await desktop.evaluate(async ({ BrowserWindow, desktopCapturer, screen, nativeTheme }) => {
+      const view = BrowserWindow.getAllWindows().find(window => window.getTitle() === 'Ada');
+      const bounds = view.getBounds();
+      const display = screen.getDisplayMatching(bounds);
+      const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: {
+        width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) } });
+      const source = sources.find(source => source.display_id === String(display.id));
+      if (!source) throw new Error('No display available for backdrop verification');
+      const scale = source.thumbnail.getSize().width / display.size.width;
+      return { reducedTransparency: nativeTheme.prefersReducedTransparency,
+        image: source.thumbnail.crop({ x: Math.round((bounds.x - display.bounds.x) * scale), y: Math.round((bounds.y - display.bounds.y) * scale),
+          width: Math.round(bounds.width * scale), height: Math.round(bounds.height * scale) }).toPNG().toString('base64') };
+    });
+    await writeFile(join(screenshotDirectory, `composed-${name}.png`), Buffer.from(composed.image, 'base64'));
+    console.log(`Native backdrop ${name}: reduced transparency ${composed.reducedTransparency}`);
+    await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.getTitle() === 'Ada test backdrop')?.destroy());
+  }
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setAlwaysOnTop(false));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.getByLabel('Message', { exact: true }).fill('Line one\nLine two\nLine three');
+  await until(() => page.evaluate(async () => (await window.ada.state()).local.draft === document.querySelector('textarea').value));
+  assert.equal(await page.getByLabel('Message', { exact: true }).evaluate(field => field.scrollHeight <= field.clientHeight), true);
+  await page.getByLabel('Message', { exact: true }).evaluate(field => { field.focus(); field.setSelectionRange(5, 8); });
+  await page.evaluate(async () => {
+    for (let index = 0; index < 9; index++) await window.ada.submit(`History fixture ${index}: ${'A longer message to verify wrapping and scrolling. '.repeat(4)}`);
+  });
+  await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.messages.length === 11));
+  assert.deepEqual(await page.getByLabel('Message', { exact: true }).evaluate(field => [field.selectionStart, field.selectionEnd]), [5, 8]);
+  assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Line one\nLine two\nLine three');
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(460, 500));
+  await until(() => page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth));
+  assert.equal(await page.evaluate(() => {
+    const history = document.querySelector('.conversation');
+    return history.scrollHeight > history.clientHeight;
+  }), true);
+  await page.screenshot({ path: join(screenshotDirectory, 'narrow-history.png') });
   console.log('Packaged Windows checks passed: native loading, capture, draft reload, dismissal, desktop relaunch, detached server, server crash recovery, isolated renderer.');
 } finally {
   await closeDesktop();

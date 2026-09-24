@@ -12,9 +12,9 @@ npm run build
 npm start
 ```
 
-The compact client opens centered. **Enter** saves input; **Shift + Enter** inserts a line break. **Escape**, the close control, and **Ctrl + Shift + Space** hide it. The same shortcut or the tray icon reopens it. If another application owns the shortcut, use the tray.
+The compact client opens centered with a top input and expands downward for messages. Native acrylic is enabled on Windows 11 22H2 or later unless reduced transparency or high contrast is enabled. Earlier Windows versions use an opaque background. **Enter** saves input; **Shift + Enter** inserts a line break. **Escape**, the close control, and **Ctrl + Shift + Space** hide it. The same shortcut or the tray icon reopens it. If another application owns the shortcut, use the tray.
 
-The tray's **Quit desktop** ends the client. Its separate server keeps running. Inputs say **Saved** only after the server commits them; disconnected submissions remain **Waiting to send**. Saved input is awaiting interpretation, not a claim that a task was performed. This build does not contact model providers.
+The tray's **Quit desktop** ends the client. Its separate server keeps running. Inputs show a saved checkmark only after the server commits them; disconnected submissions remain **Waiting to send**. Saved input is awaiting interpretation, not a claim that a task was performed. This build does not contact model providers.
 
 Live data is in `%LOCALAPPDATA%/Ada`, outside the repository and OneDrive. The database, local drafts/outbox, and connection descriptor live there. Do not copy the connection descriptor into logs or source control. `ADA_DATA_DIR` is an explicit local data-directory override for tests or isolated runs.
 

@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { ConversationClient } from './conversation.ts';
 import { LocalStateStore } from './local-state.ts';
 import { ensureServer } from './connection.ts';
+import { attachPresentation } from './presentation.ts';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'ada', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 const dataDirectory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
@@ -39,11 +40,12 @@ async function main() {
   client = new ConversationClient(local, () => ensureServer(dataDirectory, nodePath, join(runtimeDirectory, 'main.cjs')));
   const conversation = client;
   window = new BrowserWindow({
-    width: 680, height: 440, minWidth: 460, minHeight: 320, show: false,
-    title: 'Ada', frame: false, backgroundColor: '#191a1c',
+    width: 680, height: 76, minWidth: 460, minHeight: 76, show: false,
+    title: 'Ada', frame: false, backgroundColor: '#202329',
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   const view = window;
+  const presentation = attachPresentation(view);
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   view.webContents.on('will-navigate', event => event.preventDefault());
   view.on('close', event => { if (!readyToQuit) { event.preventDefault(); if (!quitting) void hide(); } });
@@ -56,6 +58,7 @@ async function main() {
   ipcMain.handle('ada:submit', (event, text: string) => { guard(event); return conversation.submit(text); });
   ipcMain.handle('ada:retry', event => { guard(event); conversation.retry(); });
   ipcMain.handle('ada:hide', async event => { guard(event); await hide(); });
+  ipcMain.handle('ada:fit', (event, height: number, reducedMotion: boolean) => { guard(event); presentation.fit(height, reducedMotion); });
   conversation.on('state', state => { if (!view.isDestroyed()) view.webContents.send('ada:state-change', state); });
   // Tray entry keeps a dismissed window discoverable even if the shortcut is occupied.
   const icon = nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAIElEQVQ4T2NkYGD4z0ABYBw1gGE0DBhGwwBgNAwYRgMDAF8hAR+L2nQxAAAAAElFTkSuQmCC');

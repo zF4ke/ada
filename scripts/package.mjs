@@ -4,7 +4,7 @@ import { join } from 'node:path';
 if (process.platform !== 'win32' || process.arch !== 'x64' || process.version !== 'v24.21.0') {
   throw new Error('Package with the verified Windows x64 Node 24.21.0 runtime.');
 }
-const root = 'release/Ada';
+const root = process.env.ADA_PACKAGE_DIR ?? 'release/Ada';
 await mkdir(root, { recursive: true });
 await cp('node_modules/electron/dist', root, { recursive: true });
 const appDirectory = join(root, 'resources/app');
@@ -26,4 +26,4 @@ await copyDependency('better-sqlite3');
 await copyDependency('sqlite-vec');
 await copyDependency('sqlite-vec-windows-x64');
 await copyFile(join(root, 'electron.exe'), join(root, 'Ada.exe'));
-console.log('Portable Windows build: release/Ada/Ada.exe');
+console.log(`Portable Windows build: ${root}/Ada.exe`);

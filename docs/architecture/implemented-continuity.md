@@ -25,7 +25,9 @@ The first runtime migration implements only the record families needed for sourc
 
 The snapshot currently returns the retained conversation. Pagination and large-history rendering must be added before imported/long-history workloads are accepted. No automatic message pruning is introduced. Local outbox writes cover ordinary process restart; power-loss behavior of file replacement and the complete packaged recovery model still need separate fault testing. The full knowledge deletion/restore mechanism remains planned work.
 
-The initial client uses dark neutral surfaces, compact centered bounds, and restrained hierarchy. Written repertoire principles and selected Software colors/Micro Dashboard PDF pages informed the first styling pass. Native spring geometry, multiple panels, mixed DPI, and the owner's final aesthetic assessment are still explicit Windows design work.
+The owner rejected the initial client's loose spacing, bottom composer, branding icon, and filler copy. The revised client starts with a top input, uses divided message rows, and fits the native window height to content with a retargetable spring. The input remains mounted and its top edge stays anchored unless the display work area requires repositioning. The preload exposes only a bounded height request; main owns native geometry. A ResizeObserver measures intrinsic composer/history sizes rather than the animated viewport. Long history scrolls after 420 CSS pixels. Reduced motion skips the spring, and direct native resizing interrupts it.
+
+Windows 11 22H2 and later use native acrylic with a dark tint and fine edge reflection. Reduced transparency, high contrast, and older Windows versions use an opaque background. Renderer screenshots cannot establish the desktop effect, so native composition was also inspected over controlled warm and blue backgrounds. [Launcher research](../research/launcher-design.md) records the Raycast, Alfred, and Windows Command Palette references. Multiple panels, mixed DPI, sustained native motion assessment, and the owner's final aesthetic judgment remain open Windows design work.
 
 ## Evidence
 

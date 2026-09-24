@@ -10,13 +10,15 @@ Status: initial interaction direction agreed with the owner. Implementation mech
 - Smooth spring animations, including the expanding window experience, remain an explicit Windows requirement. Electron's built-in limitations do not justify dropping or degrading that goal. Investigate and verify an appropriate implementation on Windows; the mechanism remains open.
 - Aim for a clean, smooth, restrained, Apple-like experience. The initial window should feel closer to Raycast: compact and centered, with floating panels appearing when useful and smooth spring expansion when more space is needed.
 - The owner explicitly confirmed dark mode during initial implementation, then refined the material direction: "modern transparent" and "kinda frutiger aero maybe". Keep the compact centered Raycast-like layout. Explore dark translucent glass, background blur, subtle reflected highlights, and restrained color. The Frutiger Aero reference is tentative inspiration; the exact material treatment still needs the owner's hands-on feedback.
-- Validate desktop translucency on Windows, including readability over varied backgrounds, reduced-transparency preferences, and a readable opaque fallback when the effect is unavailable. The current opaque continuity client does not yet implement this material direction.
+- Validate desktop translucency on Windows, including readability over varied backgrounds, reduced-transparency preferences, and a readable opaque fallback when the effect is unavailable. The revised client implements native acrylic on supported Windows versions, with an opaque fallback. Material styling remains subject to owner feedback.
 - Use proper reusable hooks and components. The owner likes shadcn/ui; adopting particular components or its lint tool still needs judgment.
 - Let the owner choose which models are available and influence their assignments. Support experimentation and cost awareness without a large matrix of models for narrowly separated functions. This policy can evolve.
 - Preserve the earlier distinction between cost visibility and a spending cap. There is no preset cap on owner-triggered work.
 - Continue written planning. No additional demonstration pages unless requested.
 
 ## Local design references
+
+- Owner feedback on the first build requires a top input, a centered close icon, no top-left branding icon, compact content-driven height, clear message separation, and direct input copy. Remove the empty-state slogan, newline hint, and permanent implementation-status footer. The revised client implements these corrections; [launcher research](../research/launcher-design.md) records the supporting references.
 
 The repertoire is at `C:/Users/yFake/OneDrive/Ambiente de Trabalho/www/repertoire`. Its README and `design/DESIGN_PRINCIPLES.md` provide existing preferences derived from other projects. The folder also contains PDF and Figma references; these have not received a full visual review for Ada.
 
