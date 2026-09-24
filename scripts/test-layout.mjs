@@ -32,6 +32,20 @@ const server = createServer((request, response) => {
   response.setHeader('Content-Type', 'application/json');
   if (path === '/v1/health') response.end(JSON.stringify({ version: 1, instanceId }));
   else if (path === '/v1/conversation') response.end(JSON.stringify(conversation));
+  else if (path === '/v1/knowledge/input') {
+    const sourceId = randomUUID(), sourceRevision = randomUUID(), participantId = randomUUID(), participantRevision = randomUUID();
+    const record = content => ({ recordId: randomUUID(), revisionId: randomUUID(), number: 1, kind: content.kind, content, origin: 'inference', links: [
+      { role: 'derived_from', recordId: sourceId, revisionId: sourceRevision, span: { start: 0, end: source.length, quote: source } },
+      ...(content.kind === 'relationship' ? [{ role: 'participant', recordId: sourceId, revisionId: sourceRevision }, { role: 'participant', recordId: participantId, revisionId: participantRevision }] : []),
+    ] });
+    response.end(JSON.stringify({ source: { ...record({ kind: 'source', text: source }), recordId: sourceId, revisionId: sourceRevision, origin: 'owner', recordedAt: new Date().toISOString() }, handling: 'handled',
+      interpretations: [record({ kind: 'relationship', relation: 'Qualifies', description: 'Keep compact tables readable in longer reports.', state: 'proposed', scope: { mode: 'contextual', basis: 'inferred', description: 'Report layouts.' } }),
+        record({ kind: 'experience', summary: 'The report retained all original quotations.', attempts: ['fixture'], attribution: 'unassessed' }),
+        record({ kind: 'asset', name: 'Report reference.pdf', purpose: 'A reviewed layout example.', mediaType: 'application/pdf', bytes: 2048 }),
+        record({ kind: 'group', name: 'Report design', purpose: 'Related report preferences and examples.', abilityEvidence: 'unassessed' })],
+      references: [{ recordId: sourceId, revisionId: sourceRevision, label: source, kind: 'source' }, { recordId: participantId, revisionId: participantRevision, label: 'Compact report tables', kind: 'statement' }],
+    }));
+  }
   else if (modelsAvailable && (path === '/v1/models' || path === '/v1/models/refresh')) response.end(JSON.stringify(modelState));
   else if (modelsAvailable && path === '/v1/models/invoke') response.end(JSON.stringify({ ...modelAttempt, status: 'running' }));
   else if (modelsAvailable && path === '/v1/models/attempt') {
@@ -84,7 +98,21 @@ try {
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/conversation-handling.png' });
+  await page.getByRole('button', { name: 'Inspect saved source' }).first().click();
+  await page.getByRole('heading', { name: 'Qualifies' }).waitFor();
+  await page.getByText('Participants', { exact: true }).click();
+  await page.getByText('Compact report tables', { exact: true }).waitFor();
+  await page.getByText('The report retained all original quotations.', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('heading', { name: 'Report reference.pdf' }).count(), 1);
+  assert.equal(await page.getByRole('heading', { name: 'Report design' }).count(), 1);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.screenshot({ path: 'tmp/desktop/knowledge-types.png' });
+  await page.keyboard.press('Escape');
+  await page.getByRole('region', { name: 'Source details' }).waitFor({ state: 'hidden' });
   console.log('Model error alignment and manual resize passed.');
+} catch (error) {
+  if (desktop) await (await desktop.firstWindow()).screenshot({ path: 'tmp/desktop/layout-failure.png' }).catch(() => {});
+  throw error;
 } finally {
   if (desktop) await desktop.close();
   await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });

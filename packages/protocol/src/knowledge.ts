@@ -21,4 +21,9 @@ export type KnowledgeRevision = {
 };
 export type KnowledgeChange = { recordId: string; revisionId: string; baseRevisionId: string | null; content: KnowledgeContent; links: KnowledgeLink[]; validFrom?: string; validUntil?: string };
 export type KnowledgeBatch = { id: string; causeId: string; changes: KnowledgeChange[] };
-export type InputKnowledge = { source: KnowledgeRevision; interpretations: KnowledgeRevision[]; handling: string; error?: string };
+export type KnowledgeReference = { recordId: string; revisionId: string; kind: KnowledgeKind; label: string };
+export type InputKnowledge = { source: KnowledgeRevision; interpretations: KnowledgeRevision[]; references?: KnowledgeReference[]; handling: string; error?: string };
+export function knowledgeLabel(content: KnowledgeContent | SourceContent): string {
+  const label = content.kind === 'source' || content.kind === 'statement' ? content.text : content.kind === 'relationship' ? content.relation : content.kind === 'experience' ? content.summary : content.name;
+  return label.length > 140 ? `${label.slice(0, 140)}…` : label;
+}

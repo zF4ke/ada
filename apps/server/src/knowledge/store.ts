@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import { CommandError, type InputCommand } from '../../../../packages/protocol/src/index.ts';
 import type { InputKnowledge, KnowledgeBatch, KnowledgeContent, KnowledgeLink, KnowledgeRevision, SourceContent } from '../../../../packages/protocol/src/knowledge.ts';
+import { knowledgeLabel } from '../../../../packages/protocol/src/knowledge.ts';
 import { validateKnowledge, validateSource } from './content.ts';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -26,7 +27,10 @@ export class KnowledgeStore {
       if (!row) return undefined;
       const source = this.inspect(row.recordId, row.revisionId); if (!source) return undefined;
       const handling = row.value ? JSON.parse(row.value) as { status: string; knowledgeIds?: string[]; error?: string } : undefined;
-      return { source, interpretations: (handling?.knowledgeIds ?? []).map(id => this.inspect(id)).filter((item): item is KnowledgeRevision => Boolean(item)),
+      const interpretations = (handling?.knowledgeIds ?? []).map(id => this.inspect(id)).filter((item): item is KnowledgeRevision => Boolean(item));
+      const references = [...new Map(interpretations.flatMap(record => record.links).map(link => this.inspect(link.recordId, link.revisionId))
+        .filter((item): item is KnowledgeRevision => Boolean(item)).map(record => [record.revisionId, { recordId: record.recordId, revisionId: record.revisionId, kind: record.kind, label: knowledgeLabel(record.content) }])).values()];
+      return { source, interpretations, references,
         handling: handling?.status ?? 'captured', ...(handling?.error ? { error: handling.error } : {}) };
     })();
   }

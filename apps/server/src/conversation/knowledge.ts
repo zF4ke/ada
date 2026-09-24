@@ -23,6 +23,11 @@ export function interpretKnowledge(raw: unknown, consequences: Consequence[], so
     const evidence = change.links.filter(link => link.role === 'derived_from' && link.recordId === source.recordId && link.revisionId === source.revisionId && link.span);
     if (!evidence.length) invalid('An input interpretation needs exact evidence in the current source.');
     const consequenceIndex = proposals[index]!.consequenceIndex;
+    if (change.content.kind === 'statement' && consequenceIndex === undefined) invalid('Every statement interpretation must identify its note or tentative consequence.');
+    const tentativeEvidence = consequences.some(consequence => consequence.kind === 'tentative' && evidence.some(link =>
+      link.span!.start < consequence.span.end && link.span!.end > consequence.span.start));
+    if (tentativeEvidence && (change.content.kind === 'statement' && (change.content.mode === 'instruction' || change.content.uncertainty === 'asserted') ||
+      change.content.kind === 'relationship' && change.content.state === 'supported')) invalid('Tentative evidence cannot support an asserted statement or supported relationship.');
     if (consequenceIndex === undefined) continue;
     const consequence = consequences[consequenceIndex];
     if (!consequence || !['note', 'tentative'].includes(consequence.kind) || change.content.kind !== 'statement' || assigned.has(consequenceIndex)) {

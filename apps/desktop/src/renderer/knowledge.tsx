@@ -1,7 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
-import type { InputKnowledge } from '../../../../packages/protocol/src/knowledge.ts';
+import type { InputKnowledge, KnowledgeRevision, KnowledgeReference } from '../../../../packages/protocol/src/knowledge.ts';
 import { IconButton, InlineNotice } from './design-system/components.tsx';
 import './knowledge.css';
+
+function Interpretation({ record, references }: { record: KnowledgeRevision; references: KnowledgeReference[] }) {
+  const value = record.content;
+  const linked = record.links.filter(link => ['participant', 'member', 'choice', 'outcome', 'feedback'].includes(link.role));
+  return <>
+    {(value.kind === 'statement' || value.kind === 'source') && <p>{value.text}</p>}
+    {value.kind === 'relationship' && <><h3>{value.relation}</h3><p>{value.description}</p></>}
+    {value.kind === 'experience' && <><p>{value.summary}</p><div className="knowledge-tags"><span>Attribution {value.attribution}</span><span>{value.attempts.length} observed attempts</span></div></>}
+    {(value.kind === 'group' || value.kind === 'asset') && <><h3>{value.name}</h3><p>{value.purpose}</p></>}
+    {value.kind === 'group' && <p className="knowledge-status">Ability evidence {value.abilityEvidence}</p>}
+    {value.kind === 'asset' && <p className="knowledge-status">{value.mediaType} / {value.bytes.toLocaleString()} bytes</p>}
+    {'scope' in value && <>
+      <div className="knowledge-tags">
+        {value.kind === 'statement' ? <><span>{value.mode}</span><span>{value.uncertainty}</span></> : <span>{value.state}</span>}
+        <span>{value.scope.mode} scope</span><span>{value.scope.basis}</span>
+      </div>
+      {value.scope.description && <p>{value.scope.description}</p>}
+    </>}
+    {linked.length > 0 && <details><summary>{value.kind === 'relationship' ? 'Participants' : value.kind === 'group' ? 'Members' : 'Related evidence'}</summary>
+      <ul className="knowledge-references">{linked.map((link, index) => <li key={index}>
+        <span>{references.find(ref => ref.recordId === link.recordId && (!link.revisionId || ref.revisionId === link.revisionId))?.label ?? 'Unavailable record'}</span>
+        <small>{link.role}</small>
+      </li>)}</ul>
+    </details>}
+  </>;
+}
 
 export function KnowledgeInspector({ id, sequence, onClose }: { id: string; sequence: number; onClose(): void }) {
   const [value, setValue] = useState<InputKnowledge>(), [error, setError] = useState<string>();
@@ -18,12 +44,12 @@ export function KnowledgeInspector({ id, sequence, onClose }: { id: string; sequ
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
       {!value && !error && <p className="knowledge-status" role="status">Loading…</p>}
       {value && <>
-        <article className="knowledge-entry"><div className="knowledge-caption"><span>Original</span><span>{value.source.origin} · {new Date(value.source.recordedAt).toLocaleString()}</span></div>
+        <article className="knowledge-entry"><div className="knowledge-caption"><span>Original</span><span>{value.source.origin}</span><time>{new Date(value.source.recordedAt).toLocaleString()}</time></div>
           <p>{value.source.content.kind === 'source' ? value.source.content.text : ''}</p>
         </article>
         {value.interpretations.map(record => <article className="knowledge-entry" key={record.recordId}>
-          <div className="knowledge-caption"><span>Interpretation</span><span>Revision {record.number}</span></div>
-          {record.content.kind === 'statement' && <><p>{record.content.text}</p><div className="knowledge-tags"><span>{record.content.mode}</span><span>{record.content.uncertainty}</span><span>{record.content.scope.mode} scope</span></div></>}
+          <div className="knowledge-caption"><span>{({ source: 'Source', statement: 'Interpretation', relationship: 'Relationship', experience: 'Experience', asset: 'Asset', group: 'Group' })[record.kind]}</span><span>Revision {record.number}</span></div>
+          <Interpretation record={record} references={value.references ?? []} />
           {record.needsReview && <p className="knowledge-status">Evidence changed. Review pending.</p>}
           <details><summary>Source evidence</summary>{record.links.filter(link => link.span).map((link, index) => <blockquote key={index}>{link.span!.quote}</blockquote>)}</details>
         </article>)}

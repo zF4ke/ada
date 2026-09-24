@@ -99,6 +99,8 @@ test('structured knowledge cannot promote tentative notes or commit separately f
       scope: { mode: 'global', basis: 'explicit', description: '', entities: [] } },
       links: [{ role: 'derived_from', recordId: original.recordId, revisionId: original.revisionId, ...evidence(first.content) }] }];
     assert.throws(() => store.interpretation.commit(first.commandId, attempt.id, consequences, changes), /Tentative/);
+    const { consequenceIndex, ...unassigned } = changes[0]!;
+    assert.throws(() => store.interpretation.commit(first.commandId, attempt.id, consequences, [unassigned]), /must identify/);
     assert.equal(store.work.snapshot().tasks.length, 0); assert.equal(store.knowledge.browse().records.length, 1);
     changes[0]!.content.mode = 'inference'; changes[0]!.content.uncertainty = 'tentative';
     changes[0]!.links[0]!.span.quote = 'Invented source';
