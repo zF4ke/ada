@@ -1,6 +1,6 @@
 # Implemented task execution
 
-This describes the current implementation for #21. [Conversation interpretation](implemented-conversation.md) now connects new input to task commands. Knowledge activation, subscription adapters, and full recovery remain open work.
+This describes the current implementation for #21. [Conversation interpretation](implemented-conversation.md) connects new input to task commands, and [knowledge activation](implemented-retrieval.md) connects selected evidence to dispatch. Subscription adapters and full recovery remain open work.
 
 ## One task from request to result
 
@@ -44,7 +44,7 @@ Migration 3 adds task commands, dependencies, transitions, control holds, operat
 
 On restart, unresolved attempts become uncertain and claims remain held. Already recorded model outcomes can resolve their corresponding work attempts. A terminal operation can be reused only by its saved step identity; steering discards that continuation. Native-job reopening, durable helper-crash proof, broader effect reconciliation, and the server upgrade/handoff remain work for #29. This version conservatively keeps uncertain tool work in recovery.
 
-Knowledge freshness is not implemented by these task-revision checks. The activation and correction-delivery work must connect to final admission before the integrated assistant is accepted. Current shell and file operations use managed task workspaces; general computer use, browser tools, toolkit applications, and capability-building descendants remain separate work.
+Knowledge checks supplement task-revision checks at operation admission and final dispatch. A memory change returns unexecuted proposals for reconsideration while retaining recorded outcomes from earlier steps. Deleted context offers can be replaced on Continue. Current shell and file operations use managed task workspaces; general computer use, browser tools, toolkit applications, and capability-building descendants remain separate work.
 
 ## Evidence
 

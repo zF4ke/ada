@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, access } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import Database from 'better-sqlite3';
 import type { ModelAttempt } from '../packages/protocol/src/models.ts';
 import type { TaskCommand } from '../packages/protocol/src/work.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
@@ -195,5 +196,75 @@ test('an old acknowledged pause cannot cancel a newer explicit resume', { timeou
     await new Promise(resolve => setTimeout(resolve, 75));
     assert.equal(cancellations, 1);
     assert.equal((await f.work.snapshot()).tasks[0]?.intent, 'run');
+  } finally { await f.close(); }
+});
+
+test('mixed context batches answer every proposal and execute none, regardless of order', async () => {
+  for (const contextFirst of [true, false]) {
+    let calls = 0;
+    const inspect = proposal('inspect_knowledge', { recordId: 'missing' });
+    const write = proposal('write_file', { path: 'unwanted.txt', text: 'bad', expectedHash: null });
+    const f = await fixture(async request => {
+      if (++calls === 1) return response(request, contextFirst ? [inspect, write] : [write, inspect]);
+      const results = request.messages.filter(message => message.role === 'tool');
+      assert.deepEqual(new Set(results.map(message => message.tool_call_id)), new Set([inspect.id, write.id]));
+      assert.ok(results.every(message => String(message.content).includes('entire batch was rejected')));
+      return response(request, []);
+    });
+    try {
+      const command = start('Mixed batch'); await f.work.command(command);
+      await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting');
+      assert.equal(calls, 2); assert.deepEqual(f.faults, []);
+      assert.ok((await f.persistence.work('attempts', command.taskId)).every(item => item.adapter === 'model'));
+    } finally { await f.close(); }
+  }
+});
+
+test('resuming a tools stage retains recorded effects while refreshing unexecuted proposals', async () => {
+  let observed: ChatMessage[] = [];
+  const f = await fixture(async request => { observed = request.messages; return response(request, []); });
+  try {
+    const command = start('Remember the completed write'); await f.persistence.work('apply', command);
+    const claim = (await f.persistence.work('claim', []))!;
+    const completed = proposal('write_file', { path: 'already.txt', text: 'already', expectedHash: null });
+    const pending = proposal('write_file', { path: 'later.txt', text: 'later', expectedHash: null });
+    const modelAttemptId = randomUUID();
+    const attempt = (await f.persistence.work('admit', claim, { id: randomUUID(), effectKey: `tool:${modelAttemptId}:${completed.id}`, adapter: 'write_file', request: completed.arguments, resources: [] }, randomUUID())).attempt;
+    await f.persistence.work('markSent', claim, attempt.id);
+    await f.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'succeeded', released: true, result: { hash: 'retained-evidence' } });
+    await f.persistence.work('advance', claim, 'ready', { version: 1, step: randomUUID(), stage: 'tools', modelAttemptId, proposals: [pending, completed],
+      messages: [response({ id: modelAttemptId, model: 'fixture', messages: [] }, [pending, completed]).continuation] }, null);
+    await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'New guidance for this task.' } });
+    await f.work.refresh();
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting');
+    const results = observed.filter(message => message.role === 'tool');
+    const retained = JSON.parse(results.find(message => message.tool_call_id === completed.id)!.content as string);
+    assert.equal(retained.outcome, 'succeeded'); assert.equal(retained.operationId, attempt.operationId);
+    assert.equal(retained.result.hash, 'retained-evidence');
+    assert.match(String(results.find(message => message.tool_call_id === pending.id)?.content), /No action was dispatched/);
+    assert.equal((await f.persistence.work('attempts', command.taskId)).filter(item => item.adapter === 'write_file').length, 1);
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
+test('Continue replaces an inaccessible offer instead of repeatedly waiting on it', async () => {
+  let calls = 0;
+  const f = await fixture(async request => { calls++; return response(request, []); });
+  try {
+    const source = await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Delete this report context.' } });
+    const command = start('Report context'); await f.persistence.work('apply', command);
+    const claim = (await f.persistence.work('claim', []))!;
+    const offer = await f.persistence.context('offer', command.taskId, claim.revision);
+    await f.persistence.work('advance', claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages: [], offerId: offer.id }, null);
+    const observer = new Database(join(f.directory, 'ada.sqlite'));
+    try { observer.prepare('UPDATE knowledge_record SET deleted_at=? WHERE record_id=?').run(new Date().toISOString(), source.recordId); }
+    finally { observer.close(); }
+    await f.work.refresh();
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting');
+    assert.equal(calls, 0);
+    const task = (await f.persistence.work('task', command.taskId))!;
+    await f.work.command({ kind: 'resume', taskId: task.id, revision: task.revision, commandId: randomUUID() });
+    await until(async () => calls === 1 && (await f.persistence.work('task', command.taskId))?.status === 'waiting');
+    assert.deepEqual(f.faults, []);
   } finally { await f.close(); }
 });

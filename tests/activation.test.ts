@@ -117,3 +117,23 @@ test('bounded change reviews catch up without discarding unchanged selected evid
     assert.equal(batches, 3);
   } finally { await f.close(); }
 });
+
+test('guidance becoming applicable with time invalidates an otherwise unchanged activation', async t => {
+  const f = await fixture();
+  try {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-01T00:00:00Z') });
+    const original = source(f.store, 'Use green tomorrow.'), recordId = randomUUID();
+    f.store.knowledge.commit({ id: randomUUID(), causeId: randomUUID(), changes: [{ recordId, revisionId: randomUUID(), baseRevisionId: null,
+      validFrom: '2026-01-02T00:00:00Z', content: { kind: 'statement', mode: 'instruction', text: 'Use green.', uncertainty: 'asserted',
+        scope: { mode: 'global', basis: 'explicit', description: '', entities: [] } },
+      links: [{ role: 'derived_from', recordId: original.recordId, revisionId: original.revisionId, span: { start: 0, end: 19, quote: 'Use green tomorrow.' } }] }] });
+    const claim = start(f.store), offer = f.store.context.offer(claim.taskId, claim.revision);
+    const activation = f.store.context.accept(claim.taskId, select(offer));
+    f.store.context.assert(claim.taskId, activation.id);
+    t.mock.timers.setTime(Date.parse('2026-01-02T00:00:01Z'));
+    assert.throws(() => f.store.context.assert(claim.taskId, activation.id), /Newly applicable/);
+    const fresh = f.store.context.offer(claim.taskId, claim.revision);
+    assert.ok(fresh.candidates.guidance.some(item => item.record.recordId === recordId));
+    f.store.context.assert(claim.taskId, f.store.context.accept(claim.taskId, select(fresh)).id);
+  } finally { t.mock.timers.reset(); await f.close(); }
+});

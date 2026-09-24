@@ -112,6 +112,16 @@ export class KnowledgeContext {
     const pending = this.db.prepare("SELECT 1 FROM knowledge_delivery WHERE task_id=? AND (change_sequence>? OR state='pending') LIMIT 1").get(taskId, activation.reviewedSequence);
     if (pending) conflict('New knowledge requires relevance review before this action.');
     const current = this.search.query({ text: '', taskId, directIds: activation.records.map(record => record.recordId) });
+    const offer = this.offered(activation.decision.offerId);
+    const reviewed = new Map([...offer.candidates.guidance, ...offer.candidates.candidates].map(item => [item.record.recordId, item.record.revisionId]));
+    const selected = new Set(activation.records.map(record => record.recordId));
+    const decided = new Set([...selected, ...activation.decision.exclusions.map(item => item.recordId)]);
+    for (const item of current.guidance) {
+      if ((item.reasons.includes('instruction') || item.requiredBy.some(id => selected.has(id))) &&
+        (!decided.has(item.record.recordId) || reviewed.get(item.record.recordId) !== item.record.revisionId)) {
+        conflict('Newly applicable guidance requires context review before dispatch.');
+      }
+    }
     const eligible = new Map([...current.guidance, ...current.candidates].map(item => [item.record.recordId, item.record]));
     for (const record of activation.records) {
       const next = eligible.get(record.recordId);

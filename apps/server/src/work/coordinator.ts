@@ -98,10 +98,15 @@ export class WorkCoordinator extends EventEmitter {
           if (error instanceof Error && error.message === 'conflict') return;
           if (error instanceof Error && error.message === 'context_stale') {
             const task = await this.persistence.work('task', claim.taskId);
-            if (task?.revision === claim.revision) await this.persistence.work('advance', claim, 'waiting', task.continuation,
+            const saved = task && continuation(task);
+            if (task?.revision === claim.revision) await this.persistence.work('advance', claim, 'waiting', saved ? { ...saved, offerId: undefined, step: randomUUID() } : null,
               'Previously selected knowledge is no longer available. The task needs fresh context before continuing.');
             return;
           }
+          throw error;
+        }).catch(error => {
+          // Recovery can itself lose a race to a newer owner command.
+          if (error instanceof Error && error.message === 'conflict') return;
           if (!abort.signal.aborted) {
             this.failure = error instanceof Error ? error : new Error('Task scheduling failed.');
             for (const running of this.active.values()) running.abort.abort();
@@ -191,6 +196,11 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];
+    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => contextToolNames.has(proposal.name))) {
+      for (const proposal of state.proposals!) messages.push({ role: 'tool', tool_call_id: proposal.id,
+        content: JSON.stringify({ error: 'Use each knowledge tool alone. This entire batch was rejected before dispatch.' }) });
+      await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
+    }
     for (const proposal of state.proposals ?? []) {
       signal.throwIfAborted();
       if (contextToolNames.has(proposal.name)) {
@@ -216,19 +226,24 @@ export class WorkCoordinator extends EventEmitter {
         messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify(value) });
         await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages, ...(offerId ? { offerId } : {}) }); return;
       }
+      const key = `tool:${state.modelAttemptId}:${proposal.id}`;
+      let attempt = await this.persistence.work('operation', task.id, key);
       const activation = await this.persistence.context('current', task.id);
-      try {
+      // Recorded outcomes remain evidence even when new dispatch needs fresh context.
+      if (!attempt || attempt.outcome === 'pending') try {
         if (!activation) throw new Error('context_stale');
         await this.persistence.context('assert', task.id, activation.id);
       } catch (error) {
         if (!(error instanceof Error) || !['context_stale', 'conflict'].includes(error.message)) throw error;
-        for (const deferred of (state.proposals ?? []).slice((state.proposals ?? []).indexOf(proposal))) messages.push({ role: 'tool', tool_call_id: deferred.id,
+        if (attempt?.sentAt) {
+          await this.advance(claim, 'waiting', state, 'A dispatched operation needs reconciliation before continuing.'); return;
+        }
+        if (attempt) await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true, result: { error: 'Context changed before dispatch.' } });
+        messages.push({ role: 'tool', tool_call_id: proposal.id,
           content: JSON.stringify({ error: 'Knowledge changed or has not been selected. Reconsider this action with the next context offer. No action was dispatched.' }) });
-        await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
+        continue;
       }
       if (proposal.name === 'finish_task' && await this.persistence.work('waitForChildren', claim, { ...state, children: true })) { this.emit('change'); return; }
-      const key = `tool:${state.modelAttemptId}:${proposal.id}`;
-      let attempt = await this.persistence.work('operation', task.id, key);
       if (!attempt) {
         let resources;
         try { resources = await this.tools.prepare(task.id, proposal.name, proposal.arguments); }
@@ -237,9 +252,9 @@ export class WorkCoordinator extends EventEmitter {
           try { attempt = (await this.persistence.work('admit', claim, { id: randomUUID(), effectKey: key, adapter: proposal.name, request: proposal.arguments, resources, activationId: activation!.id }, randomUUID())).attempt; }
           catch (error) {
             if (error instanceof Error && error.message === 'context_stale') {
-              for (const deferred of (state.proposals ?? []).slice((state.proposals ?? []).indexOf(proposal))) messages.push({ role: 'tool', tool_call_id: deferred.id,
+              messages.push({ role: 'tool', tool_call_id: proposal.id,
                 content: JSON.stringify({ error: 'Knowledge changed during admission. Reconsider with the next context offer. No action was dispatched.' }) });
-              await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
+              break;
             }
             if (error instanceof Error && error.message === 'resource_conflict') {
               if (await this.persistence.work('waitForResources', claim, { ...state, resources: true }, resources)) { this.emit('change'); return; }
@@ -249,6 +264,7 @@ export class WorkCoordinator extends EventEmitter {
           }
         }
       }
+      if (!attempt) continue;
       if (attempt.outcome === 'pending') {
         let execution;
         try {
