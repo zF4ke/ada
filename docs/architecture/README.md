@@ -4,6 +4,8 @@
 
 The [architecture planning issue](https://github.com/zF4ke/ada/issues/9) tracks its status. Owner requirements and prior decisions remain in the linked map and design records. [The working agreement](../design/working-agreement.md) governs independent progress and consultation before drastic changes.
 
+[Module contracts and persistence design](contracts-and-persistence.md) refines the PDF's high-level proposal with ownership, atomic writes, record families, and request/correction/stop/recovery traces. It is a later technical supplement; its refinements have not yet been folded into a new PDF revision.
+
 Build from the repository root with `docs/architecture/build.ps1`. Requires Graphviz, Tectonic, and Poppler for rendering checks. Generated intermediate files go to `tmp/pdfs`; the final PDF goes to `output/pdf`.
 
 The document uses the Windows Segoe UI font. Rebuilding on another machine requires that font or an intentional font substitution and renewed layout review. The report is not a reproducible application build or proof of the proposed mechanisms.
