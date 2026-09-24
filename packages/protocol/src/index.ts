@@ -1,5 +1,6 @@
 export const protocolVersion = 1;
 import type { ModelAttempt, ModelConfiguration, ModelState } from './models.ts';
+import type { Task, TaskControl } from './work.ts';
 export const maxTextLength = 64_000;
 
 export type InputCommand = {
@@ -14,12 +15,13 @@ export type Receipt = {
   receivedAt: string;
   handling: 'pending';
 };
-export type ConversationEvent = Receipt & { kind: 'input.accepted'; content: string };
-export type Snapshot = { version: 1; sequence: number; messages: ConversationEvent[] };
+export type InputAcceptedEvent = Receipt & { kind: 'input.accepted'; content: string };
+export type ConversationEvent = InputAcceptedEvent | { sequence: number; kind: 'task.changed'; task: Task };
+export type Snapshot = { version: 1; sequence: number; messages: InputAcceptedEvent[]; tasks?: Task[] };
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
 export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number };
 export type PendingInput = { command: InputCommand; error?: string };
-export type LocalState = { version: 1; draft: string; outbox: PendingInput[]; dismissed?: string[] };
+export type LocalState = { version: 1; draft: string; outbox: PendingInput[]; dismissed?: string[]; controls?: { command: TaskControl; error?: string }[] };
 export type DesktopState = {
   connection: 'connecting' | 'connected' | 'disconnected';
   snapshot: Snapshot;
@@ -41,6 +43,7 @@ export type DesktopBridge = {
   testModel(id: string): Promise<ModelAttempt>;
   modelAttempt(id: string): Promise<ModelAttempt | null>;
   cancelModel(id: string): Promise<void>;
+  controlTask(id: string, revision: number, kind: 'stop' | 'pause' | 'resume'): Promise<void>;
   subscribe(listener: (state: DesktopState) => void): () => void;
 };
 
@@ -61,8 +64,14 @@ export function parseInput(value: unknown): InputCommand {
 }
 
 export function mergeEvent(snapshot: Snapshot, event: ConversationEvent): Snapshot {
+  if (event.kind === 'task.changed') {
+    const tasks = snapshot.tasks ?? [], prior = tasks.find(task => task.id === event.task.id);
+    return { ...snapshot, sequence: Math.max(snapshot.sequence, event.sequence),
+      tasks: prior && prior.revision >= event.task.revision ? tasks : [...tasks.filter(task => task.id !== event.task.id), event.task].sort((a, b) => a.createdAt.localeCompare(b.createdAt)) };
+  }
   if (snapshot.messages.some(message => message.commandId === event.commandId)) return snapshot;
   return {
+    ...snapshot,
     version: 1,
     sequence: Math.max(snapshot.sequence, event.sequence),
     messages: [...snapshot.messages, event].sort((left, right) => left.sequence - right.sequence),

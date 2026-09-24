@@ -11,5 +11,5 @@ export function number(value: unknown): number | null {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 export class ModelError extends Error {
-  constructor(readonly code: string, message: string, readonly retryable = false) { super(message); }
+  constructor(readonly code: string, message: string, readonly retryable = false, readonly retryAfterMs?: number) { super(message); }
 }

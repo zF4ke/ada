@@ -1,0 +1,146 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+import Database from 'better-sqlite3';
+import { ConversationStore } from '../apps/server/src/store.ts';
+import type { Task, TaskClaim, TaskCommand, OperationRequest, Resource } from '../packages/protocol/src/work.ts';
+
+async function fixture() {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada work '));
+  const path = join(directory, 'ada.sqlite');
+  const store = new ConversationStore(path);
+  return { path, store, work: store.work, async close() {
+    store.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada work '));
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } };
+}
+const start = (goal: string, extras: Partial<Extract<TaskCommand, { kind: 'start' }>> = {}): Extract<TaskCommand, { kind: 'start' }> => ({ kind: 'start', commandId: randomUUID(), taskId: randomUUID(), goal, model: 'fixture', ...extras });
+const command = (task: Task, kind: 'stop' | 'pause' | 'resume'): TaskCommand => ({ kind, commandId: randomUUID(), taskId: task.id, revision: task.revision });
+const operation = (resources: Resource[] = []): OperationRequest => ({ id: randomUUID(), effectKey: randomUUID(), adapter: 'fixture', request: { text: 'work' }, resources });
+const outcome = (attemptId: string, released = true) => ({ id: randomUUID(), attemptId, outcome: 'succeeded' as const, result: { verified: true }, released });
+
+test('task commands, journal and delivery commit together and duplicate commands retain their receipt', async () => {
+  const f = await fixture(), db = new Database(f.path);
+  try {
+    const request = start('Write a report');
+    db.exec("CREATE TRIGGER fail_delivery BEFORE INSERT ON pending_delivery BEGIN SELECT RAISE(ABORT,'injected delivery failure'); END");
+    assert.throws(() => f.work.apply(request), /injected/);
+    for (const table of ['task', 'task_command', 'task_transition', 'pending_delivery']) assert.equal((db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n, 0);
+    db.exec('DROP TRIGGER fail_delivery');
+    const receipt = f.work.apply(request);
+    assert.deepEqual(f.work.apply(request), receipt);
+    assert.throws(() => f.work.apply({ ...request, goal: 'Changed' }), /different content/);
+    assert.equal(f.work.events(0).length, 1);
+    f.work.acknowledge(f.work.snapshot().sequence);
+    assert.equal((db.prepare('SELECT sum(acknowledged) AS n FROM pending_delivery').get() as { n: number }).n, 1);
+    assert.deepEqual(db.pragma('foreign_key_check'), []);
+  } finally { db.close(); await f.close(); }
+});
+
+test('stop owns descendants but not independent prerequisites, and late success cannot resume it', async () => {
+  const f = await fixture();
+  try {
+    const parent = f.work.apply(start('Parent'))[0]!;
+    const independent = f.work.apply(start('Independent'))[0]!;
+    const child = f.work.apply(start('Child', { parent: { id: parent.id, revision: parent.revision }, dependencies: [independent.id] }))[0]!;
+    const claim = f.work.claim()!;
+    const attempt = f.work.admit(claim, operation([{ key: 'file:c:/work/report', mode: 'write' }]), randomUUID()).attempt;
+    const stop = command(f.work.task(claim.taskId)!, 'stop');
+    f.work.apply(stop);
+    assert.equal(f.work.task(parent.id)?.intent, 'stop');
+    assert.equal(f.work.task(child.id)?.intent, 'stop');
+    assert.equal(f.work.task(independent.id)?.intent, 'run');
+    assert.throws(() => f.work.markSent(claim, attempt.id), /superseded/);
+    const observed = outcome(attempt.id);
+    f.work.observe(observed); f.work.observe(observed);
+    assert.equal(f.work.task(claim.taskId)?.status, 'stopped');
+    assert.equal(f.work.attempt(attempt.id)?.outcome, 'succeeded');
+    assert.throws(() => f.work.advance(claim, 'ready', { continue: true }, null), /superseded/);
+    assert.throws(() => f.work.observe({ ...observed, result: 'changed' }), /cannot change/);
+  } finally { await f.close(); }
+});
+
+test('exclusive overlapping paths wait for cleanup while independent readers can run together', async () => {
+  const f = await fixture();
+  try {
+    f.work.apply(start('Writer')); const first = f.work.claim()!;
+    f.work.apply(start('Other writer')); const second = f.work.claim()!;
+    const attempt = f.work.admit(first, operation([{ key: 'file:c:/checkout', mode: 'write' }]), randomUUID()).attempt;
+    const edit = operation([{ key: 'file:c:/checkout/readme.md', mode: 'write' }]);
+    f.work.observe(outcome(attempt.id, false));
+    assert.throws(() => f.work.admit(second, edit, randomUUID()), /conflicting resource/);
+    assert.throws(() => f.work.advance(first, 'completed', null, null), /Resolve all/);
+    f.work.observe(outcome(attempt.id, true));
+    f.work.admit(second, edit, randomUUID());
+    for (const name of ['Reader A', 'Reader B']) {
+      f.work.apply(start(name));
+      const reader = f.work.claim()!;
+      f.work.admit(reader, operation([{ key: 'file:c:/reference', mode: 'read' }]), randomUUID());
+    }
+    assert.equal(f.work.snapshot().tasks.filter(task => task.status === 'running').length, 4);
+  } finally { await f.close(); }
+});
+
+test('steering invalidates in-flight work and the continuation waits for every operation', async () => {
+  const f = await fixture();
+  try {
+    f.work.apply(start('Original request')); const old = f.work.claim()!;
+    const oldAttempt = f.work.admit(old, operation(), randomUUID()).attempt;
+    f.work.apply({ kind: 'steer', commandId: randomUUID(), taskId: old.taskId, revision: old.revision, goal: 'Corrected request' });
+    assert.equal(f.work.claim(), undefined);
+    assert.throws(() => f.work.admit(old, operation(), randomUUID()), /superseded/);
+    f.work.observe(outcome(oldAttempt.id));
+    const claim = f.work.claim()!;
+    assert.notEqual(claim.generation, old.generation);
+    const a = f.work.admit(claim, operation(), randomUUID()).attempt;
+    const b = f.work.admit(claim, operation(), randomUUID()).attempt;
+    f.work.observe(outcome(a.id));
+    assert.throws(() => f.work.advance(claim, 'completed', null, null), /Resolve all/);
+    f.work.observe(outcome(b.id));
+    const final = f.work.advance(claim, 'completed', { result: 'Verified artifact' }, null);
+    assert.equal(final.goal, 'Corrected request');
+    assert.equal(final.status, 'completed');
+  } finally { await f.close(); }
+});
+
+test('dependency cycles roll back, holds block dispatch, and stale commands cannot overwrite revisions', async () => {
+  const f = await fixture();
+  try {
+    const a = f.work.apply(start('A'))[0]!;
+    const b = f.work.apply(start('B', { dependencies: [a.id] }))[0]!;
+    assert.throws(() => f.work.apply({ kind: 'steer', commandId: randomUUID(), taskId: a.id, revision: a.revision, goal: 'cycle', dependencies: [b.id] }), /cycle/);
+    assert.deepEqual(f.work.task(a.id), a);
+    const claim = f.work.claim()!;
+    const input = { version: 1 as const, commandId: randomUUID(), conversationId: 'main' as const, content: 'Actually, reconsider A.' };
+    f.store.accept(input);
+    f.work.hold(input.commandId, a.id, claim.revision);
+    assert.throws(() => f.work.admit(claim, operation(), randomUUID()), /superseded/);
+    assert.equal(f.work.claim(), undefined);
+    f.work.releaseHold(input.commandId, a.id);
+    assert.ok(f.work.claim());
+    assert.throws(() => f.work.apply(command(a, 'pause')), /changed/);
+  } finally { await f.close(); }
+});
+
+test('restart retains uncertain effects and resource claims even after a worker has disappeared', async () => {
+  const f = await fixture();
+  let reopened: ConversationStore | undefined;
+  try {
+    f.work.apply(start('Work')); const claim = f.work.claim() as TaskClaim;
+    const op = operation([{ key: 'file:c:/data', mode: 'write' }]);
+    const attempt = f.work.admit(claim, op, randomUUID()).attempt;
+    assert.equal(f.work.admit(claim, op, attempt.id).created, false);
+    assert.throws(() => f.work.admit(claim, { ...op, request: 'different' }, attempt.id), /different input/);
+    f.work.markSent(claim, attempt.id);
+    reopened = new ConversationStore(f.path); reopened.work.recover();
+    assert.equal(reopened.work.attempt(attempt.id)?.outcome, 'uncertain');
+    assert.equal(reopened.work.claim(), undefined);
+    reopened.work.observe({ id: randomUUID(), attemptId: attempt.id, outcome: 'uncertain', result: 'Process stopped, effect unknown.', released: true });
+    assert.equal(reopened.work.claim(), undefined, 'A released process does not resolve an unknown effect');
+    reopened.work.observe(outcome(attempt.id));
+    assert.ok(reopened.work.claim());
+  } finally { reopened?.close(); await f.close(); }
+});

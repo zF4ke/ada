@@ -1,8 +1,10 @@
 import { Worker } from 'node:worker_threads';
 import { join } from 'node:path';
-import type { InputCommand, ConversationEvent, Snapshot, RuntimeInfo } from '../../../packages/protocol/src/index.ts';
+import type { InputCommand, InputAcceptedEvent, ConversationEvent, Snapshot, RuntimeInfo } from '../../../packages/protocol/src/index.ts';
 import type { StoreRequest } from './worker.ts';
 import type { ModelAttempt, ModelConfiguration } from '../../../packages/protocol/src/models.ts';
+import type { WorkMethod, WorkRequest, WorkResult } from './work/persistence.ts';
+import type { WorkStore } from './work/store.ts';
 
 type Request = StoreRequest extends infer R ? R extends StoreRequest ? Omit<R, 'id'> : never : never;
 export class Persistence {
@@ -35,14 +37,18 @@ export class Persistence {
       this.worker.postMessage({ ...request, id });
     });
   }
-  accept(command: InputCommand) { return this.request<ConversationEvent>({ kind: 'accept', command }); }
+  accept(command: InputCommand) { return this.request<InputAcceptedEvent>({ kind: 'accept', command }); }
   snapshot() { return this.request<Snapshot>({ kind: 'snapshot' }); }
   events(after: number) { return this.request<ConversationEvent[]>({ kind: 'events', after }); }
+  acknowledgeEvents(sequence: number) { return this.request<void>({ kind: 'acknowledgeEvents', sequence }); }
   modelConfiguration() { return this.request<ModelConfiguration | undefined>({ kind: 'modelConfiguration' }); }
   saveModelConfiguration(configuration: ModelConfiguration) { return this.request<void>({ kind: 'saveModelConfiguration', configuration }); }
   modelAttempt(attemptId: string) { return this.request<ModelAttempt | undefined>({ kind: 'modelAttempt', attemptId }); }
   beginModelAttempt(attempt: ModelAttempt, fingerprint: string) { return this.request<{ attempt: ModelAttempt; created: boolean }>({ kind: 'beginModelAttempt', attempt, fingerprint }); }
   saveModelAttempt(attempt: ModelAttempt) { return this.request<void>({ kind: 'saveModelAttempt', attempt }); }
   recoverModelAttempts() { return this.request<void>({ kind: 'recoverModelAttempts' }); }
+  work<K extends WorkMethod>(method: K, ...args: Parameters<WorkStore[K]>): Promise<WorkResult<K>> {
+    return this.request<WorkResult<K>>({ kind: 'work', request: { method, args } as WorkRequest });
+  }
   async close() { await this.worker.terminate(); }
 }

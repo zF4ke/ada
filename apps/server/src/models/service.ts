@@ -43,6 +43,13 @@ export class ModelService extends EventEmitter {
   private verified = new Set<string>();
   private credentialError?: string;
   private storageFailed = false;
+  private readonly lifetime = new AbortController();
+  private readonly preparing = new Set<Promise<unknown>>();
+  private track<T>(operation: () => Promise<T>): Promise<T> {
+    const pending = operation(); this.preparing.add(pending);
+    void pending.then(() => this.preparing.delete(pending), () => this.preparing.delete(pending));
+    return pending;
+  }
   constructor(private readonly persistence: Persistence, directory: string, readonly catalog = new ModelCatalog(), private readonly adapter = new OpenRouter(), credentials = new ModelCredentials(directory)) {
     super(); this.credentials = credentials;
   }
@@ -71,23 +78,28 @@ export class ModelService extends EventEmitter {
     await this.persistence.saveModelConfiguration(configuration); this.configuration = configuration; return this.state();
   }
   async connect(key: unknown) { await this.credentials.set(key); this.credentialError = undefined; this.verified.clear(); return this.state(); }
-  async invoke(raw: unknown) {
+  invoke(raw: unknown, signal?: AbortSignal) {
+    return this.track(() => this.prepare(raw, AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : [])])));
+  }
+  private async prepare(raw: unknown, signal: AbortSignal) {
     if (this.storageFailed) throw new ModelError('storage_unavailable', 'Model attempt storage is unavailable. Restart Ada after checking local storage.');
     const input = parseModelRequest(raw);
     const { messages, tools } = input;
     const fingerprint = createHash('sha256').update(JSON.stringify({ model: input.model, messages, tools: tools ?? [] })).digest('hex');
     const previous = await this.persistence.modelAttempt(input.id);
     if (previous) return (await this.persistence.beginModelAttempt(previous, fingerprint)).attempt;
+    signal.throwIfAborted();
     if (this.credentialError) throw new ModelError('credentials_unavailable', this.credentialError);
     const key = this.credentials.get();
     const configuration = structuredClone(this.configuration);
     const provider = await this.catalog.admit(configuration, input.model, { tools: Boolean(tools?.length), images: messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === 'image_url')) });
+    signal.throwIfAborted();
     const route = configuration.routes.find(route => route.model === input.model)!;
     const metadata = this.catalog.read().find(model => model.id === input.model)!;
     const { attempt, created } = await this.persistence.beginModelAttempt({ id: input.id, model: input.model, startedAt: new Date().toISOString(), status: 'running', text: '', usage: unknownUsage(), route: { configuration: route, metadata } }, fingerprint);
     if (!created) return attempt;
     const controller = new AbortController();
-    const done = this.run(attempt, { model: input.model, messages, tools, provider }, key, controller.signal)
+    const done = this.run(attempt, { model: input.model, messages, tools, provider }, key, AbortSignal.any([signal, controller.signal]))
       .catch(() => { this.storageFailed = true; })
       .finally(() => this.active.delete(attempt.id));
     this.active.set(attempt.id, { controller, done });
@@ -95,12 +107,13 @@ export class ModelService extends EventEmitter {
   }
   private async run(attempt: ModelAttempt, request: Parameters<OpenRouter['chat']>[0], key: string, signal: AbortSignal) {
     try {
+      signal.throwIfAborted();
       for await (const event of this.adapter.chat(request, key, signal)) {
         if (event.kind === 'identity') attempt.providerId = event.id;
         if (event.kind === 'text') attempt.text += event.text;
         if (event.kind === 'usage') attempt.usage = mergeUsage(attempt.usage, event.usage);
         if (event.kind === 'result') {
-          attempt.status = event.status; attempt.continuation = event.continuation;
+          attempt.status = event.status; attempt.continuation = event.continuation; attempt.tools = event.tools;
           attempt.finishReason = event.finishReason; attempt.nativeFinishReason = event.nativeFinishReason;
           attempt.accountingPending = Boolean(attempt.providerId && attempt.usage.cost === null);
           if (event.status === 'complete' && attempt.text) this.verified.add(attempt.model);
@@ -110,6 +123,7 @@ export class ModelService extends EventEmitter {
     } catch (error) {
       attempt.status = signal.aborted ? 'interrupted' : 'failed';
       attempt.error = signal.aborted ? 'Stopped. Any partial output and known usage are retained.' : error instanceof ModelError ? error.message : 'The model connection failed. Partial output and known usage are retained.';
+      if (!signal.aborted && error instanceof ModelError) attempt.failure = { code: error.code, retryable: error.retryable, ...(error.retryAfterMs === undefined ? {} : { retryAfterMs: error.retryAfterMs }) };
     } finally {
       attempt.endedAt = new Date().toISOString();
       attempt.accountingPending = Boolean(attempt.providerId && attempt.usage.cost === null);
@@ -124,12 +138,17 @@ export class ModelService extends EventEmitter {
     }
   }
   attempt(id: string) { return this.persistence.modelAttempt(id); }
-  async embed(id: string, input: string[], signal: AbortSignal) {
+  embed(id: string, input: string[], signal: AbortSignal) {
+    return this.track(() => this.prepareEmbedding(id, input, AbortSignal.any([signal, this.lifetime.signal])));
+  }
+  private async prepareEmbedding(id: string, input: string[], signal: AbortSignal) {
+    signal.throwIfAborted();
     if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) || !Array.isArray(input) || !input.length || !input.every(value => typeof value === 'string' && value.length)) throw new ModelError('invalid_request', 'Invalid embedding request.');
     if (this.storageFailed) throw new ModelError('storage_unavailable', 'Model attempt storage is unavailable.');
     const configuration = this.configuration.embedding;
     if (!configuration) throw new ModelError('embedding_unavailable', 'Enable an embedding model separately from chat.');
     const provider = await this.catalog.admitEmbedding(configuration);
+    signal.throwIfAborted();
     const fingerprint = createHash('sha256').update(JSON.stringify({ configuration, input })).digest('hex');
     if (await this.persistence.modelAttempt(id)) throw new ModelError('embedding_attempt_exists', 'This embedding attempt has already been recorded. Reconcile it before starting another.');
     const { attempt, created } = await this.persistence.beginModelAttempt({ id, model: configuration.model, startedAt: new Date().toISOString(), status: 'running', text: '', usage: unknownUsage() }, fingerprint);
@@ -138,6 +157,7 @@ export class ModelService extends EventEmitter {
     const combined = AbortSignal.any([signal, controller.signal]);
     const running = (async () => {
       try {
+        combined.throwIfAborted();
         const result = await this.adapter.embed({ ...configuration, input, provider }, this.credentials.get(), combined);
         attempt.status = 'complete'; attempt.usage = result.usage;
         // Vector storage belongs to the knowledge index; the attempt retains its space identity.
@@ -154,5 +174,10 @@ export class ModelService extends EventEmitter {
     return running;
   }
   cancel(id: string) { this.active.get(id)?.controller.abort(); }
-  async close() { for (const task of this.active.values()) task.controller.abort(); await Promise.allSettled([...this.active.values()].map(task => task.done)); }
+  async close() {
+    this.lifetime.abort();
+    for (const task of this.active.values()) task.controller.abort();
+    await Promise.allSettled([...this.preparing]);
+    await Promise.allSettled([...this.active.values()].map(task => task.done));
+  }
 }

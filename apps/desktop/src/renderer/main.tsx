@@ -5,6 +5,7 @@ import './style.css';
 import { useContentSize } from './use-content-size.ts';
 import { Icon, IconButton, InlineNotice, MessageRow } from './design-system/components.tsx';
 import { ModelPicker } from './models.tsx';
+import { Tasks } from './tasks.tsx';
 
 declare global { interface Window { ada: DesktopBridge } }
 
@@ -86,6 +87,8 @@ function App() {
     <div className="conversation" hidden={modelsOpen} ref={scroll} onScroll={() => {
       const view = scroll.current; if (view) follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 50;
     }}>
+      <div className="conversation-content">
+      <Tasks tasks={state?.snapshot.tasks ?? []} controls={state?.local.controls} />
       <ol className="messages" aria-label="Conversation">
         {state?.snapshot.messages.filter(message => !dismissed.has(message.commandId)).map(message => <MessageRow key={message.commandId} onDismiss={() => {
           void window.ada.dismissInput(message.commandId).catch(() => setError('Could not dismiss this input. Try again.'));
@@ -96,6 +99,7 @@ function App() {
         {state?.local.outbox.filter(entry => !state.snapshot.messages.some(message => message.commandId === entry.command.commandId)).map(entry =>
           <MessageRow pending key={entry.command.commandId} metadata={entry.error ?? 'Waiting to send'}>{entry.command.content}</MessageRow>)}
       </ol>
+      </div>
     </div>
   </main>;
 }

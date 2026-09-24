@@ -1,0 +1,294 @@
+import type Database from 'better-sqlite3';
+import { createHash, randomUUID } from 'node:crypto';
+import { CommandError } from '../../../../packages/protocol/src/index.ts';
+import type { Task, TaskClaim, TaskCommand, TaskEvent, WorkSnapshot, OperationRequest, WorkAttempt, AttemptObservation, Resource } from '../../../../packages/protocol/src/work.ts';
+
+const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const invalid = (message: string): never => { throw new CommandError('invalid_input', message); };
+const conflict = (message: string): never => { throw new CommandError('conflict', message); };
+const uuid = (id: string) => typeof id === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id);
+const terminal = (task: Task) => ['completed', 'failed', 'stopped'].includes(task.status);
+const taskQuery = `SELECT task_id AS id,parent_task_id AS parentId,source_command_id AS sourceCommandId,
+  goal,model,intent,status,revision,continuation,worker_generation AS generation,wait_reason AS waitReason,
+  created_at AS createdAt,updated_at AS updatedAt FROM task`;
+const attemptQuery = `SELECT a.attempt_id AS id,a.operation_id AS operationId,o.task_id AS taskId,
+  o.task_revision AS taskRevision,o.worker_generation AS generation,a.attempt_number AS number,
+  o.adapter,o.request,a.outcome,a.admitted_at AS admittedAt,a.sent_at AS sentAt,a.ended_at AS endedAt,
+  a.retry_at AS retryAt,a.released,a.result FROM operation_attempt a JOIN operation o USING(operation_id)`;
+
+/** All methods execute synchronously on the private SQLite worker. No external work occurs here. */
+export class WorkStore {
+  constructor(private readonly db: Database.Database) {}
+
+  task(id: string): Task | undefined {
+    const row = this.db.prepare(`${taskQuery} WHERE task_id=?`).get(id) as Omit<Task, 'continuation' | 'dependencies'> & { continuation: string } | undefined;
+    if (!row) return undefined;
+    return { ...row, continuation: JSON.parse(row.continuation), dependencies: (this.db.prepare('SELECT prerequisite_id AS id FROM task_dependency WHERE task_id=? ORDER BY prerequisite_id').all(id) as { id: string }[]).map(row => row.id) };
+  }
+  private requireTask(id: string) { return this.task(id) ?? conflict('Unknown task.'); }
+  private record(task: Task, kind: string) {
+    const event = this.db.prepare('INSERT INTO task_transition(event_id,task_id,revision,kind,value,committed_at) VALUES(?,?,?,?,?,?)')
+      .run(randomUUID(), task.id, task.revision, kind, JSON.stringify(task), task.updatedAt);
+    this.db.prepare("INSERT INTO client_event(event_id,conversation_id,task_event_sequence,kind,committed_at) VALUES(?,'main',?,'task.changed',?)")
+      .run(randomUUID(), event.lastInsertRowid, task.updatedAt);
+    this.db.prepare("INSERT INTO pending_delivery(delivery_id,event_sequence,destination) VALUES(?,?,'desktop')").run(randomUUID(), event.lastInsertRowid);
+  }
+  private change(task: Task, kind: string, patch: Partial<Pick<Task, 'goal' | 'intent' | 'status' | 'continuation' | 'generation' | 'waitReason'>>) {
+    const next = { ...task, ...patch, revision: task.revision + 1, updatedAt: new Date().toISOString() };
+    this.db.prepare(`UPDATE task SET goal=?,intent=?,status=?,continuation=?,worker_generation=?,wait_reason=?,revision=?,updated_at=? WHERE task_id=? AND revision=?`)
+      .run(next.goal, next.intent, next.status, JSON.stringify(next.continuation), next.generation, next.waitReason, next.revision, next.updatedAt, task.id, task.revision);
+    this.record(next, kind); return next;
+  }
+  private hasUnreleased(id: string) {
+    // Releasing a process does not establish whether its external effect completed.
+    return Boolean(this.db.prepare("SELECT 1 FROM operation_attempt a JOIN operation o USING(operation_id) WHERE o.task_id=? AND (a.released=0 OR a.outcome IN ('pending','uncertain')) LIMIT 1").get(id));
+  }
+  private dependencies(id: string, dependencies: string[]) {
+    if (!Array.isArray(dependencies) || new Set(dependencies).size !== dependencies.length) invalid('Invalid task dependencies.');
+    for (const prerequisite of dependencies) {
+      this.requireTask(prerequisite);
+      if (prerequisite === id || this.db.prepare(`WITH RECURSIVE reachable(id) AS (
+        SELECT prerequisite_id FROM task_dependency WHERE task_id=? UNION
+        SELECT d.prerequisite_id FROM task_dependency d JOIN reachable r ON d.task_id=r.id
+      ) SELECT 1 FROM reachable WHERE id=?`).get(prerequisite, id)) conflict('Task dependencies must not contain a cycle.');
+    }
+    this.db.prepare('DELETE FROM task_dependency WHERE task_id=?').run(id);
+    for (const prerequisite of dependencies) this.db.prepare('INSERT INTO task_dependency VALUES(?,?)').run(id, prerequisite);
+  }
+  apply(command: TaskCommand): Task[] {
+    if (!command || !uuid(command.commandId) || !uuid(command.taskId)) invalid('Invalid task command identity.');
+    if (!['start', 'steer', 'stop', 'pause', 'resume'].includes(command.kind)) invalid('Unknown task command.');
+    if (command.kind !== 'start' && (!Number.isSafeInteger(command.revision) || command.revision < 1)) invalid('Invalid task revision.');
+    if ((command.kind === 'start' || command.kind === 'steer') && (typeof command.goal !== 'string' || !command.goal.trim() || command.goal.length > 64_000)) invalid('Provide a task goal.');
+    return this.db.transaction(() => {
+      const hash = fingerprint(command);
+      const prior = this.db.prepare('SELECT fingerprint,receipt FROM task_command WHERE command_id=?').get(command.commandId) as { fingerprint: string; receipt: string } | undefined;
+      if (prior) {
+        if (prior.fingerprint !== hash) conflict('That command identity already has different content.');
+        return JSON.parse(prior.receipt) as Task[];
+      }
+      const changed: Task[] = [];
+      if (command.kind === 'start') {
+        if (this.task(command.taskId)) conflict('That task already exists.');
+        if (typeof command.model !== 'string' || !command.model.length) invalid('Choose a model for the task.');
+        if (command.parent) {
+          const parent = this.requireTask(command.parent.id);
+          if (parent.revision !== command.parent.revision || parent.intent !== 'run' || terminal(parent)) conflict('The parent task is no longer eligible to create child work.');
+        }
+        const now = new Date().toISOString();
+        this.db.prepare(`INSERT INTO task(task_id,parent_task_id,source_command_id,goal,model,intent,status,revision,created_at,updated_at)
+          VALUES(?,?,?,?,?,'run','ready',1,?,?)`).run(command.taskId, command.parent?.id ?? null, command.sourceCommandId ?? null, command.goal, command.model, now, now);
+        this.dependencies(command.taskId, command.dependencies ?? []);
+        const task = this.requireTask(command.taskId); this.record(task, 'task.started'); changed.push(task);
+      } else {
+        const task = this.requireTask(command.taskId);
+        // Stop targets the explicit task identity, even if a progress update crossed the click.
+        if (task.revision !== command.revision && !(command.kind === 'stop' && command.revision < task.revision)) conflict('The task changed. Refresh its revision before applying control.');
+        if (task.status === 'completed' && command.kind !== 'stop') conflict('Completed work requires a new task.');
+        if (command.kind === 'steer') {
+          if (task.intent !== 'run') conflict('Resume the task explicitly before steering it.');
+          if (command.dependencies) this.dependencies(task.id, command.dependencies);
+          changed.push(this.change(this.requireTask(task.id), 'task.steered', {
+            goal: command.goal, continuation: null, generation: null,
+            status: this.hasUnreleased(task.id) ? 'recovering' : 'ready', waitReason: null,
+          }));
+        } else if (command.kind === 'resume') {
+          changed.push(this.change(task, 'task.resumed', { intent: 'run', generation: null,
+            status: this.hasUnreleased(task.id) ? 'recovering' : 'ready', waitReason: null }));
+        } else {
+          const descendants = command.kind === 'stop' ? this.db.prepare(`WITH RECURSIVE owned(id) AS (
+            SELECT task_id FROM task WHERE parent_task_id=? UNION ALL SELECT t.task_id FROM task t JOIN owned o ON t.parent_task_id=o.id
+          ) SELECT id FROM owned`).all(task.id) as { id: string }[] : [];
+          for (const target of [task, ...descendants.map(row => this.requireTask(row.id))]) {
+            if (target.status === 'completed') continue;
+            const unsettled = this.hasUnreleased(target.id);
+            changed.push(this.change(target, `task.${command.kind}`, { intent: command.kind, generation: null,
+              status: unsettled ? 'recovering' : command.kind === 'stop' ? 'stopped' : 'waiting',
+              waitReason: unsettled ? 'Waiting for worker cleanup.' : command.kind === 'pause' ? 'Paused.' : null }));
+          }
+        }
+      }
+      this.db.prepare('INSERT INTO task_command VALUES(?,?,?)').run(command.commandId, hash, JSON.stringify(changed));
+      return changed;
+    })();
+  }
+  snapshot(): WorkSnapshot {
+    return this.db.transaction(() => ({
+      sequence: (this.db.prepare('SELECT coalesce(max(sequence),0) AS n FROM task_transition').get() as { n: number }).n,
+      tasks: (this.db.prepare('SELECT task_id AS id FROM task ORDER BY created_at,task_id').all() as { id: string }[]).map(row => this.requireTask(row.id)),
+    }))();
+  }
+  events(after: number): TaskEvent[] {
+    if (!Number.isSafeInteger(after) || after < 0) invalid('Invalid event cursor.');
+    return (this.db.prepare('SELECT sequence,event_id AS id,kind,value,committed_at AS at FROM task_transition WHERE sequence>? ORDER BY sequence LIMIT 100').all(after) as { sequence: number; id: string; kind: string; value: string; at: string }[])
+      .map(({ value, ...event }) => ({ ...event, task: JSON.parse(value) as Task }));
+  }
+  acknowledge(sequence: number) {
+    if (!Number.isSafeInteger(sequence) || sequence < 0) invalid('Invalid event cursor.');
+    this.db.prepare("UPDATE pending_delivery SET acknowledged=1 WHERE destination='desktop' AND event_sequence<=?").run(sequence);
+  }
+  hold(commandId: string, taskId: string, revision: number) {
+    return this.db.transaction(() => {
+      const task = this.requireTask(taskId);
+      if (task.revision !== revision) conflict('The hold targets an old task revision.');
+      if (this.db.prepare('SELECT 1 FROM control_hold WHERE command_id=? AND task_id=?').get(commandId, taskId)) return task;
+      this.db.prepare('INSERT INTO control_hold VALUES(?,?)').run(commandId, taskId);
+      return this.change(task, 'task.held', { generation: null, status: 'waiting', waitReason: 'Considering new steering.' });
+    })();
+  }
+  releaseHold(commandId: string, taskId: string) {
+    return this.db.transaction(() => {
+      if (!this.db.prepare('DELETE FROM control_hold WHERE command_id=? AND task_id=?').run(commandId, taskId).changes) return this.requireTask(taskId);
+      return this.settle(this.requireTask(taskId));
+    })();
+  }
+  claim(excluded: string[] = []): TaskClaim | undefined {
+    return this.db.transaction(() => {
+      const candidate = this.db.prepare(`SELECT t.task_id AS id FROM task t WHERE t.intent='run' AND t.status='ready' AND t.worker_generation IS NULL
+        AND t.task_id NOT IN (SELECT value FROM json_each(?))
+        AND NOT EXISTS(SELECT 1 FROM control_hold h WHERE h.task_id=t.task_id)
+        AND NOT EXISTS(SELECT 1 FROM task_dependency d JOIN task p ON p.task_id=d.prerequisite_id WHERE d.task_id=t.task_id AND p.status<>'completed')
+        AND NOT EXISTS(SELECT 1 FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=t.task_id AND (a.released=0 OR a.outcome IN ('pending','uncertain')))
+        ORDER BY t.created_at,t.task_id LIMIT 1`).get(JSON.stringify(excluded)) as { id: string } | undefined;
+      if (!candidate) return undefined;
+      const task = this.change(this.requireTask(candidate.id), 'task.claimed', { status: 'running', generation: randomUUID(), waitReason: null });
+      return { taskId: task.id, revision: task.revision, generation: task.generation! };
+    })();
+  }
+  private current(claim: TaskClaim) {
+    const task = this.requireTask(claim.taskId);
+    if (task.intent !== 'run' || task.status !== 'running' || task.revision !== claim.revision || task.generation !== claim.generation ||
+      this.db.prepare('SELECT 1 FROM control_hold WHERE task_id=?').get(task.id)) conflict('The task claim is stopped, held, or superseded.');
+    return task;
+  }
+  attempt(id: string): WorkAttempt | undefined {
+    const row = this.db.prepare(`${attemptQuery} WHERE a.attempt_id=?`).get(id) as Omit<WorkAttempt, 'released' | 'request' | 'result'> & { released: number; request: string; result: string } | undefined;
+    return row ? { ...row, request: JSON.parse(row.request), result: JSON.parse(row.result), released: Boolean(row.released) } : undefined;
+  }
+  attempts(taskId: string): WorkAttempt[] {
+    return (this.db.prepare('SELECT a.attempt_id AS id FROM operation_attempt a JOIN operation o USING(operation_id) WHERE o.task_id=? ORDER BY a.admitted_at,a.attempt_number').all(taskId) as { id: string }[]).map(row => this.attempt(row.id)!);
+  }
+  operation(taskId: string, effectKey: string): WorkAttempt | undefined {
+    const row = this.db.prepare('SELECT a.attempt_id AS id FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=? AND o.effect_key=? ORDER BY a.attempt_number DESC LIMIT 1').get(taskId, effectKey) as { id: string } | undefined;
+    return row ? this.attempt(row.id) : undefined;
+  }
+  retry(claim: TaskClaim, previousId: string, attemptId: string) {
+    if (!uuid(attemptId)) invalid('Invalid retry identity.');
+    return this.db.transaction(() => {
+      this.current(claim);
+      const previous = this.attempt(previousId) ?? conflict('Unknown previous attempt.');
+      const existing = this.attempt(attemptId);
+      if (existing) {
+        if (existing.operationId !== previous.operationId) conflict('That retry identity belongs to different work.');
+        return { attempt: existing, created: false };
+      }
+      if (previous.taskId !== claim.taskId || previous.generation !== claim.generation || previous.taskRevision !== claim.revision || previous.adapter !== 'model' ||
+        previous.outcome !== 'failed' || !previous.released || previous.number >= 3 || !previous.retryAt || Date.parse(previous.retryAt) > Date.now()) conflict('This attempt is not eligible for an automatic retry.');
+      const latest = this.db.prepare('SELECT max(attempt_number) AS n FROM operation_attempt WHERE operation_id=?').get(previous.operationId) as { n: number };
+      if (latest.n !== previous.number) conflict('This attempt already has a retry.');
+      this.db.prepare("INSERT INTO operation_attempt(attempt_id,operation_id,attempt_number,outcome,admitted_at) VALUES(?,?,?,'pending',?)")
+        .run(attemptId, previous.operationId, previous.number + 1, new Date().toISOString());
+      return { attempt: this.attempt(attemptId)!, created: true };
+    })();
+  }
+  admit(claim: TaskClaim, operation: OperationRequest, attemptId: string): { attempt: WorkAttempt; created: boolean } {
+    if (!uuid(operation.id) || !uuid(attemptId) || !operation.effectKey || !operation.adapter || !Array.isArray(operation.resources)) invalid('Invalid operation identity.');
+    const resources = [...operation.resources].sort((a, b) => a.key.localeCompare(b.key));
+    if (new Set(resources.map(resource => resource.key)).size !== resources.length || resources.some(resource => !resource.key || !['read', 'write'].includes(resource.mode))) invalid('Invalid resource claims.');
+    return this.db.transaction(() => {
+      const hash = fingerprint({ ...operation, resources, claim });
+      const prior = this.db.prepare('SELECT fingerprint FROM operation WHERE operation_id=?').get(operation.id) as { fingerprint: string } | undefined;
+      if (prior && prior.fingerprint !== hash) conflict('The operation identity has different input.');
+      const previous = this.attempt(attemptId);
+      if (previous) {
+        if (previous.operationId !== operation.id) conflict('The attempt identity belongs to another operation.');
+        return { attempt: previous, created: false };
+      }
+      this.current(claim);
+      // Retrying belongs to the coordinator. This admission never invents a replacement attempt.
+      if (prior) conflict('This operation already has an attempt. Reconcile it before retry admission.');
+      const existing = this.db.prepare('SELECT resource_id AS key,mode FROM resource_claim').all() as Resource[];
+      for (const resource of resources) for (const other of existing) {
+        const overlaps = resource.key === other.key || resource.key.startsWith(`${other.key}/`) || other.key.startsWith(`${resource.key}/`);
+        if (overlaps && (resource.mode === 'write' || other.mode === 'write')) conflict('A worker still owns a conflicting resource.');
+      }
+      this.db.prepare('INSERT INTO operation VALUES(?,?,?,?,?,?,?,?)').run(operation.id, claim.taskId, claim.revision, claim.generation, operation.effectKey, operation.adapter, JSON.stringify(operation.request), hash);
+      this.db.prepare("INSERT INTO operation_attempt(attempt_id,operation_id,attempt_number,outcome,admitted_at) VALUES(?,?,1,'pending',?)").run(attemptId, operation.id, new Date().toISOString());
+      for (const resource of resources) this.db.prepare("INSERT INTO resource_claim VALUES(?,?,?,'owned')").run(resource.key, attemptId, resource.mode);
+      return { attempt: this.attempt(attemptId)!, created: true };
+    })();
+  }
+  markSent(claim: TaskClaim, attemptId: string) {
+    return this.db.transaction(() => {
+      this.current(claim);
+      const attempt = this.attempt(attemptId) ?? conflict('Unknown attempt.');
+      if (attempt.taskId !== claim.taskId || attempt.taskRevision !== claim.revision || attempt.generation !== claim.generation || attempt.outcome !== 'pending') conflict('The attempt does not belong to this claim.');
+      this.db.prepare('UPDATE operation_attempt SET sent_at=coalesce(sent_at,?) WHERE attempt_id=?').run(new Date().toISOString(), attemptId);
+      return this.attempt(attemptId)!;
+    })();
+  }
+  observe(observation: AttemptObservation) {
+    if (!uuid(observation.id) || !['succeeded', 'failed', 'cancelled', 'uncertain'].includes(observation.outcome) || typeof observation.released !== 'boolean') invalid('Invalid attempt observation.');
+    if (observation.retryAt && (observation.outcome !== 'failed' || !observation.released || !Number.isFinite(Date.parse(observation.retryAt)))) invalid('Invalid retry schedule.');
+    return this.db.transaction(() => {
+      const hash = fingerprint(observation);
+      const prior = this.db.prepare('SELECT fingerprint FROM operation_observation WHERE observation_id=?').get(observation.id) as { fingerprint: string } | undefined;
+      if (prior) {
+        if (prior.fingerprint !== hash) conflict('An observation identity cannot change its meaning.');
+        return this.attempt(observation.attemptId)!;
+      }
+      const attempt = this.attempt(observation.attemptId) ?? conflict('Unknown attempt.');
+      if (attempt.released && !observation.released) conflict('Released ownership cannot become active again.');
+      if (!['pending', 'uncertain'].includes(attempt.outcome) && observation.outcome !== attempt.outcome) conflict('A final outcome cannot be silently rewritten.');
+      const now = new Date().toISOString();
+      this.db.prepare('INSERT INTO operation_observation VALUES(?,?,?,?,?)').run(observation.id, attempt.id, hash, JSON.stringify(observation), now);
+      this.db.prepare('UPDATE operation_attempt SET outcome=?,ended_at=?,released=?,result=?,retry_at=? WHERE attempt_id=?')
+        .run(observation.outcome, now, Number(observation.released), JSON.stringify(observation.result), observation.retryAt ?? null, attempt.id);
+      if (observation.released) this.db.prepare('DELETE FROM resource_claim WHERE attempt_id=?').run(attempt.id);
+      this.settle(this.requireTask(attempt.taskId));
+      return this.attempt(attempt.id)!;
+    })();
+  }
+  private settle(task: Task) {
+    if (task.generation || terminal(task) || this.hasUnreleased(task.id) || this.db.prepare('SELECT 1 FROM control_hold WHERE task_id=?').get(task.id)) return task;
+    const status = task.intent === 'stop' ? 'stopped' : task.intent === 'pause' ? 'waiting' : 'ready';
+    if (task.status === status) return task;
+    return this.change(task, 'task.settled', { status, waitReason: task.intent === 'pause' ? 'Paused.' : null });
+  }
+  advance(claim: TaskClaim, status: 'ready' | 'completed' | 'failed' | 'waiting', continuation: unknown, reason: string | null) {
+    if (!['ready', 'completed', 'failed', 'waiting'].includes(status)) invalid('Invalid task continuation.');
+    return this.db.transaction(() => {
+      const task = this.current(claim);
+      if (this.hasUnreleased(task.id) || this.attempts(task.id).some(attempt => attempt.taskRevision === task.revision && ['pending', 'uncertain'].includes(attempt.outcome))) conflict('Resolve all operations before advancing the task.');
+      if (status === 'completed' && this.db.prepare("SELECT 1 FROM task WHERE parent_task_id=? AND status<>'completed' LIMIT 1").get(task.id)) conflict('Resolve owned child work before completing its parent.');
+      return this.change(task, 'task.advanced', { status, continuation, generation: null, waitReason: reason });
+    })();
+  }
+  wake(taskId: string, revision: number) {
+    return this.db.transaction(() => {
+      const task = this.requireTask(taskId);
+      if (task.revision !== revision || task.intent !== 'run' || task.status !== 'waiting' || this.hasUnreleased(task.id) ||
+        this.db.prepare('SELECT 1 FROM control_hold WHERE task_id=?').get(task.id)) return false;
+      this.change(task, 'task.woken', { status: 'ready', waitReason: null }); return true;
+    })();
+  }
+  abandon(claim: TaskClaim) {
+    return this.db.transaction(() => {
+      const task = this.requireTask(claim.taskId);
+      if (task.revision !== claim.revision || task.generation !== claim.generation) return;
+      this.change(task, 'task.worker-ended', { generation: null,
+        status: this.hasUnreleased(task.id) ? 'recovering' : 'ready', waitReason: this.hasUnreleased(task.id) ? 'Reconciling previous execution.' : null });
+    })();
+  }
+  recover() {
+    this.db.transaction(() => {
+      this.db.prepare("UPDATE operation_attempt SET outcome='uncertain' WHERE outcome='pending'").run();
+      this.db.prepare("UPDATE resource_claim SET state='reconciling'").run();
+      for (const task of this.snapshot().tasks) {
+        if (terminal(task)) continue;
+        if (this.hasUnreleased(task.id)) this.change(task, 'task.recovery', { generation: null, status: 'recovering', waitReason: 'Reconciling previous execution.' });
+        else if (task.generation) this.change(task, 'task.recovery', { generation: null, status: task.intent === 'run' ? 'ready' : task.intent === 'stop' ? 'stopped' : 'waiting', waitReason: null });
+      }
+    })();
+  }
+}

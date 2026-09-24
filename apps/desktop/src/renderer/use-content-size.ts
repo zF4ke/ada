@@ -37,7 +37,7 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
           return height + notice.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
         }, 0);
         const panel = element.querySelector('.model-panel-content');
-        const messages = element.querySelector('.messages');
+        const messages = element.querySelector('.conversation-content');
         const height = chrome + notices + (modelsOpen ? Math.min(panel?.scrollHeight ?? 0, 440) + 1 : Math.min(messages?.scrollHeight ?? 0, 420));
         void window.ada.fitContent(height, motion.matches).catch(() => undefined);
       });
@@ -45,7 +45,7 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
     const observer = new ResizeObserver(measure);
     const observe = () => {
       observer.disconnect();
-      element.querySelectorAll('.composer, .model-bar, .model-panel-content, .messages, .compose-area > .inline-notice').forEach(child => observer.observe(child));
+      element.querySelectorAll('.composer, .model-bar, .model-panel-content, .conversation-content, .compose-area > .inline-notice').forEach(child => observer.observe(child));
       measure();
     };
     const changes = new MutationObserver(observe);

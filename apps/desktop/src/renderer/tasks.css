@@ -1,0 +1,23 @@
+.tasks { list-style: none; padding: 0; margin: 0; }
+.task-row { position: relative; border-top: 1px solid var(--border-divider); background: var(--surface-panel); }
+.task-row details { min-width: 0; }
+.task-row summary { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) 112px var(--space-3) var(--space-6); cursor: pointer; list-style: none; min-height: 56px; }
+.task-row[data-status=completed] summary { padding-right: var(--space-6); }
+.task-row summary::-webkit-details-marker { display: none; }
+.task-row summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -3px; }
+.task-row summary > .ui-icon { flex: none; color: var(--text-muted); }
+.task-row[data-status=completed] summary > .ui-icon:first-child { color: var(--text-success); }
+.task-row summary > .ui-icon:last-child { width: 14px; height: 14px; transition: transform var(--motion-press) var(--ease-press); }
+.task-row details[open] summary > .ui-icon:last-child { transform: rotate(180deg); }
+.task-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-body-size); }
+.task-status { color: var(--text-muted); font-size: var(--text-status-size); white-space: nowrap; }
+.task-controls { position: absolute; display: flex; gap: var(--space-1); top: var(--space-3); right: var(--space-4); }
+.task-detail { padding: 0 var(--space-6) var(--space-4) 54px; color: var(--text-body); font-size: var(--text-body-size); line-height: var(--line-body); }
+.task-detail p { margin: 0 0 var(--space-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.task-wait { color: var(--text-warning); }
+.task-files { list-style: none; padding: 0; margin: var(--space-3) 0 0; }
+.task-files li { display: flex; align-items: center; gap: var(--space-2); color: var(--text-muted); }
+.task-files span { overflow-wrap: anywhere; }
+.task-row .inline-notice { margin-top: 0; }
+@media (max-width: 520px) { .task-row summary { gap: var(--space-2); } .task-status { max-width: 92px; overflow: hidden; text-overflow: ellipsis; } }
+@media (prefers-reduced-motion: reduce) { .task-row summary > .ui-icon:last-child { transition: none; } }

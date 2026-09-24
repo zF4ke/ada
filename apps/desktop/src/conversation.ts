@@ -2,6 +2,8 @@ import { EventEmitter } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { mergeEvent, type Connection, type ConversationEvent, type DesktopState, type Snapshot } from '../../../packages/protocol/src/index.ts';
 import { LocalStateStore } from './local-state.ts';
+import { randomUUID } from 'node:crypto';
+import { parseTaskControl, type TaskControl } from '../../../packages/protocol/src/work.ts';
 
 /** Owns connection/replay and outbox delivery. Renderer state is a projection. */
 export class ConversationClient extends EventEmitter {
@@ -32,6 +34,12 @@ export class ConversationClient extends EventEmitter {
   async restoreInputs() {
     await this.local.change(state => ({ ...state, dismissed: [] }));
     this.publish();
+  }
+  async controlTask(id: string, revision: number, kind: TaskControl['kind']) {
+    const command = parseTaskControl({ commandId: randomUUID(), taskId: id, revision, kind });
+    if (!this.snapshot.tasks?.some(task => task.id === id)) throw new Error('Unknown task.');
+    await this.local.change(state => ({ ...state, controls: [...(state.controls ?? []).filter(entry => entry.command.taskId !== id || !entry.error), { command }] }));
+    this.publish(); this.deliverPending();
   }
   start() {
     if (this.runner) return;
@@ -102,6 +110,9 @@ export class ConversationClient extends EventEmitter {
               this.snapshot = mergeEvent(this.snapshot, event);
               await this.acknowledgeKnown();
               this.publish();
+              if (event.kind === 'task.changed') await this.request('/v1/events/ack', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.snapshot.sequence),
+              });
             }
           }
         } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
@@ -130,7 +141,19 @@ export class ConversationClient extends EventEmitter {
     try {
       while (this.sendAgain && this.connection && !this.lifetime.signal.aborted) {
         this.sendAgain = false;
+        for (const entry of this.local.read().controls ?? []) {
+          if (entry.error) continue;
+          const response = await this.request('/v1/tasks/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry.command) });
+          if (response.status === 400 || response.status === 409) {
+            await this.local.change(state => ({ ...state, controls: state.controls?.map(pending => pending.command.commandId === entry.command.commandId ? { ...pending, error: 'The task changed. Try the control again.' } : pending) }));
+          } else {
+            if (!response.ok) throw new Error('Task control could not be delivered.');
+            await this.local.change(state => ({ ...state, controls: state.controls?.filter(pending => pending.command.commandId !== entry.command.commandId) }));
+          }
+          this.publish();
+        }
         for (const entry of this.local.read().outbox) {
+          if (this.local.read().controls?.some(control => !control.error)) { this.sendAgain = true; break; }
           if (entry.error) continue;
           const response = await this.request('/v1/input', {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry.command),

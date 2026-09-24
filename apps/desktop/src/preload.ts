@@ -16,6 +16,7 @@ const bridge: DesktopBridge = {
   testModel: id => ipcRenderer.invoke('ada:model-test', id),
   modelAttempt: id => ipcRenderer.invoke('ada:model-attempt', id),
   cancelModel: id => ipcRenderer.invoke('ada:model-cancel', id),
+  controlTask: (id, revision, kind) => ipcRenderer.invoke('ada:task-control', id, revision, kind),
   subscribe: listener => {
     const receive = (_event: Electron.IpcRendererEvent, state: DesktopState) => listener(state);
     ipcRenderer.on('ada:state-change', receive);

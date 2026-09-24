@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
 import './components.css';
 
-export type IconName = 'close' | 'send' | 'check' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history';
+export type IconName = 'close' | 'send' | 'check' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document';
 const paths: Record<IconName, string> = {
   close: 'm7 7 10 10M17 7 7 17',
   send: 'M12 19V5m-6 6 6-6 6 6',
@@ -13,6 +13,9 @@ const paths: Record<IconName, string> = {
   stop: 'M6 6h12v12H6z',
   model: 'm12 3 9 5v8l-9 5-9-5V8l9-5ZM3 8l9 5 9-5M12 13v8',
   history: 'M3 4v5h5M3.4 9a9 9 0 1 1 0 6M12 7v5l3 2',
+  pause: 'M8 5v14M16 5v14',
+  clock: 'M12 8v4l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  document: 'M14 3H6v18h12V7l-4-4ZM14 3v5h4M9 12h6M9 16h6',
 };
 
 /** All icons share a box and stroke; font metrics never position a control. */

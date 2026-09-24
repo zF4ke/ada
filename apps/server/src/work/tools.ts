@@ -1,0 +1,61 @@
+import Ajv from 'ajv';
+import { join } from 'node:path';
+import { WorkspaceFiles, type FileReference } from './files.ts';
+import { WindowsProcess } from './process.ts';
+import type { ToolSchema } from '../models/request.ts';
+import type { Resource } from '../../../../packages/protocol/src/work.ts';
+
+const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
+  type: 'function', function: { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } },
+});
+const text = { type: 'string' };
+const reference = { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' }, bytes: { type: 'integer', minimum: 0 } }, required: ['path', 'hash', 'bytes'], additionalProperties: false };
+export const workTools = [
+  tool('read_file', 'Read a UTF-8 file from this task workspace. Retains its current hash for later edits.', { path: text }),
+  tool('list_files', 'List one workspace directory. Empty path means the workspace root.', { path: text }),
+  tool('write_file', 'Write a UTF-8 file and read it back to verify its bytes. Use the last observed hash, or null only for a new file.', { path: text, text, expectedHash: { type: ['string', 'null'] } }),
+  tool('run_shell', 'Run PowerShell in this task workspace. Descendants are owned and cancelled together. It has normal user access; do not delegate persistent work to services or other machines through this tool. Exit code alone does not verify the task goal.', { script: text }),
+  tool('finish_task', 'Finish with a concise summary after verifying the requested outcome. List every delivered file with its observed hash and byte length. Cite earlier operation IDs for the checks supporting completion. Empty files/evidence are allowed for a purely textual answer.', {
+    summary: text, files: { type: 'array', items: reference }, evidence: { type: 'array', items: text },
+  }),
+];
+export type ToolExecution = { outcome: 'succeeded' | 'failed' | 'cancelled' | 'uncertain'; released: boolean; value: unknown };
+
+export class LocalTools {
+  private readonly validators = new Map(workTools.map(schema => [schema.function.name, new Ajv({ strict: false }).compile(schema.function.parameters)]));
+  constructor(private readonly directory: string, private readonly processes = new WindowsProcess()) {}
+  workspace(taskId: string) { return new WorkspaceFiles(join(this.directory, 'workspaces', taskId)); }
+  async prepare(taskId: string, name: string, args: Record<string, unknown>): Promise<Resource[]> {
+    const validate = this.validators.get(name);
+    if (!validate || !validate(args)) throw new Error('The tool request does not match an available tool.');
+    const files = this.workspace(taskId); await files.initialize();
+    if (name === 'run_shell') return [{ key: 'local', mode: 'write' }];
+    if (name === 'finish_task') {
+      const resources = await Promise.all((args.files as FileReference[]).map(file => files.resource(file.path, 'read')));
+      return [...new Map(resources.map(resource => [resource.key, resource])).values()];
+    }
+    return [await files.resource(args.path as string, name === 'write_file' ? 'write' : 'read')];
+  }
+  async execute(taskId: string, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorizeResume: () => Promise<boolean>): Promise<ToolExecution> {
+    signal.throwIfAborted();
+    const files = this.workspace(taskId);
+    if (name === 'run_shell') {
+      const result = await this.processes.run({ attempt: attemptId,
+        executable: join(process.env.SystemRoot ?? 'C:/Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+        arguments: ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`$ErrorActionPreference = 'Stop'\n[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n${args.script as string}`, 'utf16le').toString('base64')], cwd: files.root,
+      }, signal, authorizeResume);
+      return { outcome: result.outcome === 'exited' ? result.exitCode === 0 ? 'succeeded' : 'failed' : result.outcome, released: result.released, value: { ...result, goalVerified: false } };
+    }
+    if (!await authorizeResume() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before dispatch.' } };
+    let value: unknown;
+    if (name === 'read_file') value = await files.read(args.path as string);
+    else if (name === 'list_files') value = await files.list(args.path as string);
+    else if (name === 'write_file') value = await files.write(args.path as string, args.text as string, args.expectedHash as string | null, signal);
+    else if (name === 'finish_task') {
+      const references = args.files as FileReference[];
+      for (const reference of references) if (!await files.verify(reference)) throw new Error(`The delivered file changed: ${reference.path}`);
+      value = { summary: args.summary, files: references, evidence: args.evidence, filesVerified: true };
+    } else throw new Error('Unavailable tool.');
+    return { outcome: 'succeeded', released: true, value };
+  }
+}

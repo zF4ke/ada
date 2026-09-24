@@ -3,8 +3,9 @@ import * as vector from 'sqlite-vec';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CommandError, parseInput, type ConversationEvent, type InputCommand, type RuntimeInfo, type Snapshot } from '../../../packages/protocol/src/index.ts';
+import { CommandError, parseInput, type InputAcceptedEvent, type ConversationEvent, type InputCommand, type RuntimeInfo, type Snapshot } from '../../../packages/protocol/src/index.ts';
 import type { ModelAttempt, ModelConfiguration } from '../../../packages/protocol/src/models.ts';
+import { WorkStore } from './work/store.ts';
 
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const eventQuery = `SELECT e.sequence, c.command_id AS commandId, c.received_at AS receivedAt,
@@ -17,6 +18,7 @@ const eventQuery = `SELECT e.sequence, c.command_id AS commandId, c.received_at 
 export class ConversationStore {
   private readonly database: Database.Database;
   readonly runtime: RuntimeInfo;
+  readonly work: WorkStore;
 
   constructor(path: string, migration = readFileSync(join(__dirname, 'migration.sql'), 'utf8')) {
     this.database = new Database(path);
@@ -38,7 +40,7 @@ export class ConversationStore {
         throw new Error('The loaded storage engine does not match the verified runtime.');
       }
       const version = Number(this.database.pragma('user_version', { simple: true }));
-      if (version > 2) throw new Error('This database requires a newer Ada version.');
+      if (version > 3) throw new Error('This database requires a newer Ada version.');
       if (version === 0) this.database.transaction(() => {
         this.database.exec(migration);
         this.database.prepare('INSERT INTO schema_version VALUES (1,?)').run(new Date().toISOString());
@@ -49,18 +51,24 @@ export class ConversationStore {
         this.database.prepare('INSERT INTO schema_version VALUES (2,?)').run(new Date().toISOString());
         this.database.pragma('user_version = 2');
       })();
+      if (version < 3) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-3.sql'), 'utf8'));
+        this.database.prepare('INSERT INTO schema_version VALUES (3,?)').run(new Date().toISOString());
+        this.database.pragma('user_version = 3');
+      })();
+      this.work = new WorkStore(this.database);
       this.database.prepare('INSERT OR IGNORE INTO conversation VALUES (?,?)').run('main', new Date().toISOString());
     } catch (error) { this.database.close(); throw error; }
   }
 
-  accept(raw: InputCommand): ConversationEvent {
+  accept(raw: InputCommand): InputAcceptedEvent {
     const command = parseInput(raw);
     const fingerprint = hash(JSON.stringify(command));
-    return this.database.transaction((): ConversationEvent => {
+    return this.database.transaction((): InputAcceptedEvent => {
       const previous = this.database.prepare('SELECT fingerprint FROM input_command WHERE command_id=?').get(command.commandId) as { fingerprint: string } | undefined;
       if (previous) {
         if (previous.fingerprint !== fingerprint) throw new CommandError('conflict', 'That command identity already belongs to different input.');
-        return this.database.prepare(`${eventQuery} WHERE c.command_id=?`).get(command.commandId) as ConversationEvent;
+        return this.database.prepare(`${eventQuery} WHERE c.command_id=?`).get(command.commandId) as InputAcceptedEvent;
       }
       const now = new Date().toISOString();
       const payload = randomUUID(), record = randomUUID(), revision = randomUUID();
@@ -77,12 +85,21 @@ export class ConversationStore {
 
   snapshot(): Snapshot {
     return this.database.transaction((): Snapshot => {
-      const messages = this.database.prepare(`${eventQuery} ORDER BY e.sequence`).all() as ConversationEvent[];
-      return { version: 1, sequence: messages.at(-1)?.sequence ?? 0, messages };
+      const messages = this.database.prepare(`${eventQuery} ORDER BY e.sequence`).all() as InputAcceptedEvent[];
+      const sequence = (this.database.prepare('SELECT coalesce(max(sequence),0) AS n FROM client_event').get() as { n: number }).n;
+      return { version: 1, sequence, messages, tasks: this.work.snapshot().tasks };
     })();
   }
   events(after: number): ConversationEvent[] {
-    return this.database.prepare(`${eventQuery} WHERE e.sequence>? ORDER BY e.sequence LIMIT 100`).all(after) as ConversationEvent[];
+    const rows = this.database.prepare(`SELECT e.sequence,e.kind,e.command_id AS commandId,t.value FROM client_event e
+      LEFT JOIN task_transition t ON t.sequence=e.task_event_sequence WHERE e.sequence>? ORDER BY e.sequence LIMIT 100`).all(after) as { sequence: number; kind: string; commandId: string | null; value: string | null }[];
+    return rows.map(row => row.kind === 'task.changed' ? { kind: 'task.changed', sequence: row.sequence, task: JSON.parse(row.value!) } :
+      this.database.prepare(`${eventQuery} WHERE e.sequence=?`).get(row.sequence) as InputAcceptedEvent);
+  }
+  acknowledgeEvents(sequence: number) {
+    if (!Number.isSafeInteger(sequence) || sequence < 0) throw new CommandError('invalid_input', 'Invalid event cursor.');
+    this.database.prepare(`UPDATE pending_delivery SET acknowledged=1 WHERE destination='desktop' AND event_sequence IN (
+      SELECT task_event_sequence FROM client_event WHERE sequence<=? AND task_event_sequence IS NOT NULL)`).run(sequence);
   }
   modelConfiguration(): ModelConfiguration | undefined {
     const row = this.database.prepare('SELECT value FROM model_configuration WHERE singleton=1').get() as { value: string } | undefined;

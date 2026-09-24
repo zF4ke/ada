@@ -2,6 +2,7 @@ import { mkdir, open, readFile, rename } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { maxTextLength, parseInput, type LocalState } from '../../../packages/protocol/src/index.ts';
+import { parseTaskControl } from '../../../packages/protocol/src/work.ts';
 
 /** Serialized, replace-on-commit writes keep drafts and retry identities together. */
 export class LocalStateStore {
@@ -20,6 +21,10 @@ export class LocalStateStore {
       throw new Error('The saved draft could not be read. It has been left untouched.');
     }
     for (const entry of value.outbox) parseInput(entry.command);
+    if (value.controls !== undefined) {
+      if (!Array.isArray(value.controls)) throw new Error('The saved task controls could not be read.');
+      for (const entry of value.controls) parseTaskControl(entry.command);
+    }
     if (value.dismissed !== undefined && (!Array.isArray(value.dismissed) || !value.dismissed.every(id => typeof id === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)))) throw new Error('The saved view state could not be read. It has been left untouched.');
     this.value = value;
     this.latestDraft = value.draft;

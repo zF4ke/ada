@@ -12,6 +12,7 @@ import { ModelCredentials } from '../apps/server/src/models/credentials.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
 import { ConversationStore } from '../apps/server/src/store.ts';
 import { parseModelRequest } from '../apps/server/src/models/request.ts';
+import { ModelError } from '../apps/server/src/models/json.ts';
 
 function stream(events: unknown[], terminate = true, newline = '\r\n') {
   const bytes = new TextEncoder().encode(': keepalive' + newline.repeat(2) + events.map(event => `data: ${JSON.stringify(event)}${newline.repeat(2)}`).join('') + (terminate ? 'data: [DONE]' + newline.repeat(2) : ''));
@@ -245,4 +246,31 @@ test('Windows credential writes are serialized and only DPAPI ciphertext is stor
     await assert.rejects(() => reopened.set('bad key'));
     assert.equal(reopened.get(), 'fixture-second-key');
   } finally { await removeTemporary(directory); }
+});
+
+test('closing during route admission prevents a new provider request after shutdown', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada models '));
+  const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
+  const catalog = fixtureCatalog(), admit = catalog.admit.bind(catalog);
+  let release!: () => void, reached!: () => void, calls = 0;
+  const gate = new Promise<void>(resolve => { release = resolve; }), entered = new Promise<void>(resolve => { reached = resolve; });
+  catalog.admit = async (...args) => { reached(); await gate; return admit(...args); };
+  const service = new ModelService(persistence, directory, catalog, new OpenRouter(async () => { calls++; return stream([frame({}, 'stop')]); }), new ModelCredentials(directory, 'fixture-key'));
+  try {
+    await service.initialize();
+    const invocation = service.invoke({ id: randomUUID(), model: modelChoices[0].id, messages: [{ role: 'user', content: 'Delayed admission' }] });
+    await entered;
+    const rejection = assert.rejects(invocation, /abort/i), closing = service.close();
+    release(); await rejection; await closing;
+    assert.equal(calls, 0);
+  } finally { release(); await service.close(); await persistence.close(); await removeTemporary(directory); }
+});
+
+test('provider retry guidance is exposed without performing a hidden transport retry', async () => {
+  let calls = 0;
+  const adapter = new OpenRouter(async () => { calls++; return new Response('', { status: 503, headers: { 'Retry-After': '12' } }); });
+  await assert.rejects(() => collect(adapter), error => error instanceof ModelError && error.retryable && error.retryAfterMs === 12000);
+  assert.equal(calls, 1);
+  const quota = new OpenRouter(async () => new Response('', { status: 429 }));
+  await assert.rejects(() => collect(quota), error => error instanceof ModelError && !error.retryable);
 });

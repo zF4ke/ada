@@ -1,0 +1,66 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { lstat, mkdir, open, readdir, readFile, realpath, rename, unlink } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import type { Resource } from '../../../../packages/protocol/src/work.ts';
+
+export type FileReference = { path: string; hash: string; bytes: number };
+const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+export class WorkspaceFiles {
+  constructor(readonly root: string) {}
+  async initialize() { await mkdir(this.root, { recursive: true }); }
+  async path(name: string, allowRoot = false): Promise<string> {
+    if (typeof name !== 'string' || isAbsolute(name) || name.includes('\0') || name.includes(':')) throw new Error('Use a relative workspace path.');
+    if ((await lstat(this.root)).isSymbolicLink()) throw new Error('The task workspace cannot be a link.');
+    const root = await realpath(this.root), target = resolve(root, name), rel = relative(root, target);
+    if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel) || !allowRoot && !rel) throw new Error('The path is outside this workspace.');
+    let cursor = root;
+    for (const part of rel.split(sep).filter(Boolean)) {
+      // Reject Windows aliases and device names rather than give one file several claim identities.
+      if (/[. ]$/.test(part) || /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(part)) throw new Error('Unsupported Windows path alias.');
+      cursor = join(cursor, part);
+      const stat = await lstat(cursor).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+      if (stat?.isSymbolicLink()) throw new Error('Workspace links require an explicit external-file adapter.');
+    }
+    return target;
+  }
+  async resource(name: string, mode: Resource['mode']): Promise<Resource> {
+    const path = await this.path(name, true);
+    return { key: `local/fs/${path.replaceAll('\\', '/').toLowerCase().replace(/\/$/, '')}`, mode };
+  }
+  async read(name: string) {
+    const path = await this.path(name), stat = await lstat(path);
+    if (!stat.isFile()) throw new Error('This path is not a file.');
+    if (stat.size > 4_000_000) throw new Error('This file needs a chunked reader.');
+    const bytes = await readFile(path);
+    return { path: name, hash: digest(bytes), bytes: bytes.length, text: new TextDecoder('utf8', { fatal: true }).decode(bytes) };
+  }
+  async list(name = '') {
+    const path = await this.path(name, true);
+    return (await readdir(path, { withFileTypes: true })).map(entry => ({ name: entry.name, kind: entry.isSymbolicLink() ? 'link' : entry.isDirectory() ? 'directory' : 'file' }));
+  }
+  async write(name: string, text: string, expectedHash: string | null, signal: AbortSignal): Promise<FileReference> {
+    if (typeof text !== 'string' || Buffer.byteLength(text) > 4_000_000 || expectedHash !== null && !/^[a-f0-9]{64}$/.test(expectedHash)) throw new Error('Invalid file write.');
+    signal.throwIfAborted();
+    const path = await this.path(name);
+    const current = await readFile(path).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+    if ((current ? digest(current) : null) !== expectedHash) throw new Error('The file changed. Read its current contents before writing.');
+    await mkdir(dirname(path), { recursive: true });
+    const temporary = join(dirname(path), `.ada-${randomUUID()}.tmp`), bytes = Buffer.from(text, 'utf8');
+    try {
+      const file = await open(temporary, 'wx');
+      try { await file.writeFile(bytes); await file.sync(); } finally { await file.close(); }
+      // Check again after staging. Ada's claims exclude its other writers; outside edits remain observable conflicts.
+      const latest = await readFile(path).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+      if ((latest ? digest(latest) : null) !== expectedHash) throw new Error('The file changed while preparing the write.');
+      signal.throwIfAborted();
+      await rename(temporary, path);
+      const observed = await readFile(path);
+      if (digest(observed) !== digest(bytes)) throw new Error('File verification failed after writing.');
+      return { path: name, hash: digest(observed), bytes: observed.length };
+    } finally { await unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; }); }
+  }
+  async verify(reference: FileReference) {
+    const bytes = await readFile(await this.path(reference.path));
+    return digest(bytes) === reference.hash && bytes.length === reference.bytes;
+  }
+}

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname, basename } from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 const dataDirectory = await mkdtemp(join(tmpdir(), 'Ada desktop café '));
 const screenshotDirectory = resolve('tmp/desktop');
@@ -192,6 +193,25 @@ try {
   await page.screenshot({ path: join(screenshotDirectory, 'model-picker-narrow.png') });
   await page.keyboard.press('Escape');
   assert.equal(await page.getByRole('dialog', { name: 'Model settings' }).count(), 0);
+  const taskConnection = await descriptor();
+  const command = { commandId: randomUUID(), taskId: randomUUID(), kind: 'start', goal: 'Verify task controls', model: 'qwen/qwen3.8-27b:free' };
+  const started = await fetch(`http://127.0.0.1:${taskConnection.port}/v1/tasks/command`, { method: 'POST',
+    headers: { Authorization: `Bearer ${taskConnection.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(command) });
+  assert.equal(started.status, 200);
+  await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'waiting'));
+  const taskRow = page.getByRole('list', { name: 'Tasks', exact: true }).locator('.task-row');
+  await taskRow.locator('summary').click();
+  await page.screenshot({ path: join(screenshotDirectory, 'task-waiting.png') });
+  await taskRow.getByRole('button', { name: 'Stop task', exact: true }).click();
+  await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'stopped'));
+  await page.reload();
+  await page.getByRole('list', { name: 'Tasks', exact: true }).waitFor();
+  assert.equal(await page.locator('.task-status').textContent(), 'Stopped');
+  await page.getByRole('button', { name: 'Continue task', exact: true }).click();
+  await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'waiting'));
+  await page.getByRole('button', { name: 'Stop task', exact: true }).click();
+  await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'stopped' && !(await window.ada.state()).local.controls?.length));
+  console.log('Task status, durable stop/continue, and renderer reload passed.');
   console.log('Packaged Windows checks passed: native loading, capture, draft reload, dismissal, desktop relaunch, detached server, server crash recovery, isolated renderer.');
 } finally {
   await closeDesktop();

@@ -20,9 +20,13 @@ export function mergeUsage(previous: ModelUsage, next: ModelUsage): ModelUsage {
   return { inputTokens: next.inputTokens ?? previous.inputTokens, outputTokens: next.outputTokens ?? previous.outputTokens,
     cost, accounting: cost === null ? 'unknown' : 'observed' };
 }
-function responseError(status: number): ModelError {
+function responseError(status: number, retryAfter: string | null = null): ModelError {
+  const seconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : null;
+  const date = retryAfter ? Date.parse(retryAfter) : NaN;
+  const parsedDelay = seconds !== null ? seconds * 1000 : Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
+  const delay = parsedDelay !== undefined && Number.isSafeInteger(parsedDelay) ? parsedDelay : undefined;
   const code = status === 401 || status === 403 ? 'authentication' : status === 402 ? 'credit_exhausted' : status === 429 ? 'rate_limited' : 'provider_error';
-  return new ModelError(code, status === 401 || status === 403 ? 'Check your OpenRouter API key.' : status === 402 ? 'OpenRouter credits are unavailable.' : status === 429 ? 'This route is rate limited. Try again later.' : `The model provider returned HTTP ${status}.`, status >= 500);
+  return new ModelError(code, status === 401 || status === 403 ? 'Check your OpenRouter API key.' : status === 402 ? 'OpenRouter credits are unavailable.' : status === 429 ? 'This route is rate limited. Try again later.' : `The model provider returned HTTP ${status}.`, status >= 500 || status === 429 && delay !== undefined, delay);
 }
 
 /** A direct model transport. Produces tool proposals and never executes them. */
@@ -35,7 +39,7 @@ export class OpenRouter {
       body: JSON.stringify({ ...request, stream: true, stream_options: { include_usage: true }, plugins: [], service_tier: 'default',
         ...(request.tools?.length ? {} : { tools: undefined }) }), signal, redirect: 'error',
     });
-    if (!response.ok) throw responseError(response.status);
+    if (!response.ok) { await response.body?.cancel(); throw responseError(response.status, response.headers.get('retry-after')); }
     if (!response.body || !response.headers.get('content-type')?.includes('text/event-stream')) throw new ModelError('invalid_stream', 'The provider did not return an event stream.');
     let id: string | undefined, text = '', refusal = '', reasoningText = '', finish: string | undefined, nativeFinish: string | undefined, done = false;
     const reasoning: unknown[] = [];

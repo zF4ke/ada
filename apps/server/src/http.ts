@@ -7,6 +7,9 @@ import { Persistence } from './persistence.ts';
 import { CommandError, parseInput, type Connection } from '../../../packages/protocol/src/index.ts';
 import { ModelService } from './models/service.ts';
 import { ModelError } from './models/json.ts';
+import { WorkCoordinator } from './work/coordinator.ts';
+import { LocalTools } from './work/tools.ts';
+import type { TaskCommand } from '../../../packages/protocol/src/work.ts';
 
 async function readJson(request: import('node:http').IncomingMessage) {
   if (request.headers['content-type'] !== 'application/json') throw new ModelError('invalid_request', 'Expected JSON.');
@@ -29,6 +32,9 @@ export async function startServer(dataDirectory: string) {
   const instanceId = randomUUID();
   const changes = new EventEmitter();
   changes.setMaxListeners(0);
+  const work = new WorkCoordinator(persistence, models, new LocalTools(dataDirectory));
+  work.on('change', () => changes.emit('commit'));
+  await work.initialize().catch(async error => { await models.close(); await persistence.close(); throw error; });
   const streams = new Set<ServerResponse>();
   const answer = (response: ServerResponse, status: number, data: unknown) => {
     response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -44,7 +50,13 @@ export async function startServer(dataDirectory: string) {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     try {
       if (request.method === 'GET' && url.pathname === '/v1/health') {
-        answer(response, 200, { version: 1, instanceId, runtime, features: ['models'] });
+        answer(response, 200, { version: 1, instanceId, runtime, features: ['models', 'tasks'] });
+      } else if (request.method === 'GET' && url.pathname === '/v1/tasks') {
+        answer(response, 200, await work.snapshot());
+      } else if (request.method === 'POST' && url.pathname === '/v1/tasks/command') {
+        const command = await readJson(request) as TaskCommand;
+        if (command?.kind === 'start' && !models.state().configuration.routes.some(route => route.model === command.model)) throw new ModelError('model_unavailable', 'Enable this model before starting a task.');
+        answer(response, 200, await work.command(command));
       } else if (request.method === 'GET' && url.pathname === '/v1/models') {
         answer(response, 200, models.state());
       } else if (request.method === 'POST' && url.pathname === '/v1/models/refresh') {
@@ -76,6 +88,10 @@ export async function startServer(dataDirectory: string) {
         const receipt = await persistence.accept(command);
         changes.emit('commit');
         answer(response, 200, receipt);
+      } else if (request.method === 'POST' && url.pathname === '/v1/events/ack') {
+        const sequence = await readJson(request);
+        if (typeof sequence !== 'number') throw new CommandError('invalid_input', 'Invalid event cursor.');
+        await persistence.acknowledgeEvents(sequence); answer(response, 200, { acknowledged: sequence });
       } else if (request.method === 'GET' && url.pathname === '/v1/events') {
         let cursor = Number(url.searchParams.get('after') ?? 0);
         if (!Number.isSafeInteger(cursor) || cursor < 0) { answer(response, 400, { error: 'invalid_cursor' }); return; }
@@ -95,7 +111,7 @@ export async function startServer(dataDirectory: string) {
               const events = await persistence.events(cursor);
               for (const event of events) {
                 if (closed) break;
-                if (!response.write(`id: ${event.sequence}\nevent: input.accepted\ndata: ${JSON.stringify(event)}\n\n`)) {
+                if (!response.write(`id: ${event.sequence}\nevent: ${event.kind}\ndata: ${JSON.stringify(event)}\n\n`)) {
                   // A stalled reader reconnects and replays from committed state.
                   response.destroy(); break;
                 }
@@ -127,6 +143,7 @@ export async function startServer(dataDirectory: string) {
     connection,
     runtime,
     async close() {
+      await work.close();
       await models.close();
       for (const stream of streams) stream.destroy();
       await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });

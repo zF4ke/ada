@@ -1,6 +1,6 @@
 # Ada
 
-Ada is a personal assistant and toolkit built around its own TypeScript harness. Conversation capture, the dark Windows client, and direct OpenRouter model access are implemented. Model settings can test a selected route, but ordinary conversation input is still awaiting the interpretation and task-execution pipeline.
+Ada is a personal assistant and toolkit built around its own TypeScript harness. Conversation capture, the dark Windows client, direct OpenRouter access, and durable task execution are implemented. Ordinary conversation input still awaits the interpreter that will connect notes, discussion, and task requests to those capabilities.
 
 ## Run on Windows
 
@@ -32,7 +32,7 @@ npm run test:desktop
 npm run test:layout
 ```
 
-The portable build is `release/Ada/Ada.exe`. Keep its entire folder together. It includes a standalone Node executable and the selected native storage libraries; Electron never loads the SQLite binding. It is a local unsigned development build, not an installer or an auto-updating distribution.
+The portable build is `release/Ada/Ada.exe`. Keep its entire folder together. It includes a standalone Node executable, the selected native storage libraries, and a Windows process helper. The helper requires Windows 10+ x64 and .NET Framework 4.8+. Electron never loads the SQLite binding. This is an unsigned development build without an installer or automatic updates.
 
 The packaged desktop check launches the real application with disposable data in a path containing spaces and non-ASCII characters. It checks capture, draft reload, dismissal/restoration, desktop relaunch, server independence, forced server restart, model-picker keyboard behavior, logo loading, and renderer isolation. The layout check reproduces a model error and manually enlarged window. Screenshots go to `tmp/desktop`. These checks do not establish mixed-DPI behavior, final spring motion, power-loss durability, or owner approval of the UI.
 
@@ -49,3 +49,5 @@ Read [the design system](docs/design/design-system.md) before adding or changing
 Start with [the runtime walkthrough](docs/architecture/implemented-continuity.md) to follow one input through these boundaries. [The implementation specification](https://github.com/zF4ke/ada/issues/17) and its dependent tickets describe the complete intended Ada. [The architecture index](docs/architecture/README.md) links the broader design and PDF.
 
 [Model-access implementation](docs/architecture/implemented-model-access.md) explains the implemented request path, accounting, configuration, and remaining verification.
+
+[Task execution](docs/architecture/implemented-work.md) follows a task through model proposals, admission, file/process operations, verification, stop, and event delivery. It states the current recovery and knowledge-integration limits.
