@@ -81,6 +81,16 @@ export async function startServer(dataDirectory: string) {
         models.cancel(id); answer(response, 200, { requested: true });
       } else if (request.method === 'GET' && url.pathname === '/v1/conversation') {
         answer(response, 200, await persistence.snapshot());
+      } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/input') {
+        const result = await persistence.knowledge('input', url.searchParams.get('id') ?? '');
+        answer(response, result ? 200 : 404, result ?? { error: 'source_unavailable' });
+      } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/record') {
+        const result = await persistence.knowledge('inspect', url.searchParams.get('id') ?? '', url.searchParams.get('revision') ?? undefined);
+        answer(response, result ? 200 : 404, result ?? { error: 'knowledge_unavailable' });
+      } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/history') {
+        answer(response, 200, await persistence.knowledge('history', url.searchParams.get('id') ?? ''));
+      } else if (request.method === 'GET' && url.pathname === '/v1/knowledge') {
+        answer(response, 200, await persistence.knowledge('browse', Number(url.searchParams.get('after') ?? 0)));
       } else if (request.method === 'POST' && url.pathname === '/v1/input/retry') {
         const commandId = await readJson(request);
         if (typeof commandId !== 'string') throw new CommandError('invalid_input', 'Invalid input identity.');

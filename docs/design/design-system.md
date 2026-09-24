@@ -119,6 +119,8 @@ Inspect empty and populated views, adjacent and long messages, multiline input, 
 The owner has accepted the overall direction, not every future component or the entire Windows validation matrix. Pinned panels, the model picker, mixed-DPI behavior, and long-cycle motion checks remain open in [the Windows UI ticket](https://github.com/zF4ke/ada/issues/28).
 ## Task status and controls
 
+The document icon beside a source opens its details. Keep the original text separate from Ada's interpretation and disclose evidence on demand. This panel is for occasional inspection, not required graph maintenance. Preserve the top composer, use the existing panel tokens, and restore focus to the source control when Escape closes it. Capture and processing errors stay visible without turning every quiet note into a reply.
+
 Replies appear below the source they answer, with a small Ada label and the same text measure as other messages. Quiet capture adds no empty reply or placeholder. Interpretation failures explain the problem beside a Retry action. The saved checkmark always means receipt, independently of handling.
 
 The reply icon in task details targets the composer at that task. Show one compact target row below the input with a clear control. Persist the target with the draft, include it in height measurement, and remove it when that draft is submitted. It is a reference, not a chat mode.

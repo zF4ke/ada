@@ -26,6 +26,18 @@ The task-specific selection of knowledge and relationships used for current work
 **Experience**:
 A retained account linking a task's relevant inputs and choices to its result and any later feedback. Participation in an experience does not by itself establish which choices caused the outcome.
 
+**Source**:
+Retained original material, such as an owner message, imported document, or observed tool result. Its origin remains distinguishable from Ada's interpretation of it.
+
+**Statement**:
+A contextual assertion, instruction, preference, or inference supported by referenced evidence. An inference does not become an owner instruction merely because Ada retained it.
+
+**Relationship**:
+A meaningful connection among knowledge records, with its participating records, context, evidence, and uncertainty. Visual proximity in a graph does not itself establish a relationship.
+
+**Knowledge revision**:
+A retained version of a source or interpretation. Revising current understanding does not replace the original evidence or imply that two conflicting interpretations have been reconciled.
+
 **Personal toolkit**:
 Programs and integrations that extend what the owner and Ada can do together. They may be built specifically for the owner or adapted from existing software, and may provide direct interaction with Ada within the program.
 

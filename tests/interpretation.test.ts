@@ -37,6 +37,15 @@ test('mixed consequences commit once with exact sources, task creation, and stab
       { kind: 'start', goal: 'Write a report.', span: { start: 16, end: source.content.length, quote: source.content.slice(16) } }];
     const handled = store.interpretation.commit(source.commandId, attempt.id, consequences);
     assert.equal(handled.status, 'handled'); assert.equal(handled.taskIds.length, 1);
+    const knowledge = store.knowledge.input(source.commandId)!;
+    assert.equal(knowledge.interpretations.length, 1);
+    assert.deepEqual(handled.knowledgeIds, knowledge.interpretations.map(record => record.recordId));
+    const interpretation = knowledge.interpretations[0]!;
+    assert.equal(interpretation.content.kind, 'statement');
+    if (interpretation.content.kind !== 'statement') throw new Error('Expected a retained statement');
+    assert.equal(interpretation.content.mode, 'inference');
+    assert.equal(interpretation.content.uncertainty, 'unknown');
+    assert.deepEqual(store.knowledge.lineage(interpretation.recordId).map(record => record.revisionId), [knowledge.source.revisionId]);
     assert.equal(store.work.snapshot().tasks[0]?.sourceCommandId, source.commandId);
     assert.deepEqual(store.accept(source), receipt);
     const snapshot = store.snapshot(); let replay: Snapshot = { version: 1, sequence: 0, messages: [] };
@@ -55,7 +64,11 @@ test('invalid evidence and failed delivery insert roll back every interpreted co
     const source = input('Write a report'); store.accept(source); const attempt = request(); store.interpretation.prepare(source.commandId, attempt);
     assert.throws(() => store.interpretation.commit(source.commandId, attempt.id, [{ kind: 'start', goal: 'Invented', span: { start: 0, end: 3, quote: 'not' } }]), /evidence/);
     observer.exec("CREATE TRIGGER fail_handling BEFORE INSERT ON client_event WHEN new.kind='input.handled' BEGIN SELECT RAISE(ABORT,'injected failure'); END");
-    assert.throws(() => store.interpretation.commit(source.commandId, attempt.id, [{ kind: 'start', goal: source.content, ...evidence(source.content) }]), /injected/);
+    assert.throws(() => store.interpretation.commit(source.commandId, attempt.id, [
+      { kind: 'note', meaning: 'A request for a report.', ...evidence(source.content) },
+      { kind: 'start', goal: source.content, ...evidence(source.content) },
+    ]), /injected/);
+    assert.equal(store.knowledge.browse().records.length, 1, 'Only the original source survives the failed transaction');
     assert.equal(store.work.snapshot().tasks.length, 0); assert.equal(store.interpretation.get(source.commandId)?.status, 'interpreting');
     assert.equal((observer.prepare('SELECT count(*) AS n FROM interpretation_consequence').get() as { n: number }).n, 0);
     assert.deepEqual(observer.pragma('foreign_key_check'), []);

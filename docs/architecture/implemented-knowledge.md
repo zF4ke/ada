@@ -1,0 +1,35 @@
+# Implemented knowledge records
+
+Ada retains original sources and derived understanding in one revisioned SQLite store. This implements the record and transaction contracts of #24. Retrieval, semantic enrichment, correction admission, and learning remain unfinished.
+
+## Records and evidence
+
+`KnowledgeStore` owns source capture, derived revisions, references, and change obligations. `knowledge/content.ts` validates typed statements, relationships, experiences, assets, and groups. Source capture uses a distinct interface so a model's proposed interpretation cannot declare itself an original owner message.
+
+Sources preserve exact text and origin. Imported sources can carry an external namespace and identity. Repeating that identity with identical content reuses its revision. Changed content requires the current base revision; separate source identities remain separate occurrences even when their text matches. Arrival time and source occurrence time remain distinct.
+
+Every derived record requires exact evidence revisions. Quoted spans must match the original text and stay within its UTF-16 offsets. Composite foreign keys reject a revision belonging to another record. Circular derivation is rejected. A relationship names at least two distinct participants, its meaning, context, and evidence status. Traversing derivation returns distinct original sources, so several interpretations of one source do not manufacture independent corroboration.
+
+Instruction interpretations and explicit owner scope require direct, quoted owner evidence. Their stored origin remains inference. Reference checks cannot establish semantic faithfulness: an unrelated but real owner quote is still possible and must be addressed by model evaluation and authority review before activation. Imported instructions alone cannot satisfy the owner-evidence requirement.
+
+Experiences refer to actual tasks and observed attempts belonging to those tasks. Pending or uncertain attempts cannot be represented as observed results. Attribution remains explicit and may be unresolved. A group's observed-ability marker needs referenced experience; that marker does not prove competence, causation, or transfer to another context.
+
+## Atomic revisions
+
+A batch checks expected base revisions, record kinds, validity intervals, and all references. New revisions, current pointers, review obligations, task delivery obligations, and the idempotent command receipt commit together. Any failure rolls back the entire batch. A stale writer must reconsider current understanding instead of silently replacing it.
+
+Revising evidence creates review obligations for current dependent interpretations. Each change also creates pending delivery for existing nonterminal tasks. These are durable obligations, not completed relevance decisions. The task coordinator does not yet consume them or enforce knowledge freshness at action admission; #25 supplies that integration. A new note does not automatically hold every task.
+
+Conversation interpretation commits note meanings as provisional statements in the same transaction as replies and task commands. A note has inference mode and unknown certainty; a tentative thought retains tentative certainty. The interpreter does not yet infer a complete relationship graph or silently turn a note into an owner instruction.
+
+## Assets and inspection
+
+`KnowledgeAssets` writes content-addressed files under the local data directory. It stages bytes, flushes them, verifies the hash, renames the file, and verifies final bytes before registering the asset. A canonical asset revision requires that verified hash and byte count. Reads fail on missing or changed bytes. The current adapter accepts buffers; streaming import, extraction, deletion closure, and recovery of orphaned staged files belong to #27.
+
+The desktop's source icon opens an optional inspector. It shows the original source, current interpretations, uncertainty, quoted evidence, pending review, and handling errors. Escape closes the panel and restores focus. Dismissal remains independent of storage. Authenticated read endpoints expose source details, record revisions, paginated records, and revision history. There is no public generic knowledge-write endpoint.
+
+## Verification and remaining acceptance
+
+SQLite tests cover source identities, origin preservation, stale revisions, source bounds, invented references, circular derivation, shared lineage, transactional rollback, task delivery, experience ownership, verified assets, and missing files. Conversation tests verify that derived statements and their task consequences roll back together. Packaged desktop checks exercise the inspector with real stored source text and keyboard focus.
+
+The inspector currently starts from conversation sources. Imported-source history browsing, coverage diagnostics, useful automatic relationship generation, and model-in-the-loop validation are not complete. #24 stays open. No fixture score establishes the quality of Ada's understanding or memory retrieval.

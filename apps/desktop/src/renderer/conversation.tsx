@@ -14,11 +14,11 @@ function HandlingError({ id, message }: { id: string; message?: string }) {
   return <li className="handling-error" role="status"><span>{message}{error && <small>{error}</small>}</span><button disabled={retrying} onClick={() => void retry()}>Retry</button></li>;
 }
 
-export function Conversation({ snapshot, dismissed, onDismiss }: { snapshot: Snapshot; dismissed: Set<string>; onDismiss(id: string): void }) {
+export function Conversation({ snapshot, dismissed, onDismiss, onInspect }: { snapshot: Snapshot; dismissed: Set<string>; onDismiss(id: string): void; onInspect(id: string): void }) {
   return <>{snapshot.messages.filter(message => !dismissed.has(message.commandId)).map(message => {
     const handling = snapshot.handling?.find(item => item.commandId === message.commandId);
     return <Fragment key={message.commandId}>
-      <MessageRow onDismiss={() => onDismiss(message.commandId)} metadata={<>
+      <MessageRow onDismiss={() => onDismiss(message.commandId)} onInspect={() => onInspect(message.commandId)} metadata={<>
         <span className="sr-only">Saved</span><Icon name="check" />
         <time dateTime={message.receivedAt}>{new Date(message.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
         {handling?.status === 'interpreting' && <span className="interpreting" role="status" aria-label="Ada is reading this message"><Icon name="clock" /></span>}

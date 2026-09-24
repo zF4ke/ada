@@ -7,6 +7,7 @@ import { CommandError, parseInput, type InputAcceptedEvent, type ConversationEve
 import type { ModelAttempt, ModelConfiguration } from '../../../packages/protocol/src/models.ts';
 import { WorkStore } from './work/store.ts';
 import { InterpretationStore } from './conversation/store.ts';
+import { KnowledgeStore } from './knowledge/store.ts';
 
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const eventQuery = `SELECT e.sequence, c.command_id AS commandId, c.received_at AS receivedAt,
@@ -21,6 +22,7 @@ export class ConversationStore {
   readonly runtime: RuntimeInfo;
   readonly work: WorkStore;
   readonly interpretation: InterpretationStore;
+  readonly knowledge: KnowledgeStore;
 
   constructor(path: string, migration = readFileSync(join(__dirname, 'migration.sql'), 'utf8')) {
     this.database = new Database(path);
@@ -42,7 +44,7 @@ export class ConversationStore {
         throw new Error('The loaded storage engine does not match the verified runtime.');
       }
       const version = Number(this.database.pragma('user_version', { simple: true }));
-      if (version > 4) throw new Error('This database requires a newer Ada version.');
+      if (version > 5) throw new Error('This database requires a newer Ada version.');
       if (version === 0) this.database.transaction(() => {
         this.database.exec(migration);
         this.database.prepare('INSERT INTO schema_version VALUES (1,?)').run(new Date().toISOString());
@@ -64,7 +66,13 @@ export class ConversationStore {
         this.database.prepare('INSERT INTO schema_version VALUES (4,?)').run(new Date().toISOString());
         this.database.pragma('user_version = 4');
       })();
-      this.interpretation = new InterpretationStore(this.database, this.work);
+      if (version < 5) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-5.sql'), 'utf8'));
+        this.database.prepare('INSERT INTO schema_version VALUES (5,?)').run(new Date().toISOString());
+        this.database.pragma('user_version = 5');
+      })();
+      this.knowledge = new KnowledgeStore(this.database);
+      this.interpretation = new InterpretationStore(this.database, this.work, this.knowledge);
       this.database.prepare('INSERT OR IGNORE INTO conversation VALUES (?,?)').run('main', new Date().toISOString());
     } catch (error) { this.database.close(); throw error; }
   }
@@ -79,13 +87,8 @@ export class ConversationStore {
         return this.database.prepare(`${eventQuery} WHERE c.command_id=? AND e.kind='input.accepted'`).get(command.commandId) as InputAcceptedEvent;
       }
       const now = new Date().toISOString();
-      const payload = randomUUID(), record = randomUUID(), revision = randomUUID();
-      const change = this.database.prepare('INSERT INTO memory_change(change_id,cause_id,recorded_at) VALUES(?,?,?)').run(randomUUID(), command.commandId, now).lastInsertRowid;
-      this.database.prepare('INSERT INTO payload VALUES (?, ?, ?, NULL, ?, ?, NULL)').run(payload, 'text/plain', command.content, hash(command.content), Buffer.byteLength(command.content));
-      this.database.prepare("INSERT INTO knowledge_record VALUES (?,'source',?,NULL)").run(record, revision);
-      this.database.prepare(`INSERT INTO knowledge_revision(revision_id,record_id,revision_number,change_sequence,content_payload_id,origin_kind,status,recorded_at)
-        VALUES(?,?,1,?,?,'owner','current',?)`).run(revision, record, change, payload, now);
-      this.database.prepare("INSERT INTO input_command VALUES (?,?,?,?,?,'pending',NULL)").run(command.commandId, command.conversationId, revision, fingerprint, now);
+      const source = this.knowledge.ownerSource(command);
+      this.database.prepare("INSERT INTO input_command VALUES (?,?,?,?,?,'pending',NULL)").run(command.commandId, command.conversationId, source.revisionId, fingerprint, now);
       const event = this.database.prepare("INSERT INTO client_event(event_id,conversation_id,command_id,kind,committed_at) VALUES(?,?,?,'input.accepted',?)").run(randomUUID(), command.conversationId, command.commandId, now);
       this.interpretation.enqueue(command.commandId, command.targetTaskId ?? null);
       return { commandId: command.commandId, sequence: Number(event.lastInsertRowid), receivedAt: now, handling: 'pending', kind: 'input.accepted', content: command.content };

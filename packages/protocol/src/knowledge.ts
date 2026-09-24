@@ -1,0 +1,23 @@
+export type KnowledgeKind = 'source' | 'statement' | 'relationship' | 'experience' | 'asset' | 'group';
+export type KnowledgeScope = { mode: 'global' | 'contextual' | 'unknown'; basis: 'explicit' | 'inferred'; description: string; entities: string[] };
+export type KnowledgeLink = {
+  recordId: string; revisionId?: string;
+  role: 'derived_from' | 'supports' | 'challenges' | 'supersedes' | 'qualifies' | 'participant' | 'choice' | 'outcome' | 'feedback' | 'member' | 'related';
+  span?: { start: number; end: number; quote: string };
+};
+export type KnowledgeContent =
+  { kind: 'statement'; mode: 'assertion' | 'instruction' | 'preference' | 'inference'; text: string; uncertainty: 'asserted' | 'tentative' | 'unknown'; scope: KnowledgeScope } |
+  { kind: 'relationship'; relation: string; description: string; state: 'proposed' | 'supported' | 'disputed'; scope: KnowledgeScope } |
+  { kind: 'experience'; taskId: string; summary: string; attempts: string[]; attribution: 'unassessed' | 'unresolved' | 'supported' | 'challenged' } |
+  { kind: 'asset'; name: string; mediaType: string; hash: string; bytes: number; purpose: string } |
+  { kind: 'group'; name: string; purpose: string; abilityEvidence: 'unassessed' | 'observed' };
+export type SourceContent = { kind: 'source'; text: string; origin: 'owner' | 'import' | 'observation'; author?: string; occurredAt?: string; external?: { namespace: string; id: string } };
+export type KnowledgeRevision = {
+  recordId: string; revisionId: string; number: number; baseRevisionId: string | null; changeSequence: number;
+  kind: KnowledgeKind; current: boolean; origin: 'owner' | 'import' | 'observation' | 'inference';
+  recordedAt: string; validFrom: string | null; validUntil: string | null;
+  content: KnowledgeContent | SourceContent; links: KnowledgeLink[]; needsReview: boolean;
+};
+export type KnowledgeChange = { recordId: string; revisionId: string; baseRevisionId: string | null; content: KnowledgeContent; links: KnowledgeLink[]; validFrom?: string; validUntil?: string };
+export type KnowledgeBatch = { id: string; causeId: string; changes: KnowledgeChange[] };
+export type InputKnowledge = { source: KnowledgeRevision; interpretations: KnowledgeRevision[]; handling: string; error?: string };

@@ -7,6 +7,7 @@ import { Icon, IconButton, InlineNotice, MessageRow } from './design-system/comp
 import { ModelPicker } from './models.tsx';
 import { Tasks } from './tasks.tsx';
 import { Conversation } from './conversation.tsx';
+import { KnowledgeInspector } from './knowledge.tsx';
 
 declare global { interface Window { ada: DesktopBridge } }
 
@@ -17,11 +18,18 @@ function App() {
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [modelsOpen, setModelsOpen] = useState(false);
+  const [inspected, setInspected] = useState<string>();
+  const inspectionTrigger = useRef<HTMLElement | null>(null);
   const submissionInFlight = useRef(false);
   const scroll = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  useContentSize(root, field, draft, modelsOpen);
+  useContentSize(root, field, draft, modelsOpen ? 'models' : inspected ? 'knowledge' : undefined);
+  function inspect(id: string) { inspectionTrigger.current = document.activeElement as HTMLElement | null; setInspected(id); }
+  function closeInspection() {
+    setInspected(undefined);
+    requestAnimationFrame(() => { if (inspectionTrigger.current?.isConnected) inspectionTrigger.current.focus(); else field.current?.focus(); });
+  }
   const draftVersion = useRef(0);
   const follow = useRef(true);
   const ready = state !== undefined;
@@ -75,7 +83,7 @@ function App() {
           disabled={!state} onChange={event => void saveDraft(event.target.value)}
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
-            if (event.key === 'Escape') void window.ada.hide();
+            if (event.key === 'Escape') { if (inspected) closeInspection(); else void window.ada.hide(); }
           }} />
         <div className="composer-actions">
           <span className="sr-only" role="status">{error ? 'Draft not saved' : saving ? 'Saving draft…' : draft ? 'Draft saved' : ''}</span>
@@ -85,19 +93,20 @@ function App() {
         </div>
       </form>
       {target && <div className="task-target"><Icon name="reply" /><span>{target.goal}</span><IconButton icon="close" label="Clear task target" onClick={() => void targetTask()} /></div>}
-      <ModelPicker connected={state?.connection === 'connected'} onOpenChange={setModelsOpen} trailing={dismissed.size > 0 && <IconButton icon="history" label="Show dismissed inputs" onClick={() => {
+      <ModelPicker connected={state?.connection === 'connected'} onOpenChange={open => { setModelsOpen(open); if (open) setInspected(undefined); }} trailing={dismissed.size > 0 && <IconButton icon="history" label="Show dismissed inputs" onClick={() => {
         void window.ada.restoreInputs().catch(() => setError('Could not restore the saved inputs. Try again.'));
       }} />} />
       {state?.connection === 'disconnected' && <InlineNotice><span>{state.error}</span><button onClick={() => void window.ada.retry()}>Retry</button></InlineNotice>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     </header>
-    <div className="conversation" hidden={modelsOpen} ref={scroll} onScroll={() => {
+    {inspected && <KnowledgeInspector key={inspected} id={inspected} sequence={state?.snapshot.sequence ?? 0} onClose={closeInspection} />}
+    <div className="conversation" hidden={modelsOpen || Boolean(inspected)} ref={scroll} onScroll={() => {
       const view = scroll.current; if (view) follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 50;
     }}>
       <div className="conversation-content">
       <Tasks tasks={state?.snapshot.tasks ?? []} controls={state?.local.controls} onTarget={id => void targetTask(id)} />
       <ol className="messages" aria-label="Conversation">
-        {state && <Conversation snapshot={state.snapshot} dismissed={dismissed} onDismiss={id => {
+        {state && <Conversation snapshot={state.snapshot} dismissed={dismissed} onInspect={inspect} onDismiss={id => {
           void window.ada.dismissInput(id).catch(() => setError('Could not dismiss this input. Try again.'));
         }} />}
         {state?.local.outbox.filter(entry => !state.snapshot.messages.some(message => message.commandId === entry.command.commandId)).map(entry =>

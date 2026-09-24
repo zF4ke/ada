@@ -4,6 +4,7 @@ import { mergeEvent, type Connection, type ConversationEvent, type DesktopState,
 import { LocalStateStore } from './local-state.ts';
 import { randomUUID } from 'node:crypto';
 import { parseTaskControl, type TaskControl } from '../../../packages/protocol/src/work.ts';
+import type { InputKnowledge } from '../../../packages/protocol/src/knowledge.ts';
 
 /** Owns connection/replay and outbox delivery. Renderer state is a projection. */
 export class ConversationClient extends EventEmitter {
@@ -34,6 +35,11 @@ export class ConversationClient extends EventEmitter {
   async retryInput(id: string) {
     const response = await this.request('/v1/input/retry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(id) });
     if (!response.ok) throw new Error('Could not retry this message.');
+  }
+  async inspectInput(id: string): Promise<InputKnowledge> {
+    const response = await this.request(`/v1/knowledge/input?id=${encodeURIComponent(id)}`);
+    if (!response.ok) throw new Error('The original source could not be loaded.');
+    return await response.json() as InputKnowledge;
   }
   async dismissInput(id: string) {
     if (!this.snapshot.messages.some(message => message.commandId === id)) throw new Error('Only saved inputs can be dismissed.');

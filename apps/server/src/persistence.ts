@@ -6,6 +6,7 @@ import type { ModelAttempt, ModelConfiguration } from '../../../packages/protoco
 import type { WorkMethod, WorkRequest, WorkResult } from './work/persistence.ts';
 import type { WorkStore } from './work/store.ts';
 import type { InterpretationStore, InterpretationMethod, InterpretationRequest } from './conversation/store.ts';
+import type { KnowledgeStore, KnowledgeMethod, KnowledgeRequest } from './knowledge/store.ts';
 
 type Request = StoreRequest extends infer R ? R extends StoreRequest ? Omit<R, 'id'> : never : never;
 export class Persistence {
@@ -52,6 +53,9 @@ export class Persistence {
     return this.request<WorkResult<K>>({ kind: 'work', request: { method, args } as WorkRequest });
   }
   async close() { await this.worker.terminate(); }
+  knowledge<K extends KnowledgeMethod>(method: K, ...args: Parameters<KnowledgeStore[K]>): Promise<ReturnType<KnowledgeStore[K]>> {
+    return this.request({ kind: 'knowledge', request: { method, args } as KnowledgeRequest });
+  }
   interpretation<K extends InterpretationMethod>(method: K, ...args: Parameters<InterpretationStore[K]>): Promise<ReturnType<InterpretationStore[K]>> {
     return this.request({ kind: 'interpretation', request: { method, args } as InterpretationRequest });
   }

@@ -1,0 +1,49 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, lstat, open, readFile, rename, rm } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import type { Persistence } from '../persistence.ts';
+
+const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+/** File bytes are verified before any canonical asset reference is committed. */
+export class KnowledgeAssets {
+  private readonly root: string;
+  constructor(dataDirectory: string, private readonly persistence: Pick<Persistence, 'knowledge'>) { this.root = resolve(dataDirectory, 'assets'); }
+  private path(hash: string) {
+    if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error('Invalid asset identity.');
+    return join(this.root, hash.slice(0, 2), hash);
+  }
+  private async directory(hash: string, create: boolean) {
+    const parent = join(this.root, hash.slice(0, 2));
+    if (create) await mkdir(this.root, { recursive: true });
+    if ((await lstat(this.root)).isSymbolicLink()) throw new Error('Managed asset storage cannot be a link.');
+    if (create) await mkdir(parent, { recursive: true });
+    if ((await lstat(parent)).isSymbolicLink()) throw new Error('Managed asset storage cannot traverse a link.');
+    return parent;
+  }
+  async read(hash: string, expectedBytes: number) {
+    const path = this.path(hash); await this.directory(hash, false);
+    const stat = await lstat(path);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size !== expectedBytes) throw new Error('The managed asset is missing or has changed.');
+    const bytes = await readFile(path);
+    if (bytes.length !== expectedBytes || digest(bytes) !== hash) throw new Error('The managed asset failed content verification.');
+    return bytes;
+  }
+  async stage(bytes: Buffer) {
+    const hash = digest(bytes), path = this.path(hash), parent = await this.directory(hash, true);
+    let exists = false;
+    try { await lstat(path); exists = true; } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    if (!exists) {
+      const temporary = join(parent, `${hash}.${randomUUID()}.staging`);
+      try {
+        const file = await open(temporary, 'wx', 0o600);
+        try { await file.writeFile(bytes); await file.sync(); } finally { await file.close(); }
+        const staged = await readFile(temporary);
+        if (digest(staged) !== hash || staged.length !== bytes.length) throw new Error('The staged asset failed verification.');
+        await rename(temporary, path);
+      } finally { await rm(temporary, { force: true }); }
+    }
+    await this.read(hash, bytes.length);
+    await this.persistence.knowledge('registerAsset', { hash, bytes: bytes.length, path });
+    return { hash, bytes: bytes.length };
+  }
+}

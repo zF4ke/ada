@@ -7,6 +7,7 @@ const bridge: DesktopBridge = {
   submit: (content, targetTaskId) => ipcRenderer.invoke('ada:submit', content, targetTaskId),
   targetTask: id => ipcRenderer.invoke('ada:target-task', id),
   retryInput: id => ipcRenderer.invoke('ada:retry-input', id),
+  inspectInput: id => ipcRenderer.invoke('ada:inspect-input', id),
   dismissInput: id => ipcRenderer.invoke('ada:dismiss-input', id),
   restoreInputs: () => ipcRenderer.invoke('ada:restore-inputs'),
   retry: () => ipcRenderer.invoke('ada:retry'),

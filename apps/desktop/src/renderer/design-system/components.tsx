@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode, Ref } from 'react';
 import './components.css';
 
 export type IconName = 'close' | 'send' | 'check' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply';
@@ -25,6 +25,7 @@ export function Icon({ name, className = '' }: { name: IconName; className?: str
 }
 
 type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'aria-label'> & {
+  ref?: Ref<HTMLButtonElement>;
   label: string;
   icon: IconName;
   variant?: 'quiet' | 'primary';
@@ -36,8 +37,9 @@ export function IconButton({ label, icon, variant = 'quiet', className = '', typ
 }
 
 /** Secondary receipt/status content is aligned separately from readable text. */
-export function MessageRow({ children, metadata, pending = false, onDismiss }: { children: ReactNode; metadata: ReactNode; pending?: boolean; onDismiss?(): void }) {
+export function MessageRow({ children, metadata, pending = false, onDismiss, onInspect }: { children: ReactNode; metadata: ReactNode; pending?: boolean; onDismiss?(): void; onInspect?(): void }) {
   return <li className={`message ${pending ? 'pending' : ''}`}><p>{children}</p><div className="message-aside"><span className="receipt">{metadata}</span>
+    {onInspect && <IconButton className="message-dismiss" icon="document" label="Inspect saved source" onClick={onInspect} />}
     {onDismiss && <IconButton className="message-dismiss" icon="close" label="Dismiss saved input" onClick={onDismiss} />}
   </div></li>;
 }

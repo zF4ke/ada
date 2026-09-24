@@ -82,13 +82,13 @@ def page(title, subtitle, status, source):
     text(f"{PAGE:02}", 884, 508, 32, 12, GREEN, True)
 
 
-def row(items, y=190, height=142, planned=False):
+def row(items, y=190, height=142, planned=False, connected=True):
     gap = 24; width = (872-gap*(len(items)-1))/len(items)
     for index, (title, body) in enumerate(items):
         x = 44+index*(width+gap)
         pending = planned if isinstance(planned, bool) else index in planned
         node(x, y, width, title, body, height, planned=pending)
-        if index: arrow(x-gap+4, y+height/2, x-4, y+height/2, BLUE if pending else GREEN)
+        if index and connected: arrow(x-gap+4, y+height/2, x-4, y+height/2, BLUE if pending else GREEN)
 
 
 def note(title, body, y=383, color=GREEN):
@@ -149,10 +149,10 @@ arrow(267, 265, 311, 265); arrow(533, 265, 589, 265)
 note("Release requires zero active processes", "Root exit alone is insufficient. Missing cleanup proof keeps claims held. External services and remote actions need their own adapter contracts.", y=400)
 
 page("Memory preserves evidence and interpretation", "One connected store can distinguish what was said from what Ada currently thinks it means.",
-     "Design", "Record contracts and selected policy: memory-policy.md; planned schema: schema.sql.")
+     "Implemented record contracts", "Typed records, revisions and evidence checks: implemented-knowledge.md. Semantic enrichment remains pending.")
 row([("Source", "Original message, document, image or observation."), ("Interpretation", "Assertion, preference, instruction or tentative inference."),
-     ("Relationships", "Support, challenge, qualification, scope and provenance."), ("Experience", "The relevant choices, observed result and later feedback.")], height=153, planned=True)
-note("Revision preserves nuance", "A correction can replace an interpretation while retaining the original source. Shared references avoid maintaining several copies of the same instruction.", color=BLUE)
+     ("Relationships", "Support, challenge, qualification, scope and provenance."), ("Experience", "The relevant choices, observed result and later feedback.")], height=153, connected=False)
+note("Records are not proof of understanding", "The store validates identity, evidence and revision conflicts. Model evaluation must still establish that an interpretation follows from its cited source.")
 
 page("Retrieval assembles a task-specific activation", "The owner request stays explicit. Required instructions do not compete with popular memories.",
      "Design", "Candidate generation, selection and freshness: memory-policy.md and contracts-and-persistence.md.")
@@ -226,6 +226,14 @@ page("Simulation checks behavior over time", "The expected world stays outside A
 row([("Scenario", "Sources, task goals, corrections, timing and injected failures."), ("Ada", "The same runtime and memory mechanisms used in the application."),
      ("Observed world", "Actual tool effects, artifacts, retained state and usage."), ("Comparison", "Named critical cases, fresh variants and mechanism comparisons.")], height=157, planned=True)
 note("Mechanical checks and model quality answer different questions", "Fixture tests establish identity, ordering and cleanup behavior. Live model runs must still test interpretation, memory use, changing preferences and transfer across tasks.", color=BLUE)
+
+page("A knowledge revision commits its obligations", "KnowledgeStore owns the transaction. KnowledgeAssets verifies file bytes before a record may refer to them.",
+     "Implemented", "Atomic batches and provisional conversation statements: implemented-knowledge.md and migration-5.sql.")
+row([("Proposed change", "Exact source evidence, expected base revision and typed content."),
+     ("Validate", "Check references, spans, origin, validity and observed attempts."),
+     ("Commit together", "New revisions, current pointers, review and task delivery obligations."),
+     ("Inspect", "Read originals, interpretations, evidence and revision history.")], height=164)
+note("Delivery is recorded; relevance review is still pending", "A stale proposal conflicts instead of overwriting newer understanding. Retrieval and task admission must still consume these obligations before memory freshness is complete.", y=397, color=GOLD)
 
 c.save()
 print(f"Built {PAGE} pages: {OUTPUT}")

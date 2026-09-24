@@ -60,6 +60,7 @@ async function main() {
   ipcMain.handle('ada:submit', (event, text: string, targetTaskId?: string) => { guard(event); return conversation.submit(text, targetTaskId); });
   ipcMain.handle('ada:target-task', (event, id?: string) => { guard(event); return conversation.targetTask(id); });
   ipcMain.handle('ada:retry-input', (event, id: string) => { guard(event); return conversation.retryInput(id); });
+  ipcMain.handle('ada:inspect-input', (event, id: string) => { guard(event); return conversation.inspectInput(id); });
   ipcMain.handle('ada:dismiss-input', (event, id: string) => { guard(event); return conversation.dismissInput(id); });
   ipcMain.handle('ada:restore-inputs', event => { guard(event); return conversation.restoreInputs(); });
   ipcMain.handle('ada:retry', event => { guard(event); conversation.retry(); });

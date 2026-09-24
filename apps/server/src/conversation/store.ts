@@ -5,6 +5,8 @@ import { parseConsequences, type Handling } from '../../../../packages/protocol/
 import type { parseModelRequest } from '../models/request.ts';
 type ModelRequest = ReturnType<typeof parseModelRequest>;
 import type { WorkStore } from '../work/store.ts';
+import type { KnowledgeStore } from '../knowledge/store.ts';
+import type { KnowledgeChange } from '../../../../packages/protocol/src/knowledge.ts';
 
 export type InterpretationJob = { commandId: string; content: string; sourceRevisionId: string; targetId: string | null; attemptId: string | null; request: ModelRequest | null };
 const inputQuery = `SELECT c.command_id AS commandId,c.source_revision_id AS sourceRevisionId,p.inline_text AS content,
@@ -13,7 +15,7 @@ const inputQuery = `SELECT c.command_id AS commandId,c.source_revision_id AS sou
   LEFT JOIN interpretation_attempt a ON a.attempt_id=h.attempt_id`;
 
 export class InterpretationStore {
-  constructor(private readonly db: Database.Database, private readonly work: WorkStore) {}
+  constructor(private readonly db: Database.Database, private readonly work: WorkStore, private readonly knowledge: KnowledgeStore) {}
   enqueue(commandId: string, targetId: string | null = null) {
     if (targetId && !this.work.task(targetId)) throw new CommandError('invalid_input', 'Unknown task target.');
     const value: Handling = { commandId, revision: 1, status: 'pending', consequences: [], taskIds: [] };
@@ -98,6 +100,15 @@ export class InterpretationStore {
       const job = this.next();
       if (!job || job.commandId !== commandId || job.attemptId !== attemptId || !job.request || stored?.status !== 'prepared') throw new CommandError('conflict', 'The interpretation is no longer current.');
       const consequences = parseConsequences(raw, job.content), taskIds: string[] = [];
+      const source = this.db.prepare('SELECT record_id AS id FROM knowledge_revision WHERE revision_id=?').get(job.sourceRevisionId) as { id: string };
+      const knowledge = new Map<number, KnowledgeChange>();
+      for (const [index, item] of consequences.entries()) if (item.kind === 'note' || item.kind === 'tentative') knowledge.set(index, {
+        recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+        content: { kind: 'statement', mode: 'inference', text: item.meaning, uncertainty: item.kind === 'tentative' ? 'tentative' : 'unknown',
+          scope: { mode: 'unknown', basis: 'inferred', description: '', entities: [] } },
+        links: [{ recordId: source.id, revisionId: job.sourceRevisionId, role: 'derived_from', span: item.span }],
+      });
+      if (knowledge.size) this.knowledge.commit({ id: attemptId, causeId: commandId, changes: [...knowledge.values()] });
       for (const [ordinal, item] of consequences.entries()) {
         let taskId: string | null = 'taskId' in item ? item.taskId : null;
         // Natural controls may span execution progress, but cannot override newer owner intent.
@@ -112,7 +123,7 @@ export class InterpretationStore {
           else if (item.kind === 'stop' || item.kind === 'pause' || item.kind === 'resume') this.work.apply({ kind: item.kind, commandId: randomUUID(), taskId: item.taskId, revision: revision! });
         }
         if (taskId) taskIds.push(taskId);
-        this.db.prepare('INSERT INTO interpretation_consequence VALUES(?,?,?,?,?,?,?)').run(attemptId, ordinal, job.sourceRevisionId, item.span.start, item.span.end, JSON.stringify(item), taskId);
+        this.db.prepare('INSERT INTO interpretation_consequence VALUES(?,?,?,?,?,?,?,?)').run(attemptId, ordinal, job.sourceRevisionId, item.span.start, item.span.end, JSON.stringify(item), taskId, knowledge.get(ordinal)?.recordId ?? null);
       }
       for (const item of consequences) if (item.kind === 'resolve') {
         if (!this.holds().some(hold => hold.sourceCommandId === item.sourceCommandId && hold.taskId === item.taskId) ||
@@ -122,7 +133,8 @@ export class InterpretationStore {
         this.work.releaseHold(item.sourceCommandId, item.taskId);
       }
       this.db.prepare("UPDATE interpretation_attempt SET status='committed',proposal=? WHERE attempt_id=?").run(JSON.stringify(raw), attemptId);
-      return this.change(commandId, { status: consequences.some(item => item.kind === 'clarify' || item.kind === 'hold') ? 'needs_input' : 'handled', consequences, taskIds: [...new Set(taskIds)], error: undefined });
+      return this.change(commandId, { status: consequences.some(item => item.kind === 'clarify' || item.kind === 'hold') ? 'needs_input' : 'handled', consequences, taskIds: [...new Set(taskIds)],
+        knowledgeIds: [...knowledge.values()].map(change => change.recordId), error: undefined });
     })();
   }
 }

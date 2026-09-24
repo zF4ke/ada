@@ -2,6 +2,7 @@ export const protocolVersion = 1;
 import type { ModelAttempt, ModelConfiguration, ModelState } from './models.ts';
 import type { Task, TaskControl } from './work.ts';
 import type { Handling, HandlingEvent } from './interpretation.ts';
+import type { InputKnowledge } from './knowledge.ts';
 export const maxTextLength = 64_000;
 
 export type InputCommand = {
@@ -36,6 +37,7 @@ export type DesktopBridge = {
   submit(content: string, targetTaskId?: string): Promise<void>;
   targetTask(id?: string): Promise<void>;
   retryInput(id: string): Promise<void>;
+  inspectInput(id: string): Promise<InputKnowledge>;
   dismissInput(id: string): Promise<void>;
   restoreInputs(): Promise<void>;
   retry(): Promise<void>;

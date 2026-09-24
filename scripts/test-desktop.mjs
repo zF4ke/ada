@@ -44,6 +44,8 @@ async function until(predicate) {
 }
 async function connectPage() {
   const page = await desktop.firstWindow();
+  // Functional clicks must not race the native spring. test-layout exercises native resize interruption.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await until(() => page.evaluate(async () => (await window.ada.state()).connection === 'connected'));
   assert.equal(await page.evaluate(async () => (await window.ada.state()).connection), 'connected');
   lastServerPid = (await descriptor()).pid;
@@ -110,6 +112,15 @@ try {
     return history.scrollHeight <= history.clientHeight + 1;
   }));
   await page.screenshot({ path: join(screenshotDirectory, 'recovered.png') });
+  await page.locator('.message').first().hover();
+  await page.getByRole('button', { name: 'Inspect saved source', exact: true }).first().click();
+  await page.getByRole('region', { name: 'Source details' }).waitFor();
+  await page.getByRole('region', { name: 'Source details' }).getByText('A note that survives reopening. Café 日本語.', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Close source details', exact: true }).evaluate(button => document.activeElement === button), true);
+  await page.screenshot({ path: join(screenshotDirectory, 'source-inspector.png') });
+  await page.keyboard.press('Escape');
+  await until(() => page.getByRole('region', { name: 'Source details' }).count().then(count => count === 0));
+  assert.equal(await page.getByRole('button', { name: 'Inspect saved source', exact: true }).first().evaluate(button => document.activeElement === button), true);
   await page.locator('.message').first().hover();
   await page.getByRole('button', { name: 'Dismiss saved input', exact: true }).first().click();
   await until(() => page.locator('.message').count().then(count => count === 1));
