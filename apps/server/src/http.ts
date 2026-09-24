@@ -130,7 +130,7 @@ export async function startServer(dataDirectory: string) {
     } catch (error) {
       if (error instanceof ModelError) { answer(response, 400, { error: error.code, message: error.message }); return; }
       const code = error instanceof CommandError ? error.code : error instanceof Error ? error.message : '';
-      const status = code === 'conflict' ? 409 : error instanceof SyntaxError || code === 'invalid_input' ? 400 : 503;
+      const status = code === 'conflict' || code === 'resource_conflict' ? 409 : error instanceof SyntaxError || code === 'invalid_input' ? 400 : 503;
       answer(response, status, { error: status === 503 ? 'storage_unavailable' : code || 'invalid_json' });
     }
   });

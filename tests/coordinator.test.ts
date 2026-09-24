@@ -95,6 +95,34 @@ test('stop during provider backoff prevents the next model attempt', { timeout: 
   } finally { await f.close(); }
 });
 
+test('a consumed child wait cannot restart an exhausted model when unrelated work finishes', { timeout: 15000 }, async () => {
+  let failures = 0;
+  const f = await fixture(async request => {
+    if (request.messages.some(message => message.role === 'user' && message.content === 'Previously waiting parent')) {
+      failures++;
+      return { ...response(request, []), status: 'failed', failure: { code: 'provider_error', retryable: true }, error: 'Fixture exhausted', continuation: undefined };
+    }
+    return response(request, [proposal('finish_task', { summary: 'Independent task finished.', evidence: [], files: [] })]);
+  });
+  try {
+    const parent = start('Previously waiting parent');
+    await f.persistence.work('apply', parent);
+    const claim = (await f.persistence.work('claim', []))!;
+    await f.persistence.work('advance', claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages: [], children: true }, null);
+    // Start scheduling a continuation that has just been woken from a child wait.
+    await f.work.command(start('First independent task'));
+    await until(async () => (await f.persistence.work('task', parent.taskId))?.status === 'waiting');
+    assert.equal(failures, 3);
+    const waiting = (await f.persistence.work('task', parent.taskId))!;
+    const unrelated = start('Second independent task'); await f.work.command(unrelated);
+    await until(async () => (await f.persistence.work('task', unrelated.taskId))?.status === 'completed');
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(failures, 3);
+    assert.equal((await f.persistence.work('task', parent.taskId))?.revision, waiting.revision);
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
 test('stopping a task cancels its real shell before marking it stopped', { timeout: 15000 }, async () => {
   const f = await fixture(async request => response(request, [proposal('run_shell', { script: "while ($true) { Add-Content -LiteralPath 'writes.txt' -Value 'x'; Start-Sleep -Milliseconds 25 }" })]));
   try {

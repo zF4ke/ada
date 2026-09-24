@@ -22,6 +22,8 @@ Desktop controls enter the durable local outbox before dispatch. A pending contr
 
 A pause preserves committed context. Resuming a cancelled model call creates a new accounted call. It does not pretend that the cancelled response completed. Unknown tool effects keep the task in recovery. The coordinator never assumes that a missing observation means an operation did not run.
 
+Waiting for a resource rechecks the conflict in the same transaction that records the wait, so a release cannot pass between those steps and leave the task asleep. Parent completion waits for owned children without repeatedly scheduling the parent. Dependency cycle checks include these ownership waits. Once a continuation resumes, it discards the old wait reason so unrelated work cannot revive a later exhausted model call.
+
 ## Windows process ownership
 
 `AdaJob.cs` is a small x64 .NET Framework helper compiled during the build and included in the portable package. It uses Windows 10+ job-list process attributes to assign its child to a job during creation. The child starts suspended. Only its standard streams are inherited; the job and control handles are not.

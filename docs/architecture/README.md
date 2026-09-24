@@ -1,5 +1,7 @@
 # Ada architecture proposal
 
+[Read the system walkthrough](../../output/pdf/ada-system-walkthrough.pdf) for the clearer presentation diagrams. Its 16 pages distinguish implemented behavior from pending design, including task execution, Windows process ownership, memory, corrections, recovery, and simulations. Rebuild it with `python docs/architecture/build-walkthrough.py`, using ReportLab 5.0.1 and the Windows Segoe UI fonts. The builder checks text height; rendered pages also need visual review.
+
 [Read the PDF](../../output/pdf/ada-architecture.pdf). The editable source is [ada-architecture.tex](ada-architecture.tex); diagrams are Graphviz source in [diagrams](diagrams). This is an architecture proposal with explicit evidence gaps, not implementation or reported simulation results.
 
 The [implementation specification](https://github.com/zF4ke/ada/issues/17) is the canonical build handoff, with dependency-linked child tickets. The [architecture planning issue](https://github.com/zF4ke/ada/issues/9) records its resolution. Owner requirements and prior decisions remain in the linked map and design records. [The working agreement](../design/working-agreement.md) governs independent progress and consultation before drastic changes.

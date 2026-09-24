@@ -48,7 +48,7 @@ export type DesktopBridge = {
 };
 
 export class CommandError extends Error {
-  constructor(public readonly code: 'invalid_input' | 'conflict', message: string) { super(message); }
+  constructor(public readonly code: 'invalid_input' | 'conflict' | 'resource_conflict', message: string) { super(message); }
 }
 
 export function parseInput(value: unknown): InputCommand {

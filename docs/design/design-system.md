@@ -117,7 +117,7 @@ Change the existing token or component when a refinement applies everywhere. Add
 Inspect empty and populated views, adjacent and long messages, multiline input, pending/error states, narrow widths, keyboard focus, and reduced motion. Check that typing and selection survive resize and incoming content. Verify actual native corners and glass over contrasting desktop backgrounds. Check multiple display scales and monitors for changes involving native geometry.
 
 The owner has accepted the overall direction, not every future component or the entire Windows validation matrix. Pinned panels, the model picker, mixed-DPI behavior, and long-cycle motion checks remain open in [the Windows UI ticket](https://github.com/zF4ke/ada/issues/28).
-# Task status and controls
+## Task status and controls
 
 Task rows use the existing divided list and glass panel tokens. Show the task's goal and current status together. Stop and Pause stay visible while work runs. Continue is available when work is paused, stopped, or waiting. Details disclose the wait reason, completion summary, and delivered files.
 

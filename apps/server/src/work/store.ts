@@ -47,9 +47,10 @@ export class WorkStore {
     if (!Array.isArray(dependencies) || new Set(dependencies).size !== dependencies.length) invalid('Invalid task dependencies.');
     for (const prerequisite of dependencies) {
       this.requireTask(prerequisite);
-      if (prerequisite === id || this.db.prepare(`WITH RECURSIVE reachable(id) AS (
-        SELECT prerequisite_id FROM task_dependency WHERE task_id=? UNION
-        SELECT d.prerequisite_id FROM task_dependency d JOIN reachable r ON d.task_id=r.id
+      if (prerequisite === id || this.db.prepare(`WITH RECURSIVE edges(owner,target) AS (
+        SELECT task_id,prerequisite_id FROM task_dependency UNION SELECT parent_task_id,task_id FROM task WHERE parent_task_id IS NOT NULL
+      ), reachable(id) AS (
+        SELECT target FROM edges WHERE owner=? UNION SELECT e.target FROM edges e JOIN reachable r ON e.owner=r.id
       ) SELECT 1 FROM reachable WHERE id=?`).get(prerequisite, id)) conflict('Task dependencies must not contain a cycle.');
     }
     this.db.prepare('DELETE FROM task_dependency WHERE task_id=?').run(id);
@@ -172,6 +173,29 @@ export class WorkStore {
     const row = this.db.prepare('SELECT a.attempt_id AS id FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=? AND o.effect_key=? ORDER BY a.attempt_number DESC LIMIT 1').get(taskId, effectKey) as { id: string } | undefined;
     return row ? this.attempt(row.id) : undefined;
   }
+  private conflictingResources(resources: Resource[]) {
+    const existing = this.db.prepare('SELECT resource_id AS key,mode FROM resource_claim').all() as Resource[];
+    return resources.some(resource => existing.some(other =>
+      (resource.key === other.key || resource.key.startsWith(`${other.key}/`) || other.key.startsWith(`${resource.key}/`)) &&
+      (resource.mode === 'write' || other.mode === 'write')));
+  }
+  waitForResources(claim: TaskClaim, continuation: unknown, resources: Resource[]) {
+    return this.db.transaction(() => {
+      const task = this.current(claim);
+      // Register the waiter while the conflicting claims still exist, or let the caller retry admission.
+      if (!this.conflictingResources(resources)) return false;
+      this.change(task, 'task.resource-wait', { status: 'waiting', generation: null, continuation, waitReason: 'Waiting for another task to release local resources.' });
+      return true;
+    })();
+  }
+  waitForChildren(claim: TaskClaim, continuation: unknown) {
+    return this.db.transaction(() => {
+      const task = this.current(claim);
+      if (!this.db.prepare("SELECT 1 FROM task WHERE parent_task_id=? AND status<>'completed' LIMIT 1").get(task.id)) return false;
+      this.change(task, 'task.child-wait', { status: 'waiting', generation: null, continuation, waitReason: 'Waiting for child work.' });
+      return true;
+    })();
+  }
   retry(claim: TaskClaim, previousId: string, attemptId: string) {
     if (!uuid(attemptId)) invalid('Invalid retry identity.');
     return this.db.transaction(() => {
@@ -207,11 +231,7 @@ export class WorkStore {
       this.current(claim);
       // Retrying belongs to the coordinator. This admission never invents a replacement attempt.
       if (prior) conflict('This operation already has an attempt. Reconcile it before retry admission.');
-      const existing = this.db.prepare('SELECT resource_id AS key,mode FROM resource_claim').all() as Resource[];
-      for (const resource of resources) for (const other of existing) {
-        const overlaps = resource.key === other.key || resource.key.startsWith(`${other.key}/`) || other.key.startsWith(`${resource.key}/`);
-        if (overlaps && (resource.mode === 'write' || other.mode === 'write')) conflict('A worker still owns a conflicting resource.');
-      }
+      if (this.conflictingResources(resources)) throw new CommandError('resource_conflict', 'A worker still owns a conflicting resource.');
       this.db.prepare('INSERT INTO operation VALUES(?,?,?,?,?,?,?,?)').run(operation.id, claim.taskId, claim.revision, claim.generation, operation.effectKey, operation.adapter, JSON.stringify(operation.request), hash);
       this.db.prepare("INSERT INTO operation_attempt(attempt_id,operation_id,attempt_number,outcome,admitted_at) VALUES(?,?,1,'pending',?)").run(attemptId, operation.id, new Date().toISOString());
       for (const resource of resources) this.db.prepare("INSERT INTO resource_claim VALUES(?,?,?,'owned')").run(resource.key, attemptId, resource.mode);

@@ -16,7 +16,7 @@ export class WorkspaceFiles {
     let cursor = root;
     for (const part of rel.split(sep).filter(Boolean)) {
       // Reject Windows aliases and device names rather than give one file several claim identities.
-      if (/[. ]$/.test(part) || /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(part)) throw new Error('Unsupported Windows path alias.');
+      if (/[. ]$/.test(part) || /~[0-9]+(?:\.|$)/.test(part) || /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(part)) throw new Error('Unsupported Windows path alias.');
       cursor = join(cursor, part);
       const stat = await lstat(cursor).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
       if (stat?.isSymbolicLink()) throw new Error('Workspace links require an explicit external-file adapter.');

@@ -12,6 +12,7 @@ type Continuation = {
   version: 1; step: string; stage: 'model' | 'tools'; messages: ChatMessage[];
   proposals?: NonNullable<ModelAttempt['tools']>; modelAttemptId?: string;
   blocked?: boolean; resources?: boolean; result?: unknown;
+  children?: boolean;
 };
 type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'>;
 const instructions = `You are Ada, the owner's personal working partner. Carry out this task using the available tools.
@@ -95,7 +96,9 @@ export class WorkCoordinator extends EventEmitter {
     }
   }
   private async advance(claim: TaskClaim, status: 'ready' | 'completed' | 'waiting', state: Continuation, reason: string | null = null) {
-    await this.persistence.work('advance', claim, status, state, reason); this.emit('change');
+    await this.persistence.work('advance', claim, status, state, reason);
+    if (status === 'completed') await this.wakeChildren();
+    this.emit('change');
   }
   private async step(claim: TaskClaim, signal: AbortSignal) {
     const task = (await this.persistence.work('task', claim.taskId))!;
@@ -104,8 +107,9 @@ export class WorkCoordinator extends EventEmitter {
     if (!saved || saved.blocked && saved.stage === 'model') {
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages: saved?.messages ?? [] }); return;
     }
-    if (saved.stage === 'model') await this.modelStep(task, claim, saved, signal);
-    else await this.toolStep(task, claim, saved, signal);
+    const state = { ...saved, resources: undefined, children: undefined };
+    if (state.stage === 'model') await this.modelStep(task, claim, state, signal);
+    else await this.toolStep(task, claim, state, signal);
   }
   private async modelStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages: ChatMessage[] = [{ role: 'system', content: instructions }, { role: 'user', content: task.goal }, ...state.messages];
@@ -154,18 +158,22 @@ export class WorkCoordinator extends EventEmitter {
     const messages = [...state.messages];
     for (const proposal of state.proposals ?? []) {
       signal.throwIfAborted();
+      if (proposal.name === 'finish_task' && await this.persistence.work('waitForChildren', claim, { ...state, children: true })) { this.emit('change'); return; }
       const key = `tool:${state.modelAttemptId}:${proposal.id}`;
       let attempt = await this.persistence.work('operation', task.id, key);
       if (!attempt) {
         let resources;
         try { resources = await this.tools.prepare(task.id, proposal.name, proposal.arguments); }
         catch (error) { messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ error: error instanceof Error ? error.message : 'Tool preparation failed.' }) }); continue; }
-        try { attempt = (await this.persistence.work('admit', claim, { id: randomUUID(), effectKey: key, adapter: proposal.name, request: proposal.arguments, resources }, randomUUID())).attempt; }
-        catch (error) {
-          if (error instanceof Error && error.message === 'conflict') {
-            await this.advance(claim, 'waiting', { ...state, resources: true }, 'Waiting for another task to release local resources.'); return;
+        while (!attempt) {
+          try { attempt = (await this.persistence.work('admit', claim, { id: randomUUID(), effectKey: key, adapter: proposal.name, request: proposal.arguments, resources }, randomUUID())).attempt; }
+          catch (error) {
+            if (error instanceof Error && error.message === 'resource_conflict') {
+              if (await this.persistence.work('waitForResources', claim, { ...state, resources: true }, resources)) { this.emit('change'); return; }
+              continue;
+            }
+            throw error;
           }
-          throw error;
         }
       }
       if (attempt.outcome === 'pending') {
@@ -190,13 +198,25 @@ export class WorkCoordinator extends EventEmitter {
       if (!attempt.released || attempt.outcome === 'uncertain') return;
       messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ operationId: attempt.operationId, outcome: attempt.outcome, result: attempt.result }) });
       if (proposal.name === 'finish_task' && attempt.outcome === 'succeeded') {
-        await this.advance(claim, 'completed', { ...state, messages, result: attempt.result }); return;
+        try { await this.advance(claim, 'completed', { ...state, messages, result: attempt.result }); }
+        catch (error) {
+          if (!(error instanceof Error) || error.message !== 'conflict') throw error;
+          // A child may have been created while verification ran. Reconsider completion after it finishes.
+          const next: Continuation = { version: 1, step: randomUUID(), stage: 'model', messages, children: true };
+          if (!await this.persistence.work('waitForChildren', claim, next)) await this.advance(claim, 'ready', next);
+        }
+        return;
       }
     }
     await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages });
   }
   private async wakeResources() {
     for (const task of (await this.snapshot()).tasks) if (task.status === 'waiting' && continuation(task)?.resources) await this.persistence.work('wake', task.id, task.revision);
+  }
+  private async wakeChildren() {
+    const tasks = (await this.snapshot()).tasks;
+    for (const task of tasks) if (task.status === 'waiting' && continuation(task)?.children &&
+      tasks.filter(child => child.parentId === task.id).every(child => child.status === 'completed')) await this.persistence.work('wake', task.id, task.revision);
   }
   async close() {
     this.closed = true;

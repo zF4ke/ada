@@ -30,7 +30,7 @@ function TaskRow({ task, controls }: { task: Task; controls: LocalState['control
         <Icon name="chevron" />
       </summary>
       <div className="task-detail">
-        {task.goal.includes('\n') && <p>{task.goal}</p>}
+        <p>{task.goal}</p>
         {task.waitReason && <p className="task-wait">{task.waitReason}</p>}
         {complete && result?.summary && <p>{result.summary}</p>}
         {complete && result?.files?.length ? <ul className="task-files">{result.files.map(file => <li key={file.path}><Icon name="document" /><span>{file.path}</span></li>)}</ul> : null}

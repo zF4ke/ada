@@ -144,3 +144,39 @@ test('restart retains uncertain effects and resource claims even after a worker 
     assert.ok(reopened.work.claim());
   } finally { reopened?.close(); await f.close(); }
 });
+
+test('a resource released before wait registration does not strand its contender', async () => {
+  const f = await fixture();
+  try {
+    f.work.apply(start('Holder')); const holder = f.work.claim()!;
+    f.work.apply(start('Contender')); const contender = f.work.claim()!;
+    const resources: Resource[] = [{ key: 'local', mode: 'write' }];
+    const attempt = f.work.admit(holder, operation(resources), randomUUID()).attempt;
+    assert.throws(() => f.work.admit(contender, operation(resources), randomUUID()), /conflicting/);
+    f.work.observe(outcome(attempt.id));
+    assert.equal(f.work.waitForResources(contender, { resources: true }, resources), false);
+    assert.equal(f.work.task(contender.taskId)?.status, 'running');
+    assert.equal(f.work.admit(contender, operation(resources), randomUUID()).created, true);
+  } finally { await f.close(); }
+});
+
+test('dependency checks include the parent completion obligation and child waits do not reschedule', async () => {
+  const f = await fixture();
+  try {
+    const parent = f.work.apply(start('Parent'))[0]!;
+    assert.throws(() => f.work.apply(start('Cyclic child', { parent: { id: parent.id, revision: parent.revision }, dependencies: [parent.id] })), /cycle/);
+    assert.equal(f.work.snapshot().tasks.length, 1);
+    const child = f.work.apply(start('Child', { parent: { id: parent.id, revision: parent.revision } }))[0]!;
+    const claim = f.work.claim()!;
+    assert.equal(f.work.waitForChildren(claim, { children: true }), true);
+    assert.equal(f.work.task(parent.id)?.status, 'waiting');
+    const childClaim = f.work.claim()!; assert.equal(childClaim.taskId, child.id);
+    assert.equal(f.work.claim(), undefined);
+    f.work.advance(childClaim, 'completed', null, null);
+    const waiting = f.work.task(parent.id)!;
+    f.work.wake(parent.id, waiting.revision);
+    const resumed = f.work.claim()!;
+    assert.equal(f.work.waitForChildren(resumed, null), false);
+    assert.equal(f.work.advance(resumed, 'completed', null, null).status, 'completed');
+  } finally { await f.close(); }
+});
