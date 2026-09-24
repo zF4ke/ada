@@ -58,6 +58,55 @@ test('mixed consequences commit once with exact sources, task creation, and stab
   } finally { store.close(); await cleanup(dir); }
 });
 
+test('quiet input creates a scoped preference once, then revises it with both original sources intact', async () => {
+  const dir = await directory(), store = new ConversationStore(join(dir, 'ada.sqlite'));
+  try {
+    const first = input('I prefer compact tables for reports.'); store.accept(first);
+    const original = store.knowledge.input(first.commandId)!.source;
+    const attempt = request(); store.interpretation.prepare(first.commandId, attempt);
+    const consequences: Consequence[] = [{ kind: 'note', meaning: 'Compact tables for reports.', ...evidence(first.content) }];
+    const changes = [{ consequenceIndex: 0, content: { kind: 'statement', mode: 'preference', text: 'Compact tables for reports.', uncertainty: 'asserted',
+      scope: { mode: 'contextual', basis: 'explicit', description: 'Reports.', entities: ['reports'] } },
+      links: [{ role: 'derived_from', recordId: original.recordId, revisionId: original.revisionId, ...evidence(first.content) }] }];
+    const handled = store.interpretation.commit(first.commandId, attempt.id, consequences, changes);
+    assert.deepEqual(store.interpretation.commit(first.commandId, attempt.id, consequences, changes), handled);
+    assert.equal(handled.consequences.length, 1); assert.equal(handled.knowledgeIds?.length, 1);
+    const preference = store.knowledge.inspect(handled.knowledgeIds![0]!)!;
+    assert.deepEqual(preference.content, changes[0]!.content);
+    assert.equal(store.knowledge.browse().records.length, 2, 'No duplicate provisional statement');
+    const second = input('Except when a report table becomes hard to read.'); store.accept(second);
+    const correction = store.knowledge.input(second.commandId)!.source, next = request(); store.interpretation.prepare(second.commandId, next);
+    store.interpretation.commit(second.commandId, next.id, [{ kind: 'note', meaning: 'Readability qualifies compact report tables.', ...evidence(second.content) }], [{
+      ...changes[0], recordId: preference.recordId, baseRevisionId: preference.revisionId,
+      content: { ...changes[0]!.content, text: 'Prefer compact tables in reports when they remain readable.' },
+      links: [...changes[0]!.links, { role: 'derived_from', recordId: correction.recordId, revisionId: correction.revisionId, ...evidence(second.content) }],
+    }]);
+    assert.equal(store.knowledge.history(preference.recordId).length, 2);
+    assert.equal(store.knowledge.inspect(original.recordId)?.content.kind, 'source');
+    assert.equal(store.knowledge.inspect(correction.recordId)?.content.kind, 'source');
+    assert.deepEqual(new Set(store.knowledge.lineage(preference.recordId).map(record => record.recordId)), new Set([original.recordId, correction.recordId]));
+    assert.equal(store.work.snapshot().tasks.length, 0);
+  } finally { store.close(); await cleanup(dir); }
+});
+
+test('structured knowledge cannot promote tentative notes or commit separately from task controls', async () => {
+  const dir = await directory(), store = new ConversationStore(join(dir, 'ada.sqlite'));
+  try {
+    const first = input('Maybe use compact tables. Write a report.'); store.accept(first);
+    const original = store.knowledge.input(first.commandId)!.source, attempt = request(); store.interpretation.prepare(first.commandId, attempt);
+    const consequences: Consequence[] = [{ kind: 'tentative', meaning: 'Compact tables may help.', ...evidence(first.content) }, { kind: 'start', goal: 'Write a report.', ...evidence(first.content) }];
+    const changes = [{ consequenceIndex: 0, content: { kind: 'statement', mode: 'instruction', text: 'Always use compact tables.', uncertainty: 'asserted',
+      scope: { mode: 'global', basis: 'explicit', description: '', entities: [] } },
+      links: [{ role: 'derived_from', recordId: original.recordId, revisionId: original.revisionId, ...evidence(first.content) }] }];
+    assert.throws(() => store.interpretation.commit(first.commandId, attempt.id, consequences, changes), /Tentative/);
+    assert.equal(store.work.snapshot().tasks.length, 0); assert.equal(store.knowledge.browse().records.length, 1);
+    changes[0]!.content.mode = 'inference'; changes[0]!.content.uncertainty = 'tentative';
+    changes[0]!.links[0]!.span.quote = 'Invented source';
+    assert.throws(() => store.interpretation.commit(first.commandId, attempt.id, consequences, changes), /cite the note/);
+    assert.equal(store.work.snapshot().tasks.length, 0); assert.equal(store.knowledge.browse().records.length, 1);
+  } finally { store.close(); await cleanup(dir); }
+});
+
 test('invalid evidence and failed delivery insert roll back every interpreted consequence', async () => {
   const dir = await directory(), path = join(dir, 'ada.sqlite'); const store = new ConversationStore(path), observer = new Database(path);
   try {

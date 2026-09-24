@@ -228,12 +228,12 @@ row([("Scenario", "Sources, task goals, corrections, timing and injected failure
 note("Mechanical checks and model quality answer different questions", "Fixture tests establish identity, ordering and cleanup behavior. Live model runs must still test interpretation, memory use, changing preferences and transfer across tasks.", color=BLUE)
 
 page("A knowledge revision commits its obligations", "KnowledgeStore owns the transaction. KnowledgeAssets verifies file bytes before a record may refer to them.",
-     "Implemented", "Atomic batches and provisional conversation statements: implemented-knowledge.md and migration-5.sql.")
+     "Implemented", "Atomic batches and typed conversation statements: implemented-knowledge.md and migration-5.sql.")
 row([("Proposed change", "Exact source evidence, expected base revision and typed content."),
      ("Validate", "Check references, spans, origin, validity and observed attempts."),
      ("Commit together", "New revisions, current pointers, review and task delivery obligations."),
      ("Inspect", "Read originals, interpretations, evidence and revision history.")], height=164)
-note("Delivery is recorded; relevance review is still pending", "A stale proposal conflicts instead of overwriting newer understanding. Retrieval and task admission must still consume these obligations before memory freshness is complete.", y=397, color=GOLD)
+note("Tasks review the resulting changes", "A stale proposal conflicts instead of overwriting newer understanding. New revisions enter each active task's review queue; selection and dispatch checks enforce that review.", y=397)
 
 page("Selection is checked again before an action", "An earlier model response does not authorize using knowledge that has changed since selection.",
      "Implemented", "Context offers, activation decisions and final dispatch checks: knowledge/activation.ts and work/store.ts.")
@@ -242,6 +242,14 @@ row([("Knowledge offer", "Task goal, original request, current candidates and pe
      ("Atomic activation", "Retain selection and acknowledge reviewed changes together."),
      ("Dispatch check", "Check task intent, current evidence and new changes before the effect.")], height=164)
 note("Verified correction race", "The fixture proposes a red report, then receives a correction to green. The red write never dispatches. The next model turn selects the correction and produces the green file.", y=397)
+
+page("Chat and task work can revise understanding", "The original source stays intact. Every proposed interpretation has typed meaning and cited evidence.",
+     "Implemented; semantic evaluation pending", "Conversation knowledge and atomic task revisions: implemented-knowledge.md. Tests use scripted model responses.")
+node(44, 170, 248, "Conversation", "A note can become a scoped preference. A later correction can revise that same record.", 145)
+node(44, 335, 248, "Task work", "The acting model can propose a knowledge revision after selecting current context.", 130)
+node(349, 225, 258, "KnowledgeStore", "Validate exact evidence and the expected base revision. Commit the change and its obligations together.", 178)
+node(664, 225, 252, "Continued use", "Keep source history. Inspect current understanding. Review the change before the next action.", 178)
+arrow(292, 243, 345, 279); arrow(292, 394, 345, 351); arrow(607, 314, 660, 314)
 
 c.save()
 print(f"Built {PAGE} pages: {OUTPUT}")

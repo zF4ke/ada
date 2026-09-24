@@ -137,3 +137,48 @@ test('guidance becoming applicable with time invalidates an otherwise unchanged 
     f.store.context.assert(claim.taskId, f.store.context.accept(claim.taskId, select(fresh)).id);
   } finally { t.mock.timers.reset(); await f.close(); }
 });
+
+test('a qualification becoming applicable with time requires review outside the direct guidance pool', async t => {
+  const f = await fixture();
+  try {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-01T00:00:00Z') });
+    const original = source(f.store, 'Report guidance.'), instructionId = randomUUID(), revisionId = randomUUID(), qualifierId = randomUUID();
+    const evidence = { role: 'derived_from' as const, recordId: original.recordId, revisionId: original.revisionId, span: { start: 0, end: 16, quote: 'Report guidance.' } };
+    f.store.knowledge.commit({ id: randomUUID(), causeId: randomUUID(), changes: [
+      { recordId: instructionId, revisionId, baseRevisionId: null, content: { kind: 'statement', mode: 'instruction', text: 'Write reports.', uncertainty: 'asserted', scope: { mode: 'global', basis: 'explicit', description: '', entities: [] } }, links: [evidence] },
+      { recordId: qualifierId, revisionId: randomUUID(), baseRevisionId: null, validFrom: '2026-01-02T00:00:00Z', content: { kind: 'statement', mode: 'inference', text: 'An exception.', uncertainty: 'tentative', scope: { mode: 'unknown', basis: 'inferred', description: '', entities: [] } }, links: [evidence, { role: 'qualifies', recordId: instructionId, revisionId }] },
+    ] });
+    const claim = start(f.store), offer = f.store.context.offer(claim.taskId, claim.revision);
+    const activation = f.store.context.accept(claim.taskId, select(offer));
+    f.store.context.assert(claim.taskId, activation.id);
+    t.mock.timers.setTime(Date.parse('2026-01-02T00:00:01Z'));
+    assert.throws(() => f.store.context.assert(claim.taskId, activation.id), /Newly applicable/);
+  } finally { t.mock.timers.reset(); await f.close(); }
+});
+
+test('task knowledge revisions commit with their operation outcome and cannot run after Stop', async () => {
+  const f = await fixture();
+  try {
+    const original = source(f.store, 'Prefer compact report tables.'), claim = start(f.store);
+    const activation = f.store.context.accept(claim.taskId, select(f.store.context.offer(claim.taskId, claim.revision)));
+    const request = { changes: [{ content: { kind: 'statement', mode: 'preference', text: 'Compact report tables.', uncertainty: 'asserted',
+      scope: { mode: 'contextual', basis: 'explicit', description: 'Reports.', entities: ['report'] } },
+      links: [{ role: 'derived_from', recordId: original.recordId, revisionId: original.revisionId, span: { start: 0, end: 29, quote: 'Prefer compact report tables.' } }] }] };
+    const attempt = f.store.work.admit(claim, { id: randomUUID(), effectKey: 'knowledge', adapter: 'revise_knowledge', request, resources: [], activationId: activation.id }, randomUUID()).attempt;
+    f.observer.exec("CREATE TRIGGER reject_observation BEFORE INSERT ON operation_observation BEGIN SELECT RAISE(ABORT,'fixture outcome failure'); END");
+    assert.throws(() => f.store.context.revise(claim, attempt.id), /outcome failure/);
+    assert.equal(f.store.work.attempt(attempt.id)?.sentAt, null);
+    assert.equal(f.store.knowledge.browse().records.length, 1, 'Knowledge rolls back with a missing operation observation');
+    f.observer.exec('DROP TRIGGER reject_observation');
+    const result = f.store.context.revise(claim, attempt.id);
+    assert.equal(result.outcome, 'succeeded'); assert.equal(result.released, true);
+    assert.deepEqual(f.store.context.revise(claim, attempt.id), result);
+    assert.equal(f.store.knowledge.browse().records.length, 2);
+    assert.throws(() => f.store.context.assert(claim.taskId, activation.id), /relevance review/);
+    const next = f.store.context.accept(claim.taskId, select(f.store.context.offer(claim.taskId, claim.revision)));
+    const stopped = f.store.work.admit(claim, { id: randomUUID(), effectKey: 'after-stop', adapter: 'revise_knowledge', request, resources: [], activationId: next.id }, randomUUID()).attempt;
+    f.store.work.apply({ kind: 'stop', taskId: claim.taskId, revision: claim.revision, commandId: randomUUID() });
+    assert.throws(() => f.store.context.revise(claim, stopped.id));
+    assert.equal(f.store.knowledge.browse().records.length, 2);
+  } finally { await f.close(); }
+});

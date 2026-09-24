@@ -7,6 +7,8 @@ import type { RetrievalQuery } from '../../../../packages/protocol/src/retrieval
 import type { KnowledgeStore } from './store.ts';
 import type { KnowledgeSearch } from './search.ts';
 import type { WorkStore } from '../work/store.ts';
+import type { TaskClaim } from '../../../../packages/protocol/src/work.ts';
+import { prepareKnowledgeChanges } from './content.ts';
 
 const text = { type: 'string', minLength: 1, maxLength: 64_000 };
 const shape = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
@@ -21,8 +23,21 @@ const conflict = (message: string): never => { throw new CommandError('context_s
 
 /** Commits selected evidence and change review together; checks them again at dispatch. */
 export class KnowledgeContext {
-  constructor(private readonly db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'inspect' | 'lineage'>,
-    private readonly search: Pick<KnowledgeSearch, 'query'>, private readonly work: Pick<WorkStore, 'task' | 'rebaseProgress'>) {}
+  constructor(private readonly db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'inspect' | 'lineage' | 'commit'>,
+    private readonly search: Pick<KnowledgeSearch, 'query'>, private readonly work: Pick<WorkStore, 'task' | 'rebaseProgress' | 'attempt' | 'markSent' | 'observe'>) {}
+  revise(claim: TaskClaim, attemptId: string) {
+    return this.db.transaction(() => {
+      const attempt = this.work.attempt(attemptId);
+      if (!attempt || attempt.taskId !== claim.taskId || attempt.adapter !== 'revise_knowledge') return conflict('Unknown knowledge revision operation.');
+      if (attempt.outcome !== 'pending') return attempt;
+      // Dispatch, knowledge, notifications and outcome are one local transaction.
+      this.work.markSent(claim, attemptId);
+      const changes = prepareKnowledgeChanges((attempt.request as { changes: unknown }).changes);
+      const records = this.knowledge.commit({ id: attempt.id, causeId: attempt.id, changes });
+      return this.work.observe({ id: randomUUID(), attemptId, outcome: 'succeeded', released: true,
+        result: { records: records.map(record => ({ recordId: record.recordId, revisionId: record.revisionId })) } });
+    })();
+  }
   offer(taskId: string, revision: number, query?: RetrievalQuery): KnowledgeOffer {
     return this.db.transaction(() => {
       const task = this.work.task(taskId) ?? conflict('The task no longer exists.');
@@ -116,7 +131,7 @@ export class KnowledgeContext {
     const reviewed = new Map([...offer.candidates.guidance, ...offer.candidates.candidates].map(item => [item.record.recordId, item.record.revisionId]));
     const selected = new Set(activation.records.map(record => record.recordId));
     const decided = new Set([...selected, ...activation.decision.exclusions.map(item => item.recordId)]);
-    for (const item of current.guidance) {
+    for (const item of [...current.guidance, ...current.candidates]) {
       if ((item.reasons.includes('instruction') || item.requiredBy.some(id => selected.has(id))) &&
         (!decided.has(item.record.recordId) || reviewed.get(item.record.recordId) !== item.record.revisionId)) {
         conflict('Newly applicable guidance requires context review before dispatch.');

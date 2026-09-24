@@ -268,3 +268,33 @@ test('Continue replaces an inaccessible offer instead of repeatedly waiting on i
     assert.deepEqual(f.faults, []);
   } finally { await f.close(); }
 });
+
+test('a task retains a scoped preference through the dispatched knowledge tool and reviews its change', async () => {
+  let selections = 0;
+  const f = await fixture(async request => {
+    const block = JSON.parse(request.messages.at(-1)!.content as string) as { knowledge: { knowledgeOffer?: KnowledgeOffer; activation?: { records: { recordId: string; revisionId: string; content: { kind: string; text?: string } }[] } } };
+    if (block.knowledge.knowledgeOffer) {
+      const offer = block.knowledge.knowledgeOffer; selections++;
+      return response(request, [proposal('select_knowledge', { offerId: offer.id,
+        selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Retain the report preference and evidence.' })),
+        exclusions: [], reviews: offer.changes.map(item => ({ sequence: item.sequence, disposition: 'applicable', reason: 'The retained preference belongs to this task.' })), gaps: [],
+      })]);
+    }
+    const records = block.knowledge.activation!.records;
+    if (records.some(record => record.content.kind === 'statement')) return response(request, [proposal('finish_task', { summary: 'Retained the scoped report preference.', files: [], evidence: [] })]);
+    const original = records.find(record => record.content.kind === 'source')!;
+    return response(request, [proposal('revise_knowledge', { changes: [{ content: { kind: 'statement', mode: 'preference', text: 'Compact report tables.', uncertainty: 'asserted',
+      scope: { mode: 'contextual', basis: 'explicit', description: 'Reports.', entities: ['reports'] } },
+      links: [{ role: 'derived_from', recordId: original.recordId, revisionId: original.revisionId, span: { start: 0, end: original.content.text!.length, quote: original.content.text } }] }] })]);
+  });
+  try {
+    await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'I prefer compact report tables.' } });
+    const command = start('Retain my report preference.'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.equal(selections, 2); assert.deepEqual(f.faults, []);
+    const writes = (await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'revise_knowledge');
+    assert.equal(writes.length, 1); assert.equal(writes[0]?.outcome, 'succeeded');
+    const records = (await f.persistence.knowledge('browse')).records;
+    assert.equal(records.length, 2); assert.equal(records.find(record => record.kind === 'statement')?.origin, 'inference');
+  } finally { await f.close(); }
+});

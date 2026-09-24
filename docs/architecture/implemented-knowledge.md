@@ -1,6 +1,6 @@
 # Implemented knowledge records
 
-Ada retains original sources and derived understanding in one revisioned SQLite store. This implements the record and transaction contracts of #24. Retrieval, semantic enrichment, correction admission, and learning remain unfinished.
+Ada retains original sources and derived understanding in one revisioned SQLite store. This implements the record and transaction contracts of #24. Conversation and task tools can now propose typed revisions. Retrieval and correction admission are connected; live semantic quality and experience learning remain unfinished.
 
 ## Records and evidence
 
@@ -20,7 +20,9 @@ A batch checks expected base revisions, record kinds, validity intervals, and al
 
 Revising evidence creates review obligations for current dependent interpretations. Each change also creates pending delivery for existing nonterminal tasks. [Task context selection](implemented-retrieval.md) now reviews those deliveries and checks freshness at local-tool admission and dispatch. An unresolved review holds the affected task. Semantic review quality and throughput under continuous intake remain unproven.
 
-Conversation interpretation commits note meanings as provisional statements in the same transaction as replies and task commands. A note has inference mode and unknown certainty; a tentative thought retains tentative certainty. The interpreter does not yet infer a complete relationship graph or silently turn a note into an owner instruction.
+Conversation interpretation can propose scoped statements and evidence-backed relationships in the same transaction as replies and task commands. A typed statement names its note consequence, replacing the provisional statement rather than duplicating it. Without typed interpretation, a note retains inference mode and unknown certainty. Tentative input cannot become an asserted statement or instruction through this assignment. Each proposed change must cite the current source; revisions preserve earlier evidence through explicit references. The model can search and inspect existing knowledge before deciding whether to create or revise it.
+
+The task model can call `revise_knowledge` after selecting context. New records omit identities; existing records name their expected base revision. The server generates new revision identities. Dispatch, canonical changes, delivery obligations, and the tool outcome commit in one transaction. A failed outcome write rolls back the knowledge change, and repeating an observed operation returns its recorded outcome. This tool does not manufacture owner sources or bypass Stop. It runs alone so subsequent actions reconsider the resulting memory change.
 
 ## Assets and inspection
 
@@ -32,4 +34,4 @@ The desktop's source icon opens an optional inspector. It shows the original sou
 
 SQLite tests cover source identities, origin preservation, stale revisions, source bounds, invented references, circular derivation, shared lineage, transactional rollback, task delivery, experience ownership, verified assets, and missing files. Conversation tests verify that derived statements and their task consequences roll back together. Packaged desktop checks exercise the inspector with real stored source text and keyboard focus.
 
-The inspector currently starts from conversation sources. Imported-source history browsing, coverage diagnostics, useful automatic relationship generation, and model-in-the-loop validation are not complete. #24 stays open. No fixture score establishes the quality of Ada's understanding or memory retrieval.
+The inspector currently starts from conversation sources. Imported-source history browsing, coverage diagnostics, duplicate-relationship reconciliation, and model-in-the-loop validation are not complete. The model has a relationship-writing path, but useful automatic relationship generation still needs behavioral evidence. #24 stays open. No fixture score establishes the quality of Ada's understanding or memory retrieval.

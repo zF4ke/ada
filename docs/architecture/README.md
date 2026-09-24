@@ -2,7 +2,7 @@
 
 The current runtime reports cover [knowledge records](implemented-knowledge.md), [retrieval in progress](implemented-retrieval.md), [conversation handling](implemented-conversation.md), [task execution](implemented-work.md), and [model access](implemented-model-access.md). Their evidence and limitations take precedence over the original proposal's implementation status.
 
-[Read the system walkthrough](../../output/pdf/ada-system-walkthrough.pdf) for the clearer presentation diagrams. Its 18 pages distinguish implemented behavior from pending design, including task execution, Windows process ownership, memory, corrections, recovery, and simulations. Rebuild it with `python docs/architecture/build-walkthrough.py`, using ReportLab 5.0.1 and the Windows Segoe UI fonts. The builder checks text height; rendered pages also need visual review.
+[Read the system walkthrough](../../output/pdf/ada-system-walkthrough.pdf) for the clearer presentation diagrams. Its 19 pages distinguish implemented behavior from pending design, including task execution, Windows process ownership, memory, corrections, recovery, and simulations. Rebuild it with `python docs/architecture/build-walkthrough.py`, using ReportLab 5.0.1 and the Windows Segoe UI fonts. The builder checks text height; rendered pages also need visual review.
 
 [Read the PDF](../../output/pdf/ada-architecture.pdf). The editable source is [ada-architecture.tex](ada-architecture.tex); diagrams are Graphviz source in [diagrams](diagrams). This is an architecture proposal with explicit evidence gaps, not implementation or reported simulation results.
 

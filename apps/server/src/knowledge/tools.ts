@@ -1,5 +1,6 @@
 import type { ToolSchema } from '../models/request.ts';
 import { knowledgeDecisionSchema } from './activation.ts';
+import { knowledgeProposalSchema } from './content.ts';
 
 export const knowledgeTools: ToolSchema[] = [
   { type: 'function', function: { name: 'select_knowledge', description: 'Commit selection for the current knowledge offer. Explain exclusions of guidance and required evidence. Review every offered change. Use uncertain when its effect is unresolved. Call alone before acting.', parameters: knowledgeDecisionSchema } },
@@ -11,3 +12,7 @@ export const knowledgeTools: ToolSchema[] = [
   } } },
 ];
 export const contextToolNames = new Set(knowledgeTools.map(tool => tool.function.name));
+export const knowledgeWriteTool: ToolSchema = { type: 'function', function: {
+  name: 'revise_knowledge', description: 'Create or revise evidence-backed statements, relationships, experiences, or groups. Search for existing understanding first. New records omit recordId and baseRevisionId; revisions supply both. Cite exact sources; do not invent owner authority or treat repeated use as evidence of usefulness. Sources remain unchanged. Returns committed identities. Use alone after selecting context.',
+  parameters: { type: 'object', additionalProperties: false, required: ['changes'], properties: { changes: knowledgeProposalSchema } },
+} };

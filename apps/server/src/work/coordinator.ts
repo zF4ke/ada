@@ -5,9 +5,10 @@ import type { Persistence } from '../persistence.ts';
 import type { ModelService } from '../models/service.ts';
 import type { ChatMessage } from '../models/request.ts';
 import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
-import type { Task, TaskCommand, TaskClaim } from '../../../../packages/protocol/src/work.ts';
+import type { Task, TaskCommand, TaskClaim, Resource } from '../../../../packages/protocol/src/work.ts';
 import { LocalTools, workTools } from './tools.ts';
-import { knowledgeTools, contextToolNames } from '../knowledge/tools.ts';
+import { knowledgeTools, knowledgeWriteTool, contextToolNames } from '../knowledge/tools.ts';
+import { prepareKnowledgeChanges } from '../knowledge/content.ts';
 
 type Continuation = {
   version: 1; step: string; stage: 'model' | 'tools'; messages: ChatMessage[];
@@ -152,7 +153,7 @@ export class WorkCoordinator extends EventEmitter {
     if (activation) try { await this.persistence.context('assert', task.id, activation.id); current = true; } catch { /* The offer supplies the material to reconsider. */ }
     const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${knowledgeInstructions}` }, { role: 'user', content: task.goal }, ...state.messages,
       { role: 'user', content: JSON.stringify({ knowledge: current ? { activation } : { knowledgeOffer: offer }, originalRequest: offer.source }) }];
-    const request = { model: task.model, messages, tools: [...workTools, ...knowledgeTools] };
+    const request = { model: task.model, messages, tools: [...workTools, ...knowledgeTools, knowledgeWriteTool] };
     const key = `model:${state.step}`;
     let attempt = await this.persistence.work('operation', task.id, key);
     if (attempt?.outcome === 'cancelled' && attempt.released) {
@@ -196,7 +197,7 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];
-    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => contextToolNames.has(proposal.name))) {
+    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => contextToolNames.has(proposal.name) || proposal.name === 'revise_knowledge')) {
       for (const proposal of state.proposals!) messages.push({ role: 'tool', tool_call_id: proposal.id,
         content: JSON.stringify({ error: 'Use each knowledge tool alone. This entire batch was rejected before dispatch.' }) });
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
@@ -245,8 +246,11 @@ export class WorkCoordinator extends EventEmitter {
       }
       if (proposal.name === 'finish_task' && await this.persistence.work('waitForChildren', claim, { ...state, children: true })) { this.emit('change'); return; }
       if (!attempt) {
-        let resources;
-        try { resources = await this.tools.prepare(task.id, proposal.name, proposal.arguments); }
+        let resources: Resource[];
+        try {
+          if (proposal.name === 'revise_knowledge') { prepareKnowledgeChanges(proposal.arguments.changes); resources = []; }
+          else resources = await this.tools.prepare(task.id, proposal.name, proposal.arguments);
+        }
         catch (error) { messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ error: error instanceof Error ? error.message : 'Tool preparation failed.' }) }); continue; }
         while (!attempt) {
           try { attempt = (await this.persistence.work('admit', claim, { id: randomUUID(), effectKey: key, adapter: proposal.name, request: proposal.arguments, resources, activationId: activation!.id }, randomUUID())).attempt; }
@@ -265,6 +269,13 @@ export class WorkCoordinator extends EventEmitter {
         }
       }
       if (!attempt) continue;
+      if (attempt.outcome === 'pending' && proposal.name === 'revise_knowledge') {
+        try { attempt = await this.persistence.context('revise', claim, attempt.id); }
+        catch (error) {
+          attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
+            result: { error: error instanceof Error ? error.message : 'Knowledge revision failed.' } });
+        }
+      }
       if (attempt.outcome === 'pending') {
         let execution;
         try {
