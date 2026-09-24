@@ -1,0 +1,47 @@
+import { mkdir, open, readFile, rename } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { maxTextLength, parseInput, type LocalState } from '../../../packages/protocol/src/index.ts';
+
+/** Serialized, replace-on-commit writes keep drafts and retry identities together. */
+export class LocalStateStore {
+  private value: LocalState = { version: 1, draft: '', outbox: [] };
+  private tail: Promise<unknown> = Promise.resolve();
+  constructor(private readonly path: string) {}
+  async load() {
+    await mkdir(dirname(this.path), { recursive: true });
+    let text: string;
+    try { text = await readFile(this.path, 'utf8'); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
+    const value = JSON.parse(text) as LocalState;
+    if (value.version !== 1 || typeof value.draft !== 'string' || value.draft.length > maxTextLength || !Array.isArray(value.outbox)) {
+      throw new Error('The saved draft could not be read. It has been left untouched.');
+    }
+    for (const entry of value.outbox) parseInput(entry.command);
+    this.value = value;
+  }
+  read(): LocalState { return structuredClone(this.value); }
+  change(update: (current: LocalState) => LocalState): Promise<void> {
+    const write = this.tail.then(async () => {
+      const next = update(this.read());
+      const temporary = `${this.path}.next`;
+      const file = await open(temporary, 'w', 0o600);
+      try { await file.writeFile(JSON.stringify(next)); await file.sync(); } finally { await file.close(); }
+      await rename(temporary, this.path);
+      this.value = next;
+    });
+    this.tail = write.catch(() => undefined);
+    return write;
+  }
+  saveDraft(content: string) {
+    if (typeof content !== 'string' || content.length > maxTextLength) throw new Error('Draft is too long.');
+    return this.change(state => ({ ...state, draft: content }));
+  }
+  submit(content: string) {
+    const command = parseInput({ version: 1, commandId: randomUUID(), conversationId: 'main', content });
+    return this.change(state => ({ ...state, draft: state.draft === content ? '' : state.draft, outbox: [...state.outbox, { command }] }));
+  }
+  acknowledge(ids: Set<string>) { return this.change(state => ({ ...state, outbox: state.outbox.filter(entry => !ids.has(entry.command.commandId)) })); }
+  reject(id: string) { return this.change(state => ({ ...state, outbox: state.outbox.map(entry => entry.command.commandId === id ? { ...entry, error: 'This input conflicts with an existing receipt. Your text is retained.' } : entry) })); }
+  async flush() { await this.tail; }
+}

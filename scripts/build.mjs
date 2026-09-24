@@ -1,0 +1,17 @@
+import { build } from 'esbuild';
+import { mkdir, copyFile, readdir } from 'node:fs/promises';
+
+const common = { bundle: true, platform: 'node', target: 'node24', format: 'cjs', sourcemap: true, logLevel: 'warning' };
+await mkdir('dist/server', { recursive: true });
+await mkdir('dist/desktop/renderer', { recursive: true });
+await build({ ...common, entryPoints: ['apps/server/src/main.ts', 'apps/server/src/worker.ts'], outdir: 'dist/server', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec'] });
+await build({ ...common, entryPoints: ['apps/desktop/src/main.ts', 'apps/desktop/src/preload.ts'], outdir: 'dist/desktop', outExtension: { '.js': '.cjs' }, external: ['electron'] });
+await build({ bundle: true, platform: 'browser', target: 'chrome148', entryPoints: ['apps/desktop/src/renderer/main.tsx'], outfile: 'dist/desktop/renderer/renderer.js', define: { 'process.env.NODE_ENV': '"production"' }, minify: true, sourcemap: true });
+await copyFile('apps/server/src/migration.sql', 'dist/server/migration.sql');
+await copyFile('apps/desktop/src/renderer/index.html', 'dist/desktop/renderer/index.html');
+const tests = await readdir('tests').catch(() => []);
+if (tests.length) {
+  await build({ ...common, entryPoints: tests.filter(name => name.endsWith('.test.ts')).map(name => `tests/${name}`), outdir: 'dist/tests', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec'] });
+  await copyFile('dist/server/worker.cjs', 'dist/tests/worker.cjs');
+  await copyFile('apps/server/src/migration.sql', 'dist/tests/migration.sql');
+}

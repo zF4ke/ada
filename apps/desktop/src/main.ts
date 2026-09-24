@@ -1,0 +1,77 @@
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, net, protocol, session, Tray, nativeImage } from 'electron';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { ConversationClient } from './conversation.ts';
+import { LocalStateStore } from './local-state.ts';
+import { ensureServer } from './connection.ts';
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'ada', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+const dataDirectory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
+app.setPath('userData', join(dataDirectory, 'desktop'));
+const ownsInstance = app.requestSingleInstanceLock();
+let window: BrowserWindow | undefined;
+let tray: Tray | undefined;
+let client: ConversationClient | undefined;
+let quitting = false;
+
+function show() { window?.show(); window?.focus(); }
+async function main() {
+  await app.whenReady();
+  Menu.setApplicationMenu(null);
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  protocol.handle('ada', request => {
+    const url = new URL(request.url);
+    if (url.host !== 'app' || !['/index.html','/renderer.js','/renderer.css'].includes(url.pathname)) return new Response(null, { status: 404 });
+    return net.fetch(pathToFileURL(join(__dirname, 'renderer', url.pathname.slice(1))).toString());
+  });
+  const local = new LocalStateStore(join(dataDirectory, 'desktop', 'input.json'));
+  await local.load();
+  const runtimeDirectory = app.isPackaged ? join(process.resourcesPath, 'server') : join(__dirname, '..', 'server');
+  const nodePath = app.isPackaged ? join(runtimeDirectory, 'node.exe') : process.env.ADA_NODE_PATH;
+  if (!nodePath) throw new Error('Start development with npm start so the standalone Node runtime is selected.');
+  client = new ConversationClient(local, () => ensureServer(dataDirectory, nodePath, join(runtimeDirectory, 'main.cjs')));
+  const conversation = client;
+  window = new BrowserWindow({
+    width: 680, height: 440, minWidth: 460, minHeight: 320, show: false,
+    title: 'Ada', frame: false, backgroundColor: '#191a1c',
+    webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  const view = window;
+  view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  view.webContents.on('will-navigate', event => event.preventDefault());
+  view.on('close', event => { if (!quitting) { event.preventDefault(); view.hide(); } });
+  view.webContents.on('render-process-gone', () => { if (!quitting) void view.loadURL('ada://app/index.html'); });
+  const guard = (event: Electron.IpcMainInvokeEvent) => {
+    if (event.sender !== view.webContents || event.senderFrame !== view.webContents.mainFrame || event.senderFrame.url !== 'ada://app/index.html') throw new Error('Invalid desktop sender.');
+  };
+  ipcMain.handle('ada:state', event => { guard(event); return conversation.state(); });
+  ipcMain.handle('ada:draft', (event, text: string) => { guard(event); return local.saveDraft(text); });
+  ipcMain.handle('ada:submit', (event, text: string) => { guard(event); return conversation.submit(text); });
+  ipcMain.handle('ada:retry', event => { guard(event); conversation.retry(); });
+  ipcMain.handle('ada:hide', async event => { guard(event); await local.flush(); view.hide(); });
+  conversation.on('state', state => { if (!view.isDestroyed()) view.webContents.send('ada:state-change', state); });
+  // Tray entry keeps a dismissed window discoverable even if the shortcut is occupied.
+  const icon = nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAIElEQVQ4T2NkYGD4z0ABYBw1gGE0DBhGwwBgNAwYRgMDAF8hAR+L2nQxAAAAAElFTkSuQmCC');
+  tray = new Tray(icon);
+  tray.setToolTip('Ada');
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Ada', click: show }, { type: 'separator' }, { label: 'Quit desktop', click: () => app.quit() }]));
+  tray.on('click', show);
+  globalShortcut.register('CommandOrControl+Shift+Space', () => { if (view.isVisible() && view.isFocused()) view.hide(); else show(); });
+  await view.loadURL('ada://app/index.html');
+  show();
+  conversation.start();
+}
+if (!ownsInstance) app.quit();
+else {
+  app.on('second-instance', show);
+  app.on('activate', show);
+  app.on('window-all-closed', () => { /* The tray owns desktop lifetime. */ });
+  app.on('before-quit', event => {
+    if (quitting) return;
+    event.preventDefault(); quitting = true;
+    globalShortcut.unregisterAll(); tray?.destroy();
+    void client?.dispose().finally(() => app.quit());
+    if (!client) app.quit();
+  });
+  main().catch(error => { dialog.showErrorBox('Ada could not open', error instanceof Error ? error.message : 'Startup failed.'); app.quit(); });
+}

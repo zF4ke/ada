@@ -1,6 +1,6 @@
 # Module contracts and persistence design
 
-Status: engineering design revision 1, continuing the [architecture proposal](README.md). These contracts are proposed implementation choices within the agreed behavior, not runtime-verified guarantees. No application code or migration has been implemented. The [architecture planning issue](https://github.com/zF4ke/ada/issues/9) remains open.
+Status: engineering design revision 1, continuing the [architecture proposal](README.md). The planning issue is closed and the build is in progress. [Conversation continuity](implemented-continuity.md) is the first implemented contract; broader task, knowledge, and recovery contracts below remain planned behavior until their implementation and validation land.
 
 This document makes responsibility, ordering, and failure behavior explicit. Type names describe concepts; they do not mandate a TypeScript class for every record. Internal operations listed below are not all public client endpoints.
 

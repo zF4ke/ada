@@ -13,7 +13,7 @@ The implementation design is specified in:
 - [Runtime and Windows design](runtime-and-desktop.md), including the selected storage stack, provider/executor distinction, toolkit integration, and motion comparison.
 - [Validation and long-history simulations](validation-plan.md), with concrete families and acceptance rules.
 
-These documents select implementation methods and define how to reject or revise them when evidence fails. They do not report completed application simulations or final UI approval.
+These documents select implementation methods and define how to reject or revise them when evidence fails. They do not report completed application simulations or final UI approval. [The implemented continuity walkthrough](implemented-continuity.md) tracks the first real client/server path and its current limits separately from the full proposal.
 
 Build from the repository root with `docs/architecture/build.ps1`. Requires Graphviz, Tectonic, and Poppler for rendering checks. Generated intermediate files go to `tmp/pdfs`; the final PDF goes to `output/pdf`.
 

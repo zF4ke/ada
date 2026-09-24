@@ -1,0 +1,44 @@
+:root { color-scheme: dark; font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif; color: #e6e7e9; background: #191a1c; font-synthesis: none; --muted: #8d9097; --accent: #b6c9be; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, textarea { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.workspace { height: 100dvh; display: grid; grid-template-rows: 52px minmax(0,1fr) auto; border: 1px solid #383a3f; }
+.titlebar { display: flex; align-items: center; justify-content: space-between; padding: 0 18px 0 24px; -webkit-app-region: drag; }
+.identity { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; letter-spacing: -.2px; }
+.mark { display: grid; place-items: center; border: 1px solid #3e4843; color: #bed2c4; background: #29312d; width: 25px; height: 25px; border-radius: 8px; font-family: Georgia, serif; font-style: italic; font-size: 23px; line-height: 1; padding-bottom: 3px; }
+.icon-button { -webkit-app-region: no-drag; width: 32px; height: 32px; color: #92959c; border: none; background: transparent; border-radius: 8px; font-size: 23px; font-weight: 300; }
+.icon-button:hover { background: #2d2f33; }
+.icon-button:active { background: #3b3d43; }
+.conversation { overflow-y: auto; padding: 12px 28px 22px; scrollbar-width: thin; scrollbar-color: #45474e transparent; }
+.empty { height: 100%; display: flex; flex-direction: column; justify-content: center; padding-bottom: 24px; align-items: flex-start; }
+.empty h1 { font-size: 24px; letter-spacing: -.7px; font-weight: 450; margin: 0 0 8px; }
+.empty p { color: var(--muted); font-size: 14px; margin: 0; }
+.messages { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 27px; }
+.message p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; font-size: 15px; margin: 0 0 6px; }
+.receipt { color: var(--muted); font-size: 11px; display: flex; gap: 8px; }
+.receipt time { color: #81858f; font-variant-numeric: tabular-nums; }
+.pending .receipt { color: #cfb981; }
+.compose-area { padding: 0 24px 14px; }
+.composer { background: #222428; border: 1px solid #393c43; border-radius: 12px; box-shadow: 0 2px 8px #00000012; padding: 14px 14px 10px; transition: border-color 150ms ease, box-shadow 150ms ease; }
+.composer:focus-within { border-color: #656e69; box-shadow: 0 0 0 2px #b6c9be08; }
+textarea { display: block; width: 100%; resize: none; border: 0; outline: none; background: transparent; padding: 0; font-size: 14px; line-height: 1.6; color: #e6e7e9; scrollbar-width: thin; }
+textarea::placeholder { color: #8d919b; }
+.composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 12px; }
+.draft-status { color: #92969f; font-size: 11px; }
+.save-button { display: flex; gap: 16px; align-items: center; background: #dadfe0; color: #222628; border: 1px solid #e3e7e8; border-radius: 7px; padding: 7px 12px; font-size: 12px; transition: background 120ms ease; }
+.save-button:hover:enabled { background: #f0f3f4; }
+.save-button:active:enabled { background: #b8c1c3; }
+.save-button:disabled { color: #858a94; border-color: #3b3e45; background: #2f3238; }
+.save-button span { font-size: 16px; line-height: 1; opacity: .65; }
+.footnote { display: flex; align-items: center; gap: 7px; color: #91959e; font-size: 10px; padding: 12px 3px 0; }
+.connection-dot { width: 5px; height: 5px; border-radius: 50%; background: #a9ada6; }
+.connection-dot.connected { background: #6f9275; }
+.connection-dot.disconnected { background: #b89449; }
+.connection-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #d5bd86; font-size: 12px; margin: 0 3px 12px; }
+.connection-note button { background: none; border: 0; color: #c7d2cc; text-decoration: underline; padding: 6px; border-radius: 4px; }
+.error { font-size: 12px; color: #efa29b; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }

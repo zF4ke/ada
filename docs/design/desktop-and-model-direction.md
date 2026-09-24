@@ -9,6 +9,7 @@ Status: initial interaction direction agreed with the owner. Implementation mech
 - Target Windows only initially. The owner has no Mac. A possible Linux port is a much later consideration and should not drive current design work.
 - Smooth spring animations, including the expanding window experience, remain an explicit Windows requirement. Electron's built-in limitations do not justify dropping or degrading that goal. Investigate and verify an appropriate implementation on Windows; the mechanism remains open.
 - Aim for a clean, smooth, restrained, Apple-like experience. The initial window should feel closer to Raycast: compact and centered, with floating panels appearing when useful and smooth spring expansion when more space is needed.
+- The owner explicitly confirmed dark mode during initial implementation. Use a compact centered Raycast-like client with dark neutral surfaces as the default, not a light theme. This is a visual direction, not authorization to copy every Raycast interaction.
 - Use proper reusable hooks and components. The owner likes shadcn/ui; adopting particular components or its lint tool still needs judgment.
 - Let the owner choose which models are available and influence their assignments. Support experimentation and cost awareness without a large matrix of models for narrowly separated functions. This policy can evolve.
 - Preserve the earlier distinction between cost visibility and a spending cap. There is no preset cap on owner-triggered work.

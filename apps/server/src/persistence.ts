@@ -1,0 +1,41 @@
+import { Worker } from 'node:worker_threads';
+import { join } from 'node:path';
+import type { InputCommand, ConversationEvent, Snapshot, RuntimeInfo } from '../../../packages/protocol/src/index.ts';
+import type { StoreRequest } from './worker.ts';
+
+type Request = StoreRequest extends infer R ? R extends StoreRequest ? Omit<R, 'id'> : never : never;
+export class Persistence {
+  private readonly worker: Worker;
+  private nextId = 1;
+  private failure?: Error;
+  private readonly pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
+  readonly ready: Promise<RuntimeInfo>;
+  constructor(path: string) {
+    this.ready = new Promise((resolve, reject) => this.pending.set(0, { resolve: value => resolve(value as RuntimeInfo), reject }));
+    this.worker = new Worker(join(__dirname, 'worker.cjs'), { workerData: { path } });
+    this.worker.on('message', (message: { id: number; value?: unknown; error?: string }) => {
+      const pending = this.pending.get(message.id);
+      this.pending.delete(message.id);
+      if (message.error) pending?.reject(new Error(message.error)); else pending?.resolve(message.value);
+    });
+    const fail = () => {
+      this.failure = new Error('storage_unavailable');
+      for (const pending of this.pending.values()) pending.reject(this.failure);
+      this.pending.clear();
+    };
+    this.worker.on('error', fail);
+    this.worker.on('exit', fail);
+  }
+  private request<T>(request: Request): Promise<T> {
+    if (this.failure) return Promise.reject(this.failure);
+    const id = this.nextId++;
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(id, { resolve: value => resolve(value as T), reject });
+      this.worker.postMessage({ ...request, id });
+    });
+  }
+  accept(command: InputCommand) { return this.request<ConversationEvent>({ kind: 'accept', command }); }
+  snapshot() { return this.request<Snapshot>({ kind: 'snapshot' }); }
+  events(after: number) { return this.request<ConversationEvent[]>({ kind: 'events', after }); }
+  async close() { await this.worker.terminate(); }
+}
