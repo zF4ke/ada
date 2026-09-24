@@ -28,7 +28,7 @@ export function KnowledgeInspector({ id, sequence, onClose }: { id: string; sequ
           <details><summary>Source evidence</summary>{record.links.filter(link => link.span).map((link, index) => <blockquote key={index}>{link.span!.quote}</blockquote>)}</details>
         </article>)}
         {value.error ? <InlineNotice tone="danger">{value.error}</InlineNotice> : ['pending', 'interpreting', 'captured'].includes(value.handling) &&
-          <p className="knowledge-status">{value.handling === 'interpreting' ? 'Interpreting' : 'Saved. Interpretation pending.'}</p>}
+          <p className="knowledge-status">{value.handling === 'captured' ? 'Saved without interpretation.' : value.handling === 'interpreting' ? 'Interpreting' : 'Saved. Interpretation pending.'}</p>}
       </>}
     </div>
   </section>;

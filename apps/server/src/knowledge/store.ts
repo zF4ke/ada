@@ -69,12 +69,22 @@ export class KnowledgeStore {
     if (review) this.db.prepare("INSERT INTO knowledge_review(cause_sequence,record_id,revision_id,reason) VALUES(?,?,?,'new-material')").run(sequence, recordId, revisionId);
     this.db.prepare(`INSERT OR IGNORE INTO knowledge_delivery(task_id,change_sequence) SELECT task_id,? FROM task WHERE status NOT IN ('completed','failed','stopped')`).run(sequence);
     this.db.prepare(`WITH RECURSIVE affected(revision_id) AS (
-      SELECT owner_revision_id FROM knowledge_link WHERE target_record_id=? AND role IN ('derived_from','supports','challenges','qualifies','supersedes')
-      UNION SELECT l.owner_revision_id FROM knowledge_link l JOIN affected a ON l.target_revision_id=a.revision_id
+      SELECT l.owner_revision_id FROM knowledge_link l JOIN knowledge_revision r ON r.revision_id=l.owner_revision_id
+        WHERE l.target_record_id=? AND l.role IN ('derived_from','supports','challenges','qualifies','supersedes')
+        AND (l.target_revision_id<>? OR l.target_revision_id IS NULL AND r.change_sequence<?)
+      UNION SELECT ? WHERE EXISTS (
+        SELECT 1 FROM knowledge_link l JOIN knowledge_record k ON k.record_id=l.target_record_id
+        WHERE l.owner_revision_id=? AND l.role IN ('derived_from','supports','challenges','qualifies','supersedes') AND
+          (l.target_revision_id<>k.current_revision_id OR k.deleted_at IS NOT NULL OR EXISTS (
+            SELECT 1 FROM knowledge_review v WHERE v.revision_id=coalesce(l.target_revision_id,k.current_revision_id)
+              AND v.reason='evidence-changed' AND v.state<>'complete'))
+      )
+      UNION SELECT l.owner_revision_id FROM affected a JOIN knowledge_revision r ON r.revision_id=a.revision_id
+        JOIN knowledge_link l ON l.target_revision_id=a.revision_id OR l.target_revision_id IS NULL AND l.target_record_id=r.record_id
         WHERE l.role IN ('derived_from','supports','challenges','qualifies','supersedes')
     ) INSERT OR IGNORE INTO knowledge_review(cause_sequence,record_id,revision_id,reason)
       SELECT ?,k.record_id,k.current_revision_id,'evidence-changed' FROM knowledge_record k JOIN affected a ON a.revision_id=k.current_revision_id
-      WHERE k.deleted_at IS NULL AND k.record_id<>?`).run(recordId, sequence, recordId);
+      WHERE k.deleted_at IS NULL`).run(recordId, revisionId, sequence, revisionId, revisionId, sequence);
   }
   private receipt(id: string, request: unknown, apply: () => KnowledgeRevision[]): KnowledgeRevision[] {
     if (!validId(id)) invalid('Invalid knowledge command identity.');

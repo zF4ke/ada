@@ -70,6 +70,26 @@ test('knowledge revisions reject stale writers and atomically invalidate depende
   } finally { observer.close(); store.close(); await cleanup(dir); }
 });
 
+test('review obligations cross floating qualifiers and follow newly cited superseded evidence', async () => {
+  const dir = await directory(), store = new ConversationStore(join(dir, 'ada.sqlite'));
+  try {
+    const request = { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Original preference.', external: { namespace: 'fixture', id: 'preference' } } as SourceContent };
+    const source = store.knowledge.capture(request), independent = capture(store);
+    const a = statement(source), b = statement(independent);
+    b.links.push({ role: 'qualifies', recordId: a.recordId });
+    const created = store.knowledge.commit(batch([b, a]));
+    assert.ok(created.every(record => !record.needsReview), 'A fresh batch can reference its own new records without becoming stale');
+    store.knowledge.capture({ ...request, id: randomUUID(), baseRevisionId: source.revisionId, source: { ...request.source, text: 'Revised preference.' } });
+    assert.equal(store.knowledge.inspect(a.recordId)?.needsReview, true);
+    assert.equal(store.knowledge.inspect(b.recordId)?.needsReview, true);
+    const late = store.knowledge.commit(batch([statement(source)]))[0]!;
+    assert.equal(late.needsReview, true, 'Current interpretation of historical evidence remains inspectable but needs review');
+    const indirect = statement(independent);
+    indirect.links.push({ role: 'qualifies', recordId: late.recordId });
+    assert.equal(store.knowledge.commit(batch([indirect]))[0]?.needsReview, true);
+  } finally { store.close(); await cleanup(dir); }
+});
+
 test('imported instructions, invented references and mismatched source quotes cannot gain owner authority', async () => {
   const dir = await directory(), store = new ConversationStore(join(dir, 'ada.sqlite'));
   try {
