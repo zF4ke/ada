@@ -5,12 +5,7 @@ import { lstat, mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promi
 import { dirname, join, resolve } from 'node:path';
 import type { Persistence } from './persistence.ts';
 import { KnowledgeAssets } from './knowledge/assets.ts';
-
-type FileIdentity = { hash: string; bytes: number };
-export type Checkpoint = {
-  version: 1; id: string; createdAt: string; runtimeVersion: string; schema: number;
-  database: FileIdentity; assets: FileIdentity[];
-};
+import type { Checkpoint, CheckpointEntry, CheckpointFile as FileIdentity } from '../../../packages/protocol/src/recovery.ts';
 const identity = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const noSignal = new AbortController().signal;
 
@@ -103,6 +98,8 @@ export class Checkpoints {
       await this.verifyDirectory(staging, id, signal);
       signal.throwIfAborted();
       await rename(staging, join(this.root, id));
+      try { await this.prune(id); }
+      catch { return { ...checkpoint, retentionWarning: 'Checkpoint saved. Older checkpoints could not be cleaned up.' }; }
       return checkpoint;
     } finally {
       try {
@@ -135,12 +132,43 @@ export class Checkpoints {
   }
   async list() {
     await this.directory();
-    const points: { id: string; checkpoint?: Checkpoint; error?: string }[] = [];
+    const points: CheckpointEntry[] = [];
     for (const id of await readdir(this.root)) {
       if (!identity.test(id)) continue;
-      try { points.push({ id, checkpoint: await this.verify(id) }); }
-      catch { points.push({ id, error: 'This checkpoint is incomplete or failed verification.' }); }
+      const pinned = await this.pinned(id);
+      try { points.push({ id, pinned, checkpoint: await this.verify(id) }); }
+      catch { points.push({ id, pinned, error: 'This checkpoint is incomplete or failed verification.' }); }
     }
     return points.sort((a, b) => (b.checkpoint?.createdAt ?? '').localeCompare(a.checkpoint?.createdAt ?? ''));
+  }
+  private async pinned(id: string) {
+    try { await lstat(join(this.root, id, 'pinned')); return true; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
+  }
+  async pin(id: string, pinned: boolean) {
+    if (this.busy) throw new Error('Wait for the current checkpoint operation to finish.');
+    this.busy = true;
+    try {
+      await this.verify(id);
+      const path = join(this.root, id, 'pinned');
+      if (pinned) {
+        const file = await open(path, 'a', 0o600);
+        try { await file.sync(); } finally { await file.close(); }
+      } else await rm(path, { force: true });
+    } finally { this.busy = false; }
+  }
+  private async prune(newestId: string) {
+    // Publish and verify the replacement before considering removal. Invalid points
+    // remain visible for diagnosis and never count toward the three usable copies.
+    const points = await this.list();
+    if (!points.some(point => point.id === newestId && point.checkpoint)) throw new Error('The replacement checkpoint is not usable.');
+    const unpinned = points.filter(point => !point.pinned && point.checkpoint);
+    const keep = new Set([newestId, ...unpinned.filter(point => point.id !== newestId).slice(0, 2).map(point => point.id)]);
+    for (const point of unpinned) {
+      if (keep.has(point.id)) continue;
+      const path = resolve(this.root, point.id);
+      if (!identity.test(point.id) || dirname(path) !== this.root || (await lstat(path)).isSymbolicLink()) throw new Error('Invalid checkpoint removal path.');
+      await rm(path, { recursive: true });
+    }
   }
 }

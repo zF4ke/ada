@@ -56,3 +56,19 @@ test('cancelled or failed checkpoint creation never publishes a partial point or
     await assert.rejects(f.checkpoints.verify('../ada.sqlite'), /identity/);
   } finally { await f.close(); }
 });
+
+test('retention keeps three verified unpinned points and every pinned point', async () => {
+  const f = await fixture();
+  try {
+    const pinned = await f.checkpoints.create(); await f.checkpoints.pin(pinned.id, true);
+    const removed = await f.checkpoints.create();
+    const remaining = [await f.checkpoints.create(), await f.checkpoints.create(), await f.checkpoints.create()];
+    const points = await f.checkpoints.list();
+    assert.equal(points.length, 4); assert.equal(points.find(point => point.id === pinned.id)?.pinned, true);
+    assert.ok(!points.some(point => point.id === removed.id));
+    for (const point of remaining) assert.ok(points.some(item => item.id === point.id && item.checkpoint));
+    await f.checkpoints.pin(pinned.id, false); await f.checkpoints.create();
+    assert.equal((await f.checkpoints.list()).length, 3);
+    assert.ok(!(await f.checkpoints.list()).some(point => point.id === pinned.id));
+  } finally { await f.close(); }
+});

@@ -6,6 +6,7 @@ import type { Task, TaskControl } from './work.ts';
 import type { Handling, HandlingEvent } from './interpretation.ts';
 import type { InputKnowledge, KnowledgeNeighborhood } from './knowledge.ts';
 import type { IndexState } from './retrieval.ts';
+import type { Checkpoint, CheckpointEntry } from './recovery.ts';
 export const maxTextLength = 64_000;
 
 export type InputCommand = {
@@ -35,6 +36,9 @@ export type DesktopState = {
   error?: string;
 };
 export type DesktopBridge = {
+  checkpoints(): Promise<CheckpointEntry[]>;
+  createCheckpoint(id: string): Promise<Checkpoint>;
+  pinCheckpoint(id: string, pinned: boolean): Promise<void>;
   navigation(): Promise<NavigationState>;
   navigate(destination: Destination): Promise<void>;
   onNavigation(listener: (state: NavigationState) => void): () => void;

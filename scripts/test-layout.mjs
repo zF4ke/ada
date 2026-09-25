@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 const directory = await mkdtemp(join(tmpdir(), 'Ada layout '));
 const instanceId = randomUUID(), token = randomBytes(32).toString('hex');
 let modelsAvailable = false, accountingPolls = 0, indexingRetries = 0;
+let checkpointEntries = [];
 const eventClients = new Set();
 const noteId = randomUUID(), replyId = randomUUID();
 const source = 'Summarize the report and keep the original notes.';
@@ -60,6 +61,16 @@ const server = createServer((request, response) => {
     const page = links.slice(0, 6), revisions = new Set([node.revisionId, ...page.flatMap(edge => [edge.from, edge.to])]);
     response.end(JSON.stringify({ focus: { ...node, number: 1, content: { kind: node.kind, text: node.label }, links: [] }, nodes: graphNodes.filter(node => revisions.has(node.revisionId)), edges: page,
       nextCursor: links.length > 6 ? page.at(-1).id : null }));
+  }
+  else if (path === '/v1/checkpoints' && request.method === 'GET') response.end(JSON.stringify(checkpointEntries));
+  else if (path === '/v1/checkpoints' && request.method === 'POST') {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => { const { id } = JSON.parse(body); const checkpoint = { version: 1, id, createdAt: new Date().toISOString(), runtimeVersion: 'fixture', schema: 11, database: { bytes: 250000, hash: 'fixture' }, assets: [] };
+      checkpointEntries = [{ id, checkpoint, pinned: false }, ...checkpointEntries]; response.end(JSON.stringify(checkpoint)); });
+  }
+  else if (path === '/v1/checkpoints/pin') {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => { const { id, pinned } = JSON.parse(body); checkpointEntries = checkpointEntries.map(entry => entry.id === id ? { ...entry, pinned } : entry); response.end('{}'); });
   }
   else if (path === '/v1/models/costs') response.end(JSON.stringify({ observedAt: new Date().toISOString(), since: '2026-09-25T00:00:00Z', dayStart: '2026-09-25T00:00:00Z',
     today: { usd: .00423, requests: 5, known: 3, unknown: 1, pending: 1 }, total: { usd: 1.26423, requests: 35, known: 33, unknown: 1, pending: 1 },
@@ -332,6 +343,17 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Test selected model', exact: true }).isDisabled(), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/zen-connection.png' });
+  await rail.getByRole('button', { name: 'Recovery', exact: true }).click();
+  await page.getByText('No checkpoints yet.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Create checkpoint', exact: true }).click();
+  await page.getByText('Checkpoint saved and verified.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Pin checkpoint', exact: true }).click();
+  await page.getByRole('button', { name: 'Unpin checkpoint', exact: true }).waitFor();
+  assert.equal(checkpointEntries[0].pinned, true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.ok(await page.locator('.recovery-list button').evaluate(button => innerWidth - button.getBoundingClientRect().right) >= 23);
+  assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');
+  await page.screenshot({ path: 'tmp/desktop/recovery-narrow.png' });
   await rail.getByRole('button', { name: 'Costs', exact: true }).click();
   await page.getByRole('heading', { name: 'Costs', exact: true }).waitFor();
   await page.getByText('Total recorded', { exact: true }).waitFor();

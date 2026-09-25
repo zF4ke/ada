@@ -79,6 +79,13 @@ export class ConversationClient extends EventEmitter {
     this.runner = this.run().finally(() => { this.runner = undefined; });
   }
   retry() { this.problem = undefined; this.start(); this.requestController?.abort(); }
+  async checkpointRequest(path = '', payload?: unknown): Promise<unknown> {
+    const response = await this.request(`/v1/checkpoints${path}`, payload === undefined ? {} : {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    if (!response.ok) throw new Error('Checkpoint operation failed.');
+    return response.json();
+  }
   async modelRequest<T>(path: string, payload?: unknown, post = false): Promise<T> {
     const response = await this.request(`/v1/models${path}`, { ...(post ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload ?? {}) } : {}),
       signal: AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(45_000)]) });

@@ -1,0 +1,54 @@
+import { useEffect, useRef, useState } from 'react';
+import type { CheckpointEntry } from '../../../../packages/protocol/src/recovery.ts';
+import { Icon, IconButton, InlineNotice } from './design-system/components.tsx';
+import './recovery.css';
+
+function size(bytes: number) { return bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`; }
+export function Recovery() {
+  const [entries, setEntries] = useState<CheckpointEntry[]>();
+  const [busy, setBusy] = useState(false), [error, setError] = useState<string>(), [notice, setNotice] = useState<string>();
+  const pendingId = useRef<string>(undefined);
+  const refresh = async () => { setEntries(await window.ada.checkpoints()); };
+  useEffect(() => {
+    let alive = true;
+    void window.ada.checkpoints().then(value => { if (alive) setEntries(value); }).catch(() => { if (alive) setError('Could not load checkpoints.'); });
+    return () => { alive = false; };
+  }, []);
+  async function create() {
+    if (busy) return;
+    setBusy(true); setError(undefined); setNotice(undefined);
+    pendingId.current ??= crypto.randomUUID();
+    try {
+      const point = await window.ada.createCheckpoint(pendingId.current);
+      pendingId.current = undefined;
+      setNotice(point.retentionWarning ?? 'Checkpoint saved and verified.');
+      await refresh();
+    } catch { setError('Could not finish the checkpoint. Try again.'); }
+    finally { setBusy(false); }
+  }
+  async function pin(entry: CheckpointEntry) {
+    setBusy(true); setError(undefined);
+    try { await window.ada.pinCheckpoint(entry.id, !entry.pinned); await refresh(); }
+    catch { setError('Could not update this checkpoint.'); }
+    finally { setBusy(false); }
+  }
+  return <div className="recovery-content">
+    <div className="recovery-heading"><h2>Checkpoints</h2><button className="recovery-create" disabled={busy} onClick={() => void create()}>
+      <Icon name={busy ? 'refresh' : 'checkpoint'} className={busy ? 'recovery-working' : ''} />{busy ? 'Working…' : 'Create checkpoint'}
+    </button></div>
+    <p className="recovery-description">Keeps the latest three, plus anything you pin.</p>
+    {error && <InlineNotice tone="danger"><span>{error}</span><button disabled={busy} onClick={() => {
+      if (pendingId.current) void create(); else { setError(undefined); void refresh().catch(() => setError('Could not load checkpoints.')); }
+    }}>Retry</button></InlineNotice>}
+    {notice && <p className="recovery-notice" role="status"><Icon name="check" />{notice}</p>}
+    {!entries && !error && <p className="recovery-empty" role="status">Checking local copies…</p>}
+    {entries?.length === 0 && <p className="recovery-empty">No checkpoints yet.</p>}
+    {Boolean(entries?.length) && <ul className="recovery-list" aria-label="Saved checkpoints">{entries!.map(entry => <li key={entry.id}>
+      <Icon name="checkpoint" className={entry.error ? 'recovery-invalid' : 'recovery-verified'} />
+      <div className="recovery-record"><span>{entry.checkpoint ? new Date(entry.checkpoint.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Unavailable checkpoint'}</span>
+        <small>{entry.error ?? `${size(entry.checkpoint!.database.bytes + entry.checkpoint!.assets.reduce((sum, asset) => sum + asset.bytes, 0))} / Verified`}</small>
+      </div>
+      <IconButton icon="pin" label={entry.pinned ? 'Unpin checkpoint' : 'Pin checkpoint'} aria-pressed={entry.pinned} disabled={busy || Boolean(entry.error)} onClick={() => void pin(entry)} />
+    </li>)}</ul>}
+  </div>;
+}

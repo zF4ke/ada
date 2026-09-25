@@ -10,6 +10,7 @@ const entries: { id: NavigationState['destination']; label: string; icon: IconNa
   { id: 'conversation', label: 'Conversation', icon: 'conversation' },
   { id: 'tasks', label: 'Tasks', icon: 'tasks' },
   { id: 'costs', label: 'Costs', icon: 'costs' },
+  { id: 'recovery', label: 'Recovery', icon: 'checkpoint' },
 ];
 
 export function NavigationRail() {
@@ -30,7 +31,7 @@ export function NavigationRail() {
       event.preventDefault();
       const buttons = [...event.currentTarget.querySelectorAll('button')];
       const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-      const next = event.key === 'Home' ? 0 : event.key === 'End' ? 2 : (index + (event.key === 'ArrowDown' ? 1 : 2)) % 3;
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? entries.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : entries.length - 1)) % entries.length;
       buttons[next]?.focus();
     }
   }}>

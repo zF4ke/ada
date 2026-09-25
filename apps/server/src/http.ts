@@ -65,9 +65,13 @@ export async function startServer(dataDirectory: string) {
       } else if (request.method === 'GET' && url.pathname === '/v1/checkpoints') {
         answer(response, 200, await checkpoints.list());
       } else if (request.method === 'POST' && url.pathname === '/v1/checkpoints') {
-        const body = await readJson(request);
-        if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length) throw new ModelError('invalid_request', 'Checkpoint creation takes no options.');
-        answer(response, 200, await checkpoints.create());
+        const body = await readJson(request) as { id?: unknown };
+        if (!body || typeof body !== 'object' || typeof body.id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(body.id) || Object.keys(body).some(key => key !== 'id')) throw new ModelError('invalid_request', 'Invalid checkpoint request.');
+        answer(response, 200, await checkpoints.create(undefined, body.id));
+      } else if (request.method === 'POST' && url.pathname === '/v1/checkpoints/pin') {
+        const body = await readJson(request) as { id?: unknown; pinned?: unknown };
+        if (!body || typeof body !== 'object' || typeof body.id !== 'string' || typeof body.pinned !== 'boolean' || Object.keys(body).some(key => !['id', 'pinned'].includes(key))) throw new ModelError('invalid_request', 'Invalid checkpoint pin request.');
+        await checkpoints.pin(body.id, body.pinned); answer(response, 200, {});
       } else if (request.method === 'GET' && url.pathname === '/v1/tasks') {
         answer(response, 200, await work.snapshot());
       } else if (request.method === 'POST' && url.pathname === '/v1/tasks/command') {
