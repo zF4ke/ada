@@ -39,9 +39,8 @@ export const workTools = [
 export type ToolExecution = { outcome: 'succeeded' | 'failed' | 'cancelled' | 'uncertain'; released: boolean; value: unknown };
 
 export class LocalTools {
-  private checkpoints?: Checkpoints;
   private readonly validators = new Map(workTools.map(schema => [schema.function.name, new Ajv({ strict: false }).compile(schema.function.parameters)]));
-  constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly browsers = new BrowserTools(), private readonly screen = new ScreenTools()) {}
+  constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly browsers = new BrowserTools(), private readonly screen = new ScreenTools(), private checkpoints?: Checkpoints) {}
   async close() { this.screen.retainOnly(new Set()); await this.browsers.closeAll(); }
   async retainBrowsers(taskIds: Set<string>) { this.screen.retainOnly(taskIds); await this.browsers.retainOnly(taskIds); }
   workspace(taskId: string) { return new WorkspaceFiles(join(this.directory, 'workspaces', taskId)); }

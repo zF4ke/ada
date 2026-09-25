@@ -8,6 +8,7 @@ import { Persistence } from '../apps/server/src/persistence.ts';
 import { ConversationStore } from '../apps/server/src/store.ts';
 import { KnowledgeAssets } from '../apps/server/src/knowledge/assets.ts';
 import { Checkpoints } from '../apps/server/src/checkpoints.ts';
+import { startServer } from '../apps/server/src/http.ts';
 
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), 'Ada checkpoint café '));
@@ -71,4 +72,26 @@ test('retention keeps three verified unpinned points and every pinned point', as
     assert.equal((await f.checkpoints.list()).length, 3);
     assert.ok(!(await f.checkpoints.list()).some(point => point.id === pinned.id));
   } finally { await f.close(); }
+});
+
+test('authenticated checkpoint requests are retry-stable and expose verified pin state', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada checkpoint café '));
+  const server = await startServer(directory);
+  try {
+    const base = `http://127.0.0.1:${server.connection.port}/v1/checkpoints`;
+    assert.equal((await fetch(base)).status, 401);
+    const headers = { Authorization: `Bearer ${server.connection.token}`, 'Content-Type': 'application/json' };
+    const id = randomUUID(), create = () => fetch(base, { method: 'POST', headers, body: JSON.stringify({ id }) });
+    const first = await create(); assert.equal(first.status, 200); const checkpoint = await first.json();
+    assert.deepEqual(await (await create()).json(), checkpoint);
+    const pin = await fetch(`${base}/pin`, { method: 'POST', headers, body: JSON.stringify({ id, pinned: true }) });
+    assert.equal(pin.status, 200);
+    const points = await (await fetch(base, { headers })).json() as { id: string; pinned: boolean }[];
+    assert.equal(points.length, 1); assert.equal(points[0]?.pinned, true);
+    assert.equal((await fetch(base, { method: 'POST', headers, body: JSON.stringify({ id: '../outside' }) })).status, 400);
+  } finally {
+    await server.close();
+    assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada checkpoint café '));
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
 });
