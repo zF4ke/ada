@@ -16,6 +16,7 @@ import type { SemanticIndex } from '../knowledge/indexer.ts';
 import { delegationTools, delegationToolNames, validateDelegation } from './delegation.ts';
 import { browserToolNames } from './browser.ts';
 import { ImageInspector, imageResult } from './images.ts';
+import { screenToolNames } from './screen.ts';
 
 type Continuation = {
   version: 1; step: string; stage: 'model' | 'tools'; messages: ChatMessage[];
@@ -212,9 +213,9 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];
-    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || ['revise_knowledge', 'import_sources', 'import_image', 'inspect_image'].includes(proposal.name))) {
+    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || screenToolNames.has(proposal.name) || ['revise_knowledge', 'import_sources', 'import_image', 'inspect_image'].includes(proposal.name))) {
       for (const proposal of state.proposals!) messages.push({ role: 'tool', tool_call_id: proposal.id,
-        content: JSON.stringify({ error: 'Use each knowledge or coordination tool alone. This entire batch was rejected before dispatch.' }) });
+        content: JSON.stringify({ error: 'Use knowledge, image, screen, and coordination tools individually. This entire batch was rejected before dispatch.' }) });
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
     }
     for (const proposal of state.proposals ?? []) {
@@ -329,6 +330,11 @@ export class WorkCoordinator extends EventEmitter {
           } else if (proposal.name === 'import_sources') {
             const value = await this.tools.importSources(this.persistence, claim, attempt.id, proposal.arguments, signal);
             execution = { outcome: 'succeeded' as const, released: true, value };
+          } else if (screenToolNames.has(proposal.name)) {
+            execution = await this.tools.screenOperation(this.persistence, task.id, attempt.id, proposal.name, proposal.arguments, signal, async () => {
+              if (signal.aborted) return false;
+              await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
+            });
           } else if (proposal.name === 'import_image') {
             execution = await this.tools.importImage(this.persistence, task.id, proposal.arguments, signal, async () => {
               if (signal.aborted) return false;

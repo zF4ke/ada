@@ -33,6 +33,8 @@ if (tests.length) {
   await copyFile('dist/server/browser-host.cjs', 'dist/tests/browser-host.cjs');
   await copyFile('dist/server/AdaJob.exe', 'dist/tests/AdaJob.exe');
   await copyFile('dist/server/AdaJob.exe.config', 'dist/tests/AdaJob.exe.config');
+  await copyFile('dist/server/AdaScreen.exe', 'dist/tests/AdaScreen.exe');
+  await copyFile('dist/server/AdaScreen.exe.config', 'dist/tests/AdaScreen.exe.config');
   await build({ ...common, entryPoints: ['tests/fixtures/browser-owner-crash.ts'], outfile: 'dist/tests/browser-owner-crash.cjs', external: ['playwright-core'] });
   await copyFile('apps/server/src/migration.sql', 'dist/tests/migration.sql');
   await copyFile('apps/server/src/migration-2.sql', 'dist/tests/migration-2.sql');

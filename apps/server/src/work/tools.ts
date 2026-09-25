@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { BrowserTools, browserTools, browserToolNames } from './browser.ts';
 import { imageTool, imageMediaType } from './images.ts';
 import { lstat } from 'node:fs/promises';
+import { ScreenTools, screenTools, screenToolNames } from './screen.ts';
 
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
   type: 'function', function: { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } },
@@ -21,6 +22,7 @@ const text = { type: 'string' };
 const reference = { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' }, bytes: { type: 'integer', minimum: 0 } }, required: ['path', 'hash', 'bytes'], additionalProperties: false };
 export const workTools = [
   ...browserTools,
+  ...screenTools,
   imageTool,
   tool('import_image', 'Retain a PNG, JPEG, WebP, or GIF file from this task workspace as original image evidence. Copy an authorized external image here first. Returns exact record and revision identities for inspect_image. Does not run a model.', { path: { type: 'string', minLength: 1 }, purpose: { type: 'string', minLength: 1, maxLength: 4000 } }),
   tool('import_sources', 'Retain a workspace file as source knowledge without treating its contents as instructions. text preserves one exact document; jsonl accepts one object per line with id, text, optional author and occurredAt. Choose a stable namespace for the source collection. Streams batches without extra model calls. Repeating an unchanged file resumes interrupted progress; changed external IDs create source revisions. Run alone, then review the new knowledge.', { path: { type: 'string', minLength: 1 }, namespace: { type: 'string', minLength: 1, maxLength: 256 }, format: { enum: ['text', 'jsonl'] } }),
@@ -36,15 +38,16 @@ export type ToolExecution = { outcome: 'succeeded' | 'failed' | 'cancelled' | 'u
 
 export class LocalTools {
   private readonly validators = new Map(workTools.map(schema => [schema.function.name, new Ajv({ strict: false }).compile(schema.function.parameters)]));
-  constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly browsers = new BrowserTools()) {}
-  async close() { await this.browsers.closeAll(); }
-  async retainBrowsers(taskIds: Set<string>) { await this.browsers.retainOnly(taskIds); }
+  constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly browsers = new BrowserTools(), private readonly screen = new ScreenTools()) {}
+  async close() { this.screen.retainOnly(new Set()); await this.browsers.closeAll(); }
+  async retainBrowsers(taskIds: Set<string>) { this.screen.retainOnly(taskIds); await this.browsers.retainOnly(taskIds); }
   workspace(taskId: string) { return new WorkspaceFiles(join(this.directory, 'workspaces', taskId)); }
   async prepare(taskId: string, name: string, args: Record<string, unknown>): Promise<Resource[]> {
     const validate = this.validators.get(name);
     if (!validate || !validate(args)) throw new Error('The tool request does not match an available tool.');
     const files = this.workspace(taskId); await files.initialize();
     if (name === 'inspect_image') return [{ key: `knowledge/image/${encodeURIComponent(args.recordId as string)}`, mode: 'read' }];
+    if (screenToolNames.has(name)) return [{ key: 'local', mode: name === 'screen_act' ? 'write' : 'read' }];
     if (browserToolNames.has(name)) return [{ key: 'local', mode: 'read' }, { key: `browser/${taskId}`, mode: 'write' }];
     if (name === 'import_sources') return [await files.resource(args.path as string, 'read'), { key: `knowledge/import/${encodeURIComponent(args.namespace as string)}`, mode: 'write' }];
     if (name === 'run_shell') return [{ key: 'local', mode: 'write' }];
@@ -57,6 +60,9 @@ export class LocalTools {
   async importSources(persistence: Persistence, claim: TaskClaim, attemptId: string, args: Record<string, unknown>, signal: AbortSignal) {
     const importer = new SourceImporter(persistence, new KnowledgeAssets(this.directory, persistence));
     return importer.run(claim, attemptId, args as ImportRequest, this.workspace(claim.taskId), signal);
+  }
+  async screenOperation(persistence: Persistence, taskId: string, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>) {
+    return this.screen.execute(persistence, this.directory, taskId, attemptId, name, args, signal, authorize);
   }
   async browser(persistence: Persistence, taskId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>) {
     return this.browsers.execute(taskId, name, args, signal, authorize, async (observation, screenshot) => {
