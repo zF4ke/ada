@@ -132,6 +132,8 @@ Inspect empty and populated views, adjacent and long messages, multiline input, 
 The owner has accepted the overall direction, not every future component or the entire Windows validation matrix. Pinned panels, the model picker, mixed-DPI behavior, and long-cycle motion checks remain open in [the Windows UI ticket](https://github.com/zF4ke/ada/issues/28).
 ## Task status and controls
 
+While Ada interprets a message, show a separate compact "Thinking…" row immediately below it. Three staggered dots provide continuous visible activity. Keep the saved checkmark and time together in the receipt; they describe storage, not processing. The activity row enters and leaves gently, disappears when handling ends, and stays static under reduced motion. Dismissed history does not show live activity.
+
 The document icon beside a source opens its details. Keep the original text separate from Ada's interpretation and disclose evidence on demand. This panel is for occasional inspection, not required graph maintenance. Preserve the top composer, use the existing panel tokens, and restore focus to the source control when Escape closes it. Capture and processing errors stay visible without turning every quiet note into a reply.
 
 Replies appear below the source they answer, with a small Ada label and the same text measure as other messages. Quiet capture adds no empty reply or placeholder. Interpretation failures explain the problem beside a Retry action. The saved checkmark always means receipt, independently of handling.
@@ -147,6 +149,12 @@ Task rows use the existing divided list and glass panel tokens. Show the task's 
 Keep pending controls distinct from committed intent. Show "Stop pending" while a saved control has not reached the server; "Stopping" means stop intent is committed but cleanup remains. A note's dismiss control does not belong to this task-control system. Never label source capture as task completion.
 
 ## UI drift correction, 2026-09-25
+
+### Navigation proposal
+
+The owner asked how to reach spending and other views, and sketched a detached vertical rail to the left of the launcher. Proposed destinations are Conversation, Tasks, Costs, and Settings. Keep the rail compact, use labelled tooltips and keyboard focus, and animate the active indicator. View changes must preserve the composer draft and task target. A detached rail needs native focus, window movement, hiding, display-edge and scaling checks before delivery. This navigation and the Costs view are not implemented yet.
+
+The proposed Costs view shows today's observed spend, total recorded spend, and a model breakdown. Account for embeddings as well as chat. Separate missing accounting from known zero costs and show pending requests explicitly. Totals must state their recorded coverage; an unknown-cost attempt cannot silently count as free.
 
 The owner rejected unanimated panels, cramped right edges, default browser controls and feature settings added without a coherent layout. New features must compose the shared controls above. A new setting is not finished because its data is wired up. Review its collapsed, expanded, hover, focus and narrow states in the packaged client, and keep default copy brief.
 

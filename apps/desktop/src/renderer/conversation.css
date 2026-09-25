@@ -7,7 +7,14 @@
 .task-target { display: flex; align-items: center; gap: var(--space-2); margin: 0 var(--space-6) var(--space-3); color: var(--text-muted); font-size: var(--text-meta-size); }
 .task-target > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .task-target .icon-button { flex-shrink: 0; width: 24px; height: 24px; margin-left: auto; }
-.interpreting .ui-icon { color: var(--text-muted); }
+.thinking-row { overflow: hidden; }
+.thinking-row > div { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: var(--space-3) var(--space-6); border-top: 1px solid var(--border-divider); color: var(--text-link); font-size: var(--text-status-size); line-height: 20px; }
+.thinking-dots { display: inline-flex; align-items: center; gap: 4px; height: 20px; flex-shrink: 0; }
+.thinking-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: thinking-wave 1.1s ease-in-out infinite; }
+.thinking-dots i:nth-child(2) { animation-delay: .14s; }
+.thinking-dots i:nth-child(3) { animation-delay: .28s; }
+@keyframes thinking-wave { 0%, 65%, 100% { transform: translateY(1px); opacity: .35; } 30% { transform: translateY(-3px); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .thinking-dots i { animation: none; opacity: .8; } }
 .dismissed-panel { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border-divider); scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
 .dismissed-panel h2 { margin: 0; padding: var(--space-4) var(--space-6) var(--space-2); color: var(--text-muted); font-size: var(--text-status-size); font-weight: 500; }
 .dismissed-empty { padding: 0 var(--space-6); color: var(--text-muted); font-size: var(--text-status-size); }

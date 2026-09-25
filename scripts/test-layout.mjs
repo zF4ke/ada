@@ -11,12 +11,13 @@ import assert from 'node:assert/strict';
 const directory = await mkdtemp(join(tmpdir(), 'Ada layout '));
 const instanceId = randomUUID(), token = randomBytes(32).toString('hex');
 let modelsAvailable = false, accountingPolls = 0, indexingRetries = 0;
+const eventClients = new Set();
 const noteId = randomUUID(), replyId = randomUUID();
 const source = 'Summarize the report and keep the original notes.';
 const conversation = { version: 1, sequence: 2,
   messages: [{ kind: 'input.accepted', commandId: noteId, sequence: 1, handling: 'pending', receivedAt: new Date().toISOString(), content: 'I prefer a compact reading view.' },
     { kind: 'input.accepted', commandId: replyId, sequence: 2, handling: 'pending', receivedAt: new Date().toISOString(), content: source }],
-  handling: [{ commandId: noteId, revision: 2, status: 'handled', taskIds: [], consequences: [] },
+  handling: [{ commandId: noteId, revision: 2, status: 'interpreting', taskIds: [], consequences: [] },
     { commandId: replyId, revision: 2, status: 'handled', taskIds: [], consequences: [{ kind: 'reply', text: 'The report compares two approaches. The first is easier to maintain; the second is faster when the collection grows. Your original notes are retained.', span: { start: 0, end: source.length, quote: source } }] }] };
 const model = 'qwen/qwen3.8-27b:free';
 const modelState = { configured: true, connections: { openrouter: true, zen: false }, liveVerified: [], embeddingMetadata: null,
@@ -29,7 +30,7 @@ const modelAttempt = { id: 'accounting-fixture', model, startedAt: new Date().to
 const server = createServer((request, response) => {
   if (request.headers.authorization !== `Bearer ${token}`) { response.writeHead(401); response.end(); return; }
   const path = new URL(request.url, 'http://localhost').pathname;
-  if (path === '/v1/events') { response.writeHead(200, { 'Content-Type': 'text/event-stream' }); response.write(': ready\n\n'); return; }
+  if (path === '/v1/events') { response.writeHead(200, { 'Content-Type': 'text/event-stream' }); response.write(': ready\n\n'); eventClients.add(response); response.on('close', () => eventClients.delete(response)); return; }
   response.setHeader('Content-Type', 'application/json');
   if (path === '/v1/health') response.end(JSON.stringify({ version: 1, instanceId }));
   else if (path === '/v1/conversation') response.end(JSON.stringify(conversation));
@@ -196,6 +197,23 @@ try {
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/conversation-handling.png' });
+  await page.getByText('Thinking…', { exact: true }).waitFor();
+  const thinking = await page.locator('.thinking-row').evaluate(async row => {
+    const frames = [];
+    for (let index = 0; index < 25; index++) { await new Promise(requestAnimationFrame); frames.push(getComputedStyle(row.querySelector('i')).transform); }
+    const prior = row.previousElementSibling, label = row.querySelector('div > span:last-child').getBoundingClientRect(), dots = row.querySelector('.thinking-dots').getBoundingClientRect();
+    return { frames: new Set(frames).size, below: row.getBoundingClientRect().top >= prior.getBoundingClientRect().bottom - 1,
+      alignment: Math.abs(label.y + label.height / 2 - dots.y - dots.height / 2), receiptHasActivity: Boolean(prior.querySelector('.receipt [role="status"]')) };
+  });
+  assert.ok(thinking.frames > 10, 'Thinking visibly animates rather than looking stalled');
+  assert.ok(thinking.below && thinking.alignment < 1 && !thinking.receiptHasActivity, 'Thinking has its own aligned row separate from the saved receipt');
+  await page.screenshot({ path: 'tmp/desktop/thinking.png' });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await page.locator('.thinking-dots i').first().evaluate(dot => getComputedStyle(dot).animationName), 'none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  conversation.handling[0] = { ...conversation.handling[0], revision: 3, status: 'handled' };
+  for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'input.handled', sequence: 3, handling: conversation.handling[0] })}\n\n`);
+  await page.locator('.thinking-row').waitFor({ state: 'detached' });
   await page.getByLabel('Message', { exact: true }).focus();
   await page.mouse.move(1, 1);
   await page.waitForTimeout(250);
