@@ -264,6 +264,11 @@ try {
   await rail.getByRole('button', { name: 'Costs', exact: true }).click();
   await page.getByText('Total recorded', { exact: true }).waitFor();
   assert.equal(await page.getByRole('alert').count(), 0, 'Costs loads through the real authenticated server and preload');
+  await page.getByLabel('Message', { exact: true }).fill('A note sent while viewing costs.');
+  await page.getByLabel('Message', { exact: true }).press('Enter');
+  await page.getByRole('list', { name: 'Conversation', exact: true }).waitFor();
+  await page.getByText('A note sent while viewing costs.', { exact: true }).waitFor();
+  await rail.waitForFunction(() => document.querySelector('[aria-current]')?.getAttribute('aria-label') === 'Conversation');
   console.log('Task status, durable stop/continue, and renderer reload passed.');
   console.log('Packaged Windows checks passed: native loading, capture, draft reload, dismissal, desktop relaunch, detached server, server crash recovery, isolated renderer.');
 } finally {

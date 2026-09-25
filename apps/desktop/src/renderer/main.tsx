@@ -100,6 +100,7 @@ function App() {
       await window.ada.submit(content, state?.local.draftTargetId);
       setDraft(current => current === content ? '' : current);
       follow.current = true;
+      if (destination !== 'conversation') navigate('conversation');
     } catch { setError('Could not save your input. Your text is still here.'); }
     finally { submissionInFlight.current = false; setSubmitting(false); field.current?.focus(); }
   }
