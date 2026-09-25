@@ -1,0 +1,3 @@
+This is an isolated development fixture for parent/child capability development. Delegate one child task to build, check, and register a reusable toolkit application with id fixture-reading-list. Its state must be an object with a books array. Each book has exactly title and page fields. The child must verify adding books and updating pages with disposable manifest checks, then finish without adding live books.
+
+Wait for that child. In this parent task, inspect the registered capability, use it to add Synthetic Book, set its page to 37, and read authoritative application state to verify the result before finishing. Keep the program small and self-contained. Neither task may use the network or access directories outside its own task workspace. Do not create a UI.

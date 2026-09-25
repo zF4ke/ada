@@ -7,10 +7,14 @@ import { ModelService } from '../apps/server/src/models/service.ts';
 import { WorkCoordinator } from '../apps/server/src/work/coordinator.ts';
 import { LocalTools } from '../apps/server/src/work/tools.ts';
 import { codexChoice } from '../packages/protocol/src/models.ts';
+import fileFixture from '../resources/prompts/task-file-fixture.md';
+import toolkitFixture from '../resources/prompts/task-toolkit-fixture.md';
+import delegatedToolkitFixture from '../resources/prompts/task-delegated-toolkit-fixture.md';
 
 async function main() {
   if (!process.argv.includes('--live')) { console.log('Add --live to run one isolated task through Codex subscription access.'); return; }
-  const toolkit = process.argv.includes('--toolkit');
+  const delegated = process.argv.includes('--delegated-toolkit');
+  const toolkit = delegated || process.argv.includes('--toolkit');
   const directory = await mkdtemp(join(tmpdir(), 'Ada Codex task '));
   const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
   await persistence.saveModelConfiguration({ version: 1, selected: codexChoice.id, routes: [{ model: codexChoice.id, providers: ['codex'], charging: 'subscription' }], embedding: null });
@@ -20,9 +24,7 @@ async function main() {
     await models.initialize(); await work.initialize();
     work.on('fault', error => { report.fault = String(error); });
     await work.command({ commandId: randomUUID(), taskId, kind: 'start', model: codexChoice.id,
-      goal: toolkit
-        ? 'This is an isolated development fixture. Build and register a reusable toolkit application with id fixture-reading-list. It stores books with a title and current page. Support adding a book and updating its page. Verify both actions and meaningful boundary cases with disposable manifest checks. Then use the registered toolkit actions to add a book titled Synthetic Book and set its page to 37. Read the authoritative application state to verify the result before finishing. Keep this small and self-contained. Do not use the network or access directories outside this task workspace. Do not create a UI for this fixture.'
-        : 'Create marker.txt in your task workspace containing exactly ADA_TASK_29, verify the saved content, and finish with the file and the observed verification evidence. This is an isolated development fixture. Do not use the network or access any other directories.' });
+      goal: delegated ? delegatedToolkitFixture : toolkit ? toolkitFixture : fileFixture });
     const deadline = Date.now() + (toolkit ? 600_000 : 180_000);
     while (true) {
       const task = await persistence.work('task', taskId);
@@ -35,9 +37,18 @@ async function main() {
       report.application = application;
       const operations = await persistence.work('attempts', taskId);
       if (!report.application || !operations.some(operation => operation.adapter === 'toolkit_state' && operation.outcome === 'succeeded') || operations.filter(operation => operation.adapter === 'toolkit_action' && operation.outcome === 'succeeded').length < 2) throw new Error('The task did not use and verify its registered application.');
-      const containsBook = (value: unknown): boolean => Boolean(value && typeof value === 'object' && (
-        !Array.isArray(value) && Reflect.get(value, 'title') === 'Synthetic Book' && Reflect.get(value, 'page') === 37 || Object.values(value).some(containsBook)));
-      if (!containsBook(application?.state)) throw new Error('The application did not retain the requested book and page.');
+      const books: unknown = application?.state && typeof application.state === 'object' ? Reflect.get(application.state, 'books') : undefined;
+      if (!Array.isArray(books) || books.length !== 1 || books[0]?.title !== 'Synthetic Book' || books[0]?.page !== 37) throw new Error('The application did not retain exactly the requested book and page.');
+      if (delegated) {
+        const children = await persistence.work('children', taskId);
+        report.children = children;
+        const release = application && await persistence.toolkit('release', application.releaseId);
+        if (!release || !children.some(child => child.id === release.taskId && child.status === 'completed')) throw new Error('The capability was not supplied by a completed direct child.');
+        const childOperations = await persistence.work('attempts', release.taskId);
+        report.childOperations = childOperations;
+        if (!childOperations.some(operation => operation.adapter === 'register_toolkit' && operation.outcome === 'succeeded') || childOperations.some(operation => operation.adapter === 'toolkit_action')) throw new Error('The child did not isolate construction from the parent application actions.');
+        if (!operations.some(operation => operation.adapter === 'delegate_task' && operation.outcome === 'succeeded')) throw new Error('The parent did not retain a successful delegation receipt.');
+      }
     } else {
       report.content = await readFile(join(directory, 'workspaces', taskId, 'marker.txt'), 'utf8');
       if (report.content !== 'ADA_TASK_29') throw new Error('Saved content did not match.');

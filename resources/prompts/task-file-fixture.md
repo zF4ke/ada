@@ -1,0 +1,1 @@
+Create marker.txt in your task workspace containing exactly ADA_TASK_29, verify the saved content, and finish with the file and the observed verification evidence. This is an isolated development fixture. Do not use the network or access any other directories.
