@@ -2,14 +2,15 @@
 
 :root { font-family: var(--font-ui); color: var(--text-primary); background: transparent; font-synthesis: none; }
 * { box-sizing: border-box; }
-body { margin: 0; overflow: hidden; }
+html, body, #root { height: 100%; overflow: clip; }
+body { margin: 0; }
 button, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; }
 button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* Windows owns the outer radius, outline and shadow. A second CSS frame leaves
    unpainted crescents between the two curves, especially at scaled DPI. */
-.workspace { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--surface-reflection), var(--surface-glass); }
+.workspace { height: 100dvh; display: flex; flex-direction: column; overflow: clip; background: var(--surface-reflection), var(--surface-glass); }
 .compose-area { position: relative; flex: none; background: var(--surface-composer); }
 .workspace[data-models-open=true] .compose-area { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .drag-strip { position: absolute; inset: 0 0 auto; height: 10px; -webkit-app-region: drag; }

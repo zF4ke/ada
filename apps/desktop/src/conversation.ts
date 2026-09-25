@@ -22,6 +22,13 @@ export class ConversationClient extends EventEmitter {
 
   constructor(readonly local: LocalStateStore, private readonly connect: () => Promise<Connection>) { super(); }
   state(): DesktopState { return { connection: this.connectionState, snapshot: this.snapshot, local: this.local.read(), error: this.problem }; }
+  async screenRequest<T>(path: string, payload?: unknown, signal?: AbortSignal): Promise<T> {
+    const response = await this.request(`/v1/screen${path}`, { ...(payload === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }),
+      signal: signal ? AbortSignal.any([signal, this.lifetime.signal, AbortSignal.timeout(22000)]) : undefined });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.message ?? body.error ?? 'Screen sharing is unavailable.');
+    return body as T;
+  }
   private publish() { this.emit('state', this.state()); }
   async submit(content: string, targetTaskId?: string) {
     if (targetTaskId && !this.snapshot.tasks?.some(task => task.id === targetTaskId)) throw new Error('Unknown task.');

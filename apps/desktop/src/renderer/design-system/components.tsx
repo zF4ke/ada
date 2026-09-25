@@ -1,8 +1,10 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode, Ref } from 'react';
 import './components.css';
 
-export type IconName = 'close' | 'send' | 'check' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs' | 'connections' | 'group' | 'checkpoint' | 'pin' | 'trash';
+export type IconName = 'screen' | 'window' | 'close' | 'send' | 'check' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs' | 'connections' | 'group' | 'checkpoint' | 'pin' | 'trash';
 const paths: Record<IconName, string> = {
+  screen: 'M3 4h18v13H3V4ZM8 21h8M12 17v4',
+  window: 'M3 4h18v16H3V4ZM3 9h18M6 6.5h.01M9 6.5h.01',
   trash: 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',
   checkpoint: 'M12 3 4 6v6c0 4 4 7 8 9 4-2 8-5 8-9V6l-8-3Zm-4 9 3 3 5-6',
   pin: 'M8 3h8l-1 6 3 3v2H6v-2l3-3-1-6ZM12 14v7',
@@ -42,6 +44,10 @@ export function IconButton({ label, icon, variant = 'quiet', className = '', typ
   return <button {...props} type={type} className={`icon-button ${variant === 'primary' ? 'icon-button-primary' : ''} ${className}`} aria-label={label} title={label}>
     <Icon name={icon} />
   </button>;
+}
+
+export function TextButton({ icon, children, className = '', type = 'button', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon?: IconName }) {
+  return <button {...props} type={type} className={`text-button ${className}`}>{icon && <Icon name={icon} />}{children}</button>;
 }
 
 /** Secondary receipt/status content is aligned separately from readable text. */

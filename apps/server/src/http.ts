@@ -15,13 +15,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { ToolkitPrograms } from './toolkit/programs.ts';
 import type { ToolkitAction } from '../../../packages/protocol/src/toolkit.ts';
 import { RuntimeReleases, sameRelease, type ReleaseReference } from './self-change/releases.ts';
+import { SharedScreen } from './work/shared-screen.ts';
+import type { ScreenShare, SharedFrame } from '../../../packages/protocol/src/screen-sharing.ts';
 
-async function readJson(request: import('node:http').IncomingMessage) {
+async function readJson(request: import('node:http').IncomingMessage, limit = 400_000) {
   if (request.headers['content-type'] !== 'application/json') throw new ModelError('invalid_request', 'Expected JSON.');
   const chunks: Buffer[] = []; let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 400_000) throw new ModelError('invalid_request', 'Request is too large.');
+    if (size > limit) throw new ModelError('invalid_request', 'Request is too large.');
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
@@ -37,7 +39,8 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
   const instanceId = randomUUID();
   const changes = new EventEmitter();
   changes.setMaxListeners(0);
-  let services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit'), options.suspended).catch(async error => { await persistence.close(); throw error; });
+  const sharedScreen = new SharedScreen();
+  let services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit'), options.suspended, sharedScreen).catch(async error => { await persistence.close(); throw error; });
   changes.on('commit', () => services.indexing.kick());
   let maintenance: Promise<unknown> | undefined, closing = false, runtimeFailed = false, activeWrites = 0;
   let switchingRuntime = false;
@@ -64,7 +67,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       return { id, complete: retained?.state === 'complete', error: retained?.error ?? undefined, affectedCheckpoints };
     } finally {
       if (!closing) {
-        try { services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit')); }
+        try { services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit'), false, sharedScreen); }
         catch (error) { runtimeFailed = true; throw error; }
       }
     }
@@ -79,7 +82,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       changes.emit('commit'); return result;
     } finally {
       if (!closing) {
-        try { services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit')); }
+        try { services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit'), false, sharedScreen); }
         catch (error) { runtimeFailed = true; throw error; }
       }
     }
@@ -96,7 +99,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       answer(response, 401, { error: 'unauthorized' }); return;
     }
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-    const duringMaintenance = ['/v1/input', '/v1/tasks/command', '/v1/events/ack'].includes(url.pathname);
+    const duringMaintenance = ['/v1/input', '/v1/tasks/command', '/v1/events/ack', '/v1/screen/stop', '/v1/screen/frame', '/v1/screen/fail'].includes(url.pathname);
     const trackedWrite = request.method === 'POST' && !duringMaintenance && !['/v1/knowledge/deletion/erase', '/v1/checkpoints/restore'].includes(url.pathname);
     if (trackedWrite) activeWrites++;
     const read = async () => {
@@ -108,6 +111,23 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       if (closing || (maintenance || runtimeFailed) && request.method === 'POST' && !duringMaintenance) throw new ModelError('maintenance', 'Ada is finishing local maintenance. Try again shortly.');
       if (request.method === 'GET' && url.pathname === '/v1/health') {
         answer(response, 200, { version: 1, instanceId, runtime, maintenance: Boolean(maintenance), runtimeFailed, features: ['models', 'tasks', 'interpretation'] });
+      } else if (request.method === 'GET' && url.pathname === '/v1/screen') {
+        answer(response, 200, sharedScreen.state());
+      } else if (request.method === 'GET' && url.pathname === '/v1/screen/next') {
+        const controller = new AbortController();
+        response.once('close', () => controller.abort());
+        answer(response, 200, await sharedScreen.next(url.searchParams.get('id') ?? '', controller.signal));
+      } else if (request.method === 'POST' && url.pathname === '/v1/screen/start') {
+        answer(response, 200, sharedScreen.start(await read() as ScreenShare));
+      } else if (request.method === 'POST' && url.pathname === '/v1/screen/frame') {
+        sharedScreen.deliver(await readJson(request, 12_010_000) as SharedFrame); answer(response, 200, { accepted: true });
+      } else if (request.method === 'POST' && ['/v1/screen/stop', '/v1/screen/fail'].includes(url.pathname)) {
+        const body = await read() as { id: string; requestId?: string };
+        if (!body || typeof body.id !== 'string') throw new ModelError('invalid_request', 'Invalid screen session.');
+        if (url.pathname.endsWith('/stop')) sharedScreen.stop(body.id);
+        else if (typeof body.requestId === 'string') sharedScreen.fail(body.id, body.requestId);
+        else throw new ModelError('invalid_request', 'Invalid frame request.');
+        answer(response, 200, { stopped: true });
       } else if (request.method === 'GET' && url.pathname === '/v1/runtime') {
         const releases = new RuntimeReleases(dataDirectory);
         answer(response, 200, { selection: await releases.selection(), changes: (await releases.switches()).map(({ request, result }) => ({ id: request.id, mode: request.mode, createdAt: request.createdAt, status: result?.status ?? 'pending', error: result?.error })) });
@@ -310,6 +330,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
     resumeRuntime() { switchingRuntime = false; maintenance = undefined; services.resume(); },
     async close() {
       closing = true;
+      sharedScreen.close();
       await maintenance?.catch(() => undefined);
       await services.interpreter.close();
       await services.work.close();

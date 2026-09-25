@@ -1,0 +1,103 @@
+import { _electron as electron } from 'playwright';
+import { build } from 'esbuild';
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+import assert from 'node:assert/strict';
+
+const directory = await mkdtemp(join(tmpdir(), 'Ada sharing '));
+await build({ entryPoints: ['apps/server/src/work/shared-screen.ts'], outfile: join(directory, 'screen.cjs'), bundle: true, platform: 'node', format: 'cjs' });
+const { SharedScreen } = createRequire(import.meta.url)(join(directory, 'screen.cjs'));
+const screens = new SharedScreen(), instanceId = randomUUID(), token = randomBytes(32).toString('hex');
+let frames = 0, starts = 0;
+const server = createServer(async (request, response) => {
+  if (request.headers.authorization !== `Bearer ${token}`) { response.writeHead(401).end(); return; }
+  const url = new URL(request.url, 'http://localhost');
+  const answer = value => { if (!response.destroyed) response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(value)); };
+  try {
+    if (url.pathname === '/v1/health') return answer({ version: 1, instanceId });
+    if (url.pathname === '/v1/conversation') return answer({ version: 1, sequence: 0, messages: [] });
+    if (url.pathname === '/v1/events') { response.writeHead(200, { 'Content-Type': 'text/event-stream' }); response.write(': ready\n\n'); return; }
+    if (url.pathname === '/v1/screen/next') {
+      const controller = new AbortController(); response.once('close', () => controller.abort());
+      return answer(await screens.next(url.searchParams.get('id'), controller.signal));
+    }
+    let body = ''; for await (const chunk of request) body += chunk;
+    const value = body ? JSON.parse(body) : undefined;
+    if (url.pathname === '/v1/screen/start') { starts++; return answer(screens.start(value)); }
+    if (url.pathname === '/v1/screen/stop') { screens.stop(value.id); return answer({}); }
+    if (url.pathname === '/v1/screen/frame') { screens.deliver(value); frames++; return answer({}); }
+    if (url.pathname === '/v1/screen/fail') { screens.fail(value.id, value.requestId); return answer({}); }
+    response.statusCode = 503; answer({ message: 'No model in this fixture.' });
+  } catch (error) { if (!response.destroyed) { response.statusCode = 503; answer({ message: String(error) }); } }
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+await writeFile(join(directory, 'connection.json'), JSON.stringify({ version: 1, instanceId, token, port: server.address().port, pid: process.pid }));
+const env = { ...process.env, ADA_DATA_DIR: directory }; delete env.ELECTRON_RUN_AS_NODE; delete env.OPENROUTER_API_KEY;
+let desktop;
+try {
+  desktop = await electron.launch({ executablePath: resolve(process.env.ADA_PACKAGE_DIR ?? 'release/Ada-screen-sharing', 'Ada.exe'), env });
+  await desktop.firstWindow();
+  let page;
+  for (let index = 0; index < 100; index++) { page = desktop.windows().find(page => page.url() === 'ada://app/index.html'); if (page) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+  assert.ok(page); page.setDefaultTimeout(12000);
+  page.on('console', message => { if (message.type() === 'error') console.error(message.text()); });
+  page.on('pageerror', error => console.error(error));
+  await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
+  await desktop.evaluate(async ({ BrowserWindow }) => {
+    const fixture = new BrowserWindow({ width: 360, height: 240, x: 20, y: 20, title: 'Ada capture fixture', webPreferences: { backgroundThrottling: false } });
+    await fixture.loadURL('data:text/html,<title>Ada capture fixture</title><body style="background:%23006090;color:white;font:28px Segoe UI">Disposable source <span id="count"></span><script>let n=0;setInterval(()=>document.getElementById("count").textContent=++n,100)</script>');
+  });
+  await page.getByRole('button', { name: 'Share screen or window', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Find a screen or window' }).fill('Ada capture fixture');
+  await page.waitForFunction(() => innerHeight > 360);
+  await page.waitForFunction(() => document.querySelector('.screen-source')?.getBoundingClientRect().bottom < innerHeight - 12);
+  assert.equal(await page.locator('.composer').evaluate(element => Math.round(element.getBoundingClientRect().top)), 0, 'Focusing the picker during expansion preserves the composer position');
+  await mkdir('tmp/desktop', { recursive: true });
+  await page.screenshot({ path: 'tmp/desktop/screen-sharing-picker.png' });
+  await page.getByRole('button', { name: 'Ada capture fixture', exact: true }).click();
+  await page.locator('.screen-share-status').waitFor();
+  assert.equal(await page.evaluate(async () => { try { await navigator.mediaDevices.getUserMedia({ audio: true }); return false; } catch { return true; } }), true, 'Sharing does not grant microphone access');
+  assert.equal(starts, 1); assert.equal(frames, 0, 'Starting a share does not request or upload an observation');
+  assert.equal(await page.evaluate(() => document.querySelector('video').srcObject.getAudioTracks().length), 0);
+  const first = await screens.observe(new AbortController().signal);
+  assert.equal(first.share.name, 'Ada capture fixture'); assert.ok(first.frame.width > 0);
+  await mkdir('tmp/desktop', { recursive: true });
+  await page.screenshot({ path: 'tmp/desktop/screen-sharing-active.png' });
+  await page.getByRole('button', { name: 'Hide Ada', exact: true }).click();
+  const hidden = await screens.observe(new AbortController().signal);
+  assert.notEqual(first.frame.jpeg, hidden.frame.jpeg, 'Hidden Ada still receives fresh changing source frames');
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html').show());
+  await page.locator('.screen-share-status').getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('video'));
+  for (let index = 0; index < 50 && screens.state(); index++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(screens.state(), null);
+  await assert.rejects(screens.observe(new AbortController().signal), /No screen/);
+  await page.getByRole('button', { name: 'Share screen or window', exact: true }).click();
+  await page.getByRole('button', { name: 'Ada capture fixture', exact: true }).click();
+  await page.locator('.screen-share-status').waitFor();
+  await page.reload();
+  await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
+  assert.equal(await page.locator('video').count(), 0, 'Reload does not silently resume sharing');
+  for (let index = 0; index < 50 && screens.state(); index++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(screens.state(), null, 'Renderer navigation revokes the server share');
+  await page.getByRole('button', { name: 'Share screen or window', exact: true }).click();
+  await page.getByRole('button', { name: 'Ada capture fixture', exact: true }).click();
+  await page.locator('.screen-share-status').waitFor();
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.getTitle() === 'Ada capture fixture').destroy());
+  await page.locator('.screen-share-status').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('video').count(), 0);
+  console.log('Selected-window capture, fresh frames while Ada is hidden, no audio, no idle uploads, Stop and source closure passed.');
+} catch (error) {
+  const page = desktop?.windows().find(page => page.url() === 'ada://app/index.html');
+  console.error(await page?.locator('body').innerText());
+  throw error;
+} finally {
+  screens.close(); if (desktop) await desktop.close();
+  await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+  assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada sharing '));
+  await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}

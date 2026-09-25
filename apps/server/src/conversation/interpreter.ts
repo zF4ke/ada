@@ -44,7 +44,7 @@ export class ConversationInterpreter extends EventEmitter {
   private dirty = false;
   private suspended = false;
   constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly work: Pick<WorkCoordinator, 'refresh'>,
-    private readonly retrieval?: Pick<SemanticIndex, 'query'>) { super(); }
+    private readonly retrieval?: Pick<SemanticIndex, 'query'>, private readonly sharedScreen?: { state(): import('../../../../packages/protocol/src/screen-sharing.ts').ScreenShare | null }) { super(); }
   kick() {
     if (this.lifetime.signal.aborted || this.suspended) return;
     this.dirty = true;
@@ -70,7 +70,7 @@ export class ConversationInterpreter extends EventEmitter {
           const query = { text: job.content, ...(job.targetId ? { taskId: job.targetId } : {}) };
           const knowledge = await this.persistence.search('query', this.retrieval ? await this.retrieval.query(query, this.lifetime.signal) : query);
           job = await this.persistence.interpretation('prepare', job.commandId, { id: randomUUID(), model: this.models.state().configuration.selected, sessionId: 'conversation-main',
-            messages: [{ role: 'system', content: `${instructions}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, tasks, holds, history, followUps, knowledge }) }], tools: interpretationTools });
+            messages: [{ role: 'system', content: `${instructions}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen: this.sharedScreen?.state() ?? null, tasks, holds, history, followUps, knowledge }) }], tools: interpretationTools });
           this.emit('change');
         }
         await this.step(job);

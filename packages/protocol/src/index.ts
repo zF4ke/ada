@@ -38,6 +38,13 @@ export type DesktopState = {
   error?: string;
 };
 export type DesktopBridge = {
+  screenSources(): Promise<import('./screen-sharing.ts').ScreenSource[]>;
+  selectScreen(id: string): Promise<import('./screen-sharing.ts').ScreenShare>;
+  screenReady(id: string): Promise<void>;
+  stopScreen(id: string): Promise<void>;
+  sendScreenFrame(frame: import('./screen-sharing.ts').SharedFrame | { shareId: string; requestId: string; unavailable: true }): Promise<void>;
+  onScreenFrame(listener: (request: import('./screen-sharing.ts').FrameRequest) => void): () => void;
+  onScreenEnded(listener: (id?: string) => void): () => void;
   toolkit(): Promise<ToolkitApplication[]>;
   runToolkit(command: ToolkitCommand): Promise<void>;
   previewDeletion(roots: string[]): Promise<DeletionPreview>;

@@ -10,6 +10,8 @@ import { attachPresentation } from './presentation.ts';
 import { randomUUID } from 'node:crypto';
 import type { ModelState } from '../../../packages/protocol/src/models.ts';
 import { parseToolkitCommand } from '../../../packages/protocol/src/toolkit.ts';
+import { attachScreenSharing } from './screen-sharing.ts';
+import type { ScreenShare } from '../../../packages/protocol/src/screen-sharing.ts';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'ada', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 const dataDirectory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
@@ -21,6 +23,7 @@ let client: ConversationClient | undefined;
 let localState: LocalStateStore | undefined;
 let quitting = false;
 let readyToQuit = false;
+let screenSharing: ReturnType<typeof attachScreenSharing> | undefined;
 
 function show() { window?.show(); window?.focus(); }
 async function hide() {
@@ -62,6 +65,11 @@ async function main() {
   const guard = (event: Electron.IpcMainInvokeEvent) => {
     if (event.sender !== view.webContents || event.senderFrame !== view.webContents.mainFrame || event.senderFrame.url !== 'ada://app/index.html') throw new Error('Invalid desktop sender.');
   };
+  const updateTray = (share: ScreenShare | null) => {
+    tray?.setToolTip(share ? `Ada · Sharing ${share.name}` : 'Ada');
+    tray?.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Ada', click: show }, ...(share ? [{ label: `Stop sharing ${share.name}`, click: () => { void screenSharing?.stop(); } }] : []), { type: 'separator' }, { label: 'Quit desktop', click: () => app.quit() }]));
+  };
+  screenSharing = attachScreenSharing(view, session.defaultSession, conversation, guard, updateTray);
   ipcMain.handle('ada:state', event => { guard(event); return conversation.state(); });
   ipcMain.handle('ada:toolkit', event => { guard(event); return conversation.toolkit(); });
   ipcMain.handle('ada:toolkit-action', (event, command: unknown) => { guard(event); return conversation.runToolkit(parseToolkitCommand(command)); });
@@ -128,6 +136,7 @@ else {
     void (async () => {
       try {
         await localState?.flush();
+        await screenSharing?.stop();
         await client?.dispose();
         globalShortcut.unregisterAll(); tray?.destroy();
         readyToQuit = true;

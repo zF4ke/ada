@@ -1,3 +1,4 @@
+import { useScreenSharing } from './screen-sharing.tsx';
 import { Costs } from './costs.tsx';
 import { Recovery } from './recovery.tsx';
 import { Toolkit } from './toolkit.tsx';
@@ -20,6 +21,7 @@ declare global { interface Window { ada: DesktopBridge } }
 
 function App() {
   const [state, setState] = useState<DesktopState>();
+  const screenSharing = useScreenSharing(state?.connection === 'connected');
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -125,9 +127,10 @@ function App() {
         </div>
       </form>
       {target && <div className="task-target"><Icon name="reply" /><span>{target.goal}</span><IconButton icon="close" label="Clear task target" onClick={() => void targetTask()} /></div>}
-      <ModelPicker closeRevision={closeModels} connected={state?.connection === 'connected'} onOpenChange={open => { setModelsOpen(open); if (open) { setInspected(undefined); setHistoryOpen(false); } }} trailing={(dismissed.size > 0 || historyOpen) && <IconButton ref={historyTrigger} icon="history" label="Show dismissed inputs" aria-pressed={historyOpen} onClick={() => {
+      <ModelPicker closeRevision={closeModels} connected={state?.connection === 'connected'} onOpenChange={open => { setModelsOpen(open); if (open) { setInspected(undefined); setHistoryOpen(false); } }} trailing={<>{screenSharing.control}{(dismissed.size > 0 || historyOpen) && <IconButton ref={historyTrigger} icon="history" label="Show dismissed inputs" aria-pressed={historyOpen} onClick={() => {
         setInspected(undefined); if (!historyOpen) setHistoryShown(true); setHistoryOpen(current => !current);
-      }} />} />
+      }} />}</>} />
+      {screenSharing.panel}
       {state?.connection === 'disconnected' && <InlineNotice><span>{state.error}</span><button onClick={() => void window.ada.retry()}>Retry</button></InlineNotice>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     </header>

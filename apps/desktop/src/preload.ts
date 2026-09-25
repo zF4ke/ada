@@ -3,6 +3,19 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { DesktopBridge, DesktopState } from '../../../packages/protocol/src/index.ts';
 
 const bridge: DesktopBridge = {
+  screenSources: () => ipcRenderer.invoke('ada:screen-sources'),
+  selectScreen: id => ipcRenderer.invoke('ada:screen-select', id),
+  screenReady: id => ipcRenderer.invoke('ada:screen-ready', id),
+  stopScreen: id => ipcRenderer.invoke('ada:screen-stop', id),
+  sendScreenFrame: frame => ipcRenderer.invoke('ada:screen-frame', frame),
+  onScreenFrame: listener => {
+    const receive = (_event: Electron.IpcRendererEvent, request: import('../../../packages/protocol/src/screen-sharing.ts').FrameRequest) => listener(request);
+    ipcRenderer.on('ada:screen-frame-request', receive); return () => ipcRenderer.removeListener('ada:screen-frame-request', receive);
+  },
+  onScreenEnded: listener => {
+    const receive = (_event: Electron.IpcRendererEvent, id?: string) => listener(id);
+    ipcRenderer.on('ada:screen-ended', receive); return () => ipcRenderer.removeListener('ada:screen-ended', receive);
+  },
   toolkit: () => ipcRenderer.invoke('ada:toolkit'),
   runToolkit: command => ipcRenderer.invoke('ada:toolkit-action', command),
   previewDeletion: roots => ipcRenderer.invoke('ada:deletion-preview', roots),
