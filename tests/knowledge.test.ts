@@ -47,6 +47,34 @@ test('knowledge browsing fills pages with accessible records instead of null ent
   } finally { observer.close(); store.close(); await cleanup(dir); }
 });
 
+test('targeted inspection preserves historical and floating deletion boundaries through cyclic groups', async () => {
+  const dir = await directory(), path = join(dir, 'ada.sqlite'), store = new ConversationStore(path), observer = new Database(path);
+  try {
+    const original = store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import', text: 'Old private text.', external: { namespace: 'fixture-inspection', id: 'document' } } });
+    const revised = store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), baseRevisionId: original.revisionId, source: { kind: 'source', origin: 'import', text: 'New public text.', external: { namespace: 'fixture-inspection', id: 'document' } } });
+    const fixed = store.knowledge.commit(batch([statement(original)]))[0]!;
+    const independent = capture(store, 'owner', 'Keep the current document connected.');
+    const evidence = { role: 'derived_from' as const, recordId: independent.recordId, revisionId: independent.revisionId };
+    const group = (name: string, target: string): KnowledgeChange => ({ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+      content: { kind: 'group', name, purpose: 'Inspect current connected evidence.', abilityEvidence: 'unassessed' }, links: [evidence, { role: 'member', recordId: target }] });
+    const first = store.knowledge.commit(batch([group('First', revised.recordId)]))[0]!;
+    const second = store.knowledge.commit(batch([group('Second', first.recordId)]))[0]!;
+    const firstNext = store.knowledge.commit(batch([{ ...group('First', second.recordId), recordId: first.recordId, baseRevisionId: first.revisionId,
+      links: [evidence, { role: 'member', recordId: second.recordId }, { role: 'member', recordId: revised.recordId }] }]))[0]!;
+    const checkAgainstClosure = () => {
+      const blocked = new Set((observer.prepare('SELECT revision_id AS id FROM knowledge_inaccessible').all() as { id: string }[]).map(row => row.id));
+      for (const ref of [original, revised, fixed, first, firstNext, second]) assert.equal(Boolean(store.knowledge.inspect(ref.recordId, ref.revisionId)), !blocked.has(ref.revisionId), ref.revisionId);
+    };
+    checkAgainstClosure();
+    observer.prepare('UPDATE payload SET deleted_at=?,inline_text=NULL,asset_path=NULL WHERE payload_id=(SELECT content_payload_id FROM knowledge_revision WHERE revision_id=?)').run(new Date().toISOString(), original.revisionId);
+    checkAgainstClosure();
+    assert.equal(store.knowledge.inspect(fixed.recordId), undefined);
+    assert.ok(store.knowledge.inspect(second.recordId), 'A floating reference follows the accessible current revision.');
+    observer.prepare('UPDATE payload SET deleted_at=?,inline_text=NULL,asset_path=NULL WHERE payload_id=(SELECT content_payload_id FROM knowledge_revision WHERE revision_id=?)').run(new Date().toISOString(), revised.revisionId);
+    checkAgainstClosure(); assert.equal(store.knowledge.inspect(second.recordId), undefined);
+  } finally { observer.close(); store.close(); await cleanup(dir); }
+});
+
 test('source identity preserves distinct occurrences and revisions without changing origin', async () => {
   const dir = await directory(), store = new ConversationStore(join(dir, 'ada.sqlite'));
   try {

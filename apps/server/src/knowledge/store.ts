@@ -40,10 +40,19 @@ export class KnowledgeStore {
       r.revision_number AS number,r.base_revision_id AS baseRevisionId,r.change_sequence AS changeSequence,r.origin_kind AS origin,
       r.recorded_at AS recordedAt,r.valid_from AS validFrom,r.valid_until AS validUntil,p.inline_text AS body,r.attributes_json AS attributes
       FROM knowledge_record k JOIN knowledge_revision r ON r.record_id=k.record_id JOIN payload p ON p.payload_id=r.content_payload_id
-      WHERE k.record_id=? AND r.revision_id=coalesce(?,k.current_revision_id) AND k.deleted_at IS NULL AND p.deleted_at IS NULL
-        AND r.revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)`).get(recordId, revisionId ?? null) as
+      WHERE k.record_id=? AND r.revision_id=coalesce(?,k.current_revision_id) AND k.deleted_at IS NULL AND p.deleted_at IS NULL`).get(recordId, revisionId ?? null) as
       Omit<KnowledgeRevision, 'content' | 'links' | 'current' | 'needsReview'> & { currentId: string; body: string; attributes: string } | undefined;
     if (!row) return undefined;
+    // Inspect only this revision's dependencies. Scanning every inaccessible
+    // revision here made indexing N independent sources repeat a corpus scan N times.
+    const inaccessible = this.db.prepare(`WITH RECURSIVE dependencies(revision_id) AS (
+      SELECT ? UNION SELECT coalesce(l.target_revision_id,k.current_revision_id)
+        FROM dependencies d JOIN knowledge_link l ON l.owner_revision_id=d.revision_id
+        JOIN knowledge_record k ON k.record_id=l.target_record_id
+    ) SELECT 1 FROM dependencies d LEFT JOIN knowledge_revision r USING(revision_id)
+      LEFT JOIN knowledge_record k USING(record_id) LEFT JOIN payload p ON p.payload_id=r.content_payload_id
+      WHERE r.revision_id IS NULL OR k.deleted_at IS NOT NULL OR p.payload_id IS NULL OR p.deleted_at IS NOT NULL LIMIT 1`).get(row.revisionId);
+    if (inaccessible) return undefined;
     const { currentId, body, attributes, ...record } = row;
     const links = this.db.prepare(`SELECT target_record_id AS recordId,target_revision_id AS revisionId,role,
       span_start AS start,span_end AS end,span_quote AS quote FROM knowledge_link WHERE owner_revision_id=? ORDER BY ordinal`).all(row.revisionId) as
