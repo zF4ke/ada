@@ -22,9 +22,9 @@ export type Receipt = {
   receivedAt: string;
   handling: 'pending';
 };
-export type InputAcceptedEvent = Receipt & { kind: 'input.accepted'; content: string };
+export type InputAcceptedEvent = Receipt & { kind: 'input.accepted'; content: string; deleted?: true };
 export type ConversationEvent = InputAcceptedEvent | HandlingEvent | { sequence: number; kind: 'task.changed'; task: Task };
-export type Snapshot = { version: 1; sequence: number; messages: InputAcceptedEvent[]; tasks?: Task[]; handling?: Handling[] };
+export type Snapshot = { version: 1; sequence: number; messages: InputAcceptedEvent[]; tasks?: Task[]; handling?: Handling[]; deletedInputs?: string[] };
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
 export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number };
 export type PendingInput = { command: InputCommand; error?: string };
@@ -87,6 +87,11 @@ export function parseInput(value: unknown): InputCommand {
 }
 
 export function mergeEvent(snapshot: Snapshot, event: ConversationEvent): Snapshot {
+  const deletedId = event.kind === 'input.accepted' && event.deleted ? event.commandId : event.kind === 'input.handled' && event.handling.deleted ? event.handling.commandId : undefined;
+  if (deletedId) return { ...snapshot, sequence: Math.max(snapshot.sequence, event.sequence),
+    deletedInputs: [...new Set([...(snapshot.deletedInputs ?? []), deletedId])], messages: snapshot.messages.filter(message => message.commandId !== deletedId),
+    handling: snapshot.handling?.filter(handling => handling.commandId !== deletedId) };
+  if (event.kind !== 'task.changed' && snapshot.deletedInputs?.includes(event.kind === 'input.accepted' ? event.commandId : event.handling.commandId)) return { ...snapshot, sequence: Math.max(snapshot.sequence, event.sequence) };
   if (event.kind === 'input.handled') {
     const handling = snapshot.handling ?? [], prior = handling.find(item => item.commandId === event.handling.commandId);
     return { ...snapshot, sequence: Math.max(snapshot.sequence, event.sequence),

@@ -62,6 +62,7 @@ export class KnowledgeContext {
     const stored = this.db.prepare('SELECT value FROM knowledge_offer WHERE offer_id=?').get(id) as { value: string } | undefined;
     if (!stored) return conflict('Unknown context offer.');
     const offer = JSON.parse(stored.value) as KnowledgeOffer;
+    if (!offer.candidates) return conflict('This context offer was erased.');
     for (const record of [...[...offer.candidates.guidance, ...offer.candidates.candidates].map(item => item.record), ...(offer.previous?.records ?? []), ...(offer.previous?.evidence ?? [])]) {
       if (!this.knowledge.inspect(record.recordId, record.revisionId)) return conflict('An offered source is no longer accessible.');
     }

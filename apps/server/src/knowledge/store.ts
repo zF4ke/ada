@@ -140,6 +140,7 @@ export class KnowledgeStore {
     validateSource(source);
     if (!validId(request.causeId)) invalid('Invalid source cause identity.');
     return this.receipt(request.id, request, () => {
+      if (source.external && this.db.prepare('SELECT 1 FROM erased_source_identity WHERE namespace_hash=? AND external_id_hash=?').get(hash(source.external.namespace), hash(source.external.id))) conflict('That source identity was deleted.');
       const identity = source.external ? this.db.prepare('SELECT record_id AS id FROM source_identity WHERE namespace=? AND external_id=?').get(source.external.namespace, source.external.id) as { id: string } | undefined : undefined;
       const previous = identity ? this.inspect(identity.id) : undefined;
       if (identity && !previous) conflict('That source identity is no longer available.');

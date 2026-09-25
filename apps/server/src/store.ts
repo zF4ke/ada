@@ -1,4 +1,5 @@
 import { KnowledgeExperience } from './knowledge/experience.ts';
+import { KnowledgeDeletion } from './knowledge/deletion.ts';
 import { summarizeCosts } from './models/costs.ts';
 import Database from 'better-sqlite3';
 import * as vector from 'sqlite-vec';
@@ -55,7 +56,7 @@ export class ConversationStore {
         throw new Error('The loaded storage engine does not match the verified runtime.');
       }
       const version = Number(this.database.pragma('user_version', { simple: true }));
-      if (version > 11) throw new Error('This database requires a newer Ada version.');
+      if (version > 12) throw new Error('This database requires a newer Ada version.');
       if (version === 0) this.database.transaction(() => {
         this.database.exec(migration);
         this.database.prepare('INSERT INTO schema_version VALUES (1,?)').run(new Date().toISOString());
@@ -116,6 +117,12 @@ export class ConversationStore {
         this.database.prepare('INSERT INTO schema_version VALUES (11,?)').run(new Date().toISOString());
         this.database.pragma('user_version = 11');
       })();
+      if (version < 12) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-12.sql'), 'utf8'));
+        this.database.prepare('INSERT INTO schema_version VALUES (12,?)').run(new Date().toISOString());
+        this.database.pragma('user_version = 12');
+      })();
+      this.database.pragma('secure_delete = ON');
       this.experience = new KnowledgeExperience(this.database, this.knowledge);
       this.indexing = new KnowledgeIndex(this.database, this.search);
       this.interpretation = new InterpretationStore(this.database, this.work, this.knowledge);
@@ -130,7 +137,7 @@ export class ConversationStore {
       const previous = this.database.prepare('SELECT fingerprint FROM input_command WHERE command_id=?').get(command.commandId) as { fingerprint: string } | undefined;
       if (previous) {
         if (previous.fingerprint !== fingerprint) throw new CommandError('conflict', 'That command identity already belongs to different input.');
-        return this.database.prepare(`${eventQuery} WHERE c.command_id=? AND e.kind='input.accepted'`).get(command.commandId) as InputAcceptedEvent;
+        return this.acceptedEvent('c.command_id=?', command.commandId);
       }
       const now = new Date().toISOString();
       const source = this.knowledge.ownerSource(command);
@@ -143,9 +150,10 @@ export class ConversationStore {
 
   snapshot(): Snapshot {
     return this.database.transaction((): Snapshot => {
-      const messages = this.database.prepare(`${eventQuery} WHERE e.kind='input.accepted' ORDER BY e.sequence`).all() as InputAcceptedEvent[];
+      const messages = this.database.prepare(`${eventQuery} WHERE e.kind='input.accepted' AND p.deleted_at IS NULL ORDER BY e.sequence`).all() as InputAcceptedEvent[];
+      const deletedInputs = (this.database.prepare(`${eventQuery} WHERE e.kind='input.accepted' AND p.deleted_at IS NOT NULL`).all() as InputAcceptedEvent[]).map(row => row.commandId);
       const sequence = (this.database.prepare('SELECT coalesce(max(sequence),0) AS n FROM client_event').get() as { n: number }).n;
-      return { version: 1, sequence, messages, tasks: this.work.snapshot().tasks, handling: this.interpretation.snapshot() };
+      return { version: 1, sequence, messages, tasks: this.work.snapshot().tasks, handling: this.interpretation.snapshot(), ...(deletedInputs.length ? { deletedInputs } : {}) };
     })();
   }
   events(after: number): ConversationEvent[] {
@@ -153,7 +161,11 @@ export class ConversationStore {
       LEFT JOIN task_transition t ON t.sequence=e.task_event_sequence WHERE e.sequence>? ORDER BY e.sequence LIMIT 100`).all(after) as { sequence: number; kind: string; commandId: string | null; value: string | null }[];
     return rows.map(row => row.kind === 'task.changed' ? { kind: 'task.changed', sequence: row.sequence, task: JSON.parse(row.value!) } :
       row.kind === 'input.handled' ? { kind: 'input.handled', sequence: row.sequence, handling: JSON.parse(row.value!) } :
-      this.database.prepare(`${eventQuery} WHERE e.sequence=?`).get(row.sequence) as InputAcceptedEvent);
+      this.acceptedEvent('e.sequence=?', row.sequence));
+  }
+  private acceptedEvent(predicate: 'e.sequence=?' | 'c.command_id=?', value: string | number): InputAcceptedEvent {
+    const row = this.database.prepare(`${eventQuery} WHERE ${predicate} AND e.kind='input.accepted'`).get(value) as InputAcceptedEvent;
+    return row.content === null ? { ...row, content: '', deleted: true } : row;
   }
   acknowledgeEvents(sequence: number) {
     if (!Number.isSafeInteger(sequence) || sequence < 0) throw new CommandError('invalid_input', 'Invalid event cursor.');
@@ -181,6 +193,7 @@ export class ConversationStore {
     return row ? JSON.parse(row.value) as ModelAttempt : undefined;
   }
   beginModelAttempt(attempt: ModelAttempt, fingerprint: string): { attempt: ModelAttempt; created: boolean } {
+    if (this.database.prepare('SELECT 1 FROM erased_model_attempt WHERE attempt_id=?').get(attempt.id)) throw new CommandError('conflict', 'This attempt used deleted context.');
     const prior = this.database.prepare('SELECT fingerprint,value FROM model_attempt WHERE attempt_id=?').get(attempt.id) as { fingerprint: string; value: string } | undefined;
     if (prior) {
       if (prior.fingerprint !== fingerprint) throw new CommandError('conflict', 'That attempt identity already has different input.');
@@ -190,6 +203,10 @@ export class ConversationStore {
     return { attempt, created: true };
   }
   saveModelAttempt(attempt: ModelAttempt) {
+    if (this.database.prepare('SELECT 1 FROM erased_model_attempt WHERE attempt_id=?').get(attempt.id)) {
+      attempt = { ...attempt, text: '', error: 'Content deleted.' };
+      delete attempt.tools; delete attempt.continuation; delete attempt.failure;
+    }
     if (this.database.prepare('UPDATE model_attempt SET value=? WHERE attempt_id=?').run(JSON.stringify(attempt), attempt.id).changes !== 1) throw new Error('Unknown attempt.');
   }
   unreviewedModelCharge(model: string): ModelAttempt | undefined {
@@ -205,5 +222,7 @@ export class ConversationStore {
     this.database.prepare(`UPDATE model_attempt SET value=json_set(value,'$.accountingPending',json('false')) WHERE json_extract(value,'$.accountingPending')=1`).run();
   }
   async backup(destination: string) { await this.database.backup(destination); }
+  deletionPlan(roots: string[]) { return new KnowledgeDeletion(this.database).plan(roots); }
+  eraseKnowledge(id: string, roots: string[], fingerprint: string) { return new KnowledgeDeletion(this.database).erase(id, roots, fingerprint, this.work); }
   close() { this.database.close(); }
 }

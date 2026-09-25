@@ -63,7 +63,7 @@ export class InterpretationStore {
   retry(commandId: string) {
     return this.db.transaction(() => {
       const prior = this.get(commandId);
-      if (!prior || prior.status !== 'failed') throw new CommandError('conflict', 'Only failed interpretation can be retried.');
+      if (!prior || prior.status !== 'failed' || prior.deleted) throw new CommandError('conflict', 'Only retained failed interpretation can be retried.');
       this.db.prepare('UPDATE input_handling SET attempt_id=NULL WHERE command_id=?').run(commandId);
       return this.change(commandId, { status: 'pending', error: undefined });
     })();

@@ -79,6 +79,7 @@ export class WorkStore {
         return JSON.parse(prior.receipt) as Task[];
       }
       const changed: Task[] = [];
+      if (command.kind !== 'stop' && this.db.prepare('SELECT 1 FROM erased_task WHERE task_id=?').get(command.taskId)) conflict('This task used deleted context. Start a new task.');
       if (command.kind === 'start') {
         if (this.task(command.taskId)) conflict('That task already exists.');
         if (typeof command.model !== 'string' || !command.model.length) invalid('Choose a model for the task.');
@@ -311,6 +312,7 @@ export class WorkStore {
     })();
   }
   observe(observation: AttemptObservation) {
+    if (this.db.prepare('SELECT 1 FROM operation_attempt a JOIN operation o USING(operation_id) JOIN erased_task e USING(task_id) WHERE a.attempt_id=?').get(observation.attemptId)) observation = { ...observation, result: { erased: true } };
     if (!uuid(observation.id) || !['succeeded', 'failed', 'cancelled', 'uncertain'].includes(observation.outcome) || typeof observation.released !== 'boolean') invalid('Invalid attempt observation.');
     if (observation.retryAt && (observation.outcome !== 'failed' || !observation.released || !Number.isFinite(Date.parse(observation.retryAt)))) invalid('Invalid retry schedule.');
     return this.db.transaction(() => {

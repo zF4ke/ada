@@ -110,7 +110,7 @@ export class ConversationClient extends EventEmitter {
     });
   }
   private async acknowledgeKnown() {
-    const known = new Set(this.snapshot.messages.map(message => message.commandId));
+    const known = new Set([...this.snapshot.messages.map(message => message.commandId), ...(this.snapshot.deletedInputs ?? [])]);
     if (this.local.read().outbox.some(entry => known.has(entry.command.commandId))) await this.local.acknowledge(known);
   }
   private async run() {
