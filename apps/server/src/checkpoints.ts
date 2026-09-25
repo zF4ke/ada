@@ -5,6 +5,7 @@ import { lstat, mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promi
 import { dirname, join, resolve } from 'node:path';
 import type { Persistence } from './persistence.ts';
 import { KnowledgeAssets } from './knowledge/assets.ts';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { Checkpoint, CheckpointEntry, CheckpointFile as FileIdentity } from '../../../packages/protocol/src/recovery.ts';
 const identity = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const noSignal = new AbortController().signal;
@@ -38,8 +39,9 @@ function databaseContents(path: string) {
     if (db.pragma('integrity_check', { simple: true }) !== 'ok' || foreignKeys.length) throw new Error('The checkpoint database failed integrity checks.');
     const schema = Number(db.pragma('user_version', { simple: true }));
     if (schema < 11 || schema > 12) throw new Error('The checkpoint schema requires a different Ada version.');
+    const imports = schema >= 12 ? "SELECT asset_hash FROM source_import WHERE source_path<>''" : 'SELECT asset_hash FROM source_import';
     const assets = db.prepare(`SELECT hash,bytes FROM managed_asset WHERE hash IN (
-      SELECT hash FROM knowledge_asset UNION SELECT asset_hash FROM source_import) ORDER BY hash`).all() as FileIdentity[];
+      SELECT hash FROM knowledge_asset UNION ${imports}) ORDER BY hash`).all() as FileIdentity[];
     return { schema, assets };
   } finally { db.close(); }
 }
@@ -55,6 +57,7 @@ export class Checkpoints {
     await mkdir(this.root, { recursive: true });
     if ((await lstat(this.root)).isSymbolicLink()) throw new Error('Checkpoint storage cannot be a link.');
   }
+  async whenIdle() { while (this.busy) await delay(10); }
   async create(signal = noSignal, id: string = randomUUID()): Promise<Checkpoint> {
     if (!identity.test(id)) throw new Error('Invalid checkpoint identity.');
     if (this.busy) throw new Error('A checkpoint is already being created.');
@@ -132,11 +135,19 @@ export class Checkpoints {
   }
   async list() {
     await this.directory();
+    const erased = await this.persistence.knowledge('erasedRecords');
     const points: CheckpointEntry[] = [];
     for (const id of await readdir(this.root)) {
       if (!identity.test(id)) continue;
       const pinned = await this.pinned(id);
-      try { points.push({ id, pinned, checkpoint: await this.verify(id) }); }
+      try {
+        const checkpoint = await this.verify(id);
+        const db = new Database(join(this.root, id, 'ada.sqlite'), { readonly: true, fileMustExist: true });
+        let deletedRecords: number;
+        try { deletedRecords = (db.prepare('SELECT count(*) AS n FROM knowledge_record WHERE deleted_at IS NULL AND record_id IN (SELECT value FROM json_each(?))').get(JSON.stringify(erased)) as { n: number }).n; }
+        finally { db.close(); }
+        points.push({ id, pinned, checkpoint, deletedRecords });
+      }
       catch { points.push({ id, pinned, error: 'This checkpoint is incomplete or failed verification.' }); }
     }
     return points.sort((a, b) => (b.checkpoint?.createdAt ?? '').localeCompare(a.checkpoint?.createdAt ?? ''));
@@ -144,6 +155,19 @@ export class Checkpoints {
   private async pinned(id: string) {
     try { await lstat(join(this.root, id, 'pinned')); return true; }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
+  }
+  async remove(id: string) {
+    if (!identity.test(id)) throw new Error('Invalid checkpoint identity.');
+    if (this.busy) throw new Error('Wait for the current checkpoint operation to finish.');
+    this.busy = true;
+    try {
+      await this.directory();
+      const path = resolve(this.root, id);
+      if (dirname(path) !== this.root) throw new Error('Invalid checkpoint removal path.');
+      try { if ((await lstat(path)).isSymbolicLink()) throw new Error('Checkpoint removal cannot follow a link.'); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
+      await rm(path, { recursive: true });
+    } finally { this.busy = false; }
   }
   async pin(id: string, pinned: boolean) {
     if (this.busy) throw new Error('Wait for the current checkpoint operation to finish.');

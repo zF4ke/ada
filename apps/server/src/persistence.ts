@@ -1,4 +1,5 @@
 import type { KnowledgeExperience, ExperienceMethod, ExperienceRequest } from './knowledge/experience.ts';
+import type { DeletionPlan } from './knowledge/deletion.ts';
 import type { KnowledgeImportStore, ImportMethod, ImportStoreRequest } from './knowledge/import-store.ts';
 import type { CostSummary } from '../../../packages/protocol/src/costs.ts';
 import { Worker } from 'node:worker_threads';
@@ -47,6 +48,11 @@ export class Persistence {
   }
   accept(command: InputCommand) { return this.request<InputAcceptedEvent>({ kind: 'accept', command }); }
   backup(destination: string) { return this.request<void>({ kind: 'backup', destination }); }
+  deletionPlan(roots: string[]) { return this.request<DeletionPlan>({ kind: 'deletionPlan', roots }); }
+  deletionReceipt(deletionId: string) { return this.request<{ plan: DeletionPlan; state: 'files_pending' | 'complete'; error: string | null } | undefined>({ kind: 'deletionReceipt', deletionId }); }
+  eraseKnowledge(deletionId: string, roots: string[], fingerprint: string) { return this.request<DeletionPlan>({ kind: 'eraseKnowledge', deletionId, roots, fingerprint }); }
+  pendingDeletionFiles() { return this.request<{ id: string; plan: DeletionPlan }[]>({ kind: 'pendingDeletionFiles' }); }
+  finishDeletionFiles(deletionId: string, error: string | null) { return this.request<boolean>({ kind: 'finishDeletionFiles', deletionId, error }); }
   snapshot() { return this.request<Snapshot>({ kind: 'snapshot' }); }
   events(after: number) { return this.request<ConversationEvent[]>({ kind: 'events', after }); }
   acknowledgeEvents(sequence: number) { return this.request<void>({ kind: 'acknowledgeEvents', sequence }); }

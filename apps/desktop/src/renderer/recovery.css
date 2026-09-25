@@ -6,11 +6,18 @@
 .recovery-create:disabled { opacity: .55; }
 .recovery-description, .recovery-empty { color: var(--text-muted); font-size: 12px; line-height: 1.6; margin: 12px 0; }
 .recovery-list { list-style: none; padding: 0; margin: 16px 0 0; }
-.recovery-list li { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid var(--border-divider); }
+.recovery-list li { padding: 14px 0; border-top: 1px solid var(--border-divider); }
+.recovery-row { display: flex; align-items: center; gap: 8px; }
 .recovery-record { flex: 1; min-width: 0; display: grid; gap: 5px; font-size: 13px; overflow-wrap: anywhere; }
 .recovery-record small { font-size: 11px; color: var(--text-muted); }
 .recovery-verified, .recovery-notice, .recovery-list button[aria-pressed=true] { color: var(--text-success); }
 .recovery-invalid { color: var(--text-warning); }
+.recovery-record .recovery-retained { color: var(--text-warning); }
+.recovery-confirm { display: flex; align-items: center; gap: 12px; padding-top: 12px; font-size: 12px; }
+.recovery-confirm span { flex: 1; }
+.recovery-confirm button { padding: 6px 8px; background: transparent; border: 0; color: var(--text-muted); font: inherit; border-radius: var(--radius-control); }
+.recovery-confirm button:hover { background: var(--surface-row-hover); color: var(--text-primary); }
+.recovery-confirm .recovery-delete { color: var(--text-danger); }
 .recovery-notice { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 14px 0 0; }
 .recovery-working { animation: checkpoint-spin 1s linear infinite; }
 @keyframes checkpoint-spin { to { transform: rotate(360deg); } }

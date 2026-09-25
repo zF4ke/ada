@@ -3,9 +3,12 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { DesktopBridge, DesktopState } from '../../../packages/protocol/src/index.ts';
 
 const bridge: DesktopBridge = {
+  previewDeletion: roots => ipcRenderer.invoke('ada:deletion-preview', roots),
+  eraseKnowledge: request => ipcRenderer.invoke('ada:deletion-erase', request),
   checkpoints: () => ipcRenderer.invoke('ada:checkpoints'),
   createCheckpoint: id => ipcRenderer.invoke('ada:checkpoint-create', id),
   pinCheckpoint: (id, pinned) => ipcRenderer.invoke('ada:checkpoint-pin', id, pinned),
+  removeCheckpoint: id => ipcRenderer.invoke('ada:checkpoint-remove', id),
   navigation: () => ipcRenderer.invoke('ada:navigation-state'),
   navigate: destination => ipcRenderer.invoke('ada:navigate', destination),
   onNavigation: listener => {

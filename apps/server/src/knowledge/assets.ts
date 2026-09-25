@@ -28,6 +28,15 @@ export class KnowledgeAssets {
     if (bytes.length !== expectedBytes || digest(bytes) !== hash) throw new Error('The managed asset failed content verification.');
     return bytes;
   }
+  async remove(hash: string) {
+    const path = this.path(hash);
+    try {
+      await this.directory(hash, false);
+      const stat = await lstat(path);
+      if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Managed asset removal cannot follow a link.');
+      await rm(path);
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  }
   async stage(bytes: Buffer) {
     const hash = digest(bytes), path = this.path(hash), parent = await this.directory(hash, true);
     let exists = false;

@@ -223,6 +223,9 @@ export class ConversationStore {
   }
   async backup(destination: string) { await this.database.backup(destination); }
   deletionPlan(roots: string[]) { return new KnowledgeDeletion(this.database).plan(roots); }
+  deletionReceipt(id: string) { return new KnowledgeDeletion(this.database).receipt(id); }
   eraseKnowledge(id: string, roots: string[], fingerprint: string) { return new KnowledgeDeletion(this.database).erase(id, roots, fingerprint, this.work); }
+  pendingDeletionFiles() { return new KnowledgeDeletion(this.database).pendingFiles(); }
+  finishDeletionFiles(id: string, error: string | null) { return new KnowledgeDeletion(this.database).finishFiles(id, error); }
   close() { this.database.close(); }
 }

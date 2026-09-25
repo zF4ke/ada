@@ -7,6 +7,7 @@ import type { Handling, HandlingEvent } from './interpretation.ts';
 import type { InputKnowledge, KnowledgeNeighborhood } from './knowledge.ts';
 import type { IndexState } from './retrieval.ts';
 import type { Checkpoint, CheckpointEntry } from './recovery.ts';
+import type { DeletionPreview, DeletionRequest, DeletionResult } from './deletion.ts';
 export const maxTextLength = 64_000;
 
 export type InputCommand = {
@@ -36,9 +37,12 @@ export type DesktopState = {
   error?: string;
 };
 export type DesktopBridge = {
+  previewDeletion(roots: string[]): Promise<DeletionPreview>;
+  eraseKnowledge(request: DeletionRequest): Promise<DeletionResult>;
   checkpoints(): Promise<CheckpointEntry[]>;
   createCheckpoint(id: string): Promise<Checkpoint>;
   pinCheckpoint(id: string, pinned: boolean): Promise<void>;
+  removeCheckpoint(id: string): Promise<void>;
   navigation(): Promise<NavigationState>;
   navigate(destination: Destination): Promise<void>;
   onNavigation(listener: (state: NavigationState) => void): () => void;

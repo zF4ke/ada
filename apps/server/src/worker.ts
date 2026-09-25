@@ -12,6 +12,9 @@ import { executeContext, type ContextRequest } from './knowledge/activation.ts';
 import { executeIndex, type IndexRequest } from './knowledge/index-store.ts';
 
 export type StoreRequest = { id: number } & (
+  { kind: 'deletionReceipt'; deletionId: string } |
+  { kind: 'deletionPlan'; roots: string[] } | { kind: 'eraseKnowledge'; deletionId: string; roots: string[]; fingerprint: string } |
+  { kind: 'pendingDeletionFiles' } | { kind: 'finishDeletionFiles'; deletionId: string; error: string | null } |
   { kind: 'backup'; destination: string } |
   { kind: 'accept'; command: InputCommand } | { kind: 'snapshot' } |
   { kind: 'events'; after: number } | { kind: 'acknowledgeEvents'; sequence: number } | { kind: 'close' } |
@@ -28,6 +31,11 @@ try {
     try {
       let value;
       switch (request.kind) {
+        case 'deletionReceipt': value = store.deletionReceipt(request.deletionId); break;
+        case 'deletionPlan': value = store.deletionPlan(request.roots); break;
+        case 'eraseKnowledge': value = store.eraseKnowledge(request.deletionId, request.roots, request.fingerprint); break;
+        case 'pendingDeletionFiles': value = store.pendingDeletionFiles(); break;
+        case 'finishDeletionFiles': value = store.finishDeletionFiles(request.deletionId, request.error); break;
         case 'backup': await store.backup(request.destination); break;
         case 'accept': value = store.accept(request.command); break;
         case 'snapshot': value = store.snapshot(); break;

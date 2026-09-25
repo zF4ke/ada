@@ -27,6 +27,10 @@ function references(value: unknown, identities: Set<string>): boolean {
 /** Determines retained copies from explicit evidence and execution references. */
 export class KnowledgeDeletion {
   constructor(private readonly db: Database.Database) {}
+  receipt(id: string) {
+    const row = this.db.prepare('SELECT plan,state,error FROM knowledge_deletion_job WHERE deletion_id=?').get(id) as { plan: string; state: 'files_pending' | 'complete'; error: string | null } | undefined;
+    return row ? { plan: JSON.parse(row.plan) as DeletionPlan, state: row.state, error: row.error } : undefined;
+  }
   plan(roots: string[]): DeletionPlan {
     if (!Array.isArray(roots) || !roots.length || roots.length > 100 || roots.some(id => !validId(id))) throw new CommandError('invalid_input', 'Choose existing knowledge records to delete.');
     return this.db.transaction(() => {
@@ -43,11 +47,13 @@ export class KnowledgeDeletion {
       const experiences = this.db.prepare('SELECT task_id AS task,record_id AS record,observation_record_id AS observation FROM task_experience').all() as { task: string; record: string; observation: string }[];
       const observations = this.db.prepare('SELECT namespace,record_id AS record FROM source_identity WHERE namespace LIKE ?').all('ada/%') as { namespace: string; record: string }[];
       const assetRows = this.db.prepare('SELECT a.hash,r.record_id AS record FROM knowledge_asset a JOIN knowledge_revision r USING(revision_id)').all() as { hash: string; record: string }[];
+      const imports = this.db.prepare('SELECT i.task_id AS task,i.asset_hash AS hash,x.record_id AS record FROM source_import i JOIN source_import_item x USING(import_id)').all() as { task: string; hash: string; record: string }[];
       let changed = true;
       while (changed) {
         const before = records.size + tasks.size + inputs.size + interpretations.size + replies.size;
         for (const link of links) if (records.has(link.target)) records.add(link.owner);
         for (const owner of owners) if (records.has(owner.record)) inputs.add(owner.id);
+        for (const row of imports) if (records.has(row.record)) tasks.add(row.task);
         const identities = new Set([...records, ...inputs, ...replies, ...tasks, ...revisions.filter(row => records.has(row.recordId)).map(row => row.revisionId)]);
         for (const row of taskRows) if (row.source && inputs.has(row.source) || row.parent && tasks.has(row.parent) || references(row.continuation, identities)) tasks.add(row.id);
         for (const row of offers) if (references(row.value, identities)) tasks.add(row.task);
@@ -60,7 +66,7 @@ export class KnowledgeDeletion {
         changed = records.size + tasks.size + inputs.size + interpretations.size + replies.size !== before;
       }
       const assetHashes = new Set(assetRows.filter(row => records.has(row.record)).map(row => row.hash));
-      for (const row of this.db.prepare(`SELECT i.asset_hash AS hash,x.record_id AS record FROM source_import i JOIN source_import_item x USING(import_id)`).all() as { hash: string; record: string }[]) if (records.has(row.record)) assetHashes.add(row.hash);
+      for (const row of imports) if (records.has(row.record)) assetHashes.add(row.hash);
       const value = { roots: [...new Set(roots)].sort(), records: allRecords.filter(row => records.has(row.recordId)).sort((a, b) => a.recordId.localeCompare(b.recordId)),
         taskIds: [...tasks].sort(), inputIds: [...inputs].sort(), affectedReplyInputIds: [...replies].sort(), interpretationIds: [...interpretations].sort(), assetHashes: [...assetHashes].sort() };
       const through = this.db.prepare('SELECT coalesce(max(sequence),0) AS sequence FROM client_event').get();
@@ -113,6 +119,9 @@ export class KnowledgeDeletion {
       this.db.prepare(`DELETE FROM knowledge_vector WHERE revision_id IN (${revisions})`).run();
       this.db.prepare(`DELETE FROM knowledge_segment WHERE revision_id IN (${revisions})`).run();
       this.db.prepare(`DELETE FROM knowledge_segment_projection WHERE revision_id IN (${revisions})`).run();
+      this.db.prepare(`DELETE FROM knowledge_asset WHERE revision_id IN (${revisions})`).run();
+      this.db.prepare(`UPDATE source_import SET namespace='deleted:'||import_id,source_path='',complete=1 WHERE asset_hash IN (SELECT value FROM json_each(?))`).run(JSON.stringify(plan.assetHashes));
+      this.db.prepare(`UPDATE source_import_item SET external_id='deleted:'||ordinal WHERE record_id IN (${records})`).run();
       this.db.prepare(`UPDATE knowledge_embedding_batch SET state='obsolete',error=NULL,ended_at=? WHERE EXISTS (SELECT 1 FROM json_each(items) WHERE json_extract(value,'$.revisionId') IN (${revisions}))`).run(now);
       this.db.prepare('DELETE FROM knowledge_query_vector').run();
       this.db.prepare(`UPDATE knowledge_review SET state='complete',error=NULL WHERE record_id IN (${records})`).run();
@@ -147,5 +156,20 @@ export class KnowledgeDeletion {
       this.db.prepare('INSERT OR IGNORE INTO knowledge_delivery SELECT task_id,?,\'pending\' FROM task').run(sequence);
       return plan;
     })();
+  }
+  pendingFiles() {
+    return (this.db.prepare("SELECT deletion_id AS id,plan FROM knowledge_deletion_job WHERE state='files_pending' ORDER BY rowid").all() as { id: string; plan: string }[])
+      .map(row => ({ id: row.id, plan: JSON.parse(row.plan) as DeletionPlan }));
+  }
+  finishFiles(id: string, error: string | null) {
+    this.db.prepare("UPDATE knowledge_deletion_job SET state=?,error=? WHERE deletion_id=?").run(error ? 'files_pending' : 'complete', error, id);
+    if (!error) {
+      const checkpoint = this.db.pragma('wal_checkpoint(TRUNCATE)') as { busy: number }[];
+      if (checkpoint[0]?.busy) {
+        this.db.prepare("UPDATE knowledge_deletion_job SET state='files_pending',error='A database reader still holds older pages. Retry local cleanup.' WHERE deletion_id=?").run(id);
+        return false;
+      }
+    }
+    return !error;
   }
 }

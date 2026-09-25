@@ -20,6 +20,7 @@ export type SourceCapture = { id: string; causeId: string; source: SourceContent
 /** Owns canonical knowledge, evidence checks, revision conflicts, and change obligations. */
 export class KnowledgeStore {
   constructor(private readonly db: Database.Database) {}
+  erasedRecords() { return (this.db.prepare('SELECT record_id AS id FROM knowledge_erasure').all() as { id: string }[]).map(row => row.id); }
   input(commandId: string): InputKnowledge | undefined {
     return this.db.transaction(() => {
       const row = this.db.prepare(`SELECT r.record_id AS recordId,r.revision_id AS revisionId,h.value FROM input_command c
@@ -264,6 +265,7 @@ export class KnowledgeStore {
   }
   registerAsset(asset: { hash: string; bytes: number; path: string }) {
     if (!/^[a-f0-9]{64}$/.test(asset.hash) || !Number.isSafeInteger(asset.bytes) || asset.bytes < 0 || !asset.path) invalid('Invalid verified asset.');
+    if (this.db.prepare("SELECT 1 FROM knowledge_deletion_job d,json_each(d.plan,'$.assetHashes') a WHERE d.state='files_pending' AND a.value=?").get(asset.hash)) conflict('This asset still has pending deletion work.');
     const prior = this.db.prepare('SELECT bytes,path FROM managed_asset WHERE hash=?').get(asset.hash) as { bytes: number; path: string } | undefined;
     if (prior && (prior.bytes !== asset.bytes || prior.path !== asset.path)) conflict('The asset identity has different bytes or storage.');
     this.db.prepare('INSERT OR IGNORE INTO managed_asset VALUES(?,?,?,?)').run(asset.hash, asset.bytes, asset.path, new Date().toISOString());

@@ -81,6 +81,7 @@ export class WorkStore {
       const changed: Task[] = [];
       if (command.kind !== 'stop' && this.db.prepare('SELECT 1 FROM erased_task WHERE task_id=?').get(command.taskId)) conflict('This task used deleted context. Start a new task.');
       if (command.kind === 'start') {
+        if (command.sourceCommandId && this.db.prepare(`SELECT 1 FROM input_command c JOIN knowledge_revision r ON r.revision_id=c.source_revision_id JOIN knowledge_erasure e ON e.record_id=r.record_id WHERE c.command_id=?`).get(command.sourceCommandId)) conflict('That source was deleted. Use a new input.');
         if (this.task(command.taskId)) conflict('That task already exists.');
         if (typeof command.model !== 'string' || !command.model.length) invalid('Choose a model for the task.');
         if (command.parent) {

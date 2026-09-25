@@ -10,6 +10,11 @@ import { KnowledgeDeletion } from '../apps/server/src/knowledge/deletion.ts';
 import type { KnowledgeRevision } from '../packages/protocol/src/knowledge.ts';
 import { mergeEvent, type Snapshot } from '../packages/protocol/src/index.ts';
 import type { ModelAttempt } from '../packages/protocol/src/models.ts';
+import { Persistence } from '../apps/server/src/persistence.ts';
+import { KnowledgeAssets } from '../apps/server/src/knowledge/assets.ts';
+import { Checkpoints } from '../apps/server/src/checkpoints.ts';
+import { finishKnowledgeErasure } from '../apps/server/src/knowledge/erasure.ts';
+import { startServer } from '../apps/server/src/http.ts';
 
 test('deletion follows derivative chains and exposed task context without deleting unrelated original sources', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada deletion ')), path = join(directory, 'ada.sqlite');
@@ -43,6 +48,63 @@ test('deletion follows derivative chains and exposed task context without deleti
     assert.deepEqual(db.pragma('foreign_key_check'), []);
   } finally {
     db.close(); store.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada deletion '));
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test('live deletion quiesces and restarts the runtime while preserving retry identity and later capture', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada deletion ')), server = await startServer(directory);
+  try {
+    const base = `http://127.0.0.1:${server.connection.port}`, headers = { Authorization: `Bearer ${server.connection.token}`, 'Content-Type': 'application/json' };
+    const post = (path: string, value: unknown) => fetch(`${base}${path}`, { method: 'POST', headers, body: JSON.stringify(value) });
+    const command = { version: 1, conversationId: 'main', commandId: randomUUID(), content: 'Delete this captured source.' };
+    assert.equal((await post('/v1/input', command)).status, 200);
+    const record = await (await fetch(`${base}/v1/knowledge/input?id=${command.commandId}`, { headers })).json() as { source: { recordId: string } };
+    const roots = [record.source.recordId];
+    const preview = await post('/v1/knowledge/deletion/plan', { roots }); assert.equal(preview.status, 200);
+    const plan = await preview.json() as { fingerprint: string; records: number }; assert.equal(plan.records, 1);
+    const request = { id: randomUUID(), roots, fingerprint: plan.fingerprint };
+    const erased = await post('/v1/knowledge/deletion/erase', request); assert.equal(erased.status, 200);
+    const result = await erased.json() as { complete: boolean }; assert.equal(result.complete, true);
+    assert.deepEqual(await (await post('/v1/knowledge/deletion/erase', request)).json(), result);
+    const replay = await post('/v1/input', command); assert.equal((await replay.json() as { deleted: boolean }).deleted, true);
+    assert.equal((await post('/v1/input', { ...command, commandId: randomUUID(), content: 'A later independent source.' })).status, 200);
+    const snapshot = await (await fetch(`${base}/v1/conversation`, { headers })).json() as Snapshot;
+    assert.equal(snapshot.messages.length, 1); assert.equal(snapshot.messages[0]?.content, 'A later independent source.');
+  } finally {
+    await server.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada deletion '));
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test('managed file deletion resumes after reopening storage and new checkpoints exclude erased assets', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada deletion ')), path = join(directory, 'ada.sqlite');
+  let persistence = new Persistence(path); await persistence.ready;
+  try {
+    const source = { kind: 'source' as const, origin: 'import' as const, text: 'Imported private attachment.', external: { namespace: 'private-fixture', id: 'original-1' } };
+    const original = await persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source });
+    const asset = await new KnowledgeAssets(directory, persistence).stage(Buffer.from('PrivateAttachmentBytes'));
+    await persistence.knowledge('commit', { id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+      content: { kind: 'asset', ...asset, mediaType: 'text/plain', name: 'Private attachment', purpose: 'Original fixture bytes.' },
+      links: [{ role: 'derived_from', recordId: original.recordId, revisionId: original.revisionId }] }] });
+    const before = await new Checkpoints(directory, persistence, 'fixture').create();
+    const plan = await persistence.deletionPlan([original.recordId]), id = randomUUID();
+    await persistence.eraseKnowledge(id, plan.roots, plan.fingerprint);
+    await assert.rejects(persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source }));
+    assert.equal((await persistence.pendingDeletionFiles()).length, 1);
+    await persistence.close(); persistence = new Persistence(path); await persistence.ready;
+    assert.deepEqual(await finishKnowledgeErasure(persistence, directory), [{ id, complete: true }]);
+    assert.equal((await persistence.pendingDeletionFiles()).length, 0);
+    await assert.rejects(new KnowledgeAssets(directory, persistence).read(asset.hash, asset.bytes));
+    const checkpoints = new Checkpoints(directory, persistence, 'fixture'), after = await checkpoints.create();
+    assert.deepEqual(after.assets, []);
+    assert.equal((await checkpoints.verify(before.id)).assets.length, 1, 'Prior backup retention must be reported separately from live erasure.');
+    assert.equal((await checkpoints.list()).find(point => point.id === before.id)?.deletedRecords, 2);
+    assert.equal((await checkpoints.list()).find(point => point.id === after.id)?.deletedRecords, 0);
+    await checkpoints.remove(before.id);
+    assert.ok(!(await checkpoints.list()).some(point => point.id === before.id));
+  } finally {
+    await persistence.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada deletion '));
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
@@ -95,6 +157,7 @@ test('deleted input receipts, old events and interpretation retries cannot resur
     assert.deepEqual(store.accept(command), { ...accepted, content: '', deleted: true });
     assert.equal(store.interpretation.next(), undefined);
     assert.throws(() => store.interpretation.retry(command.commandId), /retained/);
+    assert.throws(() => store.work.apply({ commandId: randomUUID(), taskId: randomUUID(), kind: 'start', goal: 'Replay deleted input', model: 'fixture', sourceCommandId: command.commandId }), /source was deleted/);
     let replay: Snapshot = before;
     for (const event of store.events(before.sequence)) replay = mergeEvent(replay, event);
     assert.equal(replay.messages.length, 0);

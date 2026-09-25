@@ -5,15 +5,12 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Persistence } from './persistence.ts';
 import { CommandError, parseInput, type Connection } from '../../../packages/protocol/src/index.ts';
-import { ModelService } from './models/service.ts';
 import { ModelError } from './models/json.ts';
-import { WorkCoordinator } from './work/coordinator.ts';
-import { LocalTools } from './work/tools.ts';
-import { ImageInspector } from './work/images.ts';
 import type { TaskCommand } from '../../../packages/protocol/src/work.ts';
-import { ConversationInterpreter } from './conversation/interpreter.ts';
-import { SemanticIndex } from './knowledge/indexer.ts';
 import { Checkpoints } from './checkpoints.ts';
+import { finishKnowledgeErasure } from './knowledge/erasure.ts';
+import { startRuntime } from './runtime.ts';
+import { setTimeout as delay } from 'node:timers/promises';
 
 async function readJson(request: import('node:http').IncomingMessage) {
   if (request.headers['content-type'] !== 'application/json') throw new ModelError('invalid_request', 'Expected JSON.');
@@ -30,22 +27,42 @@ export async function startServer(dataDirectory: string) {
   await mkdir(dataDirectory, { recursive: true });
   const persistence = new Persistence(join(dataDirectory, 'ada.sqlite'));
   const runtime = await persistence.ready.catch(async error => { await persistence.close(); throw error; });
+  await finishKnowledgeErasure(persistence, dataDirectory).catch(async error => { await persistence.close(); throw error; });
   const checkpoints = new Checkpoints(dataDirectory, persistence, '0.1.0');
-  const models = new ModelService(persistence, dataDirectory);
-  await models.initialize().catch(async error => { await persistence.close(); throw error; });
   const token = randomBytes(32).toString('hex');
   const instanceId = randomUUID();
   const changes = new EventEmitter();
   changes.setMaxListeners(0);
-  const indexing = new SemanticIndex(persistence, models);
-  await indexing.initialize().catch(async error => { await models.close(); await persistence.close(); throw error; });
-  changes.on('commit', () => indexing.kick());
-  const work = new WorkCoordinator(persistence, models, new LocalTools(dataDirectory, undefined, undefined, undefined, checkpoints), undefined, undefined, indexing, new ImageInspector(persistence, dataDirectory, models));
-  work.on('change', () => changes.emit('commit'));
-  await work.initialize().catch(async error => { await indexing.close(); await models.close(); await persistence.close(); throw error; });
-  const interpreter = new ConversationInterpreter(persistence, models, work, indexing);
-  interpreter.on('change', () => changes.emit('commit'));
-  interpreter.kick();
+  let services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit')).catch(async error => { await persistence.close(); throw error; });
+  changes.on('commit', () => services.indexing.kick());
+  let maintenance: Promise<unknown> | undefined, closing = false, runtimeFailed = false, activeWrites = 0;
+  const erase = async (id: string, roots: string[], fingerprint: string) => {
+    const receipt = await persistence.deletionReceipt(id);
+    if (receipt && JSON.stringify(receipt.plan.roots) !== JSON.stringify([...new Set(roots)].sort())) throw new CommandError('conflict', 'That deletion identity has different sources.');
+    const reviewed = receipt?.plan ?? await persistence.deletionPlan(roots);
+    if (!receipt && reviewed.fingerprint !== fingerprint) throw new CommandError('conflict', 'Deletion scope changed. Review it again.');
+    while (activeWrites) await delay(10);
+    await services.close().catch(error => { runtimeFailed = true; throw error; });
+    try {
+      await checkpoints.whenIdle();
+      if (!receipt) {
+        const current = await persistence.deletionPlan(roots);
+        const scope = ({ fingerprint: _fingerprint, ...value }: typeof current) => value;
+        if (JSON.stringify(scope(current)) !== JSON.stringify(scope(reviewed))) throw new CommandError('conflict', 'Deletion scope changed while stopping work. Review it again.');
+        await persistence.eraseKnowledge(id, roots, current.fingerprint);
+      }
+      await finishKnowledgeErasure(persistence, dataDirectory);
+      const retained = await persistence.deletionReceipt(id);
+      const affectedCheckpoints = (await checkpoints.list()).filter(point => point.deletedRecords || point.error).map(point => point.id);
+      changes.emit('commit');
+      return { id, complete: retained?.state === 'complete', error: retained?.error ?? undefined, affectedCheckpoints };
+    } finally {
+      if (!closing) {
+        try { services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit')); }
+        catch (error) { runtimeFailed = true; throw error; }
+      }
+    }
+  };
   const streams = new Set<ServerResponse>();
   const answer = (response: ServerResponse, status: number, data: unknown) => {
     response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -59,62 +76,90 @@ export async function startServer(dataDirectory: string) {
       answer(response, 401, { error: 'unauthorized' }); return;
     }
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    const duringMaintenance = ['/v1/input', '/v1/tasks/command', '/v1/events/ack'].includes(url.pathname);
+    const trackedWrite = request.method === 'POST' && !duringMaintenance && url.pathname !== '/v1/knowledge/deletion/erase';
+    if (trackedWrite) activeWrites++;
+    const read = async () => {
+      const body = await readJson(request);
+      if ((maintenance || runtimeFailed) && !duringMaintenance) throw new ModelError('maintenance', 'Ada is finishing local maintenance. Try again shortly.');
+      return body;
+    };
     try {
+      if (closing || (maintenance || runtimeFailed) && request.method === 'POST' && !duringMaintenance) throw new ModelError('maintenance', 'Ada is finishing local maintenance. Try again shortly.');
       if (request.method === 'GET' && url.pathname === '/v1/health') {
-        answer(response, 200, { version: 1, instanceId, runtime, features: ['models', 'tasks', 'interpretation'] });
+        answer(response, 200, { version: 1, instanceId, runtime, maintenance: Boolean(maintenance), runtimeFailed, features: ['models', 'tasks', 'interpretation'] });
+      } else if (request.method === 'POST' && url.pathname === '/v1/knowledge/deletion/plan') {
+        const body = await read() as { roots?: string[] };
+        if (!body || typeof body !== 'object' || Object.keys(body).some(key => key !== 'roots')) throw new ModelError('invalid_request', 'Invalid deletion preview.');
+        const plan = await persistence.deletionPlan(body.roots!);
+        answer(response, 200, { roots: plan.roots, fingerprint: plan.fingerprint, records: plan.records.length, tasks: plan.taskIds.length, replies: plan.affectedReplyInputIds.length, assets: plan.assetHashes.length });
+      } else if (request.method === 'POST' && url.pathname === '/v1/knowledge/deletion/erase') {
+        const body = await read() as { id?: string; roots?: string[]; fingerprint?: string };
+        if (!body || typeof body !== 'object' || typeof body.id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(body.id) || !Array.isArray(body.roots) || typeof body.fingerprint !== 'string' || Object.keys(body).some(key => !['id', 'roots', 'fingerprint'].includes(key))) throw new ModelError('invalid_request', 'Invalid deletion request.');
+        if (maintenance || runtimeFailed) throw new ModelError('maintenance', 'Maintenance is already running.');
+        maintenance = erase(body.id, body.roots, body.fingerprint);
+        try { answer(response, 200, await maintenance); } finally { maintenance = undefined; }
       } else if (request.method === 'GET' && url.pathname === '/v1/checkpoints') {
         answer(response, 200, await checkpoints.list());
       } else if (request.method === 'POST' && url.pathname === '/v1/checkpoints') {
-        const body = await readJson(request) as { id?: unknown };
+        const body = await read() as { id?: unknown };
         if (!body || typeof body !== 'object' || typeof body.id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(body.id) || Object.keys(body).some(key => key !== 'id')) throw new ModelError('invalid_request', 'Invalid checkpoint request.');
         answer(response, 200, await checkpoints.create(undefined, body.id));
       } else if (request.method === 'POST' && url.pathname === '/v1/checkpoints/pin') {
-        const body = await readJson(request) as { id?: unknown; pinned?: unknown };
+        const body = await read() as { id?: unknown; pinned?: unknown };
         if (!body || typeof body !== 'object' || typeof body.id !== 'string' || typeof body.pinned !== 'boolean' || Object.keys(body).some(key => !['id', 'pinned'].includes(key))) throw new ModelError('invalid_request', 'Invalid checkpoint pin request.');
         await checkpoints.pin(body.id, body.pinned); answer(response, 200, {});
+      } else if (request.method === 'POST' && url.pathname === '/v1/checkpoints/remove') {
+        const body = await read() as { id?: unknown };
+        if (!body || typeof body !== 'object' || typeof body.id !== 'string' || Object.keys(body).some(key => key !== 'id')) throw new ModelError('invalid_request', 'Invalid checkpoint removal request.');
+        await checkpoints.remove(body.id); answer(response, 200, {});
       } else if (request.method === 'GET' && url.pathname === '/v1/tasks') {
-        answer(response, 200, await work.snapshot());
+        answer(response, 200, await services.work.snapshot());
       } else if (request.method === 'POST' && url.pathname === '/v1/tasks/command') {
-        const command = await readJson(request) as TaskCommand;
-        if (command?.kind === 'start' && !models.state().configuration.routes.some(route => route.model === command.model)) throw new ModelError('model_unavailable', 'Enable this model before starting a task.');
-        answer(response, 200, await work.command(command));
+        const command = await read() as TaskCommand;
+        if (maintenance || runtimeFailed) {
+          if (!['stop', 'pause'].includes(command?.kind)) throw new ModelError('maintenance', 'Task starts and resumes wait for maintenance to finish.');
+          const changed = await persistence.work('apply', command); changes.emit('commit'); answer(response, 200, changed); return;
+        }
+        if (command?.kind === 'start' && !services.models.state().configuration.routes.some(route => route.model === command.model)) throw new ModelError('model_unavailable', 'Enable this model before starting a task.');
+        answer(response, 200, await services.work.command(command));
       } else if (request.method === 'GET' && url.pathname === '/v1/models/costs') {
         const dayStart = url.searchParams.get('dayStart') ?? '';
         const timestamp = Date.parse(dayStart);
         if (!Number.isFinite(timestamp) || timestamp > Date.now() || timestamp < Date.now() - 48 * 60 * 60 * 1000) throw new ModelError('invalid_request', 'Invalid day boundary.');
         answer(response, 200, await persistence.costs(dayStart));
       } else if (request.method === 'GET' && url.pathname === '/v1/models') {
-        answer(response, 200, models.state());
+        answer(response, 200, services.models.state());
       } else if (request.method === 'POST' && url.pathname === '/v1/models/refresh') {
-        answer(response, 200, await models.refresh());
+        answer(response, 200, await services.models.refresh());
       } else if (request.method === 'POST' && url.pathname === '/v1/models/configuration') {
-        answer(response, 200, await models.configure(await readJson(request)));
-        interpreter.kick();
+        answer(response, 200, await services.models.configure(await read()));
+        services.interpreter.kick();
       } else if (request.method === 'POST' && url.pathname === '/v1/models/key') {
-        answer(response, 200, await models.connect(await readJson(request)));
-        interpreter.kick();
+        answer(response, 200, await services.models.connect(await read()));
+        services.interpreter.kick();
       } else if (request.method === 'POST' && url.pathname === '/v1/models/zen/key') {
-        answer(response, 200, await models.connectZen(await readJson(request)));
-        interpreter.kick();
+        answer(response, 200, await services.models.connectZen(await read()));
+        services.interpreter.kick();
       } else if (request.method === 'POST' && url.pathname === '/v1/models/zen/review-charge') {
-        answer(response, 200, await models.reviewZenCharge()); interpreter.kick();
+        answer(response, 200, await services.models.reviewZenCharge()); services.interpreter.kick();
       } else if (request.method === 'POST' && url.pathname === '/v1/models/invoke') {
-        answer(response, 200, await models.invoke(await readJson(request)));
+        answer(response, 200, await services.models.invoke(await read()));
       } else if (request.method === 'GET' && url.pathname === '/v1/models/attempt') {
-        answer(response, 200, await models.attempt(url.searchParams.get('id') ?? '') ?? null);
+        answer(response, 200, await services.models.attempt(url.searchParams.get('id') ?? '') ?? null);
       } else if (request.method === 'POST' && url.pathname === '/v1/models/cancel') {
-        const id = await readJson(request);
+        const id = await read();
         if (typeof id !== 'string') throw new ModelError('invalid_request', 'Invalid attempt.');
-        models.cancel(id); answer(response, 200, { requested: true });
+        services.models.cancel(id); answer(response, 200, { requested: true });
       } else if (request.method === 'GET' && url.pathname === '/v1/conversation') {
         answer(response, 200, await persistence.snapshot());
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/input') {
         const result = await persistence.knowledge('input', url.searchParams.get('id') ?? '');
         answer(response, result ? 200 : 404, result ?? { error: 'source_unavailable' });
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/index') {
-        answer(response, 200, await indexing.status());
+        answer(response, 200, await services.indexing.status());
       } else if (request.method === 'POST' && url.pathname === '/v1/knowledge/index/retry') {
-        await indexing.retry(); answer(response, 200, { requested: true });
+        await services.indexing.retry(); answer(response, 200, { requested: true });
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/record') {
         const result = await persistence.knowledge('inspect', url.searchParams.get('id') ?? '', url.searchParams.get('revision') ?? undefined);
         answer(response, result ? 200 : 404, result ?? { error: 'knowledge_unavailable' });
@@ -126,9 +171,9 @@ export async function startServer(dataDirectory: string) {
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge') {
         answer(response, 200, await persistence.knowledge('browse', Number(url.searchParams.get('after') ?? 0)));
       } else if (request.method === 'POST' && url.pathname === '/v1/input/retry') {
-        const commandId = await readJson(request);
+        const commandId = await read();
         if (typeof commandId !== 'string') throw new CommandError('invalid_input', 'Invalid input identity.');
-        await interpreter.retry(commandId); answer(response, 200, { requested: true });
+        await services.interpreter.retry(commandId); answer(response, 200, { requested: true });
       } else if (request.method === 'POST' && url.pathname === '/v1/input') {
         if (request.headers['content-type'] !== 'application/json') { answer(response, 415, { error: 'content_type' }); return; }
         const chunks: Buffer[] = [];
@@ -141,10 +186,10 @@ export async function startServer(dataDirectory: string) {
         const command = parseInput(JSON.parse(Buffer.concat(chunks).toString('utf8')));
         const receipt = await persistence.accept(command);
         changes.emit('commit');
-        interpreter.kick();
+        services.interpreter.kick();
         answer(response, 200, receipt);
       } else if (request.method === 'POST' && url.pathname === '/v1/events/ack') {
-        const sequence = await readJson(request);
+        const sequence = await read();
         if (typeof sequence !== 'number') throw new CommandError('invalid_input', 'Invalid event cursor.');
         await persistence.acknowledgeEvents(sequence); answer(response, 200, { acknowledged: sequence });
       } else if (request.method === 'GET' && url.pathname === '/v1/events') {
@@ -187,7 +232,7 @@ export async function startServer(dataDirectory: string) {
       const code = error instanceof CommandError ? error.code : error instanceof Error ? error.message : '';
       const status = code === 'conflict' || code === 'resource_conflict' ? 409 : error instanceof SyntaxError || code === 'invalid_input' ? 400 : 503;
       answer(response, status, { error: status === 503 ? 'storage_unavailable' : code || 'invalid_json' });
-    }
+    } finally { if (trackedWrite) activeWrites--; }
   });
   server.requestTimeout = 10_000;
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
@@ -198,10 +243,12 @@ export async function startServer(dataDirectory: string) {
     connection,
     runtime,
     async close() {
-      await interpreter.close();
-      await work.close();
-      await indexing.close();
-      await models.close();
+      closing = true;
+      await maintenance?.catch(() => undefined);
+      await services.interpreter.close();
+      await services.work.close();
+      await services.indexing.close();
+      await services.models.close();
       for (const stream of streams) stream.destroy();
       await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
       await persistence.close();

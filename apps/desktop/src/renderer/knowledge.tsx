@@ -5,6 +5,8 @@ import { Disclosure } from './design-system/disclosure.tsx';
 import { Panel } from './design-system/panel.tsx';
 import './knowledge.css';
 import { KnowledgeNeighborhoodView } from './knowledge-neighborhood.tsx';
+import { KnowledgeDeletion } from './knowledge-deletion.tsx';
+import { AnimatePresence } from 'motion/react';
 
 function Interpretation({ record, references }: { record: KnowledgeRevision; references: KnowledgeReference[] }) {
   const value = record.content;
@@ -34,19 +36,22 @@ function Interpretation({ record, references }: { record: KnowledgeRevision; ref
 
 export function KnowledgeInspector({ id, sequence, onClose }: { id: string; sequence: number; onClose(): void }) {
   const [value, setValue] = useState<InputKnowledge>(), [error, setError] = useState<string>();
+  const [deleting, setDeleting] = useState(false), [deleted, setDeleted] = useState(false);
+  const deleteTrigger = useRef<HTMLButtonElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => { close.current?.focus(); }, []);
   useEffect(() => {
+    if (deleting || deleted) return;
     let current = true;
     void window.ada.inspectInput(id).then(value => { if (current) { setValue(value); setError(undefined); } }, () => { if (current) setError('Could not load the original source.'); });
     return () => { current = false; };
-  }, [id, sequence]);
+  }, [id, sequence, deleting, deleted]);
   return <Panel className="knowledge-panel" aria-label="Source details" role="region" onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>
     <div className="knowledge-panel-content">
       <header className="knowledge-heading"><span>Source details</span><IconButton ref={close} icon="close" label="Close source details" onClick={onClose} /></header>
-      {error && <InlineNotice tone="danger">{error}</InlineNotice>}
-      {!value && !error && <p className="knowledge-status" role="status">Loading…</p>}
-      {value && <>
+      {error && !deleting && <InlineNotice tone="danger">{error}</InlineNotice>}
+      {!value && !error && !deleted && <p className="knowledge-status" role="status">Loading…</p>}
+      {value && !deleted && <>
         <article className="knowledge-entry"><div className="knowledge-caption"><span>Original <span className="knowledge-origin">{value.source.origin}</span></span><time>{new Date(value.source.recordedAt).toLocaleString()}</time></div>
           <p>{value.source.content.kind === 'source' ? value.source.content.text : ''}</p>
         </article>
@@ -60,6 +65,10 @@ export function KnowledgeInspector({ id, sequence, onClose }: { id: string; sequ
         {value.error ? <InlineNotice tone="danger">{value.error}</InlineNotice> : ['pending', 'interpreting', 'captured'].includes(value.handling) &&
           <p className="knowledge-status">{value.handling === 'captured' ? 'Saved without interpretation.' : value.handling === 'interpreting' ? 'Interpreting' : 'Saved. Interpretation pending.'}</p>}
       </>}
+      {value && !deleting && !deleted && <div className="knowledge-delete-action"><button ref={deleteTrigger} onClick={() => setDeleting(true)}>Delete source…</button></div>}
+      <AnimatePresence>{deleting && value && <KnowledgeDeletion root={value.source.recordId} onDeleted={() => { setDeleted(true); setError(undefined); }} onCancel={() => {
+        if (deleted) onClose(); else { setDeleting(false); requestAnimationFrame(() => deleteTrigger.current?.focus()); }
+      }} />}</AnimatePresence>
     </div>
   </Panel>;
 }

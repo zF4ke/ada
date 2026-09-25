@@ -16,3 +16,17 @@
 .knowledge-references li { margin: var(--space-2) 0; }
 .knowledge-references small { display: block; color: var(--text-muted); }
 .knowledge-connections { margin: 0 var(--space-3); }
+.knowledge-delete-action, .knowledge-deletion { padding: var(--space-4) var(--space-6); border-top: 1px solid var(--border-divider); }
+.knowledge-deletion { font-size: var(--text-meta-size); line-height: var(--line-body); }
+.knowledge-deletion h3 { margin: 0 0 12px; color: var(--text-primary); font-size: var(--text-body-size); }
+.knowledge-deletion p { margin: 12px 0; }
+.knowledge-delete-action button, .deletion-actions button, .deletion-link { font: inherit; font-size: var(--text-meta-size); color: var(--text-muted); background: transparent; border: 1px solid var(--border-divider); border-radius: var(--radius-control); padding: 8px 12px; }
+.knowledge-delete-action button:hover, .deletion-actions button:hover { background: var(--surface-row-hover); }
+.deletion-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.deletion-actions .deletion-confirm { color: var(--text-danger); }
+.deletion-actions button:disabled { opacity: .5; }
+.deletion-counts { margin: 16px 0; }
+.deletion-counts div { display: flex; justify-content: space-between; gap: 16px; margin: 6px 0; }
+.deletion-counts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.deletion-note { color: var(--text-muted); }
+.deletion-link { padding: 0; border: 0; color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; }

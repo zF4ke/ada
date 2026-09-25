@@ -39,6 +39,11 @@ const server = createServer((request, response) => {
   response.setHeader('Content-Type', 'application/json');
   if (path === '/v1/health') response.end(JSON.stringify({ version: 1, instanceId }));
   else if (path === '/v1/conversation') response.end(JSON.stringify(conversation));
+  else if (path === '/v1/knowledge/deletion/plan') response.end(JSON.stringify({ roots: [graphSourceId], fingerprint: 'fixture', records: 8, tasks: 2, replies: 3, assets: 1 }));
+  else if (path === '/v1/knowledge/deletion/erase') {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => { const command = JSON.parse(body); assert.deepEqual(command.roots, [graphSourceId]); assert.equal(command.fingerprint, 'fixture'); response.end(JSON.stringify({ id: command.id, complete: true, affectedCheckpoints: ['older-copy'] })); });
+  }
   else if (path === '/v1/knowledge/input') {
     const sourceId = graphSourceId, sourceRevision = graphSourceRevision, participantId = randomUUID(), participantRevision = randomUUID();
     const record = content => ({ recordId: randomUUID(), revisionId: randomUUID(), number: 1, kind: content.kind, content, origin: 'inference', links: [
@@ -71,6 +76,10 @@ const server = createServer((request, response) => {
   else if (path === '/v1/checkpoints/pin') {
     let body = ''; request.on('data', chunk => { body += chunk; });
     request.on('end', () => { const { id, pinned } = JSON.parse(body); checkpointEntries = checkpointEntries.map(entry => entry.id === id ? { ...entry, pinned } : entry); response.end('{}'); });
+  }
+  else if (path === '/v1/checkpoints/remove') {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => { const { id } = JSON.parse(body); checkpointEntries = checkpointEntries.filter(entry => entry.id !== id); response.end('{}'); });
   }
   else if (path === '/v1/models/costs') response.end(JSON.stringify({ observedAt: new Date().toISOString(), since: '2026-09-25T00:00:00Z', dayStart: '2026-09-25T00:00:00Z',
     today: { usd: .00423, requests: 5, known: 3, unknown: 1, pending: 1 }, total: { usd: 1.26423, requests: 35, known: 33, unknown: 1, pending: 1 },
@@ -301,7 +310,18 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.locator('.memory-neighborhood').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'tmp/desktop/memory-connections-narrow.png' });
-  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Delete source…', exact: true }).click();
+  await page.getByRole('heading', { name: 'Delete this source?', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete source…', exact: true }).click();
+  await page.getByText('Tasks stopped and cleared', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Delete permanently', exact: true }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'tmp/desktop/deletion-review-narrow.png' });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.getByRole('button', { name: 'Delete permanently', exact: true }).click();
+  await page.getByText('Removed from memory and future context.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Review checkpoints', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('region', { name: 'Source details' }).waitFor({ state: 'hidden' });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.getByLabel('Message', { exact: true }).fill('Keep this draft through panel changes.');
@@ -351,9 +371,17 @@ try {
   await page.getByRole('button', { name: 'Unpin checkpoint', exact: true }).waitFor();
   assert.equal(checkpointEntries[0].pinned, true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  assert.ok(await page.locator('.recovery-list button').evaluate(button => innerWidth - button.getBoundingClientRect().right) >= 23);
+  assert.ok(await page.getByRole('button', { name: 'Delete checkpoint', exact: true }).evaluate(button => innerWidth - button.getBoundingClientRect().right) >= 23);
   assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');
   await page.screenshot({ path: 'tmp/desktop/recovery-narrow.png' });
+  await page.getByRole('button', { name: 'Delete checkpoint', exact: true }).click();
+  await page.getByText('Delete this pinned checkpoint?', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.equal(checkpointEntries.length, 1);
+  await page.getByRole('button', { name: 'Delete checkpoint', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByText('No checkpoints yet.', { exact: true }).waitFor();
+  assert.equal(checkpointEntries.length, 0);
   await rail.getByRole('button', { name: 'Costs', exact: true }).click();
   await page.getByRole('heading', { name: 'Costs', exact: true }).waitFor();
   await page.getByText('Total recorded', { exact: true }).waitFor();
