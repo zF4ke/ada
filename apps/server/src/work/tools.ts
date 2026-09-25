@@ -101,7 +101,7 @@ export class LocalTools {
       const source = await persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'observation',
         text: JSON.stringify(observation), occurredAt: observation.observedAt, external: { namespace: `ada/browser/${taskId}`, id: observation.id } } });
       const [image] = await persistence.knowledge('commit', { id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
-        content: { kind: 'asset', name: 'Browser observation', mediaType: 'image/png', ...asset, purpose: `Viewport at ${observation.url} on ${observation.observedAt}` },
+        content: { kind: 'asset', name: 'Browser observation', mediaType: 'image/png', ...asset, purpose: `Viewport at ${observation.topLevelUrl} on ${observation.observedAt}` },
         links: [{ recordId: source.recordId, revisionId: source.revisionId, role: 'derived_from' }] }] });
       return { source: { recordId: source.recordId, revisionId: source.revisionId }, screenshot: { recordId: image!.recordId, revisionId: image!.revisionId, ...asset } };
     });
