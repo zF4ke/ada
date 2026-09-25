@@ -4,6 +4,9 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { mock } from 'node:test';
 import assert from 'node:assert/strict';
+import Database from 'better-sqlite3';
+import { KnowledgeStore } from '../../apps/server/src/knowledge/store.ts';
+import { CheckpointRestoration } from '../../apps/server/src/restore.ts';
 import { ConversationStore } from '../../apps/server/src/store.ts';
 import { retrievalPolicy } from '../../apps/server/src/knowledge/search.ts';
 import type { KnowledgeDecision, KnowledgeOffer } from '../../packages/protocol/src/activation.ts';
@@ -75,7 +78,9 @@ export async function simulate(directory: string, scenario: ScenarioId, historyL
   const nativeUUID = crypto.randomUUID; crypto.randomUUID = id;
   try {
     store = new ConversationStore(join(directory, 'ada.sqlite'));
-    const guidance = scenario === 'rare-guidance' || scenario === 'new-relevance' || scenario === 'deletion-after-indexing' ? installGuidance() : undefined;
+    const guidance = ['rare-guidance', 'new-relevance', 'deletion-after-indexing', 'repeated-consolidation', 'restore-after-deletion'].includes(scenario) ? installGuidance() : undefined;
+    const restoreSetup = scenario === 'restore-after-deletion' ? { erased: source('Private fixture evidence to delete later.'), checkpointId: id(), path: join(directory, 'before.sqlite') } : undefined;
+    if (restoreSetup) { await store.backup(restoreSetup.path); emit('checkpoint.create', { id: restoreSetup.checkpointId }, { path: 'before.sqlite' }); }
     const experienceSetup = (() => {
       if (scenario !== 'delayed-feedback') return undefined;
       const spacing = source('Use wider spacing for this report.'), typeface = source('Use a serif typeface for this report.'), claim = start();
@@ -99,7 +104,57 @@ export async function simulate(directory: string, scenario: ScenarioId, historyL
         const repeated: ReturnType<ConversationStore['accept']> = store.accept(input); metrics.replays++; emit('input.retry', input, repeated); assert.deepEqual(repeated, receipt);
       }
     }
-    if (scenario === 'receipt-replay') {
+    if (scenario === 'repeated-consolidation') {
+      const { original, instruction, qualifier } = guidance!;
+      const createGroup = (name: string): KnowledgeChange => ({ recordId: id(), revisionId: id(), baseRevisionId: null,
+        content: { kind: 'group', name, purpose: 'Report writing with uncertainty and its exception.', abilityEvidence: 'unassessed' },
+        links: [{ role: 'derived_from', recordId: original.recordId, revisionId: original.revisionId },
+          { role: 'member', recordId: instruction.recordId }, { role: 'member', recordId: qualifier.recordId }] });
+      const initialGroups = store.knowledge.commit({ id: id(), causeId: id(), changes: [createGroup('Writing reports'), createGroup('Assessing evidence')] });
+      emit('groups.create', {}, initialGroups);
+      let current = initialGroups[0]!;
+      const repetitions = Math.max(3, Math.min(100, Math.ceil(historyLength / 100)));
+      for (let round = 0; round < repetitions; round++) {
+        if (current.content.kind !== 'group') throw new Error('Expected a reusable knowledge group.');
+        const change = { recordId: current.recordId, revisionId: id(), baseRevisionId: current.revisionId, content: current.content, links: [...current.links].reverse() };
+        current = store.knowledge.commit({ id: id(), causeId: id(), changes: [change] })[0]!;
+        emit('groups.reorganize', { round }, current);
+        assert.equal(current.content.kind === 'group' && current.content.abilityEvidence, 'unassessed');
+        const candidates = store.search.query({ text: 'report', directIds: [current.recordId], policy: { ...retrievalPolicy, lexical: 1, related: 1 } });
+        assert.ok(candidates.guidance.some(item => item.record.recordId === instruction.recordId));
+        assert.ok([...candidates.guidance, ...candidates.candidates].some(item => item.record.recordId === qualifier.recordId));
+      }
+      store.close(); store = new ConversationStore(join(directory, 'ada.sqlite'));
+      assert.equal(store.knowledge.history(current.recordId).length, repetitions + 1);
+      for (const group of [current, initialGroups[1]!]) assert.deepEqual(group.links.filter(link => link.role === 'member').map(link => link.recordId).sort(), [instruction.recordId, qualifier.recordId].sort());
+      for (const item of [original, instruction, qualifier, initialGroups[0]!]) assert.ok(store.knowledge.inspect(item.recordId, item.revisionId));
+      emit('groups.reopened', {}, store.knowledge.inspect(current.recordId));
+    } else if (scenario === 'restore-after-deletion') {
+      const { instruction } = guidance!, point = restoreSetup!;
+      const previous = store.knowledge.inspect(instruction.recordId)!;
+      const change: KnowledgeChange = { recordId: previous.recordId, revisionId: id(), baseRevisionId: previous.revisionId,
+        content: { ...instruction.content, kind: 'statement', mode: 'inference', text: 'Synthetic bad consolidation.', uncertainty: 'tentative', scope: { mode: 'unknown', basis: 'inferred', description: '', entities: [] } }, links: previous.links };
+      emit('knowledge.bad-revision', change, store.knowledge.commit({ id: id(), causeId: id(), changes: [change] }));
+      const claim = start(), attempt = admission(claim); dispatch(claim, attempt.id);
+      store.work.observe({ id: id(), attemptId: attempt.id, outcome: 'succeeded', released: true, result: { worldEffects: world.length } });
+      stop(claim); store.work.abandon(claim);
+      const deletion = store.deletionPlan([point.erased.recordId]);
+      emit('knowledge.erase', { roots: deletion.roots }, store.eraseKnowledge(id(), deletion.roots, deletion.fingerprint));
+      const before = store.snapshot(), db = new Database(join(directory, 'ada.sqlite'));
+      try {
+        const recovery = new CheckpointRestoration(db, new KnowledgeStore(db)), restoreId = id();
+        const restored = recovery.restore(restoreId, point.checkpointId, point.path);
+        emit('checkpoint.restore', { restoreId, checkpointId: point.checkpointId }, restored);
+        assert.deepEqual(recovery.restore(restoreId, point.checkpointId, point.path), restored);
+      } finally { db.close(); }
+      assert.deepEqual(store.snapshot(), before);
+      assert.deepEqual(store.knowledge.inspect(instruction.recordId)?.content, previous.content);
+      assert.equal(store.knowledge.inspect(point.erased.recordId), undefined);
+      assert.equal(store.work.task(claim.taskId)?.intent, 'stop');
+      assert.equal(store.work.attempt(attempt.id)?.outcome, 'succeeded'); assert.equal(world.length, 1);
+      assert.equal(store.work.claim(), undefined);
+      emit('restore.inspected', {}, { inputs: before.messages.length, worldEffects: world.length, stop: true });
+    } else if (scenario === 'receipt-replay') {
       const received = store.snapshot().messages.map(({ commandId, content }) => ({ commandId, content }));
       emit('receipt.inspect', {}, { count: received.length, contentHash: hash(received) });
       assert.deepEqual(received, authoredInputs.map(({ commandId, content }) => ({ commandId, content })));
