@@ -1,3 +1,4 @@
+import type { KnowledgeExperience, ExperienceMethod, ExperienceRequest } from './knowledge/experience.ts';
 import type { KnowledgeImportStore, ImportMethod, ImportStoreRequest } from './knowledge/import-store.ts';
 import type { CostSummary } from '../../../packages/protocol/src/costs.ts';
 import { Worker } from 'node:worker_threads';
@@ -62,6 +63,9 @@ export class Persistence {
   }
   importing<K extends ImportMethod>(method: K, ...args: Parameters<KnowledgeImportStore[K]>): Promise<ReturnType<KnowledgeImportStore[K]>> {
     return this.request({ kind: 'importing', request: { method, args } as ImportStoreRequest });
+  }
+  experience<K extends ExperienceMethod>(method: K, ...args: Parameters<KnowledgeExperience[K]>): Promise<ReturnType<KnowledgeExperience[K]>> {
+    return this.request({ kind: 'experience', request: { method, args } as ExperienceRequest });
   }
   async close() { await this.worker.terminate(); }
   indexing<K extends IndexMethod>(method: K, ...args: Parameters<KnowledgeIndex[K]>): Promise<ReturnType<KnowledgeIndex[K]>> {

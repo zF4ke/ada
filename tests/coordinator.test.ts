@@ -138,6 +138,11 @@ test('a consumed child wait cannot restart an exhausted model when unrelated wor
       failures++;
       return { ...response(request, []), status: 'failed', failure: { code: 'provider_error', retryable: true }, error: 'Fixture exhausted', continuation: undefined };
     }
+    const offer = (JSON.parse(request.messages.at(-1)!.content as string) as { knowledge: { knowledgeOffer?: KnowledgeOffer } }).knowledge.knowledgeOffer;
+    if (offer) return response(request, [proposal('select_knowledge', { offerId: offer.id, selections: [],
+      exclusions: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, reason: 'Unrelated completed fixture task.' })),
+      reviews: offer.changes.map(item => ({ sequence: item.sequence, disposition: 'irrelevant', reason: 'Unrelated fixture outcome.' })), gaps: [],
+    })]);
     return response(request, [proposal('finish_task', { summary: 'Independent task finished.', evidence: [], files: [] })]);
   });
   try {
@@ -295,7 +300,7 @@ test('a task retains a scoped preference through the dispatched knowledge tool a
     const writes = (await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'revise_knowledge');
     assert.equal(writes.length, 1); assert.equal(writes[0]?.outcome, 'succeeded');
     const records = (await f.persistence.knowledge('browse')).records;
-    assert.equal(records.length, 2); assert.equal(records.find(record => record.kind === 'statement')?.origin, 'inference');
+    assert.equal(records.length, 4); assert.equal(records.filter(record => record.kind === 'experience').length, 1); assert.equal(records.find(record => record.kind === 'statement')?.origin, 'inference');
   } finally { await f.close(); }
 });
 

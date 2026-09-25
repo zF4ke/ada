@@ -51,7 +51,8 @@ export class KnowledgeStore {
       content: row.kind === 'source' ? { ...JSON.parse(attributes), kind: 'source', text: body, origin: row.origin } : JSON.parse(body),
       links: links.map(link => ({ recordId: link.recordId, ...(link.revisionId ? { revisionId: link.revisionId } : {}), role: link.role,
         ...(link.start !== null ? { span: { start: link.start, end: link.end!, quote: link.quote! } } : {}) })),
-      needsReview: Boolean(this.db.prepare("SELECT 1 FROM knowledge_review WHERE record_id=? AND revision_id=? AND state<>'complete' LIMIT 1").get(row.recordId, row.revisionId)) };
+      // Intake processing does not make an original source stale or grant it authority.
+      needsReview: Boolean(this.db.prepare("SELECT 1 FROM knowledge_review WHERE record_id=? AND revision_id=? AND reason='evidence-changed' AND state<>'complete' LIMIT 1").get(row.recordId, row.revisionId)) };
   }
   history(recordId: string) {
     return (this.db.prepare('SELECT revision_id AS id FROM knowledge_revision WHERE record_id=? ORDER BY revision_number').all(recordId) as { id: string }[])
@@ -179,6 +180,10 @@ export class KnowledgeStore {
     const ownerEvidence = links.some(link => link.role === 'derived_from' && link.span && this.inspect(link.recordId, link.revisionId)?.origin === 'owner');
     if ((content.kind === 'statement' && content.mode === 'instruction' || 'scope' in content && content.scope.basis === 'explicit') && !ownerEvidence) invalid('Owner authority needs exact original owner evidence.');
     if (content.kind === 'experience') {
+      if (['supported', 'challenged'].includes(content.attribution) &&
+        (!links.some(link => link.role === 'choice') || !links.some(link => link.role === 'feedback' || link.role === 'outcome'))) {
+        invalid('Attribution must name the addressed choices and feedback or outcome evidence. Exposure alone is not support.');
+      }
       if (!this.db.prepare('SELECT 1 FROM task WHERE task_id=?').get(content.taskId)) invalid('Experience requires an actual task.');
       this.db.prepare('INSERT INTO knowledge_experience VALUES(?,?)').run(revisionId, content.taskId);
       for (const id of content.attempts) {

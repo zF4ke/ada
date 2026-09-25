@@ -18,7 +18,7 @@ const attemptQuery = `SELECT a.attempt_id AS id,a.operation_id AS operationId,o.
 
 /** All methods execute synchronously on the private SQLite worker. No external work occurs here. */
 export class WorkStore {
-  constructor(private readonly db: Database.Database, private readonly checkContext: (taskId: string, activationId: string) => void) {}
+  constructor(private readonly db: Database.Database, private readonly checkContext: (taskId: string, activationId: string) => void, private readonly observeTerminal: (task: Task) => void = () => {}) {}
 
   task(id: string): Task | undefined {
     const row = this.db.prepare(`${taskQuery} WHERE task_id=?`).get(id) as Omit<Task, 'continuation' | 'dependencies'> & { continuation: string } | undefined;
@@ -294,7 +294,9 @@ export class WorkStore {
       const task = this.current(claim);
       if (this.hasUnreleased(task.id) || this.attempts(task.id).some(attempt => attempt.taskRevision === task.revision && ['pending', 'uncertain'].includes(attempt.outcome))) conflict('Resolve all operations before advancing the task.');
       if (status === 'completed' && this.db.prepare("SELECT 1 FROM task WHERE parent_task_id=? AND status<>'completed' LIMIT 1").get(task.id)) conflict('Resolve owned child work before completing its parent.');
-      return this.change(task, 'task.advanced', { status, continuation, generation: null, waitReason: reason });
+      const advanced = this.change(task, 'task.advanced', { status, continuation, generation: null, waitReason: reason });
+      if (status === 'completed' || status === 'failed') this.observeTerminal(advanced);
+      return advanced;
     })();
   }
   wake(taskId: string, revision: number) {

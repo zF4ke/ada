@@ -220,7 +220,9 @@ export class WorkCoordinator extends EventEmitter {
             const query = this.retrieval ? await this.retrieval.query(request, signal) : request;
             const offer = await this.persistence.context('offer', task.id, task.revision, query);
             value = offer; offerId = offer.id;
-          } else value = await this.persistence.knowledge('inspect', proposal.arguments.recordId as string, proposal.arguments.revisionId as string | undefined) ?? { unavailable: true };
+          } else if (proposal.name === 'inspect_task_experience') value = await this.persistence.experience('inspect', proposal.arguments.taskId as string, proposal.arguments.after as number | undefined);
+          else if (proposal.name === 'inspect_knowledge_evidence') value = await this.persistence.experience('evidence', proposal.arguments.recordId as string);
+          else value = await this.persistence.knowledge('inspect', proposal.arguments.recordId as string, proposal.arguments.revisionId as string | undefined) ?? { unavailable: true };
         } catch (error) { value = { error: error instanceof Error ? error.message : 'Knowledge lookup failed.' }; }
         messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify(value) });
         await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages, ...(offerId ? { offerId } : {}) }); return;

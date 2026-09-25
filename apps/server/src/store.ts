@@ -1,3 +1,4 @@
+import { KnowledgeExperience } from './knowledge/experience.ts';
 import { summarizeCosts } from './models/costs.ts';
 import Database from 'better-sqlite3';
 import * as vector from 'sqlite-vec';
@@ -32,6 +33,7 @@ export class ConversationStore {
   readonly context: KnowledgeContext;
   readonly indexing: KnowledgeIndex;
   readonly importing: KnowledgeImportStore;
+  readonly experience: KnowledgeExperience;
 
   constructor(path: string, migration = readFileSync(join(__dirname, 'migration.sql'), 'utf8')) {
     this.database = new Database(path);
@@ -53,7 +55,7 @@ export class ConversationStore {
         throw new Error('The loaded storage engine does not match the verified runtime.');
       }
       const version = Number(this.database.pragma('user_version', { simple: true }));
-      if (version > 9) throw new Error('This database requires a newer Ada version.');
+      if (version > 10) throw new Error('This database requires a newer Ada version.');
       if (version === 0) this.database.transaction(() => {
         this.database.exec(migration);
         this.database.prepare('INSERT INTO schema_version VALUES (1,?)').run(new Date().toISOString());
@@ -69,7 +71,7 @@ export class ConversationStore {
         this.database.prepare('INSERT INTO schema_version VALUES (3,?)').run(new Date().toISOString());
         this.database.pragma('user_version = 3');
       })();
-      this.work = new WorkStore(this.database, (taskId, activationId) => this.context.assert(taskId, activationId));
+      this.work = new WorkStore(this.database, (taskId, activationId) => this.context.assert(taskId, activationId), task => { this.experience.capture(task); });
       if (version < 4) this.database.transaction(() => {
         this.database.exec(readFileSync(join(__dirname, 'migration-4.sql'), 'utf8'));
         this.database.prepare('INSERT INTO schema_version VALUES (4,?)').run(new Date().toISOString());
@@ -104,6 +106,12 @@ export class ConversationStore {
         this.database.pragma('user_version = 9');
       })();
       this.importing = new KnowledgeImportStore(this.database, this.knowledge, this.work);
+      if (version < 10) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-10.sql'), 'utf8'));
+        this.database.prepare('INSERT INTO schema_version VALUES (10,?)').run(new Date().toISOString());
+        this.database.pragma('user_version = 10');
+      })();
+      this.experience = new KnowledgeExperience(this.database, this.knowledge);
       this.indexing = new KnowledgeIndex(this.database, this.search);
       this.interpretation = new InterpretationStore(this.database, this.work, this.knowledge);
       this.database.prepare('INSERT OR IGNORE INTO conversation VALUES (?,?)').run('main', new Date().toISOString());

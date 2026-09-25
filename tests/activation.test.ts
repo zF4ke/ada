@@ -36,6 +36,28 @@ test('activation selection preserves original evidence, deduplicates its receipt
   } finally { await f.close(); }
 });
 
+test('unprocessed imports remain usable as sources while stale interpretations still block dispatch', async () => {
+  const f = await fixture();
+  try {
+    const request = { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source' as const, origin: 'import' as const,
+      text: 'The report uses quarterly totals.', external: { namespace: 'report-fixture', id: 'notes' } } };
+    const original = f.store.knowledge.capture(request), claim = start(f.store);
+    assert.equal(original.needsReview, false);
+    assert.ok(f.store.knowledge.processing().length, 'Digestion remains pending.');
+    const activated = f.store.context.accept(claim.taskId, select(f.store.context.offer(claim.taskId, claim.revision, { text: 'report', directIds: [original.recordId] })));
+    f.store.context.assert(claim.taskId, activated.id);
+    assert.equal(activated.records[0]?.origin, 'import');
+    const derived = f.store.knowledge.commit({ id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+      content: { kind: 'statement', mode: 'inference', text: 'Report totals are quarterly.', uncertainty: 'tentative', scope: { mode: 'unknown', basis: 'inferred', description: '', entities: [] } },
+      links: [{ role: 'derived_from', recordId: original.recordId, revisionId: original.revisionId }] }] })[0]!;
+    f.store.knowledge.capture({ ...request, id: randomUUID(), baseRevisionId: original.revisionId, source: { ...request.source, text: 'The report now uses annual totals.' } });
+    const changed = f.store.context.offer(claim.taskId, claim.revision, { text: 'report', directIds: [derived.recordId] });
+    const reviewed = f.store.context.accept(claim.taskId, select(changed));
+    assert.throws(() => f.store.context.assert(claim.taskId, reviewed.id), /evidence changed/);
+    assert.equal(f.store.knowledge.inspect(derived.recordId)?.needsReview, true, 'Task relevance review cannot certify a stale interpretation.');
+  } finally { await f.close(); }
+});
+
 test('a change between operation admission and dispatch prevents its first effect', async () => {
   const f = await fixture();
   try {
