@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { attachMaterial } from './material.ts';
 import { destinations, type Destination, type NavigationState } from '../../../packages/protocol/src/navigation.ts';
 
-const width = 56, height = 14 + destinations.length * 50, gap = 12;
+const width = 56, height = 16 + destinations.length * 44 + (destinations.length - 1) * 6, gap = 12;
 const mainUrl = 'ada://app/index.html', railUrl = 'ada://app/index.html?navigation';
 
 /** A real child window leaves the desktop gap uncovered and clickable. */

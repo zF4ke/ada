@@ -434,6 +434,11 @@ try {
   assert.ok(navBounds.left < 1 && navBounds.width < 1, 'Navigation highlight follows selection after responsive resizing');
   await page.screenshot({ path: 'tmp/desktop/costs.png' });
   await rail.screenshot({ path: 'tmp/desktop/navigation-rail.png' });
+  const railInsets = await rail.locator('.navigation-rail').evaluate(element => {
+    const buttons = element.querySelectorAll('button'), box = element.getBoundingClientRect();
+    return { top: buttons[0].getBoundingClientRect().top - box.top, bottom: box.bottom - buttons[buttons.length - 1].getBoundingClientRect().bottom };
+  });
+  assert.ok(Math.abs(railInsets.top - railInsets.bottom) <= 1, `Navigation insets must match: ${JSON.stringify(railInsets)}`);
   await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
   await page.getByText('No tasks yet.', { exact: true }).waitFor();
   const parentId = randomUUID();
