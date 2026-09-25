@@ -1,0 +1,13 @@
+# Ada's model prompts
+
+Model instructions live in Markdown and are imported as text at build time. Rebuild and restart the server after edits. The portable build contains the same bundled text; it does not depend on the repository being present.
+
+- `conversation.md` interprets incoming messages and defines when to reply, retain a note, or change work.
+- `work.md` directs task execution and verification.
+- `knowledge.md` explains how task context is selected and revised.
+- `writing.md` contains the owner's current writing preferences. Conversation replies and task summaries share it. Later applicable owner guidance can revise the style.
+- `model-check.md` is the desktop connection-test request.
+
+Keep new system prompts and reusable model instructions here. Dynamic source material stays in typed request data. Tool schemas and their short descriptions stay beside the code that implements their contracts.
+
+The writing guidance draws on the owner's feedback, the local unslop skill, and the examples in [Wikipedia's signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing). That page describes tendencies, not a reliable authorship test. Ada applies these as writing preferences, without rewriting quotations or running a second model just to edit every reply.

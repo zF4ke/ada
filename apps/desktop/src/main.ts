@@ -1,3 +1,4 @@
+import modelCheck from '../../../resources/prompts/model-check.md';
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, net, protocol, session, Tray, screen } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -81,7 +82,7 @@ async function main() {
     guard(event);
     const state = await conversation.modelRequest<ModelState>('');
     if (model !== state.configuration.selected) throw new Error('Select this model before testing it.');
-    return conversation.modelRequest('/invoke', { id: randomUUID(), model, messages: [{ role: 'user', content: 'Reply with one short sentence confirming you can respond.' }] }, true);
+    return conversation.modelRequest('/invoke', { id: randomUUID(), model, messages: [{ role: 'user', content: modelCheck }] }, true);
   });
   ipcMain.handle('ada:model-attempt', (event, id: string) => { guard(event); return conversation.modelRequest(`/attempt?id=${encodeURIComponent(id)}`); });
   ipcMain.handle('ada:model-cancel', (event, id: string) => { guard(event); return conversation.modelRequest('/cancel', id, true); });

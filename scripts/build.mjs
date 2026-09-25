@@ -2,7 +2,7 @@ import { build } from 'esbuild';
 import { mkdir, copyFile, readdir } from 'node:fs/promises';
 import { buildNative } from './build-native.mjs';
 
-const common = { bundle: true, platform: 'node', target: 'node24', format: 'cjs', sourcemap: true, logLevel: 'warning' };
+const common = { bundle: true, platform: 'node', target: 'node24', format: 'cjs', sourcemap: true, logLevel: 'warning', loader: { '.md': 'text' } };
 await mkdir('dist/server', { recursive: true });
 await buildNative();
 await mkdir('dist/desktop/renderer', { recursive: true });
