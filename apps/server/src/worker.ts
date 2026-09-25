@@ -14,7 +14,7 @@ export type StoreRequest = { id: number } & (
   { kind: 'events'; after: number } | { kind: 'acknowledgeEvents'; sequence: number } | { kind: 'close' } |
   { kind: 'modelConfiguration' } | { kind: 'saveModelConfiguration'; configuration: ModelConfiguration } |
   { kind: 'modelAttempt'; attemptId: string } | { kind: 'beginModelAttempt'; attempt: ModelAttempt; fingerprint: string } |
-  { kind: 'saveModelAttempt'; attempt: ModelAttempt } | { kind: 'recoverModelAttempts' } |
+  { kind: 'saveModelAttempt'; attempt: ModelAttempt } | { kind: 'recoverModelAttempts' } | { kind: 'unreviewedModelCharge'; model: string } | { kind: 'reviewModelCharge'; attemptId: string } |
   { kind: 'work'; request: WorkRequest } | { kind: 'interpretation'; request: InterpretationRequest } | { kind: 'knowledge'; request: KnowledgeRequest } | { kind: 'search'; request: SearchRequest } | { kind: 'context'; request: ContextRequest } | { kind: 'indexing'; request: IndexRequest }
 );
 const port = parentPort!;
@@ -35,6 +35,8 @@ try {
         case 'beginModelAttempt': value = store.beginModelAttempt(request.attempt, request.fingerprint); break;
         case 'saveModelAttempt': store.saveModelAttempt(request.attempt); break;
         case 'recoverModelAttempts': store.recoverModelAttempts(); break;
+        case 'unreviewedModelCharge': value = store.unreviewedModelCharge(request.model); break;
+        case 'reviewModelCharge': store.reviewModelCharge(request.attemptId); break;
         case 'work': value = executeWork(store.work, request.request); break;
         case 'interpretation': value = executeInterpretation(store.interpretation, request.request); break;
         case 'knowledge': value = executeKnowledge(store.knowledge, request.request); break;

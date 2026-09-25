@@ -5,20 +5,11 @@ import { readSse } from './sse.ts';
 import type { ChatMessage, ToolSchema } from './request.ts';
 export type { ChatMessage, ToolSchema } from './request.ts';
 
-export type ModelStreamEvent =
-  | { kind: 'identity'; id: string }
-  | { kind: 'text'; text: string }
-  | { kind: 'usage'; usage: ModelUsage }
-  | { kind: 'result'; status: 'complete' | 'limited' | 'refused'; finishReason: string; nativeFinishReason?: string; continuation: Record<string, unknown>; tools: { id: string; name: string; arguments: Record<string, unknown> }[] };
-export const unknownUsage = (): ModelUsage => ({ inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' });
+import { unknownUsage, type ModelStreamEvent } from './stream.ts';
+export { unknownUsage, mergeUsage, type ModelStreamEvent } from './stream.ts';
 export function parseUsage(value: unknown): ModelUsage {
   const raw = object(value), cost = number(raw.cost);
   return { inputTokens: number(raw.prompt_tokens), outputTokens: number(raw.completion_tokens), cost, accounting: cost === null ? 'unknown' : 'observed' };
-}
-export function mergeUsage(previous: ModelUsage, next: ModelUsage): ModelUsage {
-  const cost = next.cost ?? previous.cost;
-  return { inputTokens: next.inputTokens ?? previous.inputTokens, outputTokens: next.outputTokens ?? previous.outputTokens,
-    cost, accounting: cost === null ? 'unknown' : 'observed' };
 }
 function responseError(status: number, retryAfter: string | null = null): ModelError {
   const seconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : null;
@@ -33,6 +24,7 @@ function responseError(status: number, retryAfter: string | null = null): ModelE
 export class OpenRouter {
   constructor(private readonly transport: typeof fetch = fetch) {}
   async *chat(request: { model: string; messages: ChatMessage[]; provider: Record<string, unknown>; tools?: ToolSchema[] }, key: string, signal: AbortSignal): AsyncGenerator<ModelStreamEvent> {
+    if (request.messages.some(message => message.native)) throw new ModelError('continuation_mismatch', 'Rebuild context before changing model connectors.');
     const validators = new Map((request.tools ?? []).map(tool => [tool.function.name, new Ajv({ allErrors: true, strict: false }).compile(tool.function.parameters)]));
     const response = await this.transport('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-OpenRouter-Title': 'Ada' },

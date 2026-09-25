@@ -40,7 +40,10 @@ export class ModelCatalog {
   readEmbedding() { return structuredClone(this.embeddingEntry); }
   refresh(): Promise<ModelMetadata[]> {
     if (this.refreshing) return this.refreshing;
-    this.refreshing = Promise.all([this.load(), this.loadEmbedding()]).then(([models]) => models).finally(() => { this.refreshing = undefined; });
+    this.refreshing = Promise.all([this.load(), this.loadEmbedding()]).then(([models]) => models).catch(error => {
+      this.entries = modelChoices.map(choice => ({ ...(this.entries.find(entry => entry.id === choice.id) ?? { id: choice.id, name: choice.name, observedAt: '', modalities: [], endpoints: [], intelligence: null }), error: 'Metadata unavailable' }));
+      throw error;
+    }).finally(() => { this.refreshing = undefined; });
     return this.refreshing;
   }
   private async get(path: string) {

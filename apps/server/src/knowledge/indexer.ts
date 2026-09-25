@@ -35,7 +35,7 @@ export class SemanticIndex extends EventEmitter {
     do {
       this.dirty = false;
       const state = this.models.state(), configured = state.configuration.embedding;
-      if (!configured || !state.configured) return;
+      if (!configured || !(state.connections?.openrouter ?? state.configured)) return;
       const signal = AbortSignal.any([this.lifetime.signal, this.configuration.signal]);
       while (!signal.aborted) {
         const plan = await this.persistence.indexing('plan', configured.generation);
@@ -66,7 +66,7 @@ export class SemanticIndex extends EventEmitter {
   }
   async query(request: RetrievalQuery, signal: AbortSignal): Promise<RetrievalQuery> {
     const state = this.models.state(), configured = state.configuration.embedding;
-    if (!configured || !state.configured || !request.text) return request;
+    if (!configured || !(state.connections?.openrouter ?? state.configured) || !request.text) return request;
     const generation = configured.generation, hash = createHash('sha256').update(segmentRepresentation).update(request.text).digest('hex'), key = `${generation}:${hash}`;
     signal.throwIfAborted();
     let shared = this.queries.get(key);

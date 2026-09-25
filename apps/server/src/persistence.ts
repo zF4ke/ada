@@ -52,6 +52,8 @@ export class Persistence {
   beginModelAttempt(attempt: ModelAttempt, fingerprint: string) { return this.request<{ attempt: ModelAttempt; created: boolean }>({ kind: 'beginModelAttempt', attempt, fingerprint }); }
   saveModelAttempt(attempt: ModelAttempt) { return this.request<void>({ kind: 'saveModelAttempt', attempt }); }
   recoverModelAttempts() { return this.request<void>({ kind: 'recoverModelAttempts' }); }
+  unreviewedModelCharge(model: string) { return this.request<ModelAttempt | undefined>({ kind: 'unreviewedModelCharge', model }); }
+  reviewModelCharge(attemptId: string) { return this.request<void>({ kind: 'reviewModelCharge', attemptId }); }
   work<K extends WorkMethod>(method: K, ...args: Parameters<WorkStore[K]>): Promise<WorkResult<K>> {
     return this.request<WorkResult<K>>({ kind: 'work', request: { method, args } as WorkRequest });
   }

@@ -156,7 +156,7 @@ export class WorkCoordinator extends EventEmitter {
     if (activation) try { await this.persistence.context('assert', task.id, activation.id); current = true; } catch { /* The offer supplies the material to reconsider. */ }
     const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${knowledgeInstructions}` }, { role: 'user', content: task.goal }, ...state.messages,
       { role: 'user', content: JSON.stringify({ knowledge: current ? { activation } : { knowledgeOffer: offer }, originalRequest: offer.source }) }];
-    const request = { model: task.model, messages, tools: [...workTools, ...knowledgeTools, knowledgeWriteTool] };
+    const request = { model: task.model, messages, tools: [...workTools, ...knowledgeTools, knowledgeWriteTool], sessionId: task.id };
     const key = `model:${state.step}`;
     let attempt = await this.persistence.work('operation', task.id, key);
     if (attempt?.outcome === 'cancelled' && attempt.released) {

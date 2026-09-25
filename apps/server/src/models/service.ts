@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { modelChoices, embeddingCandidate, type ModelAttempt, type ModelConfiguration, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { modelChoices, allModelChoices, zenChoice, embeddingCandidate, type ModelAttempt, type ModelConfiguration, type ModelState } from '../../../../packages/protocol/src/models.ts';
 import type { Persistence } from '../persistence.ts';
 import { ModelCatalog, isFree } from './catalog.ts';
 import { ModelCredentials } from './credentials.ts';
 import { ModelError, object, strings } from './json.ts';
 import { OpenRouter, unknownUsage, mergeUsage } from './openrouter.ts';
 import { parseModelRequest } from './request.ts';
+import { Zen } from './zen.ts';
+import { ZenCatalog } from './zen-catalog.ts';
+import type { ModelStreamEvent } from './stream.ts';
 
 export function defaultConfiguration(): ModelConfiguration {
   return { version: 1, selected: modelChoices[0].id, routes: [{ model: modelChoices[0].id, providers: ['modelrun/fp4'], charging: 'free' }], embedding: null };
@@ -16,12 +19,13 @@ export function validateConfiguration(raw: unknown): ModelConfiguration {
   if (value.version !== 1 || typeof value.selected !== 'string' || !Array.isArray(value.routes)) throw new ModelError('invalid_configuration', 'Invalid model settings.');
   const identities = new Set<string>();
   const routes = value.routes.map(raw => {
-    const route = object(raw), choice = modelChoices.find(choice => choice.id === route.model);
+    const route = object(raw), choice = allModelChoices.find(choice => choice.id === route.model);
     if (!choice || identities.has(choice.id) || route.charging !== (choice.free ? 'free' : 'paid') || !Array.isArray(route.providers) ||
       !route.providers.length || !route.providers.every(value => typeof value === 'string' && /^[a-z0-9./_-]+$/i.test(value)) || new Set(route.providers).size !== route.providers.length) {
       throw new ModelError('invalid_configuration', 'Choose an available model and explicit provider route.');
     }
     identities.add(choice.id);
+    if (choice.id === zenChoice.id && (route.providers.length !== 1 || route.providers[0] !== 'zen')) throw new ModelError('invalid_configuration', 'Use the exact Zen free route.');
     return { model: choice.id, providers: strings(route.providers), charging: choice.free ? 'free' as const : 'paid' as const };
   });
   if (!identities.has(value.selected)) throw new ModelError('invalid_configuration', 'The selected model must be enabled.');
@@ -33,51 +37,100 @@ export function validateConfiguration(raw: unknown): ModelConfiguration {
       !raw.providers.every(value => typeof value === 'string' && /^[a-z0-9./_-]+$/i.test(value)) || new Set(raw.providers).size !== raw.providers.length) throw new ModelError('invalid_configuration', 'Invalid embedding generation.');
     embedding = { model: embeddingCandidate, dimensions: Number(raw.dimensions), generation: raw.generation, providers: strings(raw.providers) };
   }
-  return { version: 1, selected: value.selected, routes, embedding };
+  if (value.zenPolicy !== undefined && (typeof value.zenPolicy !== 'string' || !/^[a-f0-9]{64}$/.test(value.zenPolicy))) throw new ModelError('invalid_configuration', 'Invalid Zen data-use revision.');
+  let zenCharge: ModelConfiguration['zenCharge'];
+  if (value.zenCharge !== undefined) {
+    const charge = object(value.zenCharge);
+    if (typeof charge.attemptId !== 'string' || typeof charge.cost !== 'string' || !/^\d+(?:\.\d+)?$/.test(charge.cost) || typeof charge.observedAt !== 'string' || !Number.isFinite(Date.parse(charge.observedAt))) throw new ModelError('invalid_configuration', 'Invalid Zen billing review.');
+    zenCharge = { attemptId: charge.attemptId, cost: charge.cost, observedAt: charge.observedAt };
+  }
+  return { version: 1, selected: value.selected, routes, embedding, ...(typeof value.zenPolicy === 'string' ? { zenPolicy: value.zenPolicy } : {}), ...(zenCharge ? { zenCharge } : {}) };
 }
 
 export class ModelService extends EventEmitter {
   private configuration = defaultConfiguration();
   private credentials: ModelCredentials;
-  private active = new Map<string, { controller: AbortController; done: Promise<void> }>();
+  private active = new Map<string, { controller: AbortController; done: Promise<void>; model: string }>();
   private verified = new Set<string>();
   private credentialError?: string;
+  private zenCredentialError?: string;
+  private zenBlocked = false;
+  private readonly zen: { catalog: ZenCatalog; adapter: Zen; credentials: ModelCredentials };
   private storageFailed = false;
   private readonly lifetime = new AbortController();
   private readonly preparing = new Set<Promise<unknown>>();
+  private configurationWrites: Promise<unknown> = Promise.resolve();
+  private changeConfiguration<T>(change: () => Promise<T>): Promise<T> {
+    const pending = this.configurationWrites.then(change); this.configurationWrites = pending.catch(() => undefined); return pending;
+  }
   private track<T>(operation: () => Promise<T>): Promise<T> {
     const pending = operation(); this.preparing.add(pending);
     void pending.then(() => this.preparing.delete(pending), () => this.preparing.delete(pending));
     return pending;
   }
-  constructor(private readonly persistence: Persistence, directory: string, readonly catalog = new ModelCatalog(), private readonly adapter = new OpenRouter(), credentials = new ModelCredentials(directory)) {
+  constructor(private readonly persistence: Persistence, directory: string, readonly catalog = new ModelCatalog(), private readonly adapter = new OpenRouter(), credentials = new ModelCredentials(directory), zen?: { catalog: ZenCatalog; adapter: Zen; credentials: ModelCredentials }) {
     super(); this.credentials = credentials;
+    this.zen = zen ?? { catalog: new ZenCatalog(), adapter: new Zen(), credentials: new ModelCredentials(directory, process.env.OPENCODE_API_KEY ?? '', 'zen') };
   }
   async initialize() {
     this.configuration = validateConfiguration(await this.persistence.modelConfiguration() ?? defaultConfiguration());
     await this.persistence.recoverModelAttempts();
+    const charge = await this.persistence.unreviewedModelCharge(zenChoice.id);
+    if (charge) this.configuration.zenCharge = { attemptId: charge.id, cost: charge.usage.costDecimal ?? String(charge.usage.cost), observedAt: charge.endedAt ?? charge.startedAt };
+    this.zenBlocked = Boolean(this.configuration.zenCharge);
     try { await this.credentials.load(); } catch { this.credentialError = 'The saved API key could not be opened. Reconnect OpenRouter.'; }
+    try { await this.zen.credentials.load(); } catch { this.zenCredentialError = 'The saved Zen key could not be opened. Reconnect Zen.'; }
   }
-  state(): ModelState { return { configuration: structuredClone(this.configuration), catalog: this.catalog.read(), embeddingMetadata: this.catalog.readEmbedding(), configured: this.credentials.configured(), liveVerified: [...this.verified] }; }
-  async refresh() { await this.catalog.refresh(); return this.state(); }
-  async configure(raw: unknown) {
+  state(): ModelState {
+    const connections = { openrouter: this.credentials.configured(), zen: this.zen.credentials.configured() };
+    return { configuration: structuredClone(this.configuration), catalog: [...this.catalog.read(), this.zen.catalog.read()], embeddingMetadata: this.catalog.readEmbedding(),
+      configured: this.configuration.selected === zenChoice.id ? connections.zen : connections.openrouter, connections, zenPolicy: this.zen.catalog.policy(), liveVerified: [...this.verified] };
+  }
+  async refresh() { await Promise.allSettled([this.catalog.refresh(), this.zen.catalog.refresh()]); return this.state(); }
+  configure(raw: unknown) { return this.changeConfiguration(() => this.configureNow(raw)); }
+  private async configureNow(raw: unknown, reviewedCharge = false) {
     const configuration = validateConfiguration(raw);
+    if (!reviewedCharge && JSON.stringify(configuration.zenCharge) !== JSON.stringify(this.configuration.zenCharge)) throw new ModelError('billing_review', 'Review the reported Zen charge before re-enabling this route.');
     for (const route of configuration.routes) {
       // Choosing an already enabled route works offline. Dispatch still checks fresh evidence.
       if (JSON.stringify(this.configuration.routes.find(prior => prior.model === route.model)) === JSON.stringify(route)) continue;
-      const metadata = this.catalog.read().find(entry => entry.id === route.model);
+      const metadata = this.state().catalog.find(entry => entry.id === route.model);
       if (!metadata || metadata.error || route.providers.some(provider => !metadata.endpoints.some(endpoint => endpoint.provider === provider && (route.charging !== 'free' || isFree(endpoint))))) {
         throw new ModelError('metadata_unavailable', 'Refresh model information before changing its route.');
       }
+    }
+    if (configuration.zenPolicy !== this.configuration.zenPolicy && configuration.zenPolicy !== undefined) {
+      await this.zen.catalog.admit(configuration.zenPolicy, { tools: false, images: false });
     }
     if (configuration.embedding && JSON.stringify(configuration.embedding) !== JSON.stringify(this.configuration.embedding)) {
       const prior = this.configuration.embedding;
       if (prior?.generation === configuration.embedding.generation && (prior.model !== configuration.embedding.model || prior.dimensions !== configuration.embedding.dimensions)) throw new ModelError('generation_conflict', 'A different embedding space requires a new generation.');
       await this.catalog.admitEmbedding(configuration.embedding);
     }
-    await this.persistence.saveModelConfiguration(configuration); this.configuration = configuration; this.emit('configuration'); return this.state();
+    await this.persistence.saveModelConfiguration(configuration);
+    const policyChanged = this.configuration.zenPolicy !== configuration.zenPolicy;
+    this.configuration = configuration;
+    if (policyChanged) for (const active of this.active.values()) if (active.model === zenChoice.id) active.controller.abort();
+    this.emit('configuration'); return this.state();
+  }
+  reviewZenCharge() {
+    return this.changeConfiguration(async () => {
+      await this.zen.catalog.admit(this.configuration.zenPolicy, { tools: false, images: false });
+      if (this.configuration.zenCharge) await this.persistence.reviewModelCharge(this.configuration.zenCharge.attemptId);
+      const other = await this.persistence.unreviewedModelCharge(zenChoice.id);
+      const state = await this.configureNow({ ...this.configuration, zenCharge: other ? { attemptId: other.id, cost: other.usage.costDecimal ?? String(other.usage.cost), observedAt: other.endedAt ?? other.startedAt } : undefined }, true);
+      this.zenBlocked = Boolean(other); return state;
+    });
   }
   async connect(key: unknown) { await this.credentials.set(key); this.credentialError = undefined; this.verified.clear(); this.emit('configuration'); return this.state(); }
+  async connectZen(raw: unknown) {
+    const input = object(raw);
+    if (typeof input.policy !== 'string') throw new ModelError('data_policy', 'Review Zen’s data use before connecting.');
+    await this.zen.catalog.admit(input.policy, { tools: false, images: false });
+    await this.zen.credentials.set(input.key);
+    await this.configure({ ...this.configuration, zenPolicy: input.policy });
+    this.zenCredentialError = undefined; this.verified.delete(zenChoice.id); this.emit('configuration'); return this.state();
+  }
   invoke(raw: unknown, signal?: AbortSignal) {
     return this.track(() => this.prepare(raw, AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : [])])));
   }
@@ -85,37 +138,65 @@ export class ModelService extends EventEmitter {
     if (this.storageFailed) throw new ModelError('storage_unavailable', 'Model attempt storage is unavailable. Restart Ada after checking local storage.');
     const input = parseModelRequest(raw);
     const { messages, tools } = input;
-    const fingerprint = createHash('sha256').update(JSON.stringify({ model: input.model, messages, tools: tools ?? [] })).digest('hex');
+    const fingerprint = createHash('sha256').update(JSON.stringify({ model: input.model, messages, tools: tools ?? [], ...(input.sessionId ? { sessionId: input.sessionId } : {}) })).digest('hex');
     const previous = await this.persistence.modelAttempt(input.id);
     if (previous) return (await this.persistence.beginModelAttempt(previous, fingerprint)).attempt;
     signal.throwIfAborted();
-    if (this.credentialError) throw new ModelError('credentials_unavailable', this.credentialError);
-    const key = this.credentials.get();
+    const usingZen = input.model === zenChoice.id;
+    if (usingZen && (this.zenBlocked || this.configuration.zenCharge)) throw new ModelError('billing_review', 'Zen is paused after a charge on its free route. Review billing in model settings.');
+    const credentialError = usingZen ? this.zenCredentialError : this.credentialError;
+    if (credentialError) throw new ModelError('credentials_unavailable', credentialError);
+    const key = (usingZen ? this.zen.credentials : this.credentials).get();
     const configuration = structuredClone(this.configuration);
-    const provider = await this.catalog.admit(configuration, input.model, { tools: Boolean(tools?.length), images: messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === 'image_url')) });
+    const route = configuration.routes.find(route => route.model === input.model);
+    if (!route) throw new ModelError('model_disabled', 'Enable this model before using it.');
+    const capabilities = { tools: Boolean(tools?.length), images: messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === 'image_url')) };
+    const evidence = usingZen ? await this.zen.catalog.admit(configuration.zenPolicy, capabilities) : undefined;
+    const provider = usingZen ? {} : await this.catalog.admit(configuration, input.model, capabilities);
     signal.throwIfAborted();
-    const route = configuration.routes.find(route => route.model === input.model)!;
-    const metadata = this.catalog.read().find(model => model.id === input.model)!;
-    const { attempt, created } = await this.persistence.beginModelAttempt({ id: input.id, model: input.model, startedAt: new Date().toISOString(), status: 'running', text: '', usage: unknownUsage(), route: { configuration: route, metadata } }, fingerprint);
+    const metadata = evidence?.metadata ?? this.catalog.read().find(model => model.id === input.model)!;
+    const { attempt, created } = await this.persistence.beginModelAttempt({ id: input.id, model: input.model, startedAt: new Date().toISOString(), status: 'running', text: '', usage: unknownUsage(), route: { configuration: route, metadata, ...(evidence ? { policy: evidence.policy } : {}) } }, fingerprint);
     if (!created) return attempt;
     const controller = new AbortController();
-    const done = this.run(attempt, { model: input.model, messages, tools, provider }, key, AbortSignal.any([signal, controller.signal]))
+    const combined = AbortSignal.any([signal, controller.signal]);
+    const events = usingZen ? this.zen.adapter.chat({ model: input.model, messages, tools, attemptId: input.id, sessionId: input.sessionId ?? input.id }, key, combined) : this.adapter.chat({ model: input.model, messages, tools, provider }, key, combined);
+    const done = this.run(attempt, events, key, combined, usingZen)
       .catch(() => { this.storageFailed = true; })
       .finally(() => this.active.delete(attempt.id));
-    this.active.set(attempt.id, { controller, done });
+    this.active.set(attempt.id, { controller, done, model: input.model });
     return attempt;
   }
-  private async run(attempt: ModelAttempt, request: Parameters<OpenRouter['chat']>[0], key: string, signal: AbortSignal) {
+  private async run(attempt: ModelAttempt, events: AsyncGenerator<ModelStreamEvent>, key: string, signal: AbortSignal, usingZen: boolean) {
     try {
       signal.throwIfAborted();
-      for await (const event of this.adapter.chat(request, key, signal)) {
+      if (usingZen && attempt.route?.policy?.revision !== this.configuration.zenPolicy) throw new ModelError('data_policy', 'Zen data use changed before dispatch.');
+      if (usingZen && (this.zenBlocked || this.configuration.zenCharge)) throw new ModelError('billing_review', 'Zen is paused after a charge on its free route.');
+      if (JSON.stringify(attempt.route?.configuration) !== JSON.stringify(this.configuration.routes.find(route => route.model === attempt.model))) throw new ModelError('route_changed', 'The model route changed before dispatch.');
+      for await (const event of events) {
         if (event.kind === 'identity') attempt.providerId = event.id;
         if (event.kind === 'text') attempt.text += event.text;
-        if (event.kind === 'usage') attempt.usage = mergeUsage(attempt.usage, event.usage);
+        if (event.kind === 'usage') {
+          attempt.usage = mergeUsage(attempt.usage, event.usage);
+          if (usingZen && event.usage.cost !== null && event.usage.cost > 0) {
+            const charge = { attemptId: attempt.id, cost: event.usage.costDecimal ?? String(event.usage.cost), observedAt: new Date().toISOString() };
+            // Block immediately, before persistence can yield or fail.
+            this.zenBlocked = true;
+            this.configuration = { ...this.configuration, zenCharge: charge };
+            for (const [id, active] of this.active) if (id !== attempt.id && active.model === zenChoice.id) active.controller.abort();
+            await this.changeConfiguration(async () => {
+              const configuration = { ...this.configuration, zenCharge: charge };
+              try { await this.persistence.saveModelConfiguration(configuration); }
+              catch { this.storageFailed = true; throw new ModelError('storage_unavailable', 'Zen is paused. Its billing state could not be saved.'); }
+              this.configuration = configuration;
+              this.emit('configuration');
+            });
+            throw new ModelError('price_changed', 'Zen reported a charge on the free route. Further requests are paused.');
+          }
+        }
         if (event.kind === 'result') {
           attempt.status = event.status; attempt.continuation = event.continuation; attempt.tools = event.tools;
           attempt.finishReason = event.finishReason; attempt.nativeFinishReason = event.nativeFinishReason;
-          attempt.accountingPending = Boolean(attempt.providerId && attempt.usage.cost === null);
+          attempt.accountingPending = !usingZen && Boolean(attempt.providerId && attempt.usage.cost === null);
           if (event.status === 'complete' && attempt.text) this.verified.add(attempt.model);
         }
         await this.persistence.saveModelAttempt(attempt); this.emit('attempt', structuredClone(attempt));
@@ -126,7 +207,7 @@ export class ModelService extends EventEmitter {
       if (!signal.aborted && error instanceof ModelError) attempt.failure = { code: error.code, retryable: error.retryable, ...(error.retryAfterMs === undefined ? {} : { retryAfterMs: error.retryAfterMs }) };
     } finally {
       attempt.endedAt = new Date().toISOString();
-      attempt.accountingPending = Boolean(attempt.providerId && attempt.usage.cost === null);
+      attempt.accountingPending = !usingZen && Boolean(attempt.providerId && attempt.usage.cost === null);
       await this.persistence.saveModelAttempt(attempt); this.emit('attempt', structuredClone(attempt));
       if (attempt.providerId && attempt.accountingPending) {
         try {
@@ -171,7 +252,7 @@ export class ModelService extends EventEmitter {
       }
     })();
     const done = running.then(() => undefined, () => undefined).finally(() => this.active.delete(id));
-    this.active.set(id, { controller, done });
+    this.active.set(id, { controller, done, model: configuration.model });
     return running;
   }
   cancel(id: string) { this.active.get(id)?.controller.abort(); }

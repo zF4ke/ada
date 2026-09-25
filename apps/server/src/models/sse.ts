@@ -1,13 +1,17 @@
 import { ModelError } from './json.ts';
 
 /** Incremental UTF-8 and SSE framing, including CRLF, comments and multiline data. */
-export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+export async function* readSse(body: ReadableStream<Uint8Array>, signal?: AbortSignal): AsyncGenerator<string> {
   const reader = body.getReader();
+  const cancel = () => { void reader.cancel().catch(() => undefined); };
+  signal?.addEventListener('abort', cancel, { once: true });
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let buffer = '', data: string[] = [], frameSize = 0;
   try {
     for (;;) {
+      signal?.throwIfAborted();
       const chunk = await reader.read();
+      signal?.throwIfAborted();
       buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
       // EOF proves a pending CR is a complete line ending, not half a CRLF.
       if (chunk.done && buffer.endsWith('\r')) buffer += '\n';
@@ -29,5 +33,5 @@ export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator
       if (chunk.done) break;
     }
     // The caller requires a terminal sentinel; unterminated frames never become results.
-  } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
+  } finally { signal?.removeEventListener('abort', cancel); await reader.cancel().catch(() => undefined); reader.releaseLock(); }
 }

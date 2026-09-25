@@ -75,6 +75,11 @@ export async function startServer(dataDirectory: string) {
       } else if (request.method === 'POST' && url.pathname === '/v1/models/key') {
         answer(response, 200, await models.connect(await readJson(request)));
         interpreter.kick();
+      } else if (request.method === 'POST' && url.pathname === '/v1/models/zen/key') {
+        answer(response, 200, await models.connectZen(await readJson(request)));
+        interpreter.kick();
+      } else if (request.method === 'POST' && url.pathname === '/v1/models/zen/review-charge') {
+        answer(response, 200, await models.reviewZenCharge()); interpreter.kick();
       } else if (request.method === 'POST' && url.pathname === '/v1/models/invoke') {
         answer(response, 200, await models.invoke(await readJson(request)));
       } else if (request.method === 'GET' && url.pathname === '/v1/models/attempt') {

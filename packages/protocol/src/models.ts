@@ -5,6 +5,9 @@ export const modelChoices = [
   { id: 'inclusionai/ling-3.0-flash-vl', name: 'Ling 3.0 Flash VL', free: false },
   { id: 'xiaomi/mimo-v2.6-pro', name: 'MiMo V2.6 Pro', free: false },
 ] as const;
+export const zenChoice = { id: 'muse-spark-1.3-contributor-free', name: 'Muse Spark 1.3', free: true } as const;
+export const allModelChoices = [...modelChoices, zenChoice] as const;
+export type ZenPolicy = { revision: string; text: string; observedAt: string; source: string };
 export const embeddingCandidate = 'openai/text-embedding-3-small';
 export type Price = { input: number | null; output: number | null; baseFree: boolean; other: Record<string, number | null> };
 export type ModelEndpoint = { provider: string; name: string; price: Price; parameters: string[]; contextLength: number };
@@ -18,9 +21,11 @@ export type ModelConfiguration = {
   selected: string;
   routes: { model: string; providers: string[]; charging: 'free' | 'paid' }[];
   embedding: { model: string; dimensions: number; generation: string; providers: string[] } | null;
+  zenPolicy?: string;
+  zenCharge?: { attemptId: string; cost: string; observedAt: string };
 };
-export type ModelState = { configuration: ModelConfiguration; catalog: ModelMetadata[]; embeddingMetadata: ModelMetadata | null; configured: boolean; liveVerified: string[] };
-export type ModelUsage = { inputTokens: number | null; outputTokens: number | null; cost: number | null; accounting: 'observed' | 'unknown' };
+export type ModelState = { configuration: ModelConfiguration; catalog: ModelMetadata[]; embeddingMetadata: ModelMetadata | null; configured: boolean; liveVerified: string[]; connections?: { openrouter: boolean; zen: boolean }; zenPolicy?: ZenPolicy | null };
+export type ModelUsage = { inputTokens: number | null; outputTokens: number | null; cost: number | null; accounting: 'observed' | 'unknown'; costDecimal?: string; native?: Record<string, unknown>; accountingError?: string };
 export type ModelAttempt = {
   id: string; model: string; startedAt: string; endedAt?: string; providerId?: string;
   status: 'running' | 'complete' | 'limited' | 'refused' | 'failed' | 'interrupted';
@@ -29,5 +34,5 @@ export type ModelAttempt = {
   accountingPending?: boolean;
   failure?: { code: string; retryable: boolean; retryAfterMs?: number };
   tools?: { id: string; name: string; arguments: Record<string, unknown> }[];
-  route?: { configuration: ModelConfiguration['routes'][number]; metadata: ModelMetadata };
+  route?: { configuration: ModelConfiguration['routes'][number]; metadata: ModelMetadata; policy?: ZenPolicy };
 };

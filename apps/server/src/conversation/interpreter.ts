@@ -76,7 +76,7 @@ export class ConversationInterpreter extends EventEmitter {
           const source = await this.persistence.knowledge('input', job.commandId);
           const query = { text: job.content, ...(job.targetId ? { taskId: job.targetId } : {}) };
           const knowledge = await this.persistence.search('query', this.retrieval ? await this.retrieval.query(query, this.lifetime.signal) : query);
-          job = await this.persistence.interpretation('prepare', job.commandId, { id: randomUUID(), model: this.models.state().configuration.selected,
+          job = await this.persistence.interpretation('prepare', job.commandId, { id: randomUUID(), model: this.models.state().configuration.selected, sessionId: 'conversation-main',
             messages: [{ role: 'system', content: instructions }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId }, tasks, holds, history, followUps, knowledge }) }], tools: interpretationTools });
           this.emit('change');
         }

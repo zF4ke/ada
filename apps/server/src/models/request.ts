@@ -3,7 +3,8 @@ import { ModelError, object } from './json.ts';
 
 export type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string; detail?: 'auto' | 'low' | 'high' } };
 export type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
-export type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string | ContentPart[] | null; tool_call_id?: string; reasoning?: string; reasoning_details?: Record<string, unknown>[]; tool_calls?: ToolCall[]; refusal?: string };
+export type NativeContinuation = { connector: 'zen'; model: string; output: Record<string, unknown>[]; replayable?: boolean };
+export type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string | ContentPart[] | null; tool_call_id?: string; reasoning?: string; reasoning_details?: Record<string, unknown>[]; tool_calls?: ToolCall[]; refusal?: string; native?: NativeContinuation };
 export type ToolSchema = { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } };
 const identifier = /^[a-zA-Z0-9_-]{1,64}$/;
 const invalid = () => new ModelError('invalid_request', 'Invalid model messages or tool definitions.');
@@ -20,6 +21,7 @@ function contentPart(value: unknown): ContentPart {
 
 export function parseModelRequest(raw: unknown) {
   const input = object(raw);
+  if (input.sessionId !== undefined && (typeof input.sessionId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(input.sessionId))) throw invalid();
   if (typeof input.id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(input.id) ||
       typeof input.model !== 'string' || !Array.isArray(input.messages) || !input.messages.length ||
       (input.tools !== undefined && !Array.isArray(input.tools))) throw invalid();
@@ -35,6 +37,12 @@ export function parseModelRequest(raw: unknown) {
       message.tool_call_id = value.tool_call_id;
     }
     if (role === 'assistant') {
+      if (value.native !== undefined) {
+        const native = object(value.native);
+        if (native.connector !== 'zen' || typeof native.model !== 'string' || !native.model || !Array.isArray(native.output) || !native.output.length) throw invalid();
+        if (native.replayable !== undefined && typeof native.replayable !== 'boolean') throw invalid();
+        message.native = { connector: 'zen', model: native.model, output: native.output.map(item => structuredClone(object(item))), ...(native.replayable === false ? { replayable: false } : {}) };
+      }
       for (const field of ['reasoning', 'refusal'] as const) {
         if (value[field] !== undefined && typeof value[field] !== 'string') throw invalid();
         if (typeof value[field] === 'string') message[field] = value[field];
@@ -52,7 +60,7 @@ export function parseModelRequest(raw: unknown) {
           return { id: call.id, type: 'function', function: { name: fn.name, arguments: fn.arguments } };
         });
       }
-      if (content === null && !message.tool_calls?.length && !message.reasoning_details?.length && !message.refusal) throw invalid();
+      if (content === null && !message.tool_calls?.length && !message.reasoning_details?.length && !message.refusal && !message.native) throw invalid();
     }
     return message;
   });
@@ -65,5 +73,5 @@ export function parseModelRequest(raw: unknown) {
     names.add(fn.name);
     return { type: 'function', function: { name: fn.name, description: fn.description, parameters } };
   });
-  return { id: input.id, model: input.model, messages, tools };
+  return { id: input.id, model: input.model, messages, tools, ...(typeof input.sessionId === 'string' ? { sessionId: input.sessionId } : {}) };
 }

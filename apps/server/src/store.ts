@@ -169,6 +169,13 @@ export class ConversationStore {
   saveModelAttempt(attempt: ModelAttempt) {
     if (this.database.prepare('UPDATE model_attempt SET value=? WHERE attempt_id=?').run(JSON.stringify(attempt), attempt.id).changes !== 1) throw new Error('Unknown attempt.');
   }
+  unreviewedModelCharge(model: string): ModelAttempt | undefined {
+    const row = this.database.prepare("SELECT value FROM model_attempt WHERE json_extract(value,'$.model')=? AND json_extract(value,'$.usage.cost')>0 AND json_extract(value,'$.billingReviewedAt') IS NULL ORDER BY rowid DESC LIMIT 1").get(model) as { value: string } | undefined;
+    return row ? JSON.parse(row.value) as ModelAttempt : undefined;
+  }
+  reviewModelCharge(id: string) {
+    if (this.database.prepare("UPDATE model_attempt SET value=json_set(value,'$.billingReviewedAt',?) WHERE attempt_id=? AND json_extract(value,'$.endedAt') IS NOT NULL AND json_extract(value,'$.usage.cost')>0").run(new Date().toISOString(), id).changes !== 1) throw new Error('The charged attempt is not ready for review.');
+  }
   recoverModelAttempts() {
     this.database.prepare(`UPDATE model_attempt SET value=json_set(value,'$.status','interrupted','$.error','The server restarted during this attempt. Output and known usage are retained.','$.endedAt',?)
         WHERE json_extract(value,'$.status')='running'`).run(new Date().toISOString());
