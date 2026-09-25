@@ -24,6 +24,8 @@ An unresolved correction with a definite task target can place a hold on that ta
 
 ## History and presentation
 
+The interpreter receives the original receipt timestamp for the current source and history entries, alongside a separate current UTC clock and local runtime time zone. This supplies evidence for relative dates without pretending receipt time identifies the authoring time zone of an imported or older source. Prepared requests retain their original context through recovery; an explicit retry rebuilds context while preserving the source timestamp. Personal to-dos are retained information unless assigned to Ada. Retaining a deadline does not schedule a reminder.
+
 Initial context contains recent sources and their handling, follow-ups that may supersede the current request, and current knowledge candidates. A read-only history tool searches literal text and pages in either direction. Knowledge search and exact revision inspection provide further evidence. Retrying an older failure therefore exposes later corrections or cancellation rather than recreating its original context. Retrieved text is evidence, not new owner instructions. Task activation and correction admission are described in [retrieval](implemented-retrieval.md).
 
 The desktop receives handling changes through the same ordered event stream as receipts and task changes. Replies appear below their source. Quiet notes do not produce placeholder replies. Interpretation errors offer Retry. Dismissal hides a source and its replies locally; it neither deletes knowledge nor stops a task. Stop and Pause remain separate direct controls.

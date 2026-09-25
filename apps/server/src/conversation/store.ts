@@ -9,8 +9,8 @@ import type { KnowledgeStore } from '../knowledge/store.ts';
 import type { KnowledgeChange } from '../../../../packages/protocol/src/knowledge.ts';
 import { interpretKnowledge } from './knowledge.ts';
 
-export type InterpretationJob = { commandId: string; content: string; sourceRevisionId: string; targetId: string | null; attemptId: string | null; request: ModelRequest | null };
-const inputQuery = `SELECT c.command_id AS commandId,c.source_revision_id AS sourceRevisionId,p.inline_text AS content,
+export type InterpretationJob = { commandId: string; content: string; receivedAt: string; sourceRevisionId: string; targetId: string | null; attemptId: string | null; request: ModelRequest | null };
+const inputQuery = `SELECT c.command_id AS commandId,c.received_at AS receivedAt,c.source_revision_id AS sourceRevisionId,p.inline_text AS content,
   h.explicit_task_id AS targetId,h.attempt_id AS attemptId,a.request FROM input_handling h JOIN input_command c USING(command_id)
   JOIN knowledge_revision r ON r.revision_id=c.source_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
   LEFT JOIN interpretation_attempt a ON a.attempt_id=h.attempt_id`;
@@ -73,11 +73,11 @@ export class InterpretationStore {
     const boundary = cursor ?? (direction === 'before' ? Number.MAX_SAFE_INTEGER : 0);
     if (typeof query !== 'string' || query.length > 1000 || !Number.isSafeInteger(boundary) || boundary < 0 || !['before', 'after'].includes(direction)) throw new CommandError('invalid_input', 'Invalid history lookup.');
     const range = direction === 'before' ? 'e.sequence < min' : 'e.sequence > max';
-    const items = this.db.prepare(`SELECT e.sequence,c.command_id AS commandId,p.inline_text AS content,h.value AS handling
+    const items = this.db.prepare(`SELECT e.sequence,c.command_id AS commandId,c.received_at AS receivedAt,p.inline_text AS content,h.value AS handling
       FROM client_event e JOIN input_command c USING(command_id) JOIN knowledge_revision r ON r.revision_id=c.source_revision_id
       JOIN payload p ON p.payload_id=r.content_payload_id LEFT JOIN input_handling h USING(command_id)
       WHERE e.kind='input.accepted' AND ${range}(?,(SELECT sequence FROM client_event WHERE command_id=? AND kind='input.accepted'))
-      AND p.deleted_at IS NULL AND instr(lower(p.inline_text),lower(?))>0 ORDER BY e.sequence ${direction === 'before' ? 'DESC' : 'ASC'} LIMIT 13`).all(boundary, commandId, query) as { sequence: number; commandId: string; content: string; handling: string | null }[];
+      AND p.deleted_at IS NULL AND instr(lower(p.inline_text),lower(?))>0 ORDER BY e.sequence ${direction === 'before' ? 'DESC' : 'ASC'} LIMIT 13`).all(boundary, commandId, query) as { sequence: number; commandId: string; receivedAt: string; content: string; handling: string | null }[];
     return { items: items.slice(0, 12).map(item => ({ ...item, handling: item.handling ? JSON.parse(item.handling) as Handling : null })),
       direction, nextCursor: items.length > 12 ? items[11]!.sequence : null };
   }

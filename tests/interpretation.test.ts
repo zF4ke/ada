@@ -187,16 +187,45 @@ test('history pages both sides of an older request so retry context includes lat
   try {
     for (let index = 0; index < 15; index++) store.accept(input(`Earlier note ${index}`));
     const source = input('Write the old report'); store.accept(source);
-    const cancellation = input('Cancel the old report.'); store.accept(cancellation);
+    const cancellation = input('Cancel the old report.'); const cancellationReceipt = store.accept(cancellation);
     for (let index = 0; index < 13; index++) store.accept(input(`Later note ${index}`));
     const earlier = store.interpretation.history(source.commandId);
     assert.equal(earlier.items.length, 12); assert.ok(earlier.nextCursor);
     assert.equal(store.interpretation.history(source.commandId, '', earlier.nextCursor!).items.length, 3);
     const later = store.interpretation.history(source.commandId, '', undefined, 'after');
     assert.equal(later.items[0]?.commandId, cancellation.commandId); assert.ok(later.nextCursor);
+    assert.equal(later.items[0]?.receivedAt, cancellationReceipt.receivedAt, 'Retrieved relative dates retain their original receipt time');
     assert.equal(store.interpretation.history(source.commandId, '', later.nextCursor!, 'after').items.length, 2);
     assert.equal(store.interpretation.history(source.commandId, 'Cancel', undefined, 'after').items[0]?.content, cancellation.content);
   } finally { store.close(); await cleanup(dir); }
+});
+
+test('fresh interpretation supplies the original receipt timestamp and a separate current clock', async () => {
+  const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
+  const source = input('My own list for Friday: call Mira.');
+  const receipt = await persistence.accept(source);
+  let context: { currentSource: { receivedAt: string }; clock: { now: string; timeZone: string } } | undefined;
+  const models = {
+    state: () => ({ configured: true, configuration: defaultConfiguration(), catalog: [], embeddingMetadata: null, liveVerified: [] }),
+    attempt: async () => undefined,
+    invoke: async (raw: unknown): Promise<ModelAttempt> => {
+      const request = parseModelRequest(raw);
+      context = JSON.parse(String(request.messages[1]!.content));
+      const tool = { id: randomUUID(), name: 'interpret_input', arguments: { consequences: [{ kind: 'note', meaning: source.content, ...evidence(source.content) }] } };
+      return { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: 'complete', text: '',
+        usage: { inputTokens: 1, outputTokens: 1, cost: 0, accounting: 'observed' }, tools: [tool],
+        continuation: { role: 'assistant', content: null, tool_calls: [{ id: tool.id, type: 'function', function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } }] } };
+    },
+  };
+  const interpreter = new ConversationInterpreter(persistence, models, { refresh: async () => {} });
+  try {
+    interpreter.kick();
+    await until(async () => (await persistence.interpretation('get', source.commandId))?.status === 'handled');
+    assert.equal(context?.currentSource.receivedAt, receipt.receivedAt);
+    assert.ok(Date.parse(context!.clock.now) >= Date.parse(receipt.receivedAt));
+    assert.equal(context?.clock.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
+    assert.equal((await persistence.work('snapshot')).tasks.length, 0);
+  } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
 });
 
 test('upgrading source-only history preserves receipts without executing old requests', async () => {
