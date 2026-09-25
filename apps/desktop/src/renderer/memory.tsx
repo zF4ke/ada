@@ -6,18 +6,18 @@ import { SelectField } from './design-system/select.tsx';
 import './memory.css';
 
 const kinds = [
-  { value: '', label: 'All memory' }, { value: 'source', label: 'Sources' }, { value: 'statement', label: 'Interpretations' },
+  { value: 'all', label: 'All memory' }, { value: 'source', label: 'Sources' }, { value: 'statement', label: 'Interpretations' },
   { value: 'relationship', label: 'Relationships' }, { value: 'experience', label: 'Experiences' }, { value: 'group', label: 'Groups' }, { value: 'asset', label: 'Assets' },
 ];
 const icons: Record<string, IconName> = { source: 'document', statement: 'conversation', relationship: 'connections', experience: 'history', group: 'group', asset: 'document' };
 export function Memory({ sequence }: { sequence: number }) {
-  const [query, setQuery] = useState(''), [kind, setKind] = useState(''), [page, setPage] = useState(0), [previous, setPrevious] = useState<number[]>([]);
+  const [query, setQuery] = useState(''), [kind, setKind] = useState('all'), [page, setPage] = useState(0), [previous, setPrevious] = useState<number[]>([]);
   const [value, setValue] = useState<{ records: KnowledgeRevision[]; nextCursor: number | null }>(), [error, setError] = useState<string>();
   const [selected, setSelected] = useState<string>(), [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let current = true;
     setError(undefined); setValue(undefined);
-    const timer = setTimeout(() => { void window.ada.browseKnowledge(query, kind, page).then(result => { if (current) setValue(result); })
+    const timer = setTimeout(() => { void window.ada.browseKnowledge(query, kind === 'all' ? '' : kind, page).then(result => { if (current) setValue(result); })
       .catch(() => { if (current) setError('Could not load memory.'); }); }, 180);
     return () => { current = false; clearTimeout(timer); };
   }, [query, kind, page, sequence, refresh]);
@@ -28,7 +28,7 @@ export function Memory({ sequence }: { sequence: number }) {
       <SelectField label="Show" value={kind} options={kinds} onChange={value => { setKind(value); reset(); }} /></div>
     {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     {!value && !error && <p className="memory-empty" role="status">Loading memory…</p>}
-    {value && !value.records.length && <p className="memory-empty">{query || kind ? 'No matching records.' : 'No memory yet.'}</p>}
+    {value && !value.records.length && <p className="memory-empty">{query || kind !== 'all' ? 'No matching records.' : 'No memory yet.'}</p>}
     <ul className="memory-results">{value?.records.map(record => <li key={record.recordId}>
       <button className="memory-result" aria-expanded={selected === record.recordId} onClick={() => setSelected(selected === record.recordId ? undefined : record.recordId)}>
         <Icon name={icons[record.kind]!} /><span><span className="memory-result-label">{knowledgeLabel(record.content)}</span><small>{record.kind === 'group' && record.content.kind === 'group' ? record.content.abilityEvidence === 'observed' ? 'Group with linked experience' : 'Group, not assessed' : kinds.find(item => item.value === record.kind)?.label}{record.needsReview ? ' / Review pending' : ''}</small></span><Icon name="chevron" />

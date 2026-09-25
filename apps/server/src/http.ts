@@ -17,6 +17,7 @@ import type { ToolkitAction } from '../../../packages/protocol/src/toolkit.ts';
 import { RuntimeReleases, sameRelease, type ReleaseReference } from './self-change/releases.ts';
 import { SharedScreen } from './work/shared-screen.ts';
 import type { ScreenShare, SharedFrame } from '../../../packages/protocol/src/screen-sharing.ts';
+import { deliveredArtifact } from './work/artifacts.ts';
 
 async function readJson(request: import('node:http').IncomingMessage, limit = 400_000) {
   if (request.headers['content-type'] !== 'application/json') throw new ModelError('invalid_request', 'Expected JSON.');
@@ -195,6 +196,8 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         answer(response, 200, await services.work.snapshot());
       } else if (request.method === 'GET' && url.pathname === '/v1/tasks/context') {
         answer(response, 200, await persistence.context('current', url.searchParams.get('id') ?? '') ?? null);
+      } else if (request.method === 'GET' && url.pathname === '/v1/tasks/artifact') {
+        answer(response, 200, await deliveredArtifact(persistence, dataDirectory, url.searchParams.get('id') ?? '', url.searchParams.get('path') ?? ''));
       } else if (request.method === 'POST' && url.pathname === '/v1/tasks/command') {
         const command = await read() as TaskCommand;
         if (maintenance || runtimeFailed) {

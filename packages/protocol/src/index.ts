@@ -47,6 +47,7 @@ export type DesktopBridge = {
   onScreenEnded(listener: (id?: string) => void): () => void;
   toolkit(): Promise<ToolkitApplication[]>;
   pinApplication(id: string): Promise<void>;
+  openArtifact(taskId: string, path: string): Promise<void>;
   toolkitView(application: string, release: string): Promise<string>;
   closeToolkitView(url: string): Promise<void>;
   runToolkit(command: ToolkitCommand): Promise<void>;

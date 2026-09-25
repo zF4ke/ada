@@ -26,7 +26,7 @@ await build({ ...common, entryPoints: ['apps/server/src/text-worker.ts'], outfil
 await build({ ...common, entryPoints: ['apps/server/src/browser-host.ts'], outfile: 'dist/server/browser-host.cjs', external: ['playwright-core'] });
 await build({ ...common, entryPoints: ['apps/desktop/src/main.ts'], outfile: 'dist/desktop/desktop-entry.cjs', external: ['electron'] });
 await build({ ...common, entryPoints: ['apps/desktop/src/bootstrap.ts'], outfile: 'dist/desktop/main.cjs', external: ['electron'] });
-await build({ ...common, entryPoints: ['apps/desktop/src/preload.ts', 'apps/desktop/src/navigation-preload.ts', 'apps/desktop/src/pinned-preload.ts'], outdir: 'dist/desktop', outExtension: { '.js': '.cjs' }, external: ['electron'] });
+await build({ ...common, entryPoints: ['apps/desktop/src/preload.ts', 'apps/desktop/src/navigation-preload.ts', 'apps/desktop/src/pinned-preload.ts', 'apps/desktop/src/artifact-preload.ts'], outdir: 'dist/desktop', outExtension: { '.js': '.cjs' }, external: ['electron'] });
 await build({ bundle: true, platform: 'browser', target: 'chrome148', entryPoints: ['apps/desktop/src/renderer/main.tsx'], outfile: 'dist/desktop/renderer/renderer.js', loader: { '.svg': 'dataurl' }, define: { 'process.env.NODE_ENV': '"production"' }, minify: true, sourcemap: true });
 await copyFile('apps/server/src/migration.sql', 'dist/server/migration.sql');
 await copyFile('apps/server/src/migration-2.sql', 'dist/server/migration-2.sql');

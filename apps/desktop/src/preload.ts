@@ -18,6 +18,7 @@ const bridge: DesktopBridge = {
   },
   toolkit: () => ipcRenderer.invoke('ada:toolkit'),
   pinApplication: id => ipcRenderer.invoke('ada:pin-app', id),
+  openArtifact: (taskId, path) => ipcRenderer.invoke('ada:open-artifact', taskId, path),
   toolkitView: (application, release) => ipcRenderer.invoke('ada:toolkit-view', application, release),
   closeToolkitView: url => ipcRenderer.invoke('ada:toolkit-view-close', url),
   runToolkit: command => ipcRenderer.invoke('ada:toolkit-action', command),

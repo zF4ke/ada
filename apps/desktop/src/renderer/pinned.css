@@ -4,6 +4,11 @@
 .pinned-controls [aria-pressed=true] { background: var(--action-fill); color: var(--text-action); }
 .pinned-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
 .pinned-scroll .toolkit-application { padding: 0; }
+.artifact-content { padding: 20px 24px; font-size: 14px; line-height: 1.6; }
+.artifact-content pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.artifact-image { max-width: 100%; height: auto; display: block; margin: auto; }
+.artifact-footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 24px; border-top: 1px solid var(--border-divider); }
+.artifact-caption { color: var(--text-muted); font-size: 12px; }
 .toolkit-intro { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .toolkit-intro > .icon-button { flex: none; margin-top: 4px; }
 @media (forced-colors: active) { .pinned-controls [aria-pressed=true] { outline: 2px solid Highlight; } }

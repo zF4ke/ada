@@ -1,7 +1,7 @@
 import { _electron as electron } from 'playwright';
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
@@ -57,6 +57,7 @@ const server = createServer((request, response) => {
   }
   else if (path === '/v1/toolkit') response.end(JSON.stringify([toolkitApp]));
   else if (path === '/v1/tasks/browser') { browserOpenRequests++; response.end('{"shown":true}'); }
+  else if (path === '/v1/tasks/artifact') response.end(JSON.stringify({ taskId: 'fixture', path: 'report.txt', hash: 'a'.repeat(64), bytes: 43, mediaType: 'text/plain', base64: Buffer.from('Original report.\n<script>Not executed</script>').toString('base64') }));
   else if (path === '/v1/tasks/context') response.end(JSON.stringify({ id: randomUUID(), taskId: 'fixture', taskRevision: 1, reviewedSequence: 1, ready: true,
     records: [{ ...graphNodes[0], content: { kind: 'source', text: source } }], evidence: [],
     decision: { selections: [{ recordId: graphSourceId, revisionId: graphSourceRevision, purpose: 'Preserve the original report instructions.' }], exclusions: [], gaps: ['The final comparison is not available yet.'], reviews: [], offerId: 'fixture' } }));
@@ -555,6 +556,7 @@ try {
   await rail.emulateMedia({ forcedColors: 'none' });
   await rail.getByRole('button', { name: 'Memory', exact: true }).click();
   await page.getByRole('heading', { name: 'Memory', exact: true }).waitFor();
+  await page.getByText('All memory', { exact: true }).waitFor();
   await page.getByRole('searchbox', { name: 'Search text', exact: true }).fill('compact');
   await page.getByRole('button', { name: /Compact report tables/ }).waitFor();
   assert.equal(await page.locator('.memory-result').count(), 1);
@@ -572,7 +574,7 @@ try {
   await page.getByText('No tasks yet.', { exact: true }).waitFor();
   const parentId = randomUUID();
   const fixtureTask = (goal, parentId = null, status = 'waiting') => ({ id: randomUUID(), parentId, sourceCommandId: null, goal, model,
-    intent: 'run', status, revision: 1, continuation: status === 'completed' ? { result: { summary: 'Verified the source references.', files: [] } } : null,
+    intent: 'run', status, revision: 1, continuation: status === 'completed' ? { result: { summary: 'Verified the source references.', files: [{ path: 'report.txt' }] } } : null,
     generation: null, waitReason: status === 'waiting' ? 'Waiting for child results.' : null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), dependencies: [] });
   conversation.tasks = [{ ...fixtureTask('Prepare the reading report'), id: parentId }, fixtureTask('Check source references', parentId, 'completed'), fixtureTask('Draft the comparison', parentId, 'running')];
   conversation.sequence = Math.max(conversation.sequence, 3);
@@ -588,6 +590,24 @@ try {
   await page.getByRole('region', { name: 'Subtasks of Prepare the reading report' }).waitFor();
   assert.equal(await page.locator('.task-children .task-row').count(), 2);
   await page.getByRole('button', { name: 'Selected evidence', exact: true }).first().click();
+  await page.getByRole('button', { name: /Check source references Done/ }).click();
+  await page.getByRole('button', { name: 'report.txt', exact: true }).click();
+  const artifactDeadline = Date.now() + 10000;
+  while (!desktop.windows().some(view => view.url().includes('?artifact=')) && Date.now() < artifactDeadline) await new Promise(resolve => setTimeout(resolve, 20));
+  const artifactWindow = desktop.windows().find(view => view.url().includes('?artifact='));
+  assert.ok(artifactWindow);
+  await artifactWindow.getByRole('heading', { name: 'report.txt', exact: true }).waitFor();
+  assert.equal(await artifactWindow.locator('pre').innerText(), 'Original report.\n<script>Not executed</script>');
+  assert.equal(await artifactWindow.evaluate(() => typeof window.ada), 'undefined');
+  const exportedFile = join(directory, 'exported-report.txt');
+  await desktop.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, exportedFile);
+  await artifactWindow.getByRole('button', { name: 'Save a copy', exact: true }).click();
+  await artifactWindow.getByText('Copy saved', { exact: true }).waitFor();
+  assert.equal(await readFile(exportedFile, 'utf8'), 'Original report.\n<script>Not executed</script>');
+  assert.equal((await readdir(directory)).some(name => name.startsWith('.ada-export-')), false);
+  await artifactWindow.screenshot({ path: 'tmp/desktop/delivered-file.png' });
+  await Promise.all([artifactWindow.waitForEvent('close'), artifactWindow.getByRole('button', { name: 'Close file window', exact: true }).click().catch(error => { if (!artifactWindow.isClosed()) throw error; })]);
+  await page.getByRole('button', { name: /Check source references Done/ }).click();
   await page.getByRole('button', { name: source, exact: true }).click();
   await page.getByText('Preserve the original report instructions.', { exact: true }).waitFor();
   await page.screenshot({ path: 'tmp/desktop/task-context.png' });

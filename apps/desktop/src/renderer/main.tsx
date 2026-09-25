@@ -4,6 +4,7 @@ import { Recovery } from './recovery.tsx';
 import { Toolkit } from './toolkit.tsx';
 import { PinnedApplication } from './pinned.tsx';
 import { Memory } from './memory.tsx';
+import { ArtifactWindow } from './artifact.tsx';
 import { NavigationRail } from './navigation.tsx';
 import type { Destination } from '../../../../packages/protocol/src/navigation.ts';
 import { useEffect, useRef, useState } from 'react';
@@ -169,4 +170,5 @@ function App() {
     </div>
   </main>;
 }
-createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user">{location.search === '?navigation' ? <NavigationRail /> : new URLSearchParams(location.search).has('application') ? <PinnedApplication /> : <App />}</MotionConfig>);
+const parameters = new URLSearchParams(location.search);
+createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user">{location.search === '?navigation' ? <NavigationRail /> : parameters.has('application') ? <PinnedApplication /> : parameters.has('artifact') ? <ArtifactWindow /> : <App />}</MotionConfig>);

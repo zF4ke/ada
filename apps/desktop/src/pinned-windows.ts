@@ -1,6 +1,5 @@
-import { BrowserWindow, ipcMain, screen } from 'electron';
-import { join } from 'node:path';
-import { attachMaterial } from './material.ts';
+import { BrowserWindow, ipcMain } from 'electron';
+import { floatingWindow } from './floating-window.ts';
 import type { ConversationClient } from './conversation.ts';
 import { parseToolkitCommand } from '../../../packages/protocol/src/toolkit.ts';
 
@@ -18,17 +17,8 @@ export function attachPinnedWindows(owner: BrowserWindow, client: ConversationCl
     if (!application) throw new Error('This app is no longer available.');
     const existing = windows.get(id);
     if (existing && !existing.isDestroyed()) { existing.show(); existing.focus(); return; }
-    const area = screen.getDisplayMatching(owner.getBounds()).workArea, bounds = owner.getBounds();
-    const width = Math.min(560, area.width), height = Math.min(580, area.height);
-    const view = new BrowserWindow({ width, height, minWidth: 360, minHeight: 240, show: false, frame: false,
-      x: Math.max(area.x, Math.min(bounds.x + bounds.width + 16, area.x + area.width - width)),
-      y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)),
-      title: application.name, backgroundColor: '#202329', icon: join(__dirname, 'assets', 'ada.ico'),
-      webPreferences: { preload: join(__dirname, 'pinned-preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
-    windows.set(id, view); attachMaterial(view); attachView(view);
-    view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    view.webContents.on('will-navigate', event => event.preventDefault());
-    view.webContents.on('page-title-updated', event => event.preventDefault());
+    const view = floatingWindow(owner, application.name, 'pinned-preload.cjs');
+    windows.set(id, view); attachView(view);
     view.webContents.on('render-process-gone', () => { if (!view.isDestroyed()) void view.loadURL(url(id)); });
     const publish = () => { if (!view.isDestroyed()) view.webContents.send('ada:pinned-change'); };
     client.on('state', publish);

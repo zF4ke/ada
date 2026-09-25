@@ -64,6 +64,11 @@ export class ConversationClient extends EventEmitter {
     if (!response.ok) throw new Error('Could not load task context.');
     return response.json() as Promise<import('../../../packages/protocol/src/activation.ts').KnowledgeActivation | null>;
   }
+  async artifact(taskId: string, path: string) {
+    const response = await this.request(`/v1/tasks/artifact?${new URLSearchParams({ id: taskId, path })}`);
+    if (!response.ok) throw new Error('This delivered file is unavailable or has changed.');
+    return response.json() as Promise<import('../../../packages/protocol/src/artifacts.ts').DeliveredArtifact>;
+  }
   async knowledgeNeighborhood(id: string, revision?: string, after = 0): Promise<KnowledgeNeighborhood> {
     const query = new URLSearchParams({ id, after: String(after), ...(revision ? { revision } : {}) });
     const response = await this.request(`/v1/knowledge/neighborhood?${query}`);

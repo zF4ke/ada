@@ -38,7 +38,7 @@ function TaskRow({ task, controls, onTarget, childrenByParent, depth = 0 }: { ta
         {browserOwner && <TextButton icon="window" onClick={() => { void window.ada.showTaskBrowser(task.id).catch(error => setError(error instanceof Error ? error.message : 'Could not open the browser.')); }}>Open browser</TextButton>}
         {Boolean(direct?.directToolkit) && direct?.result?.value?.error && <InlineNotice tone="danger">{direct.result.value.error}</InlineNotice>}
         {complete && result?.summary && <p>{result.summary}</p>}
-        {complete && result?.files?.length ? <ul className="task-files">{result.files.map(file => <li key={file.path}><Icon name="document" /><span>{file.path}</span></li>)}</ul> : null}
+        {complete && result?.files?.length ? <ul className="task-files">{result.files.map(file => <li key={file.path}><TextButton icon="document" onClick={() => { void window.ada.openArtifact(task.id, file.path).catch(() => setError('This delivered file is unavailable or has changed.')); }}>{file.path}</TextButton></li>)}</ul> : null}
         {!direct?.directToolkit && <IconButton icon="reply" label="Discuss this task" onClick={() => onTarget(task.id)} />}
         {!direct?.directToolkit && <Disclosure title="Selected evidence"><TaskContext taskId={task.id} revision={task.revision} /></Disclosure>}
       </div>

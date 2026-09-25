@@ -13,6 +13,7 @@ import { parseToolkitCommand } from '../../../packages/protocol/src/toolkit.ts';
 import { attachScreenSharing } from './screen-sharing.ts';
 import { attachToolkitViews } from './toolkit-views.ts';
 import { attachPinnedWindows } from './pinned-windows.ts';
+import { attachArtifactWindows } from './artifact-windows.ts';
 import type { ScreenShare } from '../../../packages/protocol/src/screen-sharing.ts';
 
 const dataDirectory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
@@ -125,6 +126,7 @@ async function main() {
   tray.on('click', show);
   const navigation = await createNavigationWindow(view, hide, () => readyToQuit);
   pinned = attachPinnedWindows(view, conversation, guard, toolkitViews.attach, () => { navigation.navigate('tasks'); show(); });
+  attachArtifactWindows(view, conversation, guard);
   globalShortcut.register('CommandOrControl+Shift+Space', () => { if (view.isVisible() && (view.isFocused() || navigation.focused())) void hide(); else show(); });
   await view.loadURL('ada://app/index.html');
   show();
