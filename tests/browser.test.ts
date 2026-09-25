@@ -24,6 +24,7 @@ async function fixture() {
     if (request.url === '/effect') { effects++; response.end('done'); return; }
     if (request.url === '/slow') return;
     response.setHeader('content-type', 'text/html');
+    if (request.url === '/popup') { response.end('<title>Popup launcher</title><a target="_blank" href="/nested">Open detail</a>'); return; }
     if (request.url === '/dialogs') { response.end(`<title>Dialogs</title><p id="result">Ready</p><button onclick="document.querySelector('p').textContent=confirm('Submit this item?')?'Accepted':'Dismissed'">Confirm</button><button onclick="document.querySelector('p').textContent=prompt('Label?')??'Cancelled'">Prompt</button><button onclick="if(confirm('Submit this item?'))document.querySelector('p').textContent=confirm('Submit this item?')?'Twice':'Once'">Two dialogs</button>`); return; }
     if (request.url === '/upload') { response.end(`<title>Upload fixture</title><p>Choose a file</p><input type="file" aria-label="Attachment" onchange="this.files[0].arrayBuffer().then(bytes=>fetch('/uploaded',{method:'POST',body:bytes})).then(()=>document.querySelector('p').textContent='Uploaded')">`); return; }
     if (request.url === '/embedded') { response.end('<title>Embedded fixture</title><button>Outer button</button><iframe name="child" sandbox="allow-scripts" src="/frame"></iframe>'); return; }
@@ -47,6 +48,33 @@ async function fixture() {
 }
 const observation = (value: unknown) => value as BrowserObservation;
 
+test('popup tabs stay task-owned and switching tabs invalidates old target identities', { timeout: 30000 }, async () => {
+  const f = await fixture();
+  try {
+    const initial = observation((await f.run('one', 'browser_open', { url: `${f.url}/popup` })).value);
+    const opened = await f.run('one', 'browser_act', { observation: initial.id, target: initial.targets[0]!.id, action: 'click' });
+    assert.equal(opened.outcome, 'succeeded');
+    const context = f.browsers[0]!.contexts()[0]!;
+    const popup = context.pages().find(page => page !== context.pages()[0])!;
+    await popup.locator('button').waitFor();
+    const main = observation((await f.run('one', 'browser_observe', { offset: 0 })).value);
+    assert.equal(main.page, initial.page); assert.equal(main.pages.length, 2);
+    const detail = main.pages.find(page => page.id !== main.page)!;
+    const switched = observation((await f.run('one', 'browser_observe', { offset: 0, page: detail.id })).value);
+    assert.equal(switched.page, detail.id); assert.match(switched.text, /Nested button/);
+    assert.equal((await f.run('one', 'browser_act', { observation: main.id, target: main.targets[0]!.id, action: 'click' })).outcome, 'failed');
+    await f.run('two', 'browser_open', { url: f.url });
+    assert.equal((await f.run('two', 'browser_observe', { offset: 0, page: detail.id })).outcome, 'failed');
+    await popup.close();
+    const recovered = observation((await f.run('one', 'browser_observe', { offset: 0 })).value);
+    assert.equal(recovered.page, main.page); assert.equal(recovered.pages.length, 1);
+    assert.equal((await f.run('one', 'browser_observe', { offset: 0, page: detail.id })).outcome, 'failed');
+    await context.pages()[0]!.close();
+    assert.equal((await f.run('one', 'browser_open', { url: f.url })).outcome, 'succeeded');
+    await f.tools.close('one'); assert.equal(f.browsers[0]!.isConnected(), false);
+  } finally { await f.close(); }
+});
+
 test('dialog responses match one exact dispatch and unexpected dialogs are visibly dismissed', { timeout: 30000 }, async () => {
   const f = await fixture();
   try {
@@ -56,7 +84,7 @@ test('dialog responses match one exact dispatch and unexpected dialogs are visib
       assert.equal(result.outcome, 'succeeded', JSON.stringify(result.value)); current = observation(result.value); return current;
     };
     await act('Confirm'); assert.match(current.text, /Dismissed/);
-    assert.deepEqual(current.dialogs.at(-1), { type: 'confirm', message: 'Submit this item?', action: 'dismiss', matched: false, completed: true });
+    assert.deepEqual(current.dialogs.at(-1), { page: current.page, type: 'confirm', message: 'Submit this item?', action: 'dismiss', matched: false, completed: true });
     await act('Confirm', { type: 'confirm', message: 'A different message', action: 'accept' });
     assert.match(current.text, /Dismissed/); assert.equal(current.dialogs.at(-1)?.matched, false);
     await act('Confirm', { type: 'confirm', message: 'Submit this item?', action: 'accept' });
