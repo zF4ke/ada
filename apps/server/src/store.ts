@@ -204,5 +204,6 @@ export class ConversationStore {
         WHERE json_extract(value,'$.status')='running'`).run(new Date().toISOString());
     this.database.prepare(`UPDATE model_attempt SET value=json_set(value,'$.accountingPending',json('false')) WHERE json_extract(value,'$.accountingPending')=1`).run();
   }
+  async backup(destination: string) { await this.database.backup(destination); }
   close() { this.database.close(); }
 }

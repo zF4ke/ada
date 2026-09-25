@@ -48,6 +48,11 @@ export class WorkCoordinator extends EventEmitter {
     await this.persistence.work('recover');
     for (const task of (await this.persistence.work('snapshot')).tasks) {
       for (const attempt of await this.persistence.work('attempts', task.id)) {
+        if (attempt.outcome === 'uncertain' && attempt.adapter === 'create_checkpoint') {
+          const result = await this.tools.recoverCheckpoint(this.persistence, attempt.id);
+          await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: result.outcome, released: result.released, result: result.value });
+          continue;
+        }
         if (attempt.outcome === 'uncertain' && attempt.adapter === 'inspect_image') {
           const model = await this.models.attempt(attempt.id);
           if (model && model.status !== 'running' && !model.accountingPending) {
@@ -321,7 +326,13 @@ export class WorkCoordinator extends EventEmitter {
             if (evidence.some(id => !history.some(item => item.operationId === id && item.outcome === 'succeeded' && item.released))) throw new Error('Completion evidence must name observed successful operations from this task.');
             if (history.some(item => ['write_file', 'run_shell', 'import_sources', 'browser_act', 'browser_open'].includes(item.adapter)) && !evidence.length) throw new Error('Verify the produced result and cite the supporting operation before finishing.');
           }
-          if (proposal.name === 'read_child_file') {
+          if (proposal.name === 'create_checkpoint') {
+            if (state.proposals!.length !== 1) throw new Error('Create a checkpoint separately from other operations.');
+            execution = await this.tools.checkpoint(this.persistence, attempt.id, signal, async () => {
+              if (signal.aborted) return false;
+              await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
+            });
+          } else if (proposal.name === 'read_child_file') {
             const reference = await this.persistence.work('childArtifact', task.id, proposal.arguments.taskId as string, proposal.arguments.path as string, proposal.arguments.hash as string);
             await this.persistence.work('markSent', claim, attempt.id); signal.throwIfAborted();
             const value = await this.tools.workspace(proposal.arguments.taskId as string).read(reference.path);

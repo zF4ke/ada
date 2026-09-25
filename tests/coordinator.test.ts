@@ -46,6 +46,25 @@ function lastTool(request: Invocation): { operationId: string; outcome: string; 
   return message ? JSON.parse(message.content as string) : undefined;
 }
 
+test('a task creates a verified checkpoint through admission and cites its committed operation', async () => {
+  const f = await fixture(async request => {
+    const previous = lastTool(request);
+    if (!previous) return response(request, [proposal('create_checkpoint', {})]);
+    assert.equal(previous.outcome, 'succeeded'); assert.equal(previous.result.verified, true);
+    return response(request, [proposal('finish_task', { summary: 'Created a verified checkpoint.', files: [], evidence: [previous.operationId] })]);
+  });
+  try {
+    const command = start('Create a checkpoint'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    const attempts = await f.persistence.work('attempts', command.taskId);
+    const checkpoint = attempts.find(attempt => attempt.adapter === 'create_checkpoint')!;
+    assert.equal(checkpoint.outcome, 'succeeded'); assert.ok(checkpoint.sentAt);
+    const recovered = await new LocalTools(f.directory).recoverCheckpoint(f.persistence, checkpoint.id);
+    assert.equal(recovered.outcome, 'succeeded'); assert.deepEqual(recovered.value, checkpoint.result);
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
 test('parent delegates, waits without model polling, and integrates a verified child artifact', { timeout: 15000 }, async () => {
   let releaseChild!: () => void, childId = '', parentCalls = 0;
   const gate = new Promise<void>(resolve => { releaseChild = resolve; });

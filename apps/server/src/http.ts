@@ -13,6 +13,7 @@ import { ImageInspector } from './work/images.ts';
 import type { TaskCommand } from '../../../packages/protocol/src/work.ts';
 import { ConversationInterpreter } from './conversation/interpreter.ts';
 import { SemanticIndex } from './knowledge/indexer.ts';
+import { Checkpoints } from './checkpoints.ts';
 
 async function readJson(request: import('node:http').IncomingMessage) {
   if (request.headers['content-type'] !== 'application/json') throw new ModelError('invalid_request', 'Expected JSON.');
@@ -29,6 +30,7 @@ export async function startServer(dataDirectory: string) {
   await mkdir(dataDirectory, { recursive: true });
   const persistence = new Persistence(join(dataDirectory, 'ada.sqlite'));
   const runtime = await persistence.ready.catch(async error => { await persistence.close(); throw error; });
+  const checkpoints = new Checkpoints(dataDirectory, persistence, '0.1.0');
   const models = new ModelService(persistence, dataDirectory);
   await models.initialize().catch(async error => { await persistence.close(); throw error; });
   const token = randomBytes(32).toString('hex');
@@ -60,6 +62,12 @@ export async function startServer(dataDirectory: string) {
     try {
       if (request.method === 'GET' && url.pathname === '/v1/health') {
         answer(response, 200, { version: 1, instanceId, runtime, features: ['models', 'tasks', 'interpretation'] });
+      } else if (request.method === 'GET' && url.pathname === '/v1/checkpoints') {
+        answer(response, 200, await checkpoints.list());
+      } else if (request.method === 'POST' && url.pathname === '/v1/checkpoints') {
+        const body = await readJson(request);
+        if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length) throw new ModelError('invalid_request', 'Checkpoint creation takes no options.');
+        answer(response, 200, await checkpoints.create());
       } else if (request.method === 'GET' && url.pathname === '/v1/tasks') {
         answer(response, 200, await work.snapshot());
       } else if (request.method === 'POST' && url.pathname === '/v1/tasks/command') {

@@ -14,6 +14,7 @@ import { BrowserTools, browserTools, browserToolNames } from './browser.ts';
 import { imageTool, imageMediaType } from './images.ts';
 import { lstat } from 'node:fs/promises';
 import { ScreenTools, screenTools, screenToolNames } from './screen.ts';
+import { Checkpoints } from '../checkpoints.ts';
 
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
   type: 'function', function: { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } },
@@ -21,6 +22,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 const text = { type: 'string' };
 const reference = { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' }, bytes: { type: 'integer', minimum: 0 } }, required: ['path', 'hash', 'bytes'], additionalProperties: false };
 export const workTools = [
+  tool('create_checkpoint', 'Create and verify a local database and asset checkpoint before a requested system change, or when the owner asks. Does not undo external actions. Run alone. Returns the verified checkpoint identity.', {}),
   ...browserTools,
   ...screenTools,
   imageTool,
@@ -37,6 +39,7 @@ export const workTools = [
 export type ToolExecution = { outcome: 'succeeded' | 'failed' | 'cancelled' | 'uncertain'; released: boolean; value: unknown };
 
 export class LocalTools {
+  private checkpoints?: Checkpoints;
   private readonly validators = new Map(workTools.map(schema => [schema.function.name, new Ajv({ strict: false }).compile(schema.function.parameters)]));
   constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly browsers = new BrowserTools(), private readonly screen = new ScreenTools()) {}
   async close() { this.screen.retainOnly(new Set()); await this.browsers.closeAll(); }
@@ -46,6 +49,7 @@ export class LocalTools {
     const validate = this.validators.get(name);
     if (!validate || !validate(args)) throw new Error('The tool request does not match an available tool.');
     const files = this.workspace(taskId); await files.initialize();
+    if (name === 'create_checkpoint') return [{ key: 'checkpoints', mode: 'write' }];
     if (name === 'inspect_image') return [{ key: `knowledge/image/${encodeURIComponent(args.recordId as string)}`, mode: 'read' }];
     if (screenToolNames.has(name)) return [{ key: 'local', mode: name === 'screen_act' ? 'write' : 'read' }];
     if (browserToolNames.has(name)) return [{ key: 'local', mode: 'read' }, { key: `browser/${taskId}`, mode: 'write' }];
@@ -60,6 +64,21 @@ export class LocalTools {
   async importSources(persistence: Persistence, claim: TaskClaim, attemptId: string, args: Record<string, unknown>, signal: AbortSignal) {
     const importer = new SourceImporter(persistence, new KnowledgeAssets(this.directory, persistence));
     return importer.run(claim, attemptId, args as ImportRequest, this.workspace(claim.taskId), signal);
+  }
+  async checkpoint(persistence: Persistence, attemptId: string, signal: AbortSignal, authorize: () => Promise<boolean>): Promise<ToolExecution> {
+    if (!await authorize() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before checkpoint creation.' } };
+    this.checkpoints ??= new Checkpoints(this.directory, persistence, '0.1.0');
+    const checkpoint = await this.checkpoints.create(signal, attemptId);
+    return { outcome: 'succeeded', released: true, value: { checkpointId: checkpoint.id, createdAt: checkpoint.createdAt, verified: true, assets: checkpoint.assets.length } };
+  }
+  async recoverCheckpoint(persistence: Persistence, attemptId: string): Promise<ToolExecution> {
+    this.checkpoints ??= new Checkpoints(this.directory, persistence, '0.1.0');
+    try {
+      const checkpoint = await this.checkpoints.verify(attemptId);
+      return { outcome: 'succeeded', released: true, value: { checkpointId: checkpoint.id, createdAt: checkpoint.createdAt, verified: true, assets: checkpoint.assets.length } };
+    } catch {
+      return { outcome: 'failed', released: true, value: { error: 'No verified checkpoint was retained for this operation.' } };
+    }
   }
   async screenOperation(persistence: Persistence, taskId: string, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>) {
     return this.screen.execute(persistence, this.directory, taskId, attemptId, name, args, signal, authorize);

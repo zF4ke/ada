@@ -46,6 +46,7 @@ export class Persistence {
     });
   }
   accept(command: InputCommand) { return this.request<InputAcceptedEvent>({ kind: 'accept', command }); }
+  backup(destination: string) { return this.request<void>({ kind: 'backup', destination }); }
   snapshot() { return this.request<Snapshot>({ kind: 'snapshot' }); }
   events(after: number) { return this.request<ConversationEvent[]>({ kind: 'events', after }); }
   acknowledgeEvents(sequence: number) { return this.request<void>({ kind: 'acknowledgeEvents', sequence }); }

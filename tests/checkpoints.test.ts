@@ -1,0 +1,58 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, readFile, writeFile, readdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, dirname, resolve, basename } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { Persistence } from '../apps/server/src/persistence.ts';
+import { ConversationStore } from '../apps/server/src/store.ts';
+import { KnowledgeAssets } from '../apps/server/src/knowledge/assets.ts';
+import { Checkpoints } from '../apps/server/src/checkpoints.ts';
+
+async function fixture() {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada checkpoint café '));
+  const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
+  return { directory, persistence, checkpoints: new Checkpoints(directory, persistence, 'test-runtime'),
+    async close() {
+      await persistence.close();
+      assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada checkpoint café '));
+      await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } };
+}
+test('checkpoint reopens the actual database, preserves sources and verifies retained assets', async () => {
+  const f = await fixture();
+  try {
+    const source = await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Keep the original evidence.' } });
+    const assets = new KnowledgeAssets(f.directory, f.persistence), bytes = Buffer.from('Retained attachment.');
+    const asset = await assets.stage(bytes);
+    await f.persistence.knowledge('commit', { id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+      content: { kind: 'asset', ...asset, mediaType: 'text/plain', name: 'fixture.txt', purpose: 'Checkpoint fixture.' }, links: [{ role: 'derived_from', recordId: source.recordId, revisionId: source.revisionId }] }] });
+    const point = await f.checkpoints.create();
+    assert.deepEqual(point.assets, [asset]); assert.equal((await f.checkpoints.list())[0]?.checkpoint?.id, point.id);
+    const path = join(f.directory, 'checkpoints', point.id);
+    assert.deepEqual(await readFile(join(path, 'assets', asset.hash)), bytes);
+    const restored = new ConversationStore(join(path, 'ada.sqlite'));
+    try { assert.equal(restored.knowledge.inspect(source.recordId)?.revisionId, source.revisionId); }
+    finally { restored.close(); }
+    // Opening the snapshot as a writable runtime may change SQLite bytes. Verify a fresh point for tampering.
+    const other = await f.checkpoints.create();
+    await writeFile(join(f.directory, 'checkpoints', other.id, 'assets', asset.hash), 'Changed attachment.');
+    await assert.rejects(f.checkpoints.verify(other.id), /asset content/);
+    assert.ok((await f.checkpoints.list()).find(item => item.id === other.id)?.error);
+  } finally { await f.close(); }
+});
+test('cancelled or failed checkpoint creation never publishes a partial point or removes the previous one', async () => {
+  const f = await fixture();
+  try {
+    const point = await f.checkpoints.create(), controller = new AbortController(); controller.abort();
+    assert.deepEqual(await f.checkpoints.create(undefined, point.id), point);
+    await assert.rejects(f.checkpoints.create(controller.signal));
+    const failing = new Checkpoints(f.directory, { knowledge: f.persistence.knowledge.bind(f.persistence), backup: async destination => {
+      await writeFile(destination, 'Interrupted database copy'); throw new Error('Injected disk failure');
+    } }, 'test-runtime');
+    await assert.rejects(failing.create(), /Injected disk failure/);
+    assert.deepEqual(await readdir(join(f.directory, 'checkpoints')), [point.id]);
+    assert.equal((await f.checkpoints.verify(point.id)).id, point.id);
+    await assert.rejects(f.checkpoints.verify('../ada.sqlite'), /identity/);
+  } finally { await f.close(); }
+});

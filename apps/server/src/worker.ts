@@ -12,6 +12,7 @@ import { executeContext, type ContextRequest } from './knowledge/activation.ts';
 import { executeIndex, type IndexRequest } from './knowledge/index-store.ts';
 
 export type StoreRequest = { id: number } & (
+  { kind: 'backup'; destination: string } |
   { kind: 'accept'; command: InputCommand } | { kind: 'snapshot' } |
   { kind: 'events'; after: number } | { kind: 'acknowledgeEvents'; sequence: number } | { kind: 'close' } |
   { kind: 'modelConfiguration' } | { kind: 'saveModelConfiguration'; configuration: ModelConfiguration } |
@@ -23,10 +24,11 @@ const port = parentPort!;
 try {
   const store = new ConversationStore(workerData.path);
   port.postMessage({ id: 0, value: store.runtime });
-  port.on('message', (request: StoreRequest) => {
+  port.on('message', async (request: StoreRequest) => {
     try {
       let value;
       switch (request.kind) {
+        case 'backup': await store.backup(request.destination); break;
         case 'accept': value = store.accept(request.command); break;
         case 'snapshot': value = store.snapshot(); break;
         case 'events': value = store.events(request.after); break;
