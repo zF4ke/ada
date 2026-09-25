@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ToolkitApplication } from '../../../../packages/protocol/src/toolkit.ts';
 import { InlineNotice } from './design-system/components.tsx';
+import type { ApplicationBridge } from './toolkit.tsx';
 
-export function ToolkitView({ application, busy, operation, run }: { application: ToolkitApplication; busy: boolean; operation?: { id: string; status: string; result: unknown }; run(name: string, input: unknown, id: string, revision: number): Promise<void> }) {
+export function ToolkitView({ application, busy, operation, run, bridge = window.ada }: { application: ToolkitApplication; busy: boolean; bridge?: ApplicationBridge; operation?: { id: string; status: string; result: unknown }; run(name: string, input: unknown, id: string, revision: number): Promise<void> }) {
   const frame = useRef<HTMLIFrameElement>(null), current = useRef({ application, busy, operation, run });
   current.current = { application, busy, operation, run };
   const [url, setUrl] = useState<string>(), [error, setError] = useState<string>(), [height, setHeight] = useState(320);
@@ -15,11 +16,11 @@ export function ToolkitView({ application, busy, operation, run }: { application
   }
   useEffect(() => {
     let alive = true, opened: string | undefined;
-    void window.ada.toolkitView(application.application, application.releaseId).then(value => {
+    void bridge.toolkitView(application.application, application.releaseId).then(value => {
       opened = value;
-      if (alive) setUrl(value); else void window.ada.closeToolkitView(value).catch(() => undefined);
+      if (alive) setUrl(value); else void bridge.closeToolkitView(value).catch(() => undefined);
     }).catch(() => { if (alive) setError('Could not open this app. Its data and actions are available below.'); });
-    return () => { alive = false; if (opened) void window.ada.closeToolkitView(opened).catch(() => undefined); };
+    return () => { alive = false; if (opened) void bridge.closeToolkitView(opened).catch(() => undefined); };
   }, [application.application, application.releaseId]);
   useEffect(() => {
     const receive = (event: MessageEvent) => {

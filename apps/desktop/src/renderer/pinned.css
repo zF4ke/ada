@@ -1,0 +1,9 @@
+.pinned-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px 16px 24px; border-bottom: 1px solid var(--border-divider); -webkit-app-region: drag; }
+.pinned-header h1 { margin: 0; min-width: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pinned-controls { display: flex; gap: 8px; flex: none; -webkit-app-region: no-drag; }
+.pinned-controls [aria-pressed=true] { background: var(--action-fill); color: var(--text-action); }
+.pinned-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+.pinned-scroll .toolkit-application { padding: 0; }
+.toolkit-intro { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.toolkit-intro > .icon-button { flex: none; margin-top: 4px; }
+@media (forced-colors: active) { .pinned-controls [aria-pressed=true] { outline: 2px solid Highlight; } }

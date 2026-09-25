@@ -44,6 +44,10 @@ test('knowledge browsing fills pages with accessible records instead of null ent
     assert.ok(first.nextCursor);
     const last = store.knowledge.browse(first.nextCursor!, 2);
     assert.deepEqual(last.records.map(record => record.recordId), [retained[2]!.recordId]); assert.equal(last.nextCursor, null);
+    assert.deepEqual(store.knowledge.browse(0, 40, 'INDEPENDENT TWO', 'source').records.map(record => record.recordId), [retained[1]!.recordId]);
+    assert.equal(store.knowledge.browse(0, 40, '', 'statement').records.length, 0, 'Withheld derivatives cannot reappear through a type filter');
+    assert.equal(store.knowledge.browse(0, 40, 'tentative').records.length, 0);
+    assert.throws(() => store.knowledge.browse(0, 40, '', 'invalid'), /filter/);
   } finally { observer.close(); store.close(); await cleanup(dir); }
 });
 

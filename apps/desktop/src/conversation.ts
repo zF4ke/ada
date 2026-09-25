@@ -54,6 +54,16 @@ export class ConversationClient extends EventEmitter {
     if (!response.ok) throw new Error('Indexing progress is unavailable.');
     return await response.json() as IndexState | null;
   }
+  async browseKnowledge(query: string, kind = '', after = 0) {
+    const response = await this.request(`/v1/knowledge?${new URLSearchParams({ query, kind, after: String(after) })}`);
+    if (!response.ok) throw new Error('Could not load memory.');
+    return response.json() as Promise<{ records: import('../../../packages/protocol/src/knowledge.ts').KnowledgeRevision[]; nextCursor: number | null }>;
+  }
+  async taskContext(id: string) {
+    const response = await this.request(`/v1/tasks/context?id=${encodeURIComponent(id)}`);
+    if (!response.ok) throw new Error('Could not load task context.');
+    return response.json() as Promise<import('../../../packages/protocol/src/activation.ts').KnowledgeActivation | null>;
+  }
   async knowledgeNeighborhood(id: string, revision?: string, after = 0): Promise<KnowledgeNeighborhood> {
     const query = new URLSearchParams({ id, after: String(after), ...(revision ? { revision } : {}) });
     const response = await this.request(`/v1/knowledge/neighborhood?${query}`);

@@ -14,8 +14,8 @@ const roles: Record<KnowledgeLink['role'], string> = { derived_from: 'Source evi
   qualifies: 'Qualification', participant: 'Participant', choice: 'Choice', outcome: 'Outcome', feedback: 'Feedback', member: 'Member', related: 'Related' };
 type Focus = { id: string; revision?: string; after: number };
 
-export function KnowledgeNeighborhoodView({ rootId, sequence }: { rootId: string; sequence: number }) {
-  const [focus, setFocus] = useState<Focus>({ id: rootId, after: 0 }), [trail, setTrail] = useState<Focus[]>([]);
+export function KnowledgeNeighborhoodView({ rootId, rootRevision, sequence }: { rootId: string; rootRevision?: string; sequence: number }) {
+  const [focus, setFocus] = useState<Focus>({ id: rootId, revision: rootRevision, after: 0 }), [trail, setTrail] = useState<Focus[]>([]);
   const [value, setValue] = useState<KnowledgeNeighborhood>(), [error, setError] = useState<string>(), [retry, setRetry] = useState(0);
   const reduced = useReducedMotion(), arrow = useId().replaceAll(':', '');
   const region = useRef<HTMLElement>(null);
@@ -35,7 +35,7 @@ export function KnowledgeNeighborhoodView({ rootId, sequence }: { rootId: string
     <header className="memory-toolbar">
       <span className="memory-focus-label">{value?.nodes.find(node => node.revisionId === value.focus.revisionId)?.label ?? 'Connections'}</span>
       <div>{trail.length > 0 && <IconButton icon="reply" label="Previous connections" onClick={() => { region.current?.focus({ preventScroll: true }); setFocus(trail.at(-1)!); setTrail(trail.slice(0, -1)); }} />}
-        {focus.id !== rootId && <IconButton icon="document" label="Back to original source" onClick={() => { region.current?.focus({ preventScroll: true }); setTrail([]); setFocus({ id: rootId, after: 0 }); }} />}</div>
+        {focus.id !== rootId && <IconButton icon="document" label="Back to original source" onClick={() => { region.current?.focus({ preventScroll: true }); setTrail([]); setFocus({ id: rootId, revision: rootRevision, after: 0 }); }} />}</div>
     </header>
     {error && <InlineNotice tone="danger">{error}<IconButton icon="refresh" label="Retry connections" onClick={() => setRetry(value => value + 1)} /></InlineNotice>}
     {!value && !error && <div className="memory-loading" role="status"><Icon name="connections" />Loading connections…</div>}

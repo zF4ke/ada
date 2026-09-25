@@ -46,6 +46,7 @@ export type DesktopBridge = {
   onScreenFrame(listener: (request: import('./screen-sharing.ts').FrameRequest) => void): () => void;
   onScreenEnded(listener: (id?: string) => void): () => void;
   toolkit(): Promise<ToolkitApplication[]>;
+  pinApplication(id: string): Promise<void>;
   toolkitView(application: string, release: string): Promise<string>;
   closeToolkitView(url: string): Promise<void>;
   runToolkit(command: ToolkitCommand): Promise<void>;
@@ -69,6 +70,8 @@ export type DesktopBridge = {
   retryInput(id: string): Promise<void>;
   inspectInput(id: string): Promise<InputKnowledge>;
   knowledgeNeighborhood(id: string, revision?: string, after?: number): Promise<KnowledgeNeighborhood>;
+  browseKnowledge(query: string, kind?: string, after?: number): Promise<{ records: import('./knowledge.ts').KnowledgeRevision[]; nextCursor: number | null }>;
+  taskContext(id: string): Promise<import('./activation.ts').KnowledgeActivation | null>;
   indexStatus(): Promise<IndexState | null>;
   retryIndex(): Promise<void>;
   dismissInput(id: string): Promise<void>;

@@ -10,6 +10,7 @@ const entries: { id: NavigationState['destination']; label: string; icon: IconNa
   { id: 'conversation', label: 'Conversation', icon: 'conversation' },
   { id: 'tasks', label: 'Tasks', icon: 'tasks' },
   { id: 'toolkit', label: 'Apps', icon: 'group' },
+  { id: 'memory', label: 'Memory', icon: 'connections' },
   { id: 'costs', label: 'Costs', icon: 'costs' },
   { id: 'recovery', label: 'Recovery', icon: 'checkpoint' },
 ];

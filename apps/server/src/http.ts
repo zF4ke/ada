@@ -193,6 +193,8 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         await checkpoints.remove(body.id); answer(response, 200, {});
       } else if (request.method === 'GET' && url.pathname === '/v1/tasks') {
         answer(response, 200, await services.work.snapshot());
+      } else if (request.method === 'GET' && url.pathname === '/v1/tasks/context') {
+        answer(response, 200, await persistence.context('current', url.searchParams.get('id') ?? '') ?? null);
       } else if (request.method === 'POST' && url.pathname === '/v1/tasks/command') {
         const command = await read() as TaskCommand;
         if (maintenance || runtimeFailed) {
@@ -247,7 +249,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/history') {
         answer(response, 200, await persistence.knowledge('history', url.searchParams.get('id') ?? ''));
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge') {
-        answer(response, 200, await persistence.knowledge('browse', Number(url.searchParams.get('after') ?? 0)));
+        answer(response, 200, await persistence.knowledge('browse', Number(url.searchParams.get('after') ?? 0), 40, url.searchParams.get('query') ?? '', url.searchParams.get('kind') ?? ''));
       } else if (request.method === 'POST' && url.pathname === '/v1/input/retry') {
         const commandId = await read();
         if (typeof commandId !== 'string') throw new CommandError('invalid_input', 'Invalid input identity.');

@@ -12,6 +12,7 @@ import type { ModelState } from '../../../packages/protocol/src/models.ts';
 import { parseToolkitCommand } from '../../../packages/protocol/src/toolkit.ts';
 import { attachScreenSharing } from './screen-sharing.ts';
 import { attachToolkitViews } from './toolkit-views.ts';
+import { attachPinnedWindows } from './pinned-windows.ts';
 import type { ScreenShare } from '../../../packages/protocol/src/screen-sharing.ts';
 
 const dataDirectory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
@@ -70,7 +71,8 @@ async function main() {
     tray?.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Ada', click: show }, ...(share ? [{ label: `Stop sharing ${share.name}`, click: () => { void screenSharing?.stop(); } }] : []), { type: 'separator' }, { label: 'Quit desktop', click: () => app.quit() }]));
   };
   screenSharing = attachScreenSharing(view, session.defaultSession, conversation, guard, updateTray);
-  attachToolkitViews(view, conversation, guard);
+  let pinned: ReturnType<typeof attachPinnedWindows> | undefined;
+  const toolkitViews = attachToolkitViews(view, conversation, event => { if (!pinned?.accepts(event)) guard(event); });
   ipcMain.handle('ada:state', event => { guard(event); return conversation.state(); });
   ipcMain.handle('ada:toolkit', event => { guard(event); return conversation.toolkit(); });
   ipcMain.handle('ada:toolkit-action', (event, command: unknown) => { guard(event); return conversation.runToolkit(parseToolkitCommand(command)); });
@@ -90,6 +92,8 @@ async function main() {
   ipcMain.handle('ada:retry-input', (event, id: string) => { guard(event); return conversation.retryInput(id); });
   ipcMain.handle('ada:inspect-input', (event, id: string) => { guard(event); return conversation.inspectInput(id); });
   ipcMain.handle('ada:knowledge-neighborhood', (event, id: string, revision?: string, after?: number) => { guard(event); return conversation.knowledgeNeighborhood(id, revision, after); });
+  ipcMain.handle('ada:knowledge-browse', (event, query: string, kind?: string, after?: number) => { guard(event); return conversation.browseKnowledge(query, kind, after); });
+  ipcMain.handle('ada:task-context', (event, id: string) => { guard(event); return conversation.taskContext(id); });
   ipcMain.handle('ada:index-status', event => { guard(event); return conversation.indexStatus(); });
   ipcMain.handle('ada:index-retry', event => { guard(event); return conversation.retryIndex(); });
   ipcMain.handle('ada:dismiss-input', (event, id: string) => { guard(event); return conversation.dismissInput(id); });
@@ -120,6 +124,7 @@ async function main() {
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Ada', click: show }, { type: 'separator' }, { label: 'Quit desktop', click: () => app.quit() }]));
   tray.on('click', show);
   const navigation = await createNavigationWindow(view, hide, () => readyToQuit);
+  pinned = attachPinnedWindows(view, conversation, guard, toolkitViews.attach, () => { navigation.navigate('tasks'); show(); });
   globalShortcut.register('CommandOrControl+Shift+Space', () => { if (view.isVisible() && (view.isFocused() || navigation.focused())) void hide(); else show(); });
   await view.loadURL('ada://app/index.html');
   show();

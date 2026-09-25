@@ -92,12 +92,15 @@ export class KnowledgeStore {
         nextCursor: rows.length > limit ? page.at(-1)!.id : null };
     })();
   }
-  browse(after = 0, limit = 40) {
+  browse(after = 0, limit = 40, query = '', kind = '') {
     if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) invalid('Invalid knowledge page.');
+    if (typeof query !== 'string' || query.length > 500 || !['', 'source', 'statement', 'relationship', 'experience', 'asset', 'group'].includes(kind)) invalid('Invalid knowledge filter.');
     return this.db.transaction(() => {
-      const rows = this.db.prepare(`SELECT rowid AS cursor,record_id AS id FROM knowledge_record
-        WHERE rowid>? AND deleted_at IS NULL AND current_revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
-        ORDER BY rowid LIMIT ?`).all(after, limit + 1) as { cursor: number; id: string }[];
+      const rows = this.db.prepare(`SELECT k.rowid AS cursor,k.record_id AS id FROM knowledge_record k
+        JOIN knowledge_revision r ON r.revision_id=k.current_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
+        WHERE k.rowid>? AND k.deleted_at IS NULL AND k.current_revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
+        AND (?='' OR k.kind=?) AND (?='' OR instr(lower(CASE WHEN k.kind='source' THEN p.inline_text ELSE coalesce(json_extract(p.inline_text,'$.text'),json_extract(p.inline_text,'$.description'),json_extract(p.inline_text,'$.summary'),json_extract(p.inline_text,'$.name') || ' ' || json_extract(p.inline_text,'$.purpose'),'') END),lower(?))>0)
+        ORDER BY k.rowid LIMIT ?`).all(after, kind, kind, query.trim(), query.trim(), limit + 1) as { cursor: number; id: string }[];
       return { records: rows.slice(0, limit).map(row => this.inspect(row.id)!), nextCursor: rows.length > limit ? rows[limit - 1]!.cursor : null };
     })();
   }

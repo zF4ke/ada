@@ -57,6 +57,15 @@ const server = createServer((request, response) => {
   }
   else if (path === '/v1/toolkit') response.end(JSON.stringify([toolkitApp]));
   else if (path === '/v1/tasks/browser') { browserOpenRequests++; response.end('{"shown":true}'); }
+  else if (path === '/v1/tasks/context') response.end(JSON.stringify({ id: randomUUID(), taskId: 'fixture', taskRevision: 1, reviewedSequence: 1, ready: true,
+    records: [{ ...graphNodes[0], content: { kind: 'source', text: source } }], evidence: [],
+    decision: { selections: [{ recordId: graphSourceId, revisionId: graphSourceRevision, purpose: 'Preserve the original report instructions.' }], exclusions: [], gaps: ['The final comparison is not available yet.'], reviews: [], offerId: 'fixture' } }));
+  else if (path === '/v1/knowledge') {
+    const params = new URL(request.url, 'http://localhost').searchParams;
+    const records = graphNodes.filter(node => (!params.get('query') || node.label.toLowerCase().includes(params.get('query').toLowerCase())) && (!params.get('kind') || node.kind === params.get('kind')))
+      .map(node => ({ ...node, content: { kind: node.kind, text: node.label }, number: 1 }));
+    response.end(JSON.stringify({ records, nextCursor: null }));
+  }
   else if (path === '/v1/toolkit/view') response.end(JSON.stringify({ html: toolkitHtml, releaseId: toolkitApp.releaseId }));
   else if (path === '/forbidden') { forbiddenRequests++; response.end('{}'); }
   else if (path === '/v1/toolkit/action') {
@@ -493,6 +502,28 @@ try {
   assert.equal(await applicationFrame.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.locator('iframe').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'tmp/desktop/custom-app-narrow.png' });
+  await page.getByRole('button', { name: 'Open Reading list in a window', exact: true }).click();
+  const floatingDeadline = Date.now() + 10000;
+  while (!desktop.windows().some(view => view.url().includes('?application=')) && Date.now() < floatingDeadline) await new Promise(resolve => setTimeout(resolve, 20));
+  const floating = desktop.windows().find(view => view.url().includes('?application='));
+  assert.ok(floating, 'Opening an app creates its own window');
+  await floating.getByRole('heading', { name: 'Reading list', exact: true }).waitFor();
+  const floatingFrame = floating.frameLocator('iframe[title="Reading list"]');
+  await floatingFrame.getByText('Page 43', { exact: true }).waitFor();
+  assert.equal(await floating.evaluate(() => typeof window.ada), 'undefined', 'Floating apps do not receive the main desktop bridge');
+  await floating.getByRole('button', { name: 'Keep on top', exact: true }).click();
+  assert.equal(await floating.getByRole('button', { name: 'Keep on top', exact: true }).getAttribute('aria-pressed'), 'true');
+  await page.evaluate(() => window.ada.hide());
+  assert.equal(await floating.isVisible('body'), true);
+  await floatingFrame.getByRole('button', { name: 'Save page', exact: true }).click();
+  await floatingFrame.getByText('Saved for execution', { exact: true }).waitFor();
+  await floating.waitForFunction(async () => !(await window.adaPanel.state()).state.local.toolkit?.length);
+  assert.equal(toolkitRequests, 3);
+  await floating.screenshot({ path: 'tmp/desktop/floating-app.png' });
+  await Promise.all([floating.waitForEvent('close'), floating.getByRole('button', { name: 'Close app window', exact: true }).click().catch(error => { if (!floating.isClosed()) throw error; })]);
+  await desktop.evaluate(({ BrowserWindow }) => { const main = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html'); main.show(); main.focus(); });
+  await appFrame.getByText('Page 43', { exact: true }).waitFor();
+  assert.equal(await appFrame.getByLabel('Draft note').inputValue(), 'Keep this unsaved note.', 'Closing another view preserves this view and its document');
   assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');
   await rail.getByRole('button', { name: 'Costs', exact: true }).click();
   await page.getByRole('heading', { name: 'Costs', exact: true }).waitFor();
@@ -522,6 +553,16 @@ try {
   assert.equal(selectedContrast.outline, 'solid'); assert.equal(selectedContrast.width, '2px');
   await rail.screenshot({ path: 'tmp/desktop/navigation-high-contrast.png' });
   await rail.emulateMedia({ forcedColors: 'none' });
+  await rail.getByRole('button', { name: 'Memory', exact: true }).click();
+  await page.getByRole('heading', { name: 'Memory', exact: true }).waitFor();
+  await page.getByRole('searchbox', { name: 'Search text', exact: true }).fill('compact');
+  await page.getByRole('button', { name: /Compact report tables/ }).waitFor();
+  assert.equal(await page.locator('.memory-result').count(), 1);
+  await page.getByRole('button', { name: /Compact report tables/ }).click();
+  await page.getByRole('region', { name: 'Memory connections', exact: true }).waitFor();
+  await page.screenshot({ path: 'tmp/desktop/memory-browser.png' });
+  await page.getByRole('searchbox', { name: 'Search text', exact: true }).fill('no-match-fixture');
+  await page.getByText('No matching records.', { exact: true }).waitFor();
   const railInsets = await rail.locator('.navigation-rail').evaluate(element => {
     const buttons = element.querySelectorAll('button'), box = element.getBoundingClientRect();
     return { top: buttons[0].getBoundingClientRect().top - box.top, bottom: box.bottom - buttons[buttons.length - 1].getBoundingClientRect().bottom };
@@ -546,6 +587,11 @@ try {
   await page.getByRole('button', { name: /Prepare the reading report Waiting/ }).click();
   await page.getByRole('region', { name: 'Subtasks of Prepare the reading report' }).waitFor();
   assert.equal(await page.locator('.task-children .task-row').count(), 2);
+  await page.getByRole('button', { name: 'Selected evidence', exact: true }).first().click();
+  await page.getByRole('button', { name: source, exact: true }).click();
+  await page.getByText('Preserve the original report instructions.', { exact: true }).waitFor();
+  await page.screenshot({ path: 'tmp/desktop/task-context.png' });
+  await page.getByRole('button', { name: 'Selected evidence', exact: true }).first().click();
   await page.waitForTimeout(400);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/delegated-tasks.png' });

@@ -4,6 +4,7 @@ import type { LocalState } from '../../../../packages/protocol/src/index.ts';
 import { Icon, IconButton, InlineNotice, TextButton } from './design-system/components.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
 import './tasks.css';
+import { TaskContext } from './task-context.tsx';
 
 function status(task: Task) {
   if (task.status === 'recovering') return task.intent === 'stop' ? 'Stopping' : 'Checking earlier work';
@@ -39,6 +40,7 @@ function TaskRow({ task, controls, onTarget, childrenByParent, depth = 0 }: { ta
         {complete && result?.summary && <p>{result.summary}</p>}
         {complete && result?.files?.length ? <ul className="task-files">{result.files.map(file => <li key={file.path}><Icon name="document" /><span>{file.path}</span></li>)}</ul> : null}
         {!direct?.directToolkit && <IconButton icon="reply" label="Discuss this task" onClick={() => onTarget(task.id)} />}
+        {!direct?.directToolkit && <Disclosure title="Selected evidence"><TaskContext taskId={task.id} revision={task.revision} /></Disclosure>}
       </div>
       {children.length > 0 && <section className="task-children" aria-label={`Subtasks of ${task.goal.split('\n')[0]}`} data-indent={depth < 2}>
         <div className="task-children-heading"><Icon name="connections" /><span>Subtasks</span><span>{children.filter(child => child.status === 'completed').length} / {children.length}</span></div>

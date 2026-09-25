@@ -17,6 +17,7 @@ const bridge: DesktopBridge = {
     ipcRenderer.on('ada:screen-ended', receive); return () => ipcRenderer.removeListener('ada:screen-ended', receive);
   },
   toolkit: () => ipcRenderer.invoke('ada:toolkit'),
+  pinApplication: id => ipcRenderer.invoke('ada:pin-app', id),
   toolkitView: (application, release) => ipcRenderer.invoke('ada:toolkit-view', application, release),
   closeToolkitView: url => ipcRenderer.invoke('ada:toolkit-view-close', url),
   runToolkit: command => ipcRenderer.invoke('ada:toolkit-action', command),
@@ -44,6 +45,8 @@ const bridge: DesktopBridge = {
   retryInput: id => ipcRenderer.invoke('ada:retry-input', id),
   inspectInput: id => ipcRenderer.invoke('ada:inspect-input', id),
   knowledgeNeighborhood: (id, revision, after) => ipcRenderer.invoke('ada:knowledge-neighborhood', id, revision, after),
+  browseKnowledge: (query, kind, after) => ipcRenderer.invoke('ada:knowledge-browse', query, kind, after),
+  taskContext: id => ipcRenderer.invoke('ada:task-context', id),
   indexStatus: () => ipcRenderer.invoke('ada:index-status'),
   retryIndex: () => ipcRenderer.invoke('ada:index-retry'),
   dismissInput: id => ipcRenderer.invoke('ada:dismiss-input', id),

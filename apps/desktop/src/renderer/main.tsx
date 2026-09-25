@@ -2,6 +2,8 @@ import { useScreenSharing } from './screen-sharing.tsx';
 import { Costs } from './costs.tsx';
 import { Recovery } from './recovery.tsx';
 import { Toolkit } from './toolkit.tsx';
+import { PinnedApplication } from './pinned.tsx';
+import { Memory } from './memory.tsx';
 import { NavigationRail } from './navigation.tsx';
 import type { Destination } from '../../../../packages/protocol/src/navigation.ts';
 import { useEffect, useRef, useState } from 'react';
@@ -146,10 +148,10 @@ function App() {
       </div></Panel>}
     </AnimatePresence>
     <AnimatePresence mode="wait">
-      {!modelsOpen && !inspected && !historyShown && destination !== 'conversation' && <Panel key={destination} className="destination-panel" role="region" aria-label={destination === 'costs' ? 'Costs' : destination === 'recovery' ? 'Recovery' : destination === 'toolkit' ? 'Apps' : 'Tasks'} onKeyDown={event => {
+      {!modelsOpen && !inspected && !historyShown && destination !== 'conversation' && <Panel key={destination} className="destination-panel" role="region" aria-label={destination === 'costs' ? 'Costs' : destination === 'recovery' ? 'Recovery' : destination === 'toolkit' ? 'Apps' : destination === 'memory' ? 'Memory' : 'Tasks'} onKeyDown={event => {
         if (event.key === 'Escape') { event.stopPropagation(); navigate('conversation'); field.current?.focus(); }
       }}>
-        {destination === 'costs' ? <Costs /> : destination === 'recovery' ? <Recovery /> : destination === 'toolkit' ? state && <Toolkit state={state} /> : <div className="tasks-view-content">{state?.snapshot.tasks?.length ? <Tasks tasks={state.snapshot.tasks} controls={state.local.controls} onTarget={id => void targetTask(id)} /> : <p className="tasks-view-empty">No tasks yet.</p>}</div>}
+        {destination === 'costs' ? <Costs /> : destination === 'recovery' ? <Recovery /> : destination === 'toolkit' ? state && <Toolkit state={state} /> : destination === 'memory' ? <Memory sequence={state?.snapshot.sequence ?? 0} /> : <div className="tasks-view-content">{state?.snapshot.tasks?.length ? <Tasks tasks={state.snapshot.tasks} controls={state.local.controls} onTarget={id => void targetTask(id)} /> : <p className="tasks-view-empty">No tasks yet.</p>}</div>}
       </Panel>}
     </AnimatePresence>
     <div className="conversation" hidden={modelsOpen || Boolean(inspected) || historyShown || destination !== 'conversation'} ref={scroll} onScroll={() => {
@@ -167,4 +169,4 @@ function App() {
     </div>
   </main>;
 }
-createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user">{location.search === '?navigation' ? <NavigationRail /> : <App />}</MotionConfig>);
+createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user">{location.search === '?navigation' ? <NavigationRail /> : new URLSearchParams(location.search).has('application') ? <PinnedApplication /> : <App />}</MotionConfig>);

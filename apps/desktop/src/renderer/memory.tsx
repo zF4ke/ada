@@ -1,0 +1,43 @@
+import { useEffect, useState } from 'react';
+import { knowledgeLabel, type KnowledgeRevision } from '../../../../packages/protocol/src/knowledge.ts';
+import { KnowledgeNeighborhoodView } from './knowledge-neighborhood.tsx';
+import { Icon, IconButton, InlineNotice, TextButton, type IconName } from './design-system/components.tsx';
+import { SelectField } from './design-system/select.tsx';
+import './memory.css';
+
+const kinds = [
+  { value: '', label: 'All memory' }, { value: 'source', label: 'Sources' }, { value: 'statement', label: 'Interpretations' },
+  { value: 'relationship', label: 'Relationships' }, { value: 'experience', label: 'Experiences' }, { value: 'group', label: 'Groups' }, { value: 'asset', label: 'Assets' },
+];
+const icons: Record<string, IconName> = { source: 'document', statement: 'conversation', relationship: 'connections', experience: 'history', group: 'group', asset: 'document' };
+export function Memory({ sequence }: { sequence: number }) {
+  const [query, setQuery] = useState(''), [kind, setKind] = useState(''), [page, setPage] = useState(0), [previous, setPrevious] = useState<number[]>([]);
+  const [value, setValue] = useState<{ records: KnowledgeRevision[]; nextCursor: number | null }>(), [error, setError] = useState<string>();
+  const [selected, setSelected] = useState<string>(), [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setError(undefined); setValue(undefined);
+    const timer = setTimeout(() => { void window.ada.browseKnowledge(query, kind, page).then(result => { if (current) setValue(result); })
+      .catch(() => { if (current) setError('Could not load memory.'); }); }, 180);
+    return () => { current = false; clearTimeout(timer); };
+  }, [query, kind, page, sequence, refresh]);
+  function reset() { setPage(0); setPrevious([]); setSelected(undefined); }
+  return <section className="memory-browser" aria-label="Memory">
+    <header><h2>Memory</h2><IconButton icon="refresh" label="Refresh memory" onClick={() => setRefresh(value => value + 1)} /></header>
+    <div className="memory-filters"><label className="memory-search"><span>Search text</span><input type="search" value={query} maxLength={500} placeholder="Search memory…" onChange={event => { setQuery(event.target.value); reset(); }} /></label>
+      <SelectField label="Show" value={kind} options={kinds} onChange={value => { setKind(value); reset(); }} /></div>
+    {error && <InlineNotice tone="danger">{error}</InlineNotice>}
+    {!value && !error && <p className="memory-empty" role="status">Loading memory…</p>}
+    {value && !value.records.length && <p className="memory-empty">{query || kind ? 'No matching records.' : 'No memory yet.'}</p>}
+    <ul className="memory-results">{value?.records.map(record => <li key={record.recordId}>
+      <button className="memory-result" aria-expanded={selected === record.recordId} onClick={() => setSelected(selected === record.recordId ? undefined : record.recordId)}>
+        <Icon name={icons[record.kind]!} /><span><span className="memory-result-label">{knowledgeLabel(record.content)}</span><small>{record.kind === 'group' && record.content.kind === 'group' ? record.content.abilityEvidence === 'observed' ? 'Group with linked experience' : 'Group, not assessed' : kinds.find(item => item.value === record.kind)?.label}{record.needsReview ? ' / Review pending' : ''}</small></span><Icon name="chevron" />
+      </button>
+      {selected === record.recordId && <KnowledgeNeighborhoodView rootId={record.recordId} sequence={sequence} />}
+    </li>)}</ul>
+    {Boolean(previous.length || value?.nextCursor !== null && value) && <nav className="memory-pagination" aria-label="Memory pages">
+      <TextButton disabled={!previous.length} onClick={() => { setPage(previous.at(-1)!); setPrevious(previous.slice(0, -1)); setSelected(undefined); }}>Previous</TextButton>
+      <TextButton disabled={!value?.nextCursor} onClick={() => { setPrevious([...previous, page]); setPage(value!.nextCursor!); setSelected(undefined); }}>Next</TextButton>
+    </nav>}
+  </section>;
+}

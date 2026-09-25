@@ -43,12 +43,12 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
     if (!allowed || event.senderFrame !== sender.mainFrame || event.senderFrame.url !== allowed) throw new Error('Invalid navigation sender.');
   };
   ipcMain.handle('ada:navigation-state', event => { guard(event); return state; });
-  ipcMain.handle('ada:navigate', (event, destination: Destination) => {
-    guard(event);
+  const navigate = (destination: Destination) => {
     if (!destinations.includes(destination)) throw new Error('Unknown view.');
     state = { destination, revision: state.revision + 1 };
     for (const view of [owner, rail]) if (!view.isDestroyed()) view.webContents.send('ada:navigation-change', state);
-  });
+  };
+  ipcMain.handle('ada:navigate', (event, destination: Destination) => { guard(event); navigate(destination); });
   ipcMain.handle('ada:navigation-focus-main', event => { guard(event, true); owner.focus(); });
   owner.on('move', sync); owner.on('resize', sync);
   owner.on('show', reveal); owner.on('restore', reveal);
@@ -64,5 +64,5 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
   await rail.loadURL(railUrl);
   loaded = true;
   sync();
-  return { rail, focused: () => !rail.isDestroyed() && rail.isFocused() };
+  return { rail, navigate, focused: () => !rail.isDestroyed() && rail.isFocused() };
 }
