@@ -35,3 +35,5 @@ if (tests.length) {
   await copyFile('apps/server/src/migration-7.sql', 'dist/tests/migration-7.sql');
   await copyFile('apps/server/src/migration-8.sql', 'dist/tests/migration-8.sql');
 }
+
+await build({ ...common, entryPoints: ['scripts/evaluate-conversation.ts'], outfile: 'dist/tests/evaluate-conversation.cjs', external: ['better-sqlite3', 'sqlite-vec'] });
