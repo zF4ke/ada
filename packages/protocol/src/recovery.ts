@@ -6,3 +6,7 @@ export type Checkpoint = {
   build?: BuildIdentity;
 };
 export type CheckpointEntry = { id: string; pinned: boolean; checkpoint?: Checkpoint; error?: string; deletedRecords?: number };
+export type RestoreResult = {
+  id: string; checkpointId: string; restored: number; withdrawn: number;
+  protectedRecords: number; newerInputs: number; retainedTasks: number;
+};

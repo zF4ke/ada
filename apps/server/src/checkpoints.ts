@@ -40,7 +40,7 @@ function databaseContents(path: string) {
     const foreignKeys = db.pragma('foreign_key_check') as unknown[];
     if (db.pragma('integrity_check', { simple: true }) !== 'ok' || foreignKeys.length) throw new Error('The checkpoint database failed integrity checks.');
     const schema = Number(db.pragma('user_version', { simple: true }));
-    if (schema < 11 || schema > 12) throw new Error('The checkpoint schema requires a different Ada version.');
+    if (schema < 11 || schema > 13) throw new Error('The checkpoint schema requires a different Ada version.');
     const imports = schema >= 12 ? "SELECT asset_hash FROM source_import WHERE source_path<>''" : 'SELECT asset_hash FROM source_import';
     const assets = db.prepare(`SELECT hash,bytes FROM managed_asset WHERE hash IN (
       SELECT hash FROM knowledge_asset UNION ${imports}) ORDER BY hash`).all() as FileIdentity[];
@@ -60,6 +60,12 @@ export class Checkpoints {
     if ((await lstat(this.root)).isSymbolicLink()) throw new Error('Checkpoint storage cannot be a link.');
   }
   async whenIdle() { while (this.busy) await delay(10); }
+  async withVerified<T>(id: string, use: (directory: string, checkpoint: Checkpoint) => Promise<T>): Promise<T> {
+    if (this.busy) throw new Error('Wait for the current checkpoint operation to finish.');
+    this.busy = true;
+    try { const checkpoint = await this.verify(id); return await use(join(this.root, id), checkpoint); }
+    finally { this.busy = false; }
+  }
   async create(signal = noSignal, id: string = randomUUID()): Promise<Checkpoint> {
     if (!identity.test(id)) throw new Error('Invalid checkpoint identity.');
     if (this.busy) throw new Error('A checkpoint is already being created.');

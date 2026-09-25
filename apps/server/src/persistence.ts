@@ -1,5 +1,6 @@
 import type { KnowledgeExperience, ExperienceMethod, ExperienceRequest } from './knowledge/experience.ts';
 import type { DeletionPlan } from './knowledge/deletion.ts';
+import type { CheckpointRestoration } from './restore.ts';
 import type { KnowledgeImportStore, ImportMethod, ImportStoreRequest } from './knowledge/import-store.ts';
 import type { CostSummary } from '../../../packages/protocol/src/costs.ts';
 import { Worker } from 'node:worker_threads';
@@ -49,6 +50,9 @@ export class Persistence {
   accept(command: InputCommand) { return this.request<InputAcceptedEvent>({ kind: 'accept', command }); }
   backup(destination: string) { return this.request<void>({ kind: 'backup', destination }); }
   deletionPlan(roots: string[]) { return this.request<DeletionPlan>({ kind: 'deletionPlan', roots }); }
+  restorePreview(path: string) { return this.request<ReturnType<CheckpointRestoration['preview']>>({ kind: 'restorePreview', path }); }
+  restoreReceipt(restoreId: string) { return this.request<ReturnType<CheckpointRestoration['receipt']>>({ kind: 'restoreReceipt', restoreId }); }
+  restoreCheckpoint(restoreId: string, checkpointId: string, path: string) { return this.request<ReturnType<CheckpointRestoration['restore']>>({ kind: 'restoreCheckpoint', restoreId, checkpointId, path }); }
   deletionReceipt(deletionId: string) { return this.request<{ plan: DeletionPlan; state: 'files_pending' | 'complete'; error: string | null } | undefined>({ kind: 'deletionReceipt', deletionId }); }
   eraseKnowledge(deletionId: string, roots: string[], fingerprint: string) { return this.request<DeletionPlan>({ kind: 'eraseKnowledge', deletionId, roots, fingerprint }); }
   pendingDeletionFiles() { return this.request<{ id: string; plan: DeletionPlan }[]>({ kind: 'pendingDeletionFiles' }); }

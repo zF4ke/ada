@@ -12,6 +12,8 @@ import { executeContext, type ContextRequest } from './knowledge/activation.ts';
 import { executeIndex, type IndexRequest } from './knowledge/index-store.ts';
 
 export type StoreRequest = { id: number } & (
+  { kind: 'restorePreview'; path: string } | { kind: 'restoreReceipt'; restoreId: string } |
+  { kind: 'restoreCheckpoint'; restoreId: string; checkpointId: string; path: string } |
   { kind: 'deletionReceipt'; deletionId: string } |
   { kind: 'deletionPlan'; roots: string[] } | { kind: 'eraseKnowledge'; deletionId: string; roots: string[]; fingerprint: string } |
   { kind: 'pendingDeletionFiles' } | { kind: 'finishDeletionFiles'; deletionId: string; error: string | null } |
@@ -32,6 +34,9 @@ try {
       let value;
       switch (request.kind) {
         case 'deletionReceipt': value = store.deletionReceipt(request.deletionId); break;
+        case 'restorePreview': value = store.restorePreview(request.path); break;
+        case 'restoreReceipt': value = store.restoreReceipt(request.restoreId); break;
+        case 'restoreCheckpoint': value = store.restoreCheckpoint(request.restoreId, request.checkpointId, request.path); break;
         case 'deletionPlan': value = store.deletionPlan(request.roots); break;
         case 'eraseKnowledge': value = store.eraseKnowledge(request.deletionId, request.roots, request.fingerprint); break;
         case 'pendingDeletionFiles': value = store.pendingDeletionFiles(); break;

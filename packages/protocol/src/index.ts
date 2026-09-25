@@ -6,7 +6,7 @@ import type { Task, TaskControl } from './work.ts';
 import type { Handling, HandlingEvent } from './interpretation.ts';
 import type { InputKnowledge, KnowledgeNeighborhood } from './knowledge.ts';
 import type { IndexState } from './retrieval.ts';
-import type { Checkpoint, CheckpointEntry } from './recovery.ts';
+import type { Checkpoint, CheckpointEntry, RestoreResult } from './recovery.ts';
 import type { DeletionPreview, DeletionRequest, DeletionResult } from './deletion.ts';
 export const maxTextLength = 64_000;
 
@@ -43,6 +43,8 @@ export type DesktopBridge = {
   createCheckpoint(id: string): Promise<Checkpoint>;
   pinCheckpoint(id: string, pinned: boolean): Promise<void>;
   removeCheckpoint(id: string): Promise<void>;
+  previewRestore(checkpointId: string): Promise<Omit<RestoreResult, 'id' | 'checkpointId'>>;
+  restoreMemory(id: string, checkpointId: string): Promise<RestoreResult>;
   navigation(): Promise<NavigationState>;
   navigate(destination: Destination): Promise<void>;
   onNavigation(listener: (state: NavigationState) => void): () => void;

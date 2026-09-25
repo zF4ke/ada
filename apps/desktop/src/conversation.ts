@@ -82,6 +82,7 @@ export class ConversationClient extends EventEmitter {
   async checkpointRequest(path = '', payload?: unknown): Promise<unknown> {
     const response = await this.request(`/v1/checkpoints${path}`, payload === undefined ? {} : {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      signal: AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(120_000)]),
     });
     if (!response.ok) throw new Error('Checkpoint operation failed.');
     return response.json();

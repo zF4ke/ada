@@ -35,6 +35,7 @@ await copyFile('apps/server/src/migration-9.sql', 'dist/server/migration-9.sql')
 await copyFile('apps/server/src/migration-10.sql', 'dist/server/migration-10.sql');
 await copyFile('apps/server/src/migration-11.sql', 'dist/server/migration-11.sql');
 await copyFile('apps/server/src/migration-12.sql', 'dist/server/migration-12.sql');
+await copyFile('apps/server/src/migration-13.sql', 'dist/server/migration-13.sql');
 await copyFile('apps/desktop/src/renderer/index.html', 'dist/desktop/renderer/index.html');
 await mkdir('dist/desktop/assets', { recursive: true });
 for (const name of ['ada.png', 'ada.ico', 'tray.png']) await copyFile(`apps/desktop/assets/${name}`, `dist/desktop/assets/${name}`);
@@ -61,6 +62,7 @@ if (tests.length) {
   await copyFile('apps/server/src/migration-10.sql', 'dist/tests/migration-10.sql');
   await copyFile('apps/server/src/migration-11.sql', 'dist/tests/migration-11.sql');
   await copyFile('apps/server/src/migration-12.sql', 'dist/tests/migration-12.sql');
+  await copyFile('apps/server/src/migration-13.sql', 'dist/tests/migration-13.sql');
 }
 
 await build({ ...common, entryPoints: ['scripts/evaluate-conversation.ts'], outfile: 'dist/tests/evaluate-conversation.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });

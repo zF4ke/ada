@@ -1,5 +1,6 @@
 import { KnowledgeExperience } from './knowledge/experience.ts';
 import { KnowledgeDeletion } from './knowledge/deletion.ts';
+import { CheckpointRestoration } from './restore.ts';
 import { summarizeCosts } from './models/costs.ts';
 import Database from 'better-sqlite3';
 import * as vector from 'sqlite-vec';
@@ -56,7 +57,7 @@ export class ConversationStore {
         throw new Error('The loaded storage engine does not match the verified runtime.');
       }
       const version = Number(this.database.pragma('user_version', { simple: true }));
-      if (version > 12) throw new Error('This database requires a newer Ada version.');
+      if (version > 13) throw new Error('This database requires a newer Ada version.');
       if (version === 0) this.database.transaction(() => {
         this.database.exec(migration);
         this.database.prepare('INSERT INTO schema_version VALUES (1,?)').run(new Date().toISOString());
@@ -123,6 +124,11 @@ export class ConversationStore {
         this.database.pragma('user_version = 12');
       })();
       this.database.pragma('secure_delete = ON');
+      if (version < 13) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-13.sql'), 'utf8'));
+        this.database.prepare('INSERT INTO schema_version VALUES (13,?)').run(new Date().toISOString());
+        this.database.pragma('user_version = 13');
+      })();
       this.experience = new KnowledgeExperience(this.database, this.knowledge);
       this.indexing = new KnowledgeIndex(this.database, this.search);
       this.interpretation = new InterpretationStore(this.database, this.work, this.knowledge);
@@ -223,6 +229,9 @@ export class ConversationStore {
   }
   async backup(destination: string) { await this.database.backup(destination); }
   deletionPlan(roots: string[]) { return new KnowledgeDeletion(this.database).plan(roots); }
+  restorePreview(path: string) { return new CheckpointRestoration(this.database, this.knowledge).preview(path); }
+  restoreReceipt(id: string) { return new CheckpointRestoration(this.database, this.knowledge).receipt(id); }
+  restoreCheckpoint(id: string, checkpointId: string, path: string) { return new CheckpointRestoration(this.database, this.knowledge).restore(id, checkpointId, path); }
   deletionReceipt(id: string) { return new KnowledgeDeletion(this.database).receipt(id); }
   eraseKnowledge(id: string, roots: string[], fingerprint: string) { return new KnowledgeDeletion(this.database).erase(id, roots, fingerprint, this.work); }
   pendingDeletionFiles() { return new KnowledgeDeletion(this.database).pendingFiles(); }

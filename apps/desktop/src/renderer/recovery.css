@@ -20,5 +20,14 @@
 .recovery-confirm .recovery-delete { color: var(--text-danger); }
 .recovery-notice { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 14px 0 0; }
 .recovery-working { animation: checkpoint-spin 1s linear infinite; }
+.recovery-restore { padding-top: 16px; font-size: 12px; line-height: 1.6; }
+.recovery-restore h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.recovery-restore p { margin: 12px 0; }
+.recovery-restore dl div { display: flex; justify-content: space-between; gap: 12px; }
+.recovery-restore dd { margin: 0; font-variant-numeric: tabular-nums; }
+.recovery-restore-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.recovery-restore-actions button { padding: 7px 10px; border: 1px solid var(--border-divider); border-radius: var(--radius-control); background: transparent; color: var(--text-primary); font: inherit; }
+.recovery-restore-actions button:hover { background: var(--surface-row-hover); }
+.recovery-restore-actions button:disabled { opacity: .5; }
 @keyframes checkpoint-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .recovery-working { animation: none; } }

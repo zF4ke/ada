@@ -81,6 +81,11 @@ const server = createServer((request, response) => {
     let body = ''; request.on('data', chunk => { body += chunk; });
     request.on('end', () => { const { id } = JSON.parse(body); checkpointEntries = checkpointEntries.filter(entry => entry.id !== id); response.end('{}'); });
   }
+  else if (path === '/v1/checkpoints/restore-preview') response.end(JSON.stringify({ restored: 4, withdrawn: 2, protectedRecords: 3, newerInputs: 1, retainedTasks: 2 }));
+  else if (path === '/v1/checkpoints/restore') {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => { const request = JSON.parse(body); response.end(JSON.stringify({ ...request, restored: 4, withdrawn: 2, protectedRecords: 3, newerInputs: 1, retainedTasks: 2 })); });
+  }
   else if (path === '/v1/models/costs') response.end(JSON.stringify({ observedAt: new Date().toISOString(), since: '2026-09-25T00:00:00Z', dayStart: '2026-09-25T00:00:00Z',
     today: { usd: .00423, requests: 5, known: 3, unknown: 1, pending: 1 }, total: { usd: 1.26423, requests: 35, known: 33, unknown: 1, pending: 1 },
     models: [{ model: 'z-ai/glm-5.3-flash', kind: 'chat', total: { usd: 1.26, requests: 25, known: 23, unknown: 1, pending: 1 } },
@@ -374,6 +379,14 @@ try {
   assert.ok(await page.getByRole('button', { name: 'Delete checkpoint', exact: true }).evaluate(button => innerWidth - button.getBoundingClientRect().right) >= 23);
   assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');
   await page.screenshot({ path: 'tmp/desktop/recovery-narrow.png' });
+  await page.getByRole('button', { name: 'Restore memory from checkpoint', exact: true }).click();
+  await page.getByRole('heading', { name: 'Restore memory?', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Restore memory', exact: true }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'tmp/desktop/restore-review-narrow.png' });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.getByRole('button', { name: 'Restore memory', exact: true }).click();
+  await page.getByText('4 restored, 2 withdrawn.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('button', { name: 'Delete checkpoint', exact: true }).click();
   await page.getByText('Delete this pinned checkpoint?', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();

@@ -4,6 +4,7 @@ import { Icon, IconButton, InlineNotice } from './design-system/components.tsx';
 import { AnimatePresence } from 'motion/react';
 import { Panel } from './design-system/panel.tsx';
 import './recovery.css';
+import { RestoreMemory } from './recovery-restore.tsx';
 
 function size(bytes: number) { return bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`; }
 export function Recovery() {
@@ -11,6 +12,7 @@ export function Recovery() {
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>(), [notice, setNotice] = useState<string>();
   const pendingId = useRef<string>(undefined);
   const [removing, setRemoving] = useState<string>();
+  const [restoring, setRestoring] = useState<string>();
   const refresh = async () => { setEntries(await window.ada.checkpoints()); };
   useEffect(() => {
     let alive = true;
@@ -58,10 +60,12 @@ export function Recovery() {
         <small className={entry.deletedRecords ? 'recovery-retained' : ''}>{entry.error ?? (entry.deletedRecords ? 'Contains deleted memory' : `${size(entry.checkpoint!.database.bytes + entry.checkpoint!.assets.reduce((sum, asset) => sum + asset.bytes, 0))} / Verified`)}</small>
       </div>
       <IconButton icon="pin" label={entry.pinned ? 'Unpin checkpoint' : 'Pin checkpoint'} aria-pressed={entry.pinned} disabled={busy || Boolean(entry.error)} onClick={() => void pin(entry)} />
-      <IconButton icon="trash" label="Delete checkpoint" disabled={busy} aria-expanded={removing === entry.id} onClick={() => setRemoving(current => current === entry.id ? undefined : entry.id)} />
+      <IconButton icon="history" label="Restore memory from checkpoint" disabled={busy || Boolean(entry.error)} aria-expanded={restoring === entry.id} onClick={() => { setRemoving(undefined); setRestoring(current => current === entry.id ? undefined : entry.id); }} />
+      <IconButton icon="trash" label="Delete checkpoint" disabled={busy} aria-expanded={removing === entry.id} onClick={() => { setRestoring(undefined); setRemoving(current => current === entry.id ? undefined : entry.id); }} />
       </div><AnimatePresence>{removing === entry.id && <Panel key="remove" className="recovery-confirm" role="group" aria-label="Confirm checkpoint deletion">
         <span>Delete this {entry.pinned ? 'pinned ' : ''}checkpoint?</span><button disabled={busy} onClick={() => setRemoving(undefined)}>Cancel</button><button className="recovery-delete" disabled={busy} onClick={() => void remove(entry.id)}>Delete</button>
       </Panel>}</AnimatePresence>
+      <AnimatePresence>{restoring === entry.id && <RestoreMemory key={entry.id} checkpointId={entry.id} onBusy={setBusy} onCancel={() => setRestoring(undefined)} onRestored={() => { void refresh().catch(() => setError('Could not refresh checkpoints.')); }} />}</AnimatePresence>
     </li>)}</ul>}
   </div>;
 }

@@ -10,6 +10,7 @@ import type { TaskCommand } from '../../../packages/protocol/src/work.ts';
 import { Checkpoints } from './checkpoints.ts';
 import { finishKnowledgeErasure } from './knowledge/erasure.ts';
 import { startRuntime } from './runtime.ts';
+import { restoreMemory } from './checkpoint-recovery.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 
 async function readJson(request: import('node:http').IncomingMessage) {
@@ -64,6 +65,20 @@ export async function startServer(dataDirectory: string) {
     }
   };
   const streams = new Set<ServerResponse>();
+  const restore = async (id: string, checkpointId: string) => {
+    while (activeWrites) await delay(10);
+    await services.close().catch(error => { runtimeFailed = true; throw error; });
+    try {
+      await checkpoints.whenIdle();
+      const result = await restoreMemory(checkpoints, persistence, dataDirectory, id, checkpointId);
+      changes.emit('commit'); return result;
+    } finally {
+      if (!closing) {
+        try { services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit')); }
+        catch (error) { runtimeFailed = true; throw error; }
+      }
+    }
+  };
   const answer = (response: ServerResponse, status: number, data: unknown) => {
     response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     response.end(JSON.stringify(data));
@@ -77,7 +92,7 @@ export async function startServer(dataDirectory: string) {
     }
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     const duringMaintenance = ['/v1/input', '/v1/tasks/command', '/v1/events/ack'].includes(url.pathname);
-    const trackedWrite = request.method === 'POST' && !duringMaintenance && url.pathname !== '/v1/knowledge/deletion/erase';
+    const trackedWrite = request.method === 'POST' && !duringMaintenance && !['/v1/knowledge/deletion/erase', '/v1/checkpoints/restore'].includes(url.pathname);
     if (trackedWrite) activeWrites++;
     const read = async () => {
       const body = await readJson(request);
@@ -98,6 +113,17 @@ export async function startServer(dataDirectory: string) {
         if (!body || typeof body !== 'object' || typeof body.id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(body.id) || !Array.isArray(body.roots) || typeof body.fingerprint !== 'string' || Object.keys(body).some(key => !['id', 'roots', 'fingerprint'].includes(key))) throw new ModelError('invalid_request', 'Invalid deletion request.');
         if (maintenance || runtimeFailed) throw new ModelError('maintenance', 'Maintenance is already running.');
         maintenance = erase(body.id, body.roots, body.fingerprint);
+        try { answer(response, 200, await maintenance); } finally { maintenance = undefined; }
+      } else if (request.method === 'POST' && url.pathname === '/v1/checkpoints/restore-preview') {
+        const body = await read() as { checkpointId?: string };
+        if (!body || typeof body.checkpointId !== 'string' || Object.keys(body).some(key => key !== 'checkpointId')) throw new ModelError('invalid_request', 'Invalid restore preview.');
+        const preview = await checkpoints.withVerified(body.checkpointId, path => persistence.restorePreview(join(path, 'ada.sqlite')));
+        const { assets: _assets, ...counts } = preview; answer(response, 200, counts);
+      } else if (request.method === 'POST' && url.pathname === '/v1/checkpoints/restore') {
+        const body = await read() as { id?: string; checkpointId?: string };
+        const valid = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
+        if (!body || !valid(body.id) || !valid(body.checkpointId) || Object.keys(body).some(key => !['id', 'checkpointId'].includes(key))) throw new ModelError('invalid_request', 'Invalid restore request.');
+        maintenance = restore(body.id!, body.checkpointId!);
         try { answer(response, 200, await maintenance); } finally { maintenance = undefined; }
       } else if (request.method === 'GET' && url.pathname === '/v1/checkpoints') {
         answer(response, 200, await checkpoints.list());

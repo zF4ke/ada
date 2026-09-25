@@ -133,6 +133,36 @@ export class KnowledgeStore {
       const result = apply(); this.db.prepare('INSERT INTO knowledge_command VALUES(?,?,?)').run(id, fingerprint, JSON.stringify(result.map(({ recordId, revisionId }) => ({ recordId, revisionId })))); return result;
     })();
   }
+  /** A restore adds revisions and review obligations without rewriting execution history. */
+  restore(id: string, revisions: KnowledgeRevision[], withdrawn: string[]) {
+    return this.db.transaction(() => {
+      if (!revisions.length && !withdrawn.length) return;
+      const sequence = this.change(id), now = new Date().toISOString();
+      const restored: { recordId: string; revisionId: string; old: KnowledgeRevision }[] = [];
+      for (const old of revisions) {
+        if (old.kind === 'source' || old.content.kind === 'source') invalid('Original input is retained across restore.');
+        if (this.db.prepare('SELECT 1 FROM knowledge_erasure WHERE record_id=?').get(old.recordId)) conflict('Deleted memory cannot be restored.');
+        validateKnowledge(old.content, old.links);
+        const current = (this.db.prepare('SELECT current_revision_id AS id FROM knowledge_record WHERE record_id=?').get(old.recordId) as { id: string } | undefined) ?? conflict('Checkpoint history is missing from the current store.');
+        const number = (this.db.prepare('SELECT max(revision_number)+1 AS n FROM knowledge_revision WHERE record_id=?').get(old.recordId) as { n: number }).n;
+        const revisionId = randomUUID();
+        this.db.prepare(`INSERT INTO knowledge_revision(revision_id,record_id,revision_number,base_revision_id,change_sequence,content_payload_id,origin_kind,status,recorded_at,valid_from,valid_until)
+          VALUES(?,?,?,?,?,?,'inference','current',?,?,?)`).run(revisionId, old.recordId, number, current.id, sequence, this.payload(JSON.stringify(old.content)), now, old.validFrom, old.validUntil);
+        this.db.prepare('UPDATE knowledge_record SET current_revision_id=?,deleted_at=NULL WHERE record_id=?').run(revisionId, old.recordId);
+        restored.push({ recordId: old.recordId, revisionId, old });
+      }
+      for (const item of restored) {
+        this.links(item.revisionId, item.old.links);
+        this.meaning(item.old.content as KnowledgeContent, item.old.links, item.revisionId);
+      }
+      for (const recordId of withdrawn) {
+        const row = this.db.prepare('SELECT current_revision_id AS id FROM knowledge_record WHERE record_id=?').get(recordId) as { id: string };
+        this.db.prepare('UPDATE knowledge_record SET deleted_at=? WHERE record_id=?').run(now, recordId);
+        this.publish(sequence, recordId, row.id, false);
+      }
+      for (const item of restored) this.publish(sequence, item.recordId, item.revisionId, false);
+    })();
+  }
   ownerSource(command: InputCommand) {
     return this.capture({ id: command.commandId, causeId: command.commandId, source: { kind: 'source', origin: 'owner', text: command.content } });
   }
