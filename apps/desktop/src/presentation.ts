@@ -10,6 +10,7 @@ export function attachPresentation(view: BrowserWindow) {
   let lastFrame = 0;
   let directResize = false;
   let manualSize = false;
+  let contentRevision: string | undefined;
   const cancel = () => { clearTimeout(timer); timer = undefined; };
   const applyHeight = (height: number) => {
     const bounds = view.getBounds();
@@ -31,10 +32,15 @@ export function attachPresentation(view: BrowserWindow) {
     applyHeight(position);
     timer = setTimeout(step, 1000 / 60);
   };
-  const fit = (height: number, reducedMotion: boolean) => {
+  const fit = (height: number, reducedMotion: boolean, revision?: string) => {
     if (!Number.isFinite(height) || typeof reducedMotion !== 'boolean') throw new Error('Invalid window measurement.');
+    if (revision !== undefined && (typeof revision !== 'string' || revision.length > 100)) throw new Error('Invalid content revision.');
+    // A manual resize lasts until the conversation or the active panel changes.
+    // It must not permanently disable growth for new messages.
+    if (revision !== contentRevision) { manualSize = false; contentRevision = revision; }
     const frameHeight = view.getBounds().height - view.getContentBounds().height;
-    target = Math.max(76, Math.min(Math.ceil(height) + frameHeight, 620));
+    const area = screen.getDisplayMatching(view.getBounds()).workArea;
+    target = Math.max(76, Math.min(Math.ceil(height) + frameHeight, 620, area.height - 32));
     if (directResize || manualSize) return;
     if (reducedMotion || !view.isVisible()) {
       cancel(); position = target; velocity = 0; applyHeight(target); return;

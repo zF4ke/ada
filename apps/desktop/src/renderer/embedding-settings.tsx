@@ -41,16 +41,12 @@ export function EmbeddingSettings({ configuration, metadata, busy, onChange }: {
     } catch { setError('Could not retry indexing.'); }
     finally { setRetrying(false); }
   }
-  return <Disclosure triggerRef={trigger} className="model-details embedding-settings" title="Memory indexing" open={open} onOpenChange={setOpen}>
-    <div className="setting-summary"><span>Text embedding 3 small</span><span>{current ? 'Enabled' : 'Disabled'}</span></div>
-    <p>{cost}. Billed separately from chat.</p>
-    <div className="embedding-fields">
-      <SelectField label="Provider" value={provider} disabled={busy} onChange={setProvider}
-        options={[...new Set([provider, ...(metadata?.endpoints.map(endpoint => endpoint.provider) ?? [])])].map(value => ({ value, label: value === 'openai' ? 'OpenAI' : value }))} />
-      <SelectField label="Dimensions" value={String(dimensions)} disabled={busy} onChange={value => setDimensions(Number(value))}
-        options={[...new Set([1536, 768, 512, dimensions])].map(value => ({ value: String(value), label: String(value) }))} />
-    </div>
-    {dimensions !== current?.dimensions && <p>Changing dimensions starts a separate index.</p>}
+  const changed = current && (dimensions !== current.dimensions || provider !== current.providers[0]);
+  const apply = () => onChange({ model: embeddingCandidate, providers: [provider], dimensions,
+    generation: current?.model === embeddingCandidate && current.dimensions === dimensions ? current.generation : crypto.randomUUID() });
+  return <Disclosure triggerRef={trigger} className="model-details embedding-settings" title="Memory search" open={open} onOpenChange={setOpen}>
+    <div className="setting-summary"><span>Find memories by meaning</span><span>{current ? 'On' : 'Off'}</span></div>
+    <p>{cost}</p>
     {current && status?.generation === current.generation && <p role="status">{status.running ? 'Indexing' : 'Indexed'} {status.indexed.toLocaleString()} of {status.segments.toLocaleString()} passages.</p>}
     {(error || status?.error) && <InlineNotice tone="danger">{error || status?.error}</InlineNotice>}
     {failures.length > 0 && <Disclosure title={`${failures.length} indexing ${failures.length === 1 ? 'problem' : 'problems'}`}>
@@ -59,12 +55,22 @@ export function EmbeddingSettings({ configuration, metadata, busy, onChange }: {
       <p>Retries create new requests with separate usage charges.</p>
     </Disclosure>}
     <div className="embedding-actions">
-      <button className="text-button" disabled={busy || !endpoint || Boolean(metadata?.error)} onClick={() => onChange({ model: embeddingCandidate, providers: [provider], dimensions,
-        generation: current?.model === embeddingCandidate && current.dimensions === dimensions ? current.generation : crypto.randomUUID() })}>{current ? 'Apply settings' : 'Enable model'}</button>
-      {current && <button className="text-button" disabled={busy} onClick={() => onChange(null)}>Disable</button>}
+      {current ? <button className="text-button" disabled={busy} onClick={() => onChange(null)}>Turn off</button>
+        : <button className="text-button" disabled={busy || !endpoint || Boolean(metadata?.error)} onClick={apply}>Turn on</button>}
     </div>
-    {current && <Disclosure title="Rebuild index"><p>Rebuild all passages in a new index. Embedding input is charged again.</p>
-      <button className="text-button" disabled={busy || !endpoint || Boolean(metadata?.error)} onClick={() => onChange({ ...current, generation: crypto.randomUUID() })}>Rebuild</button>
-    </Disclosure>}
+    <Disclosure title="Advanced search settings">
+      <p>OpenAI / text-embedding-3-small</p>
+      <div className="embedding-fields">
+        <SelectField label="Provider" value={provider} disabled={busy} onChange={setProvider}
+          options={[...new Set([provider, ...(metadata?.endpoints.map(endpoint => endpoint.provider) ?? [])])].map(value => ({ value, label: value === 'openai' ? 'OpenAI' : value }))} />
+        <SelectField label="Dimensions" value={String(dimensions)} disabled={busy} onChange={value => setDimensions(Number(value))}
+          options={[...new Set([1536, 768, 512, dimensions])].map(value => ({ value: String(value), label: String(value) }))} />
+      </div>
+      {current && dimensions !== current.dimensions && <p>Changing dimensions rebuilds the index.</p>}
+      {changed && <button className="text-button" disabled={busy || !endpoint || Boolean(metadata?.error)} onClick={apply}>Apply changes</button>}
+      {current && <Disclosure title="Rebuild index"><p>Processes all memories again, with new usage charges.</p>
+        <button className="text-button" disabled={busy || !endpoint || Boolean(metadata?.error)} onClick={() => onChange({ ...current, generation: crypto.randomUUID() })}>Rebuild</button>
+      </Disclosure>}
+    </Disclosure>
   </Disclosure>;
 }

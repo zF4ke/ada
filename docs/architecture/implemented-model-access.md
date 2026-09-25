@@ -6,9 +6,9 @@ This describes the current code for #19. It does not claim that Ada's conversati
 
 The picker offers free Qwen 3.8 27B and the requested paid GLM Flash, DeepSeek V4 Flash 0731, Ling VL, and MiMo Pro. Selecting a paid model enables that explicit route. It never becomes a fallback for the free model. Maker logos come from a small bundled, attributed asset set. OpenRouter's separate logo identifies the account connection.
 
-The displayed prices come from the configured endpoints. Before a model is enabled, the row describes the available range. Conditional pricing is marked Variable. Intelligence scores come from the exact catalog model row, with the canonical revision and observation date. The comparison column requires a known, shared benchmark version and known reasoning setup. Incomplete scores appear only in the expanded source details, with their missing qualifications. The UI does not claim the score measures a particular serving endpoint.
+The displayed prices come from the configured endpoints. Before a model is enabled, the row previews the first endpoint that selection would enable. Conditional pricing is marked Variable. Intelligence scores come from the exact catalog model row. A reported score remains visible when optional benchmark version or reasoning details are absent; a dash means no score was supplied. Tooltips identify the source and price observation time. The UI does not claim the score measures a particular serving endpoint or that scores with unspecified conditions are directly comparable.
 
-Opening the picker requests public metadata. Connecting a key encrypts it with Windows DPAPI. Pressing Test selected model starts the actual account request. The ordinary top input still captures source material for the future interpretation pipeline.
+Opening the picker requests public metadata. Connecting a key encrypts it with Windows DPAPI. Pressing Test selected model starts the actual account request. The ordinary top input saves source material and, when a model is connected, starts conversation interpretation.
 
 ## Request path
 
@@ -25,9 +25,9 @@ Refusal, output limits, provider failure, interruption, and normal completion re
 
 ## Embeddings
 
-Memory indexing has a separate, initially disabled configuration for `openai/text-embedding-3-small`. Enabling it does not run indexing. The future knowledge index calls the embedding method explicitly.
+Memory search has a separate, initially disabled configuration for `openai/text-embedding-3-small`. Enabling it starts the knowledge indexer, which embeds exact source passages with separately recorded costs. The basic control explains search by meaning; model and dimensions live under advanced settings.
 
-An embedding generation fixes its model and dimensions. SQLite retains that association across disabling, switching, and restarting, so an old generation name cannot be reused for a different space. Responses must contain every unique input index and a finite vector of the configured length. Concurrent duplicate attempts cannot send the same reserved request twice. The index builder will own vector commits, source revisions, and coverage; those are not implemented by the model transport.
+An embedding generation fixes its model and dimensions. SQLite retains that association across disabling, switching, and restarting, so an old generation name cannot be reused for a different space. Responses must contain every unique input index and a finite vector of the configured length. Concurrent duplicate attempts cannot send the same reserved request twice. The knowledge indexer owns vector commits, source revisions, and coverage, separately from the model transport.
 
 ## Verified and pending
 
@@ -37,4 +37,8 @@ The packaged Windows checks cover the picker, its locally bundled icons, stable 
 
 The owner's older detached server still needs an upgrade. Its authenticated health endpoint works, but `/v1/models` returns 404. A consistent local database checkpoint was created before attempting replacement. Automatic approval review rejected the process replacement with only "blocked by policy"; the legacy process was left running. Current verification uses isolated temporary data. A supported server update/handoff remains work for runtime recovery.
 
-Work now owns bounded retries with separate attempt identities, cancellation checks, and accounting. Each transport invocation still records one attempt. Remaining integration work includes provider changes, persistent accounting reconciliation after a restart, and committing embedding results with index coverage. The relevant recovery and memory tickets remain open. A successful model test is not evidence that those pipelines exist.
+Work owns bounded retries with separate attempt identities, cancellation checks, and accounting. Each transport invocation records one attempt. Remaining integration work includes provider changes and persistent accounting reconciliation after a restart. The relevant recovery and memory quality tickets remain open. A successful model test alone does not validate those pipelines.
+
+## Zen direct access
+
+Ada also implements the native Zen Responses protocol for the exact limited free Muse Spark contributor route. Credentials, admission evidence, privacy acceptance, native continuation, and billing holds are separate from OpenRouter. See [the implementation evidence and remaining acceptance work](../research/zen-implementation.md). Live account inference and tool continuation remain unverified; public zero-price evidence does not establish a provider-enforced spending cap.

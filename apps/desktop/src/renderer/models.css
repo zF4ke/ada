@@ -8,7 +8,7 @@
 .model-bar-actions { margin-left: auto; display: flex; }
 .model-bar-actions .icon-button { width: 24px; height: 24px; }
 .model-panel { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border-divider); background: var(--surface-panel); scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
-.model-panel-content { padding: 0 var(--space-3) var(--space-4); }
+.model-panel-content { padding: var(--space-3) var(--space-3) var(--space-4); }
 .model-panel .inline-notice { margin: var(--space-3); }
 .model-heading { display: flex; justify-content: space-between; align-items: center; padding: var(--space-3); font-size: var(--text-body-size); }
 .model-heading > div { display: flex; align-items: center; gap: var(--space-2); }
@@ -27,7 +27,7 @@
 .model-price { text-align: right; }
 .model-name { overflow-wrap: anywhere; }
 .model-identity { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.model-details { margin: 0; border-top: 1px solid var(--border-divider); overflow-wrap: anywhere; }
+.model-details { margin: var(--space-2) 0 0; padding-top: var(--space-2); border-top: 1px solid var(--border-divider); overflow-wrap: anywhere; }
 .model-details:first-of-type { margin-top: var(--space-3); }
 .connection-title { display: flex; align-items: center; gap: var(--space-2); }
 .model-account { margin: 0; font-size: var(--text-status-size); }
@@ -55,3 +55,8 @@
 .model-column-head small { display: block; margin-top: 2px; font-size: 10px; }
 .model-account > div { margin-top: 0; }
 .model-connection .inline-notice { margin-inline: 0; }
+.model-account .data-use { margin-bottom: var(--space-3); align-items: flex-start; line-height: 1.5; }
+.model-account .data-use input { flex: none; margin: 3px 0 0; width: 16px; height: 16px; accent-color: var(--text-primary); }
+.connection-policy { margin: var(--space-2) -12px 0; }
+.policy-original { white-space: pre-wrap; }
+.model-test-result { margin: var(--space-2) var(--space-3) 0; border-top: 1px solid var(--border-divider); }

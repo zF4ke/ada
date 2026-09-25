@@ -81,7 +81,7 @@ Teal is the restrained action accent. Warning and danger colors are reserved for
 
 Use a quiet checkmark and timestamp for acknowledged input. Keep pending and failed delivery explicit. Preserve entered text through errors. A saved receipt does not mean the requested work completed.
 
-Saved inputs can be dismissed from the launcher with a row control revealed on hover or keyboard focus. The receipt and action group share one grid slot, both aligned 24px from the row edge. Hover and keyboard focus exchange their opacity without moving or rewrapping the message. Touch input keeps actions visible. Do not reserve invisible buttons after the timestamp or let an action touch the window edge. This is local view state, not deletion, cancellation, or a queue operation. The history control restores dismissed inputs. Unacknowledged inputs retain their delivery status and cannot be hidden this way.
+Saved inputs can be dismissed from the launcher with a row control revealed on hover or keyboard focus. The receipt and action group share one grid slot, both aligned 24px from the row edge. Hover and keyboard focus exchange their opacity without moving or rewrapping the message. Touch input keeps actions visible. Do not reserve invisible buttons after the timestamp or let an action touch the window edge. This is local view state, not deletion, cancellation, or a queue operation. The history control opens dismissed messages without restoring them. Unacknowledged inputs retain their delivery status and cannot be hidden this way.
 
 Use icons where they help identify a model, provider, or action. Model rows show the maker's logo; the connection form shows the access provider's logo. Keep the serving endpoint in route text so these identities remain distinct. Preserve each logo's proportions and original colors; render monochrome marks light against the dark glass. Use a neutral model icon when no mark is available. The small [local asset set](../../apps/desktop/src/renderer/design-system/brands/README.md) includes its source and license.
 
@@ -103,11 +103,15 @@ Dropdowns use the shared `SelectField`, with Radix handling keyboard focus, type
 
 Use motion to communicate expansion, arrival, dismissal, or direct manipulation. Avoid idle shimmer, repeated wobble, and effects added solely to make a view busier. Reduced motion skips spatial transitions while keeping all functions available. Exact tuning remains subject to owner use and Windows performance checks.
 
+Open at 22% of the active display's work-area height. Grow with conversation content using the native height spring, up to 620 logical pixels and the available display height. Scroll content after the limit. A manual resize lasts until new conversation content or a panel change resumes automatic sizing. Keep the top composer anchored while panels expand.
+
 ## Writing and disclosure
 
 Use sentence case, direct labels, and concrete errors. "Message Ada…", "Retry", and "Waiting to send" are appropriate. "A thought, a note, a place to begin…" was rejected.
 
-Keep the normal model list to identity, intelligence and price. State USD per million input/output tokens once in the column heading. Zero prices stay explicit zeroes; unavailable prices are not zero. Do not show intelligence values as comparable when benchmark versions or reasoning setups are missing or differ. Disclose score provenance and endpoint pricing details separately. Keep credential replacement, connection tests, index rebuilds and technical explanations inside their named sections.
+Keep the model list to identity, intelligence and price. Show the intelligence score actually reported by OpenRouter even when optional benchmark metadata is absent. Use a dash only when no score is published. Put the source in a short tooltip; do not invent a version or imply Ada measured the provider. State USD per million input/output tokens once in the column heading. Zero prices stay explicit zeroes; unavailable prices are not zero. Do not add a separate score/pricing explanation section.
+
+Opening the picker refreshes metadata. Focusing or clicking the composer closes it with its exit animation; omit separate Refresh and close buttons. Separate section dividers from rounded hover backgrounds by 8px. Label semantic retrieval as "Memory search", explain it with "Find memories by meaning", and put the embedding model, provider and dimensions under "Advanced search settings".
 
 Show information when it helps the owner decide or act. Keep technical explanations in deliberate disclosure, diagnostics, or documentation. Remove permanent implementation caveats and redundant shortcut instructions from routine UI. Keep accessible labels and keyboard support even when visible labels are unnecessary.
 
@@ -131,6 +135,10 @@ The owner has accepted the overall direction, not every future component or the 
 The document icon beside a source opens its details. Keep the original text separate from Ada's interpretation and disclose evidence on demand. This panel is for occasional inspection, not required graph maintenance. Preserve the top composer, use the existing panel tokens, and restore focus to the source control when Escape closes it. Capture and processing errors stay visible without turning every quiet note into a reply.
 
 Replies appear below the source they answer, with a small Ada label and the same text measure as other messages. Quiet capture adds no empty reply or placeholder. Interpretation failures explain the problem beside a Retry action. The saved checkmark always means receipt, independently of handling.
+
+The history button opens dismissed messages in a separate view. Opening it never restores or retries inputs. Restore is an explicit action on one message and changes only local visibility; it does not create another source or model request.
+
+The app, executable and tray use the original lowercase `a` in `apps/desktop/assets/ada.svg`. Keep its open bowl, rounded stem and restrained mint glass treatment. Do not replace it with a capital letter or reintroduce a logo inside the composer. `scripts/build-icons.mjs` produces the PNG and multi-size Windows ICO assets from the vector.
 
 The reply icon in task details targets the composer at that task. Show one compact target row below the input with a clear control. Persist the target with the draft, include it in height measurement, and remove it when that draft is submitted. It is a reference, not a chat mode.
 

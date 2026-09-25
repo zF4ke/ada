@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
-import { modelChoices, type ModelAttempt, type ModelEndpoint, type ModelMetadata, type ModelState } from '../../../../packages/protocol/src/models.ts';
-import { Icon, IconButton, InlineNotice } from './design-system/components.tsx';
+import { allModelChoices as modelChoices, zenChoice, type ModelAttempt, type ModelEndpoint, type ModelMetadata, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { Icon, InlineNotice } from './design-system/components.tsx';
 import { BrandIcon, ModelBrandIcon } from './design-system/brand-icon.tsx';
 import { EmbeddingSettings } from './embedding-settings.tsx';
 import { Disclosure, panelSpring } from './design-system/disclosure.tsx';
@@ -23,40 +23,42 @@ function modelPrice(endpoints: ModelEndpoint[]) {
   const input = priceRange(endpoints, 'input'), output = priceRange(endpoints, 'output');
   return input === 'Unknown' && output === 'Unknown' ? 'Unavailable' : `${input} / ${output}`;
 }
-function ModelDetails({ metadata, endpoints }: { metadata: ModelMetadata; endpoints: ModelEndpoint[] }) {
-  const intelligence = metadata.intelligence;
-  return <Disclosure className="model-details" title="Score and pricing details">
-    <p>{intelligence ? `${intelligence.benchmark}: reported ${intelligence.value.toFixed(1)}. Revision: ${intelligence.modelRevision}. Benchmark version: ${intelligence.version ?? 'not supplied'}. Reasoning setup: ${intelligence.reasoning ?? 'not supplied'}.` : 'No matching intelligence score is available.'}</p>
-    {intelligence && <p>Reported index, not a measured score for this provider endpoint. Source: {intelligence.source}</p>}
-    <p>Observed {new Date(metadata.observedAt).toLocaleString()}. Input and output prices are USD per million tokens.</p>
-    {endpoints.map(endpoint => <p key={endpoint.provider}>{endpoint.provider}: {price(endpoint.price.input)} input, {price(endpoint.price.output)} output.
-      {Object.entries(endpoint.price.other).map(([key, value]) => <span key={key}> {key.replaceAll('_', ' ')}: {value === null ? 'unknown or conditional' : value === 0 ? '$0' : `$${value} per provider unit`}.</span>)}</p>)}
-  </Disclosure>;
-}
 export function ModelPicker({ connected, onOpenChange, trailing }: { connected: boolean; onOpenChange(open: boolean): void; trailing?: ReactNode }) {
   const [state, setState] = useState<ModelState>();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [key, setKey] = useState('');
+  const [acceptedPolicy, setAcceptedPolicy] = useState('');
+  const [pendingPolicy, setPendingPolicy] = useState<boolean>();
   const [attempt, setAttempt] = useState<ModelAttempt>();
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
   const openRef = useRef(false);
   const selected = state?.configuration.selected ?? modelChoices[0].id;
-  const selectedMetadata = state?.catalog.find(model => model.id === selected);
-  const comparisonVersions = new Set(state?.catalog.flatMap(model => model.intelligence?.version ? [`${model.intelligence.benchmark}/${model.intelligence.version}`] : []));
+  const isZen = selected === zenChoice.id;
+  const connector = isZen ? 'Zen' : 'OpenRouter';
+  const accountConfigured = state?.connections?.[isZen ? 'zen' : 'openrouter'] ?? state?.configured;
+  const accepted = Boolean(state?.zenPolicy && (acceptedPolicy === state.zenPolicy.revision || state.configuration.zenPolicy === state.zenPolicy.revision));
   async function action(work: () => Promise<void>) {
     setBusy(true); setError('');
     try { await work(); } catch (failure) { setError(failure instanceof Error ? failure.message.split('Error: ').at(-1)! : 'Model settings are unavailable.'); }
     finally { setBusy(false); }
   }
   useEffect(() => { if (connected) void window.ada.models().then(setState).catch(() => undefined); }, [connected]);
+  useEffect(() => { setKey(''); }, [isZen]);
   useEffect(() => {
     if (!open) return;
     panel.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
     void action(async () => setState(await window.ada.models(true)));
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const focusComposer = (event: Event) => { if (event.target instanceof Element && event.target.closest('.composer, .task-target')) toggle(false); };
+    document.addEventListener('focusin', focusComposer);
+    document.addEventListener('pointerdown', focusComposer);
+    return () => { document.removeEventListener('focusin', focusComposer); document.removeEventListener('pointerdown', focusComposer); };
   }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -94,18 +96,10 @@ export function ModelPicker({ connected, onOpenChange, trailing }: { connected: 
   return <>
     <div className="model-bar"><button ref={trigger} className="model-trigger" aria-expanded={open} aria-haspopup="dialog" onClick={() => toggle(!open)}>
       <ModelBrandIcon model={selected} compact />{modelChoices.find(model => model.id === selected)?.name ?? 'Models'}<Icon name="chevron" />
-    </button>{trailing && <span className="model-bar-actions">{trailing}</span>}</div>
+    </button>{trailing && <span className="model-bar-actions" onClick={() => toggle(false)}>{trailing}</span>}</div>
     <AnimatePresence onExitComplete={() => { if (!openRef.current) onOpenChange(false); }}>
-    {open && <Panel key="models" className="model-panel" ref={panel} role="dialog" aria-label="Model settings" onKeyDown={event => {
-      if (event.key === 'Tab') {
-        const focusable = [...panel.current!.querySelectorAll<HTMLElement>('button:not(:disabled), input, summary, select')].filter(item => item.checkVisibility() && !item.closest('[inert]'));
-        const first = focusable[0], last = focusable.at(-1);
-        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-        if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-      }
-    }}><div className="model-panel-content">
-      <div className="model-heading"><span>Models</span><div><button className="text-button" disabled={busy} onClick={() => void action(async () => setState(await window.ada.models(true)))}><Icon name="refresh" />Refresh</button><IconButton label="Close model settings" icon="close" onClick={close} /></div></div>
-      <div className="model-column-head"><span>Model</span><span title="Artificial Analysis intelligence index. Only matching benchmark versions and known reasoning setups are compared.">Intelligence</span><span title="Input and output prices in USD per million tokens">Input / output<small>USD per 1M tokens</small></span></div>
+    {open && <Panel key="models" className="model-panel" ref={panel} role="dialog" aria-label="Model settings"><div className="model-panel-content">
+      <div className="model-column-head"><span>Model</span><span title="Artificial Analysis intelligence index, reported by OpenRouter">Intelligence</span><span title="Input and output prices in USD per million tokens">Input / output<small>USD per 1M tokens</small></span></div>
       <LayoutGroup id="model-selection"><div role="radiogroup" aria-label="Selected model" onKeyDown={event => {
         if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
         event.preventDefault(); const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
@@ -116,27 +110,35 @@ export function ModelPicker({ connected, onOpenChange, trailing }: { connected: 
           const metadata = state?.catalog.find(model => model.id === choice.id);
           const providers = state?.configuration.routes.find(route => route.model === choice.id)?.providers;
           const endpoints = eligibleEndpoints(metadata, providers);
+          const shownEndpoints = providers ? endpoints : endpoints.slice(0, 1);
           const stale = metadata && (metadata.error || Date.now() - Date.parse(metadata.observedAt) > 15 * 60_000);
+          const updated = metadata?.observedAt ? `Updated ${new Date(metadata.observedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : 'Pricing unavailable';
           return <button key={choice.id} role="radio" aria-checked={selected === choice.id} aria-disabled={busy} className="model-option" onClick={() => void select(choice.id)}>
             {selected === choice.id && <motion.span className="model-selection" layoutId="selected" aria-hidden="true" transition={reduced ? { duration: 0 } : panelSpring} />}
-            <span className="model-identity"><ModelBrandIcon model={choice.id} /><span className="model-name">{choice.name}<small>{choice.free ? 'Free' : providers ? providers.join(', ') : 'Paid'}{stale ? ' / outdated data' : ''}</small></span></span>
-            <span className="model-score">{metadata?.intelligence?.version && metadata.intelligence.reasoning && comparisonVersions.size === 1 ? metadata.intelligence.value.toFixed(1) : 'Not rated'}</span>
-            <span className="model-price">{modelPrice(endpoints)}</span>
+            <span className="model-identity"><ModelBrandIcon model={choice.id} /><span className="model-name">{choice.name}<small>{choice.id === zenChoice.id ? 'Zen / limited free offer' : choice.free ? 'Free' : providers ? providers.join(', ') : 'Paid'}{stale ? ' / outdated data' : ''}</small></span></span>
+            <span className="model-score" title={metadata?.intelligence?.benchmark ?? 'No score published'}>{metadata?.intelligence?.value.toFixed(1) ?? '—'}</span>
+            <span className="model-price" title={`${shownEndpoints.map(endpoint => endpoint.provider).join(', ')}${shownEndpoints.length ? '\n' : ''}${updated}`}>{modelPrice(shownEndpoints)}</span>
           </button>;
         })}
       </div></LayoutGroup>
-      {selectedMetadata && <ModelDetails metadata={selectedMetadata} endpoints={eligibleEndpoints(selectedMetadata, state?.configuration.routes.find(route => route.model === selected)?.providers)} />}
       {state && <EmbeddingSettings configuration={state.configuration} metadata={state.embeddingMetadata} busy={busy}
         onChange={embedding => void action(async () => setState(await window.ada.configureModels({ ...state.configuration, embedding })))} />}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
-      <Disclosure className="model-details model-connection" title={<span className="connection-title"><BrandIcon brand="openrouter" compact />OpenRouter connection</span>} defaultOpen={!state?.configured}>
-      <form className="model-account" onSubmit={event => { event.preventDefault(); void action(async () => { try { setState(await window.ada.connectOpenRouter(key)); } finally { setKey(''); } }); }}>
-        <label className="sr-only" htmlFor="provider-key">OpenRouter API key</label>
-        <div><input id="provider-key" type="password" autoComplete="off" value={key} onChange={event => setKey(event.target.value)} placeholder="API key" /><button className="text-button" type="submit" disabled={busy || !key}><Icon name="key" />{state?.configured ? 'Update key' : 'Connect'}</button></div>
+      <Disclosure key={connector} className="model-details model-connection" title={<span className="connection-title"><BrandIcon brand={isZen ? 'opencode' : 'openrouter'} compact />{connector} connection</span>} defaultOpen={!accountConfigured}>
+      {isZen && state?.configuration.zenCharge && <InlineNotice tone="danger"><span>Zen reported a ${state.configuration.zenCharge.cost} charge. Requests are paused.</span><button className="text-button" disabled={busy} onClick={() => void action(async () => setState(await window.ada.reviewZenCharge()))}>Resume after billing review</button></InlineNotice>}
+      <form className="model-account" onSubmit={event => { event.preventDefault(); void action(async () => { try { setState(isZen ? await window.ada.connectZen(key, state!.zenPolicy!.revision) : await window.ada.connectOpenRouter(key)); } finally { setKey(''); } }); }}>
+        <label className="sr-only" htmlFor="provider-key">{connector} API key</label>
+        {isZen && <label className="data-use"><input type="checkbox" checked={pendingPolicy ?? accepted} disabled={busy || !state?.zenPolicy} onChange={event => {
+          const revision = event.target.checked ? state!.zenPolicy!.revision : '';
+          if (accountConfigured) { setPendingPolicy(Boolean(revision)); void action(async () => { try { setState(await window.ada.configureModels({ ...state!.configuration, zenPolicy: revision || undefined })); setAcceptedPolicy(''); } finally { setPendingPolicy(undefined); } }); }
+          else setAcceptedPolicy(revision);
+        }} /><span>Allow Meta to train on prompts and replies</span></label>}
+        <div><input id="provider-key" type="password" autoComplete="off" value={key} onChange={event => setKey(event.target.value)} placeholder="API key" /><button className="text-button" type="submit" disabled={busy || !key || isZen && !accepted}><Icon name="key" />{accountConfigured ? 'Update key' : 'Connect'}</button></div>
       </form>
-      {state?.configured && <div className="model-test"><button className="text-button" disabled={busy || attempt?.status === 'running'} onClick={() => void action(async () => setAttempt(await window.ada.testModel(selected)))}><Icon name="play" />Test selected model</button><span>{modelChoices.find(choice => choice.id === selected)?.free ? 'Uses the free route' : 'Uses this model’s paid route'}</span></div>}
-      {attempt && <div className="model-test-output" role="status"><p>{attempt.text || attempt.error || (typeof attempt.continuation?.refusal === 'string' ? attempt.continuation.refusal : attempt.status === 'running' ? 'Connecting…' : 'No text returned.')}</p><small>{attempt.status}{attempt.error && attempt.text ? `: ${attempt.error}` : ''} / {attempt.usage.cost === null ? 'Cost unknown' : `$${attempt.usage.cost.toFixed(6)}`}</small>{attempt.status === 'running' && <button className="text-button" onClick={() => void window.ada.cancelModel(attempt.id)}><Icon name="stop" />Stop</button>}</div>}
+      {isZen && <Disclosure className="connection-policy" title="Data use and availability">{state?.zenPolicy ? <><p>Published free for a limited time. Remaining quota and the end date are not supplied.</p><p>Pricing is checked before each request. Zen does not document a zero-spend cap for this route.</p><p className="policy-original">{state.zenPolicy.text}</p></> : <p>Refresh to check the current offer and data use.</p>}</Disclosure>}
+      {accountConfigured && <div className="model-test"><button className="text-button" disabled={busy || attempt?.status === 'running' || isZen && !accepted} onClick={() => void action(async () => setAttempt(await window.ada.testModel(selected)))}><Icon name="play" />Test selected model</button><span>{modelChoices.find(choice => choice.id === selected)?.free ? 'Uses the free route' : 'Uses this model’s paid route'}</span></div>}
       </Disclosure>
+      {attempt && <div className="model-test-output model-test-result" role="status"><p>{attempt.text || attempt.error || (typeof attempt.continuation?.refusal === 'string' ? attempt.continuation.refusal : attempt.status === 'running' ? 'Connecting…' : 'No text returned.')}</p><small>{modelChoices.find(choice => choice.id === attempt.model)?.name} / {attempt.status}{attempt.error && attempt.text ? `: ${attempt.error}` : ''} / {attempt.usage.cost === null ? 'Cost unknown' : `$${attempt.usage.cost.toFixed(6)}`}</small>{attempt.status === 'running' && <button className="text-button" onClick={() => void window.ada.cancelModel(attempt.id)}><Icon name="stop" />Stop</button>}</div>}
     </div></Panel>}
     </AnimatePresence>
   </>;

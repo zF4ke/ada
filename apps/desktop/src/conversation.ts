@@ -56,8 +56,9 @@ export class ConversationClient extends EventEmitter {
     await this.local.change(state => ({ ...state, dismissed: [...new Set([...(state.dismissed ?? []), id])] }));
     this.publish();
   }
-  async restoreInputs() {
-    await this.local.change(state => ({ ...state, dismissed: [] }));
+  async restoreInput(id: string) {
+    if (!this.snapshot.messages.some(message => message.commandId === id)) throw new Error('Unknown saved input.');
+    await this.local.change(state => ({ ...state, dismissed: (state.dismissed ?? []).filter(value => value !== id) }));
     this.publish();
   }
   async controlTask(id: string, revision: number, kind: TaskControl['kind']) {

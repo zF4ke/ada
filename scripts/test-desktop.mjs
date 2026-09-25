@@ -57,6 +57,7 @@ try {
   assert.equal(await page.evaluate(() => typeof require), 'undefined');
   assert.equal(await page.evaluate(async () => 'token' in await window.ada.state()), false);
   await until(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds().height < 140));
+  assert.equal(await desktop.evaluate(({ BrowserWindow, screen }) => { const bounds = BrowserWindow.getAllWindows()[0].getBounds(); const area = screen.getDisplayMatching(bounds).workArea; return bounds.y < area.y + area.height * .3; }), true, 'Ada initially opens in the upper third');
   assert.equal(await page.getByLabel('Message', { exact: true }).evaluate(field => document.activeElement === field), true);
   const centered = await page.getByRole('button', { name: 'Hide Ada' }).evaluate(button => {
     const control = button.getBoundingClientRect();
@@ -130,7 +131,16 @@ try {
   await page.getByRole('button', { name: 'Show dismissed inputs', exact: true }).waitFor();
   assert.equal(await page.locator('.message').count(), 1, 'Dismissal survives renderer reload');
   await page.getByRole('button', { name: 'Show dismissed inputs', exact: true }).click();
-  await until(() => page.locator('.message').count().then(count => count === 2));
+  const dismissedHistory = page.getByRole('region', { name: 'Dismissed messages' });
+  await dismissedHistory.waitFor();
+  assert.equal(await page.evaluate(async () => (await window.ada.state()).local.dismissed.length), 1, 'Opening history does not restore or retry inputs');
+  assert.equal(await dismissedHistory.locator('.message').count(), 1);
+  await dismissedHistory.locator('.message').hover();
+  await dismissedHistory.getByRole('button', { name: 'Restore to conversation' }).click();
+  await page.getByLabel('Message', { exact: true }).focus();
+  await dismissedHistory.waitFor({ state: 'hidden' });
+  await until(() => page.locator('.conversation .message').count().then(count => count === 2));
+  assert.equal(await page.evaluate(async () => (await window.ada.state()).snapshot.messages.length), 2, 'Restoration never submits a duplicate source');
   const nativeImage = await desktop.evaluate(async ({ desktopCapturer, BrowserWindow }) => {
     const view = BrowserWindow.getAllWindows()[0];
     const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1500, height: 1000 } });
@@ -174,9 +184,15 @@ try {
   await until(() => page.evaluate(async () => (await window.ada.state()).local.draft === document.querySelector('textarea').value));
   assert.equal(await page.getByLabel('Message', { exact: true }).evaluate(field => field.scrollHeight <= field.clientHeight), true);
   await page.getByLabel('Message', { exact: true }).evaluate(field => { field.focus(); field.setSelectionRange(5, 8); });
-  await page.evaluate(async () => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const heights = await page.evaluate(async () => {
+    const heights = [], sampling = (async () => { for (let frame = 0; frame < 75; frame++) { await new Promise(requestAnimationFrame); heights.push(innerHeight); } })();
     for (let index = 0; index < 9; index++) await window.ada.submit(`History fixture ${index}: ${'A longer message to verify wrapping and scrolling. '.repeat(4)}`);
+    await sampling; return heights;
   });
+  assert.ok(new Set(heights).size > 3, 'New messages grow the native window through intermediate spring frames');
+  assert.ok(Math.max(...heights) <= 620, 'Automatic growth stops at the window limit');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.messages.length === 11));
   assert.deepEqual(await page.getByLabel('Message', { exact: true }).evaluate(field => [field.selectionStart, field.selectionEnd]), [5, 8]);
   assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Line one\nLine two\nLine three');
@@ -195,11 +211,11 @@ try {
   await page.keyboard.press('ArrowDown');
   assert.equal(await page.getByRole('radio', { name: /GLM 5.3 Flash/ }).evaluate(button => document.activeElement === button), true);
   assert.equal(await selectedModel.getAttribute('aria-checked'), 'true', 'Arrow navigation does not silently enable paid models');
-  await until(() => page.getByRole('button', { name: 'Refresh', exact: true }).isEnabled());
+  await until(() => selectedModel.getAttribute('aria-disabled').then(value => value === 'false'));
   assert.equal(await page.getByRole('radio', { name: /GLM 5.3 Flash/ }).evaluate(button => document.activeElement === button), true, 'Refreshing metadata preserves keyboard focus');
   assert.equal(await selectedModel.getAttribute('aria-checked'), 'true', 'Refreshing metadata preserves selection');
   await page.screenshot({ path: join(screenshotDirectory, 'model-picker.png') });
-  assert.equal(await page.locator('.model-panel .brand-icon img').evaluateAll(images => images.length === 6 && images.every(image => image.complete && image.naturalWidth > 0)), true, 'All bundled model and provider logos render');
+  assert.equal(await page.locator('.model-panel .brand-icon img').evaluateAll(images => images.length === 7 && images.every(image => image.complete && image.naturalWidth > 0)), true, 'All bundled model and provider logos render');
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(460, 600));
   await until(() => page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth));
   await page.screenshot({ path: join(screenshotDirectory, 'model-picker-narrow.png') });

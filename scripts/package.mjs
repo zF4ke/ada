@@ -1,5 +1,6 @@
 import { cp, mkdir, writeFile, copyFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { rcedit } from 'rcedit';
 
 if (process.platform !== 'win32' || process.arch !== 'x64' || process.version !== 'v24.21.0') {
   throw new Error('Package with the verified Windows x64 Node 24.21.0 runtime.');
@@ -29,4 +30,5 @@ await copyDependency('sqlite-vec');
 await copyDependency('sqlite-vec-windows-x64');
 await copyDependency('ajv');
 await copyFile(join(root, 'electron.exe'), join(root, 'Ada.exe'));
+await rcedit(join(root, 'Ada.exe'), { icon: 'apps/desktop/assets/ada.ico', 'version-string': { ProductName: 'Ada', FileDescription: 'Ada', CompanyName: 'Ada', OriginalFilename: 'Ada.exe' } });
 console.log(`Portable Windows build: ${root}/Ada.exe`);

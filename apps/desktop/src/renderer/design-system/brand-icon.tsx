@@ -4,6 +4,8 @@ import deepseek from './brands/deepseek-color.svg';
 import antgroup from './brands/antgroup-color.svg';
 import mimo from './brands/xiaomimimo.svg';
 import openrouter from './brands/openrouter.svg';
+import meta from './brands/meta-color.svg';
+import opencode from './brands/opencode.svg';
 import { Icon } from './components.tsx';
 import './brand-icon.css';
 
@@ -14,6 +16,8 @@ const brands = {
   inclusionai: { image: antgroup, label: 'inclusionAI / Ant Group', monochrome: false },
   xiaomi: { image: mimo, label: 'Xiaomi MiMo', monochrome: true },
   openrouter: { image: openrouter, label: 'OpenRouter', monochrome: true },
+  meta: { image: meta, label: 'Meta', monochrome: false },
+  opencode: { image: opencode, label: 'OpenCode Zen', monochrome: true },
 } as const;
 type Brand = keyof typeof brands;
 function knownBrand(value: string): value is Brand { return Object.hasOwn(brands, value); }
@@ -27,5 +31,5 @@ export function BrandIcon({ brand, compact = false }: { brand: string; compact?:
 }
 
 export function ModelBrandIcon({ model, compact = false }: { model: string; compact?: boolean }) {
-  return <BrandIcon brand={model.split('/')[0] ?? ''} compact={compact} />;
+  return <BrandIcon brand={model.startsWith('muse-spark-') ? 'meta' : model.split('/')[0] ?? ''} compact={compact} />;
 }

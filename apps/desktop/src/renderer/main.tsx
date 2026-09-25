@@ -9,6 +9,7 @@ import { ModelPicker } from './models.tsx';
 import { Tasks } from './tasks.tsx';
 import { Conversation } from './conversation.tsx';
 import { KnowledgeInspector } from './knowledge.tsx';
+import { Panel } from './design-system/panel.tsx';
 
 declare global { interface Window { ada: DesktopBridge } }
 
@@ -19,6 +20,9 @@ function App() {
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [modelsOpen, setModelsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyShown, setHistoryShown] = useState(false);
+  const historyTrigger = useRef<HTMLButtonElement>(null);
   const [inspected, setInspected] = useState<string>();
   const [inspectionOpen, setInspectionOpen] = useState(false);
   const inspectionTrigger = useRef<HTMLElement | null>(null);
@@ -26,7 +30,6 @@ function App() {
   const scroll = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  useContentSize(root, field, draft, modelsOpen ? 'models' : inspected ? 'knowledge' : undefined);
   function inspect(id: string) { inspectionTrigger.current = document.activeElement as HTMLElement | null; setInspected(id); setInspectionOpen(true); }
   function closeInspection() {
     setInspectionOpen(false);
@@ -34,7 +37,7 @@ function App() {
   function finishInspection() {
     if (inspectionOpen) return;
     setInspected(undefined);
-    requestAnimationFrame(() => { if (inspectionTrigger.current?.isConnected) inspectionTrigger.current.focus(); else field.current?.focus(); });
+    requestAnimationFrame(() => { if (inspectionTrigger.current?.isConnected) inspectionTrigger.current.focus(); else if (historyOpen) historyTrigger.current?.focus(); else field.current?.focus(); });
   }
   const draftVersion = useRef(0);
   const follow = useRef(true);
@@ -55,6 +58,7 @@ function App() {
   }, []);
   const count = (state?.snapshot.messages.length ?? 0) + (state?.local.outbox.length ?? 0) + (state?.snapshot.handling?.reduce((sum, item) => sum + item.consequences.length, 0) ?? 0);
   const dismissed = new Set(state?.local.dismissed ?? []);
+  useContentSize(root, field, draft, `${count}/${dismissed.size}`, modelsOpen ? 'models' : inspected ? 'knowledge' : historyShown ? 'history' : undefined);
   const target = state?.snapshot.tasks?.find(task => task.id === state.local.draftTargetId);
   async function targetTask(id?: string) {
     try { await window.ada.targetTask(id); field.current?.focus(); }
@@ -83,13 +87,13 @@ function App() {
   return <main className="workspace" data-models-open={modelsOpen} ref={root}>
     <header className="compose-area">
       <div className="drag-strip" aria-hidden="true" />
-      <form className="composer" onSubmit={event => { event.preventDefault(); void submit(); }}>
+      <form className="composer" onFocusCapture={() => setHistoryOpen(false)} onPointerDown={() => setHistoryOpen(false)} onSubmit={event => { event.preventDefault(); void submit(); }}>
         <label className="sr-only" htmlFor="input">Message</label>
         <textarea id="input" ref={field} value={draft} maxLength={maxTextLength} placeholder="Message Ada…" rows={1} autoFocus
           disabled={!state} onChange={event => void saveDraft(event.target.value)}
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
-            if (event.key === 'Escape' && !modelsOpen) { if (inspected) closeInspection(); else void window.ada.hide(); }
+            if (event.key === 'Escape' && !modelsOpen) { if (inspected) closeInspection(); else if (historyOpen) setHistoryOpen(false); else void window.ada.hide(); }
           }} />
         <div className="composer-actions">
           <span className="sr-only" role="status">{error ? 'Draft not saved' : saving ? 'Saving draft…' : draft ? 'Draft saved' : ''}</span>
@@ -99,8 +103,8 @@ function App() {
         </div>
       </form>
       {target && <div className="task-target"><Icon name="reply" /><span>{target.goal}</span><IconButton icon="close" label="Clear task target" onClick={() => void targetTask()} /></div>}
-      <ModelPicker connected={state?.connection === 'connected'} onOpenChange={open => { setModelsOpen(open); if (open) setInspected(undefined); }} trailing={dismissed.size > 0 && <IconButton icon="history" label="Show dismissed inputs" onClick={() => {
-        void window.ada.restoreInputs().catch(() => setError('Could not restore the saved inputs. Try again.'));
+      <ModelPicker connected={state?.connection === 'connected'} onOpenChange={open => { setModelsOpen(open); if (open) { setInspected(undefined); setHistoryOpen(false); } }} trailing={(dismissed.size > 0 || historyOpen) && <IconButton ref={historyTrigger} icon="history" label="Show dismissed inputs" aria-pressed={historyOpen} onClick={() => {
+        setInspected(undefined); if (!historyOpen) setHistoryShown(true); setHistoryOpen(current => !current);
       }} />} />
       {state?.connection === 'disconnected' && <InlineNotice><span>{state.error}</span><button onClick={() => void window.ada.retry()}>Retry</button></InlineNotice>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
@@ -108,7 +112,15 @@ function App() {
     {!modelsOpen && <AnimatePresence onExitComplete={finishInspection}>
       {inspected && inspectionOpen && <KnowledgeInspector key={inspected} id={inspected} sequence={state?.snapshot.sequence ?? 0} onClose={closeInspection} />}
     </AnimatePresence>}
-    <div className="conversation" hidden={modelsOpen || Boolean(inspected)} ref={scroll} onScroll={() => {
+    <AnimatePresence onExitComplete={() => { if (!historyOpen) setHistoryShown(false); }}>
+      {historyOpen && !modelsOpen && !inspected && state && <Panel key="history" className="dismissed-panel" role="region" aria-label="Dismissed messages" onKeyDown={event => {
+        if (event.key === 'Escape') { event.stopPropagation(); setHistoryOpen(false); field.current?.focus(); }
+      }}><div className="dismissed-panel-content"><h2>Dismissed</h2>
+        {dismissed.size ? <ol className="messages"><Conversation snapshot={state.snapshot} dismissed={dismissed} history onInspect={inspect}
+          onRestore={id => { void window.ada.restoreInput(id).catch(() => setError('Could not restore this message.')); }} /></ol> : <p className="dismissed-empty">No dismissed messages.</p>}
+      </div></Panel>}
+    </AnimatePresence>
+    <div className="conversation" hidden={modelsOpen || Boolean(inspected) || historyShown} ref={scroll} onScroll={() => {
       const view = scroll.current; if (view) follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 50;
     }}>
       <div className="conversation-content">

@@ -8,3 +8,6 @@
 .task-target > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .task-target .icon-button { flex-shrink: 0; width: 24px; height: 24px; margin-left: auto; }
 .interpreting .ui-icon { color: var(--text-muted); }
+.dismissed-panel { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border-divider); scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+.dismissed-panel h2 { margin: 0; padding: var(--space-4) var(--space-6) var(--space-2); color: var(--text-muted); font-size: var(--text-status-size); font-weight: 500; }
+.dismissed-empty { padding: 0 var(--space-6); color: var(--text-muted); font-size: var(--text-status-size); }

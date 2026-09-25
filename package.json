@@ -28,6 +28,7 @@
     "@types/react-dom": "19.3.0",
     "electron": "44.4.5",
     "esbuild": "0.28.2",
+    "rcedit": "5.0.2",
     "typescript": "7.0.2"
   }
 }

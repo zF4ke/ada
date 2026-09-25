@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, net, protocol, session, Tray, nativeImage } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, net, protocol, session, Tray, screen } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ConversationClient } from './conversation.ts';
@@ -26,6 +26,7 @@ async function hide() {
 }
 async function main() {
   await app.whenReady();
+  app.setAppUserModelId('Ada.Desktop');
   Menu.setApplicationMenu(null);
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   protocol.handle('ada', request => {
@@ -41,9 +42,12 @@ async function main() {
   if (!nodePath) throw new Error('Start development with npm start so the standalone Node runtime is selected.');
   client = new ConversationClient(local, () => ensureServer(dataDirectory, nodePath, join(runtimeDirectory, 'main.cjs')));
   const conversation = client;
+  const initialArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   window = new BrowserWindow({
     width: 680, height: 76, minWidth: 460, minHeight: 76, show: false,
+    x: Math.round(initialArea.x + (initialArea.width - 680) / 2), y: Math.round(initialArea.y + initialArea.height * .22),
     title: 'Ada', frame: false, backgroundColor: '#202329',
+    icon: join(__dirname, 'assets', 'ada.ico'),
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   const view = window;
@@ -64,13 +68,15 @@ async function main() {
   ipcMain.handle('ada:index-status', event => { guard(event); return conversation.indexStatus(); });
   ipcMain.handle('ada:index-retry', event => { guard(event); return conversation.retryIndex(); });
   ipcMain.handle('ada:dismiss-input', (event, id: string) => { guard(event); return conversation.dismissInput(id); });
-  ipcMain.handle('ada:restore-inputs', event => { guard(event); return conversation.restoreInputs(); });
+  ipcMain.handle('ada:restore-input', (event, id: string) => { guard(event); return conversation.restoreInput(id); });
   ipcMain.handle('ada:retry', event => { guard(event); conversation.retry(); });
   ipcMain.handle('ada:hide', async event => { guard(event); await hide(); });
-  ipcMain.handle('ada:fit', (event, height: number, reducedMotion: boolean) => { guard(event); presentation.fit(height, reducedMotion); });
+  ipcMain.handle('ada:fit', (event, height: number, reducedMotion: boolean, contentRevision?: string) => { guard(event); presentation.fit(height, reducedMotion, contentRevision); });
   ipcMain.handle('ada:models', (event, refresh: boolean) => { guard(event); return conversation.modelRequest(refresh ? '/refresh' : '', undefined, Boolean(refresh)); });
   ipcMain.handle('ada:model-configure', (event, configuration: unknown) => { guard(event); return conversation.modelRequest('/configuration', configuration, true); });
   ipcMain.handle('ada:model-key', (event, key: unknown) => { guard(event); return conversation.modelRequest('/key', key, true); });
+  ipcMain.handle('ada:zen-key', (event, input: unknown) => { guard(event); return conversation.modelRequest('/zen/key', input, true); });
+  ipcMain.handle('ada:zen-review-charge', event => { guard(event); return conversation.modelRequest('/zen/review-charge', undefined, true); });
   ipcMain.handle('ada:model-test', async (event, model: string) => {
     guard(event);
     const state = await conversation.modelRequest<ModelState>('');
@@ -82,8 +88,7 @@ async function main() {
   ipcMain.handle('ada:task-control', (event, id: string, revision: number, kind: 'stop' | 'pause' | 'resume') => { guard(event); return conversation.controlTask(id, revision, kind); });
   conversation.on('state', state => { if (!view.isDestroyed()) view.webContents.send('ada:state-change', state); });
   // Tray entry keeps a dismissed window discoverable even if the shortcut is occupied.
-  const icon = nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAIElEQVQ4T2NkYGD4z0ABYBw1gGE0DBhGwwBgNAwYRgMDAF8hAR+L2nQxAAAAAElFTkSuQmCC');
-  tray = new Tray(icon);
+  tray = new Tray(join(__dirname, 'assets', 'ada.ico'));
   tray.setToolTip('Ada');
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Ada', click: show }, { type: 'separator' }, { label: 'Quit desktop', click: () => app.quit() }]));
   tray.on('click', show);

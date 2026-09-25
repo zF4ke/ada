@@ -42,13 +42,15 @@ export type DesktopBridge = {
   indexStatus(): Promise<IndexState | null>;
   retryIndex(): Promise<void>;
   dismissInput(id: string): Promise<void>;
-  restoreInputs(): Promise<void>;
+  restoreInput(id: string): Promise<void>;
   retry(): Promise<void>;
   hide(): Promise<void>;
-  fitContent(height: number, reducedMotion: boolean): Promise<void>;
+  fitContent(height: number, reducedMotion: boolean, contentRevision?: string): Promise<void>;
   models(refresh?: boolean): Promise<ModelState>;
   configureModels(configuration: ModelConfiguration): Promise<ModelState>;
   connectOpenRouter(key: string): Promise<ModelState>;
+  connectZen(key: string, policy: string): Promise<ModelState>;
+  reviewZenCharge(): Promise<ModelState>;
   testModel(id: string): Promise<ModelAttempt>;
   modelAttempt(id: string): Promise<ModelAttempt | null>;
   cancelModel(id: string): Promise<void>;

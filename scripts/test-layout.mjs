@@ -19,7 +19,7 @@ const conversation = { version: 1, sequence: 2,
   handling: [{ commandId: noteId, revision: 2, status: 'handled', taskIds: [], consequences: [] },
     { commandId: replyId, revision: 2, status: 'handled', taskIds: [], consequences: [{ kind: 'reply', text: 'The report compares two approaches. The first is easier to maintain; the second is faster when the collection grows. Your original notes are retained.', span: { start: 0, end: source.length, quote: source } }] }] };
 const model = 'qwen/qwen3.8-27b:free';
-const modelState = { configured: true, liveVerified: [], embeddingMetadata: null,
+const modelState = { configured: true, connections: { openrouter: true, zen: false }, liveVerified: [], embeddingMetadata: null,
   configuration: { version: 1, selected: model, routes: [{ model, providers: ['fixture'], charging: 'free' }], embedding: { model: 'openai/text-embedding-3-small', dimensions: 1536, generation: 'fixture-index', providers: ['openai'] } },
   catalog: [{ id: model, name: 'Qwen 3.8 27B', observedAt: new Date().toISOString(), modalities: ['text'], endpoints: [{ provider: 'fixture', name: 'Fixture', price: { input: 0, output: 0, baseFree: true, other: {} }, parameters: [], contextLength: 8192 }],
     intelligence: { value: 33.7, benchmark: 'Fixture index', version: null, reasoning: null, modelRevision: 'fixture-revision', source: 'fixture', observedAt: new Date().toISOString() } }] };
@@ -51,6 +51,11 @@ const server = createServer((request, response) => {
   else if (modelsAvailable && path === '/v1/models/configuration') {
     let body = ''; request.on('data', chunk => { body += chunk; });
     request.on('end', () => { modelState.configuration = JSON.parse(body); response.end(JSON.stringify(modelState)); });
+  }
+  else if (modelsAvailable && path === '/v1/models/zen/key') {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => { const input = JSON.parse(body); assert.equal(input.key, 'fixture-zen-key'); assert.equal(input.policy, modelState.zenPolicy.revision);
+      modelState.connections.zen = true; modelState.configuration.zenPolicy = input.policy; response.end(JSON.stringify(modelState)); });
   }
   else if (modelsAvailable && path === '/v1/models/invoke') response.end(JSON.stringify({ ...modelAttempt, status: 'running' }));
   else if (path === '/v1/knowledge/index') response.end(JSON.stringify({ generation: 'fixture-index', indexed: 4, segments: 10, running: indexingRetries > 0, sources: [], queryErrors: [],
@@ -107,9 +112,13 @@ try {
   assert.ok(Math.abs(geometry.unusedHeight) <= 1, 'Settings content fills a manually enlarged window');
   modelsAvailable = true;
   console.log('Refresh available models');
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await page.getByLabel('Message', { exact: true }).focus();
+  await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
+  await page.locator('.model-trigger').click();
   await page.getByRole('button', { name: 'Test selected model', exact: true }).waitFor();
-  assert.ok((await page.getByRole('radio', { name: /Qwen 3.8 27B/ }).textContent()).includes('Not rated'), 'Unversioned scores are not presented as comparable');
+  assert.equal(await page.locator('.model-option').first().locator('.model-score').innerText(), '33.7', 'Reported scores remain visible when optional benchmark metadata is absent');
+  assert.equal(await page.getByRole('button', { name: 'Refresh', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Close model settings', exact: true }).count(), 0);
   assert.equal(await page.locator('.model-option').first().locator('.model-price').innerText(), '$0 / $0', 'Known free prices remain explicit zeroes');
   assert.equal(await page.locator('.model-option').nth(1).locator('.model-price').innerText(), 'Unavailable', 'Missing prices are not presented as zero');
   const selectionFrames = await page.evaluate(async () => {
@@ -126,11 +135,15 @@ try {
   await page.getByRole('radio', { name: /Qwen 3.8 27B/ }).click();
   await page.waitForFunction(() => document.querySelector('.model-option')?.getAttribute('aria-checked') === 'true');
   await page.getByRole('button', { name: 'Test selected model', exact: true }).click();
-  await page.getByText('complete / $0.002000', { exact: true }).waitFor({ timeout: 5000 });
+  await page.getByText('Qwen 3.8 27B / complete / $0.002000', { exact: true }).waitFor({ timeout: 5000 });
   assert.ok(accountingPolls >= 3, 'Terminal text does not stop polling while accounting is pending');
   console.log('Open indexing settings');
-  await page.getByText('Memory indexing', { exact: true }).click();
+  await page.getByText('Memory search', { exact: true }).click();
   await page.getByText('Indexed 4 of 10 passages.', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('combobox', { name: 'Dimensions', exact: true }).count(), 0, 'Technical search settings stay out of the basic view');
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: 'tmp/desktop/memory-search.png' });
+  await page.getByRole('button', { name: 'Advanced search settings', exact: true }).click();
   const dimensions = page.getByRole('combobox', { name: 'Dimensions', exact: true });
   await dimensions.click();
   await page.getByRole('option', { name: '768', exact: true }).waitFor();
@@ -160,13 +173,13 @@ try {
   await page.getByRole('button', { name: 'Retry failed requests' }).click();
   await page.getByText('Indexing 4 of 10 passages.', { exact: true }).waitFor();
   assert.equal(indexingRetries, 1);
-  assert.equal(await page.getByRole('button', { name: 'Memory indexing', exact: true }).evaluate(button => document.activeElement === button), true, 'Successful retry preserves focus when its error section disappears');
+  assert.equal(await page.getByRole('button', { name: 'Memory search', exact: true }).evaluate(button => document.activeElement === button), true, 'Successful retry preserves focus when its error section disappears');
 
   await page.waitForTimeout(500);
   await page.screenshot({ path: 'tmp/desktop/embedding-status.png', animations: 'disabled' });
   console.log('Indexing screenshot saved');
   const closing = await page.evaluate(async () => {
-    document.querySelector('.model-trigger').click();
+    document.querySelector('textarea').focus();
     const frames = [];
     for (let index = 0; index < 20; index++) {
       await new Promise(requestAnimationFrame);
@@ -218,7 +231,8 @@ try {
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
   await page.waitForTimeout(50);
   assert.equal(await page.locator('.model-panel').evaluate(panel => getComputedStyle(panel).transform), 'none', 'Reduced motion skips panel translation');
-  await page.getByRole('button', { name: 'Memory indexing', exact: true }).click();
+  await page.getByRole('button', { name: 'Memory search', exact: true }).click();
+  await page.getByRole('button', { name: 'Advanced search settings', exact: true }).click();
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(460, 480));
   await page.getByRole('combobox', { name: 'Dimensions', exact: true }).click();
   await page.getByRole('option', { name: '768', exact: true }).waitFor();
@@ -229,6 +243,28 @@ try {
   await page.keyboard.press('Escape');
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
   assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');
+  const zenModel = 'muse-spark-1.3-contributor-free';
+  modelState.catalog.push({ id: zenModel, name: 'Muse Spark 1.3', observedAt: new Date().toISOString(), modalities: ['text'], intelligence: null,
+    endpoints: [{ provider: 'zen', name: 'OpenCode Zen', price: { input: 0, output: 0, baseFree: true, other: { cache_read: 0 } }, parameters: ['tools'], contextLength: 0 }] });
+  modelState.zenPolicy = { revision: 'a'.repeat(64), text: 'Fixture terms: prompts and replies may be used for model training.', source: 'fixture', observedAt: new Date().toISOString() };
+  await page.locator('.model-trigger').click();
+  await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
+  await page.waitForFunction(() => document.querySelector('.model-option:last-child .model-price')?.textContent === '$0 / $0');
+  await page.getByRole('radio', { name: /Muse Spark/ }).click();
+  await page.getByRole('button', { name: 'Zen connection', exact: true }).waitFor();
+  await page.getByLabel('Zen API key').fill('fixture-zen-key');
+  assert.equal(await page.getByRole('button', { name: 'Connect', exact: true }).isDisabled(), true);
+  await page.getByRole('checkbox', { name: 'Allow Meta to train on prompts and replies' }).check();
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.getByRole('button', { name: 'Update key', exact: true }).waitFor();
+  assert.equal(modelState.connections.zen, true);
+  assert.equal(await page.getByLabel('Zen API key').inputValue(), '');
+  await page.getByRole('checkbox', { name: 'Allow Meta to train on prompts and replies' }).uncheck();
+  await page.waitForFunction(() => !document.querySelector('.data-use input').checked);
+  assert.equal(modelState.configuration.zenPolicy, undefined);
+  assert.equal(await page.getByRole('button', { name: 'Test selected model', exact: true }).isDisabled(), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.screenshot({ path: 'tmp/desktop/zen-connection.png' });
   console.log('Picker motion, selection, dropdown keyboard/placement, note gutters, reduced motion, draft continuity and manual resize passed.');
 } catch (error) {
   if (desktop) await (await desktop.firstWindow()).screenshot({ path: 'tmp/desktop/layout-failure.png' }).catch(() => {});
