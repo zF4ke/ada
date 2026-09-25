@@ -21,6 +21,15 @@ Write a JSON manifest containing:
 - `stateSchema`: JSON Schema for application state
 - `actions`: objects with `name`, `description`, `input` and `output`, where input and output are JSON Schemas
 - `checks`: objects with `name`, `action`, `input`, `state`, and `expected`, where expected is the entire response object
+- Optional `view`: `{ "entry": "view.html" }`, naming a self-contained HTML file in `files` for the owner's working interface
+
+When the task needs a custom interface, provide the optional view. Inline its JavaScript, CSS, and data-URL images; the HTML must be at most 2 MB. It runs in a sandboxed frame without Node, network access, browser storage, popups, navigation, or Ada's desktop bridge. Perform work through the declared application actions. The generic data and action views remain available below it for recovery.
+
+Communicate with the parent through `postMessage`. Check `event.source === parent` on incoming messages. Send `{ type: 'ada:ready', protocol: 1 }` after installing the listener. Ada sends `{ type: 'ada:state', protocol: 1, application, releaseId, revision, state, actions, busy, operation, theme }` initially and whenever state or work status changes. Render that authoritative state; retain unsaved edits separately so updates do not erase typing. `theme` maps CSS variable names to values from Ada's design system. Apply them to the document root. Use a transparent background, readable typography, proper focus styles, and restrained spring motion with reduced-motion support.
+
+To submit an action, send `{ type: 'ada:action', protocol: 1, id: crypto.randomUUID(), revision, action: 'action-name', input: {} }` to `parent` with target origin `ada://app`. Retain that identity if delivery must be retried. Ada returns `{ type: 'ada:receipt', protocol: 1, id, queued: true }` or an `error` string. Queued means saved for execution, not completed. Completion appears in subsequent authoritative state and task status. The optional operation contains the latest action task identity, status, and recorded result, including execution errors. Disable duplicate submissions while `busy` and show actual errors. Do not fabricate successful state changes. To request a content height send `{ type: 'ada:resize', protocol: 1, height }`; Ada bounds this between 180 and 900 CSS pixels and owns outer scrolling.
+
+Verify the view in the packaged desktop using disposable application state: initial load, action delivery, changed state, error recovery, narrow widths, keyboard focus, and draft retention. Backend operation checks do not establish visual quality.
 
 Every action needs a meaningful check. Include boundaries relevant to the requirement. Define expected results from the task requirements before executing checks. Registration executes these checks against disposable state. Passing checks establishes only their tested behavior. Keep uncertain assumptions visible in the task result.
 

@@ -86,6 +86,11 @@ export class ConversationClient extends EventEmitter {
     this.runner = this.run().finally(() => { this.runner = undefined; });
   }
   retry() { this.problem = undefined; this.start(); this.requestController?.abort(); }
+  async toolkitView(application: string, release: string): Promise<{ html: string; releaseId: string }> {
+    const response = await this.request(`/v1/toolkit/view?application=${encodeURIComponent(application)}&release=${encodeURIComponent(release)}`);
+    if (!response.ok) throw new Error('This application view is unavailable.');
+    return response.json();
+  }
   async toolkit() {
     const response = await this.request('/v1/toolkit');
     if (!response.ok) throw new Error('Could not load applications.');

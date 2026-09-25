@@ -46,6 +46,8 @@ export type DesktopBridge = {
   onScreenFrame(listener: (request: import('./screen-sharing.ts').FrameRequest) => void): () => void;
   onScreenEnded(listener: (id?: string) => void): () => void;
   toolkit(): Promise<ToolkitApplication[]>;
+  toolkitView(application: string, release: string): Promise<string>;
+  closeToolkitView(url: string): Promise<void>;
   runToolkit(command: ToolkitCommand): Promise<void>;
   previewDeletion(roots: string[]): Promise<DeletionPreview>;
   eraseKnowledge(request: DeletionRequest): Promise<DeletionResult>;

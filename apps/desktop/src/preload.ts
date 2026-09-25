@@ -17,6 +17,8 @@ const bridge: DesktopBridge = {
     ipcRenderer.on('ada:screen-ended', receive); return () => ipcRenderer.removeListener('ada:screen-ended', receive);
   },
   toolkit: () => ipcRenderer.invoke('ada:toolkit'),
+  toolkitView: (application, release) => ipcRenderer.invoke('ada:toolkit-view', application, release),
+  closeToolkitView: url => ipcRenderer.invoke('ada:toolkit-view-close', url),
   runToolkit: command => ipcRenderer.invoke('ada:toolkit-action', command),
   previewDeletion: roots => ipcRenderer.invoke('ada:deletion-preview', roots),
   eraseKnowledge: request => ipcRenderer.invoke('ada:deletion-erase', request),

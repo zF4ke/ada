@@ -9,7 +9,7 @@ import { Persistence } from '../apps/server/src/persistence.ts';
 import { LocalTools } from '../apps/server/src/work/tools.ts';
 import { ToolkitPrograms } from '../apps/server/src/toolkit/programs.ts';
 import type { ToolkitManifest } from '../packages/protocol/src/toolkit.ts';
-import { validateResponse } from '../apps/server/src/toolkit/manifest.ts';
+import { validateResponse, validateManifest } from '../apps/server/src/toolkit/manifest.ts';
 import { WindowsProcess } from '../apps/server/src/work/process.ts';
 import { startServer } from '../apps/server/src/http.ts';
 import { LocalStateStore } from '../apps/desktop/src/local-state.ts';
@@ -81,6 +81,28 @@ test('verified toolkit artifacts execute independently of the build workspace an
     const db = new Database(f.path);
     try { assert.equal((db.prepare('SELECT count(*) AS n FROM toolkit_event').get() as { n: number }).n, 0); }
     finally { db.close(); }
+  } finally { await f.close(); }
+});
+
+test('custom application views come from the exact retained active release', async () => {
+  const f = await fixture(), signal = new AbortController().signal;
+  try {
+    assert.throws(() => validateManifest({ ...manifest, view: { entry: 'missing.html' } }), /HTML file/);
+    const html = '<!doctype html><title>Counter</title><p>Verified interface</p>';
+    await f.files.write('view.html', html, null, signal);
+    const source = await f.files.read('manifest.json');
+    await f.files.write('manifest.json', JSON.stringify({ ...manifest, files: [...manifest.files, 'view.html'], view: { entry: 'view.html' } }), source.hash, signal);
+    assert.equal((await f.run('register_toolkit', { manifestPath: 'manifest.json', expectedRevision: null })).outcome, 'succeeded');
+    const state = (await f.persistence.toolkit('state', manifest.id))!, programs = new ToolkitPrograms(f.directory);
+    const view = await f.files.read('view.html'); await f.files.write('view.html', '<p>Changed workspace</p>', view.hash, signal);
+    assert.deepEqual(await programs.view(f.persistence, manifest.id, state.releaseId), { html, releaseId: state.releaseId });
+    assert.equal((await programs.catalog(f.persistence))[0]?.hasView, true);
+    await assert.rejects(programs.view(f.persistence, manifest.id, randomUUID()), /no longer active/);
+    const prior = await f.files.read('manifest.json');
+    await f.files.write('manifest.json', JSON.stringify({ ...manifest, version: '2' }), prior.hash, signal);
+    assert.equal((await f.run('register_toolkit', { manifestPath: 'manifest.json', expectedRevision: state.revision })).outcome, 'succeeded');
+    await assert.rejects(programs.view(f.persistence, manifest.id, state.releaseId), /no longer active/);
+    assert.equal((await programs.catalog(f.persistence))[0]?.hasView, false);
   } finally { await f.close(); }
 });
 

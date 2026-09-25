@@ -1,7 +1,7 @@
 import { _electron as electron } from 'playwright';
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
@@ -16,6 +16,8 @@ let runtimeRestorations = 0;
 const runtimeReference = { id: randomUUID(), hash: 'a'.repeat(64) };
 const runtimeRecovery = { selection: { version: 1, current: runtimeReference, previous: null, provisional: true, checkpointId: randomUUID(), adoptedAt: new Date().toISOString() }, changes: [] };
 let toolkitRequests = 0;
+let forbiddenRequests = 0;
+const toolkitHtml = await readFile('tests/fixtures/toolkit-view.html', 'utf8');
 const toolkitApp = { application: 'reading-list', releaseId: randomUUID(), revision: 1, name: 'Reading list', purpose: 'Track books and where you left off.', version: '1', stateSchema: { type: 'object' },
   state: { books: [{ title: 'The Left Hand of Darkness', page: 37 }] }, actions: [{ name: 'update-page', input: { type: 'object', required: ['page'], properties: { page: { type: 'integer', minimum: 0 } }, additionalProperties: false } }] };
 const eventClients = new Set();
@@ -53,11 +55,13 @@ const server = createServer((request, response) => {
       runtimeRecovery.changes.push({ id: request.id, mode: 'restore', status: 'adopted', createdAt: new Date().toISOString() }); response.end('{}'); });
   }
   else if (path === '/v1/toolkit') response.end(JSON.stringify([toolkitApp]));
+  else if (path === '/v1/toolkit/view') response.end(JSON.stringify({ html: toolkitHtml, releaseId: toolkitApp.releaseId }));
+  else if (path === '/forbidden') { forbiddenRequests++; response.end('{}'); }
   else if (path === '/v1/toolkit/action') {
     let body = ''; request.on('data', chunk => { body += chunk; });
     request.on('end', () => { const command = JSON.parse(body); toolkitRequests++;
       assert.equal(command.action.releaseId, toolkitApp.releaseId); assert.equal(command.action.expectedRevision, toolkitApp.revision);
-      assert.deepEqual(command.action.input, { page: 42 }); toolkitApp.state.books[0].page = 42; toolkitApp.revision++;
+      assert.deepEqual(command.action.input, { page: toolkitRequests === 1 ? 42 : 43 }); toolkitApp.state.books[0].page = command.action.input.page; toolkitApp.revision++;
       response.end('{}');
     });
   }
@@ -462,6 +466,31 @@ try {
   await page.getByRole('button', { name: 'Update page', exact: true }).scrollIntoViewIfNeeded();
   assert.ok(await page.getByRole('button', { name: 'Update page', exact: true }).evaluate(button => innerWidth - button.getBoundingClientRect().right) >= 23);
   await page.screenshot({ path: 'tmp/desktop/apps-narrow.png' });
+  toolkitApp.hasView = true;
+  await page.getByRole('button', { name: 'Refresh apps', exact: true }).click();
+  const appFrame = page.frameLocator('iframe[title="Reading list"]');
+  await appFrame.getByText('Page 42', { exact: true }).waitFor();
+  const applicationFrame = page.frames().find(frame => frame.url().startsWith('ada-toolkit://'));
+  assert.ok(applicationFrame);
+  const boundaries = await applicationFrame.evaluate(async port => {
+    let parentBlocked = false, networkBlocked = false;
+    try { void parent.ada; } catch { parentBlocked = true; }
+    try { await fetch(`http://127.0.0.1:${port}/forbidden`); } catch { networkBlocked = true; }
+    return { parentBlocked, networkBlocked, bridge: typeof window.ada, node: typeof require };
+  }, server.address().port);
+  assert.deepEqual(boundaries, { parentBlocked: true, networkBlocked: true, bridge: 'undefined', node: 'undefined' });
+  assert.equal(forbiddenRequests, 0);
+  await appFrame.getByLabel('Draft note').fill('Keep this unsaved note.');
+  await appFrame.getByRole('button', { name: 'Save page', exact: true }).click();
+  await appFrame.getByText('Saved for execution', { exact: true }).waitFor();
+  await page.waitForFunction(async () => !(await window.ada.state()).local.toolkit?.length);
+  assert.equal(toolkitRequests, 2);
+  await page.getByRole('button', { name: 'Refresh apps', exact: true }).click();
+  await appFrame.getByText('Page 43', { exact: true }).waitFor();
+  assert.equal(await appFrame.getByLabel('Draft note').inputValue(), 'Keep this unsaved note.');
+  assert.equal(await applicationFrame.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.locator('iframe').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'tmp/desktop/custom-app-narrow.png' });
   assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');
   await rail.getByRole('button', { name: 'Costs', exact: true }).click();
   await page.getByRole('heading', { name: 'Costs', exact: true }).waitFor();

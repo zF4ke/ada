@@ -16,6 +16,8 @@
 .toolkit-data-scroll ul { margin: 0; padding-left: 18px; }
 .toolkit-data-scroll li { padding: 6px 0; }
 .toolkit-content pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.toolkit-view { margin: 12px 0 20px; min-width: 0; }
+.toolkit-view iframe { display: block; width: 100%; border: 0; color-scheme: dark; background: transparent; }
 .toolkit-actions { display: grid; gap: 16px; padding: 12px 4px; }
 .toolkit-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 16px; min-width: 0; }
 .toolkit-field { display: grid; gap: 8px; color: var(--text-muted); font-size: 12px; }

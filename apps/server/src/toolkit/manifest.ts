@@ -11,6 +11,7 @@ export function validateManifest(value: unknown): ToolkitManifest {
     !text(value.entry) || !Array.isArray(value.files) || !value.files.length || !value.files.every(text) || new Set(value.files).size !== value.files.length || !value.files.includes(value.entry) ||
     !/\.(mjs|cjs|js)$/.test(value.entry) || !object(value.stateSchema) || !('initialState' in value) || !Array.isArray(value.actions) || !value.actions.length ||
     !Array.isArray(value.checks) || !value.checks.length) throw new Error('Invalid toolkit manifest.');
+  if (value.view !== undefined && (!object(value.view) || Object.keys(value.view).some(key => key !== 'entry') || !text(value.view.entry) || !value.files.includes(value.view.entry) || !/\.html$/.test(value.view.entry))) throw new Error('The application view must be an HTML file in its bundle.');
   const ajv = new Ajv({ strict: false });
   if (!ajv.compile(value.stateSchema)(value.initialState)) throw new Error('The initial application state does not match its schema.');
   const names = new Set<string>();

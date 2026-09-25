@@ -145,6 +145,8 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         }
       } else if (request.method === 'GET' && url.pathname === '/v1/toolkit') {
         answer(response, 200, await new ToolkitPrograms(dataDirectory).catalog(persistence));
+      } else if (request.method === 'GET' && url.pathname === '/v1/toolkit/view') {
+        answer(response, 200, await new ToolkitPrograms(dataDirectory).view(persistence, url.searchParams.get('application') ?? '', url.searchParams.get('release') ?? ''));
       } else if (request.method === 'POST' && url.pathname === '/v1/toolkit/action') {
         const body = await read() as { commandId?: string; action?: ToolkitAction };
         if (!body || typeof body !== 'object' || Object.keys(body).some(key => !['commandId', 'action'].includes(key)) || !body.action || typeof body.commandId !== 'string') throw new ModelError('invalid_request', 'Invalid application action.');

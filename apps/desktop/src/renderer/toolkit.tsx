@@ -6,6 +6,7 @@ import { Icon, IconButton, InlineNotice } from './design-system/components.tsx';
 import { SelectField } from './design-system/select.tsx';
 import { ToolkitData, fieldLabel } from './toolkit-data.tsx';
 import { ToolkitForm } from './toolkit-form.tsx';
+import { ToolkitView } from './toolkit-view.tsx';
 import './toolkit.css';
 
 function Application({ application, state }: { application: ToolkitApplication; state: DesktopState }) {
@@ -17,17 +18,18 @@ function Application({ application, state }: { application: ToolkitApplication; 
   const active = tasks.find(task => !['completed', 'failed', 'stopped'].includes(task.status));
   const busy = sending || Boolean(active) || Boolean(pending?.some(item => !item.error));
   const latest = tasks.at(-1), failed = latest?.status === 'failed';
-  async function run(input: unknown) {
-    if (!action || busy || submitting.current) return;
-    const command: ToolkitCommand = { commandId: crypto.randomUUID(), action: { application: application.application, releaseId: application.releaseId, expectedRevision: application.revision, action: action.name, input } };
+  const operation = latest ? { id: latest.id, status: latest.status, result: (latest.continuation as { result?: unknown } | null)?.result } : undefined;
+  async function runAction(name: string, input: unknown, id: string = crypto.randomUUID(), revision = application.revision) {
+    if (!application.actions.some(action => action.name === name) || busy || submitting.current) throw new Error('Wait for the current action to finish.');
+    const command: ToolkitCommand = { commandId: id, action: { application: application.application, releaseId: application.releaseId, expectedRevision: revision, action: name, input } };
     submitting.current = true;
     setSending(true); try { await window.ada.runToolkit(command); } finally { submitting.current = false; setSending(false); }
   }
   return <section className="toolkit-application"><p className="toolkit-purpose">{application.purpose}</p>
-    <ToolkitData value={application.state} />
+    {application.hasView ? <><ToolkitView key={application.releaseId} application={application} busy={busy} operation={operation} run={runAction} /><Disclosure title="Data"><ToolkitData value={application.state} /></Disclosure></> : <ToolkitData value={application.state} />}
     <Disclosure title="Actions"><div className="toolkit-actions">
       <SelectField label="Action" value={selected} options={application.actions.map(item => ({ value: item.name, label: fieldLabel(item.name) }))} onChange={setSelected} disabled={busy} />
-      {action && <ToolkitForm key={`${application.releaseId}/${selected}`} schema={action.input} label={fieldLabel(action.name)} busy={busy} run={run} />}
+      {action && <ToolkitForm key={`${application.releaseId}/${selected}`} schema={action.input} label={fieldLabel(action.name)} busy={busy} run={input => runAction(action.name, input)} />}
     </div></Disclosure>
     {busy && <p className="toolkit-status" role="status"><Icon name="clock" />{active ? 'Running' : 'Waiting to send'}<button className="toolkit-secondary" onClick={() => void window.ada.navigate('tasks')}>View task</button></p>}
     {!busy && failed && <InlineNotice tone="danger">The action did not complete. <button onClick={() => void window.ada.navigate('tasks')}>View task</button></InlineNotice>}

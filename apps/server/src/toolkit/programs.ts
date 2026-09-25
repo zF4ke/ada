@@ -25,9 +25,16 @@ export class ToolkitPrograms {
       const state = await persistence.toolkit('state', release.application);
       if (state?.releaseId !== release.id) continue;
       const { manifest } = await this.bundle(persistence, release.id);
-      active.push({ ...state, name: manifest.name, purpose: manifest.purpose, version: manifest.version, actions: manifest.actions, stateSchema: manifest.stateSchema });
+      active.push({ ...state, name: manifest.name, purpose: manifest.purpose, version: manifest.version, actions: manifest.actions, stateSchema: manifest.stateSchema, hasView: Boolean(manifest.view) });
     }
     return active;
+  }
+  async view(persistence: Persistence, application: string, releaseId: string) {
+    const current = await persistence.toolkit('state', application);
+    if (current?.releaseId !== releaseId) throw new Error('This application version is no longer active.');
+    const bundle = await this.bundle(persistence, releaseId), html = bundle.files.find(file => file.path === bundle.manifest.view?.entry)?.text;
+    if (html === undefined || Buffer.byteLength(html) > 2_000_000) throw new Error('This application has no available view.');
+    return { html, releaseId };
   }
   private async bundle(persistence: Persistence, releaseId: string): Promise<ToolkitBundle> {
     const release = await persistence.toolkit('release', releaseId);
@@ -76,6 +83,7 @@ export class ToolkitPrograms {
         const files = await Promise.all(manifest.files.map(async path => ({ path, text: (await workspace.read(path)).text })));
         const bundle = { manifest, files }, bytes = Buffer.from(JSON.stringify(bundle));
         if (bytes.length > 16_000_000) throw new Error('Bundle this toolkit into an artifact smaller than 16 MB.');
+        if (manifest.view && Buffer.byteLength(files.find(file => file.path === manifest.view!.entry)!.text) > 2_000_000) throw new Error('Bundle the application view into an HTML file smaller than 2 MB.');
         const checks: { name: string; actual: ToolkitResponse }[] = [];
         for (const check of manifest.checks) {
           const actual = await this.invoke(bundle, { action: check.action, input: check.input, state: check.state, revision: 0 }, signal, authorize);

@@ -1,6 +1,7 @@
 export type ToolkitManifest = {
   format: 1; id: string; version: string; name: string; purpose: string;
   entry: string; files: string[]; initialState: unknown; stateSchema: Record<string, unknown>;
+  view?: { entry: string };
   actions: { name: string; description: string; input: Record<string, unknown>; output: Record<string, unknown> }[];
   checks: { name: string; action: string; input: unknown; state: unknown; expected: ToolkitResponse }[];
 };
@@ -8,7 +9,7 @@ export type ToolkitResponse = { state: unknown; result: unknown; events: { type:
 export type ToolkitRelease = { id: string; application: string; version: string; taskId: string; recordId: string; revisionId: string; createdAt: string };
 export type ToolkitState = { application: string; releaseId: string; revision: number; state: unknown };
 export type ToolkitAction = { application: string; releaseId: string; expectedRevision: number; action: string; input: unknown };
-export type ToolkitApplication = ToolkitState & { name: string; purpose: string; version: string; actions: ToolkitManifest['actions']; stateSchema: Record<string, unknown> };
+export type ToolkitApplication = ToolkitState & { name: string; purpose: string; version: string; actions: ToolkitManifest['actions']; stateSchema: Record<string, unknown>; hasView?: boolean };
 export type ToolkitCommand = { commandId: string; action: ToolkitAction };
 export function parseToolkitCommand(value: unknown): ToolkitCommand {
   const command = value as ToolkitCommand | null, action = command?.action;
