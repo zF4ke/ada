@@ -39,6 +39,10 @@ test('streaming import preserves source order, author, time and exact text witho
   try {
     const attempt = await f.admit(), result = await f.importer.run(f.claim, attempt, request, f.files, new AbortController().signal);
     assert.equal(result.progress.complete, true); assert.equal(result.progress.ordinal, 140);
+    const imports = await f.persistence.importing('list');
+    assert.equal(imports.imports.length, 1); assert.equal(imports.imports[0]!.sources, 140);
+    assert.equal(imports.imports[0]!.complete, true); assert.equal(imports.imports[0]!.offset, imports.imports[0]!.bytes);
+    await assert.rejects(f.persistence.importing('list', -1));
     const db = new Database(f.path);
     try {
       const rows = db.prepare(`SELECT p.inline_text AS text,r.attributes_json AS metadata,r.origin_kind AS origin FROM source_import_item i
@@ -53,6 +57,11 @@ test('streaming import preserves source order, author, time and exact text witho
     } finally { db.close(); }
     const again = await f.importer.run(f.claim, await f.admit(), request, f.files, new AbortController().signal);
     assert.equal(again.progress.id, result.progress.id); assert.equal(again.progress.ordinal, 140);
+    await f.persistence.work('recover');
+    const retained = await f.persistence.knowledge('browse', 0, 1);
+    const plan = await f.persistence.deletionPlan([retained.records[0]!.recordId]);
+    await f.persistence.eraseKnowledge(randomUUID(), plan.roots, plan.fingerprint);
+    assert.deepEqual(await f.persistence.importing('list'), { imports: [], nextCursor: null });
   } finally { await f.close(); }
 });
 
@@ -75,6 +84,8 @@ test('restart reconciles partial imports and resumes committed batches without d
       const recovered = await reopened.importing('recover', interrupted);
       assert.equal(recovered?.outcome, 'failed'); assert.equal(recovered?.released, true);
       assert.equal((recovered?.result as { progress: { ordinal: number } }).progress.ordinal, 64);
+      const partial = (await reopened.importing('list')).imports[0]!;
+      assert.equal(partial.sources, 64); assert.equal(partial.complete, false); assert.ok(partial.offset < partial.bytes);
       const claim = (await reopened.work('claim', []))!, next = randomUUID();
       await reopened.work('admit', claim, { id: randomUUID(), effectKey: next, adapter: 'import_sources', request, resources: [] }, next);
       const importer = new SourceImporter(reopened, new KnowledgeAssets(f.directory, reopened));

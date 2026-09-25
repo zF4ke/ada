@@ -59,6 +59,11 @@ export class ConversationClient extends EventEmitter {
     if (!response.ok) throw new Error('Could not load memory.');
     return response.json() as Promise<{ records: import('../../../packages/protocol/src/knowledge.ts').KnowledgeRevision[]; nextCursor: number | null }>;
   }
+  async sourceImports(after = 0) {
+    const response = await this.request(`/v1/knowledge/imports?after=${encodeURIComponent(after)}`);
+    if (!response.ok) throw new Error('Could not load imports.');
+    return response.json() as Promise<import('../../../packages/protocol/src/imports.ts').SourceImports>;
+  }
   async taskContext(id: string) {
     const response = await this.request(`/v1/tasks/context?id=${encodeURIComponent(id)}`);
     if (!response.ok) throw new Error('Could not load task context.');

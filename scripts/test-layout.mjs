@@ -61,6 +61,9 @@ const server = createServer((request, response) => {
   else if (path === '/v1/tasks/context') response.end(JSON.stringify({ id: randomUUID(), taskId: 'fixture', taskRevision: 1, reviewedSequence: 1, ready: true,
     records: [{ ...graphNodes[0], content: { kind: 'source', text: source } }], evidence: [],
     decision: { selections: [{ recordId: graphSourceId, revisionId: graphSourceRevision, purpose: 'Preserve the original report instructions.' }], exclusions: [], gaps: ['The final comparison is not available yet.'], reviews: [], offerId: 'fixture' } }));
+  else if (path === '/v1/knowledge/imports') response.end(JSON.stringify({ imports: [
+    { id: 'import-fixture', taskId: 'fixture', path: 'notes.jsonl', namespace: 'notes', bytes: 1000, offset: 640, sources: 64, complete: false },
+  ], nextCursor: null }));
   else if (path === '/v1/knowledge') {
     const params = new URL(request.url, 'http://localhost').searchParams;
     const records = graphNodes.filter(node => (!params.get('query') || node.label.toLowerCase().includes(params.get('query').toLowerCase())) && (!params.get('kind') || node.kind === params.get('kind')))
@@ -565,6 +568,12 @@ try {
   await page.screenshot({ path: 'tmp/desktop/memory-browser.png' });
   await page.getByRole('searchbox', { name: 'Search text', exact: true }).fill('no-match-fixture');
   await page.getByText('No matching records.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Imports', exact: true }).click();
+  await page.getByText('Partially imported / 64 sources', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('progressbar', { name: 'Import progress for notes.jsonl' }).getAttribute('value'), '640');
+  await page.getByRole('progressbar', { name: 'Import progress for notes.jsonl' }).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: 'tmp/desktop/import-progress.png' });
   const railInsets = await rail.locator('.navigation-rail').evaluate(element => {
     const buttons = element.querySelectorAll('button'), box = element.getBoundingClientRect();
     return { top: buttons[0].getBoundingClientRect().top - box.top, bottom: box.bottom - buttons[buttons.length - 1].getBoundingClientRect().bottom };

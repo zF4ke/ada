@@ -15,6 +15,14 @@
 .memory-result small { display: block; margin-top: 4px; color: var(--text-muted); font-size: 11px; }
 .memory-result[aria-expanded=true] > .ui-icon:last-child { transform: rotate(180deg); }
 .memory-pagination { display: flex; justify-content: space-between; gap: 16px; margin-top: 16px; }
+.memory-browser > .disclosure { margin-top: 20px; }
+.memory-imports p, .memory-imports small { color: var(--text-muted); line-height: 1.6; }
+.memory-imports ul { list-style: none; padding: 0; margin: 0; }
+.memory-imports li { display: grid; gap: 8px; padding: 16px 0; }
+.memory-imports li + li { border-top: 1px solid var(--border-divider); }
+.import-name { overflow-wrap: anywhere; color: var(--text-primary); }
+.import-status { color: var(--text-muted); font-size: 12px; }
+.memory-imports progress { width: 100%; height: 4px; accent-color: var(--focus-ring); }
 .task-context p, .task-context li { color: var(--text-muted); line-height: 1.6; overflow-wrap: anywhere; }
 .task-context li + li { margin-top: 8px; }
 @media (max-width: 500px) { .memory-filters { grid-template-columns: minmax(0, 1fr) 136px; gap: 12px; } }

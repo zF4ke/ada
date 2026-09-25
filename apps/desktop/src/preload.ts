@@ -47,6 +47,7 @@ const bridge: DesktopBridge = {
   inspectInput: id => ipcRenderer.invoke('ada:inspect-input', id),
   knowledgeNeighborhood: (id, revision, after) => ipcRenderer.invoke('ada:knowledge-neighborhood', id, revision, after),
   browseKnowledge: (query, kind, after) => ipcRenderer.invoke('ada:knowledge-browse', query, kind, after),
+  sourceImports: after => ipcRenderer.invoke('ada:source-imports', after),
   taskContext: id => ipcRenderer.invoke('ada:task-context', id),
   indexStatus: () => ipcRenderer.invoke('ada:index-status'),
   retryIndex: () => ipcRenderer.invoke('ada:index-retry'),

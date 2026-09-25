@@ -15,6 +15,15 @@ const conflict = (message: string): never => { throw new CommandError('conflict'
 /** Source capture and the resume cursor share a transaction. No imported text becomes an owner command. */
 export class KnowledgeImportStore {
   constructor(private readonly db: Database.Database, private readonly knowledge: KnowledgeStore, private readonly work: WorkStore) {}
+  list(after = 0): import('../../../../packages/protocol/src/imports.ts').SourceImports {
+    if (!Number.isSafeInteger(after) || after < 0) invalid('Invalid import cursor.');
+    const rows = this.db.prepare(`SELECT rowid AS cursor,import_id AS id,task_id AS taskId,source_path AS path,namespace,
+      total_bytes AS bytes,next_offset AS offset,next_ordinal AS sources,complete
+      FROM source_import WHERE rowid>? AND source_path<>'' ORDER BY rowid LIMIT 21`).all(after) as
+      (Omit<import('../../../../packages/protocol/src/imports.ts').SourceImport, 'complete'> & { cursor: number; complete: number })[];
+    return { imports: rows.slice(0, 20).map(({ cursor, complete, ...item }) => ({ ...item, complete: Boolean(complete) })),
+      nextCursor: rows.length > 20 ? rows[19]!.cursor : null };
+  }
   get(id: string): ImportProgress | undefined {
     const row = this.db.prepare(`SELECT import_id AS id,task_id AS taskId,namespace,source_path AS path,format,
       asset_hash AS hash,total_bytes AS bytes,next_offset AS offset,next_ordinal AS ordinal,complete FROM source_import WHERE import_id=?`).get(id) as (Omit<ImportProgress, 'complete'> & { complete: number }) | undefined;

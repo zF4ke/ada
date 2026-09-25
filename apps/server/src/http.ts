@@ -251,6 +251,8 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         answer(response, result ? 200 : 404, result ?? { error: 'knowledge_unavailable' });
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/history') {
         answer(response, 200, await persistence.knowledge('history', url.searchParams.get('id') ?? ''));
+      } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/imports') {
+        answer(response, 200, await persistence.importing('list', Number(url.searchParams.get('after') ?? 0)));
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge') {
         answer(response, 200, await persistence.knowledge('browse', Number(url.searchParams.get('after') ?? 0), 40, url.searchParams.get('query') ?? '', url.searchParams.get('kind') ?? ''));
       } else if (request.method === 'POST' && url.pathname === '/v1/input/retry') {

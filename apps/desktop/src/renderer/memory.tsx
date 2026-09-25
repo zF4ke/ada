@@ -3,6 +3,8 @@ import { knowledgeLabel, type KnowledgeRevision } from '../../../../packages/pro
 import { KnowledgeNeighborhoodView } from './knowledge-neighborhood.tsx';
 import { Icon, IconButton, InlineNotice, TextButton, type IconName } from './design-system/components.tsx';
 import { SelectField } from './design-system/select.tsx';
+import { Disclosure } from './design-system/disclosure.tsx';
+import { Imports } from './imports.tsx';
 import './memory.css';
 
 const kinds = [
@@ -39,5 +41,6 @@ export function Memory({ sequence }: { sequence: number }) {
       <TextButton disabled={!previous.length} onClick={() => { setPage(previous.at(-1)!); setPrevious(previous.slice(0, -1)); setSelected(undefined); }}>Previous</TextButton>
       <TextButton disabled={!value?.nextCursor} onClick={() => { setPrevious([...previous, page]); setPage(value!.nextCursor!); setSelected(undefined); }}>Next</TextButton>
     </nav>}
+    <Disclosure title="Imports"><Imports /></Disclosure>
   </section>;
 }
