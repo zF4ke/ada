@@ -9,6 +9,8 @@ import { WorkspaceFiles, type FileReference } from './files.ts';
 import { WindowsProcess } from './process.ts';
 import type { ToolSchema } from '../models/request.ts';
 import type { Resource } from '../../../../packages/protocol/src/work.ts';
+import { randomUUID } from 'node:crypto';
+import { BrowserTools, browserTools, browserToolNames } from './browser.ts';
 
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
   type: 'function', function: { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } },
@@ -16,6 +18,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 const text = { type: 'string' };
 const reference = { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' }, bytes: { type: 'integer', minimum: 0 } }, required: ['path', 'hash', 'bytes'], additionalProperties: false };
 export const workTools = [
+  ...browserTools,
   tool('import_sources', 'Retain a workspace file as source knowledge without treating its contents as instructions. text preserves one exact document; jsonl accepts one object per line with id, text, optional author and occurredAt. Choose a stable namespace for the source collection. Streams batches without extra model calls. Repeating an unchanged file resumes interrupted progress; changed external IDs create source revisions. Run alone, then review the new knowledge.', { path: { type: 'string', minLength: 1 }, namespace: { type: 'string', minLength: 1, maxLength: 256 }, format: { enum: ['text', 'jsonl'] } }),
   tool('read_file', 'Read a UTF-8 file from this task workspace. Retains its current hash for later edits.', { path: text }),
   tool('list_files', 'List one workspace directory. Empty path means the workspace root.', { path: text }),
@@ -29,12 +32,15 @@ export type ToolExecution = { outcome: 'succeeded' | 'failed' | 'cancelled' | 'u
 
 export class LocalTools {
   private readonly validators = new Map(workTools.map(schema => [schema.function.name, new Ajv({ strict: false }).compile(schema.function.parameters)]));
-  constructor(private readonly directory: string, private readonly processes = new WindowsProcess()) {}
+  constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly browsers = new BrowserTools()) {}
+  async close() { await this.browsers.closeAll(); }
+  async retainBrowsers(taskIds: Set<string>) { await this.browsers.retainOnly(taskIds); }
   workspace(taskId: string) { return new WorkspaceFiles(join(this.directory, 'workspaces', taskId)); }
   async prepare(taskId: string, name: string, args: Record<string, unknown>): Promise<Resource[]> {
     const validate = this.validators.get(name);
     if (!validate || !validate(args)) throw new Error('The tool request does not match an available tool.');
     const files = this.workspace(taskId); await files.initialize();
+    if (browserToolNames.has(name)) return [{ key: 'local', mode: 'read' }, { key: `browser/${taskId}`, mode: 'write' }];
     if (name === 'import_sources') return [await files.resource(args.path as string, 'read'), { key: `knowledge/import/${encodeURIComponent(args.namespace as string)}`, mode: 'write' }];
     if (name === 'run_shell') return [{ key: 'local', mode: 'write' }];
     if (name === 'finish_task') {
@@ -46,6 +52,17 @@ export class LocalTools {
   async importSources(persistence: Persistence, claim: TaskClaim, attemptId: string, args: Record<string, unknown>, signal: AbortSignal) {
     const importer = new SourceImporter(persistence, new KnowledgeAssets(this.directory, persistence));
     return importer.run(claim, attemptId, args as ImportRequest, this.workspace(claim.taskId), signal);
+  }
+  async browser(persistence: Persistence, taskId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>) {
+    return this.browsers.execute(taskId, name, args, signal, authorize, async (observation, screenshot) => {
+      const asset = await new KnowledgeAssets(this.directory, persistence).stage(screenshot);
+      const source = await persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'observation',
+        text: JSON.stringify(observation), occurredAt: observation.observedAt, external: { namespace: `ada/browser/${taskId}`, id: observation.id } } });
+      const [image] = await persistence.knowledge('commit', { id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+        content: { kind: 'asset', name: 'Browser observation', mediaType: 'image/png', ...asset, purpose: `Viewport at ${observation.url} on ${observation.observedAt}` },
+        links: [{ recordId: source.recordId, revisionId: source.revisionId, role: 'derived_from' }] }] });
+      return { source: { recordId: source.recordId, revisionId: source.revisionId }, screenshot: { recordId: image!.recordId, revisionId: image!.revisionId, ...asset } };
+    });
   }
   async execute(taskId: string, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorizeResume: () => Promise<boolean>): Promise<ToolExecution> {
     signal.throwIfAborted();

@@ -29,6 +29,7 @@ await copyDependency('better-sqlite3');
 await copyDependency('sqlite-vec');
 await copyDependency('sqlite-vec-windows-x64');
 await copyDependency('ajv');
+await copyDependency('playwright-core');
 await copyFile(join(root, 'electron.exe'), join(root, 'Ada.exe'));
 await rcedit(join(root, 'Ada.exe'), { icon: 'apps/desktop/assets/ada.ico', 'version-string': { ProductName: 'Ada', FileDescription: 'Ada', CompanyName: 'Ada', OriginalFilename: 'Ada.exe' } });
 console.log(`Portable Windows build: ${root}/Ada.exe`);

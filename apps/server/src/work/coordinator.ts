@@ -14,6 +14,7 @@ import { knowledgeTools, knowledgeWriteTool, contextToolNames } from '../knowled
 import { prepareKnowledgeRevision } from '../knowledge/content.ts';
 import type { SemanticIndex } from '../knowledge/indexer.ts';
 import { delegationTools, delegationToolNames, validateDelegation } from './delegation.ts';
+import { browserToolNames } from './browser.ts';
 
 type Continuation = {
   version: 1; step: string; stage: 'model' | 'tools'; messages: ChatMessage[];
@@ -70,7 +71,7 @@ export class WorkCoordinator extends EventEmitter {
       const current = await this.persistence.work('task', id);
       if (!current || current.intent !== 'run' || current.revision !== running.claim.revision) running.abort.abort();
     }
-    await this.wakeChildren(); this.emit('change'); this.kick();
+    await this.cleanBrowsers(); await this.wakeChildren(); this.emit('change'); this.kick();
   }
   events(after: number) { return this.persistence.work('events', after); }
   async command(command: TaskCommand) {
@@ -80,7 +81,7 @@ export class WorkCoordinator extends EventEmitter {
       const running = this.active.get(task.id), current = await this.persistence.work('task', task.id);
       if (running && current && (current.intent !== 'run' || current.revision !== running.claim.revision)) running.abort.abort();
     }
-    await this.wakeChildren(); this.emit('change'); this.kick(); return changed;
+    await this.cleanBrowsers(); await this.wakeChildren(); this.emit('change'); this.kick(); return changed;
   }
   private kick() {
     if (this.closed || this.failure) return;
@@ -129,6 +130,7 @@ export class WorkCoordinator extends EventEmitter {
   private async advance(claim: TaskClaim, status: 'ready' | 'completed' | 'waiting', state: Continuation, reason: string | null = null) {
     await this.persistence.work('advance', claim, status, state, reason);
     if (status === 'completed') await this.wakeChildren();
+    if (status === 'completed') await this.cleanBrowsers();
     this.emit('change');
   }
   private async step(claim: TaskClaim, signal: AbortSignal) {
@@ -307,7 +309,7 @@ export class WorkCoordinator extends EventEmitter {
             const evidence = proposal.arguments.evidence as string[];
             const history = await this.persistence.work('attempts', task.id);
             if (evidence.some(id => !history.some(item => item.operationId === id && item.outcome === 'succeeded' && item.released))) throw new Error('Completion evidence must name observed successful operations from this task.');
-            if (history.some(item => ['write_file', 'run_shell', 'import_sources'].includes(item.adapter)) && !evidence.length) throw new Error('Verify the produced result and cite the supporting operation before finishing.');
+            if (history.some(item => ['write_file', 'run_shell', 'import_sources', 'browser_act', 'browser_open'].includes(item.adapter)) && !evidence.length) throw new Error('Verify the produced result and cite the supporting operation before finishing.');
           }
           if (proposal.name === 'read_child_file') {
             const reference = await this.persistence.work('childArtifact', task.id, proposal.arguments.taskId as string, proposal.arguments.path as string, proposal.arguments.hash as string);
@@ -318,7 +320,11 @@ export class WorkCoordinator extends EventEmitter {
           } else if (proposal.name === 'import_sources') {
             const value = await this.tools.importSources(this.persistence, claim, attempt.id, proposal.arguments, signal);
             execution = { outcome: 'succeeded' as const, released: true, value };
-          } else execution = await this.tools.execute(task.id, attempt.id, proposal.name, proposal.arguments, signal, async () => {
+          } else if (browserToolNames.has(proposal.name)) execution = await this.tools.browser(this.persistence, task.id, proposal.name, proposal.arguments, signal, async () => {
+            if (signal.aborted) return false;
+            await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
+          });
+          else execution = await this.tools.execute(task.id, attempt.id, proposal.name, proposal.arguments, signal, async () => {
             if (signal.aborted) return false;
             await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
           });
@@ -345,6 +351,10 @@ export class WorkCoordinator extends EventEmitter {
   private async wakeResources() {
     for (const task of (await this.snapshot()).tasks) if (task.status === 'waiting' && continuation(task)?.resources) await this.persistence.work('wake', task.id, task.revision);
   }
+  private async cleanBrowsers() {
+    const tasks = (await this.snapshot()).tasks;
+    await this.tools.retainBrowsers(new Set(tasks.filter(task => task.intent === 'run' && !['completed', 'failed', 'stopped'].includes(task.status)).map(task => task.id)));
+  }
   private async wakeChildren() {
     const tasks = (await this.snapshot()).tasks;
     for (const task of tasks) if (task.status === 'waiting' && continuation(task)?.joinChildren) {
@@ -360,5 +370,6 @@ export class WorkCoordinator extends EventEmitter {
     // A claim already being fetched is allowed to return, then gets an aborted worker.
     while (this.pumping) await delay(5);
     await Promise.allSettled([...this.active.values()].map(entry => entry.done));
+    await this.tools.close();
   }
 }

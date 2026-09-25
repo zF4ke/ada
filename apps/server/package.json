@@ -7,6 +7,7 @@
     "ajv": "^8.20.0",
     "better-sqlite3": "13.0.3",
     "gpt-tokenizer": "4.0.0",
+    "playwright-core": "^1.63.0",
     "sqlite-vec": "0.1.9"
   }
 }

@@ -2,7 +2,7 @@
 
 The current runtime reports cover [source import](implemented-import.md), [knowledge records](implemented-knowledge.md), [retrieval in progress](implemented-retrieval.md), [conversation handling](implemented-conversation.md), [task execution](implemented-work.md), and [model access](implemented-model-access.md). Their evidence and limitations take precedence over the original proposal's implementation status.
 
-Recent implementation reports describe [task experience](implemented-experience.md), [recorded memory processing](implemented-processing.md), [child-task delegation](implemented-delegation.md), and [memory neighborhood inspection](implemented-neighborhood.md). The existing PDFs predate these changes. Their final replacement remains scheduled after implementation.
+Recent implementation reports describe [task experience](implemented-experience.md), [recorded memory processing](implemented-processing.md), [child-task delegation](implemented-delegation.md), [memory neighborhood inspection](implemented-neighborhood.md), and [task-owned browser tools](implemented-browser.md). The existing PDFs predate these changes. Their final replacement remains scheduled after implementation.
 
 [Read the system walkthrough](../../output/pdf/ada-system-walkthrough.pdf) for the clearer presentation diagrams. Its 20 pages distinguish implemented behavior from pending design, including task execution, Windows process ownership, memory, corrections, recovery, and simulations. Rebuild it with `python docs/architecture/build-walkthrough.py`, using ReportLab 5.0.1 and the Windows Segoe UI fonts. The builder checks text height; rendered pages also need visual review.
 
