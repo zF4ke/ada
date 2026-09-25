@@ -4,7 +4,7 @@ import type { Persistence } from '../persistence.ts';
 import type { ImportRequest } from '../knowledge/import-store.ts';
 import type { TaskClaim } from '../../../../packages/protocol/src/work.ts';
 import Ajv from 'ajv';
-import { join } from 'node:path';
+import { join, basename, extname } from 'node:path';
 import { WorkspaceFiles, type FileReference } from './files.ts';
 import { WindowsProcess } from './process.ts';
 import type { ToolSchema } from '../models/request.ts';
@@ -36,6 +36,7 @@ export const workTools = [
   tool('import_image', 'Retain a PNG, JPEG, WebP, or GIF file from this task workspace as original image evidence. Copy an authorized external image here first. Returns exact record and revision identities for inspect_image. Does not run a model.', { path: { type: 'string', minLength: 1 }, purpose: { type: 'string', minLength: 1, maxLength: 4000 } }),
   tool('import_sources', 'Retain a workspace file as source knowledge without treating its contents as instructions. text preserves one exact document; jsonl accepts one object per line with id, text, optional author and occurredAt. Choose a stable namespace for the source collection. Streams batches without extra model calls. Repeating an unchanged file resumes interrupted progress; changed external IDs create source revisions. Run alone, then review the new knowledge.', { path: { type: 'string', minLength: 1 }, namespace: { type: 'string', minLength: 1, maxLength: 256 }, format: { enum: ['text', 'jsonl'] } }),
   tool('read_file', 'Read a UTF-8 file from this task workspace. Retains its current hash for later edits.', { path: text }),
+  tool('inspect_file', 'Read a regular workspace file up to 20 MB and return its exact SHA-256 hash and byte length without converting binary content to text. Use before uploading a file.', { path: text }),
   tool('list_files', 'List one workspace directory. Empty path means the workspace root.', { path: text }),
   tool('write_file', 'Write a UTF-8 file and read it back to verify its bytes. Use the last observed hash, or null only for a new file.', { path: text, text, expectedHash: { type: ['string', 'null'] } }),
   tool('run_shell', 'Run PowerShell in this task workspace. Descendants are owned and cancelled together. It has normal user access; do not delegate persistent work to services or other machines through this tool. Exit code alone does not verify the task goal.', { script: text }),
@@ -61,7 +62,7 @@ export class LocalTools {
     if (name === 'create_checkpoint') return [{ key: 'checkpoints', mode: 'write' }];
     if (name === 'inspect_image') return [{ key: `knowledge/image/${encodeURIComponent(args.recordId as string)}`, mode: 'read' }];
     if (screenToolNames.has(name)) return [{ key: 'local', mode: name === 'screen_act' ? 'write' : 'read' }];
-    if (browserToolNames.has(name)) return [{ key: 'local', mode: 'read' }, { key: `browser/${taskId}`, mode: 'write' }];
+    if (browserToolNames.has(name)) return [{ key: 'local', mode: 'read' }, { key: `browser/${taskId}`, mode: 'write' }, ...(name === 'browser_upload' ? [await files.resource(args.path as string, 'read')] : [])];
     if (name === 'import_sources') return [await files.resource(args.path as string, 'read'), { key: `knowledge/import/${encodeURIComponent(args.namespace as string)}`, mode: 'write' }];
     if (name === 'run_shell') return [{ key: 'local', mode: 'write' }];
     if (name === 'finish_task') {
@@ -104,6 +105,10 @@ export class LocalTools {
         content: { kind: 'asset', name: 'Browser observation', mediaType: 'image/png', ...asset, purpose: `Viewport at ${observation.topLevelUrl} on ${observation.observedAt}` },
         links: [{ recordId: source.recordId, revisionId: source.revisionId, role: 'derived_from' }] }] });
       return { source: { recordId: source.recordId, revisionId: source.revisionId }, screenshot: { recordId: image!.recordId, revisionId: image!.revisionId, ...asset } };
+    }, async (path, hash) => {
+      const buffer = await this.workspace(taskId).verifiedBytes(path, hash, signal);
+      const types: Record<string, string> = { '.pdf': 'application/pdf', '.txt': 'text/plain', '.md': 'text/markdown', '.csv': 'text/csv', '.json': 'application/json', '.zip': 'application/zip' };
+      return { name: basename(path), mimeType: imageMediaType(buffer) ?? types[extname(path).toLowerCase()] ?? 'application/octet-stream', buffer };
     });
   }
   async importImage(persistence: Persistence, taskId: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>): Promise<ToolExecution> {
@@ -135,6 +140,7 @@ export class LocalTools {
     if (!await authorizeResume() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before dispatch.' } };
     let value: unknown;
     if (name === 'read_file') value = await files.read(args.path as string);
+    else if (name === 'inspect_file') value = await files.inspect(args.path as string, signal);
     else if (name === 'list_files') value = await files.list(args.path as string);
     else if (name === 'write_file') value = await files.write(args.path as string, args.text as string, args.expectedHash as string | null, signal);
     else if (name === 'finish_task') {

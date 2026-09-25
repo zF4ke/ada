@@ -225,7 +225,7 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];
-    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => toolkitToolNames.has(proposal.name) || contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || screenToolNames.has(proposal.name) || ['revise_knowledge', 'import_sources', 'import_image', 'inspect_image', 'create_checkpoint', 'read_task_history', 'compact_task_context'].includes(proposal.name))) {
+    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => toolkitToolNames.has(proposal.name) || contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || screenToolNames.has(proposal.name) || ['revise_knowledge', 'import_sources', 'import_image', 'inspect_image', 'create_checkpoint', 'read_task_history', 'compact_task_context', 'browser_upload'].includes(proposal.name))) {
       for (const proposal of state.proposals!) messages.push({ role: 'tool', tool_call_id: proposal.id,
         content: JSON.stringify({ error: 'Use knowledge, image, screen, checkpoint, and coordination tools individually. This entire batch was rejected before dispatch.' }) });
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
@@ -353,7 +353,7 @@ export class WorkCoordinator extends EventEmitter {
             const evidence = proposal.arguments.evidence as string[];
             const history = await this.persistence.work('attempts', task.id);
             if (evidence.some(id => !history.some(item => item.operationId === id && item.outcome === 'succeeded' && item.released))) throw new Error('Completion evidence must name observed successful operations from this task.');
-            if (history.some(item => ['write_file', 'run_shell', 'import_sources', 'browser_act', 'browser_open', 'register_toolkit', 'toolkit_action'].includes(item.adapter)) && !evidence.length) throw new Error('Verify the produced result and cite the supporting operation before finishing.');
+            if (history.some(item => ['write_file', 'run_shell', 'import_sources', 'browser_act', 'browser_open', 'browser_upload', 'register_toolkit', 'toolkit_action'].includes(item.adapter)) && !evidence.length) throw new Error('Verify the produced result and cite the supporting operation before finishing.');
           }
           if (proposal.name === 'create_checkpoint') {
             if (state.proposals!.length !== 1) throw new Error('Create a checkpoint separately from other operations.');

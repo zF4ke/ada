@@ -34,6 +34,32 @@ export class WorkspaceFiles {
     const bytes = await readFile(path);
     return { path: name, hash: digest(bytes), bytes: bytes.length, text: new TextDecoder('utf8', { fatal: true }).decode(bytes) };
   }
+  private async bytes(name: string, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const file = await open(await this.path(name), 'r');
+    try {
+      const before = await file.stat();
+      if (!before.isFile() || before.size > 20_000_000) throw new Error('Choose a regular workspace file up to 20 MB.');
+      const buffer = Buffer.alloc(before.size + 1); let length = 0;
+      while (length < buffer.length) {
+        signal?.throwIfAborted();
+        const { bytesRead } = await file.read(buffer, length, buffer.length - length, length);
+        if (!bytesRead) break; length += bytesRead;
+      }
+      const after = await file.stat();
+      if (length !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs) throw new Error('The file changed while reading. Inspect it again.');
+      return buffer.subarray(0, length);
+    } finally { await file.close(); }
+  }
+  async inspect(name: string, signal?: AbortSignal): Promise<FileReference> {
+    const bytes = await this.bytes(name, signal); return { path: name, hash: digest(bytes), bytes: bytes.length };
+  }
+  async verifiedBytes(name: string, expectedHash: string, signal?: AbortSignal) {
+    if (!/^[a-f0-9]{64}$/.test(expectedHash)) throw new Error('Use the file hash from an observed file inspection.');
+    const bytes = await this.bytes(name, signal);
+    if (digest(bytes) !== expectedHash) throw new Error('The file changed. Inspect its current contents before uploading.');
+    return bytes;
+  }
   async list(name = '') {
     const path = await this.path(name, true);
     return (await readdir(path, { withFileTypes: true })).map(entry => ({ name: entry.name, kind: entry.isSymbolicLink() ? 'link' : entry.isDirectory() ? 'directory' : 'file' }));

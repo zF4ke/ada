@@ -6,7 +6,7 @@ import { chromium, type Browser } from 'playwright-core';
 import { BrowserTools, type BrowserObservation } from '../apps/server/src/work/browser.ts';
 import { LocalTools } from '../apps/server/src/work/tools.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve, basename } from 'node:path';
 import { KnowledgeAssets } from '../apps/server/src/knowledge/assets.ts';
@@ -14,10 +14,17 @@ import { spawn } from 'node:child_process';
 
 async function fixture() {
   let effects = 0;
+  const uploads: Buffer[] = [];
   const server = createServer((request, response) => {
+    if (request.url === '/uploaded') {
+      const chunks: Buffer[] = [];
+      request.on('data', chunk => chunks.push(Buffer.from(chunk)));
+      request.on('end', () => { uploads.push(Buffer.concat(chunks)); response.end('done'); }); return;
+    }
     if (request.url === '/effect') { effects++; response.end('done'); return; }
     if (request.url === '/slow') return;
     response.setHeader('content-type', 'text/html');
+    if (request.url === '/upload') { response.end(`<title>Upload fixture</title><p>Choose a file</p><input type="file" aria-label="Attachment" onchange="this.files[0].arrayBuffer().then(bytes=>fetch('/uploaded',{method:'POST',body:bytes})).then(()=>document.querySelector('p').textContent='Uploaded')">`); return; }
     if (request.url === '/embedded') { response.end('<title>Embedded fixture</title><button>Outer button</button><iframe name="child" sandbox="allow-scripts" src="/frame"></iframe>'); return; }
     if (request.url?.startsWith('/frame')) { response.end(`<title>Child document</title><p id="status">Choose a theme</p><select aria-label="Theme" onchange="document.getElementById('status').textContent='Selected '+this.value;fetch('/effect')"><option value="light">Light</option><option value="dark">Dark</option></select><input aria-label="Child input"><iframe name="nested" src="/nested"></iframe>`); return; }
     if (request.url === '/nested') { response.end('<title>Nested document</title><button>Nested button</button>'); return; }
@@ -33,11 +40,49 @@ async function fixture() {
     tools.execute(task, name, args, signal, authorize, async (observation, screenshot) => {
       assert.equal(screenshot.subarray(1, 4).toString(), 'PNG'); captures.push(observation); return { retained: observation.id };
     });
-  return { tools, run, captures, browsers, url, effects: () => effects, async close() {
+  return { tools, run, captures, browsers, uploads, url, effects: () => effects, async close() {
     await tools.closeAll(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
   } };
 }
 const observation = (value: unknown) => value as BrowserObservation;
+
+test('uploads dispatch only verified workspace bytes and retain the selected file evidence', { timeout: 30000 }, async () => {
+  const f = await fixture(), directory = await mkdtemp(join(tmpdir(), 'Ada browser '));
+  const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
+  const tools = new LocalTools(directory, undefined, f.tools), signal = new AbortController().signal;
+  try {
+    await tools.prepare('upload', 'browser_open', { url: `${f.url}/upload` });
+    const files = tools.workspace('upload'), original = Buffer.from([0, 255, 33]);
+    await writeFile(await files.path('sample.bin'), original);
+    const inspected = await tools.execute('upload', 'inspect', 'inspect_file', { path: 'sample.bin' }, signal, async () => true);
+    assert.equal(inspected.outcome, 'succeeded');
+    const reference = inspected.value as { hash: string; bytes: number }; assert.equal(reference.bytes, 3);
+    const opened = observation((await tools.browser(persistence, 'upload', 'browser_open', { url: `${f.url}/upload` }, signal, async () => true)).value);
+    const target = opened.targets.find(target => target.name === 'Attachment')!;
+    const args = { observation: opened.id, target: target.id, path: 'sample.bin', hash: reference.hash };
+    let authorizations = 0;
+    await writeFile(await files.path('sample.bin'), 'changed');
+    const stale = await tools.browser(persistence, 'upload', 'browser_upload', args, signal, async () => { authorizations++; return true; });
+    assert.equal(stale.outcome, 'failed'); assert.equal(authorizations, 0); assert.equal(f.uploads.length, 0);
+    await writeFile(await files.path('sample.bin'), original);
+    assert.equal((await tools.browser(persistence, 'upload', 'browser_upload', args, signal, async () => false)).outcome, 'cancelled');
+    assert.equal(f.uploads.length, 0);
+    assert.equal((await f.run('upload', 'browser_act', { observation: opened.id, target: target.id, action: 'click' })).outcome, 'failed');
+    const uploaded = await tools.browser(persistence, 'upload', 'browser_upload', args, signal, async () => {
+      await writeFile(await files.path('sample.bin'), 'changed after authorization'); return true;
+    });
+    assert.equal(uploaded.outcome, 'succeeded', JSON.stringify(uploaded.value));
+    await f.browsers[0]!.contexts()[0]!.pages()[0]!.getByText('Uploaded', { exact: true }).waitFor();
+    assert.deepEqual(f.uploads, [original]);
+    const current = observation((await f.run('upload', 'browser_observe', { offset: 0 })).value);
+    assert.deepEqual(current.targets.find(target => target.name === 'Attachment')?.files, [{ name: 'sample.bin', bytes: 3, mediaType: 'application/octet-stream' }]);
+    await assert.rejects(files.verifiedBytes('../outside.bin', reference.hash), /outside/);
+  } finally {
+    await tools.close(); await persistence.close(); await f.close();
+    assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada browser '));
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
 
 test('isolated browser observes exact targets, fills, clicks, and retains observed results', { timeout: 30000 }, async () => {
   const f = await fixture();

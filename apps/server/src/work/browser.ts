@@ -15,13 +15,14 @@ export const browserTools = [
     observation: string, target: string, action: { enum: ['click', 'fill', 'select'] }, value: { type: 'string', maxLength: 100_000 },
   }, ['observation', 'target', 'action']),
   tool('browser_close', 'Close this task\'s browser and discard its temporary session.', {}),
+  tool('browser_upload', 'Choose a workspace file for an observed file input. Use its SHA-256 hash from inspect_file. The exact verified bytes are supplied to the page, which may upload them immediately. Verify the page result before claiming submission. Run alone.', { observation: string, target: string, path: string, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' } }),
 ];
 export const browserToolNames = new Set(browserTools.map(tool => tool.function.name));
 type Target = { handle: ElementHandle<HTMLElement | SVGElement>; fingerprint: string };
 type Session = { browser: Browser; close(): Promise<void>; context: BrowserContext; page: Page; id: string; observation?: string; url?: string; frame?: Frame; frameUrl?: string; frames: Map<string, Frame>; targets: Map<string, Target> };
 export type BrowserObservation = {
   id: string; session: string; observedAt: string; url: string; title: string; text: string;
-  targets: { id: string; tag: string; role: string; name: string; type: string; value?: string; options?: { value: string; label: string; selected: boolean; disabled: boolean }[]; optionCount?: number }[]; targetsTruncated: boolean;
+  targets: { id: string; tag: string; role: string; name: string; type: string; value?: string; options?: { value: string; label: string; selected: boolean; disabled: boolean }[]; optionCount?: number; files?: { name: string; bytes: number; mediaType: string }[] }[]; targetsTruncated: boolean;
   targetRange: { start: number; end: number; total: number; next: number | null };
   frames: { id: string; url: string; name: string; parent: string | null }[]; frame: string; topLevelUrl: string; scope: 'main-frame' | 'frame'; screenshotScope: 'viewport';
 };
@@ -32,7 +33,8 @@ const fingerprint = async (handle: Target['handle']) => handle.evaluate(element 
     type: element.getAttribute('type'), name: element.getAttribute('name'), disabled: element.getAttribute('disabled'),
     value: element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement ? element.value : undefined,
     checked: element instanceof HTMLInputElement ? element.checked : undefined,
-    options: element instanceof HTMLSelectElement ? Array.from(element.options, option => ({ value: option.value, label: option.label, disabled: option.disabled, selected: option.selected })) : undefined });
+    options: element instanceof HTMLSelectElement ? Array.from(element.options, option => ({ value: option.value, label: option.label, disabled: option.disabled, selected: option.selected })) : undefined,
+    files: element instanceof HTMLInputElement && element.type === 'file' ? Array.from(element.files ?? [], file => ({ name: file.name, bytes: file.size, modified: file.lastModified })) : undefined });
 });
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 function invalidate(session: Session) {
@@ -96,12 +98,13 @@ export class BrowserTools {
       for (const handle of handles) {
         if (!await handle.isVisible() || !await handle.isEnabled()) { await handle.dispose(); continue; }
         const type = await handle.getAttribute('type');
-        if (type === 'password' || type === 'file') { await handle.dispose(); continue; }
+        if (type === 'password') { await handle.dispose(); continue; }
         if (visibleCount++ < targetOffset || targets.length >= 200) { await handle.dispose(); continue; }
         const id = randomUUID();
         const description = await handle.evaluate(element => ({ tag: element.tagName.toLowerCase(), role: element.getAttribute('role') ?? '',
           name: (element.getAttribute('aria-label') ?? element.getAttribute('placeholder') ?? element.textContent ?? '').slice(0, 500), type: element.getAttribute('type') ?? '',
-          ...(element instanceof HTMLSelectElement ? { value: element.value, optionCount: element.options.length, options: Array.from(element.options).slice(0, 100).map(option => ({ value: option.value, label: option.label, selected: option.selected, disabled: option.disabled })) } : {}) }));
+          ...(element instanceof HTMLSelectElement ? { value: element.value, optionCount: element.options.length, options: Array.from(element.options).slice(0, 100).map(option => ({ value: option.value, label: option.label, selected: option.selected, disabled: option.disabled })) } : {}),
+          ...(element instanceof HTMLInputElement && element.type === 'file' ? { files: Array.from(element.files ?? [], file => ({ name: file.name, bytes: file.size, mediaType: file.type })) } : {}) }));
         session.targets.set(id, { handle, fingerprint: digest(await fingerprint(handle)) }); targets.push({ id, ...description });
       }
       const screenshot = await page.screenshot({ type: 'png', fullPage: false });
@@ -118,7 +121,8 @@ export class BrowserTools {
     } finally { await documentHandle.dispose().catch(() => {}); }
   }
   async execute(taskId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>,
-    retain: (observation: BrowserObservation, screenshot: Buffer) => Promise<unknown>): Promise<ToolExecution> {
+    retain: (observation: BrowserObservation, screenshot: Buffer) => Promise<unknown>,
+    resolveUpload?: (path: string, hash: string) => Promise<{ name: string; mimeType: string; buffer: Buffer }>): Promise<ToolExecution> {
     let dispatched = false, closing: Promise<void> | undefined;
     const cancel = () => { closing ??= this.close(taskId); void closing.catch(() => {}); };
     signal.addEventListener('abort', cancel, { once: true });
@@ -133,21 +137,29 @@ export class BrowserTools {
         if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Use an HTTP(S) URL without embedded credentials.');
       } else if (!this.sessions.has(taskId)) throw new Error('This task has no live browser. Open a fresh session; prior target identities cannot be reused.');
       const session = await this.session(taskId); signal.throwIfAborted();
-      let target: Target | undefined;
-      if (name === 'browser_act') {
+      let target: Target | undefined, upload: Awaited<ReturnType<NonNullable<typeof resolveUpload>>> | undefined;
+      const acts = name === 'browser_act' || name === 'browser_upload';
+      if (acts) {
         if (args.observation !== session.observation || session.page.url() !== session.url || session.frame?.url() !== session.frameUrl || session.frame?.isDetached()) throw new Error('The observation is stale. Observe the page again.');
         target = session.targets.get(args.target as string);
         if (!target || digest(await fingerprint(target.handle)) !== target.fingerprint) throw new Error('The target changed. Observe the page again.');
         if ((args.action === 'fill' || args.action === 'select') && typeof args.value !== 'string') throw new Error('Filling or selecting a target requires a value.');
         if (args.action === 'select' && !await target.handle.evaluate(element => element instanceof HTMLSelectElement)) throw new Error('Select requires an observed dropdown.');
+        const fileInput = await target.handle.evaluate(element => element instanceof HTMLInputElement && element.type === 'file');
+        if (name === 'browser_upload') {
+          if (!fileInput || !resolveUpload) throw new Error('Upload requires an observed file input and a verified workspace file.');
+          upload = await resolveUpload(args.path as string, args.hash as string);
+          if (upload.buffer.length > 20_000_000 || createHash('sha256').update(upload.buffer).digest('hex') !== args.hash) throw new Error('The upload bytes do not match the observed file.');
+        } else if (fileInput) throw new Error('Use browser_upload to choose a verified file.');
       }
       if (!await authorize() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before browser dispatch.' } };
       if (name === 'browser_open') { dispatched = true; session.observation = undefined; session.frame = session.page.mainFrame(); await session.page.goto(args.url as string, { waitUntil: 'domcontentloaded' }); }
-      else if (name === 'browser_act') {
+      else if (acts) {
         // Recheck after durable admission. Keep the exact handle rather than re-resolving a selector to another element.
         if (args.observation !== session.observation || session.page.url() !== session.url || session.frame?.url() !== session.frameUrl || session.frame?.isDetached() || digest(await fingerprint(target!.handle)) !== target!.fingerprint) throw new Error('The target changed before dispatch.');
         session.observation = undefined; dispatched = true;
-        if (args.action === 'click') await target!.handle.click();
+        if (upload) await target!.handle.setInputFiles(upload);
+        else if (args.action === 'click') await target!.handle.click();
         else if (args.action === 'select') await target!.handle.selectOption({ value: args.value as string });
         else await target!.handle.fill(args.value as string);
       }
@@ -156,7 +168,8 @@ export class BrowserTools {
       if (offset > observation.text.length) throw new Error('The text offset exceeds this observation.');
       const end = Math.min(offset + 12_000, observation.text.length);
       return { outcome: 'succeeded', released: true, value: { ...observation, text: observation.text.slice(offset, end),
-        textRange: { start: offset, end, total: observation.text.length, next: end < observation.text.length ? end : null }, retained, goalVerified: false } };
+        textRange: { start: offset, end, total: observation.text.length, next: end < observation.text.length ? end : null }, retained, goalVerified: false,
+        ...(upload ? { file: { name: upload.name, hash: args.hash, bytes: upload.buffer.length } } : {}) } };
     } catch (error) {
       return { outcome: dispatched ? 'uncertain' : signal.aborted ? 'cancelled' : 'failed', released: true,
         value: { error: error instanceof Error ? error.message : 'Browser operation failed.', effectMayHaveOccurred: dispatched } };
