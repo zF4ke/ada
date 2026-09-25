@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
 import { modelChoices, type ModelAttempt, type ModelEndpoint, type ModelMetadata, type ModelState } from '../../../../packages/protocol/src/models.ts';
 import { Icon, IconButton, InlineNotice } from './design-system/components.tsx';
 import { BrandIcon, ModelBrandIcon } from './design-system/brand-icon.tsx';
 import { EmbeddingSettings } from './embedding-settings.tsx';
+import { Disclosure, panelSpring } from './design-system/disclosure.tsx';
+import { Panel } from './design-system/panel.tsx';
 import './models.css';
 
 const price = (value: number | null) => value === null ? 'Unknown' : value === 0 ? '$0' : `$${(value * 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 4 })}`;
@@ -16,15 +19,19 @@ function priceRange(endpoints: ModelEndpoint[], side: 'input' | 'output') {
   const min = Math.min(...values), max = Math.max(...values);
   return min === max ? price(min) : `${price(min)}–${price(max)}`;
 }
+function modelPrice(endpoints: ModelEndpoint[]) {
+  const input = priceRange(endpoints, 'input'), output = priceRange(endpoints, 'output');
+  return input === 'Unknown' && output === 'Unknown' ? 'Unavailable' : `${input} / ${output}`;
+}
 function ModelDetails({ metadata, endpoints }: { metadata: ModelMetadata; endpoints: ModelEndpoint[] }) {
   const intelligence = metadata.intelligence;
-  return <details className="model-details"><summary>Score and pricing details</summary>
+  return <Disclosure className="model-details" title="Score and pricing details">
     <p>{intelligence ? `${intelligence.benchmark}: reported ${intelligence.value.toFixed(1)}. Revision: ${intelligence.modelRevision}. Benchmark version: ${intelligence.version ?? 'not supplied'}. Reasoning setup: ${intelligence.reasoning ?? 'not supplied'}.` : 'No matching intelligence score is available.'}</p>
     {intelligence && <p>Reported index, not a measured score for this provider endpoint. Source: {intelligence.source}</p>}
     <p>Observed {new Date(metadata.observedAt).toLocaleString()}. Input and output prices are USD per million tokens.</p>
     {endpoints.map(endpoint => <p key={endpoint.provider}>{endpoint.provider}: {price(endpoint.price.input)} input, {price(endpoint.price.output)} output.
       {Object.entries(endpoint.price.other).map(([key, value]) => <span key={key}> {key.replaceAll('_', ' ')}: {value === null ? 'unknown or conditional' : value === 0 ? '$0' : `$${value} per provider unit`}.</span>)}</p>)}
-  </details>;
+  </Disclosure>;
 }
 export function ModelPicker({ connected, onOpenChange, trailing }: { connected: boolean; onOpenChange(open: boolean): void; trailing?: ReactNode }) {
   const [state, setState] = useState<ModelState>();
@@ -35,6 +42,8 @@ export function ModelPicker({ connected, onOpenChange, trailing }: { connected: 
   const [attempt, setAttempt] = useState<ModelAttempt>();
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const reduced = useReducedMotion();
+  const openRef = useRef(false);
   const selected = state?.configuration.selected ?? modelChoices[0].id;
   const selectedMetadata = state?.catalog.find(model => model.id === selected);
   const comparisonVersions = new Set(state?.catalog.flatMap(model => model.intelligence?.version ? [`${model.intelligence.benchmark}/${model.intelligence.version}`] : []));
@@ -50,6 +59,14 @@ export function ModelPicker({ connected, onOpenChange, trailing }: { connected: 
     void action(async () => setState(await window.ada.models(true)));
   }, [open]);
   useEffect(() => {
+    if (!open) return;
+    // Nested menus consume their own Escape. This also covers the brief body-focus
+    // interval while a closing menu restores its trigger.
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); close(); } };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [open]);
+  useEffect(() => {
     if (!attempt || (attempt.status !== 'running' && !attempt.accountingPending)) return;
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -60,10 +77,10 @@ export function ModelPicker({ connected, onOpenChange, trailing }: { connected: 
     };
     void poll(); return () => { alive = false; clearTimeout(timer); };
   }, [attempt?.id, attempt?.status, attempt?.accountingPending]);
-  function toggle(value: boolean) { setOpen(value); onOpenChange(value); }
+  function toggle(value: boolean) { openRef.current = value; setOpen(value); if (value) onOpenChange(true); }
   function close() { toggle(false); trigger.current?.focus(); }
   async function select(id: string) {
-    if (!state) return;
+    if (!state || busy) return;
     const metadata = state.catalog.find(model => model.id === id);
     const endpoint = metadata?.endpoints[0];
     if (!endpoint && !state.configuration.routes.some(route => route.model === id)) { setError('Refresh model information before selecting this route.'); return; }
@@ -78,18 +95,18 @@ export function ModelPicker({ connected, onOpenChange, trailing }: { connected: 
     <div className="model-bar"><button ref={trigger} className="model-trigger" aria-expanded={open} aria-haspopup="dialog" onClick={() => toggle(!open)}>
       <ModelBrandIcon model={selected} compact />{modelChoices.find(model => model.id === selected)?.name ?? 'Models'}<Icon name="chevron" />
     </button>{trailing && <span className="model-bar-actions">{trailing}</span>}</div>
-    {open && <div className="model-panel" ref={panel} role="dialog" aria-label="Model settings" onKeyDown={event => {
-      if (event.key === 'Escape') { event.stopPropagation(); close(); }
+    <AnimatePresence onExitComplete={() => { if (!openRef.current) onOpenChange(false); }}>
+    {open && <Panel key="models" className="model-panel" ref={panel} role="dialog" aria-label="Model settings" onKeyDown={event => {
       if (event.key === 'Tab') {
-        const focusable = [...panel.current!.querySelectorAll<HTMLElement>('button:not(:disabled), input, summary, select')];
+        const focusable = [...panel.current!.querySelectorAll<HTMLElement>('button:not(:disabled), input, summary, select')].filter(item => item.checkVisibility() && !item.closest('[inert]'));
         const first = focusable[0], last = focusable.at(-1);
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
         if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
       }
     }}><div className="model-panel-content">
       <div className="model-heading"><span>Models</span><div><button className="text-button" disabled={busy} onClick={() => void action(async () => setState(await window.ada.models(true)))}><Icon name="refresh" />Refresh</button><IconButton label="Close model settings" icon="close" onClick={close} /></div></div>
-      <div className="model-column-head" aria-hidden="true"><span>Model</span><span>AA index</span><span>Input / output</span></div>
-      <div role="radiogroup" aria-label="Selected model" onKeyDown={event => {
+      <div className="model-column-head"><span>Model</span><span title="Artificial Analysis intelligence index. Only matching benchmark versions and known reasoning setups are compared.">Intelligence</span><span title="Input and output prices in USD per million tokens">Input / output<small>USD per 1M tokens</small></span></div>
+      <LayoutGroup id="model-selection"><div role="radiogroup" aria-label="Selected model" onKeyDown={event => {
         if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
         event.preventDefault(); const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
         const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
@@ -100,23 +117,27 @@ export function ModelPicker({ connected, onOpenChange, trailing }: { connected: 
           const providers = state?.configuration.routes.find(route => route.model === choice.id)?.providers;
           const endpoints = eligibleEndpoints(metadata, providers);
           const stale = metadata && (metadata.error || Date.now() - Date.parse(metadata.observedAt) > 15 * 60_000);
-          return <button key={choice.id} role="radio" aria-checked={selected === choice.id} className="model-option" onClick={() => void select(choice.id)}>
-            <span className="model-identity"><ModelBrandIcon model={choice.id} /><span className="model-name">{choice.name}<small>{choice.free ? 'Free route' : providers ? providers.join(', ') : 'Paid, select to enable'}{stale ? ' / stale' : ''}</small></span></span>
+          return <button key={choice.id} role="radio" aria-checked={selected === choice.id} aria-disabled={busy} className="model-option" onClick={() => void select(choice.id)}>
+            {selected === choice.id && <motion.span className="model-selection" layoutId="selected" aria-hidden="true" transition={reduced ? { duration: 0 } : panelSpring} />}
+            <span className="model-identity"><ModelBrandIcon model={choice.id} /><span className="model-name">{choice.name}<small>{choice.free ? 'Free' : providers ? providers.join(', ') : 'Paid'}{stale ? ' / outdated data' : ''}</small></span></span>
             <span className="model-score">{metadata?.intelligence?.version && metadata.intelligence.reasoning && comparisonVersions.size === 1 ? metadata.intelligence.value.toFixed(1) : 'Not rated'}</span>
-            <span className="model-price">{priceRange(endpoints, 'input')} / {priceRange(endpoints, 'output')}<small>USD / 1M tokens</small></span>
+            <span className="model-price">{modelPrice(endpoints)}</span>
           </button>;
         })}
-      </div>
+      </div></LayoutGroup>
       {selectedMetadata && <ModelDetails metadata={selectedMetadata} endpoints={eligibleEndpoints(selectedMetadata, state?.configuration.routes.find(route => route.model === selected)?.providers)} />}
       {state && <EmbeddingSettings configuration={state.configuration} metadata={state.embeddingMetadata} busy={busy}
         onChange={embedding => void action(async () => setState(await window.ada.configureModels({ ...state.configuration, embedding })))} />}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
+      <Disclosure className="model-details model-connection" title={<span className="connection-title"><BrandIcon brand="openrouter" compact />OpenRouter connection</span>} defaultOpen={!state?.configured}>
       <form className="model-account" onSubmit={event => { event.preventDefault(); void action(async () => { try { setState(await window.ada.connectOpenRouter(key)); } finally { setKey(''); } }); }}>
-        <label htmlFor="provider-key"><BrandIcon brand="openrouter" compact />{state?.configured ? 'Replace OpenRouter API key' : 'Connect OpenRouter'}</label>
-        <div><input id="provider-key" type="password" autoComplete="off" value={key} onChange={event => setKey(event.target.value)} placeholder="API key" /><button className="text-button" type="submit" disabled={busy || !key}><Icon name="key" />Connect</button></div>
+        <label className="sr-only" htmlFor="provider-key">OpenRouter API key</label>
+        <div><input id="provider-key" type="password" autoComplete="off" value={key} onChange={event => setKey(event.target.value)} placeholder="API key" /><button className="text-button" type="submit" disabled={busy || !key}><Icon name="key" />{state?.configured ? 'Update key' : 'Connect'}</button></div>
       </form>
       {state?.configured && <div className="model-test"><button className="text-button" disabled={busy || attempt?.status === 'running'} onClick={() => void action(async () => setAttempt(await window.ada.testModel(selected)))}><Icon name="play" />Test selected model</button><span>{modelChoices.find(choice => choice.id === selected)?.free ? 'Uses the free route' : 'Uses this model’s paid route'}</span></div>}
       {attempt && <div className="model-test-output" role="status"><p>{attempt.text || attempt.error || (typeof attempt.continuation?.refusal === 'string' ? attempt.continuation.refusal : attempt.status === 'running' ? 'Connecting…' : 'No text returned.')}</p><small>{attempt.status}{attempt.error && attempt.text ? `: ${attempt.error}` : ''} / {attempt.usage.cost === null ? 'Cost unknown' : `$${attempt.usage.cost.toFixed(6)}`}</small>{attempt.status === 'running' && <button className="text-button" onClick={() => void window.ada.cancelModel(attempt.id)}><Icon name="stop" />Stop</button>}</div>}
-    </div></div>}
+      </Disclosure>
+    </div></Panel>}
+    </AnimatePresence>
   </>;
 }

@@ -1,31 +1,70 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { embeddingCandidate, type ModelConfiguration, type ModelMetadata } from '../../../../packages/protocol/src/models.ts';
+import type { IndexState } from '../../../../packages/protocol/src/retrieval.ts';
+import { InlineNotice } from './design-system/components.tsx';
+import { Disclosure } from './design-system/disclosure.tsx';
+import { SelectField } from './design-system/select.tsx';
 
 export function EmbeddingSettings({ configuration, metadata, busy, onChange }: {
   configuration: ModelConfiguration; metadata: ModelMetadata | null; busy: boolean;
   onChange(embedding: ModelConfiguration['embedding']): void;
 }) {
   const current = configuration.embedding;
+  const [open, setOpen] = useState(false), [status, setStatus] = useState<IndexState | null>(null), [error, setError] = useState('');
+  const [retrying, setRetrying] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open || !current) return;
+    let active = true, timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async () => {
+      try { const next = await window.ada.indexStatus(); if (active) { setStatus(next); setError(''); } }
+      catch { if (active) setError('Could not load indexing progress.'); }
+      if (active) timer = setTimeout(() => { void refresh(); }, 1500);
+    };
+    void refresh(); return () => { active = false; clearTimeout(timer); };
+  }, [open, current?.generation]);
   const [dimensions, setDimensions] = useState(current?.dimensions ?? 1536);
   const [provider, setProvider] = useState(current?.providers[0] ?? 'openai');
   const endpoint = metadata?.endpoints.find(endpoint => endpoint.provider === provider);
   const cost = !metadata?.error && endpoint?.price.input !== null && endpoint?.price.input !== undefined
     ? `$${(endpoint.price.input * 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 4 })} / 1M input tokens` : 'Price unavailable';
-  return <details className="model-details embedding-settings"><summary>Memory indexing</summary>
-    <p>Text embedding 3 small. Paid separately from chat.</p>
+  const failures = status?.generation === current?.generation ? [...status?.errors ?? [], ...status?.sources ?? [], ...status?.queryErrors ?? []] : [];
+  async function retry(button: HTMLButtonElement) {
+    const ownedFocus = document.activeElement === button;
+    setRetrying(true);
+    try {
+      await window.ada.retryIndex();
+      const next = await window.ada.indexStatus();
+      if (ownedFocus && next && !next.errors.length && !next.sources.length && !next.queryErrors.length &&
+          (document.activeElement === button || document.activeElement === document.body)) trigger.current?.focus();
+      setStatus(next); setError('');
+    } catch { setError('Could not retry indexing.'); }
+    finally { setRetrying(false); }
+  }
+  return <Disclosure triggerRef={trigger} className="model-details embedding-settings" title="Memory indexing" open={open} onOpenChange={setOpen}>
+    <div className="setting-summary"><span>Text embedding 3 small</span><span>{current ? 'Enabled' : 'Disabled'}</span></div>
+    <p>{cost}. Billed separately from chat.</p>
     <div className="embedding-fields">
-      <label>Provider<select value={provider} disabled={busy} onChange={event => setProvider(event.target.value)}>
-        {[...new Set([provider, ...(metadata?.endpoints.map(endpoint => endpoint.provider) ?? [])])].map(provider => <option key={provider}>{provider}</option>)}
-      </select></label>
-      <label>Dimensions<select value={dimensions} disabled={busy} onChange={event => setDimensions(Number(event.target.value))}>
-        {[...new Set([1536, 768, 512, dimensions])].map(value => <option key={value} value={value}>{value}</option>)}
-      </select></label>
+      <SelectField label="Provider" value={provider} disabled={busy} onChange={setProvider}
+        options={[...new Set([provider, ...(metadata?.endpoints.map(endpoint => endpoint.provider) ?? [])])].map(value => ({ value, label: value === 'openai' ? 'OpenAI' : value }))} />
+      <SelectField label="Dimensions" value={String(dimensions)} disabled={busy} onChange={value => setDimensions(Number(value))}
+        options={[...new Set([1536, 768, 512, dimensions])].map(value => ({ value: String(value), label: String(value) }))} />
     </div>
-    <p>{cost}. {current ? 'Enabled' : 'Disabled'}. Changing dimensions starts a separate index.</p>
+    {dimensions !== current?.dimensions && <p>Changing dimensions starts a separate index.</p>}
+    {current && status?.generation === current.generation && <p role="status">{status.running ? 'Indexing' : 'Indexed'} {status.indexed.toLocaleString()} of {status.segments.toLocaleString()} passages.</p>}
+    {(error || status?.error) && <InlineNotice tone="danger">{error || status?.error}</InlineNotice>}
+    {failures.length > 0 && <Disclosure title={`${failures.length} indexing ${failures.length === 1 ? 'problem' : 'problems'}`}>
+      {failures.map((failure, index) => <p key={index}>{failure.error}</p>)}
+      <button className="text-button" disabled={busy || retrying} onClick={event => void retry(event.currentTarget)}>Retry failed requests</button>
+      <p>Retries create new requests with separate usage charges.</p>
+    </Disclosure>}
     <div className="embedding-actions">
       <button className="text-button" disabled={busy || !endpoint || Boolean(metadata?.error)} onClick={() => onChange({ model: embeddingCandidate, providers: [provider], dimensions,
         generation: current?.model === embeddingCandidate && current.dimensions === dimensions ? current.generation : crypto.randomUUID() })}>{current ? 'Apply settings' : 'Enable model'}</button>
       {current && <button className="text-button" disabled={busy} onClick={() => onChange(null)}>Disable</button>}
     </div>
-  </details>;
+    {current && <Disclosure title="Rebuild index"><p>Rebuild all passages in a new index. Embedding input is charged again.</p>
+      <button className="text-button" disabled={busy || !endpoint || Boolean(metadata?.error)} onClick={() => onChange({ ...current, generation: crypto.randomUUID() })}>Rebuild</button>
+    </Disclosure>}
+  </Disclosure>;
 }

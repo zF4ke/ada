@@ -122,6 +122,7 @@ try {
   await until(() => page.getByRole('region', { name: 'Source details' }).count().then(count => count === 0));
   assert.equal(await page.getByRole('button', { name: 'Inspect saved source', exact: true }).first().evaluate(button => document.activeElement === button), true);
   await page.locator('.message').first().hover();
+  await page.locator('.message').first().hover();
   await page.getByRole('button', { name: 'Dismiss saved input', exact: true }).first().click();
   await until(() => page.locator('.message').count().then(count => count === 1));
   assert.equal(await page.evaluate(async () => (await window.ada.state()).snapshot.messages.length), 2, 'Dismissing changes the view, not the saved source');
@@ -203,7 +204,7 @@ try {
   await until(() => page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth));
   await page.screenshot({ path: join(screenshotDirectory, 'model-picker-narrow.png') });
   await page.keyboard.press('Escape');
-  assert.equal(await page.getByRole('dialog', { name: 'Model settings' }).count(), 0);
+  await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
   const taskConnection = await descriptor();
   const command = { commandId: randomUUID(), taskId: randomUUID(), kind: 'start', goal: 'Verify task controls', model: 'qwen/qwen3.8-27b:free' };
   const started = await fetch(`http://127.0.0.1:${taskConnection.port}/v1/tasks/command`, { method: 'POST',
@@ -211,7 +212,7 @@ try {
   assert.equal(started.status, 200);
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'waiting'));
   const taskRow = page.getByRole('list', { name: 'Tasks', exact: true }).locator('.task-row');
-  await taskRow.locator('summary').click();
+  await taskRow.locator('.disclosure-trigger').click();
   await taskRow.getByRole('button', { name: 'Discuss this task', exact: true }).click();
   await until(() => page.evaluate(async () => Boolean((await window.ada.state()).local.draftTargetId)));
   assert.equal(await page.locator('.task-target').innerText(), command.goal);
@@ -220,7 +221,7 @@ try {
   assert.equal(await page.evaluate(async () => (await window.ada.state()).local.draftTargetId), command.taskId);
   await page.getByRole('button', { name: 'Clear task target', exact: true }).click();
   await until(() => page.evaluate(async () => !(await window.ada.state()).local.draftTargetId));
-  await taskRow.locator('summary').click();
+  await taskRow.locator('.disclosure-trigger').click();
   await page.screenshot({ path: join(screenshotDirectory, 'task-waiting.png') });
   await taskRow.getByRole('button', { name: 'Stop task', exact: true }).click();
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'stopped'));

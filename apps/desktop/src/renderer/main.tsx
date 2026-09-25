@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig } from 'motion/react';
 import { createRoot } from 'react-dom/client';
 import { maxTextLength, type DesktopBridge, type DesktopState } from '../../../../packages/protocol/src/index.ts';
 import './style.css';
@@ -19,14 +20,19 @@ function App() {
   const [submitting, setSubmitting] = useState(false);
   const [modelsOpen, setModelsOpen] = useState(false);
   const [inspected, setInspected] = useState<string>();
+  const [inspectionOpen, setInspectionOpen] = useState(false);
   const inspectionTrigger = useRef<HTMLElement | null>(null);
   const submissionInFlight = useRef(false);
   const scroll = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   useContentSize(root, field, draft, modelsOpen ? 'models' : inspected ? 'knowledge' : undefined);
-  function inspect(id: string) { inspectionTrigger.current = document.activeElement as HTMLElement | null; setInspected(id); }
+  function inspect(id: string) { inspectionTrigger.current = document.activeElement as HTMLElement | null; setInspected(id); setInspectionOpen(true); }
   function closeInspection() {
+    setInspectionOpen(false);
+  }
+  function finishInspection() {
+    if (inspectionOpen) return;
     setInspected(undefined);
     requestAnimationFrame(() => { if (inspectionTrigger.current?.isConnected) inspectionTrigger.current.focus(); else field.current?.focus(); });
   }
@@ -83,7 +89,7 @@ function App() {
           disabled={!state} onChange={event => void saveDraft(event.target.value)}
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
-            if (event.key === 'Escape') { if (inspected) closeInspection(); else void window.ada.hide(); }
+            if (event.key === 'Escape' && !modelsOpen) { if (inspected) closeInspection(); else void window.ada.hide(); }
           }} />
         <div className="composer-actions">
           <span className="sr-only" role="status">{error ? 'Draft not saved' : saving ? 'Saving draft…' : draft ? 'Draft saved' : ''}</span>
@@ -99,7 +105,9 @@ function App() {
       {state?.connection === 'disconnected' && <InlineNotice><span>{state.error}</span><button onClick={() => void window.ada.retry()}>Retry</button></InlineNotice>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     </header>
-    {inspected && <KnowledgeInspector key={inspected} id={inspected} sequence={state?.snapshot.sequence ?? 0} onClose={closeInspection} />}
+    {!modelsOpen && <AnimatePresence onExitComplete={finishInspection}>
+      {inspected && inspectionOpen && <KnowledgeInspector key={inspected} id={inspected} sequence={state?.snapshot.sequence ?? 0} onClose={closeInspection} />}
+    </AnimatePresence>}
     <div className="conversation" hidden={modelsOpen || Boolean(inspected)} ref={scroll} onScroll={() => {
       const view = scroll.current; if (view) follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 50;
     }}>
@@ -116,4 +124,4 @@ function App() {
     </div>
   </main>;
 }
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user"><App /></MotionConfig>);

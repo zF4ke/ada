@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { InputKnowledge, KnowledgeRevision, KnowledgeReference } from '../../../../packages/protocol/src/knowledge.ts';
 import { IconButton, InlineNotice } from './design-system/components.tsx';
+import { Disclosure } from './design-system/disclosure.tsx';
+import { Panel } from './design-system/panel.tsx';
 import './knowledge.css';
 
 function Interpretation({ record, references }: { record: KnowledgeRevision; references: KnowledgeReference[] }) {
@@ -20,12 +22,12 @@ function Interpretation({ record, references }: { record: KnowledgeRevision; ref
       </div>
       {value.scope.description && <p>{value.scope.description}</p>}
     </>}
-    {linked.length > 0 && <details><summary>{value.kind === 'relationship' ? 'Participants' : value.kind === 'group' ? 'Members' : 'Related evidence'}</summary>
+    {linked.length > 0 && <Disclosure title={value.kind === 'relationship' ? 'Participants' : value.kind === 'group' ? 'Members' : 'Related evidence'}>
       <ul className="knowledge-references">{linked.map((link, index) => <li key={index}>
         <span>{references.find(ref => ref.recordId === link.recordId && (!link.revisionId || ref.revisionId === link.revisionId))?.label ?? 'Unavailable record'}</span>
         <small>{link.role}</small>
       </li>)}</ul>
-    </details>}
+    </Disclosure>}
   </>;
 }
 
@@ -38,24 +40,24 @@ export function KnowledgeInspector({ id, sequence, onClose }: { id: string; sequ
     void window.ada.inspectInput(id).then(value => { if (current) { setValue(value); setError(undefined); } }, () => { if (current) setError('Could not load the original source.'); });
     return () => { current = false; };
   }, [id, sequence]);
-  return <section className="knowledge-panel" aria-label="Source details" role="region" onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>
+  return <Panel className="knowledge-panel" aria-label="Source details" role="region" onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>
     <div className="knowledge-panel-content">
       <header className="knowledge-heading"><span>Source details</span><IconButton ref={close} icon="close" label="Close source details" onClick={onClose} /></header>
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
       {!value && !error && <p className="knowledge-status" role="status">Loading…</p>}
       {value && <>
-        <article className="knowledge-entry"><div className="knowledge-caption"><span>Original</span><span>{value.source.origin}</span><time>{new Date(value.source.recordedAt).toLocaleString()}</time></div>
+        <article className="knowledge-entry"><div className="knowledge-caption"><span>Original <span className="knowledge-origin">{value.source.origin}</span></span><time>{new Date(value.source.recordedAt).toLocaleString()}</time></div>
           <p>{value.source.content.kind === 'source' ? value.source.content.text : ''}</p>
         </article>
         {value.interpretations.map(record => <article className="knowledge-entry" key={record.recordId}>
           <div className="knowledge-caption"><span>{({ source: 'Source', statement: 'Interpretation', relationship: 'Relationship', experience: 'Experience', asset: 'Asset', group: 'Group' })[record.kind]}</span><span>Revision {record.number}</span></div>
           <Interpretation record={record} references={value.references ?? []} />
           {record.needsReview && <p className="knowledge-status">Evidence changed. Review pending.</p>}
-          <details><summary>Source evidence</summary>{record.links.filter(link => link.span).map((link, index) => <blockquote key={index}>{link.span!.quote}</blockquote>)}</details>
+          <Disclosure title="Source evidence">{record.links.filter(link => link.span).map((link, index) => <blockquote key={index}>{link.span!.quote}</blockquote>)}</Disclosure>
         </article>)}
         {value.error ? <InlineNotice tone="danger">{value.error}</InlineNotice> : ['pending', 'interpreting', 'captured'].includes(value.handling) &&
           <p className="knowledge-status">{value.handling === 'captured' ? 'Saved without interpretation.' : value.handling === 'interpreting' ? 'Interpreting' : 'Saved. Interpretation pending.'}</p>}
       </>}
     </div>
-  </section>;
+  </Panel>;
 }

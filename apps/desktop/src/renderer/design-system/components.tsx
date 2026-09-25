@@ -39,8 +39,10 @@ export function IconButton({ label, icon, variant = 'quiet', className = '', typ
 /** Secondary receipt/status content is aligned separately from readable text. */
 export function MessageRow({ children, metadata, pending = false, onDismiss, onInspect }: { children: ReactNode; metadata: ReactNode; pending?: boolean; onDismiss?(): void; onInspect?(): void }) {
   return <li className={`message ${pending ? 'pending' : ''}`}><p>{children}</p><div className="message-aside"><span className="receipt">{metadata}</span>
-    {onInspect && <IconButton className="message-dismiss" icon="document" label="Inspect saved source" onClick={onInspect} />}
-    {onDismiss && <IconButton className="message-dismiss" icon="close" label="Dismiss saved input" onClick={onDismiss} />}
+    {(onInspect || onDismiss) && <span className="message-actions">
+      {onInspect && <IconButton icon="document" label="Inspect saved source" onClick={onInspect} />}
+      {onDismiss && <IconButton icon="close" label="Dismiss saved input" onClick={onDismiss} />}
+    </span>}
   </div></li>;
 }
 

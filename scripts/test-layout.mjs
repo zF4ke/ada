@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 // This isolates the two reported layout failures from external provider availability.
 const directory = await mkdtemp(join(tmpdir(), 'Ada layout '));
 const instanceId = randomUUID(), token = randomBytes(32).toString('hex');
-let modelsAvailable = false, accountingPolls = 0;
+let modelsAvailable = false, accountingPolls = 0, indexingRetries = 0;
 const noteId = randomUUID(), replyId = randomUUID();
 const source = 'Summarize the report and keep the original notes.';
 const conversation = { version: 1, sequence: 2,
@@ -20,9 +20,10 @@ const conversation = { version: 1, sequence: 2,
     { commandId: replyId, revision: 2, status: 'handled', taskIds: [], consequences: [{ kind: 'reply', text: 'The report compares two approaches. The first is easier to maintain; the second is faster when the collection grows. Your original notes are retained.', span: { start: 0, end: source.length, quote: source } }] }] };
 const model = 'qwen/qwen3.8-27b:free';
 const modelState = { configured: true, liveVerified: [], embeddingMetadata: null,
-  configuration: { version: 1, selected: model, routes: [{ model, providers: ['fixture'], charging: 'free' }], embedding: null },
-  catalog: [{ id: model, name: 'Qwen 3.8 27B', observedAt: new Date().toISOString(), modalities: ['text'], endpoints: [],
+  configuration: { version: 1, selected: model, routes: [{ model, providers: ['fixture'], charging: 'free' }], embedding: { model: 'openai/text-embedding-3-small', dimensions: 1536, generation: 'fixture-index', providers: ['openai'] } },
+  catalog: [{ id: model, name: 'Qwen 3.8 27B', observedAt: new Date().toISOString(), modalities: ['text'], endpoints: [{ provider: 'fixture', name: 'Fixture', price: { input: 0, output: 0, baseFree: true, other: {} }, parameters: [], contextLength: 8192 }],
     intelligence: { value: 33.7, benchmark: 'Fixture index', version: null, reasoning: null, modelRevision: 'fixture-revision', source: 'fixture', observedAt: new Date().toISOString() } }] };
+modelState.configuration.routes.push({ model: 'z-ai/glm-5.3-flash', providers: ['fixture'], charging: 'paid' });
 const modelAttempt = { id: 'accounting-fixture', model, startedAt: new Date().toISOString(), text: 'Fixture reply', status: 'complete',
   accountingPending: true, usage: { inputTokens: 10, outputTokens: 2, cost: null, accounting: 'unknown' } };
 const server = createServer((request, response) => {
@@ -47,7 +48,14 @@ const server = createServer((request, response) => {
     }));
   }
   else if (modelsAvailable && (path === '/v1/models' || path === '/v1/models/refresh')) response.end(JSON.stringify(modelState));
+  else if (modelsAvailable && path === '/v1/models/configuration') {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => { modelState.configuration = JSON.parse(body); response.end(JSON.stringify(modelState)); });
+  }
   else if (modelsAvailable && path === '/v1/models/invoke') response.end(JSON.stringify({ ...modelAttempt, status: 'running' }));
+  else if (path === '/v1/knowledge/index') response.end(JSON.stringify({ generation: 'fixture-index', indexed: 4, segments: 10, running: indexingRetries > 0, sources: [], queryErrors: [],
+    errors: indexingRetries ? [] : [{ attemptId: 'fixture', error: 'Indexing was interrupted.' }] }));
+  else if (path === '/v1/knowledge/index/retry') { indexingRetries++; response.end(JSON.stringify({ requested: true })); }
   else if (modelsAvailable && path === '/v1/models/attempt') {
     accountingPolls++;
     response.end(JSON.stringify(accountingPolls < 3 ? modelAttempt : { ...modelAttempt, accountingPending: false,
@@ -63,8 +71,21 @@ let desktop;
 try {
   desktop = await electron.launch({ executablePath: resolve(process.env.ADA_PACKAGE_DIR ?? 'release/Ada', 'Ada.exe'), env });
   const page = await desktop.firstWindow();
+  page.setDefaultTimeout(10000);
+  page.on("pageerror", error => console.error("Renderer error", error));
   await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
-  await page.getByRole('button', { name: /Qwen 3.8 27B/ }).click();
+  await page.locator('.model-trigger').waitFor();
+  const opening = await page.evaluate(async () => {
+    document.querySelector('.model-trigger').click();
+    const frames = [];
+    for (let index = 0; index < 24; index++) {
+      await new Promise(requestAnimationFrame);
+      const panel = document.querySelector('.model-panel');
+      if (panel) frames.push(Number(getComputedStyle(panel).opacity));
+    }
+    return frames;
+  });
+  assert.ok(opening.some(value => value > 0 && value < 1), 'Picker visibly animates into view');
   await page.getByRole('alert').waitFor();
   await page.waitForTimeout(350);
   await desktop.evaluate(({ BrowserWindow }) => {
@@ -85,19 +106,101 @@ try {
   assert.ok(Math.abs(geometry.errorInset) <= 1, 'Error aligns with adjacent settings content');
   assert.ok(Math.abs(geometry.unusedHeight) <= 1, 'Settings content fills a manually enlarged window');
   modelsAvailable = true;
+  console.log('Refresh available models');
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await page.getByRole('button', { name: 'Test selected model', exact: true }).waitFor();
   assert.ok((await page.getByRole('radio', { name: /Qwen 3.8 27B/ }).textContent()).includes('Not rated'), 'Unversioned scores are not presented as comparable');
+  assert.equal(await page.locator('.model-option').first().locator('.model-price').innerText(), '$0 / $0', 'Known free prices remain explicit zeroes');
+  assert.equal(await page.locator('.model-option').nth(1).locator('.model-price').innerText(), 'Unavailable', 'Missing prices are not presented as zero');
+  const selectionFrames = await page.evaluate(async () => {
+    document.querySelectorAll('.model-option')[1].click();
+    const frames = [];
+    for (let index = 0; index < 32; index++) {
+      await new Promise(requestAnimationFrame);
+      const selected = document.querySelector('.model-option[aria-checked=true] .model-selection');
+      if (selected) frames.push(selected.getBoundingClientRect().top);
+    }
+    return frames;
+  });
+  assert.ok(new Set(selectionFrames.map(value => Math.round(value))).size > 3, 'Selection highlight travels between rows');
+  await page.getByRole('radio', { name: /Qwen 3.8 27B/ }).click();
+  await page.waitForFunction(() => document.querySelector('.model-option')?.getAttribute('aria-checked') === 'true');
   await page.getByRole('button', { name: 'Test selected model', exact: true }).click();
   await page.getByText('complete / $0.002000', { exact: true }).waitFor({ timeout: 5000 });
   assert.ok(accountingPolls >= 3, 'Terminal text does not stop polling while accounting is pending');
-  await page.getByRole('button', { name: /Qwen 3.8 27B/ }).click();
+  console.log('Open indexing settings');
+  await page.getByText('Memory indexing', { exact: true }).click();
+  await page.getByText('Indexed 4 of 10 passages.', { exact: true }).waitFor();
+  const dimensions = page.getByRole('combobox', { name: 'Dimensions', exact: true });
+  await dimensions.click();
+  await page.getByRole('option', { name: '768', exact: true }).waitFor();
+  await page.waitForTimeout(300);
+  const menuGeometry = await page.evaluate(() => {
+    const menu = document.querySelector('.select-menu').getBoundingClientRect();
+    const button = [...document.querySelectorAll('.select-trigger')].at(-1);
+    const arrow = button.querySelector('.ui-icon').getBoundingClientRect();
+    return { inside: menu.left >= 0 && menu.right <= innerWidth && menu.top >= 0 && menu.bottom <= innerHeight, arrowInset: button.getBoundingClientRect().right - arrow.right };
+  });
+  assert.equal(menuGeometry.inside, true, 'Dropdown stays inside the window near the bottom edge');
+  assert.ok(menuGeometry.arrowInset >= 12, 'Dropdown arrow keeps an inner right gutter');
+  await page.screenshot({ path: 'tmp/desktop/settings-dropdown.png' });
+  await page.keyboard.press('ArrowDown');
+  await page.waitForFunction(() => document.activeElement?.textContent === '768');
+  await page.keyboard.press('Enter');
+  assert.equal(await dimensions.innerText(), '768');
+  assert.equal(await dimensions.evaluate(button => document.activeElement === button), true, 'Selection restores trigger focus');
+  await dimensions.click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('listbox').waitFor({ state: 'hidden' });
+  assert.equal(await page.getByRole('dialog', { name: 'Model settings' }).count(), 1, 'Escape closes the dropdown before its parent');
+  await dimensions.click();
+  await page.getByRole('option', { name: '1536', exact: true }).click();
+  console.log('Retry indexing');
+  await page.getByText('1 indexing problem', { exact: true }).click();
+  await page.getByRole('button', { name: 'Retry failed requests' }).click();
+  await page.getByText('Indexing 4 of 10 passages.', { exact: true }).waitFor();
+  assert.equal(indexingRetries, 1);
+  assert.equal(await page.getByRole('button', { name: 'Memory indexing', exact: true }).evaluate(button => document.activeElement === button), true, 'Successful retry preserves focus when its error section disappears');
+
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: 'tmp/desktop/embedding-status.png', animations: 'disabled' });
+  console.log('Indexing screenshot saved');
+  const closing = await page.evaluate(async () => {
+    document.querySelector('.model-trigger').click();
+    const frames = [];
+    for (let index = 0; index < 20; index++) {
+      await new Promise(requestAnimationFrame);
+      const panel = document.querySelector('.model-panel');
+      frames.push(panel ? Number(getComputedStyle(panel).opacity) : null);
+    }
+    return frames;
+  });
+  assert.ok(closing.some(value => value !== null && value > 0 && value < 1), 'Picker visibly animates out before removal');
+  assert.equal(closing.at(-1), null);
   await page.locator('.ada-response').waitFor();
   assert.equal(await page.locator('.ada-response').count(), 1, 'Quiet capture does not manufacture an assistant reply');
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(560, 480));
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/conversation-handling.png' });
+  await page.getByLabel('Message', { exact: true }).focus();
+  await page.mouse.move(1, 1);
+  await page.waitForTimeout(250);
+  const restingNote = await page.locator('.message').first().evaluate(row => {
+    const text = row.querySelector('p').getBoundingClientRect();
+    return { textWidth: text.width, gutter: row.getBoundingClientRect().right - row.querySelector('.receipt').getBoundingClientRect().right };
+  });
+  assert.ok(restingNote.gutter >= 23 && restingNote.gutter <= 25, 'Resting receipt aligns with the 24px right inset');
+  await page.locator('.message').first().hover();
+  await page.getByRole('button', { name: 'Inspect saved source' }).first().focus();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.message-actions')).opacity === '1' && getComputedStyle(document.querySelector('.message-actions')).transform === 'none');
+  const hoveredNote = await page.locator('.message').first().evaluate(row => ({ textWidth: row.querySelector('p').getBoundingClientRect().width,
+    gutter: row.getBoundingClientRect().right - row.querySelector('.message-actions').getBoundingClientRect().right,
+    opacity: getComputedStyle(row.querySelector('.message-actions')).opacity }));
+  assert.equal(hoveredNote.textWidth, restingNote.textWidth, 'Revealed actions do not shift or rewrap the message');
+  assert.ok(hoveredNote.gutter >= 23 && hoveredNote.gutter <= 25, 'Actions retain the same right gutter');
+  assert.equal(hoveredNote.opacity, '1');
+  await page.screenshot({ path: 'tmp/desktop/note-actions.png' });
   await page.getByRole('button', { name: 'Inspect saved source' }).first().click();
   await page.getByRole('heading', { name: 'Qualifies' }).waitFor();
   await page.getByText('Participants', { exact: true }).click();
@@ -109,7 +212,24 @@ try {
   await page.screenshot({ path: 'tmp/desktop/knowledge-types.png' });
   await page.keyboard.press('Escape');
   await page.getByRole('region', { name: 'Source details' }).waitFor({ state: 'hidden' });
-  console.log('Model error alignment and manual resize passed.');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.getByLabel('Message', { exact: true }).fill('Keep this draft through panel changes.');
+  await page.locator('.model-trigger').click();
+  await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
+  await page.waitForTimeout(50);
+  assert.equal(await page.locator('.model-panel').evaluate(panel => getComputedStyle(panel).transform), 'none', 'Reduced motion skips panel translation');
+  await page.getByRole('button', { name: 'Memory indexing', exact: true }).click();
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(460, 480));
+  await page.getByRole('combobox', { name: 'Dimensions', exact: true }).click();
+  await page.getByRole('option', { name: '768', exact: true }).waitFor();
+  assert.equal(await page.locator('.select-menu').evaluate(menu => getComputedStyle(menu).animationName), 'none');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.screenshot({ path: 'tmp/desktop/settings-narrow.png' });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
+  assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');
+  console.log('Picker motion, selection, dropdown keyboard/placement, note gutters, reduced motion, draft continuity and manual resize passed.');
 } catch (error) {
   if (desktop) await (await desktop.firstWindow()).screenshot({ path: 'tmp/desktop/layout-failure.png' }).catch(() => {});
   throw error;

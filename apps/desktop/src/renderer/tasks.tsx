@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Task, TaskControl } from '../../../../packages/protocol/src/work.ts';
 import type { LocalState } from '../../../../packages/protocol/src/index.ts';
 import { Icon, IconButton, InlineNotice } from './design-system/components.tsx';
+import { Disclosure } from './design-system/disclosure.tsx';
 import './tasks.css';
 
 function status(task: Task) {
@@ -23,12 +24,10 @@ function TaskRow({ task, controls, onTarget }: { task: Task; controls: LocalStat
     finally { setBusy(false); }
   }
   return <li className="task-row" data-status={task.status}>
-    <details>
-      <summary><Icon name={complete ? 'check' : task.intent === 'stop' ? 'stop' : 'clock'} />
+    <Disclosure title={<><Icon name={complete ? 'check' : task.intent === 'stop' ? 'stop' : 'clock'} />
         <span className="task-title">{task.goal.split('\n')[0]}</span>
         <span className="task-status">{pending ? `${pending.command.kind === 'stop' ? 'Stop' : pending.command.kind === 'pause' ? 'Pause' : 'Continue'} pending` : status(task)}</span>
-        <Icon name="chevron" />
-      </summary>
+      </>}>
       <div className="task-detail">
         <p>{task.goal}</p>
         {task.waitReason && <p className="task-wait">{task.waitReason}</p>}
@@ -36,7 +35,7 @@ function TaskRow({ task, controls, onTarget }: { task: Task; controls: LocalStat
         {complete && result?.files?.length ? <ul className="task-files">{result.files.map(file => <li key={file.path}><Icon name="document" /><span>{file.path}</span></li>)}</ul> : null}
         <IconButton icon="reply" label="Discuss this task" onClick={() => onTarget(task.id)} />
       </div>
-    </details>
+    </Disclosure>
     {!complete && <div className="task-controls">
       {canContinue ? <IconButton icon="play" label="Continue task" disabled={busy || Boolean(pending)} onClick={() => void control('resume')} /> :
         <IconButton icon="pause" label="Pause task" disabled={busy || Boolean(pending)} onClick={() => void control('pause')} />}

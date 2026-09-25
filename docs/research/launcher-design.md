@@ -35,3 +35,14 @@ These are design judgments based on the references and the owner's screenshots, 
 ## Visual acceptance checks
 
 Inspect the actual native window over bright, dark, and detailed desktop backgrounds. A renderer screenshot alone cannot establish how the desktop blur looks. Check the empty state, one short message, adjacent messages, multiline input, long history, offline delivery, and restored draft. Inspect controls at Windows scaling settings as well as CSS pixel size. Verify that opening and resizing produce no white flash, clipping, or blank trailing area.
+
+
+## Shared control implementation, 2026-09-25
+
+The owner's repertoire requires animated open and close states, stable text during interaction, and real horizontal padding. Ada now applies these rules through shared panels, disclosures and selects rather than styling each settings block separately.
+
+[Motion presence](https://motion.dev/docs/react-animate-presence) retains exiting content until its animation finishes. Ada uses it for panels and disclosures and marks exiting controls inert. [Motion animation](https://motion.dev/docs/react-animation) supports the shared spring and layout selection treatment.
+
+[Radix Select](https://www.radix-ui.com/primitives/docs/components/select) supplies keyboard navigation, focus handling and popup positioning. Ada supplies the glass palette, 12px inner side padding and menu transitions. [Radix animation](https://www.radix-ui.com/primitives/docs/guides/animation) documents retaining elements for CSS exit animations. Dependencies are pinned to Motion 13.4.3 and Radix Select 2.3.7.
+
+Observed during packaged testing: a focused control could scroll an `overflow: hidden` disclosure during its height animation and leave earlier labels clipped. `overflow: clip` prevents that internal scrolling. Keyboard selection tests wait for the option to receive focus before pressing Enter because Radix schedules arrow navigation asynchronously.

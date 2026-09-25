@@ -72,13 +72,16 @@ Teal is the restrained action accent. Warning and danger colors are reserved for
 | `Icon` | Shared 24px view box, consistent outline stroke, centered by geometry |
 | `BrandIcon` / `ModelBrandIcon` | Bundled maker/provider logo, 28px in model rows and 16px in compact controls; retain the adjacent name |
 | `IconButton` | Required accessible label, quiet or primary treatment, stable square hit target, explicit hover/press/focus/disabled states |
-| `MessageRow` | Readable content column, separate metadata column, clear divider, brief arrival transition |
+| `MessageRow` | Readable content column, shared receipt/action slot, clear divider, brief arrival transition |
+| `Disclosure` | Full-width label with a right chevron, spring expansion, inert closing content, stable focus |
+| `SelectField` | Label above a 36px control, 12px inner side padding, separate arrow, keyboard and typeahead support |
+| `Panel` | Shared enter/exit motion; native geometry still owns window height |
 | `InlineNotice` | Relevant warning or error with a useful recovery action when one exists |
 | Main composer | One mounted textarea, direct placeholder, multiline growth, nearby primary action and dismiss control |
 
 Use a quiet checkmark and timestamp for acknowledged input. Keep pending and failed delivery explicit. Preserve entered text through errors. A saved receipt does not mean the requested work completed.
 
-Saved inputs can be dismissed from the launcher with a row control revealed on hover or keyboard focus. This is local view state, not deletion, cancellation, or a queue operation. The history control restores dismissed inputs. Unacknowledged inputs retain their delivery status and cannot be hidden this way.
+Saved inputs can be dismissed from the launcher with a row control revealed on hover or keyboard focus. The receipt and action group share one grid slot, both aligned 24px from the row edge. Hover and keyboard focus exchange their opacity without moving or rewrapping the message. Touch input keeps actions visible. Do not reserve invisible buttons after the timestamp or let an action touch the window edge. This is local view state, not deletion, cancellation, or a queue operation. The history control restores dismissed inputs. Unacknowledged inputs retain their delivery status and cannot be hidden this way.
 
 Use icons where they help identify a model, provider, or action. Model rows show the maker's logo; the connection form shows the access provider's logo. Keep the serving endpoint in route text so these identities remain distinct. Preserve each logo's proportions and original colors; render monochrome marks light against the dark glass. Use a neutral model icon when no mark is available. The small [local asset set](../../apps/desktop/src/renderer/design-system/brands/README.md) includes its source and license.
 
@@ -94,11 +97,17 @@ After a manual resize, the current view fills the chosen client height. The mode
 
 Renderer baselines are 140ms for control feedback, 180ms for hover, 220ms for press response, and 320ms for content arrival. Use transform and opacity for local effects. Messages enter by 6px and fade in; buttons compress slightly under a press. Stable keyed content must not replay its arrival animation on every update.
 
+Panels and disclosures use the shared renderer spring, stiffness 420 and damping 34. Panels enter by 8px and fade in over 180ms; they leave by 4px over 120ms before unmounting. Their composer stays mounted and stationary. A single shared selection highlight travels between model rows. The panel background tint changes over 280ms. Disclosures animate measured height and use `overflow: clip`, not a hidden scroll container: focusing a field during expansion must not scroll away its labels. Closing content is inert.
+
+Dropdowns use the shared `SelectField`, with Radix handling keyboard focus, typeahead and viewport collisions. The menu opens from its trigger with a 260ms scale/fade and closes in 120ms. Leave at least 12px between the arrow and the control edge, independently of the text length. Preserve the same spacing on the menu items. Escape first closes the dropdown and restores its trigger focus; another Escape can close the surrounding panel. Reduced motion disables these animations.
+
 Use motion to communicate expansion, arrival, dismissal, or direct manipulation. Avoid idle shimmer, repeated wobble, and effects added solely to make a view busier. Reduced motion skips spatial transitions while keeping all functions available. Exact tuning remains subject to owner use and Windows performance checks.
 
 ## Writing and disclosure
 
 Use sentence case, direct labels, and concrete errors. "Message Ada…", "Retry", and "Waiting to send" are appropriate. "A thought, a note, a place to begin…" was rejected.
+
+Keep the normal model list to identity, intelligence and price. State USD per million input/output tokens once in the column heading. Zero prices stay explicit zeroes; unavailable prices are not zero. Do not show intelligence values as comparable when benchmark versions or reasoning setups are missing or differ. Disclose score provenance and endpoint pricing details separately. Keep credential replacement, connection tests, index rebuilds and technical explanations inside their named sections.
 
 Show information when it helps the owner decide or act. Keep technical explanations in deliberate disclosure, diagnostics, or documentation. Remove permanent implementation caveats and redundant shortcut instructions from routine UI. Keep accessible labels and keyboard support even when visible labels are unnecessary.
 
@@ -128,3 +137,9 @@ The reply icon in task details targets the composer at that task. Show one compa
 Task rows use the existing divided list and glass panel tokens. Show the task's goal and current status together. Stop and Pause stay visible while work runs. Continue is available when work is paused, stopped, or waiting. Details disclose the wait reason, completion summary, and delivered files.
 
 Keep pending controls distinct from committed intent. Show "Stop pending" while a saved control has not reached the server; "Stopping" means stop intent is committed but cleanup remains. A note's dismiss control does not belong to this task-control system. Never label source capture as task completion.
+
+## UI drift correction, 2026-09-25
+
+The owner rejected unanimated panels, cramped right edges, default browser controls and feature settings added without a coherent layout. New features must compose the shared controls above. A new setting is not finished because its data is wired up. Review its collapsed, expanded, hover, focus and narrow states in the packaged client, and keep default copy brief.
+
+The automated layout check now samples picker entry/exit and selection movement, measures both resting and hovered note gutters, verifies dropdown keyboard selection and collision handling, and checks reduced motion and preserved drafts. Screenshot review remains necessary for composition and feel. The owner's acceptance of earlier glass styling does not approve these later changes automatically.
