@@ -1,0 +1,123 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { StringDecoder } from 'node:string_decoder';
+import { join } from 'node:path';
+import { access } from 'node:fs/promises';
+
+export type RpcObject = Record<string, unknown>;
+export const record = (value: unknown): RpcObject => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Codex returned an invalid object.');
+  return value as RpcObject;
+};
+export class CodexRpcError extends Error {
+  constructor(readonly code: number, readonly detail?: string) { super(`Codex request failed (${code}).`); }
+}
+type Pending = { resolve(value: unknown): void; reject(error: Error): void; clear(): void };
+type Launch = { executable: string; arguments: string[]; cwd: string; env?: NodeJS.ProcessEnv };
+
+/** Supported app-server JSON-RPC over stdio. It does not read or export Codex credentials. */
+export class CodexClient extends EventEmitter {
+  private readonly child: ChildProcessWithoutNullStreams;
+  private readonly pending = new Map<string, Pending>();
+  private readonly inbound = new Set<string | number>();
+  private sequence = 0;
+  private buffer = '';
+  private failure?: Error;
+  private readonly exited: Promise<void>;
+  private handler?: (method: string, params: RpcObject) => Promise<unknown>;
+  constructor(launch: Launch) {
+    super();
+    this.child = spawn(launch.executable, launch.arguments, { cwd: launch.cwd, env: launch.env, windowsHide: true, stdio: 'pipe' });
+    const decoder = new StringDecoder('utf8');
+    this.child.stdout.on('data', (bytes: Buffer) => {
+      if (this.failure) return;
+      try {
+        this.buffer += decoder.write(bytes);
+        let newline: number;
+        while ((newline = this.buffer.indexOf('\n')) >= 0) {
+          if (newline > 8_000_000) throw new Error('Codex protocol frame exceeded the limit.');
+          const line = this.buffer.slice(0, newline); this.buffer = this.buffer.slice(newline + 1);
+          if (line.trim()) this.receive(record(JSON.parse(line)));
+        }
+        if (this.buffer.length > 8_000_000) throw new Error('Codex protocol frame exceeded the limit.');
+      } catch { this.fail(new Error('Codex sent an invalid protocol frame.')); this.child.kill(); }
+    });
+    // Drain diagnostics without copying account or request data into Ada's logs.
+    this.child.stderr.resume();
+    this.child.stdin.on('error', () => this.fail(new Error('Codex input closed.')));
+    this.child.on('error', () => this.fail(new Error('Codex could not be started.')));
+    this.exited = new Promise(resolve => this.child.once('close', () => { this.fail(new Error('Codex disconnected.')); resolve(); }));
+  }
+  private fail(error: Error) {
+    if (this.failure) return;
+    this.failure = error;
+    for (const pending of this.pending.values()) { pending.clear(); pending.reject(error); }
+    this.pending.clear(); this.emit('disconnect', error);
+  }
+  private send(message: RpcObject) {
+    if (this.failure) throw this.failure;
+    this.child.stdin.write(`${JSON.stringify(message)}\n`);
+  }
+  private receive(message: RpcObject) {
+    if (typeof message.method === 'string') {
+      const params = message.params === undefined ? {} : record(message.params);
+      if (message.id === undefined) { this.emit('notification', message.method, params); return; }
+      if (typeof message.id !== 'string' && typeof message.id !== 'number') throw new Error('Invalid server request identity.');
+      const id = message.id;
+      if (this.inbound.has(id)) throw new Error('Repeated active server request identity.');
+      if (!this.handler) { this.send({ id, error: { code: -32601, message: 'No handler for this server request.' } }); return; }
+      this.inbound.add(id);
+      void this.handler(message.method, params).then(result => {
+        if (!this.failure) this.send({ id, result });
+      }, () => {
+        if (!this.failure) this.send({ id, error: { code: -32603, message: 'The client could not complete this request.' } });
+      }).catch(() => {}).finally(() => this.inbound.delete(id));
+      return;
+    }
+    if (typeof message.id !== 'string') throw new Error('Invalid response identity.');
+    const pending = this.pending.get(message.id);
+    if (!pending) return; // A request may have timed out; never attach its late result to another call.
+    this.pending.delete(message.id); pending.clear();
+    if (message.error !== undefined) {
+      const error = record(message.error); pending.reject(new CodexRpcError(typeof error.code === 'number' ? error.code : -32603, typeof error.message === 'string' ? error.message.slice(0, 1000) : undefined));
+    } else if ('result' in message) pending.resolve(message.result);
+    else pending.reject(new Error('Codex response had no result.'));
+  }
+  onRequest(handler: (method: string, params: RpcObject) => Promise<unknown>) { this.handler = handler; }
+  request(method: string, params: RpcObject = {}, options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<unknown> {
+    if (this.failure) return Promise.reject(this.failure);
+    if (options.signal?.aborted) return Promise.reject(new Error('Codex request cancelled before dispatch.'));
+    const id = `ada-${++this.sequence}`;
+    return new Promise((resolve, reject) => {
+      const stop = (message: string) => {
+        const pending = this.pending.get(id); if (!pending) return;
+        this.pending.delete(id); pending.clear(); reject(new Error(message));
+      };
+      const timer = setTimeout(() => stop('Codex request timed out; its dispatch outcome may be unknown.'), options.timeoutMs ?? 30_000);
+      const abort = () => stop('Codex request cancelled; its dispatch outcome may be unknown.');
+      options.signal?.addEventListener('abort', abort, { once: true });
+      this.pending.set(id, { resolve, reject, clear: () => { clearTimeout(timer); options.signal?.removeEventListener('abort', abort); } });
+      try { this.send({ id, method, params }); } catch { stop('Codex request could not be written.'); }
+    });
+  }
+  async initialize() {
+    const result = await this.request('initialize', { clientInfo: { name: 'ada', title: 'Ada', version: '0.1.0' }, capabilities: { experimentalApi: true } });
+    this.send({ method: 'initialized' }); return record(result);
+  }
+  async close() {
+    if (!this.failure) this.child.stdin.end();
+    const timer = setTimeout(() => this.child.kill(), 2000);
+    try { await this.exited; } finally { clearTimeout(timer); }
+  }
+}
+
+export async function codexExecutable() {
+  const installed = join(process.env.LOCALAPPDATA ?? '', 'Programs/OpenAI/Codex/bin/codex.exe');
+  try { await access(installed); return installed; } catch { return 'codex'; }
+}
+export async function launchCodex(cwd: string) {
+  const env = { ...process.env };
+  delete env.OPENAI_API_KEY;
+  const client = new CodexClient({ executable: await codexExecutable(), arguments: ['app-server', '--stdio'], cwd, env });
+  try { await client.initialize(); return client; } catch (error) { await client.close(); throw error; }
+}

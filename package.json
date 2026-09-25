@@ -19,7 +19,9 @@
     "test:layout": "node scripts/test-layout.mjs",
     "start": "node scripts/start.mjs",
     "package": "npm run build && node scripts/package.mjs",
-    "evaluate:conversation": "npm run build && node dist/tests/evaluate-conversation.cjs"
+    "evaluate:conversation": "npm run build && node dist/tests/evaluate-conversation.cjs",
+    "check:codex": "npm run build && node dist/tests/check-codex.cjs",
+    "evaluate:codex": "npm run build && node dist/tests/evaluate-codex.cjs"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

@@ -33,12 +33,16 @@ An embedding generation fixes its model and dimensions. SQLite retains that asso
 
 Offline fixtures cover fragmentation, repeated accounting, protocol errors, tool argument validation, continuation preservation, vision-request validation, explicit free-route admission, concurrent request identity, interrupted-attempt recovery, embedding validation and generation identity, and actual Windows DPAPI round trips.
 
-The packaged Windows checks cover the picker, its locally bundled icons, stable keyboard focus during metadata refresh, narrow layout, saved-input dismissal/restoration, and the reported error alignment and manual-resize failures. Public catalog requests were checked. No real account inference, tool-use continuation, vision request, or paid embedding request has been verified.
+The packaged Windows checks cover the picker, its locally bundled icons, stable keyboard focus during metadata refresh, narrow layout, saved-input dismissal/restoration, and the reported error alignment and manual-resize failures. Public catalog requests and live GLM conversation interpretation were checked. The live conversation suite retains a quoted-command schema failure; those results do not establish broad model reliability. Vision and paid embedding inference remain unverified.
 
-The owner's older detached server still needs an upgrade. Its authenticated health endpoint works, but `/v1/models` returns 404. A consistent local database checkpoint was created before attempting replacement. Automatic approval review rejected the process replacement with only "blocked by policy"; the legacy process was left running. Current verification uses isolated temporary data. A supported server update/handoff remains work for runtime recovery.
+Earlier automatic approval review rejected replacement of the owner's running process. The later running server exposes the model API and was used for isolated conversation inference checks. Newly built changes have not been activated in that process. Packaged runtime checks use temporary data; a supported update/handoff remains work for runtime recovery.
 
 Work owns bounded retries with separate attempt identities, cancellation checks, and accounting. Each transport invocation records one attempt. Remaining integration work includes provider changes and persistent accounting reconciliation after a restart. The relevant recovery and memory quality tickets remain open. A successful model test alone does not validate those pipelines.
 
 ## Zen direct access
 
 Ada also implements the native Zen Responses protocol for the exact limited free Muse Spark contributor route. Credentials, admission evidence, privacy acceptance, native continuation, and billing holds are separate from OpenRouter. See [the implementation evidence and remaining acceptance work](../research/zen-implementation.md). Live account inference and tool continuation remain unverified; public zero-price evidence does not establish a provider-enforced spending cap.
+
+## Codex subscription access
+
+The [Codex client and conformance report](../research/codex-implementation.md) records a successful GPT-6-Astra subscription tool round trip, steering, interruption and persisted-thread reconciliation. Parent-task integration and complete control validation remain open. It is not advertised as a direct model route.

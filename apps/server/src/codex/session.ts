@@ -1,0 +1,162 @@
+import { CodexClient, record, type RpcObject } from './client.ts';
+import { discoverCodex, requestedCodexModel } from './discovery.ts';
+import type { ToolSchema } from '../models/request.ts';
+import Ajv from 'ajv';
+
+// These are per-thread overrides; Ada never edits the owner's Codex settings.
+export const minimalCodexConfig: RpcObject = {
+  'features.shell_tool': false, 'features.unified_exec': false, 'features.shell_snapshot': false,
+  'features.apps': false, 'features.plugins': false, 'features.remote_plugin': false,
+  'features.hooks': false, 'features.multi_agent': false, 'features.multi_agent_v2': false,
+  'features.memories': false, 'features.goals': false, 'features.computer_use': false,
+  'features.browser_use': false, 'features.browser_use_external': false, 'features.in_app_browser': false,
+  'features.image_generation': false, 'features.view_image': false, 'features.code_mode_host': false,
+  'features.skill_search': false, 'features.skill_mcp_dependency_install': false,
+  'skills.include_instructions': false, 'web_search': 'disabled', 'project_doc_max_bytes': 0,
+};
+export type CodexTurn = {
+  threadId: string; turnId: string; status: string; text: string;
+  itemTypes: string[]; compacted: boolean; errorCode: string | null;
+  usage: { inputTokens: number | null; outputTokens: number | null; totalTokens: number | null; billing: 'subscription'; cost: null };
+};
+type ToolHandler = (name: string, args: RpcObject, identity: { threadId: string; turnId: string; callId: string }) => Promise<unknown>;
+
+/** Controlled Codex delegation, deliberately separate from Ada's direct model transport. */
+export class CodexSession {
+  private threadId?: string;
+  private activeTurn?: string;
+  private readonly completed = new Map<string, CodexTurn>();
+  private readonly toolCalls = new Map<string, { fingerprint: string; result: Promise<unknown> }>();
+  private readonly texts = new Map<string, string>();
+  private readonly itemTypes = new Set<string>();
+  private compacted = false;
+  private totals: { inputTokens: number; outputTokens: number; totalTokens: number } | null = null;
+  private baseline: typeof this.totals = null;
+  private usage: CodexTurn['usage'] = { inputTokens: null, outputTokens: null, totalTokens: null, billing: 'subscription', cost: null };
+  private waiter?: { resolve(value: CodexTurn): void; reject(error: Error): void };
+  private closed = false;
+  private disconnected = false;
+  private readonly onDisconnect = () => { this.disconnected = true; this.waiter?.reject(new Error('Codex disconnected; the turn needs reconciliation.')); };
+  private readonly notification = (method: string, params: RpcObject) => {
+    if (params.threadId !== this.threadId) return;
+    if (method === 'turn/started' && this.activeTurn === 'starting') {
+      const turn = record(params.turn); if (typeof turn.id === 'string') this.activeTurn = turn.id;
+    }
+    if (typeof params.turnId === 'string' && params.turnId !== this.activeTurn) return;
+    if (method === 'thread/tokenUsage/updated') {
+      const raw = record(record(params.tokenUsage).total);
+      const n = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+      if (n(raw.inputTokens) && n(raw.outputTokens) && n(raw.totalTokens)) {
+        const totals = { inputTokens: raw.inputTokens as number, outputTokens: raw.outputTokens as number, totalTokens: raw.totalTokens as number };
+        if (this.baseline && totals.inputTokens >= this.baseline.inputTokens && totals.outputTokens >= this.baseline.outputTokens && totals.totalTokens > this.baseline.totalTokens) {
+          this.usage = { inputTokens: totals.inputTokens - this.baseline.inputTokens, outputTokens: totals.outputTokens - this.baseline.outputTokens,
+            totalTokens: totals.totalTokens - this.baseline.totalTokens, billing: 'subscription', cost: null };
+        }
+        this.totals = totals;
+      }
+    }
+    if (method === 'thread/compacted') this.compacted = true;
+    if (method === 'item/agentMessage/delta' && typeof params.itemId === 'string' && typeof params.delta === 'string') {
+      this.texts.set(params.itemId, (this.texts.get(params.itemId) ?? '') + params.delta);
+    }
+    if (method === 'item/started' || method === 'item/completed') {
+      const item = record(params.item);
+      if (typeof item.type === 'string') this.itemTypes.add(item.type);
+      if (item.type === 'contextCompaction') this.compacted = true;
+      if (item.type === 'agentMessage' && typeof item.id === 'string' && typeof item.text === 'string') this.texts.set(item.id, item.text);
+    }
+    if (method === 'turn/completed') {
+      const turn = record(params.turn);
+      if (typeof turn.id !== 'string' || typeof turn.status !== 'string') return;
+      const error = turn.error ? record(turn.error) : null;
+      const result: CodexTurn = { threadId: this.threadId!, turnId: turn.id, status: turn.status, text: [...this.texts.values()].join('\n'),
+        itemTypes: [...this.itemTypes], compacted: this.compacted, usage: { ...this.usage },
+        errorCode: typeof error?.codexErrorInfo === 'string' ? error.codexErrorInfo : error ? 'codex_turn_error' : null };
+      if (turn.id !== this.activeTurn && this.activeTurn !== 'starting') return;
+      this.completed.set(turn.id, result);
+      if (turn.id === this.activeTurn) this.waiter?.resolve(result);
+    }
+  };
+  constructor(private readonly client: CodexClient) {
+    client.on('notification', this.notification); client.on('disconnect', this.onDisconnect);
+  }
+  start(cwd: string, instructions: string, tools: ToolSchema[], handler: ToolHandler) { return this.open(cwd, instructions, tools, handler); }
+  resume(threadId: string, cwd: string, instructions: string, tools: ToolSchema[], handler: ToolHandler) { return this.open(cwd, instructions, tools, handler, threadId); }
+  private async open(cwd: string, instructions: string, tools: ToolSchema[], handler: ToolHandler, resumeId?: string) {
+    if (this.threadId) throw new Error('This Codex session already has a thread.');
+    const discovery = await discoverCodex(this.client);
+    if (discovery.account !== 'chatgpt' || !discovery.listed || discovery.quota.ordinaryUsageAllowed === false) throw new Error('The requested Codex subscription route is unavailable.');
+    const effective = record(await this.client.request('config/read', { includeLayers: false }));
+    const config = record(effective.config);
+    const servers = config.mcp_servers && typeof config.mcp_servers === 'object' ? Object.keys(record(config.mcp_servers)) : [];
+    if (servers.some(name => !/^[a-zA-Z0-9_-]+$/.test(name))) throw new Error('An inherited MCP server name cannot be disabled through this adapter.');
+    const overrides = { ...minimalCodexConfig, ...Object.fromEntries(servers.map(name => [`mcp_servers.${name}.enabled`, false])) };
+    const validators = new Map(tools.map(tool => [tool.function.name, new Ajv({ strict: false }).compile(tool.function.parameters)]));
+    this.client.onRequest(async (method, params) => {
+      if (this.closed || method !== 'item/tool/call' || params.threadId !== this.threadId || typeof params.turnId !== 'string' || typeof params.callId !== 'string' || typeof params.tool !== 'string' || params.namespace || params.turnId !== this.activeTurn) throw new Error('Unowned Codex request.');
+      const validate = validators.get(params.tool), args = record(params.arguments);
+      if (!validate || !validate(args)) return { contentItems: [{ type: 'inputText', text: 'The tool request did not match an available tool.' }], success: false };
+      const key = `${params.turnId}:${params.callId}`, fingerprint = JSON.stringify({ name: params.tool, args });
+      const prior = this.toolCalls.get(key);
+      if (prior) {
+        if (prior.fingerprint !== fingerprint) throw new Error('A Codex call identity changed its arguments.');
+        return prior.result;
+      }
+      const identity = { threadId: this.threadId!, turnId: params.turnId, callId: params.callId };
+      const result = (async () => {
+        try { return { contentItems: [{ type: 'inputText', text: JSON.stringify(await handler(params.tool as string, args, identity)) }], success: true }; }
+        catch { return { contentItems: [{ type: 'inputText', text: 'The tool did not complete. Reconcile its observed outcome before repeating an effect.' }], success: false }; }
+      })();
+      this.toolCalls.set(key, { fingerprint, result });
+      return result;
+    });
+    const started = record(await this.client.request(resumeId ? 'thread/resume' : 'thread/start', { cwd, model: requestedCodexModel, modelProvider: 'openai',
+      ...(resumeId ? { threadId: resumeId } : { allowProviderModelFallback: false, environments: [], selectedCapabilityRoots: [],
+        dynamicTools: tools.map(tool => ({ type: 'function', name: tool.function.name, description: tool.function.description, inputSchema: tool.function.parameters })) }),
+      sandbox: 'read-only', approvalPolicy: 'never', baseInstructions: instructions, developerInstructions: '', config: overrides,
+    }));
+    const thread = record(started.thread);
+    if (started.model !== requestedCodexModel || started.modelProvider !== 'openai' || typeof thread.id !== 'string') throw new Error('Codex changed the requested route.');
+    if (resumeId && thread.id !== resumeId) throw new Error('Codex resumed a different thread.');
+    if (resumeId && Array.isArray(thread.turns) && thread.turns.some(value => record(value).status === 'inProgress')) throw new Error('Codex still has active work. Reconcile or interrupt that turn before resuming.');
+    this.threadId = thread.id;
+    this.totals = resumeId ? null : { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+    return { threadId: thread.id, model: started.model, sandbox: started.sandbox, instructionSources: started.instructionSources ?? [], discovery };
+  }
+  async run(text: string) {
+    if (!this.threadId || this.activeTurn || this.closed || this.disconnected) throw new Error('Codex session is not ready for a turn.');
+    this.baseline = this.totals ? { ...this.totals } : null;
+    this.completed.clear(); this.toolCalls.clear();
+    this.texts.clear(); this.itemTypes.clear(); this.compacted = false;
+    this.usage = { inputTokens: null, outputTokens: null, totalTokens: null, billing: 'subscription', cost: null };
+    // Reserve the session while turn/start is in flight; completion can arrive before its response.
+    this.activeTurn = 'starting';
+    try {
+      const response = record(await this.client.request('turn/start', { threadId: this.threadId, input: [{ type: 'text', text }], model: requestedCodexModel, effort: 'medium', serviceTierForTurn: 'default' }));
+      const turn = record(response.turn);
+      if (typeof turn.id !== 'string') throw new Error('Codex returned no turn identity.');
+      this.activeTurn = turn.id;
+      if (this.disconnected) throw new Error('Codex disconnected; the turn needs reconciliation.');
+      const completed = this.completed.get(turn.id);
+      return completed ?? await new Promise<CodexTurn>((resolve, reject) => { this.waiter = { resolve, reject }; });
+    } finally { this.waiter = undefined; this.activeTurn = undefined; }
+  }
+  async steer(text: string) {
+    if (!this.threadId || !this.activeTurn || this.activeTurn === 'starting') throw new Error('There is no active Codex turn to steer.');
+    return this.client.request('turn/steer', { threadId: this.threadId, expectedTurnId: this.activeTurn, input: [{ type: 'text', text }] });
+  }
+  async interrupt() {
+    if (!this.threadId || !this.activeTurn || this.activeTurn === 'starting') throw new Error('There is no acknowledged Codex turn to interrupt.');
+    return this.client.request('turn/interrupt', { threadId: this.threadId, turnId: this.activeTurn });
+  }
+  async read() {
+    if (!this.threadId) throw new Error('There is no Codex thread to reconcile.');
+    return this.client.request('thread/read', { threadId: this.threadId, includeTurns: true });
+  }
+  async close() {
+    this.closed = true;
+    if (this.activeTurn && this.activeTurn !== 'starting') await this.interrupt().catch(() => {});
+    await this.client.close();
+    this.client.off('notification', this.notification); this.client.off('disconnect', this.onDisconnect);
+  }
+}
