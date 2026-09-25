@@ -17,7 +17,7 @@ export function processEnvironment(): Record<string, string> {
 /** Owns only the launched process tree. A successful exit is not a verified task outcome. */
 export class WindowsProcess {
   constructor(private readonly helper = join(__dirname, 'AdaJob.exe'), private readonly outputLimit = 4_000_000) {}
-  async run(request: ProcessRequest, signal: AbortSignal, authorizeResume: () => Promise<boolean>): Promise<ProcessOutcome> {
+  async run(request: ProcessRequest, signal: AbortSignal, authorizeResume: () => Promise<boolean>, onOutput?: (channel: 'stdout' | 'stderr', text: string) => void): Promise<ProcessOutcome> {
     if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(request.attempt) || !isAbsolute(request.executable) || !isAbsolute(request.cwd) ||
       !request.arguments.every(value => typeof value === 'string' && !value.includes('\0'))) throw new Error('Invalid process request.');
     const result: ProcessOutcome = { outcome: 'uncertain', started: false, released: false, exitCode: null, stdout: '', stderr: '', outputBytes: 0, truncated: false };
@@ -55,7 +55,9 @@ export class WindowsProcess {
           const bytes = Buffer.from(event.data, 'base64'); result.outputBytes += bytes.length;
           const keep = bytes.subarray(0, Math.max(0, this.outputLimit - retained)); retained += keep.length;
           result.truncated ||= keep.length < bytes.length;
-          result[event.channel] += decoders[event.channel].write(keep);
+          const decoded = decoders[event.channel].write(keep);
+          result[event.channel] += decoded;
+          try { onOutput?.(event.channel, decoded); } catch { fail('Process output consumer failed.'); }
         } else if (event.kind === 'finished' && prepared && event.released === true && event.activeProcesses === 0 && Number.isSafeInteger(event.exitCode)) {
           terminal = true; result.released = true; result.exitCode = event.exitCode!;
           result.outcome = event.cancelled ? 'cancelled' : 'exited';

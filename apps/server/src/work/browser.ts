@@ -1,7 +1,8 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { chromium, type Browser, type BrowserContext, type Page, type ElementHandle } from 'playwright-core';
+import { type Browser, type BrowserContext, type Page, type ElementHandle } from 'playwright-core';
 import type { ToolSchema } from '../models/request.ts';
 import type { ToolExecution } from './tools.ts';
+import { launchOwnedBrowser, type OwnedBrowser } from './browser-owner.ts';
 
 const string = { type: 'string', minLength: 1 };
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
@@ -17,7 +18,7 @@ export const browserTools = [
 ];
 export const browserToolNames = new Set(browserTools.map(tool => tool.function.name));
 type Target = { handle: ElementHandle<HTMLElement | SVGElement>; fingerprint: string };
-type Session = { browser: Browser; context: BrowserContext; page: Page; id: string; observation?: string; url?: string; targets: Map<string, Target> };
+type Session = { browser: Browser; close(): Promise<void>; context: BrowserContext; page: Page; id: string; observation?: string; url?: string; targets: Map<string, Target> };
 export type BrowserObservation = {
   id: string; session: string; observedAt: string; url: string; title: string; text: string;
   targets: { id: string; tag: string; role: string; name: string; type: string }[]; targetsTruncated: boolean;
@@ -35,10 +36,10 @@ const digest = (value: string) => createHash('sha256').update(value).digest('hex
 /** Browser handles never cross task boundaries or survive a runtime restart. */
 export class BrowserTools {
   private readonly sessions = new Map<string, Session>();
-  constructor(private readonly launch: () => Promise<Browser> = () => chromium.launch({ channel: 'msedge', headless: true })) {}
+  constructor(private readonly launch: () => Promise<Browser | OwnedBrowser> = () => launchOwnedBrowser()) {}
   async close(taskId: string) {
     const session = this.sessions.get(taskId); if (!session) return;
-    await session.browser.close();
+    await session.close();
     if (this.sessions.get(taskId) === session) this.sessions.delete(taskId);
   }
   async closeAll() { await Promise.all([...this.sessions.keys()].map(id => this.close(id))); }
@@ -46,7 +47,8 @@ export class BrowserTools {
   private async session(taskId: string) {
     const current = this.sessions.get(taskId); if (current && current.browser.isConnected() && !current.page.isClosed()) return current;
     await this.close(taskId);
-    const browser = await this.launch();
+    const launched = await this.launch(), owned = 'browser' in launched ? launched : { browser: launched, close: () => launched.close() };
+    const { browser } = owned;
     try {
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: false, serviceWorkers: 'block' });
       context.setDefaultTimeout(10_000); context.setDefaultNavigationTimeout(30_000);
@@ -54,10 +56,10 @@ export class BrowserTools {
       // Unrequested popups have no target identity and cannot become the active page.
       context.on('page', popup => { if (popup !== page) void popup.close().catch(() => {}); });
       page.on('dialog', dialog => { void dialog.dismiss().catch(() => {}); });
-      const session: Session = { browser, context, page, id: randomUUID(), targets: new Map() };
+      const session: Session = { browser, close: () => owned.close(), context, page, id: randomUUID(), targets: new Map() };
       page.on('framenavigated', frame => { if (frame === page.mainFrame()) { session.observation = undefined; session.targets.clear(); } });
       this.sessions.set(taskId, session); return session;
-    } catch (error) { await browser.close(); throw error; }
+    } catch (error) { await owned.close(); throw error; }
   }
   private async observe(session: Session, targetOffset = 0) {
     session.observation = undefined;

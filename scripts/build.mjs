@@ -8,6 +8,7 @@ await buildNative();
 await mkdir('dist/desktop/renderer', { recursive: true });
 await build({ ...common, entryPoints: ['apps/server/src/main.ts', 'apps/server/src/worker.ts'], outdir: 'dist/server', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['apps/server/src/text-worker.ts'], outfile: 'dist/server/text-worker.cjs' });
+await build({ ...common, entryPoints: ['apps/server/src/browser-host.ts'], outfile: 'dist/server/browser-host.cjs', external: ['playwright-core'] });
 await build({ ...common, entryPoints: ['apps/desktop/src/main.ts', 'apps/desktop/src/preload.ts', 'apps/desktop/src/navigation-preload.ts'], outdir: 'dist/desktop', outExtension: { '.js': '.cjs' }, external: ['electron'] });
 await build({ bundle: true, platform: 'browser', target: 'chrome148', entryPoints: ['apps/desktop/src/renderer/main.tsx'], outfile: 'dist/desktop/renderer/renderer.js', loader: { '.svg': 'dataurl' }, define: { 'process.env.NODE_ENV': '"production"' }, minify: true, sourcemap: true });
 await copyFile('apps/server/src/migration.sql', 'dist/server/migration.sql');
@@ -29,6 +30,10 @@ if (tests.length) {
   await build({ ...common, entryPoints: tests.filter(name => name.endsWith('.test.ts')).map(name => `tests/${name}`), outdir: 'dist/tests', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
   await copyFile('dist/server/worker.cjs', 'dist/tests/worker.cjs');
   await copyFile('dist/server/text-worker.cjs', 'dist/tests/text-worker.cjs');
+  await copyFile('dist/server/browser-host.cjs', 'dist/tests/browser-host.cjs');
+  await copyFile('dist/server/AdaJob.exe', 'dist/tests/AdaJob.exe');
+  await copyFile('dist/server/AdaJob.exe.config', 'dist/tests/AdaJob.exe.config');
+  await build({ ...common, entryPoints: ['tests/fixtures/browser-owner-crash.ts'], outfile: 'dist/tests/browser-owner-crash.cjs', external: ['playwright-core'] });
   await copyFile('apps/server/src/migration.sql', 'dist/tests/migration.sql');
   await copyFile('apps/server/src/migration-2.sql', 'dist/tests/migration-2.sql');
   await copyFile('apps/server/src/migration-3.sql', 'dist/tests/migration-3.sql');

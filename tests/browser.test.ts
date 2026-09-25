@@ -10,6 +10,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve, basename } from 'node:path';
 import { KnowledgeAssets } from '../apps/server/src/knowledge/assets.ts';
+import { spawn } from 'node:child_process';
 
 async function fixture() {
   let effects = 0;
@@ -122,4 +123,31 @@ test('Stop during browser startup closes the late-created session', { timeout: 3
     await launching; abort.abort(); release();
     assert.equal((await pending).outcome, 'cancelled'); assert.equal(browser?.isConnected(), false);
   } finally { release(); await tools.closeAll(); }
+});
+
+test('abrupt owner-process death stops the owned browser from running page effects', { timeout: 30000 }, async () => {
+  let heartbeats = 0;
+  const server = createServer((request, response) => {
+    if (request.url === '/heartbeat') { heartbeats++; response.end('ok'); }
+    else { response.setHeader('content-type', 'text/html'); response.end('<script>setInterval(()=>fetch("/heartbeat"),40)</script>'); }
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const child = spawn(process.execPath, [join(__dirname, 'browser-owner-crash.cjs'), `http://127.0.0.1:${(server.address() as AddressInfo).port}`], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
+  try {
+    await new Promise<void>((resolve, reject) => {
+      let output = '';
+      child.stdout.on('data', chunk => { output += chunk; if (output.includes('ready\n')) resolve(); });
+      child.once('exit', () => reject(new Error('The browser owner exited before readiness.')));
+      child.once('error', reject);
+    });
+    await new Promise(resolve => setTimeout(resolve, 250)); assert.ok(heartbeats > 1);
+    // This is the disposable fixture process created above, never the running Ada application.
+    child.kill(); await exited;
+    await new Promise(resolve => setTimeout(resolve, 500)); const afterCrash = heartbeats;
+    await new Promise(resolve => setTimeout(resolve, 500)); assert.equal(heartbeats, afterCrash);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) { child.kill(); await exited; }
+    server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });
