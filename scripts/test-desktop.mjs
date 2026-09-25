@@ -160,7 +160,7 @@ try {
     await desktop.evaluate(async ({ BrowserWindow }, backdropColor) => {
       const view = BrowserWindow.getAllWindows().find(window => window.getTitle() === 'Ada');
       const bounds = view.getBounds();
-      const backdrop = new BrowserWindow({ ...bounds, x: bounds.x - 24, y: bounds.y - 24, width: bounds.width + 48, height: bounds.height + 48,
+      const backdrop = new BrowserWindow({ ...bounds, x: bounds.x - 92, y: bounds.y - 24, width: bounds.width + 116, height: bounds.height + 48,
         title: 'Ada test backdrop', frame: false, backgroundColor: backdropColor, webPreferences: { sandbox: true } });
       await backdrop.loadURL('data:text/html,<html><title>Ada test backdrop</title></html>');
       backdrop.setBackgroundColor(backdropColor);
@@ -171,7 +171,9 @@ try {
     await page.screenshot({ path: join(screenshotDirectory, `glass-${name}.png`) });
     const composed = await desktop.evaluate(async ({ BrowserWindow, desktopCapturer, screen, nativeTheme }) => {
       const view = BrowserWindow.getAllWindows().find(window => window.getTitle() === 'Ada');
-      const bounds = view.getBounds();
+      const ownerBounds = view.getBounds();
+      const railBounds = BrowserWindow.getAllWindows().find(window => window.getTitle() === 'Ada navigation').getBounds();
+      const bounds = { x: railBounds.x, y: ownerBounds.y, width: ownerBounds.x + ownerBounds.width - railBounds.x, height: Math.max(ownerBounds.height, railBounds.height) };
       const display = screen.getDisplayMatching(bounds);
       const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: {
         width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) } });

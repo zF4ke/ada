@@ -321,9 +321,47 @@ try {
   await rail.getByRole('button', { name: 'Conversation', exact: true }).click();
   await page.getByRole('list', { name: 'Conversation', exact: true }).waitFor();
   assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');
+  assert.equal(await page.locator('.navigation-rail, .view-navigation').count(), 0, 'No navigation tabs remain in the main window');
+  assert.equal(await rail.evaluate(() => typeof window.ada), 'undefined', 'Rail has no conversation/model bridge');
+  const railGeometry = await desktop.evaluate(({ BrowserWindow, screen }) => {
+    const owner = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
+    const rail = BrowserWindow.getAllWindows().find(view => view.webContents.getURL().endsWith('?navigation'));
+    const original = owner.getBounds();
+    owner.setPosition(original.x + 25, original.y + 18);
+    const moved = owner.getBounds(), follower = rail.getBounds();
+    const area = screen.getDisplayMatching(moved).workArea;
+    owner.setPosition(area.x, moved.y);
+    const edge = { owner: owner.getBounds(), rail: rail.getBounds(), area };
+    owner.setBounds(original);
+    return { gap: moved.x - follower.x - follower.width, aligned: moved.y === follower.y, edge, parent: rail.getParentWindow() === owner };
+  });
+  assert.equal(railGeometry.gap, 12); assert.equal(railGeometry.aligned, true); assert.equal(railGeometry.parent, true);
+  assert.ok(railGeometry.edge.rail.x >= railGeometry.edge.area.x, 'Rail remains reachable at the display edge');
+  assert.equal(railGeometry.edge.owner.x - railGeometry.edge.rail.x - railGeometry.edge.rail.width, 12);
+  await rail.getByRole('button', { name: 'Conversation', exact: true }).focus();
+  await rail.keyboard.press('ArrowDown');
+  assert.equal(await rail.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Tasks');
+  await rail.keyboard.press('Enter');
+  await page.getByRole('region', { name: 'Tasks', exact: true }).waitFor();
+  await page.reload();
+  await page.getByRole('region', { name: 'Tasks', exact: true }).waitFor();
+  await rail.reload();
+  await rail.waitForFunction(() => document.querySelector('[aria-current]')?.getAttribute('aria-label') === 'Tasks');
+  await rail.getByRole('button', { name: 'Costs', exact: true }).click();
+  await page.getByRole('heading', { name: 'Costs', exact: true }).waitFor();
+  await rail.keyboard.press('Escape');
+  assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.webContents.getURL()), 'ada://app/index.html');
+  await page.getByRole('button', { name: 'Hide Ada', exact: true }).click();
+  for (let check = 0; check < 40 && await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(view => view.isVisible())); check++) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(view => view.isVisible())), false, 'Both windows hide together');
+  await desktop.evaluate(({ BrowserWindow }) => { const owner = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html'); owner.show(); owner.focus(); });
+  assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every(view => view.isVisible())), true, 'Both windows reopen together');
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL().endsWith('?navigation')).close());
+  for (let check = 0; check < 40 && await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(view => view.isVisible())); check++) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 2, 'Closing the rail dismisses Ada without destroying navigation');
   console.log('Costs, navigation, picker motion, selection, dropdown keyboard/placement, note gutters, reduced motion, draft continuity and manual resize passed.');
 } catch (error) {
-  if (desktop) await (await desktop.firstWindow()).screenshot({ path: 'tmp/desktop/layout-failure.png' }).catch(() => {});
+  if (desktop) await desktop.windows().find(view => view.url() === 'ada://app/index.html')?.screenshot({ path: 'tmp/desktop/layout-failure.png' }).catch(() => {});
   throw error;
 } finally {
   if (desktop) await desktop.close();

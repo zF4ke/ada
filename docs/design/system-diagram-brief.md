@@ -5,6 +5,8 @@ Owner references, supplied 2026-09-25:
 - [Boundaries and numbered flow](references/system-map-boundaries.png)
 - [Grouped systems and labelled connections](references/system-map-connections.png)
 
+Defer diagram creation until implementation is complete. The owner explicitly requested attractive icons, colors and presentation styling.
+
 The owner wants one large, presentation-quality map that makes the complete Ada system understandable. Borrow the clear grouping, icons, boundaries and connections, not the AWS architecture or its product names. Keep text concise and legible. Apply the shared unslop writing guidance.
 
 Show the actual client, standalone server, conversation intake, memory and retrieval, task coordination, models, tools, toolkit programs, storage, accounting and recovery. Clearly mark planned or unverified systems. Number example paths through the map and accompany it with readable walkthroughs for quiet notes, later retrieval, delegated work and model/tool calls. Include self-improvement and autonomous work according to their eventual implemented design.

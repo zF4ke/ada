@@ -152,9 +152,11 @@ Keep pending controls distinct from committed intent. Show "Stop pending" while 
 
 ### Navigation and costs
 
-Conversation, Tasks, and Costs now share a compact navigation control beside the model selector. Labels collapse to accessible, titled icons at narrow widths. One measured highlight follows selection with the shared spring and tracks responsive resizing. The composer stays mounted; switching views preserves its draft and task target. Discussing a task returns to Conversation. The model selector still opens model and memory-search configuration.
+Conversation, Tasks, and Costs live in a detached vertical glass rail on the left, as the owner requested. The rail is a native child window, 56 logical pixels wide and 164 high, separated from the launcher by a 12px desktop gap. It uses the same material and system transparency fallback. Windows owns both outer edges and shadows. There is no invisible rectangle spanning the gap and no navigation tab strip inside the launcher.
 
-The owner's detached left rail remains a proposed alternative. The current navigation stays inside the native window. A detached version needs coordinated focus, movement, hiding, display-edge and scaling checks; it is not implemented or accepted yet.
+The rail follows native movement and resizing, reserves space at the display edge, and hides or minimizes with the launcher. It has no separate taskbar entry. Reopening it does not steal focus from the composer. Arrow keys move between the named icon controls; Enter selects and Escape returns focus to the main window. A vertical spring highlight indicates the selected view and respects reduced motion. View selection survives renderer reloads through one main-process state. The composer remains mounted, preserving its draft and task target. The model selector still opens model and memory-search configuration.
+
+Packaged checks cover actual movement, left-edge placement, hide/reopen, close-as-dismiss, renderer reload, keyboard selection, draft continuity, warm/cool native backdrops and the bounded resize behavior. Mixed-DPI, multi-monitor hardware and sleep/resume still require the wider Windows acceptance run.
 
 Costs shows today's observed spend, total recorded spend, and a model breakdown, including memory indexing and search. Today starts at the desktop's local midnight. Attribute requests to their start date. Count each retained attempt once, including connection checks and failed or interrupted attempts; late accounting updates its existing entry. Never count missing accounting as a free call. Show pending and unknown counts alongside the totals. A dash means requests exist but none has a known cost; an empty ledger shows zero and a short empty state.
 

@@ -27,8 +27,9 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
       const bounds = owner.getBounds(), area = screen.getDisplayMatching(bounds).workArea;
       // Reserve room on the left. The launcher remains within the same display.
       const minimumX = area.x + width + gap;
-      const x = Math.max(minimumX, Math.min(bounds.x, area.x + area.width - Math.min(bounds.width, area.width - width - gap)));
-      if (x !== bounds.x) owner.setPosition(x, bounds.y);
+      const ownerWidth = Math.min(bounds.width, Math.max(owner.getMinimumSize()[0]!, area.width - width - gap));
+      const x = Math.max(minimumX, Math.min(bounds.x, area.x + area.width - ownerWidth));
+      if (x !== bounds.x || ownerWidth !== bounds.width) owner.setBounds({ ...bounds, x, width: ownerWidth });
       const next = { x: x - width - gap, y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)), width, height };
       const current = rail.getBounds();
       if (Object.keys(next).some(key => next[key as keyof typeof next] !== current[key as keyof typeof next])) rail.setBounds(next);
