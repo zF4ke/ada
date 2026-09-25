@@ -30,19 +30,20 @@ export function imageResult(attempt: ModelAttempt): ToolExecution {
 export class ImageInspector {
   constructor(private readonly persistence: Persistence, private readonly directory: string,
     private readonly models: Pick<ModelService, 'invoke' | 'attempt'> & Partial<Pick<ModelService, 'state'>>) {}
-  available() {
+  available(parentModel?: string) {
     const state = this.models.state?.();
+    const freeOnly = parentModel !== undefined && state?.configuration.routes.find(route => route.model === parentModel)?.charging !== 'paid';
     return state?.configuration.routes.flatMap(route => {
       const metadata = state.catalog.find(model => model.id === route.model);
-      return metadata && !metadata.error && metadata.modalities.includes('image') ? [{ model: route.model, name: metadata.name, charging: route.charging }] : [];
+      return metadata && !metadata.error && metadata.modalities.includes('image') && (!freeOnly || route.charging === 'free') ? [{ model: route.model, name: metadata.name, charging: route.charging }] : [];
     }) ?? [];
   }
-  async inspect(taskId: string, attemptId: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>): Promise<ToolExecution> {
+  async inspect(taskId: string, attemptId: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>, parentModel = args.model as string): Promise<ToolExecution> {
     const record = await this.persistence.knowledge('inspect', args.recordId as string, args.revisionId as string);
     if (record?.content.kind !== 'asset') throw new Error('That image revision is unavailable.');
     const prior = await this.models.attempt(attemptId);
     if (prior && prior.status !== 'running' && !prior.accountingPending) return imageResult(prior);
-    if (!this.available().some(route => route.model === args.model)) throw new Error('Choose an enabled image-capable model from availableVisionModels. No fallback was used.');
+    if (!this.available(parentModel).some(route => route.model === args.model)) throw new Error('Choose an enabled image-capable model from availableVisionModels. A free task cannot switch to paid image inference. No fallback was used.');
     const asset = record.content;
     if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(asset.mediaType) || asset.bytes > 20_000_000) throw new Error('Use a PNG, JPEG, WebP, or GIF image up to 20 MB.');
     const bytes = await new KnowledgeAssets(this.directory, this.persistence).read(asset.hash, asset.bytes);

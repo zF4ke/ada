@@ -168,7 +168,7 @@ export class WorkCoordinator extends EventEmitter {
     let current = false;
     if (activation) try { await this.persistence.context('assert', task.id, activation.id); current = true; } catch { /* The offer supplies the material to reconsider. */ }
     const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${knowledgeInstructions}\n${writing}` }, { role: 'user', content: task.goal }, ...state.messages,
-      { role: 'user', content: JSON.stringify({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, availableVisionModels: this.images?.available() ?? [], knowledge: current ? { activation } : { knowledgeOffer: offer }, originalRequest: offer.source }) }];
+      { role: 'user', content: JSON.stringify({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, availableVisionModels: this.images?.available(task.model) ?? [], knowledge: current ? { activation } : { knowledgeOffer: offer }, originalRequest: offer.source }) }];
     const request = { model: task.model, messages, tools: [...workTools, ...knowledgeTools, knowledgeWriteTool, ...delegationTools], sessionId: task.id };
     const key = `model:${state.step}`;
     let attempt = await this.persistence.work('operation', task.id, key);
@@ -345,7 +345,7 @@ export class WorkCoordinator extends EventEmitter {
             execution = await this.images.inspect(task.id, attempt.id, proposal.arguments, signal, async () => {
               if (signal.aborted) return false;
               await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
-            });
+            }, task.model);
           } else if (browserToolNames.has(proposal.name)) execution = await this.tools.browser(this.persistence, task.id, proposal.name, proposal.arguments, signal, async () => {
             if (signal.aborted) return false;
             await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;

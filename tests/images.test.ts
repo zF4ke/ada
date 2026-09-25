@@ -54,6 +54,8 @@ test('unsupported, disabled, missing, and stopped image requests cannot dispatch
     const run = (changes: Record<string, unknown>, authorize = async () => true) => f.inspector.inspect('fixture', randomUUID(), { ...args, ...changes }, new AbortController().signal, authorize);
     await assert.rejects(run({ model: 'text' }), /enabled image-capable/);
     await assert.rejects(run({ model: 'not-enabled' }), /enabled image-capable/);
+    assert.deepEqual(f.inspector.available('text'), []);
+    await assert.rejects(f.inspector.inspect('fixture', randomUUID(), args, new AbortController().signal, async () => true, 'text'), /free task cannot switch/);
     await assert.rejects(run({ revisionId: randomUUID() }), /unavailable/);
     assert.equal((await run({}, async () => false)).outcome, 'cancelled');
     f.state.configuration.routes = [];

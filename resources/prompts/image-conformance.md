@@ -1,0 +1,1 @@
+Read the image. Return one JSON object with the exact visible label in `label`, the number of blue squares in `blueSquares`, and the number of orange circles in `orangeCircles`. Do not add explanatory text.

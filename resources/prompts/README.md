@@ -10,6 +10,7 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 - `model-check.md` is the desktop connection-test request.
 - `tool-correction.md` gives the conversation interpreter one correction attempt after a rejected tool proposal.
 - `image-inspection.md` directs a recorded image analysis through an enabled vision model.
+- `image-conformance.md` asks the live image fixture's questions without disclosing its expected answers.
 
 Keep new system prompts and reusable model instructions here. Dynamic source material stays in typed request data. Tool schemas and their short descriptions stay beside the code that implements their contracts.
 
