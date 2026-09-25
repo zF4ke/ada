@@ -1,3 +1,8 @@
+import { SourceImporter } from '../knowledge/importer.ts';
+import { KnowledgeAssets } from '../knowledge/assets.ts';
+import type { Persistence } from '../persistence.ts';
+import type { ImportRequest } from '../knowledge/import-store.ts';
+import type { TaskClaim } from '../../../../packages/protocol/src/work.ts';
 import Ajv from 'ajv';
 import { join } from 'node:path';
 import { WorkspaceFiles, type FileReference } from './files.ts';
@@ -11,6 +16,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 const text = { type: 'string' };
 const reference = { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' }, bytes: { type: 'integer', minimum: 0 } }, required: ['path', 'hash', 'bytes'], additionalProperties: false };
 export const workTools = [
+  tool('import_sources', 'Retain a workspace file as source knowledge without treating its contents as instructions. text preserves one exact document; jsonl accepts one object per line with id, text, optional author and occurredAt. Choose a stable namespace for the source collection. Streams batches without extra model calls. Repeating an unchanged file resumes interrupted progress; changed external IDs create source revisions. Run alone, then review the new knowledge.', { path: { type: 'string', minLength: 1 }, namespace: { type: 'string', minLength: 1, maxLength: 256 }, format: { enum: ['text', 'jsonl'] } }),
   tool('read_file', 'Read a UTF-8 file from this task workspace. Retains its current hash for later edits.', { path: text }),
   tool('list_files', 'List one workspace directory. Empty path means the workspace root.', { path: text }),
   tool('write_file', 'Write a UTF-8 file and read it back to verify its bytes. Use the last observed hash, or null only for a new file.', { path: text, text, expectedHash: { type: ['string', 'null'] } }),
@@ -29,12 +35,17 @@ export class LocalTools {
     const validate = this.validators.get(name);
     if (!validate || !validate(args)) throw new Error('The tool request does not match an available tool.');
     const files = this.workspace(taskId); await files.initialize();
+    if (name === 'import_sources') return [await files.resource(args.path as string, 'read'), { key: `knowledge/import/${encodeURIComponent(args.namespace as string)}`, mode: 'write' }];
     if (name === 'run_shell') return [{ key: 'local', mode: 'write' }];
     if (name === 'finish_task') {
       const resources = await Promise.all((args.files as FileReference[]).map(file => files.resource(file.path, 'read')));
       return [...new Map(resources.map(resource => [resource.key, resource])).values()];
     }
     return [await files.resource(args.path as string, name === 'write_file' ? 'write' : 'read')];
+  }
+  async importSources(persistence: Persistence, claim: TaskClaim, attemptId: string, args: Record<string, unknown>, signal: AbortSignal) {
+    const importer = new SourceImporter(persistence, new KnowledgeAssets(this.directory, persistence));
+    return importer.run(claim, attemptId, args as ImportRequest, this.workspace(claim.taskId), signal);
   }
   async execute(taskId: string, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorizeResume: () => Promise<boolean>): Promise<ToolExecution> {
     signal.throwIfAborted();

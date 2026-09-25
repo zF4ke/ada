@@ -298,3 +298,31 @@ test('a task retains a scoped preference through the dispatched knowledge tool a
     assert.equal(records.length, 2); assert.equal(records.find(record => record.kind === 'statement')?.origin, 'inference');
   } finally { await f.close(); }
 });
+
+
+test('task imports a multi-batch file through one tool call and reviews new sources before finishing', { timeout: 15000 }, async () => {
+  let importCalls = 0;
+  const text = Array.from({ length: 75 }, (_, i) => JSON.stringify({ id: `note-${i}`, text: `Retained note ${i}.` })).join('\n');
+  const f = await fixture(async request => {
+    const block = JSON.parse(request.messages.at(-1)!.content as string) as { knowledge: { knowledgeOffer?: KnowledgeOffer } };
+    const offer = block.knowledge.knowledgeOffer;
+    if (offer) return response(request, [proposal('select_knowledge', { offerId: offer.id, selections: [],
+      exclusions: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, reason: 'Retained source text is not further work to execute.' })),
+      reviews: offer.changes.map(item => ({ sequence: item.sequence, disposition: 'irrelevant', reason: 'These are the imported records, not changes to the import request.' })), gaps: [],
+    })]);
+    const outputs = request.messages.filter(message => message.role === 'tool').map(message => JSON.parse(message.content as string));
+    const imported = outputs.find(value => value.result?.progress?.complete);
+    if (imported) return response(request, [proposal('finish_task', { summary: 'Imported 75 notes.', files: [], evidence: [imported.operationId] })]);
+    if (outputs.some(value => value.result?.hash)) { importCalls++; return response(request, [proposal('import_sources', { path: 'notes.jsonl', namespace: 'fixture', format: 'jsonl' })]); }
+    return response(request, [proposal('write_file', { path: 'notes.jsonl', text, expectedHash: null })]);
+  });
+  try {
+    const command = start('Retain the notes as original sources.'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.equal(importCalls, 1); assert.deepEqual(f.faults, []);
+    const attempts = await f.persistence.work('attempts', command.taskId);
+    const imported = attempts.filter(attempt => attempt.adapter === 'import_sources');
+    assert.equal(imported.length, 1); assert.equal(imported[0]?.outcome, 'succeeded');
+    assert.equal((imported[0]?.result as { progress: { ordinal: number } }).progress.ordinal, 75);
+  } finally { await f.close(); }
+});

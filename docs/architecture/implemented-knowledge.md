@@ -26,7 +26,7 @@ The task model can call `revise_knowledge` after selecting context. New records 
 
 ## Assets and inspection
 
-`KnowledgeAssets` writes content-addressed files under the local data directory. It stages bytes, flushes them, verifies the hash, renames the file, and verifies final bytes before registering the asset. A canonical asset revision requires that verified hash and byte count. Reads fail on missing or changed bytes. The current adapter accepts buffers; streaming import, extraction, deletion closure, and recovery of orphaned staged files belong to #27.
+`KnowledgeAssets` writes content-addressed files under the local data directory. It stages bytes, flushes them, verifies the hash, renames the file, and verifies final bytes before registering the asset. A canonical asset revision requires that verified hash and byte count. Reads fail on missing or changed bytes. The asset adapter accepts buffers and streamed file snapshots. The [source importer](implemented-import.md) uses verified snapshots and durable batch cursors. Extraction, deletion closure, and recovery of orphaned staged files remain in #27.
 
 The desktop's source icon opens an optional inspector. It shows the original source, current interpretations, uncertainty, quoted evidence, pending review, and handling errors. Escape closes the panel and restores focus. Dismissal remains independent of storage. Authenticated read endpoints expose source details, record revisions, paginated records, and revision history. There is no public generic knowledge-write endpoint.
 

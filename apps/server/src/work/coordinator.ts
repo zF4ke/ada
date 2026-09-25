@@ -43,6 +43,9 @@ export class WorkCoordinator extends EventEmitter {
     await this.persistence.work('recover');
     for (const task of (await this.persistence.work('snapshot')).tasks) {
       for (const attempt of await this.persistence.work('attempts', task.id)) {
+        if (attempt.outcome === 'uncertain' && attempt.adapter === 'import_sources') {
+          await this.persistence.importing('recover', attempt.id); continue;
+        }
         if (attempt.outcome !== 'uncertain' || attempt.adapter !== 'model') continue;
         const result = await this.models.attempt(attempt.id);
         if (result && result.status !== 'running') await this.persistence.work('observe', {
@@ -190,7 +193,7 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];
-    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => contextToolNames.has(proposal.name) || proposal.name === 'revise_knowledge')) {
+    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => contextToolNames.has(proposal.name) || ['revise_knowledge', 'import_sources'].includes(proposal.name))) {
       for (const proposal of state.proposals!) messages.push({ role: 'tool', tool_call_id: proposal.id,
         content: JSON.stringify({ error: 'Use each knowledge tool alone. This entire batch was rejected before dispatch.' }) });
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
@@ -279,9 +282,12 @@ export class WorkCoordinator extends EventEmitter {
             const evidence = proposal.arguments.evidence as string[];
             const history = await this.persistence.work('attempts', task.id);
             if (evidence.some(id => !history.some(item => item.operationId === id && item.outcome === 'succeeded' && item.released))) throw new Error('Completion evidence must name observed successful operations from this task.');
-            if (history.some(item => item.adapter === 'write_file' || item.adapter === 'run_shell') && !evidence.length) throw new Error('Verify the produced result and cite the supporting operation before finishing.');
+            if (history.some(item => ['write_file', 'run_shell', 'import_sources'].includes(item.adapter)) && !evidence.length) throw new Error('Verify the produced result and cite the supporting operation before finishing.');
           }
-          execution = await this.tools.execute(task.id, attempt.id, proposal.name, proposal.arguments, signal, async () => {
+          if (proposal.name === 'import_sources') {
+            const value = await this.tools.importSources(this.persistence, claim, attempt.id, proposal.arguments, signal);
+            execution = { outcome: 'succeeded' as const, released: true, value };
+          } else execution = await this.tools.execute(task.id, attempt.id, proposal.name, proposal.arguments, signal, async () => {
             if (signal.aborted) return false;
             await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
           });

@@ -46,4 +46,53 @@ export class KnowledgeAssets {
     await this.persistence.knowledge('registerAsset', { hash, bytes: bytes.length, path });
     return { hash, bytes: bytes.length };
   }
+  async openVerified(hash: string, expectedBytes: number, signal: AbortSignal) {
+    const path = this.path(hash); await this.directory(hash, false);
+    if ((await lstat(path)).isSymbolicLink()) throw new Error('Managed assets cannot be links.');
+    const file = await open(path, 'r');
+    try {
+      const before = await file.stat(), digest = createHash('sha256'), buffer = Buffer.alloc(64 * 1024);
+      if (!before.isFile() || before.size !== expectedBytes) throw new Error('The managed asset size changed.');
+      let position = 0;
+      while (true) {
+        signal.throwIfAborted();
+        const { bytesRead } = await file.read(buffer, 0, buffer.length, position);
+        if (!bytesRead) break;
+        digest.update(buffer.subarray(0, bytesRead)); position += bytesRead;
+      }
+      const after = await file.stat();
+      if (position !== expectedBytes || digest.digest('hex') !== hash || before.mtimeMs !== after.mtimeMs) throw new Error('The managed asset failed content verification.');
+      return file;
+    } catch (error) { await file.close(); throw error; }
+  }
+  /** Snapshot large imports without loading the whole file into memory. */
+  async stageFile(source: string, signal: AbortSignal) {
+    await mkdir(this.root, { recursive: true });
+    if ((await lstat(this.root)).isSymbolicLink() || (await lstat(source)).isSymbolicLink()) throw new Error('Import storage cannot be a link.');
+    const temporary = join(this.root, `${randomUUID()}.staging`), input = await open(source, 'r');
+    try {
+      const before = await input.stat();
+      if (!before.isFile() || !before.size) throw new Error('Import a nonempty regular file.');
+      const output = await open(temporary, 'wx', 0o600), digest = createHash('sha256');
+      let bytes = 0;
+      try {
+        const buffer = Buffer.alloc(64 * 1024);
+        while (true) {
+          signal.throwIfAborted();
+          const { bytesRead } = await input.read(buffer, 0, buffer.length, bytes);
+          if (!bytesRead) break;
+          const chunk = buffer.subarray(0, bytesRead); digest.update(chunk); await output.writeFile(chunk); bytes += bytesRead;
+        }
+        const after = await input.stat();
+        if (before.size !== bytes || after.size !== bytes || before.mtimeMs !== after.mtimeMs) throw new Error('The import file changed while being copied.');
+        await output.sync();
+      } finally { await output.close(); }
+      const hash = digest.digest('hex'), path = this.path(hash); await this.directory(hash, true);
+      try { await lstat(path); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; await rename(temporary, path); }
+      const verified = await this.openVerified(hash, bytes, signal); await verified.close();
+      await this.persistence.knowledge('registerAsset', { hash, bytes, path });
+      return { hash, bytes };
+    } finally { await input.close(); await rm(temporary, { force: true }); }
+  }
 }

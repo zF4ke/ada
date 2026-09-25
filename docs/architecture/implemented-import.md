@@ -1,0 +1,17 @@
+# Source import
+
+Tasks can call `import_sources` on a file in their workspace. `text` retains one exact document. `jsonl` streams original notes, one object per line, with `id`, `text`, optional `author` and `occurredAt`. The collection namespace and original item IDs preserve identity across exports. Unknown fields are rejected, so an export containing attachments or other metadata cannot silently lose them through this adapter.
+
+The file is copied to a verified content-addressed asset before ingestion. Copying and hashing use bounded buffers. The parser reads that snapshot and retains source byte ranges, ordering, author and occurrence time separately from arrival time. It handles UTF-8, CRLF and a JSONL BOM; a plain-text document retains its BOM and whitespace. Each source retains import origin. Neither importing nor finding a command inside the source creates an owner message or a task.
+
+Migration 9 stores import jobs, item identities and offsets, and the attempts that operated on each job. A batch contains at most 64 sources and normally about one megabyte. A single larger source may exceed that batch target within the source/record limits. The cursor and all source writes commit together. A duplicate external ID within one export fails its batch; a later export can revise the same external source while retaining earlier evidence. Repeating an unchanged completed import creates no new knowledge.
+
+One tool operation processes the batches without a model call between them. Every batch checks current task ownership and intent. New knowledge from elsewhere interrupts the import for context review; its own captured records do not interrupt it. Stop or Pause prevents further batches while preserving already committed sources. Restart can establish whether an import completed from its durable cursor. An interrupted operation reports partial progress, releases its resource claims, and leaves the coordinator to reconsider continuation. Repeating the same file, namespace and format resumes at the committed offset. No potentially completed external action is replayed to determine this result.
+
+The adapter claims the input file for reading and its collection namespace for writing. The task model reviews the resulting knowledge before further consequential work. Import completion requires a successful observed operation. Canonical source capture publishes the normal retrieval/indexing obligations, so imported sources enter the same knowledge system as conversation sources. Model interpretation and useful relationships are further work, not implied by a successful copy.
+
+## Evidence and limits
+
+Tests cover a multi-batch task tool invocation, worker reopening after a partial import, source identity and revision preservation, Unicode and original whitespace, cursor rollback with failed source writes, explicit Stop, and rejection of unsupported metadata. Fixtures use synthetic sources and no live model calls.
+
+This implements the text/JSONL path of #27. Native Discord export adapters, attachment extraction/OCR, structural coverage inspection, owner-facing import progress, deletion closure and restoration tombstones remain unfinished. Each JSONL record is limited to 24 MB of encoded bytes; canonical source text remains limited to four million UTF-16 code units. Larger documents require explicit source segmentation. There is no total file or collection limit imposed by this importer. Managed snapshots currently remain retained. Orphan cleanup and deletion are part of the remaining lifecycle work.

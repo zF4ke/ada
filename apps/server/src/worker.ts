@@ -1,3 +1,4 @@
+import { executeImport, type ImportStoreRequest } from './knowledge/import-store.ts';
 import { parentPort, workerData } from 'node:worker_threads';
 import { ConversationStore } from './store.ts';
 import { CommandError, type InputCommand } from '../../../packages/protocol/src/index.ts';
@@ -15,7 +16,7 @@ export type StoreRequest = { id: number } & (
   { kind: 'modelConfiguration' } | { kind: 'saveModelConfiguration'; configuration: ModelConfiguration } |
   { kind: 'costs'; dayStart: string } | { kind: 'modelAttempt'; attemptId: string } | { kind: 'beginModelAttempt'; attempt: ModelAttempt; fingerprint: string } |
   { kind: 'saveModelAttempt'; attempt: ModelAttempt } | { kind: 'recoverModelAttempts' } | { kind: 'unreviewedModelCharge'; model: string } | { kind: 'reviewModelCharge'; attemptId: string } |
-  { kind: 'work'; request: WorkRequest } | { kind: 'interpretation'; request: InterpretationRequest } | { kind: 'knowledge'; request: KnowledgeRequest } | { kind: 'search'; request: SearchRequest } | { kind: 'context'; request: ContextRequest } | { kind: 'indexing'; request: IndexRequest }
+  { kind: 'work'; request: WorkRequest } | { kind: 'interpretation'; request: InterpretationRequest } | { kind: 'knowledge'; request: KnowledgeRequest } | { kind: 'search'; request: SearchRequest } | { kind: 'context'; request: ContextRequest } | { kind: 'indexing'; request: IndexRequest } | { kind: 'importing'; request: ImportStoreRequest }
 );
 const port = parentPort!;
 try {
@@ -44,6 +45,7 @@ try {
         case 'search': value = executeSearch(store.search, request.request); break;
         case 'context': value = executeContext(store.context, request.request); break;
         case 'indexing': value = executeIndex(store.indexing, request.request); break;
+        case 'importing': value = executeImport(store.importing, request.request); break;
         case 'close': store.close(); port.close(); break;
       }
       port.postMessage({ id: request.id, value });

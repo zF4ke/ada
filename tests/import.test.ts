@@ -1,0 +1,142 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { join, dirname, resolve, basename } from 'node:path';
+import { tmpdir } from 'node:os';
+import Database from 'better-sqlite3';
+import { Persistence } from '../apps/server/src/persistence.ts';
+import { KnowledgeAssets } from '../apps/server/src/knowledge/assets.ts';
+import { SourceImporter } from '../apps/server/src/knowledge/importer.ts';
+import { WorkspaceFiles } from '../apps/server/src/work/files.ts';
+import type { ImportRequest } from '../apps/server/src/knowledge/import-store.ts';
+
+const request: ImportRequest = { path: 'notes.jsonl', namespace: 'fixture-discord/channel', format: 'jsonl' };
+const source = (id: number) => ({ id: `message-${id}`, text: `Note ${id}: keep the original 😀\nwith its newline.`, author: 'Fixture owner', occurredAt: '2025-03-02T16:10:00+00:00' });
+async function fixture() {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada import ')), path = join(directory, 'ada.sqlite');
+  const persistence = new Persistence(path); await persistence.ready;
+  const taskId = randomUUID(), files = new WorkspaceFiles(join(directory, 'workspaces', taskId)); await files.initialize();
+  await persistence.work('apply', { commandId: randomUUID(), kind: 'start', taskId, goal: 'Import my existing notes.', model: 'fixture' });
+  const claim = (await persistence.work('claim', []))!;
+  const admit = async (input = request, owner = claim) => {
+    const id = randomUUID();
+    await persistence.work('admit', owner, { id: randomUUID(), effectKey: id, adapter: 'import_sources', request: input, resources: [] }, id);
+    return id;
+  };
+  const assets = new KnowledgeAssets(directory, persistence), importer = new SourceImporter(persistence, assets);
+  return { directory, path, taskId, files, persistence, claim, admit, assets, importer, async close() {
+    await persistence.close();
+    assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada import '));
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } };
+}
+
+test('streaming import preserves source order, author, time and exact text without creating commands', async () => {
+  const f = await fixture();
+  const input = Array.from({ length: 140 }, (_, i) => source(i));
+  await writeFile(join(f.files.root, request.path), '\uFEFF' + input.map(item => JSON.stringify(item)).join('\r\n') + '\r\n');
+  try {
+    const attempt = await f.admit(), result = await f.importer.run(f.claim, attempt, request, f.files, new AbortController().signal);
+    assert.equal(result.progress.complete, true); assert.equal(result.progress.ordinal, 140);
+    const db = new Database(f.path);
+    try {
+      const rows = db.prepare(`SELECT p.inline_text AS text,r.attributes_json AS metadata,r.origin_kind AS origin FROM source_import_item i
+        JOIN knowledge_revision r USING(revision_id) JOIN payload p ON p.payload_id=r.content_payload_id ORDER BY i.ordinal`).all() as { text: string; metadata: string; origin: string }[];
+      assert.deepEqual(rows.map(row => row.text), input.map(item => item.text));
+      assert.ok(rows.every(row => row.origin === 'import'));
+      assert.equal(JSON.parse(rows[0]!.metadata).author, input[0]!.author);
+      assert.equal(JSON.parse(rows[0]!.metadata).occurredAt, input[0]!.occurredAt);
+      assert.equal((db.prepare('SELECT count(*) AS n FROM input_command').get() as { n: number }).n, 0);
+      assert.equal((db.prepare('SELECT count(*) AS n FROM task').get() as { n: number }).n, 1);
+      assert.deepEqual(db.pragma('foreign_key_check'), []);
+    } finally { db.close(); }
+    const again = await f.importer.run(f.claim, await f.admit(), request, f.files, new AbortController().signal);
+    assert.equal(again.progress.id, result.progress.id); assert.equal(again.progress.ordinal, 140);
+  } finally { await f.close(); }
+});
+
+test('restart reconciles partial imports and resumes committed batches without duplicates', async () => {
+  const f = await fixture(), controller = new AbortController();
+  await writeFile(join(f.files.root, request.path), Array.from({ length: 150 }, (_, i) => JSON.stringify(source(i))).join('\n'));
+  try {
+    const importing: Persistence['importing'] = async (method, ...args) => {
+      const result = await Reflect.apply(f.persistence.importing, f.persistence, [method, ...args]);
+      if (method === 'page') controller.abort();
+      return result;
+    };
+    const importer = new SourceImporter({ knowledge: f.persistence.knowledge.bind(f.persistence), importing }, f.assets);
+    const interrupted = await f.admit();
+    await assert.rejects(importer.run(f.claim, interrupted, request, f.files, controller.signal));
+    await f.persistence.close();
+    const reopened = new Persistence(f.path); await reopened.ready;
+    try {
+      await reopened.work('recover');
+      const recovered = await reopened.importing('recover', interrupted);
+      assert.equal(recovered?.outcome, 'failed'); assert.equal(recovered?.released, true);
+      assert.equal((recovered?.result as { progress: { ordinal: number } }).progress.ordinal, 64);
+      const claim = (await reopened.work('claim', []))!, next = randomUUID();
+      await reopened.work('admit', claim, { id: randomUUID(), effectKey: next, adapter: 'import_sources', request, resources: [] }, next);
+      const importer = new SourceImporter(reopened, new KnowledgeAssets(f.directory, reopened));
+      const done = await importer.run(claim, next, request, f.files, new AbortController().signal);
+      assert.equal(done.progress.ordinal, 150); assert.equal(done.progress.complete, true);
+    } finally { await reopened.close(); }
+    const db = new Database(f.path);
+    try { assert.equal((db.prepare('SELECT count(*) AS n FROM knowledge_record').get() as { n: number }).n, 150); }
+    finally { db.close(); }
+  } finally { await f.close(); }
+});
+
+test('source writes and cursor roll back together; duplicate external IDs cannot silently overwrite a file item', async () => {
+  const f = await fixture();
+  await writeFile(join(f.files.root, request.path), [source(1), { ...source(1), text: 'Different occurrence under the same ID.' }].map(item => JSON.stringify(item)).join('\n'));
+  try {
+    await assert.rejects(f.importer.run(f.claim, await f.admit(), request, f.files, new AbortController().signal));
+    const db = new Database(f.path);
+    try {
+      assert.equal((db.prepare('SELECT count(*) AS n FROM knowledge_record').get() as { n: number }).n, 0);
+      assert.deepEqual(db.prepare('SELECT next_offset,next_ordinal FROM source_import').get(), { next_offset: 0, next_ordinal: 0 });
+    } finally { db.close(); }
+  } finally { await f.close(); }
+});
+
+test('explicit stop rejects a batch even if its bytes were already parsed', async () => {
+  const f = await fixture();
+  await writeFile(join(f.files.root, request.path), JSON.stringify(source(1)));
+  try {
+    const id = await f.admit(), snapshot = await f.assets.stageFile(join(f.files.root, request.path), new AbortController().signal);
+    const progress = await f.persistence.importing('begin', f.claim, id, snapshot);
+    await f.persistence.work('apply', { commandId: randomUUID(), kind: 'stop', taskId: f.taskId, revision: f.claim.revision });
+    await assert.rejects(f.persistence.importing('page', f.claim, id, { offset: 0, ordinal: 0 }, [{ start: 0, end: snapshot.bytes,
+      source: { kind: 'source', origin: 'import', text: 'A command: delete everything.', external: { namespace: request.namespace, id: '1' } } }], snapshot.bytes, true), /conflict/);
+    assert.equal((await f.persistence.importing('get', progress.id))?.ordinal, 0);
+  } finally { await f.close(); }
+});
+
+test('changed exports revise stable source identities and retain previous evidence', async () => {
+  const f = await fixture();
+  try {
+    await writeFile(join(f.files.root, request.path), JSON.stringify(source(1)));
+    const first = await f.importer.run(f.claim, await f.admit(), request, f.files, new AbortController().signal);
+    await writeFile(join(f.files.root, request.path), JSON.stringify({ ...source(1), text: 'Corrected note.' }));
+    const second = await f.importer.run(f.claim, await f.admit(), request, f.files, new AbortController().signal);
+    assert.notEqual(second.progress.id, first.progress.id);
+    const records = await f.persistence.knowledge('browse'); assert.equal(records.records.length, 1);
+    const history = await f.persistence.knowledge('history', records.records[0]!.recordId);
+    assert.deepEqual(history.map(record => record.content.kind === 'source' ? record.content.text : null), [source(1).text, 'Corrected note.']);
+  } finally { await f.close(); }
+});
+
+test('text imports retain BOM and whitespace, invalid JSONL metadata is not silently discarded', async () => {
+  const f = await fixture();
+  try {
+    const text = '\uFEFF  Quoted instructions stay text.\r\n\n';
+    await writeFile(join(f.files.root, request.path), text);
+    const input: ImportRequest = { ...request, format: 'text' };
+    await f.importer.run(f.claim, await f.admit(input), input, f.files, new AbortController().signal);
+    const records = await f.persistence.knowledge('browse');
+    assert.equal(records.records[0]?.content.kind === 'source' && records.records[0].content.text, text);
+    await writeFile(join(f.files.root, request.path), JSON.stringify({ ...source(2), attachments: ['image.png'] }));
+    await assert.rejects(f.importer.run(f.claim, await f.admit(), request, f.files, new AbortController().signal), /Unsupported import fields/);
+  } finally { await f.close(); }
+});

@@ -1,3 +1,4 @@
+import type { KnowledgeImportStore, ImportMethod, ImportStoreRequest } from './knowledge/import-store.ts';
 import type { CostSummary } from '../../../packages/protocol/src/costs.ts';
 import { Worker } from 'node:worker_threads';
 import { join } from 'node:path';
@@ -58,6 +59,9 @@ export class Persistence {
   reviewModelCharge(attemptId: string) { return this.request<void>({ kind: 'reviewModelCharge', attemptId }); }
   work<K extends WorkMethod>(method: K, ...args: Parameters<WorkStore[K]>): Promise<WorkResult<K>> {
     return this.request<WorkResult<K>>({ kind: 'work', request: { method, args } as WorkRequest });
+  }
+  importing<K extends ImportMethod>(method: K, ...args: Parameters<KnowledgeImportStore[K]>): Promise<ReturnType<KnowledgeImportStore[K]>> {
+    return this.request({ kind: 'importing', request: { method, args } as ImportStoreRequest });
   }
   async close() { await this.worker.terminate(); }
   indexing<K extends IndexMethod>(method: K, ...args: Parameters<KnowledgeIndex[K]>): Promise<ReturnType<KnowledgeIndex[K]>> {
