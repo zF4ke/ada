@@ -14,6 +14,10 @@ let modelsAvailable = false, accountingPolls = 0, indexingRetries = 0;
 const eventClients = new Set();
 const noteId = randomUUID(), replyId = randomUUID();
 const source = 'Summarize the report and keep the original notes.';
+const graphSourceId = randomUUID(), graphSourceRevision = randomUUID();
+const graphNodes = [{ recordId: graphSourceId, revisionId: graphSourceRevision, kind: 'source', label: source, current: true, needsReview: false },
+  ...['Compact report tables', 'Preserve original quotations', 'Reading view preferences', 'Evidence remains inspectable', 'A qualification for long documents', 'Keep dense tables readable', 'Later feedback'].map(label => ({ recordId: randomUUID(), revisionId: randomUUID(), kind: 'statement', label, current: true, needsReview: false }))];
+const graphEdges = graphNodes.slice(1).map((node, i) => ({ id: i + 1, from: node.revisionId, to: graphSourceRevision, role: 'derived_from' }));
 const conversation = { version: 1, sequence: 2,
   messages: [{ kind: 'input.accepted', commandId: noteId, sequence: 1, handling: 'pending', receivedAt: new Date().toISOString(), content: 'I prefer a compact reading view.' },
     { kind: 'input.accepted', commandId: replyId, sequence: 2, handling: 'pending', receivedAt: new Date().toISOString(), content: source }],
@@ -35,7 +39,7 @@ const server = createServer((request, response) => {
   if (path === '/v1/health') response.end(JSON.stringify({ version: 1, instanceId }));
   else if (path === '/v1/conversation') response.end(JSON.stringify(conversation));
   else if (path === '/v1/knowledge/input') {
-    const sourceId = randomUUID(), sourceRevision = randomUUID(), participantId = randomUUID(), participantRevision = randomUUID();
+    const sourceId = graphSourceId, sourceRevision = graphSourceRevision, participantId = randomUUID(), participantRevision = randomUUID();
     const record = content => ({ recordId: randomUUID(), revisionId: randomUUID(), number: 1, kind: content.kind, content, origin: 'inference', links: [
       { role: 'derived_from', recordId: sourceId, revisionId: sourceRevision, span: { start: 0, end: source.length, quote: source } },
       ...(content.kind === 'relationship' ? [{ role: 'participant', recordId: sourceId, revisionId: sourceRevision }, { role: 'participant', recordId: participantId, revisionId: participantRevision }] : []),
@@ -47,6 +51,15 @@ const server = createServer((request, response) => {
         record({ kind: 'group', name: 'Report design', purpose: 'Related report preferences and examples.', abilityEvidence: 'unassessed' })],
       references: [{ recordId: sourceId, revisionId: sourceRevision, label: source, kind: 'source' }, { recordId: participantId, revisionId: participantRevision, label: 'Compact report tables', kind: 'statement' }],
     }));
+  }
+  else if (path === '/v1/knowledge/neighborhood') {
+    const params = new URL(request.url, 'http://localhost').searchParams;
+    const node = graphNodes.find(node => node.recordId === params.get('id'));
+    if (!node) { response.writeHead(404); response.end('{}'); return; }
+    const links = graphEdges.filter(edge => edge.id > Number(params.get('after') ?? 0) && (edge.from === node.revisionId || edge.to === node.revisionId));
+    const page = links.slice(0, 6), revisions = new Set([node.revisionId, ...page.flatMap(edge => [edge.from, edge.to])]);
+    response.end(JSON.stringify({ focus: { ...node, number: 1, content: { kind: node.kind, text: node.label }, links: [] }, nodes: graphNodes.filter(node => revisions.has(node.revisionId)), edges: page,
+      nextCursor: links.length > 6 ? page.at(-1).id : null }));
   }
   else if (path === '/v1/models/costs') response.end(JSON.stringify({ observedAt: new Date().toISOString(), since: '2026-09-25T00:00:00Z', dayStart: '2026-09-25T00:00:00Z',
     today: { usd: .00423, requests: 5, known: 3, unknown: 1, pending: 1 }, total: { usd: 1.26423, requests: 35, known: 33, unknown: 1, pending: 1 },
@@ -253,6 +266,30 @@ try {
   assert.equal(await page.getByRole('heading', { name: 'Report design' }).count(), 1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/knowledge-types.png' });
+  await page.getByRole('button', { name: 'Connections', exact: true }).click();
+  await page.locator('.memory-node').first().waitFor();
+  assert.equal(await page.locator('.memory-node').count(), 6);
+  await page.locator('.memory-neighborhood').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  const connectionHeight = await page.locator('.knowledge-connections > .disclosure-clip').evaluate(element => ({
+    clip: element.getBoundingClientRect().height, content: element.firstElementChild.getBoundingClientRect().height,
+  }));
+  assert.ok(connectionHeight.clip >= connectionHeight.content - 1, `Async connections must fit their disclosure: ${JSON.stringify(connectionHeight)}`);
+  await page.screenshot({ path: 'tmp/desktop/memory-connections.png' });
+  await page.getByRole('button', { name: 'More connections', exact: true }).click();
+  await page.getByRole('button', { name: /Later feedback/ }).waitFor();
+  await page.getByRole('button', { name: 'Previous connections', exact: true }).click();
+  await page.getByRole('button', { name: /Compact report tables Source evidence/ }).click();
+  await page.getByRole('button', { name: 'Selected record', exact: true }).click();
+  await page.locator('.memory-record-text').filter({ hasText: 'Compact report tables' }).waitFor();
+  await page.getByRole('button', { name: 'Back to original source', exact: true }).click();
+  await page.locator('.memory-node').first().waitFor();
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(460, 620));
+  await page.waitForTimeout(400);
+  assert.equal(await page.locator('.memory-edges').evaluate(element => getComputedStyle(element).display), 'none');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.locator('.memory-neighborhood').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'tmp/desktop/memory-connections-narrow.png' });
   await page.keyboard.press('Escape');
   await page.getByRole('region', { name: 'Source details' }).waitFor({ state: 'hidden' });
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -318,6 +355,26 @@ try {
   await rail.screenshot({ path: 'tmp/desktop/navigation-rail.png' });
   await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
   await page.getByText('No tasks yet.', { exact: true }).waitFor();
+  const parentId = randomUUID();
+  const fixtureTask = (goal, parentId = null, status = 'waiting') => ({ id: randomUUID(), parentId, sourceCommandId: null, goal, model,
+    intent: 'run', status, revision: 1, continuation: status === 'completed' ? { result: { summary: 'Verified the source references.', files: [] } } : null,
+    generation: null, waitReason: status === 'waiting' ? 'Waiting for child results.' : null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), dependencies: [] });
+  conversation.tasks = [{ ...fixtureTask('Prepare the reading report'), id: parentId }, fixtureTask('Check source references', parentId, 'completed'), fixtureTask('Draft the comparison', parentId, 'running')];
+  conversation.sequence = Math.max(conversation.sequence, 3);
+  for (const task of conversation.tasks) {
+    const event = { kind: 'task.changed', sequence: ++conversation.sequence, task };
+    for (const client of eventClients) client.write(`data: ${JSON.stringify(event)}\n\n`);
+  }
+  await page.waitForFunction(async () => (await window.ada.state()).snapshot.tasks?.length === 3);
+  await page.reload();
+  await page.getByRole('list', { name: 'Tasks', exact: true }).waitFor();
+  assert.equal(await page.locator('ul[aria-label="Tasks"] > .task-row').count(), 1, 'Owned children are not separate top-level tasks.');
+  await page.getByRole('button', { name: /Prepare the reading report Waiting/ }).click();
+  await page.getByRole('region', { name: 'Subtasks of Prepare the reading report' }).waitFor();
+  assert.equal(await page.locator('.task-children .task-row').count(), 2);
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.screenshot({ path: 'tmp/desktop/delegated-tasks.png' });
   await rail.getByRole('button', { name: 'Conversation', exact: true }).click();
   await page.getByRole('list', { name: 'Conversation', exact: true }).waitFor();
   assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');

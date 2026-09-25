@@ -136,6 +136,10 @@ While Ada interprets a message, show a separate compact "Thinking…" row immedi
 
 The document icon beside a source opens its details. Keep the original text separate from Ada's interpretation and disclose evidence on demand. This panel is for occasional inspection, not required graph maintenance. Preserve the top composer, use the existing panel tokens, and restore focus to the source control when Escape closes it. Capture and processing errors stay visible without turning every quiet note into a reply.
 
+The Connections disclosure explores a selected record's stored references. Show a small neighborhood with directional links, readable node labels, and shared outline icons. Mint identifies the selected record and supporting references; challenges use a dashed warm line as well as their text label. Node size and position do not encode confidence or competence. Keep historical revisions and changed evidence explicit. More connections pages the neighborhood instead of loading the whole collection. Following a node preserves Back navigation and Escape. Below 420px of available content width, use readable linked rows. Record text and attribution remain under Selected record.
+
+Disclosure springs measure their content with ResizeObserver so asynchronous results and wrapped text can change their height. Do not retain the loading state's height after data arrives. Reduced motion uses intrinsic height without spatial animation.
+
 Replies appear below the source they answer, with a small Ada label and the same text measure as other messages. Quiet capture adds no empty reply or placeholder. Interpretation failures explain the problem beside a Retry action. The saved checkmark always means receipt, independently of handling.
 
 The history button opens dismissed messages in a separate view. Opening it never restores or retries inputs. Restore is an explicit action on one message and changes only local visibility; it does not create another source or model request.
@@ -145,6 +149,8 @@ The app, executable and tray use the original lowercase `a` in `apps/desktop/ass
 The reply icon in task details targets the composer at that task. Show one compact target row below the input with a clear control. Persist the target with the draft, include it in height measurement, and remove it when that draft is submitted. It is a reference, not a chat mode.
 
 Task rows use the existing divided list and glass panel tokens. Show the task's goal and current status together. Stop and Pause stay visible while work runs. Continue is available when work is paused, stopped, or waiting. Details disclose the wait reason, completion summary, and delivered files.
+
+Owned subtasks appear inside their parent's details, with a small completion count and the same controls. Keep independent tasks at the top level. Cap visual indentation after two levels; deeper ownership still uses nested structure without consuming the text column.
 
 Keep pending controls distinct from committed intent. Show "Stop pending" while a saved control has not reached the server; "Stopping" means stop intent is committed but cleanup remains. A note's dismiss control does not belong to this task-control system. Never label source capture as task completion.
 

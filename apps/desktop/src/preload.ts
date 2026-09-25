@@ -16,6 +16,7 @@ const bridge: DesktopBridge = {
   targetTask: id => ipcRenderer.invoke('ada:target-task', id),
   retryInput: id => ipcRenderer.invoke('ada:retry-input', id),
   inspectInput: id => ipcRenderer.invoke('ada:inspect-input', id),
+  knowledgeNeighborhood: (id, revision, after) => ipcRenderer.invoke('ada:knowledge-neighborhood', id, revision, after),
   indexStatus: () => ipcRenderer.invoke('ada:index-status'),
   retryIndex: () => ipcRenderer.invoke('ada:index-retry'),
   dismissInput: id => ipcRenderer.invoke('ada:dismiss-input', id),

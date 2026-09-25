@@ -14,4 +14,6 @@ Each child has a separate workspace. Explicit dependencies may refer to existing
 
 Tests cover atomic creation, repeat delivery, recovery, owner controls, unrelated-task isolation, waiting without inference, waking on a blocked child, and a full delegated artifact integration. The fixture model chooses the expected steps. Live model delegation quality and sustained multi-task behavior remain part of acceptance work.
 
-Sibling messaging, arbitrary binary artifact transfer, and owner-facing task grouping remain unfinished. Child results can inform the parent, and the parent can steer active children through the current contract.
+The desktop groups child work beneath its parent's details with a completion count. Each child retains its own controls and result disclosure. Indentation stops increasing after two levels so deeper work remains readable in a narrow window.
+
+Sibling messaging and arbitrary binary artifact transfer remain unfinished. Child results can inform the parent, and the parent can steer active children through the current contract.

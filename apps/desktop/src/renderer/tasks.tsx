@@ -10,11 +10,12 @@ function status(task: Task) {
   if (task.intent === 'pause') return 'Paused';
   return { ready: 'Ready', running: 'Working', waiting: 'Waiting', completed: 'Done', failed: 'Failed', stopped: 'Stopped' }[task.status];
 }
-function TaskRow({ task, controls, onTarget }: { task: Task; controls: LocalState['controls']; onTarget(id: string): void }) {
+function TaskRow({ task, controls, onTarget, childrenByParent, depth = 0 }: { task: Task; controls: LocalState['controls']; onTarget(id: string): void; childrenByParent: Map<string, Task[]>; depth?: number }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>();
   const pending = controls?.find(entry => entry.command.taskId === task.id && !entry.error);
   const rejected = controls?.find(entry => entry.command.taskId === task.id && entry.error);
   const complete = task.status === 'completed';
+  const children = childrenByParent.get(task.id) ?? [];
   const canContinue = task.intent !== 'run' || task.status === 'waiting' || task.status === 'failed';
   const result = (task.continuation as { result?: { summary?: string; files?: { path: string }[] } } | null)?.result;
   async function control(kind: TaskControl['kind']) {
@@ -35,6 +36,10 @@ function TaskRow({ task, controls, onTarget }: { task: Task; controls: LocalStat
         {complete && result?.files?.length ? <ul className="task-files">{result.files.map(file => <li key={file.path}><Icon name="document" /><span>{file.path}</span></li>)}</ul> : null}
         <IconButton icon="reply" label="Discuss this task" onClick={() => onTarget(task.id)} />
       </div>
+      {children.length > 0 && <section className="task-children" aria-label={`Subtasks of ${task.goal.split('\n')[0]}`} data-indent={depth < 2}>
+        <div className="task-children-heading"><Icon name="connections" /><span>Subtasks</span><span>{children.filter(child => child.status === 'completed').length} / {children.length}</span></div>
+        <ul className="tasks">{children.map(child => <TaskRow key={child.id} task={child} controls={controls} onTarget={onTarget} childrenByParent={childrenByParent} depth={depth + 1} />)}</ul>
+      </section>}
     </Disclosure>
     {!complete && <div className="task-controls">
       {canContinue ? <IconButton icon="play" label="Continue task" disabled={busy || Boolean(pending)} onClick={() => void control('resume')} /> :
@@ -46,5 +51,7 @@ function TaskRow({ task, controls, onTarget }: { task: Task; controls: LocalStat
 }
 export function Tasks({ tasks, controls, onTarget }: { tasks: Task[]; controls: LocalState['controls']; onTarget(id: string): void }) {
   if (!tasks.length) return null;
-  return <ul className="tasks" aria-label="Tasks">{tasks.map(task => <TaskRow key={task.id} task={task} controls={controls} onTarget={onTarget} />)}</ul>;
+  const ids = new Set(tasks.map(task => task.id)), childrenByParent = new Map<string, Task[]>();
+  for (const task of tasks) if (task.parentId && ids.has(task.parentId)) childrenByParent.set(task.parentId, [...childrenByParent.get(task.parentId) ?? [], task]);
+  return <ul className="tasks" aria-label="Tasks">{tasks.filter(task => !task.parentId || !ids.has(task.parentId)).map(task => <TaskRow key={task.id} task={task} controls={controls} onTarget={onTarget} childrenByParent={childrenByParent} />)}</ul>;
 }

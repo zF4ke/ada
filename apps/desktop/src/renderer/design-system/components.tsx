@@ -1,8 +1,10 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode, Ref } from 'react';
 import './components.css';
 
-export type IconName = 'close' | 'send' | 'check' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs';
+export type IconName = 'close' | 'send' | 'check' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs' | 'connections' | 'group';
 const paths: Record<IconName, string> = {
+  connections: 'M8 7h8M8 17h8M6 9v6m12-6v6M8 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM20 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM8 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM20 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
+  group: 'M3 7h7l2-3h9v15H3V7ZM7 11h10M7 15h6',
   conversation: 'M5 4h14v12H9l-4 4V4Z',
   tasks: 'm3 6 2 2 3-4M11 6h10M3 13h5M11 13h10M3 20h5M11 20h10',
   costs: 'M4 20h16M6 16v-5M12 16V4M18 16V8',

@@ -4,7 +4,7 @@ export const protocolVersion = 1;
 import type { ModelAttempt, ModelConfiguration, ModelState } from './models.ts';
 import type { Task, TaskControl } from './work.ts';
 import type { Handling, HandlingEvent } from './interpretation.ts';
-import type { InputKnowledge } from './knowledge.ts';
+import type { InputKnowledge, KnowledgeNeighborhood } from './knowledge.ts';
 import type { IndexState } from './retrieval.ts';
 export const maxTextLength = 64_000;
 
@@ -44,6 +44,7 @@ export type DesktopBridge = {
   targetTask(id?: string): Promise<void>;
   retryInput(id: string): Promise<void>;
   inspectInput(id: string): Promise<InputKnowledge>;
+  knowledgeNeighborhood(id: string, revision?: string, after?: number): Promise<KnowledgeNeighborhood>;
   indexStatus(): Promise<IndexState | null>;
   retryIndex(): Promise<void>;
   dismissInput(id: string): Promise<void>;

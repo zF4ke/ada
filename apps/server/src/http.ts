@@ -105,6 +105,9 @@ export async function startServer(dataDirectory: string) {
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/record') {
         const result = await persistence.knowledge('inspect', url.searchParams.get('id') ?? '', url.searchParams.get('revision') ?? undefined);
         answer(response, result ? 200 : 404, result ?? { error: 'knowledge_unavailable' });
+      } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/neighborhood') {
+        const result = await persistence.knowledge('neighborhood', url.searchParams.get('id') ?? '', url.searchParams.get('revision') ?? undefined, Number(url.searchParams.get('after') ?? 0));
+        answer(response, result ? 200 : 404, result ?? { error: 'knowledge_unavailable' });
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/history') {
         answer(response, 200, await persistence.knowledge('history', url.searchParams.get('id') ?? ''));
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge') {

@@ -4,7 +4,7 @@ import { mergeEvent, type Connection, type ConversationEvent, type DesktopState,
 import { LocalStateStore } from './local-state.ts';
 import { randomUUID } from 'node:crypto';
 import { parseTaskControl, type TaskControl } from '../../../packages/protocol/src/work.ts';
-import type { InputKnowledge } from '../../../packages/protocol/src/knowledge.ts';
+import type { InputKnowledge, KnowledgeNeighborhood } from '../../../packages/protocol/src/knowledge.ts';
 import type { IndexState } from '../../../packages/protocol/src/retrieval.ts';
 
 /** Owns connection/replay and outbox delivery. Renderer state is a projection. */
@@ -46,6 +46,12 @@ export class ConversationClient extends EventEmitter {
     const response = await this.request('/v1/knowledge/index');
     if (!response.ok) throw new Error('Indexing progress is unavailable.');
     return await response.json() as IndexState | null;
+  }
+  async knowledgeNeighborhood(id: string, revision?: string, after = 0): Promise<KnowledgeNeighborhood> {
+    const query = new URLSearchParams({ id, after: String(after), ...(revision ? { revision } : {}) });
+    const response = await this.request(`/v1/knowledge/neighborhood?${query}`);
+    if (!response.ok) throw new Error('Connections are unavailable.');
+    return await response.json() as KnowledgeNeighborhood;
   }
   async retryIndex() {
     const response = await this.request('/v1/knowledge/index/retry', { method: 'POST' });

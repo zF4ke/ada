@@ -111,6 +111,31 @@ test('processing pages skip obsolete and inaccessible revisions and reject decis
   } finally { observer.close(); store.close(); await cleanup(dir); }
 });
 
+test('neighborhood pages show exact reference direction and historical evidence without inventing graph edges', async () => {
+  const dir = await directory(), path = join(dir, 'ada.sqlite'), store = new ConversationStore(path), observer = new Database(path);
+  try {
+    const request = { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source' as const, origin: 'owner' as const, text: 'Original report note.', external: { namespace: 'fixture', id: 'graph-note' } } };
+    const source = store.knowledge.capture(request);
+    const statements = store.knowledge.commit(batch(Array.from({ length: 8 }, (_, i) => statement(source, `Interpretation ${i}.`))));
+    const first = store.knowledge.neighborhood(source.recordId)!;
+    assert.equal(first.edges.length, 6); assert.equal(first.nodes.length, 7); assert.ok(first.nextCursor);
+    assert.ok(first.edges.every(edge => edge.to === source.revisionId && edge.role === 'derived_from'));
+    const last = store.knowledge.neighborhood(source.recordId, undefined, first.nextCursor)!;
+    assert.equal(last.edges.length, 2); assert.equal(last.nextCursor, null);
+    assert.equal(new Set([...first.edges, ...last.edges].map(edge => edge.id)).size, 8);
+    const changed = store.knowledge.capture({ ...request, id: randomUUID(), baseRevisionId: source.revisionId, source: { ...request.source, text: 'Revised report note.' } });
+    assert.equal(store.knowledge.neighborhood(source.recordId)?.edges.length, 0, 'Historical citations do not silently move to the new source revision.');
+    const historical = store.knowledge.neighborhood(statements[0]!.recordId)!;
+    assert.ok(historical.nodes.some(node => node.revisionId === source.revisionId && !node.current));
+    assert.ok(!historical.nodes.some(node => node.revisionId === changed.revisionId));
+    assert.equal(store.knowledge.neighborhood(source.recordId, source.revisionId)?.edges.length, 6);
+    assert.equal(store.knowledge.browse().records.length, 9, 'Inspecting and paging do not create knowledge.');
+    observer.prepare('UPDATE knowledge_record SET deleted_at=? WHERE record_id=?').run(new Date().toISOString(), source.recordId);
+    assert.equal(store.knowledge.neighborhood(source.recordId), undefined);
+    assert.equal(store.knowledge.neighborhood(statements[0]!.recordId), undefined);
+  } finally { observer.close(); store.close(); await cleanup(dir); }
+});
+
 test('knowledge revisions reject stale writers and atomically invalidate dependent interpretations', async () => {
   const dir = await directory(), path = join(dir, 'ada.sqlite'), store = new ConversationStore(path), observer = new Database(path);
   try {

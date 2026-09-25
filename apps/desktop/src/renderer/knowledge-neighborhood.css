@@ -1,0 +1,43 @@
+.memory-neighborhood { container-type: inline-size; padding: 0 var(--space-3) var(--space-3); }
+.memory-toolbar, .memory-page-controls { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.memory-toolbar { min-height: var(--control-size); margin-bottom: var(--space-3); color: var(--text-muted); font-size: var(--text-status-size); }
+.memory-toolbar > div { display: flex; gap: var(--space-1); }
+.memory-focus-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.memory-toolbar > div { flex-shrink: 0; }
+.memory-map { height: 340px; position: relative; }
+.memory-edges { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.memory-edges > path { stroke: var(--scroll-thumb); stroke-width: 1.2; fill: none; vector-effect: non-scaling-stroke; }
+.memory-edges > path[data-role='challenges'] { stroke: var(--text-danger); stroke-dasharray: 4 4; }
+.memory-edges > path[data-role='supports'] { stroke: var(--text-success); }
+.memory-edges marker path { fill: none; stroke: var(--text-muted); }
+.memory-center { position: absolute; top: 134px; left: 39%; width: 22%; min-height: 72px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1); border: 1px solid var(--selection-border); background: var(--selection-fill); border-radius: var(--radius-panel); color: var(--text-link); font-size: var(--text-status-size); }
+.memory-center small { color: var(--text-warning); font-size: var(--text-meta-size); }
+.memory-node { position: absolute; width: 33%; min-height: 64px; display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-divider); border-radius: var(--radius-control); background: var(--surface-field); text-align: left; color: var(--text-body); cursor: pointer; transition: background var(--motion-hover), border-color var(--motion-hover), transform var(--motion-press) var(--ease-press); }
+.memory-node[data-side='left'] { left: 2%; }
+.memory-node[data-side='right'] { right: 2%; }
+.memory-node:hover { background: var(--control-hover); border-color: var(--selection-border); transform: translateY(-2px); }
+.memory-node:active { transform: translateY(0); }
+.memory-node:focus-visible, .memory-next:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.memory-node > .ui-icon { flex-shrink: 0; width: 16px; height: 16px; margin-top: 2px; color: var(--text-muted); }
+.memory-node[data-review='true'] > .ui-icon { color: var(--text-warning); }
+.memory-node-content { min-width: 0; }
+.memory-node-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--text-status-size); line-height: 1.5; }
+.memory-node small { display: block; margin-top: var(--space-1); color: var(--text-muted); font-size: var(--text-meta-size); line-height: 1.4; }
+.memory-page-controls { padding: var(--space-2) 0 var(--space-3); color: var(--text-muted); font-size: var(--text-meta-size); }
+.memory-next { display: flex; align-items: center; gap: var(--space-1); border: 0; border-radius: var(--radius-control); padding: var(--space-2); background: transparent; color: var(--text-link); font: inherit; cursor: pointer; }
+.memory-next:hover { background: var(--control-hover); }
+.memory-next .ui-icon { transform: rotate(-90deg); }
+.memory-loading, .memory-empty { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-4) 0; color: var(--text-muted); font-size: var(--text-status-size); }
+.memory-loading .ui-icon { animation: memory-pulse 1s ease-in-out infinite alternate; }
+.memory-record-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-body-size); line-height: var(--line-body); color: var(--text-body); }
+.memory-record-meta { color: var(--text-muted); font-size: var(--text-status-size); }
+@keyframes memory-pulse { from { opacity: .35; } to { opacity: 1; } }
+@container (max-width: 420px) {
+  .memory-map { height: auto; display: flex; flex-direction: column; gap: var(--space-2); }
+  .memory-edges { display: none; }
+  .memory-center { position: static; width: auto; min-height: 40px; flex-direction: row; gap: var(--space-2); }
+  .memory-node { position: static; width: 100%; min-height: 56px; }
+  .memory-page-controls > span { display: none; }
+  .memory-page-controls { justify-content: flex-end; }
+}
+@media (prefers-reduced-motion: reduce) { .memory-node { transition: none; }.memory-loading .ui-icon { animation: none; } }

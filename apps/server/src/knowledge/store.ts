@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import { CommandError, type InputCommand } from '../../../../packages/protocol/src/index.ts';
-import type { InputKnowledge, KnowledgeBatch, KnowledgeContent, KnowledgeLink, KnowledgeRevision, SourceContent } from '../../../../packages/protocol/src/knowledge.ts';
+import type { InputKnowledge, KnowledgeBatch, KnowledgeContent, KnowledgeLink, KnowledgeRevision, SourceContent, KnowledgeNeighborhood } from '../../../../packages/protocol/src/knowledge.ts';
 import { knowledgeLabel } from '../../../../packages/protocol/src/knowledge.ts';
 import { validateKnowledge, validateSource, type KnowledgeReviewDecision } from './content.ts';
 
@@ -57,6 +57,30 @@ export class KnowledgeStore {
   history(recordId: string) {
     return (this.db.prepare('SELECT revision_id AS id FROM knowledge_revision WHERE record_id=? ORDER BY revision_number').all(recordId) as { id: string }[])
       .map(row => this.inspect(recordId, row.id)).filter((row): row is KnowledgeRevision => row !== undefined);
+  }
+  neighborhood(recordId: string, revisionId?: string, after = 0, limit = 6): KnowledgeNeighborhood | undefined {
+    if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 40) invalid('Invalid connection page.');
+    return this.db.transaction(() => {
+      const focus = this.inspect(recordId, revisionId); if (!focus) return undefined;
+      const rows = this.db.prepare(`SELECT l.rowid AS id,l.owner_revision_id AS ownerRevision,r.record_id AS ownerRecord,
+        l.target_record_id AS targetRecord,coalesce(l.target_revision_id,k.current_revision_id) AS targetRevision,l.role
+        FROM knowledge_link l JOIN knowledge_revision r ON r.revision_id=l.owner_revision_id
+        JOIN knowledge_record owner ON owner.record_id=r.record_id JOIN knowledge_record k ON k.record_id=l.target_record_id
+        WHERE l.rowid>? AND (l.owner_revision_id=? OR l.target_record_id=? AND coalesce(l.target_revision_id,k.current_revision_id)=? AND owner.current_revision_id=l.owner_revision_id)
+        AND owner.deleted_at IS NULL AND k.deleted_at IS NULL
+        AND l.owner_revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
+        AND coalesce(l.target_revision_id,k.current_revision_id) NOT IN (SELECT revision_id FROM knowledge_inaccessible)
+        ORDER BY l.rowid LIMIT ?`).all(after, focus.revisionId, recordId, focus.revisionId, limit + 1) as
+        { id: number; ownerRevision: string; ownerRecord: string; targetRevision: string; targetRecord: string; role: KnowledgeLink['role'] }[];
+      const page = rows.slice(0, limit), nodes = new Map<string, KnowledgeRevision>([[focus.revisionId, focus]]);
+      for (const edge of page) for (const ref of [{ id: edge.ownerRecord, revision: edge.ownerRevision }, { id: edge.targetRecord, revision: edge.targetRevision }]) {
+        const record = this.inspect(ref.id, ref.revision); if (record) nodes.set(record.revisionId, record);
+      }
+      return { focus, nodes: [...nodes.values()].map(record => ({ recordId: record.recordId, revisionId: record.revisionId, kind: record.kind,
+        label: knowledgeLabel(record.content), current: record.current, needsReview: record.needsReview })),
+        edges: page.filter(edge => nodes.has(edge.ownerRevision) && nodes.has(edge.targetRevision)).map(edge => ({ id: edge.id, from: edge.ownerRevision, to: edge.targetRevision, role: edge.role })),
+        nextCursor: rows.length > limit ? page.at(-1)!.id : null };
+    })();
   }
   browse(after = 0, limit = 40) {
     if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) invalid('Invalid knowledge page.');

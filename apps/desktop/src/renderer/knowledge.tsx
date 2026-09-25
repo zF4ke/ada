@@ -4,6 +4,7 @@ import { IconButton, InlineNotice } from './design-system/components.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
 import { Panel } from './design-system/panel.tsx';
 import './knowledge.css';
+import { KnowledgeNeighborhoodView } from './knowledge-neighborhood.tsx';
 
 function Interpretation({ record, references }: { record: KnowledgeRevision; references: KnowledgeReference[] }) {
   const value = record.content;
@@ -49,6 +50,7 @@ export function KnowledgeInspector({ id, sequence, onClose }: { id: string; sequ
         <article className="knowledge-entry"><div className="knowledge-caption"><span>Original <span className="knowledge-origin">{value.source.origin}</span></span><time>{new Date(value.source.recordedAt).toLocaleString()}</time></div>
           <p>{value.source.content.kind === 'source' ? value.source.content.text : ''}</p>
         </article>
+        <Disclosure title="Connections" className="knowledge-connections"><KnowledgeNeighborhoodView key={value.source.recordId} rootId={value.source.recordId} sequence={sequence} /></Disclosure>
         {value.interpretations.map(record => <article className="knowledge-entry" key={record.recordId}>
           <div className="knowledge-caption"><span>{({ source: 'Source', statement: 'Interpretation', relationship: 'Relationship', experience: 'Experience', asset: 'Asset', group: 'Group' })[record.kind]}</span><span>Revision {record.number}</span></div>
           <Interpretation record={record} references={value.references ?? []} />
