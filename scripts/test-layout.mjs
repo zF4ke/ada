@@ -12,6 +12,9 @@ const directory = await mkdtemp(join(tmpdir(), 'Ada layout '));
 const instanceId = randomUUID(), token = randomBytes(32).toString('hex');
 let modelsAvailable = false, accountingPolls = 0, indexingRetries = 0;
 let checkpointEntries = [];
+let toolkitRequests = 0;
+const toolkitApp = { application: 'reading-list', releaseId: randomUUID(), revision: 1, name: 'Reading list', purpose: 'Track books and where you left off.', version: '1', stateSchema: { type: 'object' },
+  state: { books: [{ title: 'The Left Hand of Darkness', page: 37 }] }, actions: [{ name: 'update-page', input: { type: 'object', required: ['page'], properties: { page: { type: 'integer', minimum: 0 } }, additionalProperties: false } }] };
 const eventClients = new Set();
 const noteId = randomUUID(), replyId = randomUUID();
 const source = 'Summarize the report and keep the original notes.';
@@ -39,6 +42,15 @@ const server = createServer((request, response) => {
   response.setHeader('Content-Type', 'application/json');
   if (path === '/v1/health') response.end(JSON.stringify({ version: 1, instanceId }));
   else if (path === '/v1/conversation') response.end(JSON.stringify(conversation));
+  else if (path === '/v1/toolkit') response.end(JSON.stringify([toolkitApp]));
+  else if (path === '/v1/toolkit/action') {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => { const command = JSON.parse(body); toolkitRequests++;
+      assert.equal(command.action.releaseId, toolkitApp.releaseId); assert.equal(command.action.expectedRevision, toolkitApp.revision);
+      assert.deepEqual(command.action.input, { page: 42 }); toolkitApp.state.books[0].page = 42; toolkitApp.revision++;
+      response.end('{}');
+    });
+  }
   else if (path === '/v1/knowledge/deletion/plan') response.end(JSON.stringify({ roots: [graphSourceId], fingerprint: 'fixture', records: 8, tasks: 2, replies: 3, assets: 1, applications: 1 }));
   else if (path === '/v1/knowledge/deletion/erase') {
     let body = ''; request.on('data', chunk => { body += chunk; });
@@ -250,7 +262,9 @@ try {
   await page.getByText('Thinking…', { exact: true }).waitFor();
   const thinking = await page.locator('.thinking-row').evaluate(async row => {
     const frames = [];
-    for (let index = 0; index < 25; index++) { await new Promise(requestAnimationFrame); frames.push(getComputedStyle(row.querySelector('i')).transform); }
+    // Cover a complete 1.1-second cycle, including its resting phase, at any refresh rate.
+    const until = performance.now() + 1200;
+    while (performance.now() < until) { await new Promise(requestAnimationFrame); frames.push(getComputedStyle(row.querySelector('i')).transform); }
     const prior = row.previousElementSibling, label = row.querySelector('div > span:last-child').getBoundingClientRect(), dots = row.querySelector('.thinking-dots').getBoundingClientRect();
     return { frames: new Set(frames).size, below: row.getBoundingClientRect().top >= prior.getBoundingClientRect().bottom - 1,
       alignment: Math.abs(label.y + label.height / 2 - dots.y - dots.height / 2), receiptHasActivity: Boolean(prior.querySelector('.receipt [role="status"]')) };
@@ -413,6 +427,25 @@ try {
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByText('No checkpoints yet.', { exact: true }).waitFor();
   assert.equal(checkpointEntries.length, 0);
+  await rail.getByRole('button', { name: 'Apps', exact: true }).click();
+  await page.getByRole('heading', { name: 'Apps', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Reading list', exact: true }).click();
+  await page.getByRole('cell', { name: 'The Left Hand of Darkness', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Actions', exact: true }).click();
+  await page.getByLabel('Page', { exact: true }).fill('42');
+  await page.getByRole('button', { name: 'Update page', exact: true }).click();
+  const actionDeadline = Date.now() + 10000;
+  while (!toolkitRequests && Date.now() < actionDeadline) await new Promise(resolve => setTimeout(resolve, 20));
+  await page.waitForFunction(async () => !(await window.ada.state()).local.toolkit?.length);
+  assert.equal(toolkitRequests, 1);
+  await page.getByRole('button', { name: 'Refresh apps', exact: true }).click();
+  await page.getByRole('cell', { name: '42', exact: true }).waitFor();
+  assert.equal(await page.getByLabel('Page', { exact: true }).inputValue(), '42', 'A state refresh retains action drafts.');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.getByRole('button', { name: 'Update page', exact: true }).scrollIntoViewIfNeeded();
+  assert.ok(await page.getByRole('button', { name: 'Update page', exact: true }).evaluate(button => innerWidth - button.getBoundingClientRect().right) >= 23);
+  await page.screenshot({ path: 'tmp/desktop/apps-narrow.png' });
+  assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');
   await rail.getByRole('button', { name: 'Costs', exact: true }).click();
   await page.getByRole('heading', { name: 'Costs', exact: true }).waitFor();
   await page.getByText('Total recorded', { exact: true }).waitFor();

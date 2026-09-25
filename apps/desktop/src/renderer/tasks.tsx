@@ -18,6 +18,7 @@ function TaskRow({ task, controls, onTarget, childrenByParent, depth = 0 }: { ta
   const children = childrenByParent.get(task.id) ?? [];
   const canContinue = task.intent !== 'run' || task.status === 'waiting' || task.status === 'failed';
   const result = (task.continuation as { result?: { summary?: string; files?: { path: string }[] } } | null)?.result;
+  const direct = (task.continuation as { directToolkit?: unknown; result?: { value?: { error?: string } } } | null);
   async function control(kind: TaskControl['kind']) {
     setBusy(true); setError(undefined);
     try { await window.ada.controlTask(task.id, task.revision, kind); }
@@ -32,9 +33,10 @@ function TaskRow({ task, controls, onTarget, childrenByParent, depth = 0 }: { ta
       <div className="task-detail">
         <p>{task.goal}</p>
         {task.waitReason && <p className="task-wait">{task.waitReason}</p>}
+        {Boolean(direct?.directToolkit) && direct?.result?.value?.error && <InlineNotice tone="danger">{direct.result.value.error}</InlineNotice>}
         {complete && result?.summary && <p>{result.summary}</p>}
         {complete && result?.files?.length ? <ul className="task-files">{result.files.map(file => <li key={file.path}><Icon name="document" /><span>{file.path}</span></li>)}</ul> : null}
-        <IconButton icon="reply" label="Discuss this task" onClick={() => onTarget(task.id)} />
+        {!direct?.directToolkit && <IconButton icon="reply" label="Discuss this task" onClick={() => onTarget(task.id)} />}
       </div>
       {children.length > 0 && <section className="task-children" aria-label={`Subtasks of ${task.goal.split('\n')[0]}`} data-indent={depth < 2}>
         <div className="task-children-heading"><Icon name="connections" /><span>Subtasks</span><span>{children.filter(child => child.status === 'completed').length} / {children.length}</span></div>

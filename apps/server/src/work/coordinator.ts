@@ -28,6 +28,7 @@ type Continuation = {
   children?: boolean;
   joinChildren?: boolean;
   offerId?: string;
+  directToolkit?: import('../../../../packages/protocol/src/toolkit.ts').ToolkitAction;
 };
 type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state' | 'contextWindow'>>;
 
@@ -159,8 +160,31 @@ export class WorkCoordinator extends EventEmitter {
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages: saved?.messages ?? [] }); return;
     }
     const state = { ...saved, resources: undefined, children: undefined, joinChildren: undefined };
+    if (state.directToolkit) { await this.directToolkitStep(task, claim, state, signal); return; }
     if (state.stage === 'model') await this.modelStep(task, claim, state, signal);
     else await this.toolStep(task, claim, state, signal);
+  }
+  private async directToolkitStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
+    const args = state.directToolkit!, key = `direct-toolkit:${state.step}`;
+    let attempt = await this.persistence.work('operation', task.id, key);
+    if (!attempt) {
+      const resources = await this.tools.prepare(task.id, 'toolkit_action', args);
+      while (!attempt) {
+        try { attempt = (await this.persistence.work('admit', claim, { id: randomUUID(), effectKey: key, adapter: 'toolkit_action', request: args, resources }, randomUUID())).attempt; }
+        catch (error) {
+          if (!(error instanceof Error) || error.message !== 'resource_conflict') throw error;
+          if (await this.persistence.work('waitForResources', claim, { ...state, resources: true }, resources)) { this.emit('change'); return; }
+        }
+      }
+    }
+    if (attempt.outcome === 'pending') attempt = await this.tools.toolkit(this.persistence, claim, attempt.id, 'toolkit_action', args, signal);
+    if (attempt.released) await this.wakeResources();
+    signal.throwIfAborted();
+    if (!attempt.released || attempt.outcome === 'uncertain') return;
+    await this.persistence.work('advance', claim, attempt.outcome === 'succeeded' ? 'completed' : 'failed',
+      { ...state, result: { operationId: attempt.operationId, outcome: attempt.outcome, value: attempt.result } },
+      attempt.outcome === 'succeeded' ? null : 'The application action did not complete. Review its result before trying again.');
+    this.emit('change');
   }
   private async modelStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     if (!state.offerId) {
@@ -353,7 +377,7 @@ export class WorkCoordinator extends EventEmitter {
             const evidence = proposal.arguments.evidence as string[];
             const history = await this.persistence.work('attempts', task.id);
             if (evidence.some(id => !history.some(item => item.operationId === id && item.outcome === 'succeeded' && item.released))) throw new Error('Completion evidence must name observed successful operations from this task.');
-            if (history.some(item => ['write_file', 'run_shell', 'import_sources', 'browser_act', 'browser_open', 'browser_upload', 'browser_download', 'register_toolkit', 'toolkit_action'].includes(item.adapter)) && !evidence.length) throw new Error('Verify the produced result and cite the supporting operation before finishing.');
+            if (history.some(item => ['write_file', 'run_shell', 'import_sources', 'browser_act', 'browser_open', 'browser_upload', 'browser_download', 'register_toolkit', 'toolkit_action', 'restore_toolkit'].includes(item.adapter)) && !evidence.length) throw new Error('Verify the produced result and cite the supporting operation before finishing.');
           }
           if (proposal.name === 'create_checkpoint') {
             if (state.proposals!.length !== 1) throw new Error('Create a checkpoint separately from other operations.');

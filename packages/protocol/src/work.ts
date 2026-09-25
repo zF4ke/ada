@@ -8,7 +8,7 @@ export type Task = {
 };
 export type TaskCommand = { commandId: string } & (
   { kind: 'start'; taskId: string; goal: string; model: string; sourceCommandId?: string;
-    parent?: { id: string; revision: number }; dependencies?: string[] } |
+    parent?: { id: string; revision: number }; dependencies?: string[]; directToolkit?: import('./toolkit.ts').ToolkitAction } |
   { kind: 'stop' | 'pause' | 'resume'; taskId: string; revision: number } |
   { kind: 'steer'; taskId: string; revision: number; goal: string; dependencies?: string[] }
 );

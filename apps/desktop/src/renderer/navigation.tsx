@@ -9,6 +9,7 @@ declare global { interface Window { adaNavigation: NavigationBridge } }
 const entries: { id: NavigationState['destination']; label: string; icon: IconName }[] = [
   { id: 'conversation', label: 'Conversation', icon: 'conversation' },
   { id: 'tasks', label: 'Tasks', icon: 'tasks' },
+  { id: 'toolkit', label: 'Apps', icon: 'group' },
   { id: 'costs', label: 'Costs', icon: 'costs' },
   { id: 'recovery', label: 'Recovery', icon: 'checkpoint' },
 ];

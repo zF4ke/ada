@@ -1,7 +1,7 @@
 import { useLayoutEffect, type RefObject } from 'react';
 
 /** Measure intrinsic content, never the animated window, to avoid resize feedback. */
-export function useContentSize(root: RefObject<HTMLElement | null>, field: RefObject<HTMLTextAreaElement | null>, draft: string, contentRevision: string, openPanel?: 'models' | 'knowledge' | 'history' | 'costs' | 'tasks' | 'recovery') {
+export function useContentSize(root: RefObject<HTMLElement | null>, field: RefObject<HTMLTextAreaElement | null>, draft: string, contentRevision: string, openPanel?: 'models' | 'knowledge' | 'history' | 'costs' | 'tasks' | 'recovery' | 'toolkit') {
   useLayoutEffect(() => {
     if (!field.current) return;
     field.current.style.height = '0px';
@@ -36,7 +36,7 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
           const style = getComputedStyle(notice);
           return height + notice.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
         }, 0);
-        const panel = element.querySelector(openPanel === 'recovery' ? '.recovery-content' : openPanel === 'costs' ? '.costs-content' : openPanel === 'tasks' ? '.tasks-view-content' : openPanel === 'knowledge' ? '.knowledge-panel-content' : openPanel === 'history' ? '.dismissed-panel-content' : '.model-panel-content');
+        const panel = element.querySelector(openPanel === 'toolkit' ? '.toolkit-content' : openPanel === 'recovery' ? '.recovery-content' : openPanel === 'costs' ? '.costs-content' : openPanel === 'tasks' ? '.tasks-view-content' : openPanel === 'knowledge' ? '.knowledge-panel-content' : openPanel === 'history' ? '.dismissed-panel-content' : '.model-panel-content');
         const messages = element.querySelector('.conversation-content');
         const height = chrome + notices + (openPanel ? Math.min(panel?.scrollHeight ?? 0, 440) + 1 : Math.min(messages?.scrollHeight ?? 0, 420));
         void window.ada.fitContent(height, motion.matches, `${contentRevision}/${openPanel ?? 'conversation'}`).catch(() => undefined);
@@ -45,7 +45,7 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
     const observer = new ResizeObserver(measure);
     const observe = () => {
       observer.disconnect();
-      element.querySelectorAll('.composer, .model-bar, .model-panel-content, .knowledge-panel-content, .dismissed-panel-content, .costs-content, .tasks-view-content, .recovery-content, .conversation-content, .compose-area > .inline-notice, .task-target').forEach(child => observer.observe(child));
+      element.querySelectorAll('.composer, .model-bar, .model-panel-content, .knowledge-panel-content, .dismissed-panel-content, .costs-content, .tasks-view-content, .recovery-content, .toolkit-content, .conversation-content, .compose-area > .inline-notice, .task-target').forEach(child => observer.observe(child));
       measure();
     };
     const changes = new MutationObserver(observe);

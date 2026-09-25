@@ -70,6 +70,24 @@ export class ToolkitStore {
       return this.work.observe({ id: randomUUID(), attemptId, outcome: 'succeeded', released: true, result: { application: manifest.id, releaseId: current.releaseId, revision, result: response.result, events: response.events } });
     })();
   }
+  restore(claim: TaskClaim, attemptId: string, manifest: ToolkitManifest) {
+    return this.db.transaction(() => {
+      const attempt = this.work.attempt(attemptId);
+      if (!attempt || attempt.adapter !== 'restore_toolkit') return conflict('Unknown toolkit restoration.');
+      if (attempt.outcome === 'succeeded') return attempt;
+      this.work.markSent(claim, attemptId);
+      const request = attempt.request as { application: string; releaseId: string; expectedRevision: number };
+      const release = this.release(request.releaseId), current = this.state(request.application);
+      if (!release || release.application !== request.application || manifest.id !== request.application || manifest.version !== release.version) return conflict('The release does not belong to this application.');
+      if (!current || current.revision !== request.expectedRevision) return conflict('Application state changed. Read its current revision before restoring.');
+      if (!new Ajv({ strict: false }).compile(manifest.stateSchema)(current.state)) return conflict('This version cannot read the current application state.');
+      const revision = current.revision + 1;
+      this.db.prepare('UPDATE toolkit_state SET release_id=?,revision=? WHERE application_id=?').run(release.id, revision, request.application);
+      const event = { type: 'release-restored', value: { previousReleaseId: current.releaseId, releaseId: release.id, statePreserved: true } };
+      this.db.prepare('INSERT INTO toolkit_event(application_id,revision,attempt_id,value,recorded_at) VALUES(?,?,?,?,?)').run(request.application, revision, attemptId, JSON.stringify(event), new Date().toISOString());
+      return this.work.observe({ id: randomUUID(), attemptId, outcome: 'succeeded', released: true, result: { application: request.application, releaseId: release.id, revision, statePreserved: true } });
+    })();
+  }
 }
 export type ToolkitMethod = keyof ToolkitStore;
 export type ToolkitRequest = { [K in ToolkitMethod]: { method: K; args: Parameters<ToolkitStore[K]> } }[ToolkitMethod];

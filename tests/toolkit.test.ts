@@ -11,6 +11,9 @@ import { ToolkitPrograms } from '../apps/server/src/toolkit/programs.ts';
 import type { ToolkitManifest } from '../packages/protocol/src/toolkit.ts';
 import { validateResponse } from '../apps/server/src/toolkit/manifest.ts';
 import { WindowsProcess } from '../apps/server/src/work/process.ts';
+import { startServer } from '../apps/server/src/http.ts';
+import { LocalStateStore } from '../apps/desktop/src/local-state.ts';
+import { ConversationClient } from '../apps/desktop/src/conversation.ts';
 
 const program = `let text=''; for await (const chunk of process.stdin) text+=chunk;
 const {input,state}=JSON.parse(text); const total=state.total+input.amount;
@@ -94,6 +97,91 @@ test('failed checks and failed atomic receipts cannot publish a toolkit release'
     assert.equal(aborted.outcome, 'failed', JSON.stringify(aborted.result));
     assert.deepEqual(await f.persistence.toolkit('list'), []); assert.equal(await f.persistence.toolkit('state', manifest.id), undefined);
     assert.deepEqual(db.pragma('foreign_key_check'), []);
+  } finally { db.close(); await f.close(); }
+});
+
+test('owner application actions use durable task execution without a configured model and retries do not repeat effects', { timeout: 30000 }, async () => {
+  const f = await fixture(); let server: Awaited<ReturnType<typeof startServer>> | undefined;
+  try {
+    assert.equal((await f.run('register_toolkit', { manifestPath: 'manifest.json', expectedRevision: null })).outcome, 'succeeded');
+    await f.persistence.work('advance', f.claim, 'completed', null, null);
+    server = await startServer(f.directory);
+    const base = `http://127.0.0.1:${server.connection.port}`, headers = { Authorization: `Bearer ${server.connection.token}`, 'Content-Type': 'application/json' };
+    const catalogResponse = await fetch(`${base}/v1/toolkit`, { headers }); assert.equal(catalogResponse.status, 200);
+    const catalog = await catalogResponse.json() as { application: string; name: string; releaseId: string; revision: number }[];
+    assert.equal(catalog.length, 1); assert.equal(catalog[0]?.name, 'Counter');
+    const app = catalog[0]!, commandId = randomUUID();
+    const request = { commandId, action: { application: app.application, releaseId: app.releaseId, expectedRevision: app.revision, action: 'add', input: { amount: 7 } } };
+    const post = (body: unknown) => fetch(`${base}/v1/toolkit/action`, { method: 'POST', headers, body: JSON.stringify(body) });
+    assert.equal((await post(request)).status, 200); assert.equal((await post(request)).status, 200);
+    const deadline = Date.now() + 10000;
+    while ((await f.persistence.work('task', commandId))?.status !== 'completed' && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal((await f.persistence.work('task', commandId))?.status, 'completed');
+    assert.deepEqual((await f.persistence.toolkit('state', manifest.id))?.state, { total: 7 });
+    const attempts = await f.persistence.work('attempts', commandId);
+    assert.deepEqual(attempts.map(attempt => attempt.adapter), ['toolkit_action']);
+    assert.equal((await post(request)).status, 200);
+    assert.equal((await post({ ...request, action: { ...request.action, input: { amount: 8 } } })).status, 409);
+    assert.equal((await f.persistence.toolkit('events', manifest.id)).length, 1);
+    // Recreate the desktop with an unacknowledged command whose action already completed.
+    // A lost acknowledgement must not repeat the application effect on reconnect.
+    const localPath = join(f.directory, 'desktop', 'input.json');
+    const offline = new LocalStateStore(localPath); await offline.load();
+    await offline.change(state => ({ ...state, toolkit: [{ command: request }] }));
+    const reopened = new LocalStateStore(localPath); await reopened.load();
+    const desktop = new ConversationClient(reopened, async () => server!.connection);
+    try {
+      assert.deepEqual(reopened.read().toolkit?.[0]?.command, request);
+      desktop.start();
+      const delivered = Date.now() + 10000;
+      while (reopened.read().toolkit?.length && Date.now() < delivered) await new Promise(resolve => setTimeout(resolve, 25));
+      assert.equal(reopened.read().toolkit?.length, 0);
+      assert.equal((await f.persistence.work('attempts', commandId)).length, 1);
+      assert.equal((await f.persistence.toolkit('events', manifest.id)).length, 1);
+      assert.deepEqual((await f.persistence.toolkit('state', manifest.id))?.state, { total: 7 });
+    } finally { await desktop.dispose(); }
+    const staleId = randomUUID(); assert.equal((await post({ ...request, commandId: staleId })).status, 200);
+    const staleDeadline = Date.now() + 10000;
+    while ((await f.persistence.work('task', staleId))?.status !== 'failed' && Date.now() < staleDeadline) await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal((await f.persistence.work('task', staleId))?.status, 'failed');
+    assert.deepEqual((await f.persistence.toolkit('state', manifest.id))?.state, { total: 7 });
+    assert.equal((await f.persistence.work('attempts', staleId)).length, 1);
+  } finally { await server?.close(); await f.close(); }
+});
+
+test('toolkit restoration preserves newer data, rejects incompatible old schemas, and commits its receipt atomically', async () => {
+  const f = await fixture(), db = new Database(f.path), signal = new AbortController().signal;
+  try {
+    const initial = await f.files.read('manifest.json');
+    const restricted = { ...manifest, stateSchema: { ...manifest.stateSchema, properties: { total: { type: 'integer', maximum: 5 } } } };
+    await f.files.write('manifest.json', JSON.stringify(restricted), initial.hash, signal);
+    assert.equal((await f.run('register_toolkit', { manifestPath: 'manifest.json', expectedRevision: null })).outcome, 'succeeded');
+    const previous = (await f.persistence.toolkit('state', manifest.id))!;
+    const old = await f.files.read('manifest.json');
+    await f.files.write('manifest.json', JSON.stringify({ ...manifest, version: '2' }), old.hash, signal);
+    assert.equal((await f.run('register_toolkit', { manifestPath: 'manifest.json', expectedRevision: previous.revision })).outcome, 'succeeded');
+    const upgraded = (await f.persistence.toolkit('state', manifest.id))!;
+    assert.equal((await f.run('toolkit_action', { application: manifest.id, releaseId: upgraded.releaseId, expectedRevision: upgraded.revision, action: 'add', input: { amount: 9 } })).outcome, 'succeeded');
+    const newer = (await f.persistence.toolkit('state', manifest.id))!;
+    const incompatible = await f.run('restore_toolkit', { application: manifest.id, releaseId: previous.releaseId, expectedRevision: newer.revision });
+    assert.equal(incompatible.outcome, 'failed');
+    assert.deepEqual(await f.persistence.toolkit('state', manifest.id), newer);
+    assert.equal((await f.run('toolkit_action', { application: manifest.id, releaseId: newer.releaseId, expectedRevision: newer.revision, action: 'add', input: { amount: -7 } })).outcome, 'succeeded');
+    const compatible = (await f.persistence.toolkit('state', manifest.id))!;
+    const args = { application: manifest.id, releaseId: previous.releaseId, expectedRevision: compatible.revision };
+    db.exec("CREATE TRIGGER reject_restore_receipt BEFORE INSERT ON operation_observation WHEN json_extract(NEW.value,'$.outcome')='succeeded' BEGIN SELECT RAISE(ABORT,'fixture restoration receipt failure'); END");
+    assert.equal((await f.run('restore_toolkit', args)).outcome, 'failed');
+    assert.deepEqual(await f.persistence.toolkit('state', manifest.id), compatible);
+    assert.equal((await f.persistence.toolkit('events', manifest.id)).length, 2);
+    db.exec('DROP TRIGGER reject_restore_receipt');
+    assert.equal((await f.run('restore_toolkit', args)).outcome, 'succeeded');
+    const restored = (await f.persistence.toolkit('state', manifest.id))!;
+    assert.equal(restored.releaseId, previous.releaseId); assert.equal(restored.revision, compatible.revision + 1);
+    assert.deepEqual(restored.state, { total: 2 });
+    assert.equal((await f.run('restore_toolkit', args)).outcome, 'failed');
+    assert.equal((await f.persistence.toolkit('events', manifest.id)).length, 3);
+    assert.equal((await f.run('toolkit_action', { application: manifest.id, releaseId: restored.releaseId, expectedRevision: restored.revision, action: 'add', input: { amount: 3 } })).outcome, 'succeeded');
+    assert.deepEqual((await f.persistence.toolkit('state', manifest.id))?.state, { total: 5 });
   } finally { db.close(); await f.close(); }
 });
 

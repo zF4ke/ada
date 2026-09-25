@@ -1,0 +1,32 @@
+.toolkit-content { padding: 20px 24px 24px; font-size: 13px; }
+.toolkit-content > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.toolkit-content h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.toolkit-name, .toolkit-status { display: flex; align-items: center; gap: 10px; }
+.toolkit-name .ui-icon { color: var(--text-success); }
+.toolkit-application { padding: 0 4px 12px; }
+.toolkit-purpose, .toolkit-muted { color: var(--text-muted); line-height: 1.6; margin: 8px 0 16px; }
+.toolkit-data { display: grid; gap: 16px; margin: 16px 0 20px; }
+.toolkit-data dt { color: var(--text-muted); font-size: 12px; margin-bottom: 6px; }
+.toolkit-data dd { margin: 0; overflow-wrap: anywhere; }
+.toolkit-data-scroll { max-width: 100%; overflow-x: auto; }
+.toolkit-data-scroll table { border-collapse: collapse; width: 100%; text-align: left; }
+.toolkit-data-scroll th { color: var(--text-muted); font-size: 12px; font-weight: 500; }
+.toolkit-data-scroll th, .toolkit-data-scroll td { padding: 10px 12px; border-bottom: 1px solid var(--border-divider); overflow-wrap: anywhere; }
+.toolkit-data-scroll th:first-child, .toolkit-data-scroll td:first-child { padding-left: 0; }
+.toolkit-data-scroll ul { margin: 0; padding-left: 18px; }
+.toolkit-data-scroll li { padding: 6px 0; }
+.toolkit-content pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.toolkit-actions { display: grid; gap: 16px; padding: 12px 4px; }
+.toolkit-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 16px; min-width: 0; }
+.toolkit-field { display: grid; gap: 8px; color: var(--text-muted); font-size: 12px; }
+.toolkit-field input, .toolkit-field textarea { width: 100%; box-sizing: border-box; min-height: 36px; border: 1px solid var(--border-divider); background: var(--surface-field); border-radius: var(--radius-control); color: var(--text-body); padding: 8px 12px; font: inherit; font-size: 13px; }
+.toolkit-field textarea { min-height: 76px; resize: vertical; }
+.toolkit-field input:focus-visible, .toolkit-field textarea:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 2px; }
+.toolkit-checkbox { display: flex; gap: 10px; align-items: center; }
+.toolkit-run { justify-self: end; display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--action-border); border-radius: var(--radius-control); padding: 8px 12px; background: var(--action-fill); color: var(--text-action); font: inherit; box-shadow: var(--action-shadow); }
+.toolkit-run:hover { background: var(--action-hover); }
+.toolkit-form fieldset:disabled .toolkit-run { opacity: .5; }
+.toolkit-secondary { background: transparent; border: 0; color: var(--text-link); font: inherit; padding: 6px; border-radius: var(--radius-control); }
+.toolkit-secondary:hover { background: var(--control-hover); }
+.toolkit-status { color: var(--text-muted); font-size: 12px; }
+.toolkit-status .toolkit-secondary { margin-left: auto; }

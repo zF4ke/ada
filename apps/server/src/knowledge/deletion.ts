@@ -51,7 +51,7 @@ export class KnowledgeDeletion {
       const imports = this.db.prepare('SELECT i.task_id AS task,i.asset_hash AS hash,x.record_id AS record FROM source_import i JOIN source_import_item x USING(import_id)').all() as { task: string; hash: string; record: string }[];
       const applications = new Set<string>();
       const releases = this.db.prepare('SELECT application_id AS application,task_id AS task,record_id AS record FROM toolkit_release').all() as { application: string; task: string; record: string }[];
-      const toolkitOperations = this.db.prepare("SELECT task_id AS task,json_extract(request,'$.application') AS application FROM operation WHERE adapter IN ('toolkit_action','toolkit_state')").all() as { task: string; application: string | null }[];
+      const toolkitOperations = this.db.prepare("SELECT task_id AS task,json_extract(request,'$.application') AS application FROM operation WHERE adapter IN ('toolkit_action','toolkit_state','restore_toolkit')").all() as { task: string; application: string | null }[];
       let changed = true;
       while (changed) {
         const before = records.size + tasks.size + inputs.size + interpretations.size + replies.size + applications.size;

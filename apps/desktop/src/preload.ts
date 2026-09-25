@@ -3,6 +3,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { DesktopBridge, DesktopState } from '../../../packages/protocol/src/index.ts';
 
 const bridge: DesktopBridge = {
+  toolkit: () => ipcRenderer.invoke('ada:toolkit'),
+  runToolkit: command => ipcRenderer.invoke('ada:toolkit-action', command),
   previewDeletion: roots => ipcRenderer.invoke('ada:deletion-preview', roots),
   eraseKnowledge: request => ipcRenderer.invoke('ada:deletion-erase', request),
   checkpoints: () => ipcRenderer.invoke('ada:checkpoints'),

@@ -1,4 +1,4 @@
-export const destinations = ['conversation', 'tasks', 'costs', 'recovery'] as const;
+export const destinations = ['conversation', 'tasks', 'toolkit', 'costs', 'recovery'] as const;
 export type Destination = typeof destinations[number];
 export type NavigationState = { destination: Destination; revision: number };
 export type NavigationBridge = {

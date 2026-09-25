@@ -27,3 +27,5 @@ Every action needs a meaningful check. Include boundaries relevant to the requir
 Call register_toolkit with the manifest path and the application's observed state revision, or null for a new application. A version becomes available only after all checks pass. Registration preserves existing application state and rejects schemas that cannot read it. Do not reset data to make an upgrade pass.
 
 Call toolkit_state before using an application. Use its exact releaseId and revision in toolkit_action. On a conflict, read state again and reconsider the action. Verify returned results and events against the original task. Memory may retain referenced interpretations of application data; do not create a competing copy of its operational state.
+
+Use restore_toolkit to return to a retained verified program release when a change proves unsuitable. Read the current state revision and the release list first. Restoration preserves the latest application data and refuses a version whose schema cannot read it. It does not undo external actions. Verify the restored program's relevant behavior before claiming recovery. This changes a toolkit application, not Ada's own runtime.

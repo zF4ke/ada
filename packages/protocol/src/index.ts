@@ -8,6 +8,7 @@ import type { InputKnowledge, KnowledgeNeighborhood } from './knowledge.ts';
 import type { IndexState } from './retrieval.ts';
 import type { Checkpoint, CheckpointEntry, RestoreResult } from './recovery.ts';
 import type { DeletionPreview, DeletionRequest, DeletionResult } from './deletion.ts';
+import type { ToolkitApplication, ToolkitCommand } from './toolkit.ts';
 export const maxTextLength = 64_000;
 
 export type InputCommand = {
@@ -29,7 +30,7 @@ export type Snapshot = { version: 1; sequence: number; messages: InputAcceptedEv
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
 export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number };
 export type PendingInput = { command: InputCommand; error?: string };
-export type LocalState = { version: 1; draft: string; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; controls?: { command: TaskControl; error?: string }[] };
+export type LocalState = { version: 1; draft: string; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; controls?: { command: TaskControl; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
 export type DesktopState = {
   connection: 'connecting' | 'connected' | 'disconnected';
   snapshot: Snapshot;
@@ -37,6 +38,8 @@ export type DesktopState = {
   error?: string;
 };
 export type DesktopBridge = {
+  toolkit(): Promise<ToolkitApplication[]>;
+  runToolkit(command: ToolkitCommand): Promise<void>;
   previewDeletion(roots: string[]): Promise<DeletionPreview>;
   eraseKnowledge(request: DeletionRequest): Promise<DeletionResult>;
   checkpoints(): Promise<CheckpointEntry[]>;

@@ -19,6 +19,16 @@ class CheckError extends Error {
 
 export class ToolkitPrograms {
   constructor(private readonly directory: string, private readonly processes: Pick<WindowsProcess, 'run'> = new WindowsProcess()) {}
+  async catalog(persistence: Persistence) {
+    const active = [];
+    for (const release of await persistence.toolkit('list')) {
+      const state = await persistence.toolkit('state', release.application);
+      if (state?.releaseId !== release.id) continue;
+      const { manifest } = await this.bundle(persistence, release.id);
+      active.push({ ...state, name: manifest.name, purpose: manifest.purpose, version: manifest.version, actions: manifest.actions, stateSchema: manifest.stateSchema });
+    }
+    return active;
+  }
   private async bundle(persistence: Persistence, releaseId: string): Promise<ToolkitBundle> {
     const release = await persistence.toolkit('release', releaseId);
     const record = release && await persistence.knowledge('inspect', release.recordId, release.revisionId);
@@ -98,6 +108,10 @@ export class ToolkitPrograms {
         const response = await this.invoke(bundle, { action: args.action as string, input: args.input, state: state.state, revision: state.revision }, signal, authorize);
         signal.throwIfAborted();
         return await persistence.toolkit('commit', claim, attemptId, bundle.manifest, { releaseId: state.releaseId, revision: state.revision }, args.action as string, response);
+      } else if (name === 'restore_toolkit') {
+        const { manifest } = await this.bundle(persistence, args.releaseId as string);
+        signal.throwIfAborted();
+        return await persistence.toolkit('restore', claim, attemptId, manifest);
       } else throw new Error('Unknown toolkit operation.');
       return await persistence.work('observe', { id: randomUUID(), attemptId, outcome: 'succeeded', released: true, result: value });
     } catch (error) {

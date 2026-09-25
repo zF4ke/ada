@@ -79,6 +79,19 @@ export class ConversationClient extends EventEmitter {
     this.runner = this.run().finally(() => { this.runner = undefined; });
   }
   retry() { this.problem = undefined; this.start(); this.requestController?.abort(); }
+  async toolkit() {
+    const response = await this.request('/v1/toolkit');
+    if (!response.ok) throw new Error('Could not load applications.');
+    return response.json() as Promise<import('../../../packages/protocol/src/toolkit.ts').ToolkitApplication[]>;
+  }
+  async runToolkit(command: import('../../../packages/protocol/src/toolkit.ts').ToolkitCommand) {
+    await this.local.change(state => {
+      const existing = state.toolkit?.find(entry => entry.command.commandId === command.commandId);
+      if (existing && JSON.stringify(existing.command) !== JSON.stringify(command)) throw new Error('This action identity has different input.');
+      return existing ? state : { ...state, toolkit: [...(state.toolkit ?? []).filter(entry => !entry.error || entry.command.action.application !== command.action.application), { command }] };
+    });
+    this.publish(); this.deliverPending();
+  }
   async checkpointRequest(path = '', payload?: unknown): Promise<unknown> {
     const response = await this.request(`/v1/checkpoints${path}`, payload === undefined ? {} : {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
@@ -199,6 +212,18 @@ export class ConversationClient extends EventEmitter {
           } else {
             if (!response.ok) throw new Error('Task control could not be delivered.');
             await this.local.change(state => ({ ...state, controls: state.controls?.filter(pending => pending.command.commandId !== entry.command.commandId) }));
+          }
+          this.publish();
+        }
+        for (const entry of this.local.read().toolkit ?? []) {
+          if (this.local.read().controls?.some(control => !control.error)) { this.sendAgain = true; break; }
+          if (entry.error) continue;
+          const response = await this.request('/v1/toolkit/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry.command) });
+          if (response.status === 400 || response.status === 409) {
+            await this.local.change(state => ({ ...state, toolkit: state.toolkit?.map(item => item.command.commandId === entry.command.commandId ? { ...item, error: 'This action could not be accepted. Refresh the application before trying again.' } : item) }));
+          } else {
+            if (!response.ok) throw new Error('Application action could not be delivered.');
+            await this.local.change(state => ({ ...state, toolkit: state.toolkit?.filter(item => item.command.commandId !== entry.command.commandId) }));
           }
           this.publish();
         }

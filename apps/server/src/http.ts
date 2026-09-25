@@ -12,6 +12,8 @@ import { finishKnowledgeErasure } from './knowledge/erasure.ts';
 import { startRuntime } from './runtime.ts';
 import { restoreMemory } from './checkpoint-recovery.ts';
 import { setTimeout as delay } from 'node:timers/promises';
+import { ToolkitPrograms } from './toolkit/programs.ts';
+import type { ToolkitAction } from '../../../packages/protocol/src/toolkit.ts';
 
 async function readJson(request: import('node:http').IncomingMessage) {
   if (request.headers['content-type'] !== 'application/json') throw new ModelError('invalid_request', 'Expected JSON.');
@@ -103,6 +105,12 @@ export async function startServer(dataDirectory: string) {
       if (closing || (maintenance || runtimeFailed) && request.method === 'POST' && !duringMaintenance) throw new ModelError('maintenance', 'Ada is finishing local maintenance. Try again shortly.');
       if (request.method === 'GET' && url.pathname === '/v1/health') {
         answer(response, 200, { version: 1, instanceId, runtime, maintenance: Boolean(maintenance), runtimeFailed, features: ['models', 'tasks', 'interpretation'] });
+      } else if (request.method === 'GET' && url.pathname === '/v1/toolkit') {
+        answer(response, 200, await new ToolkitPrograms(dataDirectory).catalog(persistence));
+      } else if (request.method === 'POST' && url.pathname === '/v1/toolkit/action') {
+        const body = await read() as { commandId?: string; action?: ToolkitAction };
+        if (!body || typeof body !== 'object' || Object.keys(body).some(key => !['commandId', 'action'].includes(key)) || !body.action || typeof body.commandId !== 'string') throw new ModelError('invalid_request', 'Invalid application action.');
+        answer(response, 200, await services.work.command({ kind: 'start', commandId: body.commandId, taskId: body.commandId, goal: `Run ${body.action.action} in ${body.action.application}.`, model: 'local/toolkit', directToolkit: body.action }));
       } else if (request.method === 'POST' && url.pathname === '/v1/knowledge/deletion/plan') {
         const body = await read() as { roots?: string[] };
         if (!body || typeof body !== 'object' || Object.keys(body).some(key => key !== 'roots')) throw new ModelError('invalid_request', 'Invalid deletion preview.');

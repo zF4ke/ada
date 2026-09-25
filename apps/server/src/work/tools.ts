@@ -56,7 +56,7 @@ export class LocalTools {
     const validate = this.validators.get(name);
     if (!validate || !validate(args)) throw new Error('The tool request does not match an available tool.');
     const files = this.workspace(taskId); await files.initialize();
-    if (toolkitToolNames.has(name)) return name === 'register_toolkit' || name === 'toolkit_action'
+    if (toolkitToolNames.has(name)) return ['register_toolkit', 'toolkit_action', 'restore_toolkit'].includes(name)
       ? [{ key: 'local', mode: 'write' }, { key: 'toolkit', mode: 'write' }]
       : [{ key: 'toolkit', mode: 'read' }];
     if (name === 'create_checkpoint') return [{ key: 'checkpoints', mode: 'write' }];

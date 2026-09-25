@@ -2,6 +2,8 @@ import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
 import { validateDelegation } from './delegation.ts';
+import Ajv from 'ajv';
+import { toolkitTools } from '../toolkit/tools.ts';
 import { readTaskHistory, type HistoryQuery } from './history.ts';
 import type { Task, TaskClaim, TaskCommand, TaskEvent, WorkSnapshot, OperationRequest, WorkAttempt, AttemptObservation, Resource } from '../../../../packages/protocol/src/work.ts';
 
@@ -10,6 +12,7 @@ const invalid = (message: string): never => { throw new CommandError('invalid_in
 const conflict = (message: string): never => { throw new CommandError('conflict', message); };
 const uuid = (id: string) => typeof id === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id);
 const terminal = (task: Task) => ['completed', 'failed', 'stopped'].includes(task.status);
+const validateDirectToolkit = new Ajv({ strict: false }).compile(toolkitTools.find(tool => tool.function.name === 'toolkit_action')!.function.parameters);
 const taskQuery = `SELECT task_id AS id,parent_task_id AS parentId,source_command_id AS sourceCommandId,
   goal,model,intent,status,revision,continuation,worker_generation AS generation,wait_reason AS waitReason,
   created_at AS createdAt,updated_at AS updatedAt FROM task`;
@@ -85,6 +88,8 @@ export class WorkStore {
         if (command.sourceCommandId && this.db.prepare(`SELECT 1 FROM input_command c JOIN knowledge_revision r ON r.revision_id=c.source_revision_id JOIN knowledge_erasure e ON e.record_id=r.record_id WHERE c.command_id=?`).get(command.sourceCommandId)) conflict('That source was deleted. Use a new input.');
         if (this.task(command.taskId)) conflict('That task already exists.');
         if (typeof command.model !== 'string' || !command.model.length) invalid('Choose a model for the task.');
+        if (command.directToolkit !== undefined && (command.model !== 'local/toolkit' || !validateDirectToolkit(command.directToolkit))) invalid('Invalid direct application action.');
+        if (command.model === 'local/toolkit' && !command.directToolkit) invalid('A direct application action is required.');
         if (command.parent) {
           const parent = this.requireTask(command.parent.id);
           if (parent.revision !== command.parent.revision || parent.intent !== 'run' || terminal(parent)) conflict('The parent task is no longer eligible to create child work.');
@@ -93,6 +98,7 @@ export class WorkStore {
         this.db.prepare(`INSERT INTO task(task_id,parent_task_id,source_command_id,goal,model,intent,status,revision,created_at,updated_at)
           VALUES(?,?,?,?,?,'run','ready',1,?,?)`).run(command.taskId, command.parent?.id ?? null, command.sourceCommandId ?? null, command.goal, command.model, now, now);
         this.dependencies(command.taskId, command.dependencies ?? []);
+        if (command.directToolkit) this.db.prepare('UPDATE task SET continuation=? WHERE task_id=?').run(JSON.stringify({ version: 1, step: randomUUID(), stage: 'tools', messages: [], directToolkit: command.directToolkit }), command.taskId);
         const task = this.requireTask(command.taskId); this.record(task, 'task.started'); changed.push(task);
       } else {
         const task = this.requireTask(command.taskId);
@@ -100,6 +106,7 @@ export class WorkStore {
         if (task.revision !== command.revision && !(command.kind === 'stop' && command.revision < task.revision)) conflict('The task changed. Refresh its revision before applying control.');
         if (task.status === 'completed' && command.kind !== 'stop') conflict('Completed work requires a new task.');
         if (command.kind === 'steer') {
+          if (task.model === 'local/toolkit') conflict('Choose a new application action to change its inputs.');
           if (task.intent !== 'run') conflict('Resume the task explicitly before steering it.');
           if (command.dependencies) this.dependencies(task.id, command.dependencies);
           changed.push(this.change(this.requireTask(task.id), 'task.steered', {
