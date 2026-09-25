@@ -21,7 +21,8 @@
     "package": "npm run build && node scripts/package.mjs",
     "evaluate:conversation": "npm run build && node dist/tests/evaluate-conversation.cjs",
     "check:codex": "npm run build && node dist/tests/check-codex.cjs",
-    "evaluate:codex": "npm run build && node dist/tests/evaluate-codex.cjs"
+    "evaluate:codex": "npm run build && node dist/tests/evaluate-codex.cjs",
+    "simulate": "npm run build && node dist/tests/simulate.cjs"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

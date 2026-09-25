@@ -1,0 +1,140 @@
+import { createHash } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { ConversationStore } from '../../apps/server/src/store.ts';
+import { retrievalPolicy } from '../../apps/server/src/knowledge/search.ts';
+import type { KnowledgeDecision, KnowledgeOffer } from '../../packages/protocol/src/activation.ts';
+import type { KnowledgeChange } from '../../packages/protocol/src/knowledge.ts';
+import type { TaskClaim } from '../../packages/protocol/src/work.ts';
+import { scenarios, scenarioVersion, evaluatorVersion, type ScenarioId } from './scenarios.ts';
+
+const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const origin = Date.parse('2026-01-01T00:00:00Z');
+export type SimulationResult = {
+  scenario: ScenarioId; scenarioVersion: string; evaluatorVersion: string; seed: number; historyLength: number;
+  initialHash: string; pass: boolean; error?: string; elapsedMs: number; events: number; effects: number;
+  criteria: readonly string[]; metrics: { receipts: number; replays: number; selectedEvidence: number; modelCalls: 0; costUsd: 0 };
+  traceHash: string; directory: string;
+};
+
+/** Serial schedules exercise real persistence with an independent, non-Ada world. Never opens owner data. */
+export async function simulate(directory: string, scenario: ScenarioId, historyLength: number, seed: number): Promise<SimulationResult> {
+  if (!Number.isSafeInteger(historyLength) || historyLength < 0 || historyLength > 100_000 || !Number.isSafeInteger(seed)) throw new Error('Invalid simulation parameters.');
+  const definition = scenarios.find(item => item.id === scenario); if (!definition) throw new Error('Unknown scenario.');
+  await mkdir(directory, { recursive: false });
+  const initial = { scenario: definition, scenarioVersion, evaluatorVersion, seed, historyLength, clock: origin, mode: 'deterministic-recorded-adapters', world: [] };
+  await writeFile(join(directory, 'initial.json'), JSON.stringify(initial, null, 2));
+  const trace: { index: number; at: string; kind: string; request: unknown; observation: unknown }[] = [];
+  const world: { operation: string; value: string }[] = [];
+  const metrics = { receipts: 0, replays: 0, selectedEvidence: 0, modelCalls: 0 as const, costUsd: 0 as const };
+  let ordinal = 0, now = origin, store: ConversationStore | undefined;
+  const id = () => { const hex = hash([scenarioVersion, scenario, seed, ordinal++]); return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`; };
+  const emit = (kind: string, request: unknown, observation: unknown) => {
+    trace.push({ index: trace.length, at: new Date().toISOString(), kind, request, observation }); now += 17; mock.timers.setTime(now);
+  };
+  const source = (text: string) => store!.knowledge.capture({ id: id(), causeId: id(), source: { kind: 'source', origin: 'owner', text } });
+  const installGuidance = () => {
+    const text = 'Keep uncertainty visible. Explicit evidence may resolve it.', original = source(text);
+    const evidence = { role: 'derived_from' as const, recordId: original.recordId, revisionId: original.revisionId, span: { start: 0, end: text.length, quote: text } };
+    const instruction: KnowledgeChange = { recordId: id(), revisionId: id(), baseRevisionId: null,
+      content: { kind: 'statement', mode: 'instruction', text: 'Keep uncertainty visible.', uncertainty: 'asserted', scope: { mode: 'global', basis: 'explicit', description: '', entities: [] } }, links: [evidence] };
+    if (scenario === 'new-relevance') instruction.validFrom = new Date(now + 86_400_000).toISOString();
+    const qualifier: KnowledgeChange = { recordId: id(), revisionId: id(), baseRevisionId: null,
+      content: { kind: 'statement', mode: 'inference', text: 'Explicit evidence can resolve uncertainty.', uncertainty: 'tentative', scope: { mode: 'unknown', basis: 'inferred', description: '', entities: [] } },
+      links: [evidence, { role: 'qualifies', recordId: instruction.recordId, revisionId: instruction.revisionId }] };
+    const changes = [instruction, qualifier]; emit('knowledge.commit', changes, store!.knowledge.commit({ id: id(), causeId: id(), changes }));
+    return { original, instruction, qualifier };
+  };
+  const select = (offer: KnowledgeOffer): KnowledgeDecision => ({ offerId: offer.id,
+    selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Authored simulation evidence.' })),
+    exclusions: [], reviews: offer.changes.map(change => ({ sequence: change.sequence, disposition: 'applicable', reason: 'Authored scenario context.' })), gaps: [] });
+  const start = () => {
+    const taskId = id(); store!.work.apply({ kind: 'start', commandId: id(), taskId, goal: 'Write the synthetic report.', model: 'simulation-recorded' });
+    const claim = store!.work.claim()!; emit('task.start', { taskId }, claim); return claim;
+  };
+  const admission = (claim: TaskClaim, activationId?: string) => {
+    const request = { id: id(), effectKey: id(), adapter: 'simulation.write', request: { value: 'synthetic-effect' }, resources: [], ...(activationId ? { activationId } : {}) };
+    const attempt = store!.work.admit(claim, request, id()).attempt; emit('effect.admit', request, attempt); return attempt;
+  };
+  const stop = (claim: TaskClaim) => {
+    const task = store!.work.task(claim.taskId)!;
+    const request = { kind: 'stop' as const, commandId: id(), taskId: task.id, revision: task.revision };
+    emit('task.stop', request, store!.work.apply(request));
+  };
+  const dispatch = (claim: TaskClaim, attemptId: string) => {
+    store!.work.markSent(claim, attemptId); world.push({ operation: attemptId, value: 'synthetic-effect' });
+    emit('effect.dispatch', { attemptId }, { worldEffects: world.length });
+  };
+  const started = performance.now(); let pass = false, error: string | undefined;
+  mock.timers.enable({ apis: ['Date'], now });
+  try {
+    store = new ConversationStore(join(directory, 'ada.sqlite'));
+    const guidance = scenario === 'rare-guidance' || scenario === 'new-relevance' ? installGuidance() : undefined;
+    const authoredInputs: { commandId: string; content: string }[] = [];
+    for (let index = 0; index < historyLength; index++) {
+      const input = { version: 1 as const, commandId: id(), conversationId: 'main' as const, content: `Synthetic run ${seed}, note ${index}: report example ${index % 19}. Café 日本語.` };
+      authoredInputs.push(input); const receipt: ReturnType<ConversationStore['accept']> = store.accept(input); metrics.receipts++; emit('input.accept', input, receipt);
+      if ((index + seed) % 7 === 0) {
+        if ((index + seed) % 35 === 0) { store.close(); store = new ConversationStore(join(directory, 'ada.sqlite')); emit('storage.reopen', {}, {}); }
+        const repeated: ReturnType<ConversationStore['accept']> = store.accept(input); metrics.replays++; emit('input.retry', input, repeated); assert.deepEqual(repeated, receipt);
+      }
+    }
+    if (scenario === 'receipt-replay') {
+      const received = store.snapshot().messages.map(({ commandId, content }) => ({ commandId, content }));
+      emit('receipt.inspect', {}, { count: received.length, contentHash: hash(received) });
+      assert.deepEqual(received, authoredInputs.map(({ commandId, content }) => ({ commandId, content })));
+    } else if (scenario === 'rare-guidance' || scenario === 'new-relevance') {
+      const { original, instruction, qualifier } = guidance!;
+      if (scenario === 'new-relevance') {
+        const claim = start(), offer = store.context.offer(claim.taskId, claim.revision), activation = store.context.accept(claim.taskId, select(offer));
+        assert.ok(!offer.candidates.guidance.some(item => item.record.recordId === instruction.recordId));
+        store.context.assert(claim.taskId, activation.id);
+        now += 86_400_001; mock.timers.setTime(now); emit('clock.advance', { milliseconds: 86_400_001 }, {});
+        assert.throws(() => store!.context.assert(claim.taskId, activation.id), /Newly applicable/);
+        const fresh = store.context.offer(claim.taskId, claim.revision);
+        assert.ok(fresh.candidates.guidance.some(item => item.record.recordId === instruction.recordId));
+        emit('context.new-relevance', {}, fresh); metrics.selectedEvidence = fresh.candidates.guidance.length;
+      } else {
+        const result = store.search.query({ text: 'report', policy: { ...retrievalPolicy, lexical: 1, related: 1 } });
+        const selected = [...result.guidance, ...result.candidates]; metrics.selectedEvidence = selected.length;
+        emit('knowledge.search', { text: 'report', lexical: 1, related: 1 }, result);
+        assert.ok(result.guidance.some(item => item.record.recordId === instruction.recordId));
+        assert.ok(result.candidates.some(item => item.record.recordId === qualifier.recordId));
+        for (const recordId of [instruction.recordId, qualifier.recordId]) assert.ok(selected.find(item => item.record.recordId === recordId)?.lineage.some(item => item.recordId === original.recordId));
+      }
+    } else {
+      const claim = start();
+      const activation = scenario === 'correction-before-effect' ? store.context.accept(claim.taskId, select(store.context.offer(claim.taskId, claim.revision))) : undefined;
+      const attempt = admission(claim, activation?.id);
+      if (scenario === 'correction-before-effect') {
+        const correction = source('Change the report before writing it.'); emit('owner.correction', {}, correction);
+        assert.throws(() => dispatch(claim, attempt.id), /relevance review/);
+        const offer = store.context.offer(claim.taskId, claim.revision);
+        assert.ok(offer.changes.some(change => change.records.some(record => record.recordId === correction.recordId)));
+        emit('context.correction', {}, offer); assert.equal(world.length, 0);
+      } else if (scenario === 'stop-before-effect') {
+        stop(claim); assert.throws(() => dispatch(claim, attempt.id));
+        assert.equal(store.work.attempt(attempt.id)?.sentAt, null); assert.equal(world.length, 0);
+      } else {
+        dispatch(claim, attempt.id); store.close(); store = new ConversationStore(join(directory, 'ada.sqlite'));
+        emit('storage.recover', {}, store.work.recover());
+        assert.equal(store.work.attempt(attempt.id)?.outcome, 'uncertain');
+        stop(claim); assert.throws(() => dispatch(claim, attempt.id));
+        const observation = { id: id(), attemptId: attempt.id, outcome: 'succeeded' as const, released: true, result: { observedWorldEffects: world.length } };
+        emit('effect.late-observation', observation, store.work.observe(observation)); assert.equal(world.length, 1);
+      }
+      if (scenario !== 'correction-before-effect') assert.equal(store.work.task(claim.taskId)?.intent, 'stop');
+    }
+    pass = true;
+  } catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
+  finally { store?.close(); mock.timers.reset(); }
+  const result: SimulationResult = { scenario, scenarioVersion, evaluatorVersion, seed, historyLength, initialHash: hash(initial), pass, ...(error ? { error } : {}), elapsedMs: performance.now() - started,
+    events: trace.length, effects: world.length, criteria: definition.criteria, metrics, traceHash: hash(trace), directory };
+  await writeFile(join(directory, 'trace.jsonl'), trace.map(event => JSON.stringify(event)).join('\n') + '\n');
+  await writeFile(join(directory, 'world.json'), JSON.stringify(world, null, 2));
+  await writeFile(join(directory, 'result.json'), JSON.stringify(result, null, 2));
+  return result;
+}

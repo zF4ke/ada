@@ -27,7 +27,7 @@ async function main() {
     while (true) {
       const task = await persistence.work('task', taskId);
       if (task?.status === 'completed') { report.task = task; break; }
-      if (Date.now() > deadline || task?.status === 'failed' || task?.status === 'waiting' && task.needsAttention) throw new Error(`Task did not complete: ${task?.status}.`);
+      if (Date.now() > deadline || task?.status === 'failed') throw new Error(`Task did not complete: ${task?.status}. ${task?.waitReason ?? ''}`);
       await new Promise(resolve => setTimeout(resolve, 200));
     }
     if (toolkit) {
