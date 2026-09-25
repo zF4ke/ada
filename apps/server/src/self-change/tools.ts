@@ -1,0 +1,21 @@
+import type { ToolSchema } from '../models/request.ts';
+const text = { type: 'string', minLength: 1, maxLength: 4000 };
+const tool = (name: string, description: string, properties: Record<string, unknown>): ToolSchema => ({ type: 'function', function: {
+  name, description, parameters: { type: 'object', properties, required: Object.keys(properties), additionalProperties: false },
+} });
+export const selfChangeTools = [
+  tool('self_change_contract', 'Read the development and evaluation contract before proposing a change to Ada itself. Run alone.', {}),
+  tool('prepare_self_change', 'Retain a proposed benefit and fixed evaluation criteria, then create separate baseline and candidate Git worktrees inside this task workspace. Requires a clean source checkout and an observed evaluator file hash. Does not activate the candidate. Run alone.', {
+    repository: text, benefit: text, affectedBehavior: { type: 'array', minItems: 1, items: text }, uncertainty: text,
+    evaluator: { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' } }, required: ['path', 'hash'], additionalProperties: false },
+    criteria: { type: 'array', minItems: 1, items: { type: 'object', properties: { id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,63}$' }, description: text, required: { type: 'boolean' } }, required: ['id', 'description', 'required'], additionalProperties: false } },
+  }),
+  tool('evaluate_self_change', 'Run the saved evaluator against the original baseline or current candidate. Retains source fingerprints, every criterion result and observed artifacts. No runtime activation. Run alone.', { id: text, side: { enum: ['baseline', 'candidate'] } }),
+  tool('inspect_self_change', 'Read a proposed change and all retained evaluations, including failed runs and criterion-by-criterion comparisons. Run alone.', { id: text }),
+  tool('reassess_self_change', 'Save revised criteria and run a new evaluator over the exact artifacts retained by earlier evaluations. Keeps the old judgments and criteria. Cannot qualify different source code or activate a runtime. Run alone.', {
+    id: text, reason: text, evaluations: { type: 'array', minItems: 1, items: text },
+    evaluator: { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' } }, required: ['path', 'hash'], additionalProperties: false },
+    criteria: { type: 'array', minItems: 1, items: { type: 'object', properties: { id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,63}$' }, description: text, required: { type: 'boolean' } }, required: ['id', 'description', 'required'], additionalProperties: false } },
+  }),
+];
+export const selfChangeToolNames = new Set(selfChangeTools.map(tool => tool.function.name));

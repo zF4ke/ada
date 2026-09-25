@@ -1,0 +1,17 @@
+# Changing Ada
+
+Self-change follows an owner-triggered task. Describe the intended benefit, affected behavior, and remaining uncertainty. Consult the owner before changing the agreed product commitments. Ordinary memory revisions use the knowledge tools.
+
+Prepare a change from a clean source checkout. Retain criteria before examining candidate results. Write one Node ESM evaluator in the task workspace and pass its observed hash to prepare_self_change. This creates independent baseline and candidate Git worktrees. Edit only the candidate. Install dependencies and build each worktree as needed through normal task tools, then evaluate both with the saved evaluator.
+
+The evaluator runs with the worktree as its working directory. It receives JSON on stdin with protocol, criteria, side, and baselineCommit. Use the same inputs and scoring on both sides. It must print one JSON object on stdout:
+
+```json
+{"checks":[{"id":"criterion-id","passed":true,"detail":"What was observed."}],"artifacts":[{"name":"observed-output","value":{"example":"retained output"}}]}
+```
+
+Report each criterion exactly once. Send diagnostics to stderr. Test observable behavior and retain the outputs supporting the conclusion. A successful process exit alone does not prove improvement. Keep generated files in ignored output directories; changing source during evaluation invalidates that run. Do not read owner credentials, invoke paid models, or mutate live owner data inside this evaluator. Use explicit disposable fixtures. Live evaluation, when needed, is a separate recorded task operation.
+
+inspect_self_change retains failed runs as well as successful ones. Compare individual outcomes, regressions, and uncertainty. If criteria need revision, use reassess_self_change with a reason and the retained evaluation identities. Its evaluator receives the new criteria and the exact saved artifacts on stdin. Return a JSON object with checks in the same format. The old judgments and criteria remain available. Reassessment changes how existing evidence is judged; it does not qualify different code. Never erase the old criteria or label missing evidence a pass.
+
+These tools prepare and evaluate candidates. They do not replace the running runtime. Do not present a candidate as deployed or restart Ada through shell commands to bypass the runtime adoption mechanism.

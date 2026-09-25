@@ -19,6 +19,9 @@ import { historyTool } from './history.ts';
 import { compactContextTool } from './context.ts';
 import { toolkitTools, toolkitToolNames } from '../toolkit/tools.ts';
 import { ToolkitPrograms } from '../toolkit/programs.ts';
+import { selfChangeTools, selfChangeToolNames } from '../self-change/tools.ts';
+import { ChangeCandidates, ChangeExecutionError } from '../self-change/candidates.ts';
+import selfChangeContract from '../../../../resources/prompts/self-change.md';
 
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
   type: 'function', function: { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } },
@@ -29,6 +32,7 @@ export const workTools = [
   historyTool,
   compactContextTool,
   ...toolkitTools,
+  ...selfChangeTools,
   tool('create_checkpoint', 'Create and verify a local database and asset checkpoint before a requested system change, or when the owner asks. Does not undo external actions. Run alone. Returns the verified checkpoint identity.', {}),
   ...browserTools,
   ...screenTools,
@@ -56,6 +60,7 @@ export class LocalTools {
     const validate = this.validators.get(name);
     if (!validate || !validate(args)) throw new Error('The tool request does not match an available tool.');
     const files = this.workspace(taskId); await files.initialize();
+    if (selfChangeToolNames.has(name)) return [{ key: 'local', mode: ['prepare_self_change', 'evaluate_self_change', 'reassess_self_change'].includes(name) ? 'write' : 'read' }];
     if (toolkitToolNames.has(name)) return ['register_toolkit', 'toolkit_action', 'restore_toolkit'].includes(name)
       ? [{ key: 'local', mode: 'write' }, { key: 'toolkit', mode: 'write' }]
       : [{ key: 'toolkit', mode: 'read' }];
@@ -130,6 +135,25 @@ export class LocalTools {
   async execute(taskId: string, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorizeResume: () => Promise<boolean>): Promise<ToolExecution> {
     signal.throwIfAborted();
     const files = this.workspace(taskId);
+    if (selfChangeToolNames.has(name)) {
+      const candidates = new ChangeCandidates(this.directory, this.processes);
+      try {
+        if (!await authorizeResume()) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before self-change work.' } };
+        signal.throwIfAborted();
+        if (name === 'self_change_contract') return { outcome: 'succeeded', released: true, value: { instructions: selfChangeContract } };
+        if (name === 'prepare_self_change') return { outcome: 'succeeded', released: true, value: await candidates.create(taskId, attemptId, args as Parameters<ChangeCandidates['create']>[2], signal, authorizeResume) };
+        if (name === 'inspect_self_change') return { outcome: 'succeeded', released: true, value: await candidates.inspect(args.id as string) };
+        if (name === 'reassess_self_change') {
+          const result = await candidates.reassess(taskId, args.id as string, attemptId, args as Parameters<ChangeCandidates['reassess']>[3], signal, authorizeResume);
+          return { outcome: !result.released ? 'uncertain' : signal.aborted ? 'cancelled' : result.complete ? 'succeeded' : 'failed', released: result.released, value: result };
+        }
+        const evaluation = await candidates.evaluate(args.id as string, attemptId, args.side as 'baseline' | 'candidate', signal, authorizeResume);
+        return { outcome: evaluation.outcome === 'passed' ? 'succeeded' : evaluation.outcome, released: evaluation.released, value: evaluation };
+      } catch (error) {
+        const released = !(error instanceof ChangeExecutionError) || error.released;
+        return { outcome: !released ? 'uncertain' : signal.aborted ? 'cancelled' : 'failed', released, value: { error: error instanceof Error ? error.message : 'Self-change operation failed.' } };
+      }
+    }
     if (name === 'run_shell') {
       const result = await this.processes.run({ attempt: attemptId,
         executable: join(process.env.SystemRoot ?? 'C:/Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'),

@@ -1,0 +1,165 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { access, lstat, mkdir, open, readFile, readdir, realpath } from 'node:fs/promises';
+import { delimiter, join, resolve } from 'node:path';
+import type { ChangeCriteria, ChangeEvaluation, ChangeObservation, ChangeProposal } from '../../../../packages/protocol/src/self-change.ts';
+import { WindowsProcess } from '../work/process.ts';
+import { WorkspaceFiles } from '../work/files.ts';
+
+const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+export class ChangeExecutionError extends Error {
+  constructor(message: string, readonly released: boolean) { super(message); }
+}
+async function immutable(path: string, bytes: string | Buffer) {
+  const file = await open(path, 'wx');
+  try { await file.writeFile(bytes); await file.sync(); } finally { await file.close(); }
+}
+async function gitExecutable() {
+  for (const directory of (process.env.PATH ?? '').split(delimiter)) {
+    const path = join(directory.replace(/^"|"$/g, ''), 'git.exe');
+    try { await access(path); return resolve(path); } catch { /* Check the next PATH entry. */ }
+  }
+  throw new Error('Git is required to prepare a separate change workspace.');
+}
+function observation(value: unknown, criteria: ChangeCriteria[]): ChangeObservation {
+  const result = value as ChangeObservation | null;
+  if (!result || !Array.isArray(result.checks) || !Array.isArray(result.artifacts) ||
+      result.checks.length !== criteria.length || new Set(result.checks.map(check => check.id)).size !== criteria.length ||
+      result.checks.some(check => !check || !criteria.some(item => item.id === check.id) || typeof check.passed !== 'boolean' || typeof check.detail !== 'string') ||
+      result.artifacts.some(artifact => !artifact || typeof artifact.name !== 'string' || !('value' in artifact))) throw new Error('The evaluator must report every saved criterion exactly once and retain its observed artifacts.');
+  return result;
+}
+
+/** Saved criteria and evaluations are append-only. Worktrees are disposable code, never owner data. */
+export class ChangeCandidates {
+  private readonly root: string;
+  constructor(private readonly directory: string, private readonly processes = new WindowsProcess()) { this.root = resolve(directory, 'self-changes'); }
+  private path(id: string) { if (!uuid.test(id)) throw new Error('Invalid change identity.'); return join(this.root, id); }
+  private async git(cwd: string, args: string[], signal: AbortSignal, authorize: () => Promise<boolean>) {
+    const result = await this.processes.run({ attempt: randomUUID(), executable: await gitExecutable(), arguments: args, cwd }, signal, authorize);
+    if (result.outcome !== 'exited' || result.exitCode !== 0 || !result.released || result.truncated) throw new ChangeExecutionError(result.released ? result.stderr || 'Git did not complete.' : 'Git execution has not confirmed cleanup.', result.released);
+    return result.stdout.trimEnd();
+  }
+  async create(taskId: string, id: string, input: { repository: string; benefit: string; affectedBehavior: string[]; uncertainty: string; evaluator: { path: string; hash: string }; criteria: ChangeCriteria[] }, signal: AbortSignal, authorize: () => Promise<boolean>) {
+    if (!uuid.test(taskId) || !input.benefit.trim() || !input.uncertainty.trim() || !input.affectedBehavior.length || !input.criteria.length ||
+        new Set(input.criteria.map(item => item.id)).size !== input.criteria.length) throw new Error('Describe the benefit, affected behavior, uncertainty, and distinct evaluation criteria.');
+    const destination = this.path(id), repository = await realpath(resolve(input.repository));
+    const top = await this.git(repository, ['rev-parse', '--show-toplevel'], signal, authorize);
+    if (resolve(top).toLowerCase() !== repository.toLowerCase()) throw new Error('Choose the repository root.');
+    if (await this.git(repository, ['status', '--porcelain'], signal, authorize)) throw new Error('Commit or save the repository changes before preparing a baseline.');
+    const baselineCommit = await this.git(repository, ['rev-parse', 'HEAD'], signal, authorize);
+    const workspace = resolve(this.directory, 'workspaces', taskId, 'changes', id);
+    const evaluator = await new WorkspaceFiles(join(this.directory, 'workspaces', taskId)).verifiedBytes(input.evaluator.path, input.evaluator.hash, signal);
+    if (!await authorize()) throw new Error('Stopped before preparing the change.'); signal.throwIfAborted();
+    await mkdir(this.root, { recursive: true }); await mkdir(destination);
+    const proposal: ChangeProposal = { version: 1, id, taskId, createdAt: new Date().toISOString(), benefit: input.benefit, affectedBehavior: input.affectedBehavior,
+      uncertainty: input.uncertainty, repository, baselineCommit, workspace, evaluator: { hash: hash(evaluator), bytes: evaluator.length }, criteria: input.criteria };
+    await immutable(join(destination, 'evaluator.mjs'), evaluator);
+    await immutable(join(destination, 'proposal.json'), JSON.stringify(proposal));
+    await mkdir(workspace, { recursive: true });
+    for (const side of ['baseline', 'candidate']) await this.git(repository, ['worktree', 'add', '--detach', join(workspace, side), baselineCommit], signal, authorize);
+    return { proposal, baseline: join(workspace, 'baseline'), candidate: join(workspace, 'candidate') };
+  }
+  async inspect(id: string) {
+    const directory = this.path(id), proposal = JSON.parse(await readFile(join(directory, 'proposal.json'), 'utf8')) as ChangeProposal;
+    if (proposal.id !== id || proposal.version !== 1 || !uuid.test(proposal.taskId) || resolve(proposal.workspace) !== resolve(this.directory, 'workspaces', proposal.taskId, 'changes', id)) throw new Error('Invalid change proposal.');
+    const evaluator = await readFile(join(directory, 'evaluator.mjs'));
+    if (hash(evaluator) !== proposal.evaluator.hash || evaluator.length !== proposal.evaluator.bytes) throw new Error('The saved evaluator changed.');
+    const evaluations = [] as ChangeEvaluation[];
+    const names = await readdir(directory);
+    for (const name of names.filter(name => /^evaluation-[a-f0-9-]+\.json$/.test(name)).sort()) {
+      const evaluation = JSON.parse(await readFile(join(directory, name), 'utf8')) as ChangeEvaluation;
+      if (evaluation.proposalId !== id || evaluation.evaluatorHash !== proposal.evaluator.hash) throw new Error('An evaluation does not match the saved criteria.');
+      evaluations.push(evaluation);
+    }
+    evaluations.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const baseline = evaluations.filter(item => item.side === 'baseline').at(-1), candidate = evaluations.filter(item => item.side === 'candidate').at(-1);
+    const comparison = proposal.criteria.map(criterion => ({ ...criterion, baseline: baseline?.checks.find(check => check.id === criterion.id) ?? null,
+      candidate: candidate?.checks.find(check => check.id === criterion.id) ?? null }));
+    const unresolved = names.filter(name => /^evaluation-[a-f0-9-]+\.started$/.test(name)).map(name => name.slice(11, -8)).filter(id => !evaluations.some(evaluation => evaluation.id === id));
+    const reassessments = [];
+    for (const name of names.filter(name => /^criteria-[a-f0-9-]+$/.test(name))) {
+      const folder = join(directory, name), revision = JSON.parse(await readFile(join(folder, 'criteria.json'), 'utf8'));
+      const reports = [];
+      for (const file of (await readdir(folder)).filter(file => /^[a-f0-9-]+\.json$/.test(file))) reports.push(JSON.parse(await readFile(join(folder, file), 'utf8')));
+      reassessments.push({ revision, reports });
+    }
+    return { proposal, evaluations, comparison, unresolved, reassessments };
+  }
+  private async source(workspace: string, signal: AbortSignal, authorize: () => Promise<boolean>) {
+    const names = (await this.git(workspace, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], signal, authorize)).split('\0').filter(Boolean);
+    const entries = [];
+    for (const name of [...new Set(names)].sort()) {
+      signal.throwIfAborted();
+      const path = join(workspace, name);
+      try {
+        const stat = await lstat(path);
+        if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Change workspaces must contain regular source files.');
+        entries.push({ path: name, hash: hash(await readFile(path)) });
+      } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; entries.push({ path: name, deleted: true }); }
+    }
+    return { entries, hash: hash(JSON.stringify(entries)) };
+  }
+  async reassess(taskId: string, id: string, revisionId: string, input: { evaluator: { path: string; hash: string }; criteria: ChangeCriteria[]; evaluations: string[]; reason: string }, signal: AbortSignal, authorize: () => Promise<boolean>) {
+    if (!uuid.test(taskId) || !uuid.test(revisionId) || !input.reason.trim() || !input.criteria.length ||
+        new Set(input.criteria.map(item => item.id)).size !== input.criteria.length || !input.evaluations.length || new Set(input.evaluations).size !== input.evaluations.length) throw new Error('Describe the revised criteria and select distinct retained evaluations.');
+    const prior = await this.inspect(id), samples = input.evaluations.map(id => {
+      const sample = prior.evaluations.find(value => value.id === id);
+      if (!sample || !sample.artifacts.length) throw new Error('Reassessment requires retained observed artifacts.');
+      return sample;
+    });
+    const evaluator = await new WorkspaceFiles(join(this.directory, 'workspaces', taskId)).verifiedBytes(input.evaluator.path, input.evaluator.hash, signal);
+    if (!await authorize()) throw new Error('Stopped before saving revised criteria.'); signal.throwIfAborted();
+    const directory = join(this.path(id), `criteria-${revisionId}`); await mkdir(directory);
+    const revision = { id: revisionId, createdAt: new Date().toISOString(), reason: input.reason, criteria: input.criteria, evaluatorHash: hash(evaluator),
+      samples: samples.map(sample => ({ evaluationId: sample.id, sourceHash: sample.sourceHash, artifactsHash: hash(JSON.stringify(sample.artifacts)), oldChecks: sample.checks, artifacts: sample.artifacts })) };
+    await immutable(join(directory, 'criteria.json'), JSON.stringify(revision));
+    await immutable(join(directory, 'evaluator.mjs'), evaluator);
+    const reports = [];
+    for (const sample of revision.samples) {
+      signal.throwIfAborted();
+      const execution = await this.processes.run({ attempt: randomUUID(), executable: process.execPath, arguments: [join(directory, 'evaluator.mjs')], cwd: directory,
+        input: Buffer.from(JSON.stringify({ protocol: 1, criteria: input.criteria, artifacts: sample.artifacts })) }, signal, authorize);
+      let checks: ChangeObservation['checks'] = [], error: string | undefined;
+      try {
+        if (execution.outcome !== 'exited' || execution.exitCode !== 0 || execution.truncated || !execution.released) throw new Error('The revised evaluator did not return a complete judgment.');
+        if (hash(await readFile(join(directory, 'evaluator.mjs'))) !== revision.evaluatorHash) throw new Error('The revised evaluator changed.');
+        const result = JSON.parse(execution.stdout);
+        checks = observation({ checks: result.checks, artifacts: sample.artifacts }, input.criteria).checks;
+      } catch (failure) { error = failure instanceof Error ? failure.message : 'Invalid reassessment.'; }
+      const report = { evaluationId: sample.evaluationId, artifactsHash: sample.artifactsHash, oldChecks: sample.oldChecks, checks, execution, error };
+      await immutable(join(directory, `${sample.evaluationId}.json`), JSON.stringify(report)); reports.push(report);
+      if (!execution.released || signal.aborted) break;
+    }
+    return { revision, reports, released: reports.every(report => report.execution.released), complete: reports.length === samples.length && reports.every(report => !report.error) };
+  }
+  async evaluate(id: string, evaluationId: string, side: 'baseline' | 'candidate', signal: AbortSignal, authorize: () => Promise<boolean>) {
+    if (!uuid.test(evaluationId) || !['baseline', 'candidate'].includes(side)) throw new Error('Invalid evaluation request.');
+    const { proposal } = await this.inspect(id), workspace = join(proposal.workspace, side), directory = this.path(id);
+    if (side === 'baseline' && ((await this.git(workspace, ['rev-parse', 'HEAD'], signal, authorize)) !== proposal.baselineCommit || await this.git(workspace, ['status', '--porcelain'], signal, authorize))) throw new Error('The baseline changed. Preserve the original baseline before comparing.');
+    const before = await this.source(workspace, signal, authorize);
+    // Refuse reused evaluation identities before executing anything.
+    const reservation = await open(join(directory, `evaluation-${evaluationId}.started`), 'wx'); await reservation.close();
+    const result = await this.processes.run({ attempt: evaluationId, executable: process.execPath, arguments: [join(directory, 'evaluator.mjs')], cwd: workspace,
+      input: Buffer.from(JSON.stringify({ protocol: 1, criteria: proposal.criteria, side, baselineCommit: proposal.baselineCommit })) }, signal, authorize);
+    const evaluation: ChangeEvaluation = { version: 1, id: evaluationId, proposalId: id, createdAt: new Date().toISOString(), side, sourceHash: before.hash,
+      evaluatorHash: proposal.evaluator.hash, outcome: result.released ? result.outcome === 'cancelled' ? 'cancelled' : 'failed' : 'uncertain', released: result.released,
+      checks: [], artifacts: [], stdout: result.stdout, stderr: result.stderr };
+    try {
+      if (result.outcome !== 'exited' || result.exitCode !== 0 || result.truncated || !result.released) throw new Error(result.error ?? 'The evaluator did not finish with a complete result.');
+      const after = await this.source(workspace, signal, authorize);
+      if (before.hash !== after.hash) throw new Error('Source changed during evaluation. This result cannot qualify that candidate.');
+      if (hash(await readFile(join(directory, 'evaluator.mjs'))) !== proposal.evaluator.hash) throw new Error('The evaluator changed during execution.');
+      const observed = observation(JSON.parse(result.stdout), proposal.criteria);
+      evaluation.checks = observed.checks; evaluation.artifacts = observed.artifacts;
+      evaluation.outcome = proposal.criteria.every(criterion => !criterion.required || observed.checks.find(check => check.id === criterion.id)!.passed) ? 'passed' : 'failed';
+    } catch (error) {
+      evaluation.error = error instanceof Error ? error.message : 'Invalid evaluation result.';
+      if (error instanceof ChangeExecutionError && !error.released) { evaluation.released = false; evaluation.outcome = 'uncertain'; }
+      else if (signal.aborted) evaluation.outcome = 'cancelled';
+    }
+    await immutable(join(directory, `source-${evaluationId}.json`), JSON.stringify(before));
+    await immutable(join(directory, `evaluation-${evaluationId}.json`), JSON.stringify(evaluation));
+    return evaluation;
+  }
+}
