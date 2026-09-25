@@ -8,7 +8,7 @@ import type { KnowledgeStore } from './store.ts';
 import type { KnowledgeSearch } from './search.ts';
 import type { WorkStore } from '../work/store.ts';
 import type { TaskClaim } from '../../../../packages/protocol/src/work.ts';
-import { prepareKnowledgeChanges } from './content.ts';
+import { prepareKnowledgeRevision } from './content.ts';
 
 const text = { type: 'string', minLength: 1, maxLength: 64_000 };
 const shape = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
@@ -32,10 +32,10 @@ export class KnowledgeContext {
       if (attempt.outcome !== 'pending') return attempt;
       // Dispatch, knowledge, notifications and outcome are one local transaction.
       this.work.markSent(claim, attemptId);
-      const changes = prepareKnowledgeChanges((attempt.request as { changes: unknown }).changes);
-      const records = this.knowledge.commit({ id: attempt.id, causeId: attempt.id, changes });
+      const { changes, reviews } = prepareKnowledgeRevision(attempt.request);
+      const records = this.knowledge.commit({ id: attempt.id, causeId: attempt.id, changes }, reviews);
       return this.work.observe({ id: randomUUID(), attemptId, outcome: 'succeeded', released: true,
-        result: { records: records.map(record => ({ recordId: record.recordId, revisionId: record.revisionId })) } });
+        result: { records: records.map(record => ({ recordId: record.recordId, revisionId: record.revisionId })), reviewed: reviews.length } });
     })();
   }
   offer(taskId: string, revision: number, query?: RetrievalQuery): KnowledgeOffer {

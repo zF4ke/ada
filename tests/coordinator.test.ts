@@ -305,6 +305,33 @@ test('a task retains a scoped preference through the dispatched knowledge tool a
 });
 
 
+test('task digestion records its review without manufacturing another interpretation', async () => {
+  const f = await fixture(async request => {
+    const block = JSON.parse(request.messages.at(-1)!.content as string) as { knowledge: { knowledgeOffer?: KnowledgeOffer } };
+    const offer = block.knowledge.knowledgeOffer;
+    if (offer) return response(request, [proposal('select_knowledge', { offerId: offer.id,
+      selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Inspect the imported note.' })),
+      exclusions: [], reviews: offer.changes.map(item => ({ sequence: item.sequence, disposition: 'applicable', reason: 'The original is the material to organize.' })), gaps: [],
+    })]);
+    const outputs = request.messages.filter(message => message.role === 'tool').map(message => JSON.parse(message.content as string));
+    const saved = outputs.find(value => value.result?.reviewed === 1);
+    if (saved) return response(request, [proposal('finish_task', { summary: 'Kept the original note without a duplicate summary.', files: [], evidence: [saved.operationId] })]);
+    const queue = outputs.find(Array.isArray);
+    if (!queue) return response(request, [proposal('inspect_knowledge_processing', {})]);
+    return response(request, [proposal('revise_knowledge', { changes: [], reviews: queue.map(({ causeSequence, recordId, revisionId, reason }) => ({ causeSequence, recordId, revisionId, reason, rationale: 'The original is already concise and preserves all context.' })) })]);
+  });
+  try {
+    const original = await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import', text: 'The report is due Friday.' } });
+    const command = start('Organize the retained report note.'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.deepEqual(await f.persistence.knowledge('inspect', original.recordId), original);
+    assert.ok(!(await f.persistence.knowledge('processing') as { recordId: string }[]).some(row => row.recordId === original.recordId));
+    assert.deepEqual(f.faults, []);
+    const writes = (await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'revise_knowledge');
+    assert.equal(writes.length, 1); assert.equal(writes[0]?.outcome, 'succeeded');
+  } finally { await f.close(); }
+});
+
 test('task imports a multi-batch file through one tool call and reviews new sources before finishing', { timeout: 15000 }, async () => {
   let importCalls = 0;
   const text = Array.from({ length: 75 }, (_, i) => JSON.stringify({ id: `note-${i}`, text: `Retained note ${i}.` })).join('\n');

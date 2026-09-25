@@ -9,8 +9,12 @@ import { ConversationStore } from '../apps/server/src/store.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
 import { KnowledgeAssets } from '../apps/server/src/knowledge/assets.ts';
 import type { KnowledgeChange, KnowledgeRevision, SourceContent } from '../packages/protocol/src/knowledge.ts';
+import type { KnowledgeReviewDecision } from '../apps/server/src/knowledge/content.ts';
 
 async function directory() { return mkdtemp(join(tmpdir(), 'Ada knowledge café ')); }
+function pending(store: ConversationStore): KnowledgeReviewDecision[] {
+  return store.knowledge.processing().map(row => ({ ...(row as Omit<KnowledgeReviewDecision, 'rationale'>), rationale: 'Inspected the original and current evidence.' }));
+}
 async function cleanup(path: string) {
   assert.equal(dirname(resolve(path)), resolve(tmpdir())); assert.ok(basename(path).startsWith('Ada knowledge café '));
   await rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
@@ -43,6 +47,68 @@ test('source identity preserves distinct occurrences and revisions without chang
     assert.equal((store.knowledge.history(first.recordId)[0]!.content as SourceContent).text, 'First edition.');
     assert.throws(() => store.knowledge.capture({ ...request, id: randomUUID(), baseRevisionId: second.revisionId, source: { ...source, origin: 'owner' } }), /origin/);
   } finally { store.close(); await cleanup(dir); }
+});
+
+test('digestion can retain original material without redundant summaries or extra evidence', async () => {
+  const dir = await directory(), store = new ConversationStore(join(dir, 'ada.sqlite'));
+  try {
+    const original = capture(store, 'import', 'A useful original note.');
+    const review = pending(store).map(({ causeSequence, recordId, revisionId, reason, rationale }) => ({ causeSequence, recordId, revisionId, reason, rationale }));
+    const request = batch([]);
+    assert.deepEqual(store.knowledge.commit(request, review), []);
+    assert.deepEqual(store.knowledge.commit(request, review), [], 'Retry returns the recorded receipt.');
+    assert.deepEqual(store.knowledge.processing(), []);
+    assert.equal(store.knowledge.browse().records.length, 1);
+    assert.deepEqual(store.knowledge.inspect(original.recordId), original);
+    assert.throws(() => store.knowledge.commit(batch([]), review), /review changed/);
+    assert.throws(() => store.knowledge.commit(request, [{ ...review[0]!, rationale: 'Different decision.' }]), /different content/);
+  } finally { store.close(); await cleanup(dir); }
+});
+
+test('evidence review requires an actual fresh revision and commits its decision atomically', async () => {
+  const dir = await directory(), path = join(dir, 'ada.sqlite'), store = new ConversationStore(path), observer = new Database(path);
+  try {
+    const request = { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source' as const, origin: 'owner' as const, text: 'Use red.', external: { namespace: 'fixture', id: 'color' } } };
+    const source = store.knowledge.capture(request), proposed = statement(source), original = store.knowledge.commit(batch([proposed]))[0]!;
+    const current = store.knowledge.capture({ ...request, id: randomUUID(), baseRevisionId: source.revisionId, source: { ...request.source, text: 'Use blue.' } });
+    const reviews = pending(store);
+    assert.throws(() => store.knowledge.commit(batch([]), reviews), /revised interpretation/);
+    const stale = { ...proposed, baseRevisionId: original.revisionId, revisionId: randomUUID() };
+    assert.throws(() => store.knowledge.commit(batch([stale]), reviews), /still cites changed evidence/);
+    assert.equal(store.knowledge.history(original.recordId).length, 1);
+    const replacement = { ...statement(current, 'The latest preference is blue.'), recordId: original.recordId, baseRevisionId: original.revisionId };
+    observer.exec("CREATE TRIGGER reject_review_decision BEFORE INSERT ON knowledge_review_decision BEGIN SELECT RAISE(ABORT,'fixture decision failure'); END");
+    assert.throws(() => store.knowledge.commit(batch([replacement]), reviews), /decision failure/);
+    assert.equal(store.knowledge.inspect(original.recordId)?.revisionId, original.revisionId);
+    assert.equal(pending(store).length, 1);
+    observer.exec('DROP TRIGGER reject_review_decision');
+    const result = store.knowledge.commit(batch([replacement]), reviews)[0]!;
+    assert.equal(result.needsReview, false); assert.equal(result.number, 2);
+    assert.deepEqual(pending(store), []);
+    assert.deepEqual(observer.pragma('foreign_key_check'), []);
+    assert.equal((observer.prepare('SELECT count(*) AS n FROM knowledge_review_decision').get() as { n: number }).n, 1);
+  } finally { observer.close(); store.close(); await cleanup(dir); }
+});
+
+test('processing pages skip obsolete and inaccessible revisions and reject decisions made before source changes', async () => {
+  const dir = await directory(), path = join(dir, 'ada.sqlite'), store = new ConversationStore(path), observer = new Database(path);
+  try {
+    const request = { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source' as const, origin: 'import' as const, text: 'Original note.', external: { namespace: 'fixture', id: 'note' } } };
+    const first = store.knowledge.capture(request), reviews = pending(store);
+    store.knowledge.capture({ ...request, id: randomUUID(), baseRevisionId: first.revisionId, source: { ...request.source, text: 'Changed note.' } });
+    assert.throws(() => store.knowledge.commit(batch([]), reviews), /review changed/);
+    for (let i = 0; i < 4; i++) capture(store, 'import', `Note ${i}.`);
+    let after = 0, count = 0;
+    for (;;) {
+      const page = store.knowledge.processing(after, 2) as { cursor: number; revisionId: string }[];
+      if (!page.length) break;
+      assert.ok(page.every(row => row.revisionId !== first.revisionId));
+      count += page.length; after = page.at(-1)!.cursor;
+    }
+    assert.equal(count, 5);
+    observer.prepare('UPDATE knowledge_record SET deleted_at=? WHERE record_id=?').run(new Date().toISOString(), first.recordId);
+    assert.equal(store.knowledge.processing().length, 4);
+  } finally { observer.close(); store.close(); await cleanup(dir); }
 });
 
 test('knowledge revisions reject stale writers and atomically invalidate dependent interpretations', async () => {

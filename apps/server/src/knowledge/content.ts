@@ -36,6 +36,19 @@ export const knowledgeProposalSchema = { type: 'array', minItems: 1, maxItems: 1
   validFrom: { type: 'string' }, validUntil: { type: 'string' },
 }, ['content', 'links']) };
 const validateProposals = ajv.compile(knowledgeProposalSchema);
+export const knowledgeReviewSchema = { type: 'array', maxItems: 100, items: shape({
+  causeSequence: { type: 'integer', minimum: 1 }, recordId: uuid, revisionId: uuid,
+  reason: { enum: ['new-material', 'evidence-changed'] }, rationale: text,
+}) };
+export type KnowledgeReviewDecision = { causeSequence: number; recordId: string; revisionId: string; reason: 'new-material' | 'evidence-changed'; rationale: string };
+export const knowledgeRevisionSchema = shape({ changes: { ...knowledgeProposalSchema, minItems: 0 }, reviews: knowledgeReviewSchema }, ['changes']);
+const validateRevision = ajv.compile(knowledgeRevisionSchema);
+export function prepareKnowledgeRevision(raw: unknown) {
+  if (!validateRevision(raw)) throw new CommandError('invalid_input', 'Invalid knowledge revision or processing review.');
+  const value = raw as { changes: unknown[]; reviews?: KnowledgeReviewDecision[] };
+  if (!value.changes.length && !value.reviews?.length) throw new CommandError('invalid_input', 'Supply knowledge changes or processing reviews.');
+  return { changes: value.changes.length ? prepareKnowledgeChanges(value.changes) : [], reviews: structuredClone(value.reviews ?? []) };
+}
 export function prepareKnowledgeChanges(raw: unknown): KnowledgeChange[] {
   if (!validateProposals(raw)) throw new CommandError('invalid_input', 'Invalid proposed knowledge changes.');
   return (structuredClone(raw) as (Omit<KnowledgeChange, 'recordId' | 'revisionId' | 'baseRevisionId'> & { recordId?: string; baseRevisionId?: string })[]).map(item => {

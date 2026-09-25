@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { CommandError, type InputCommand } from '../../../../packages/protocol/src/index.ts';
 import type { InputKnowledge, KnowledgeBatch, KnowledgeContent, KnowledgeLink, KnowledgeRevision, SourceContent } from '../../../../packages/protocol/src/knowledge.ts';
 import { knowledgeLabel } from '../../../../packages/protocol/src/knowledge.ts';
-import { validateKnowledge, validateSource } from './content.ts';
+import { validateKnowledge, validateSource, type KnowledgeReviewDecision } from './content.ts';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 function canonical(value: unknown): string {
@@ -130,9 +130,19 @@ export class KnowledgeStore {
       return [this.inspect(recordId)!];
     })[0]!;
   }
-  commit(batch: KnowledgeBatch): KnowledgeRevision[] {
-    if (!batch || !validId(batch.causeId) || !Array.isArray(batch.changes) || !batch.changes.length || batch.changes.length > 100) invalid('Invalid knowledge revision batch.');
-    return this.receipt(batch.id, batch, () => {
+  commit(batch: KnowledgeBatch, reviews: KnowledgeReviewDecision[] = []): KnowledgeRevision[] {
+    if (!batch || !validId(batch.causeId) || !Array.isArray(batch.changes) || !batch.changes.length && !reviews.length || batch.changes.length > 100) invalid('Invalid knowledge revision batch.');
+    return this.receipt(batch.id, reviews.length ? { ...batch, reviews } : batch, () => {
+      const reviewed = new Set<string>();
+      for (const review of reviews) {
+        const key = `${review.causeSequence}:${review.recordId}:${review.reason}`;
+        if (reviewed.has(key) || !review.rationale?.trim()) invalid('A review needs one reasoned decision.');
+        reviewed.add(key);
+        const pending = this.db.prepare("SELECT 1 FROM knowledge_review WHERE cause_sequence=? AND record_id=? AND revision_id=? AND reason=? AND state<>'complete'")
+          .get(review.causeSequence, review.recordId, review.revisionId, review.reason);
+        if (!pending || this.inspect(review.recordId)?.revisionId !== review.revisionId) conflict('The processing review changed. Inspect the current queue.');
+        if (review.reason === 'evidence-changed' && !batch.changes.some(change => change.recordId === review.recordId)) invalid('Changed evidence needs a revised interpretation, not an acknowledgment.');
+      }
       const identities = new Set<string>();
       for (const change of batch.changes) {
         if (!validId(change.recordId) || !validId(change.revisionId) || change.baseRevisionId !== null && !validId(change.baseRevisionId) || identities.has(change.recordId)) invalid('Invalid knowledge revision identity.');
@@ -143,7 +153,7 @@ export class KnowledgeStore {
         for (const date of [change.validFrom, change.validUntil]) if (date !== undefined && !Number.isFinite(Date.parse(date))) invalid('Invalid knowledge validity time.');
         if (change.validFrom && change.validUntil && Date.parse(change.validFrom) > Date.parse(change.validUntil)) invalid('Invalid knowledge validity interval.');
       }
-      const sequence = this.change(batch.causeId), now = new Date().toISOString();
+      const sequence = batch.changes.length ? this.change(batch.causeId) : 0, now = new Date().toISOString();
       for (const change of batch.changes) {
         const previous = this.inspect(change.recordId);
         if (!previous) this.db.prepare('INSERT INTO knowledge_record VALUES(?,?,?,NULL)').run(change.recordId, change.content.kind, change.revisionId);
@@ -162,6 +172,16 @@ export class KnowledgeStore {
           UNION SELECT l.target_revision_id FROM knowledge_link l JOIN ancestors a ON l.owner_revision_id=a.id WHERE l.role='derived_from'
         ) SELECT 1 FROM ancestors WHERE id=?`).get(change.revisionId, change.revisionId)) invalid('Derived evidence cannot be circular.');
         this.publish(sequence, change.recordId, change.revisionId, false);
+      }
+      // The command receipt is inserted by receipt() after this callback. Its deferred
+      // foreign key lets review decisions and that receipt commit together.
+      for (const review of reviews) {
+        const current = this.inspect(review.recordId)!;
+        if (review.reason === 'evidence-changed' && current.needsReview) conflict('The revised interpretation still cites changed evidence.');
+        this.db.prepare('INSERT INTO knowledge_review_decision VALUES(?,?,?,?,?,?,?,?)')
+          .run(batch.id, review.causeSequence, review.recordId, review.reason, review.revisionId, current.revisionId, review.rationale, now);
+        this.db.prepare("UPDATE knowledge_review SET state='complete',error=NULL WHERE cause_sequence=? AND record_id=? AND reason=?")
+          .run(review.causeSequence, review.recordId, review.reason);
       }
       return batch.changes.map(change => this.inspect(change.recordId)!);
     });
@@ -206,7 +226,13 @@ export class KnowledgeStore {
       JOIN knowledge_record k ON k.record_id=r.record_id WHERE k.kind='source' AND k.deleted_at IS NULL`).all(record.revisionId) as { recordId: string; revisionId: string }[])
       .map(ref => this.inspect(ref.recordId, ref.revisionId)!);
   }
-  processing() { return this.db.prepare("SELECT cause_sequence AS causeSequence,record_id AS recordId,revision_id AS revisionId,reason,state,error FROM knowledge_review WHERE state<>'complete' ORDER BY cause_sequence,record_id").all(); }
+  processing(after = 0, limit = 40) {
+    if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) invalid('Invalid processing page.');
+    return this.db.prepare(`SELECT v.rowid AS cursor,v.cause_sequence AS causeSequence,v.record_id AS recordId,v.revision_id AS revisionId,v.reason,v.state,v.error
+      FROM knowledge_review v JOIN knowledge_record k ON k.record_id=v.record_id AND k.current_revision_id=v.revision_id
+      WHERE v.state<>'complete' AND v.rowid>? AND k.deleted_at IS NULL AND v.revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
+      ORDER BY v.rowid LIMIT ?`).all(after, limit);
+  }
   registerAsset(asset: { hash: string; bytes: number; path: string }) {
     if (!/^[a-f0-9]{64}$/.test(asset.hash) || !Number.isSafeInteger(asset.bytes) || asset.bytes < 0 || !asset.path) invalid('Invalid verified asset.');
     const prior = this.db.prepare('SELECT bytes,path FROM managed_asset WHERE hash=?').get(asset.hash) as { bytes: number; path: string } | undefined;

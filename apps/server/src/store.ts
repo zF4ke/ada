@@ -55,7 +55,7 @@ export class ConversationStore {
         throw new Error('The loaded storage engine does not match the verified runtime.');
       }
       const version = Number(this.database.pragma('user_version', { simple: true }));
-      if (version > 10) throw new Error('This database requires a newer Ada version.');
+      if (version > 11) throw new Error('This database requires a newer Ada version.');
       if (version === 0) this.database.transaction(() => {
         this.database.exec(migration);
         this.database.prepare('INSERT INTO schema_version VALUES (1,?)').run(new Date().toISOString());
@@ -110,6 +110,11 @@ export class ConversationStore {
         this.database.exec(readFileSync(join(__dirname, 'migration-10.sql'), 'utf8'));
         this.database.prepare('INSERT INTO schema_version VALUES (10,?)').run(new Date().toISOString());
         this.database.pragma('user_version = 10');
+      })();
+      if (version < 11) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-11.sql'), 'utf8'));
+        this.database.prepare('INSERT INTO schema_version VALUES (11,?)').run(new Date().toISOString());
+        this.database.pragma('user_version = 11');
       })();
       this.experience = new KnowledgeExperience(this.database, this.knowledge);
       this.indexing = new KnowledgeIndex(this.database, this.search);

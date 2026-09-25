@@ -11,7 +11,7 @@ import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
 import type { Task, TaskCommand, TaskClaim, Resource } from '../../../../packages/protocol/src/work.ts';
 import { LocalTools, workTools } from './tools.ts';
 import { knowledgeTools, knowledgeWriteTool, contextToolNames } from '../knowledge/tools.ts';
-import { prepareKnowledgeChanges } from '../knowledge/content.ts';
+import { prepareKnowledgeRevision } from '../knowledge/content.ts';
 import type { SemanticIndex } from '../knowledge/indexer.ts';
 
 type Continuation = {
@@ -220,7 +220,8 @@ export class WorkCoordinator extends EventEmitter {
             const query = this.retrieval ? await this.retrieval.query(request, signal) : request;
             const offer = await this.persistence.context('offer', task.id, task.revision, query);
             value = offer; offerId = offer.id;
-          } else if (proposal.name === 'inspect_task_experience') value = await this.persistence.experience('inspect', proposal.arguments.taskId as string, proposal.arguments.after as number | undefined);
+          } else if (proposal.name === 'inspect_knowledge_processing') value = await this.persistence.knowledge('processing', proposal.arguments.after as number | undefined);
+          else if (proposal.name === 'inspect_task_experience') value = await this.persistence.experience('inspect', proposal.arguments.taskId as string, proposal.arguments.after as number | undefined);
           else if (proposal.name === 'inspect_knowledge_evidence') value = await this.persistence.experience('evidence', proposal.arguments.recordId as string);
           else value = await this.persistence.knowledge('inspect', proposal.arguments.recordId as string, proposal.arguments.revisionId as string | undefined) ?? { unavailable: true };
         } catch (error) { value = { error: error instanceof Error ? error.message : 'Knowledge lookup failed.' }; }
@@ -248,7 +249,7 @@ export class WorkCoordinator extends EventEmitter {
       if (!attempt) {
         let resources: Resource[];
         try {
-          if (proposal.name === 'revise_knowledge') { prepareKnowledgeChanges(proposal.arguments.changes); resources = []; }
+          if (proposal.name === 'revise_knowledge') { prepareKnowledgeRevision(proposal.arguments); resources = []; }
           else resources = await this.tools.prepare(task.id, proposal.name, proposal.arguments);
         }
         catch (error) { messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ error: error instanceof Error ? error.message : 'Tool preparation failed.' }) }); continue; }
