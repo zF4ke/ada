@@ -9,3 +9,7 @@
 .destination-panel { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border-divider); scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
 .tasks-view-empty { margin: 0; padding: 24px; color: var(--text-muted); font-size: 13px; }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) { .navigation-rail { background: var(--surface-opaque); } }
+@media (forced-colors: active) {
+  .navigation-rail button[aria-current] { outline: 2px solid Highlight; outline-offset: -4px; }
+  .navigation-rail button:focus-visible { outline: 2px dashed ButtonText; outline-offset: -1px; }
+}
