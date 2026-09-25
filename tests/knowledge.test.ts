@@ -32,6 +32,21 @@ function capture(store: ConversationStore, origin: SourceContent['origin'] = 'ow
   return store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin, text } });
 }
 
+test('knowledge browsing fills pages with accessible records instead of null entries from withheld derivatives', async () => {
+  const dir = await directory(), path = join(dir, 'ada.sqlite'), store = new ConversationStore(path), observer = new Database(path);
+  try {
+    const source = capture(store), derived = store.knowledge.commit(batch([statement(source)]))[0]!;
+    store.knowledge.commit(batch([{ ...statement(source), links: [{ role: 'derived_from', recordId: derived.recordId, revisionId: derived.revisionId }] }]));
+    const retained = [capture(store, 'owner', 'Independent one.'), capture(store, 'owner', 'Independent two.'), capture(store, 'owner', 'Independent three.')];
+    observer.prepare('UPDATE knowledge_record SET deleted_at=? WHERE record_id=?').run(new Date().toISOString(), source.recordId);
+    const first = store.knowledge.browse(0, 2);
+    assert.deepEqual(first.records.map(record => record.recordId), retained.slice(0, 2).map(record => record.recordId));
+    assert.ok(first.nextCursor);
+    const last = store.knowledge.browse(first.nextCursor!, 2);
+    assert.deepEqual(last.records.map(record => record.recordId), [retained[2]!.recordId]); assert.equal(last.nextCursor, null);
+  } finally { observer.close(); store.close(); await cleanup(dir); }
+});
+
 test('source identity preserves distinct occurrences and revisions without changing origin', async () => {
   const dir = await directory(), store = new ConversationStore(join(dir, 'ada.sqlite'));
   try {

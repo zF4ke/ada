@@ -84,8 +84,12 @@ export class KnowledgeStore {
   }
   browse(after = 0, limit = 40) {
     if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) invalid('Invalid knowledge page.');
-    const rows = this.db.prepare('SELECT rowid AS cursor,record_id AS id FROM knowledge_record WHERE rowid>? AND deleted_at IS NULL ORDER BY rowid LIMIT ?').all(after, limit + 1) as { cursor: number; id: string }[];
-    return { records: rows.slice(0, limit).map(row => this.inspect(row.id)!), nextCursor: rows.length > limit ? rows[limit - 1]!.cursor : null };
+    return this.db.transaction(() => {
+      const rows = this.db.prepare(`SELECT rowid AS cursor,record_id AS id FROM knowledge_record
+        WHERE rowid>? AND deleted_at IS NULL AND current_revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
+        ORDER BY rowid LIMIT ?`).all(after, limit + 1) as { cursor: number; id: string }[];
+      return { records: rows.slice(0, limit).map(row => this.inspect(row.id)!), nextCursor: rows.length > limit ? rows[limit - 1]!.cursor : null };
+    })();
   }
   private payload(body: string, mediaType = 'application/json') {
     const id = randomUUID();
