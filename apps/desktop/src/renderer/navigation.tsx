@@ -1,35 +1,44 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
+import type { NavigationBridge, NavigationState } from '../../../../packages/protocol/src/navigation.ts';
 import { Icon, type IconName } from './design-system/components.tsx';
 import { panelSpring } from './design-system/disclosure.tsx';
 import './navigation.css';
 
-export type Destination = 'conversation' | 'tasks' | 'costs';
-const destinations: { id: Destination; label: string; icon: IconName }[] = [
+declare global { interface Window { adaNavigation: NavigationBridge } }
+const entries: { id: NavigationState['destination']; label: string; icon: IconName }[] = [
   { id: 'conversation', label: 'Conversation', icon: 'conversation' },
   { id: 'tasks', label: 'Tasks', icon: 'tasks' },
   { id: 'costs', label: 'Costs', icon: 'costs' },
 ];
-export function Navigation({ selected, onSelect }: { selected: Destination; onSelect(value: Destination): void }) {
+
+export function NavigationRail() {
+  const [state, setState] = useState<NavigationState>({ destination: 'conversation', revision: -1 });
   const reduced = useReducedMotion();
-  const nav = useRef<HTMLElement>(null);
-  const [indicator, setIndicator] = useState({ x: 3, width: 0 });
-  useLayoutEffect(() => {
-    const element = nav.current!;
-    const measure = () => {
-      const active = element.querySelector<HTMLButtonElement>('[aria-current]')!;
-      setIndicator({ x: active.offsetLeft, width: active.offsetWidth });
-    };
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    for (const button of element.querySelectorAll('button')) observer.observe(button);
-    measure();
-    return () => observer.disconnect();
-  }, [selected]);
-  return <nav ref={nav} className="view-navigation" aria-label="Views">
-    <motion.span aria-hidden="true" className="navigation-highlight" initial={false} animate={indicator} transition={reduced ? { duration: 0 } : panelSpring} />
-    {destinations.map(item => <button key={item.id} type="button" title={item.label} aria-label={item.label}
-    aria-current={selected === item.id ? 'page' : undefined} onClick={() => onSelect(item.id)}>
-    <Icon name={item.icon} /><span className="navigation-label">{item.label}</span>
-  </button>)}</nav>;
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const receive = (next: NavigationState) => { if (alive) setState(current => next.revision >= current.revision ? next : current); };
+    const unsubscribe = window.adaNavigation.subscribe(receive);
+    void window.adaNavigation.state().then(receive).catch(() => setError(true));
+    return () => { alive = false; unsubscribe(); };
+  }, []);
+  const selected = entries.findIndex(item => item.id === state.destination);
+  return <nav className="navigation-rail" aria-label="Views" onKeyDown={event => {
+    if (event.key === 'Escape') { event.preventDefault(); void window.adaNavigation.focusMain(); }
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault();
+      const buttons = [...event.currentTarget.querySelectorAll('button')];
+      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? 2 : (index + (event.key === 'ArrowDown' ? 1 : 2)) % 3;
+      buttons[next]?.focus();
+    }
+  }}>
+    <motion.span className="rail-selection" aria-hidden="true" initial={false} animate={{ y: selected * 50 }} transition={reduced ? { duration: 0 } : panelSpring} />
+    {entries.map(item => <motion.button type="button" key={item.id} title={item.label} aria-label={item.label} aria-current={state.destination === item.id ? 'page' : undefined}
+      whileTap={reduced ? undefined : { scale: .92 }} transition={panelSpring} onClick={() => {
+        setError(false); void window.adaNavigation.select(item.id).catch(() => setError(true));
+      }}><Icon name={item.icon} /></motion.button>)}
+    {error && <span className="sr-only" role="alert">Could not switch views. Try again.</span>}
+  </nav>;
 }

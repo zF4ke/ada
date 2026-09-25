@@ -8,7 +8,7 @@ await buildNative();
 await mkdir('dist/desktop/renderer', { recursive: true });
 await build({ ...common, entryPoints: ['apps/server/src/main.ts', 'apps/server/src/worker.ts'], outdir: 'dist/server', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec'] });
 await build({ ...common, entryPoints: ['apps/server/src/text-worker.ts'], outfile: 'dist/server/text-worker.cjs' });
-await build({ ...common, entryPoints: ['apps/desktop/src/main.ts', 'apps/desktop/src/preload.ts'], outdir: 'dist/desktop', outExtension: { '.js': '.cjs' }, external: ['electron'] });
+await build({ ...common, entryPoints: ['apps/desktop/src/main.ts', 'apps/desktop/src/preload.ts', 'apps/desktop/src/navigation-preload.ts'], outdir: 'dist/desktop', outExtension: { '.js': '.cjs' }, external: ['electron'] });
 await build({ bundle: true, platform: 'browser', target: 'chrome148', entryPoints: ['apps/desktop/src/renderer/main.tsx'], outfile: 'dist/desktop/renderer/renderer.js', loader: { '.svg': 'dataurl' }, define: { 'process.env.NODE_ENV': '"production"' }, minify: true, sourcemap: true });
 await copyFile('apps/server/src/migration.sql', 'dist/server/migration.sql');
 await copyFile('apps/server/src/migration-2.sql', 'dist/server/migration-2.sql');

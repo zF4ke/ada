@@ -13,6 +13,7 @@ const env = { ...process.env, ADA_DATA_DIR: dataDirectory };
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.OPENROUTER_API_KEY;
 let desktop;
+let rail;
 let lastServerPid;
 const descriptor = async () => JSON.parse(await readFile(join(dataDirectory, 'connection.json'), 'utf8'));
 const launch = () => electron.launch({ executablePath, env, timeout: 30_000 });
@@ -23,7 +24,7 @@ async function closeDesktop() {
   // Observe actual process exit; the application intentionally keeps a detached server.
   const exited = new Promise(resolveExit => running.process().once('exit', resolveExit));
   const heldOpen = await running.evaluate(({ app, BrowserWindow }) => {
-    const view = BrowserWindow.getAllWindows()[0];
+    const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
     app.quit();
     app.quit();
     view.close();
@@ -43,7 +44,14 @@ async function until(predicate) {
   }
 }
 async function connectPage() {
-  const page = await desktop.firstWindow();
+  await desktop.firstWindow();
+  const deadline = Date.now() + 10000;
+  while (!desktop.windows().some(view => view.url() === 'ada://app/index.html')) {
+    if (Date.now() > deadline) throw new Error('Main window did not load');
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  const page = desktop.windows().find(view => view.url() === 'ada://app/index.html');
+  rail = desktop.windows().find(view => view.url().endsWith('?navigation'));
   // Functional clicks must not race the native spring. test-layout exercises native resize interruption.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await until(() => page.evaluate(async () => (await window.ada.state()).connection === 'connected'));
@@ -56,8 +64,8 @@ try {
   let page = await connectPage();
   assert.equal(await page.evaluate(() => typeof require), 'undefined');
   assert.equal(await page.evaluate(async () => 'token' in await window.ada.state()), false);
-  await until(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds().height < 140));
-  assert.equal(await desktop.evaluate(({ BrowserWindow, screen }) => { const bounds = BrowserWindow.getAllWindows()[0].getBounds(); const area = screen.getDisplayMatching(bounds).workArea; return bounds.y < area.y + area.height * .3; }), true, 'Ada initially opens in the upper third');
+  await until(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').getBounds().height < 140));
+  assert.equal(await desktop.evaluate(({ BrowserWindow, screen }) => { const bounds = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').getBounds(); const area = screen.getDisplayMatching(bounds).workArea; return bounds.y < area.y + area.height * .3; }), true, 'Ada initially opens in the upper third');
   assert.equal(await page.getByLabel('Message', { exact: true }).evaluate(field => document.activeElement === field), true);
   const centered = await page.getByRole('button', { name: 'Hide Ada' }).evaluate(button => {
     const control = button.getBoundingClientRect();
@@ -76,8 +84,8 @@ try {
   await page.getByLabel('Message', { exact: true }).fill('This unfinished draft stays with me.');
   await until(() => page.evaluate(async () => (await window.ada.state()).local.draft === document.querySelector('textarea').value));
   await page.getByRole('button', { name: 'Hide Ada' }).click();
-  assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);
-  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show());
+  assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').isVisible()), false);
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').show());
   await page.screenshot({ path: join(screenshotDirectory, 'conversation.png') });
   const firstConnection = await descriptor();
   console.log('Capture, draft reload, and dismissal passed. Closing desktop.');
@@ -97,7 +105,7 @@ try {
   assert.equal(await page.evaluate(async () => (await window.ada.state()).snapshot.messages.length), 1);
   await page.getByRole('button', { name: 'Save message', exact: true }).click();
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.messages.length === 2));
-  await until(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds().height > 180));
+  await until(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').getBounds().height > 180));
   const layout = await page.evaluate(() => {
     const input = document.querySelector('textarea').getBoundingClientRect();
     const messages = [...document.querySelectorAll('.message')];
@@ -142,7 +150,7 @@ try {
   await until(() => page.locator('.conversation .message').count().then(count => count === 2));
   assert.equal(await page.evaluate(async () => (await window.ada.state()).snapshot.messages.length), 2, 'Restoration never submits a duplicate source');
   const nativeImage = await desktop.evaluate(async ({ desktopCapturer, BrowserWindow }) => {
-    const view = BrowserWindow.getAllWindows()[0];
+    const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
     const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1500, height: 1000 } });
     return sources.find(source => source.id === view.getMediaSourceId())?.thumbnail.toPNG().toString('base64');
   });
@@ -178,7 +186,7 @@ try {
     console.log(`Native backdrop ${name}: reduced transparency ${composed.reducedTransparency}`);
     await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.getTitle() === 'Ada test backdrop')?.destroy());
   }
-  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setAlwaysOnTop(false));
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setAlwaysOnTop(false));
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.getByLabel('Message', { exact: true }).fill('Line one\nLine two\nLine three');
   await until(() => page.evaluate(async () => (await window.ada.state()).local.draft === document.querySelector('textarea').value));
@@ -196,14 +204,14 @@ try {
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.messages.length === 11));
   assert.deepEqual(await page.getByLabel('Message', { exact: true }).evaluate(field => [field.selectionStart, field.selectionEnd]), [5, 8]);
   assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Line one\nLine two\nLine three');
-  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(460, 500));
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(460, 500));
   await until(() => page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth));
   assert.equal(await page.evaluate(() => {
     const history = document.querySelector('.conversation');
     return history.scrollHeight > history.clientHeight;
   }), true);
   await page.screenshot({ path: join(screenshotDirectory, 'narrow-history.png') });
-  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(680, 500));
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(680, 500));
   await page.getByRole('button', { name: 'Qwen 3.8 27B', exact: false }).click();
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
   const selectedModel = page.getByRole('radio', { name: /Qwen 3.8 27B/ });
@@ -216,7 +224,7 @@ try {
   assert.equal(await selectedModel.getAttribute('aria-checked'), 'true', 'Refreshing metadata preserves selection');
   await page.screenshot({ path: join(screenshotDirectory, 'model-picker.png') });
   assert.equal(await page.locator('.model-panel .brand-icon img').evaluateAll(images => images.length === 7 && images.every(image => image.complete && image.naturalWidth > 0)), true, 'All bundled model and provider logos render');
-  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(460, 600));
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(460, 600));
   await until(() => page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth));
   await page.screenshot({ path: join(screenshotDirectory, 'model-picker-narrow.png') });
   await page.keyboard.press('Escape');
@@ -227,7 +235,7 @@ try {
     headers: { Authorization: `Bearer ${taskConnection.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(command) });
   assert.equal(started.status, 200);
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'waiting'));
-  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
   const taskRow = page.getByRole('list', { name: 'Tasks', exact: true }).locator('.task-row');
   await taskRow.locator('.disclosure-trigger').click();
   await taskRow.getByRole('button', { name: 'Discuss this task', exact: true }).click();
@@ -238,20 +246,20 @@ try {
   assert.equal(await page.evaluate(async () => (await window.ada.state()).local.draftTargetId), command.taskId);
   await page.getByRole('button', { name: 'Clear task target', exact: true }).click();
   await until(() => page.evaluate(async () => !(await window.ada.state()).local.draftTargetId));
-  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
   await taskRow.locator('.disclosure-trigger').click();
   await page.screenshot({ path: join(screenshotDirectory, 'task-waiting.png') });
   await taskRow.getByRole('button', { name: 'Stop task', exact: true }).click();
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'stopped'));
   await page.reload();
-  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
   await page.getByRole('list', { name: 'Tasks', exact: true }).waitFor();
   assert.equal(await page.locator('.task-status').textContent(), 'Stopped');
   await page.getByRole('button', { name: 'Continue task', exact: true }).click();
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'waiting'));
   await page.getByRole('button', { name: 'Stop task', exact: true }).click();
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'stopped' && !(await window.ada.state()).local.controls?.length));
-  await page.getByRole('button', { name: 'Costs', exact: true }).click();
+  await rail.getByRole('button', { name: 'Costs', exact: true }).click();
   await page.getByText('Total recorded', { exact: true }).waitFor();
   assert.equal(await page.getByRole('alert').count(), 0, 'Costs loads through the real authenticated server and preload');
   console.log('Task status, durable stop/continue, and renderer reload passed.');

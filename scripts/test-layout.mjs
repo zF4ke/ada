@@ -81,7 +81,14 @@ delete env.ELECTRON_RUN_AS_NODE; delete env.OPENROUTER_API_KEY;
 let desktop;
 try {
   desktop = await electron.launch({ executablePath: resolve(process.env.ADA_PACKAGE_DIR ?? 'release/Ada', 'Ada.exe'), env });
-  const page = await desktop.firstWindow();
+  await desktop.firstWindow();
+  const deadline = Date.now() + 10000;
+  while (!desktop.windows().some(view => view.url() === 'ada://app/index.html')) {
+    if (Date.now() > deadline) throw new Error('Main window did not load');
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  const page = desktop.windows().find(view => view.url() === 'ada://app/index.html');
+  const rail = desktop.windows().find(view => view.url().endsWith('?navigation'));
   page.setDefaultTimeout(10000);
   page.on("pageerror", error => console.error("Renderer error", error));
   await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
@@ -100,7 +107,7 @@ try {
   await page.getByRole('alert').waitFor();
   await page.waitForTimeout(350);
   await desktop.evaluate(({ BrowserWindow }) => {
-    const view = BrowserWindow.getAllWindows()[0];
+    const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
     view.emit('will-resize'); view.setSize(680, 800); view.emit('resized');
   });
   await page.waitForTimeout(350);
@@ -198,7 +205,7 @@ try {
   assert.equal(closing.at(-1), null);
   await page.locator('.ada-response').waitFor();
   assert.equal(await page.locator('.ada-response').count(), 1, 'Quiet capture does not manufacture an assistant reply');
-  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(560, 480));
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(560, 480));
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/conversation-handling.png' });
@@ -256,7 +263,7 @@ try {
   assert.equal(await page.locator('.model-panel').evaluate(panel => getComputedStyle(panel).transform), 'none', 'Reduced motion skips panel translation');
   await page.getByRole('button', { name: 'Memory search', exact: true }).click();
   await page.getByRole('button', { name: 'Advanced search settings', exact: true }).click();
-  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(460, 480));
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(460, 480));
   await page.getByRole('combobox', { name: 'Dimensions', exact: true }).click();
   await page.getByRole('option', { name: '768', exact: true }).waitFor();
   assert.equal(await page.locator('.select-menu').evaluate(menu => getComputedStyle(menu).animationName), 'none');
@@ -288,7 +295,7 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Test selected model', exact: true }).isDisabled(), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/zen-connection.png' });
-  await page.getByRole('button', { name: 'Costs', exact: true }).click();
+  await rail.getByRole('button', { name: 'Costs', exact: true }).click();
   await page.getByRole('heading', { name: 'Costs', exact: true }).waitFor();
   await page.getByText('Total recorded', { exact: true }).waitFor();
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
@@ -297,20 +304,21 @@ try {
   assert.equal(await page.locator('.costs-models li').count(), 3);
   assert.equal(await page.locator('.costs-totals').innerText().then(text => text.includes('unknown cost')), true);
   await page.screenshot({ path: 'tmp/desktop/costs-narrow.png' });
-  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(680, 580));
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(680, 580));
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.waitForTimeout(350);
   await page.waitForTimeout(400);
-  const navBounds = await page.locator('.view-navigation').evaluate(nav => {
+  const navBounds = await rail.locator('.navigation-rail').evaluate(nav => {
     const active = nav.querySelector('[aria-current]').getBoundingClientRect();
-    const highlight = nav.querySelector('.navigation-highlight').getBoundingClientRect();
-    return { left: Math.abs(active.left - highlight.left), width: Math.abs(active.width - highlight.width) };
+    const highlight = nav.querySelector('.rail-selection').getBoundingClientRect();
+    return { left: Math.abs(active.top - highlight.top), width: Math.abs(active.height - highlight.height) };
   });
   assert.ok(navBounds.left < 1 && navBounds.width < 1, 'Navigation highlight follows selection after responsive resizing');
   await page.screenshot({ path: 'tmp/desktop/costs.png' });
-  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await rail.screenshot({ path: 'tmp/desktop/navigation-rail.png' });
+  await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
   await page.getByText('No tasks yet.', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Conversation', exact: true }).click();
+  await rail.getByRole('button', { name: 'Conversation', exact: true }).click();
   await page.getByRole('list', { name: 'Conversation', exact: true }).waitFor();
   assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');
   console.log('Costs, navigation, picker motion, selection, dropdown keyboard/placement, note gutters, reduced motion, draft continuity and manual resize passed.');

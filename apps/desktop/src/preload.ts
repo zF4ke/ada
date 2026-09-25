@@ -1,7 +1,15 @@
+import type { NavigationState } from '../../../packages/protocol/src/navigation.ts';
 import { contextBridge, ipcRenderer } from 'electron';
 import type { DesktopBridge, DesktopState } from '../../../packages/protocol/src/index.ts';
 
 const bridge: DesktopBridge = {
+  navigation: () => ipcRenderer.invoke('ada:navigation-state'),
+  navigate: destination => ipcRenderer.invoke('ada:navigate', destination),
+  onNavigation: listener => {
+    const receive = (_event: Electron.IpcRendererEvent, state: NavigationState) => listener(state);
+    ipcRenderer.on('ada:navigation-change', receive);
+    return () => ipcRenderer.removeListener('ada:navigation-change', receive);
+  },
   state: () => ipcRenderer.invoke('ada:state'),
   saveDraft: content => ipcRenderer.invoke('ada:draft', content),
   submit: (content, targetTaskId) => ipcRenderer.invoke('ada:submit', content, targetTaskId),

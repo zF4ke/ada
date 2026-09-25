@@ -1,3 +1,4 @@
+import { createNavigationWindow } from './navigation-window.ts';
 import modelCheck from '../../../resources/prompts/model-check.md';
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, net, protocol, session, Tray, screen } from 'electron';
 import { join } from 'node:path';
@@ -94,7 +95,8 @@ async function main() {
   tray.setToolTip('Ada');
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Ada', click: show }, { type: 'separator' }, { label: 'Quit desktop', click: () => app.quit() }]));
   tray.on('click', show);
-  globalShortcut.register('CommandOrControl+Shift+Space', () => { if (view.isVisible() && view.isFocused()) void hide(); else show(); });
+  const navigation = await createNavigationWindow(view, hide, () => readyToQuit);
+  globalShortcut.register('CommandOrControl+Shift+Space', () => { if (view.isVisible() && (view.isFocused() || navigation.focused())) void hide(); else show(); });
   await view.loadURL('ada://app/index.html');
   show();
   conversation.start();

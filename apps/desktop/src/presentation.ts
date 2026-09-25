@@ -1,5 +1,5 @@
-import { BrowserWindow, nativeTheme, screen } from 'electron';
-import { release } from 'node:os';
+import { BrowserWindow, screen } from 'electron';
+import { attachMaterial } from './material.ts';
 
 /** Native backdrop and one retargetable height spring. The composer stays anchored. */
 export function attachPresentation(view: BrowserWindow) {
@@ -47,18 +47,10 @@ export function attachPresentation(view: BrowserWindow) {
     }
     if (!timer) { position = view.getBounds().height; lastFrame = performance.now(); timer = setTimeout(step, 0); }
   };
-  const updateMaterial = () => {
-    const supported = process.platform === 'win32' && Number(release().split('.')[2]) >= 22621;
-    const glass = supported && !nativeTheme.prefersReducedTransparency && !nativeTheme.shouldUseHighContrastColors;
-    view.setBackgroundMaterial(glass ? 'acrylic' : 'none');
-    view.setBackgroundColor(glass ? '#00000000' : '#202329');
-  };
-  nativeTheme.themeSource = 'dark';
-  updateMaterial();
-  nativeTheme.on('updated', updateMaterial);
+  attachMaterial(view);
   view.on('will-resize', () => { directResize = true; manualSize = true; cancel(); velocity = 0; });
   view.on('resized', () => { directResize = false; position = view.getBounds().height; });
   view.on('hide', () => { cancel(); manualSize = false; position = target; velocity = 0; applyHeight(target); });
-  view.on('closed', () => { cancel(); nativeTheme.off('updated', updateMaterial); });
+  view.on('closed', () => { cancel(); });
   return { fit };
 }

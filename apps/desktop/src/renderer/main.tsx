@@ -1,5 +1,6 @@
 import { Costs } from './costs.tsx';
-import { Navigation, type Destination } from './navigation.tsx';
+import { NavigationRail } from './navigation.tsx';
+import type { Destination } from '../../../../packages/protocol/src/navigation.ts';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import { createRoot } from 'react-dom/client';
@@ -24,8 +25,19 @@ function App() {
   const [destination, setDestination] = useState<Destination>('conversation');
   const [closeModels, setCloseModels] = useState(0);
   function navigate(next: Destination) {
-    setDestination(next); setCloseModels(value => value + 1); setInspected(undefined); setHistoryOpen(false);
+    void window.ada.navigate(next).catch(() => setError('Could not switch views. Try again.'));
   }
+  useEffect(() => {
+    let alive = true, revision = -1;
+    const receive = (next: import('../../../../packages/protocol/src/navigation.ts').NavigationState) => {
+      if (!alive || next.revision < revision) return;
+      revision = next.revision;
+      setDestination(next.destination); setCloseModels(value => value + 1); setInspected(undefined); setHistoryOpen(false);
+    };
+    const unsubscribe = window.ada.onNavigation(receive);
+    void window.ada.navigation().then(receive).catch(() => setError('Navigation is unavailable.'));
+    return () => { alive = false; unsubscribe(); };
+  }, []);
   const [modelsOpen, setModelsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyShown, setHistoryShown] = useState(false);
@@ -110,9 +122,9 @@ function App() {
         </div>
       </form>
       {target && <div className="task-target"><Icon name="reply" /><span>{target.goal}</span><IconButton icon="close" label="Clear task target" onClick={() => void targetTask()} /></div>}
-      <ModelPicker closeRevision={closeModels} connected={state?.connection === 'connected'} onOpenChange={open => { setModelsOpen(open); if (open) { setInspected(undefined); setHistoryOpen(false); } }} trailing={<><Navigation selected={destination} onSelect={navigate} />{(dismissed.size > 0 || historyOpen) && <IconButton ref={historyTrigger} icon="history" label="Show dismissed inputs" aria-pressed={historyOpen} onClick={() => {
+      <ModelPicker closeRevision={closeModels} connected={state?.connection === 'connected'} onOpenChange={open => { setModelsOpen(open); if (open) { setInspected(undefined); setHistoryOpen(false); } }} trailing={(dismissed.size > 0 || historyOpen) && <IconButton ref={historyTrigger} icon="history" label="Show dismissed inputs" aria-pressed={historyOpen} onClick={() => {
         setInspected(undefined); if (!historyOpen) setHistoryShown(true); setHistoryOpen(current => !current);
-      }} />}</>} />
+      }} />} />
       {state?.connection === 'disconnected' && <InlineNotice><span>{state.error}</span><button onClick={() => void window.ada.retry()}>Retry</button></InlineNotice>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     </header>
@@ -149,4 +161,4 @@ function App() {
     </div>
   </main>;
 }
-createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user"><App /></MotionConfig>);
+createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user">{location.search === '?navigation' ? <NavigationRail /> : <App />}</MotionConfig>);

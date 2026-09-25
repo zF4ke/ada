@@ -1,3 +1,4 @@
+import type { Destination, NavigationState } from './navigation.ts';
 import type { CostSummary } from './costs.ts';
 export const protocolVersion = 1;
 import type { ModelAttempt, ModelConfiguration, ModelState } from './models.ts';
@@ -34,6 +35,9 @@ export type DesktopState = {
   error?: string;
 };
 export type DesktopBridge = {
+  navigation(): Promise<NavigationState>;
+  navigate(destination: Destination): Promise<void>;
+  onNavigation(listener: (state: NavigationState) => void): () => void;
   state(): Promise<DesktopState>;
   saveDraft(content: string): Promise<void>;
   submit(content: string, targetTaskId?: string): Promise<void>;
