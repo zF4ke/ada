@@ -12,6 +12,7 @@ import { RuntimeReleases } from '../apps/server/src/self-change/releases.ts';
 import { RuntimeHost } from '../apps/server/src/self-change/host.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
 import { startServer } from '../apps/server/src/http.ts';
+import { DesktopRuntime } from '../apps/desktop/src/runtime-selection.ts';
 import type { Connection } from '../packages/protocol/src/index.ts';
 
 const evaluator = `import {readFile} from 'node:fs/promises';
@@ -117,9 +118,25 @@ test('runtime staging binds packaged bytes to the evaluated source and rejects l
     await mkdir(packaged, { recursive: true });
     await writeFile(join(packaged, 'runtime.json'), JSON.stringify({ protocol: 1, schema: 14, build: { version: 'fixture', commit: prepared.proposal.baselineCommit, sourceHash: qualified.buildSourceHash, node: process.version } }));
     await writeFile(join(packaged, 'runtime-entry.cjs'), 'exports.startServer=()=>{};');
+    const desktop = join(packaged, '..', 'app'); await mkdir(desktop);
+    await writeFile(join(desktop, 'desktop.json'), JSON.stringify({ protocol: 1, electron: '44.4.5', build: { sourceHash: qualified.buildSourceHash } }));
+    await writeFile(join(desktop, 'desktop-entry.cjs'), 'exports.desktopReady=Promise.resolve();');
     const releases = new RuntimeReleases(f.directory), sealed = await releases.stage(id, randomUUID(), 'release/server', signal, authorize);
     const verified = await releases.verify(sealed); assert.equal(verified.release.sourceHash, qualified.evaluation.sourceHash);
+    assert.ok(verified.release.files.some(file => file.path === 'desktop/desktop-entry.cjs'));
+    assert.equal(verified.release.metadata.desktop?.electron, '44.4.5');
     assert.equal(await releases.selection(), null, 'Staging does not adopt code.');
+    const runtime = new DesktopRuntime(f.directory, '44.4.5');
+    assert.equal(await runtime.begin(), null);
+    await releases.select(sealed, null, randomUUID());
+    const selected = await runtime.begin(); assert.equal(selected?.reference.id, sealed.id);
+    assert.equal(selected?.entry, join(verified.root, 'desktop', 'desktop-entry.cjs'));
+    await runtime.ready();
+    assert.equal((await runtime.selected())?.reference.id, sealed.id);
+    await assert.rejects(new DesktopRuntime(f.directory, '45.0.0').selected(), /different Electron/);
+    await runtime.begin(); // Simulate a process dying before desktopReady.
+    assert.equal(await new DesktopRuntime(f.directory, '44.4.5').begin(), null);
+    assert.equal(await runtime.selected(), null, 'A failed candidate cannot cause a relaunch loop.');
     await writeFile(join(packaged, 'runtime-entry.cjs'), 'throw new Error("modified build output");');
     assert.equal(await readFile(join(verified.root, 'runtime-entry.cjs'), 'utf8'), 'exports.startServer=()=>{};');
     await writeFile(join(verified.root, 'unexpected.cjs'), 'extra');

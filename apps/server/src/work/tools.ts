@@ -149,7 +149,7 @@ export class LocalTools {
         if (name === 'stage_self_change') return { outcome: 'succeeded', released: true, value: await new RuntimeReleases(this.directory).stage(args.id as string, attemptId, args.packagePath as string, signal, authorizeResume) };
         if (name === 'runtime_state') {
           const releases = new RuntimeReleases(this.directory);
-          return { outcome: 'succeeded', released: true, value: { selection: await releases.selection(), switches: await releases.switches() } };
+          return { outcome: 'succeeded', released: true, value: { selection: await releases.selection(), desktop: await releases.desktopStatus(), switches: await releases.switches() } };
         }
         if (name === 'request_runtime_change') return { outcome: 'succeeded', released: true, value: await new RuntimeReleases(this.directory).request({ ...args, id: attemptId, taskId, createdAt: new Date().toISOString() } as RuntimeSwitch) };
         if (name === 'reassess_self_change') {

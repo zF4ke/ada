@@ -29,7 +29,7 @@ export function RuntimeRecovery() {
     catch { setError('Could not confirm restoration. Check the version before retrying.'); }
     finally { setBusy(false); setRefresh(value => value + 1); }
   }
-  if (!state?.selection && !state?.changes.length && !error) return null;
+  if (!state?.selection && !state?.changes.length && !state?.desktop?.error && !error) return null;
   return <section className="runtime-recovery"><Disclosure title="Server version">
     <div className="runtime-recovery-body">
       <p>{waiting ? 'Switching versions…' : state?.selection?.current ? 'Provisional update' : 'Installed version'}</p>
@@ -37,6 +37,7 @@ export function RuntimeRecovery() {
         <button className="recovery-create" disabled={busy || waiting} onClick={() => void restore()}><Icon name={busy || waiting ? 'refresh' : 'history'} className={busy || waiting ? 'recovery-working' : ''} />{busy || waiting ? 'Working…' : 'Restore previous version'}</button></>}
       {latest?.status === 'adopted' && latest.mode === 'restore' && <p className="recovery-notice" role="status"><Icon name="check" />Previous version restored.</p>}
       {state?.selection?.recoveryReason && <InlineNotice>{state.selection.recoveryReason}</InlineNotice>}
+      {state?.desktop?.error && <InlineNotice tone="danger">{state.desktop.error}</InlineNotice>}
       {(error || latest?.error) && <InlineNotice tone="danger">{error ?? latest?.error}<button onClick={() => setRefresh(value => value + 1)}>Refresh</button></InlineNotice>}
     </div>
   </Disclosure></section>;

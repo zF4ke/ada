@@ -6,7 +6,7 @@ import { ChangeCandidates } from './candidates.ts';
 import type { ReleaseReference, RuntimeSelection, RuntimeSwitch } from '../../../../packages/protocol/src/self-change.ts';
 export type { ReleaseReference, RuntimeSelection, RuntimeSwitch } from '../../../../packages/protocol/src/self-change.ts';
 
-export type RuntimeMetadata = { protocol: 1; schema: number; build: BuildIdentity };
+export type RuntimeMetadata = { protocol: 1; schema: number; build: BuildIdentity; desktop?: { electron: string; sourceHash: string } };
 export type RuntimeRelease = { version: 1; id: string; proposalId: string; evaluationId: string; createdAt: string; sourceHash: string;
   metadata: RuntimeMetadata; files: { path: string; hash: string; bytes: number }[] };
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -41,19 +41,20 @@ export class RuntimeReleases {
     const within = relative(candidateRoot, source);
     if (!within || within.startsWith('..') || isAbsolute(within)) throw new Error('Stage a packaged server from inside the evaluated candidate.');
     const metadata = JSON.parse(await readFile(join(source, 'runtime.json'), 'utf8')) as RuntimeMetadata;
+    delete metadata.desktop;
     if (metadata.protocol !== 1 || !Number.isSafeInteger(metadata.schema) || metadata.build?.sourceHash !== qualified.buildSourceHash || metadata.build.node !== process.version) throw new Error('Build the evaluated source with the current Node runtime before staging it.');
     await accessEntry(source);
     if (!await authorize()) throw new Error('Stopped before staging the release.'); signal.throwIfAborted();
     const destination = this.path(releaseId), staging = `${destination}.${randomUUID()}.staging`;
     await mkdir(this.root, { recursive: true }); await mkdir(staging);
     const files: RuntimeRelease['files'] = [];
-    const copy = async (folder = '') => {
-      for (const name of (await readdir(join(source, folder))).sort()) {
-        signal.throwIfAborted(); const path = join(folder, name), stat = await lstat(join(source, path));
+    const copy = async (folder = '', sourceRoot = source, destinationPrefix = '') => {
+      for (const name of (await readdir(join(sourceRoot, folder))).sort()) {
+        signal.throwIfAborted(); const localPath = join(folder, name), path = join(destinationPrefix, localPath), stat = await lstat(join(sourceRoot, localPath));
         if (stat.isSymbolicLink()) throw new Error('Runtime releases cannot contain links.');
-        if (stat.isDirectory()) { await mkdir(join(staging, path)); await copy(path); }
+        if (stat.isDirectory()) { await mkdir(join(staging, path)); await copy(localPath, sourceRoot, destinationPrefix); }
         else {
-          const before = await fingerprint(join(source, path), signal); await copyFile(join(source, path), join(staging, path));
+          const before = await fingerprint(join(sourceRoot, localPath), signal); await copyFile(join(sourceRoot, localPath), join(staging, path));
           const after = await fingerprint(join(staging, path), signal);
           if (before.hash !== after.hash || before.bytes !== after.bytes) throw new Error('A packaged file changed while staging.');
           files.push({ path: path.replaceAll('\\', '/'), ...after });
@@ -61,6 +62,17 @@ export class RuntimeReleases {
       }
     };
     await copy();
+    const desktop = join(source, '..', 'app');
+    let desktopMetadata: { protocol: number; electron: string; build: BuildIdentity } | undefined;
+    try { desktopMetadata = JSON.parse(await readFile(join(desktop, 'desktop.json'), 'utf8')); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    if (desktopMetadata) {
+      const desktopRoot = await realpath(desktop), inside = relative(candidateRoot, desktopRoot);
+      if (!inside || inside.startsWith('..') || isAbsolute(inside) || desktopMetadata.protocol !== 1 || desktopMetadata.build.sourceHash !== qualified.buildSourceHash || !/^\d+\.\d+\.\d+$/.test(desktopMetadata.electron)) throw new Error('The desktop must be built from the same evaluated candidate.');
+      if (!(await lstat(join(desktopRoot, 'desktop-entry.cjs'))).isFile()) throw new Error('The desktop package has no entry.');
+      await mkdir(join(staging, 'desktop')); await copy('', desktopRoot, 'desktop');
+      metadata.desktop = { electron: desktopMetadata.electron, sourceHash: desktopMetadata.build.sourceHash };
+    }
     const current = await candidates.qualify(proposalId, signal, authorize);
     if (current.evaluation.id !== qualified.evaluation.id) throw new Error('The candidate evaluation changed while staging.');
     const release: RuntimeRelease = { version: 1, id: releaseId, proposalId, evaluationId: qualified.evaluation.id, createdAt: new Date().toISOString(), sourceHash: qualified.evaluation.sourceHash, metadata, files };
@@ -94,6 +106,12 @@ export class RuntimeReleases {
   async selection(): Promise<RuntimeSelection | null> {
     try { return JSON.parse(await readFile(join(this.root, 'active.json'), 'utf8')) as RuntimeSelection; }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+  }
+  async desktopStatus(): Promise<import('../../../../packages/protocol/src/self-change.ts').RuntimeRecoveryState['desktop']> {
+    try {
+      const value = JSON.parse(await readFile(join(this.directory, 'desktop', 'runtime-status.json'), 'utf8'));
+      return { reference: value.reference, observedAt: value.observedAt, ...(value.error ? { error: value.error } : {}) };
+    } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; }
   }
   async select(reference: ReleaseReference | null, expected: ReleaseReference | null, checkpointId: string, recoveryReason?: string) {
     const prior = await this.selection();

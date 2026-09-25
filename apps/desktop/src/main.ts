@@ -14,10 +14,9 @@ import { attachScreenSharing } from './screen-sharing.ts';
 import { attachToolkitViews } from './toolkit-views.ts';
 import type { ScreenShare } from '../../../packages/protocol/src/screen-sharing.ts';
 
-protocol.registerSchemesAsPrivileged([{ scheme: 'ada', privileges: { standard: true, secure: true, supportFetchAPI: true } }, { scheme: 'ada-toolkit', privileges: { standard: true, secure: true } }]);
 const dataDirectory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
 app.setPath('userData', join(dataDirectory, 'desktop'));
-const ownsInstance = app.requestSingleInstanceLock();
+const ownsInstance = app.hasSingleInstanceLock();
 let window: BrowserWindow | undefined;
 let tray: Tray | undefined;
 let client: ConversationClient | undefined;
@@ -126,6 +125,13 @@ async function main() {
   show();
   conversation.start();
 }
+export async function restartDesktop() {
+  if (quitting) return;
+  await localState?.flush();
+  await screenSharing?.stop();
+  app.relaunch(); app.quit();
+}
+export let desktopReady: Promise<void> = Promise.resolve();
 if (!ownsInstance) app.quit();
 else {
   app.on('second-instance', show);
@@ -150,5 +156,5 @@ else {
       }
     })();
   });
-  main().catch(error => { dialog.showErrorBox('Ada could not open', error instanceof Error ? error.message : 'Startup failed.'); app.quit(); });
+  desktopReady = main();
 }

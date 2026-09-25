@@ -130,7 +130,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         answer(response, 200, { stopped: true });
       } else if (request.method === 'GET' && url.pathname === '/v1/runtime') {
         const releases = new RuntimeReleases(dataDirectory);
-        answer(response, 200, { selection: await releases.selection(), changes: (await releases.switches()).map(({ request, result }) => ({ id: request.id, mode: request.mode, createdAt: request.createdAt, status: result?.status ?? 'pending', error: result?.error })) });
+          answer(response, 200, { selection: await releases.selection(), desktop: await releases.desktopStatus(), changes: (await releases.switches()).map(({ request, result }) => ({ id: request.id, mode: request.mode, createdAt: request.createdAt, status: result?.status ?? 'pending', error: result?.error })) });
       } else if (request.method === 'POST' && url.pathname === '/v1/runtime/restore') {
         const body = await read() as { id?: string; expected?: ReleaseReference | null };
         if (!body || typeof body.id !== 'string' || !/^[a-f0-9-]{36}$/.test(body.id) || !('expected' in body) || Object.keys(body).some(key => !['id', 'expected'].includes(key))) throw new ModelError('invalid_request', 'Invalid runtime restoration.');
