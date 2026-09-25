@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
 import { validateDelegation } from './delegation.ts';
+import { readTaskHistory, type HistoryQuery } from './history.ts';
 import type { Task, TaskClaim, TaskCommand, TaskEvent, WorkSnapshot, OperationRequest, WorkAttempt, AttemptObservation, Resource } from '../../../../packages/protocol/src/work.ts';
 
 const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -231,6 +232,7 @@ export class WorkStore {
   attempts(taskId: string): WorkAttempt[] {
     return (this.db.prepare('SELECT a.attempt_id AS id FROM operation_attempt a JOIN operation o USING(operation_id) WHERE o.task_id=? ORDER BY a.admitted_at,a.attempt_number').all(taskId) as { id: string }[]).map(row => this.attempt(row.id)!);
   }
+  history(taskId: string, query: HistoryQuery = {}) { this.requireTask(taskId); return readTaskHistory(this.db, taskId, query, id => this.attempt(id)); }
   operation(taskId: string, effectKey: string): WorkAttempt | undefined {
     const row = this.db.prepare('SELECT a.attempt_id AS id FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=? AND o.effect_key=? ORDER BY a.attempt_number DESC LIMIT 1').get(taskId, effectKey) as { id: string } | undefined;
     return row ? this.attempt(row.id) : undefined;

@@ -40,6 +40,38 @@ test('delegation and its receipt commit atomically and recovery cannot duplicate
   } finally { db.close(); await f.close(); }
 });
 
+test('task history pages exact observations without cross-task access, split Unicode, or native reasoning', async () => {
+  const f = await fixture();
+  try {
+    const task = f.work.apply(start('Read retained history'))[0]!, claim = f.work.claim()!;
+    const text = '🦉'.repeat(8500), attempts: ReturnType<typeof f.work.admit>['attempt'][] = [];
+    for (let i = 0; i < 10; i++) {
+      const attempt = f.work.admit(claim, operation(), randomUUID()).attempt;
+      f.work.markSent(claim, attempt.id);
+      f.work.observe({ ...outcome(attempt.id), result: { text, ordinal: i } }); attempts.push(attempt);
+    }
+    const first = f.work.history(task.id);
+    assert.ok('operations' in first); assert.equal(first.operations.length, 8); assert.ok(first.nextCursor);
+    const second = f.work.history(task.id, { after: first.nextCursor });
+    assert.ok('operations' in second); assert.equal(second.operations.length, 2); assert.equal(second.nextCursor, null);
+    let offset = 0, hash: string | undefined, complete = '';
+    while (true) {
+      const part = f.work.history(task.id, { operationId: attempts[0]!.operationId, offset, hash });
+      assert.ok('content' in part); assert.ok(part.content.length <= 8000); assert.ok(!/[\uD800-\uDBFF]$/.test(part.content));
+      complete += part.content; hash = part.hash;
+      if (part.nextOffset === null) break; offset = part.nextOffset;
+    }
+    assert.equal(JSON.parse(complete).result.text, text);
+    assert.throws(() => f.work.history(task.id, { operationId: attempts[0]!.operationId, offset: 8000, hash: '0'.repeat(64) }), /changed/);
+    const other = f.work.apply(start('Unrelated task'))[0]!;
+    assert.throws(() => f.work.history(other.id, { operationId: attempts[0]!.operationId }), /not part of this task/);
+    const model = f.work.admit(claim, { ...operation(), adapter: 'model', request: { messages: ['private-prompt-marker'] } }, randomUUID()).attempt;
+    f.work.observe({ ...outcome(model.id), result: { status: 'complete', text: 'Visible answer.', continuation: { reasoning: 'private-reasoning-marker', native: { output: ['private-native-marker'] } } } });
+    const visible = f.work.history(task.id, { operationId: model.operationId });
+    assert.ok('content' in visible); assert.ok(visible.content.includes('Visible answer.')); assert.ok(!visible.content.includes('private-'));
+  } finally { await f.close(); }
+});
+
 test('delegation respects current parent intent and cannot steer unrelated or owner-paused tasks', async () => {
   const f = await fixture();
   try {
