@@ -233,6 +233,11 @@ export class WorkStore {
     return (this.db.prepare('SELECT a.attempt_id AS id FROM operation_attempt a JOIN operation o USING(operation_id) WHERE o.task_id=? ORDER BY a.admitted_at,a.attempt_number').all(taskId) as { id: string }[]).map(row => this.attempt(row.id)!);
   }
   history(taskId: string, query: HistoryQuery = {}) { this.requireTask(taskId); return readTaskHistory(this.db, taskId, query, id => this.attempt(id)); }
+  contextUsage(taskId: string) {
+    return this.db.prepare(`SELECT length(CAST(o.request AS BLOB)) AS bytes,json_extract(a.result,'$.usage.inputTokens') AS tokens
+      FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=? AND o.adapter='model'
+      AND json_extract(a.result,'$.usage.inputTokens')>0 ORDER BY o.rowid DESC,a.attempt_number DESC LIMIT 8`).all(taskId) as { bytes: number; tokens: number }[];
+  }
   operation(taskId: string, effectKey: string): WorkAttempt | undefined {
     const row = this.db.prepare('SELECT a.attempt_id AS id FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=? AND o.effect_key=? ORDER BY a.attempt_number DESC LIMIT 1').get(taskId, effectKey) as { id: string } | undefined;
     return row ? this.attempt(row.id) : undefined;

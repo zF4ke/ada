@@ -1,6 +1,8 @@
 import writing from '../../../../resources/prompts/writing.md';
 import knowledgeInstructions from '../../../../resources/prompts/knowledge.md';
 import instructions from '../../../../resources/prompts/work.md';
+import handoffInstructions from '../../../../resources/prompts/context-handoff.md';
+import { compactContextTool, contextHandoff, contextPressure } from './context.ts';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -26,7 +28,7 @@ type Continuation = {
   joinChildren?: boolean;
   offerId?: string;
 };
-type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state'>>;
+type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state' | 'contextWindow'>>;
 
 function continuation(task: Task): Continuation | undefined {
   const state = task.continuation as Partial<Continuation> | null;
@@ -174,7 +176,11 @@ export class WorkCoordinator extends EventEmitter {
     if (activation) try { await this.persistence.context('assert', task.id, activation.id); current = true; } catch { /* The offer supplies the material to reconsider. */ }
     const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${knowledgeInstructions}\n${writing}` }, { role: 'user', content: task.goal }, ...state.messages,
       { role: 'user', content: JSON.stringify({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, availableVisionModels: this.images?.available(task.model) ?? [], knowledge: current ? { activation } : { knowledgeOffer: offer }, originalRequest: offer.source }) }];
-    const request = { model: task.model, messages, tools: [...workTools, ...knowledgeTools, knowledgeWriteTool, ...delegationTools], sessionId: task.id };
+    const tools = [...workTools, ...knowledgeTools, knowledgeWriteTool, ...delegationTools];
+    const window = await this.models.contextWindow?.(task.model);
+    const compact = state.messages.length > 1 && contextPressure({ messages, tools }, window, await this.persistence.work('contextUsage', task.id));
+    if (compact) messages[0] = { ...messages[0]!, content: `${messages[0]!.content}\n${handoffInstructions}` };
+    const request = { model: task.model, messages, tools: compact ? [compactContextTool] : tools, sessionId: task.id };
     const key = `model:${state.step}`;
     let attempt = await this.persistence.work('operation', task.id, key);
     if (attempt?.outcome === 'cancelled' && attempt.released) {
@@ -218,13 +224,24 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];
-    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || screenToolNames.has(proposal.name) || ['revise_knowledge', 'import_sources', 'import_image', 'inspect_image', 'create_checkpoint', 'read_task_history'].includes(proposal.name))) {
+    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || screenToolNames.has(proposal.name) || ['revise_knowledge', 'import_sources', 'import_image', 'inspect_image', 'create_checkpoint', 'read_task_history', 'compact_task_context'].includes(proposal.name))) {
       for (const proposal of state.proposals!) messages.push({ role: 'tool', tool_call_id: proposal.id,
         content: JSON.stringify({ error: 'Use knowledge, image, screen, checkpoint, and coordination tools individually. This entire batch was rejected before dispatch.' }) });
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
     }
     for (const proposal of state.proposals ?? []) {
       signal.throwIfAborted();
+      if (proposal.name === 'compact_task_context') {
+        try {
+          const handoff = contextHandoff(proposal.arguments, state.messages);
+          for (const operationId of proposal.arguments.references as string[]) await this.persistence.work('history', task.id, { operationId });
+          await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages: [handoff] });
+        } catch (error) {
+          messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ error: error instanceof Error ? error.message : 'The context handoff could not be saved.' }) });
+          await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages });
+        }
+        return;
+      }
       if (proposal.name === 'read_task_history') {
         let value;
         try { value = await this.persistence.work('history', task.id, proposal.arguments); }

@@ -9,7 +9,7 @@ type HistoryOperation = { cursor: number; operationId: string; adapter: string; 
 export type HistoryPage = { kind: 'index'; operations: HistoryOperation[]; nextCursor: number | null } |
   { kind: 'evidence'; operationId: string; attemptId: string; hash: string; offset: number; content: string; nextOffset: number | null };
 export const historyTool: ToolSchema = { type: 'function', function: { name: 'read_task_history',
-  description: 'Read this task’s durable execution evidence, including results no longer in working context. With no operationId, lists eight operations after a returned cursor. With operationId, reads a bounded JSON evidence slice. Continue with the returned offset and hash. Cannot access another task or deleted content. Call alone.',
+  description: 'Read durable execution evidence for this task, including results no longer in working context. With no operationId, lists eight operations after a returned cursor. With operationId, reads a bounded JSON evidence slice. Continue with the returned offset and hash. Cannot access another task or deleted content. Call alone.',
   parameters: { type: 'object', additionalProperties: false, properties: {
     after: { type: 'integer', minimum: 0 }, operationId: { type: 'string', pattern: '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$' },
     offset: { type: 'integer', minimum: 0 }, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' },

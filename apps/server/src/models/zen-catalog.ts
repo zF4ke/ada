@@ -40,9 +40,11 @@ export function parseZenEvidence(catalog: unknown, metadata: unknown, document: 
   // Hash the whole privacy section: a new global rule or a changed exception
   // must never retain an old acceptance merely because our selected excerpt matched.
   const revision = createHash('sha256').update('zen-evidence-v2\n').update(normalize(privacySection)).update('\n').update(offer).digest('hex');
+  const limits = model.limit && typeof model.limit === 'object' ? object(model.limit) : {};
+  const contextLength = typeof limits.context === 'number' && Number.isSafeInteger(limits.context) && limits.context > 0 ? limits.context : 0;
   return {
     metadata: { id: zenChoice.id, name: zenChoice.name, observedAt, modalities: ['text'], intelligence: null,
-      endpoints: [{ provider: 'zen', name: 'OpenCode Zen', price: { input: 0, output: 0, baseFree: true, other: { cache_read: 0 } }, parameters: model.tool_call === true ? ['tools'] : [], contextLength: 0 }] },
+      endpoints: [{ provider: 'zen', name: 'OpenCode Zen', price: { input: 0, output: 0, baseFree: true, other: { cache_read: 0 } }, parameters: model.tool_call === true ? ['tools'] : [], contextLength }] },
     policy: { revision, text: terms, observedAt, source: 'https://opencode.ai/docs/en/zen/#privacy' },
   };
 }

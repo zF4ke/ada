@@ -4,6 +4,7 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 
 - `conversation.md` interprets incoming messages and defines when to reply, retain a note, or change work.
 - `work.md` directs task execution and verification.
+- `context-handoff.md` requests a task handoff when working history approaches the selected route's context window.
 - `knowledge.md` explains how task context is selected and revised.
 - `writing.md` contains the owner's current writing preferences. Conversation replies and task summaries share it. Later applicable owner guidance can revise the style.
 - `codex-conformance.md` directs the isolated Codex subscription protocol check.

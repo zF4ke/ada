@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, access } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, access, mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import Database from 'better-sqlite3';
@@ -11,10 +11,10 @@ import { Persistence } from '../apps/server/src/persistence.ts';
 import { WorkCoordinator } from '../apps/server/src/work/coordinator.ts';
 import { LocalTools } from '../apps/server/src/work/tools.ts';
 import { WindowsProcess } from '../apps/server/src/work/process.ts';
-import type { ChatMessage } from '../apps/server/src/models/request.ts';
+import type { ChatMessage, ToolSchema } from '../apps/server/src/models/request.ts';
 import type { KnowledgeOffer } from '../packages/protocol/src/activation.ts';
 
-type Invocation = { id: string; model: string; messages: ChatMessage[] };
+type Invocation = { id: string; model: string; messages: ChatMessage[]; tools?: ToolSchema[] };
 type Proposal = NonNullable<ModelAttempt['tools']>[number];
 function response(request: Invocation, tools: Proposal[]): ModelAttempt {
   return { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: 'complete', text: '',
@@ -22,12 +22,12 @@ function response(request: Invocation, tools: Proposal[]): ModelAttempt {
     continuation: { role: 'assistant', content: null, tool_calls: tools.map(tool => ({ id: tool.id, type: 'function', function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } })) } };
 }
 const proposal = (name: string, args: Record<string, unknown>): Proposal => ({ id: randomUUID(), name, arguments: args });
-async function fixture(respond: (request: Invocation, signal?: AbortSignal) => Promise<ModelAttempt>, retryDelay = () => 5) {
+async function fixture(respond: (request: Invocation, signal?: AbortSignal) => Promise<ModelAttempt>, retryDelay = () => 5, contextWindow?: number) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada coordinator '));
   const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
   const attempts = new Map<string, ModelAttempt>(), faults: unknown[] = [];
   const models = { async invoke(raw: unknown, signal?: AbortSignal) { const request = raw as Invocation; const result = await respond(request, signal); attempts.set(request.id, result); return result; },
-    async attempt(id: string) { return attempts.get(id); }, cancel() {} };
+    async attempt(id: string) { return attempts.get(id); }, cancel() {}, async contextWindow() { return contextWindow; } };
   const work = new WorkCoordinator(persistence, models, new LocalTools(directory, new WindowsProcess(resolve('dist/server/AdaJob.exe'))), 4, retryDelay);
   work.on('fault', error => faults.push(error)); await work.initialize();
   return { directory, persistence, work, faults, async close() {
@@ -62,6 +62,39 @@ test('a task creates a verified checkpoint through admission and cites its commi
     const recovered = await new LocalTools(f.directory).recoverCheckpoint(f.persistence, checkpoint.id);
     assert.equal(recovered.outcome, 'succeeded'); assert.deepEqual(recovered.value, checkpoint.result);
     assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
+test('context pressure creates a durable handoff and earlier evidence can be read before completion', async () => {
+  let phase = 0, operationId = '';
+  const f = await fixture(async request => {
+    assert.equal(request.messages[1]?.content, 'Keep the original owner goal.');
+    if (phase++ === 0) return response(request, [proposal('read_file', { path: 'evidence.txt' })]);
+    if (phase === 2) {
+      assert.deepEqual(request.tools?.map(tool => tool.function.name), ['compact_task_context']);
+      const previous = lastTool(request)!; operationId = previous.operationId;
+      assert.ok(String(previous.result.text).startsWith('Decisive retained evidence.'));
+      return response(request, [proposal('compact_task_context', { note: 'The original file was read. Reopen its recorded evidence before reporting.', nextSteps: ['Read the retained operation.'], references: [operationId] })]);
+    }
+    if (phase === 3) {
+      assert.ok(request.messages.some(message => String(message.content).includes('workingContext')));
+      assert.ok(!JSON.stringify(request.messages).includes('Decisive retained evidence.'));
+      return response(request, [proposal('read_task_history', { operationId })]);
+    }
+    const message = request.messages.filter(message => message.role === 'tool').at(-1)!;
+    const evidence = JSON.parse(message.content as string);
+    assert.equal(evidence.kind, 'evidence'); assert.equal(evidence.operationId, operationId);
+    assert.ok(evidence.content.includes('Decisive retained evidence.'));
+    return response(request, [proposal('finish_task', { summary: 'Read and recovered the original observation.', files: [], evidence: [operationId] })]);
+  }, () => 5, 16000);
+  try {
+    const command = start('Keep the original owner goal.');
+    await mkdir(join(f.directory, 'workspaces', command.taskId), { recursive: true });
+    await writeFile(join(f.directory, 'workspaces', command.taskId, 'evidence.txt'), 'Decisive retained evidence.' + 'x'.repeat(40000));
+    await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.equal(phase, 4); assert.deepEqual(f.faults, []);
+    assert.equal((await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'read_file').length, 1);
   } finally { await f.close(); }
 });
 

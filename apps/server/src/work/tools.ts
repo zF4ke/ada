@@ -16,6 +16,7 @@ import { lstat } from 'node:fs/promises';
 import { ScreenTools, screenTools, screenToolNames } from './screen.ts';
 import { Checkpoints } from '../checkpoints.ts';
 import { historyTool } from './history.ts';
+import { compactContextTool } from './context.ts';
 
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
   type: 'function', function: { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } },
@@ -24,6 +25,7 @@ const text = { type: 'string' };
 const reference = { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' }, bytes: { type: 'integer', minimum: 0 } }, required: ['path', 'hash', 'bytes'], additionalProperties: false };
 export const workTools = [
   historyTool,
+  compactContextTool,
   tool('create_checkpoint', 'Create and verify a local database and asset checkpoint before a requested system change, or when the owner asks. Does not undo external actions. Run alone. Returns the verified checkpoint identity.', {}),
   ...browserTools,
   ...screenTools,

@@ -87,6 +87,17 @@ export class ModelService extends EventEmitter {
       configured: this.configuration.selected === zenChoice.id ? connections.zen : connections.openrouter, connections, zenPolicy: this.zen.catalog.policy(), liveVerified: [...this.verified] };
   }
   async refresh() { await Promise.allSettled([this.catalog.refresh(), this.zen.catalog.refresh()]); return this.state(); }
+  async contextWindow(model: string): Promise<number | undefined> {
+    const route = this.configuration.routes.find(route => route.model === model);
+    if (!route?.providers.length) return undefined;
+    if (!this.state().catalog.find(entry => entry.id === model)?.endpoints.length) {
+      try { if (model === zenChoice.id) await this.zen.catalog.refresh(); else await this.catalog.refresh(); } catch { return undefined; }
+    }
+    const metadata = this.state().catalog.find(entry => entry.id === model);
+    const endpoints = metadata?.endpoints.filter(endpoint => route.providers.includes(endpoint.provider));
+    if (!endpoints?.length || endpoints.length !== route.providers.length || endpoints.some(endpoint => !Number.isFinite(endpoint.contextLength) || endpoint.contextLength <= 0)) return undefined;
+    return Math.min(...endpoints.map(endpoint => endpoint.contextLength));
+  }
   configure(raw: unknown) { return this.changeConfiguration(() => this.configureNow(raw)); }
   private async configureNow(raw: unknown, reviewedCharge = false) {
     const configuration = validateConfiguration(raw);

@@ -1,0 +1,3 @@
+The working conversation is approaching this model route's context window. Use compact_task_context alone for this turn. Preserve the current plan, important constraints, unresolved questions, verified findings, failures, and uncertainty. Include operation identities needed to recover supporting evidence. Do not claim an action happened merely because it was proposed.
+
+The coordinator will retain the current task goal, original owner request, current knowledge and guidance separately. Execution observations stay in durable history and can be read again. Your handoff is a fallible working note, not a new source of authority. Do not copy native reasoning, entire files, or long tool output into it. Prefer precise references where the original evidence is available.
