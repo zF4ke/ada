@@ -15,6 +15,7 @@ import { prepareKnowledgeRevision } from '../knowledge/content.ts';
 import type { SemanticIndex } from '../knowledge/indexer.ts';
 import { delegationTools, delegationToolNames, validateDelegation } from './delegation.ts';
 import { browserToolNames } from './browser.ts';
+import { ImageInspector, imageResult } from './images.ts';
 
 type Continuation = {
   version: 1; step: string; stage: 'model' | 'tools'; messages: ChatMessage[];
@@ -24,7 +25,7 @@ type Continuation = {
   joinChildren?: boolean;
   offerId?: string;
 };
-type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'>;
+type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state'>>;
 
 function continuation(task: Task): Continuation | undefined {
   const state = task.continuation as Partial<Continuation> | null;
@@ -40,12 +41,20 @@ export class WorkCoordinator extends EventEmitter {
   private failure?: Error;
   constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly tools: LocalTools,
     private readonly concurrency = 4, private readonly retryDelay = (number: number) => 500 * 2 ** (number - 1) + Math.floor(Math.random() * 250),
-    private readonly retrieval?: Pick<SemanticIndex, 'query'>) { super(); }
+    private readonly retrieval?: Pick<SemanticIndex, 'query'>, private readonly images?: ImageInspector) { super(); }
 
   async initialize() {
     await this.persistence.work('recover');
     for (const task of (await this.persistence.work('snapshot')).tasks) {
       for (const attempt of await this.persistence.work('attempts', task.id)) {
+        if (attempt.outcome === 'uncertain' && attempt.adapter === 'inspect_image') {
+          const model = await this.models.attempt(attempt.id);
+          if (model && model.status !== 'running' && !model.accountingPending) {
+            const result = imageResult(model);
+            await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: result.outcome, released: result.released, result: result.value });
+          }
+          continue;
+        }
         if (attempt.outcome === 'uncertain' && delegationToolNames.has(attempt.adapter)) {
           // Coordination mutations and their observations share one transaction.
           // An unfinished receipt therefore has no committed child effect.
@@ -158,7 +167,7 @@ export class WorkCoordinator extends EventEmitter {
     let current = false;
     if (activation) try { await this.persistence.context('assert', task.id, activation.id); current = true; } catch { /* The offer supplies the material to reconsider. */ }
     const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${knowledgeInstructions}\n${writing}` }, { role: 'user', content: task.goal }, ...state.messages,
-      { role: 'user', content: JSON.stringify({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, knowledge: current ? { activation } : { knowledgeOffer: offer }, originalRequest: offer.source }) }];
+      { role: 'user', content: JSON.stringify({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, availableVisionModels: this.images?.available() ?? [], knowledge: current ? { activation } : { knowledgeOffer: offer }, originalRequest: offer.source }) }];
     const request = { model: task.model, messages, tools: [...workTools, ...knowledgeTools, knowledgeWriteTool, ...delegationTools], sessionId: task.id };
     const key = `model:${state.step}`;
     let attempt = await this.persistence.work('operation', task.id, key);
@@ -203,7 +212,7 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];
-    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || ['revise_knowledge', 'import_sources'].includes(proposal.name))) {
+    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || ['revise_knowledge', 'import_sources', 'import_image', 'inspect_image'].includes(proposal.name))) {
       for (const proposal of state.proposals!) messages.push({ role: 'tool', tool_call_id: proposal.id,
         content: JSON.stringify({ error: 'Use each knowledge or coordination tool alone. This entire batch was rejected before dispatch.' }) });
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
@@ -320,6 +329,17 @@ export class WorkCoordinator extends EventEmitter {
           } else if (proposal.name === 'import_sources') {
             const value = await this.tools.importSources(this.persistence, claim, attempt.id, proposal.arguments, signal);
             execution = { outcome: 'succeeded' as const, released: true, value };
+          } else if (proposal.name === 'import_image') {
+            execution = await this.tools.importImage(this.persistence, task.id, proposal.arguments, signal, async () => {
+              if (signal.aborted) return false;
+              await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
+            });
+          } else if (proposal.name === 'inspect_image') {
+            if (!this.images) throw new Error('Image inspection is unavailable.');
+            execution = await this.images.inspect(task.id, attempt.id, proposal.arguments, signal, async () => {
+              if (signal.aborted) return false;
+              await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
+            });
           } else if (browserToolNames.has(proposal.name)) execution = await this.tools.browser(this.persistence, task.id, proposal.name, proposal.arguments, signal, async () => {
             if (signal.aborted) return false;
             await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;

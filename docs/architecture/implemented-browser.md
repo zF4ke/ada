@@ -14,7 +14,7 @@ The browser host enters Ada's Windows job before it can run. Chromium descendant
 
 A failure after dispatch records an uncertain result and prevents automatic replay. An ordinary read failure is not evidence that an earlier action failed. A restarted runtime cannot reuse ephemeral targets. The existing task recovery holds uncertain operations for reconciliation; losing a session is not proof that its external effect did not happen.
 
-The adapter dismisses dialogs, closes unrequested popups, disables downloads, and excludes password and file controls. It does not yet support uploads, frame interaction, authentication handoff, or visible browser takeover. The viewport image is retained but is not automatically sent to a model. A model must not claim visual inspection merely from receiving an asset reference.
+The adapter dismisses dialogs, closes unrequested popups, disables downloads, and excludes password and file controls. It does not yet support uploads, frame interaction, authentication handoff, or visible browser takeover. The viewport image is retained but is not automatically sent to a model. Tasks can call [inspect_image](implemented-images.md) through an enabled vision route. A model must not claim visual inspection merely from receiving an asset reference.
 
 ## Verification
 

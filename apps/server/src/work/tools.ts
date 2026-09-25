@@ -11,6 +11,8 @@ import type { ToolSchema } from '../models/request.ts';
 import type { Resource } from '../../../../packages/protocol/src/work.ts';
 import { randomUUID } from 'node:crypto';
 import { BrowserTools, browserTools, browserToolNames } from './browser.ts';
+import { imageTool, imageMediaType } from './images.ts';
+import { lstat } from 'node:fs/promises';
 
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
   type: 'function', function: { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } },
@@ -19,6 +21,8 @@ const text = { type: 'string' };
 const reference = { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' }, bytes: { type: 'integer', minimum: 0 } }, required: ['path', 'hash', 'bytes'], additionalProperties: false };
 export const workTools = [
   ...browserTools,
+  imageTool,
+  tool('import_image', 'Retain a PNG, JPEG, WebP, or GIF file from this task workspace as original image evidence. Copy an authorized external image here first. Returns exact record and revision identities for inspect_image. Does not run a model.', { path: { type: 'string', minLength: 1 }, purpose: { type: 'string', minLength: 1, maxLength: 4000 } }),
   tool('import_sources', 'Retain a workspace file as source knowledge without treating its contents as instructions. text preserves one exact document; jsonl accepts one object per line with id, text, optional author and occurredAt. Choose a stable namespace for the source collection. Streams batches without extra model calls. Repeating an unchanged file resumes interrupted progress; changed external IDs create source revisions. Run alone, then review the new knowledge.', { path: { type: 'string', minLength: 1 }, namespace: { type: 'string', minLength: 1, maxLength: 256 }, format: { enum: ['text', 'jsonl'] } }),
   tool('read_file', 'Read a UTF-8 file from this task workspace. Retains its current hash for later edits.', { path: text }),
   tool('list_files', 'List one workspace directory. Empty path means the workspace root.', { path: text }),
@@ -40,6 +44,7 @@ export class LocalTools {
     const validate = this.validators.get(name);
     if (!validate || !validate(args)) throw new Error('The tool request does not match an available tool.');
     const files = this.workspace(taskId); await files.initialize();
+    if (name === 'inspect_image') return [{ key: `knowledge/image/${encodeURIComponent(args.recordId as string)}`, mode: 'read' }];
     if (browserToolNames.has(name)) return [{ key: 'local', mode: 'read' }, { key: `browser/${taskId}`, mode: 'write' }];
     if (name === 'import_sources') return [await files.resource(args.path as string, 'read'), { key: `knowledge/import/${encodeURIComponent(args.namespace as string)}`, mode: 'write' }];
     if (name === 'run_shell') return [{ key: 'local', mode: 'write' }];
@@ -63,6 +68,22 @@ export class LocalTools {
         links: [{ recordId: source.recordId, revisionId: source.revisionId, role: 'derived_from' }] }] });
       return { source: { recordId: source.recordId, revisionId: source.revisionId }, screenshot: { recordId: image!.recordId, revisionId: image!.revisionId, ...asset } };
     });
+  }
+  async importImage(persistence: Persistence, taskId: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>): Promise<ToolExecution> {
+    const path = await this.workspace(taskId).path(args.path as string), stat = await lstat(path);
+    if (!stat.isFile() || !stat.size || stat.size > 20_000_000) throw new Error('Import a regular image file up to 20 MB.');
+    if (!await authorize() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before image import.' } };
+    const assets = new KnowledgeAssets(this.directory, persistence), asset = await assets.stageFile(path, signal);
+    if (asset.bytes > 20_000_000) throw new Error('The image exceeds 20 MB.');
+    const mediaType = imageMediaType(await assets.read(asset.hash, asset.bytes));
+    if (!mediaType) throw new Error('Import a PNG, JPEG, WebP, or GIF image.');
+    signal.throwIfAborted();
+    const source = await persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import',
+      text: JSON.stringify({ taskId, path: args.path, ...asset, mediaType }), external: { namespace: `ada/image-import/${taskId}`, id: `${args.path}/${asset.hash}` } } });
+    const [image] = await persistence.knowledge('commit', { id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+      content: { kind: 'asset', name: args.path as string, mediaType, ...asset, purpose: args.purpose as string },
+      links: [{ recordId: source.recordId, revisionId: source.revisionId, role: 'derived_from' }] }] });
+    return { outcome: 'succeeded', released: true, value: { recordId: image!.recordId, revisionId: image!.revisionId, mediaType, ...asset } };
   }
   async execute(taskId: string, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorizeResume: () => Promise<boolean>): Promise<ToolExecution> {
     signal.throwIfAborted();

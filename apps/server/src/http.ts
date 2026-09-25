@@ -9,6 +9,7 @@ import { ModelService } from './models/service.ts';
 import { ModelError } from './models/json.ts';
 import { WorkCoordinator } from './work/coordinator.ts';
 import { LocalTools } from './work/tools.ts';
+import { ImageInspector } from './work/images.ts';
 import type { TaskCommand } from '../../../packages/protocol/src/work.ts';
 import { ConversationInterpreter } from './conversation/interpreter.ts';
 import { SemanticIndex } from './knowledge/indexer.ts';
@@ -37,7 +38,7 @@ export async function startServer(dataDirectory: string) {
   const indexing = new SemanticIndex(persistence, models);
   await indexing.initialize().catch(async error => { await models.close(); await persistence.close(); throw error; });
   changes.on('commit', () => indexing.kick());
-  const work = new WorkCoordinator(persistence, models, new LocalTools(dataDirectory), undefined, undefined, indexing);
+  const work = new WorkCoordinator(persistence, models, new LocalTools(dataDirectory), undefined, undefined, indexing, new ImageInspector(persistence, dataDirectory, models));
   work.on('change', () => changes.emit('commit'));
   await work.initialize().catch(async error => { await indexing.close(); await models.close(); await persistence.close(); throw error; });
   const interpreter = new ConversationInterpreter(persistence, models, work, indexing);
