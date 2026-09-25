@@ -6,7 +6,8 @@ export const modelChoices = [
   { id: 'xiaomi/mimo-v2.6-pro', name: 'MiMo V2.6 Pro', free: false },
 ] as const;
 export const zenChoice = { id: 'muse-spark-1.3-contributor-free', name: 'Muse Spark 1.3', free: true } as const;
-export const allModelChoices = [...modelChoices, zenChoice] as const;
+export const codexChoice = { id: 'codex/gpt-6-astra', name: 'GPT-6-Astra', free: false } as const;
+export const allModelChoices = [...modelChoices, zenChoice, codexChoice] as const;
 export type ZenPolicy = { revision: string; text: string; observedAt: string; source: string };
 export const embeddingCandidate = 'openai/text-embedding-3-small';
 export type Price = { input: number | null; output: number | null; baseFree: boolean; other: Record<string, number | null> };
@@ -19,13 +20,13 @@ export type ModelMetadata = {
 export type ModelConfiguration = {
   version: 1;
   selected: string;
-  routes: { model: string; providers: string[]; charging: 'free' | 'paid' }[];
+  routes: { model: string; providers: string[]; charging: 'free' | 'paid' | 'subscription' }[];
   embedding: { model: string; dimensions: number; generation: string; providers: string[] } | null;
   zenPolicy?: string;
   zenCharge?: { attemptId: string; cost: string; observedAt: string };
 };
-export type ModelState = { configuration: ModelConfiguration; catalog: ModelMetadata[]; embeddingMetadata: ModelMetadata | null; configured: boolean; liveVerified: string[]; connections?: { openrouter: boolean; zen: boolean }; zenPolicy?: ZenPolicy | null };
-export type ModelUsage = { inputTokens: number | null; outputTokens: number | null; cost: number | null; accounting: 'observed' | 'unknown'; costDecimal?: string; native?: Record<string, unknown>; accountingError?: string };
+export type ModelState = { configuration: ModelConfiguration; catalog: ModelMetadata[]; embeddingMetadata: ModelMetadata | null; configured: boolean; liveVerified: string[]; connections?: { openrouter: boolean; zen: boolean; codex?: boolean }; zenPolicy?: ZenPolicy | null; codex?: { available: boolean; error?: string; usedPercent: number | null } };
+export type ModelUsage = { inputTokens: number | null; outputTokens: number | null; cost: number | null; accounting: 'observed' | 'unknown'; billing?: 'subscription'; costDecimal?: string; native?: Record<string, unknown>; accountingError?: string };
 export type ToolFailure = { kind: 'json' | 'schema' | 'unknown_tool' | 'identity'; tool: string;
   issues: { path: string; schema: string; keyword: string; message: string }[] };
 export type ModelAttempt = {

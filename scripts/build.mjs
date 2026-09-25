@@ -70,3 +70,6 @@ await build({ ...common, entryPoints: ['scripts/evaluate-images.ts'], outfile: '
 
 await build({ ...common, entryPoints: ['scripts/check-codex.ts'], outfile: 'dist/tests/check-codex.cjs' });
 await build({ ...common, entryPoints: ['scripts/evaluate-codex.ts'], outfile: 'dist/tests/evaluate-codex.cjs' });
+await build({ ...common, entryPoints: ['scripts/evaluate-codex-controls.ts'], outfile: 'dist/tests/evaluate-codex-controls.cjs' });
+await build({ ...common, entryPoints: ['scripts/evaluate-codex-proposals.ts'], outfile: 'dist/tests/evaluate-codex-proposals.cjs' });
+await build({ ...common, entryPoints: ['scripts/evaluate-codex-task.ts'], outfile: 'dist/tests/evaluate-codex-task.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });

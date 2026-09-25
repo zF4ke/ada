@@ -352,7 +352,7 @@ try {
   modelState.zenPolicy = { revision: 'a'.repeat(64), text: 'Fixture terms: prompts and replies may be used for model training.', source: 'fixture', observedAt: new Date().toISOString() };
   await page.locator('.model-trigger').click();
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
-  await page.waitForFunction(() => document.querySelector('.model-option:last-child .model-price')?.textContent === '$0 / $0');
+  await page.getByRole('radio', { name: /Muse Spark/ }).locator('.model-price').filter({ hasText: '$0 / $0' }).waitFor();
   await page.getByRole('radio', { name: /Muse Spark/ }).click();
   await page.getByRole('button', { name: 'Zen connection', exact: true }).waitFor();
   await page.getByLabel('Zen API key').fill('fixture-zen-key');
@@ -368,6 +368,24 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Test selected model', exact: true }).isDisabled(), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/zen-connection.png' });
+  modelState.catalog.push({ id: 'codex/gpt-6-astra', name: 'GPT-6-Astra', observedAt: new Date().toISOString(), modalities: ['text'], intelligence: null,
+    endpoints: [{ provider: 'codex', name: 'Codex subscription', price: { input: null, output: null, baseFree: false, other: {} }, parameters: ['tools'], contextLength: 0 }] });
+  modelState.connections.codex = true;
+  modelState.codex = { available: true, usedPercent: 18 };
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
+  await page.locator('.model-trigger').click();
+  await page.getByRole('radio', { name: /GPT-6-Astra/ }).click();
+  const codexConnection = page.getByRole('button', { name: 'Codex connection', exact: true });
+  await codexConnection.waitFor();
+  if (await codexConnection.getAttribute('aria-expanded') !== 'true') await codexConnection.click();
+  await page.getByRole('button', { name: 'Check connection', exact: true }).waitFor();
+  assert.equal(await page.locator('#provider-key').count(), 0, 'Subscription access must not ask for an API key');
+  assert.equal(modelState.configuration.routes.find(route => route.model === 'codex/gpt-6-astra').charging, 'subscription');
+  assert.equal(await page.getByRole('radio', { name: /GPT-6-Astra/ }).locator('.model-price').innerText(), 'Subscription');
+  await page.getByText('Connected / 18% of current allowance used', { exact: true }).scrollIntoViewIfNeeded();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.screenshot({ path: 'tmp/desktop/codex-connection-narrow.png' });
   await rail.getByRole('button', { name: 'Recovery', exact: true }).click();
   await page.getByText('No checkpoints yet.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Create checkpoint', exact: true }).click();

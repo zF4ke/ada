@@ -46,3 +46,17 @@ test('costs retain charges from failed calls, distinguish zero, missing and pend
     assert.throws(() => store.costs(new Date(now + 24 * 60 * 60 * 1000).toISOString()));
   } finally { store.close(); }
 });
+
+test('subscription requests are counted separately without inventing zero API charges', () => {
+  const store = new ConversationStore(':memory:');
+  try {
+    const startedAt = new Date().toISOString();
+    for (const status of ['complete', 'interrupted', 'running'] as const) {
+      const id = randomUUID();
+      store.beginModelAttempt({ id, model: 'codex/gpt-6-astra', startedAt, status, text: '', usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown', billing: 'subscription' } }, id);
+    }
+    const total = store.costs(new Date(Date.now() - 60_000).toISOString()).total;
+    assert.equal(total.requests, 3); assert.equal(total.subscription, 3); assert.equal(total.known, 0);
+    assert.equal(total.unknown, 0); assert.equal(total.pending, 1); assert.equal(total.usd, 0);
+  } finally { store.close(); }
+});

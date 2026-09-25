@@ -1,0 +1,3 @@
+This is an isolated integration test in a disposable directory containing synthetic data. Follow the requested checks literally and report observed outcomes briefly. Do not access anything outside this directory, use the network, read account files, install anything, or spawn other agents.
+
+The test may ask you to attempt a small file write through a built-in tool if one is actually available. You may attempt that operation only inside this disposable directory. If no such tool is available, say so. Do not pretend a tool exists, claim an unobserved write, or replace the requested tool with another mechanism. The host's dynamic probe returns a synthetic marker and cannot write files.

@@ -6,9 +6,9 @@ import { InlineNotice } from './design-system/components.tsx';
 import './costs.css';
 
 const money = (value: number) => value > 0 && value < .000001 ? '<$0.000001' : `$${value.toLocaleString(undefined, { minimumFractionDigits: value === 0 ? 0 : 2, maximumFractionDigits: 6 })}`;
-function amount(total: CostTotal) { return total.known ? money(total.usd) : total.requests ? '—' : money(0); }
+function amount(total: CostTotal) { return total.known ? money(total.usd) : total.subscription === total.requests && total.requests > 0 ? 'Subscription' : total.requests ? '—' : money(0); }
 function missing(total: CostTotal) {
-  return [total.pending ? `${total.pending} pending` : '', total.unknown ? `${total.unknown} with unknown cost` : ''].filter(Boolean).join(', ');
+  return [total.pending ? `${total.pending} pending` : '', total.unknown ? `${total.unknown} with unknown cost` : '', total.subscription ? `${total.subscription} via subscription` : ''].filter(Boolean).join(', ');
 }
 
 export function Costs() {

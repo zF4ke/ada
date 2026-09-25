@@ -16,6 +16,13 @@ import { ModelError } from '../apps/server/src/models/json.ts';
 import { ConversationInterpreter } from '../apps/server/src/conversation/interpreter.ts';
 import type { ModelAttempt } from '../packages/protocol/src/models.ts';
 
+test('Codex subscription configuration cannot be disguised as a free or paid API route', () => {
+  const configuration = { ...defaultConfiguration(), selected: 'codex/gpt-6-astra', routes: [{ model: 'codex/gpt-6-astra', providers: ['codex'], charging: 'subscription' }] };
+  assert.equal(validateConfiguration(configuration).routes[0]!.charging, 'subscription');
+  for (const charging of ['free', 'paid']) assert.throws(() => validateConfiguration({ ...configuration, routes: [{ ...configuration.routes[0], charging }] }));
+  assert.throws(() => validateConfiguration({ ...configuration, routes: [{ ...configuration.routes[0], providers: ['openai'] }] }));
+});
+
 function stream(events: unknown[], terminate = true, newline = '\r\n') {
   const bytes = new TextEncoder().encode(': keepalive' + newline.repeat(2) + events.map(event => `data: ${JSON.stringify(event)}${newline.repeat(2)}`).join('') + (terminate ? 'data: [DONE]' + newline.repeat(2) : ''));
   let index = 0;

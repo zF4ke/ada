@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import type { CostSummary, CostTotal } from '../../../../packages/protocol/src/costs.ts';
 
 const empty = (): CostTotal => ({ usd: 0, requests: 0, known: 0, pending: 0, unknown: 0 });
-type Row = { model: string; startedAt: string; status: string; pending: number | null; cost: number | null; accounting: string };
+type Row = { model: string; startedAt: string; status: string; pending: number | null; cost: number | null; accounting: string; billing: string | null };
 
 /** Read only accounting fields, never response text or native continuation data. */
 export function summarizeCosts(database: Database.Database, dayStart: string, now = new Date()): CostSummary {
@@ -14,7 +14,7 @@ export function summarizeCosts(database: Database.Database, dayStart: string, no
   const rows = database.prepare(`SELECT json_extract(value,'$.model') AS model,
     json_extract(value,'$.startedAt') AS startedAt, json_extract(value,'$.status') AS status,
     json_extract(value,'$.accountingPending') AS pending, json_extract(value,'$.usage.cost') AS cost,
-    json_extract(value,'$.usage.accounting') AS accounting FROM model_attempt`).iterate() as Iterable<Row>;
+    json_extract(value,'$.usage.accounting') AS accounting, json_extract(value,'$.usage.billing') AS billing FROM model_attempt`).iterate() as Iterable<Row>;
   for (const row of rows) {
     if (!summary.since || row.startedAt < summary.since) summary.since = row.startedAt;
     const group = groups.get(row.model) ?? empty();
@@ -26,6 +26,7 @@ export function summarizeCosts(database: Database.Database, dayStart: string, no
     const pending = row.status === 'running' || Boolean(row.pending);
     for (const total of totals) {
       total.requests++;
+      if (row.billing === 'subscription') { total.subscription = (total.subscription ?? 0) + 1; if (pending) total.pending++; continue; }
       if (known) { total.usd += row.cost!; total.known++; }
       if (pending) total.pending++;
       else if (!known) total.unknown++;

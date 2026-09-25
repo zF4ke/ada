@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { CodexClient, CodexRpcError, record } from '../apps/server/src/codex/client.ts';
 import { discoverCodex } from '../apps/server/src/codex/discovery.ts';
 import { CodexSession } from '../apps/server/src/codex/session.ts';
+import { CodexProposals } from '../apps/server/src/codex/proposal.ts';
+import type { ModelStreamEvent } from '../apps/server/src/models/stream.ts';
 
 async function fixture(body: string) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada Codex protocol ')), path = join(directory, 'server.cjs');
@@ -94,4 +96,88 @@ test('transport disconnect rejects pending requests instead of reporting a succe
   const f = await fixture(`if(m.method==='initialize') reply(m,{}); if(m.method==='quit') process.exit(0);`);
   try { await f.client.initialize(); await assert.rejects(f.client.request('quit'), /disconnected/); }
   finally { await f.close(); }
+});
+
+test('cancelling a pending Codex proposal closes its session and publishes no executable result', async () => {
+  const f = await fixture(ready + `if(m.method==='turn/start') {
+    send({method:'turn/started',params:{threadId:'thread',turn:{id:'pending'}}});
+    reply(m,{turn:{id:'pending'}});
+  }
+  if(m.method==='turn/interrupt') reply(m,{});`);
+  const abort = new AbortController(), events: ModelStreamEvent[] = [];
+  try {
+    await f.client.initialize();
+    const adapter = new CodexProposals(f.directory, async () => f.client);
+    const timer = setTimeout(() => abort.abort(), 100);
+    try {
+      await assert.rejects(async () => {
+        for await (const event of adapter.chat({ messages: [{ role: 'user', content: 'Fixture' }] }, abort.signal)) events.push(event);
+      });
+    } finally { clearTimeout(timer); }
+    assert.equal(events.some(event => event.kind === 'result'), false);
+  } finally { await f.close(); }
+});
+
+const ready = `
+if(m.method==='initialize') reply(m,{});
+if(m.method==='account/read') reply(m,{account:{type:'chatgpt'}});
+if(m.method==='model/list') reply(m,{data:[{id:'gpt-6-astra'}]});
+if(m.method==='account/rateLimits/read') reply(m,{rateLimits:{},ordinaryUsageAllowed:true});
+if(m.method==='config/read') reply(m,{config:{}});
+if(m.method==='thread/start') reply(m,{thread:{id:'thread',ephemeral:m.params.ephemeral,path:null},model:'gpt-6-astra',modelProvider:'openai',sandbox:{type:'readOnly'}});
+`;
+
+test('compaction handles completion both before and after acknowledgement', async () => {
+  for (const early of [true, false]) {
+    const f = await fixture(ready + `if(m.method==='thread/compact/start') {
+      const complete=()=>{
+        send({method:'turn/started',params:{threadId:'thread',turn:{id:'compact'}}});
+        send({method:'item/completed',params:{threadId:'thread',turnId:'compact',item:{type:'contextCompaction'}}});
+        send({method:'turn/completed',params:{threadId:'thread',turn:{id:'compact',status:'completed'}}});
+      };
+      if(${early}) {complete();reply(m,{});} else {reply(m,{});setTimeout(complete,10);}
+    }`);
+    const session = new CodexSession(f.client);
+    try {
+      await f.client.initialize(); await session.start(f.directory, 'Fixture', [], async () => ({}));
+      const turn = await session.compact();
+      assert.equal(turn.compacted, true); assert.equal(turn.turnId, 'compact'); assert.equal(turn.status, 'completed');
+    } finally { await session.close(); await f.close(); }
+  }
+});
+
+test('Codex proposals preserve Ada tool arguments without executing them and reject invalid or duplicate submissions', async () => {
+  for (const mode of ['valid', 'invalid', 'duplicate', 'builtin']) {
+    const candidate = { text: 'Proposed', actions: [{ name: 'write_file', arguments: { path: 'result.txt', content: mode === 'invalid' ? 123 : 'Ada fixture' } }] };
+    const f = await fixture(ready + `
+if(m.method==='turn/start') {
+ if(m.params.model!=='gpt-6-astra') process.exit(2);
+ send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}});
+ reply(m,{turn:{id:'turn'}});
+ send({id:7,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'proposal',tool:'ada_response',arguments:${JSON.stringify(candidate)}}});
+}
+if(m.id===7 && m.result) {
+ if('${mode}'==='duplicate') send({id:8,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'second',tool:'ada_response',arguments:${JSON.stringify(candidate)}}});
+ else {
+  send({method:'item/completed',params:{threadId:'thread',turnId:'turn',item:{type:'${mode === 'builtin' ? 'commandExecution' : 'dynamicToolCall'}'}}});
+  send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});
+ }
+}
+if(m.id===8 && m.result) send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});`);
+    try {
+      await f.client.initialize();
+      const adapter = new CodexProposals(f.directory, async () => f.client), events: ModelStreamEvent[] = [];
+      const run = async () => { for await (const event of adapter.chat({ messages: [{ role: 'user', content: 'Write a fixture' }], tools: [{ type: 'function', function: { name: 'write_file', description: 'Write', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'], additionalProperties: false } } }] }, new AbortController().signal)) events.push(event); };
+      if (mode !== 'valid') await assert.rejects(run, /valid Ada response/);
+      else {
+        await run();
+        const result = events.find(event => event.kind === 'result');
+        assert.equal(result?.tools[0]?.name, 'write_file'); assert.equal(result?.tools[0]?.arguments.content, 'Ada fixture');
+        const usage = events.find(event => event.kind === 'usage');
+        assert.equal(usage?.usage.billing, 'subscription'); assert.equal(usage?.usage.cost, null);
+      }
+      const { existsSync } = await import('node:fs');
+      assert.equal(existsSync(join(f.directory, 'codex-workspace', 'result.txt')), false);
+    } finally { await f.close(); }
+  }
 });

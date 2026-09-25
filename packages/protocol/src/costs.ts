@@ -5,6 +5,7 @@ export type CostTotal = {
   known: number;
   pending: number;
   unknown: number;
+  subscription?: number;
 };
 export type CostSummary = {
   observedAt: string;

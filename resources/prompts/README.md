@@ -8,6 +8,8 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 - `knowledge.md` explains how task context is selected and revised.
 - `writing.md` contains the owner's current writing preferences. Conversation replies and task summaries share it. Later applicable owner guidance can revise the style.
 - `codex-conformance.md` directs the isolated Codex subscription protocol check.
+- `codex-boundary-check.md` directs synthetic built-in-tool and compaction checks in a disposable directory.
+- `codex-proposal.md` asks Codex for an Ada response and tool proposals without executing them in Codex.
 - `model-check.md` is the desktop connection-test request.
 - `tool-correction.md` gives the conversation interpreter one correction attempt after a rejected tool proposal.
 - `image-inspection.md` directs a recorded image analysis through an enabled vision model.
