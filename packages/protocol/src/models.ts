@@ -26,13 +26,15 @@ export type ModelConfiguration = {
 };
 export type ModelState = { configuration: ModelConfiguration; catalog: ModelMetadata[]; embeddingMetadata: ModelMetadata | null; configured: boolean; liveVerified: string[]; connections?: { openrouter: boolean; zen: boolean }; zenPolicy?: ZenPolicy | null };
 export type ModelUsage = { inputTokens: number | null; outputTokens: number | null; cost: number | null; accounting: 'observed' | 'unknown'; costDecimal?: string; native?: Record<string, unknown>; accountingError?: string };
+export type ToolFailure = { kind: 'json' | 'schema' | 'unknown_tool' | 'identity'; tool: string;
+  issues: { path: string; schema: string; keyword: string; message: string }[] };
 export type ModelAttempt = {
   id: string; model: string; startedAt: string; endedAt?: string; providerId?: string;
   status: 'running' | 'complete' | 'limited' | 'refused' | 'failed' | 'interrupted';
   text: string; usage: ModelUsage; error?: string; continuation?: Record<string, unknown>;
   finishReason?: string; nativeFinishReason?: string;
   accountingPending?: boolean;
-  failure?: { code: string; retryable: boolean; retryAfterMs?: number };
+  failure?: { code: string; retryable: boolean; retryAfterMs?: number; toolFailure?: ToolFailure };
   tools?: { id: string; name: string; arguments: Record<string, unknown> }[];
   route?: { configuration: ModelConfiguration['routes'][number]; metadata: ModelMetadata; policy?: ZenPolicy };
 };

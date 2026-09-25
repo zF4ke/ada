@@ -1,4 +1,5 @@
 import writing from '../../../../resources/prompts/writing.md';
+import toolCorrection from '../../../../resources/prompts/tool-correction.md';
 import instructions from '../../../../resources/prompts/conversation.md';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
@@ -84,6 +85,15 @@ export class ConversationInterpreter extends EventEmitter {
         result = await this.models.attempt(job.attemptId!) ?? result;
       }
       this.lifetime.signal.throwIfAborted();
+      if (result.status === 'failed' && result.failure?.toolFailure &&
+        !job.request!.messages.some(message => message.role === 'system' && message.content === toolCorrection)) {
+        // Persist the correction marker and its request identity before another call.
+        // Restart can resume this request but cannot replenish the correction allowance.
+        await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(),
+          messages: [...job.request!.messages, { role: 'system', content: toolCorrection },
+            { role: 'user', content: JSON.stringify({ toolValidationFailure: result.failure.toolFailure }) }] });
+        this.emit('change'); return;
+      }
       if (result.status !== 'complete' || !result.tools?.length || !result.continuation) throw new Error(result.error ?? 'Ada could not finish interpreting this message.');
       const commit = result.tools.find(tool => tool.name === 'interpret_input');
       if (commit) {

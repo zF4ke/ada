@@ -8,6 +8,7 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 - `writing.md` contains the owner's current writing preferences. Conversation replies and task summaries share it. Later applicable owner guidance can revise the style.
 - `codex-conformance.md` directs the isolated Codex subscription protocol check.
 - `model-check.md` is the desktop connection-test request.
+- `tool-correction.md` gives the conversation interpreter one correction attempt after a rejected tool proposal.
 
 Keep new system prompts and reusable model instructions here. Dynamic source material stays in typed request data. Tool schemas and their short descriptions stay beside the code that implements their contracts.
 

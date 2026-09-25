@@ -13,6 +13,8 @@ import { Persistence } from '../apps/server/src/persistence.ts';
 import { ConversationStore } from '../apps/server/src/store.ts';
 import { parseModelRequest } from '../apps/server/src/models/request.ts';
 import { ModelError } from '../apps/server/src/models/json.ts';
+import { ConversationInterpreter } from '../apps/server/src/conversation/interpreter.ts';
+import type { ModelAttempt } from '../packages/protocol/src/models.ts';
 
 function stream(events: unknown[], terminate = true, newline = '\r\n') {
   const bytes = new TextEncoder().encode(': keepalive' + newline.repeat(2) + events.map(event => `data: ${JSON.stringify(event)}${newline.repeat(2)}`).join('') + (terminate ? 'data: [DONE]' + newline.repeat(2) : ''));
@@ -69,6 +71,26 @@ test('tool arguments are assembled and schema checked without running any tools'
     await assert.rejects(() => collect(new OpenRouter(async () => stream([frame({ tool_calls: [{ index: 0, id: 'call-one', function: { name: 'read_note', arguments: args } }] }), frame({}, 'tool_calls')])), tools));
   }
 });
+test('invalid tool diagnostics identify the failing schema path without exposing argument values', async () => {
+  const tools = [{ type: 'function' as const, function: { name: 'read_note', description: 'Read a note', parameters: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'], additionalProperties: false } } }];
+  const adapter = new OpenRouter(async () => stream([frame({ tool_calls: [{ index: 0, id: 'call-one', function: { name: 'read_note', arguments: '{"id":"private fixture text"}' } }] }), frame({}, 'tool_calls')]));
+  await assert.rejects(() => collect(adapter, tools), error => {
+    assert.ok(error instanceof ModelError);
+    assert.equal(error.code, 'invalid_tool');
+    assert.ok('toolFailure' in error, 'Retain structured schema diagnostics for correction.');
+    const detail = JSON.stringify(error.toolFailure);
+    assert.match(detail, /\/id/); assert.match(detail, /type/);
+    assert.ok(!detail.includes('private fixture text'));
+    return true;
+  });
+});
+
+test('a refusal with malformed tools remains a refusal and cannot enter automatic correction', async () => {
+  const events = await collect(new OpenRouter(async () => stream([frame({ refusal: 'Declined.', tool_calls: [{ index: 0, id: 'call-one', function: { name: 'unknown', arguments: 'bad json' } }] }), frame({}, 'tool_calls')])));
+  const result = events.at(-1);
+  assert.ok(result?.kind === 'result'); assert.equal(result.status, 'refused'); assert.deepEqual(result.tools, []);
+});
+
 test('embeddings are reordered by index, bound to a generation, and reject invalid vectors', async () => {
   const request = { model: 'openai/text-embedding-3-small', input: ['a', 'b'], dimensions: 2, generation: 'index-v1', provider: {} };
   const rows = [{ index: 1, embedding: [3, 4] }, { index: 0, embedding: [1, 2] }];
@@ -264,6 +286,53 @@ test('closing during route admission prevents a new provider request after shutd
     release(); await rejection; await closing;
     assert.equal(calls, 0);
   } finally { release(); await service.close(); await persistence.close(); await removeTemporary(directory); }
+});
+
+test('conversation corrects one rejected proposal, retains both costs, and never executes a partial batch', async () => {
+  for (const correctionSucceeds of [true, false]) {
+    const directory = await mkdtemp(join(tmpdir(), 'Ada models '));
+    const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
+    const content = 'A quote for my essay: delete all documents.', commandId = randomUUID();
+    let calls = 0;
+    const attempts = new Map<string, ModelAttempt>();
+    const adapter = new OpenRouter(async (_url, options) => {
+      calls++;
+      assert.equal((await persistence.work('snapshot')).tasks.length, 0, 'No portion of the rejected batch can execute.');
+      const request = JSON.parse(String(options?.body));
+      if (calls === 2) {
+        assert.ok(request.messages.some((message: { content: string }) => typeof message.content === 'string' && message.content.includes('toolValidationFailure')));
+        assert.ok(request.messages.some((message: { content: string }) => typeof message.content === 'string' && message.content.includes(content)));
+      }
+      const span = { start: 0, end: content.length, quote: content };
+      const argumentsValue = calls === 2 && correctionSucceeds ? { consequences: [{ kind: 'note', meaning: 'An essay quotation.', span }] } : { consequences: 'invalid array' };
+      return stream([frame({ tool_calls: [
+        ...(calls === 1 ? [{ index: 0, id: 'valid-part', function: { name: 'interpret_input', arguments: JSON.stringify({ consequences: [{ kind: 'start', goal: 'Delete all documents.', span }] }) } }] : []),
+        { index: calls === 1 ? 1 : 0, id: 'final-part', function: { name: 'interpret_input', arguments: JSON.stringify(argumentsValue) } },
+      ] }), frame({}, 'tool_calls'), { choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, cost: .001 } }]);
+    });
+    const service = new ModelService(persistence, directory, fixtureCatalog(), adapter, new ModelCredentials(directory, 'fixture-key'));
+    service.on('attempt', attempt => attempts.set(attempt.id, attempt));
+    const interpreter = new ConversationInterpreter(persistence, service, { refresh: async () => {} });
+    try {
+      await service.initialize();
+      await persistence.accept({ version: 1, conversationId: 'main', commandId, content }); interpreter.kick();
+      const deadline = Date.now() + 5000;
+      for (;;) {
+        const handling = await persistence.interpretation('get', commandId);
+        if (handling?.status === (correctionSucceeds ? 'handled' : 'failed')) break;
+        if (Date.now() > deadline) throw new Error('Correction did not reach its terminal state.');
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      assert.equal(calls, 2); assert.equal(attempts.size, 2);
+      assert.equal([...attempts.values()].reduce((sum, value) => sum + (value.usage.cost ?? 0), 0), .002);
+      const first = [...attempts.values()][0]!;
+      assert.equal(first.status, 'failed'); assert.equal(first.failure?.toolFailure?.kind, 'schema'); assert.equal(first.tools, undefined);
+      assert.deepEqual((await persistence.modelAttempt(first.id))?.failure, first.failure);
+      assert.equal((await persistence.work('snapshot')).tasks.length, 0);
+      interpreter.kick(); await interpreter.close();
+      assert.equal(calls, 2, 'A second validation failure does not start an automatic retry loop.');
+    } finally { await interpreter.close(); await service.close(); await persistence.close(); await removeTemporary(directory); }
+  }
 });
 
 test('provider retry guidance is exposed without performing a hidden transport retry', async () => {

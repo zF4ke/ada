@@ -1,6 +1,6 @@
 import Ajv from 'ajv';
 import type { ModelUsage } from '../../../../packages/protocol/src/models.ts';
-import { ModelError, number, object } from './json.ts';
+import { ModelError, ToolProposalError, number, object } from './json.ts';
 import { readSse } from './sse.ts';
 import type { ChatMessage, ToolSchema } from './request.ts';
 export type { ChatMessage, ToolSchema } from './request.ts';
@@ -86,17 +86,22 @@ export class OpenRouter {
     if (!done || !id || !finish) throw new ModelError('incomplete_stream', 'The response ended before completion. Partial output is retained.');
     if (!['stop', 'tool_calls', 'length', 'content_filter'].includes(finish)) throw new ModelError('invalid_stream', 'Unsupported response termination.');
     const tools: { id: string; name: string; arguments: Record<string, unknown> }[] = [];
-    if (finish === 'tool_calls') {
+    if (!refusal && finish === 'tool_calls') {
       if (!calls.size) throw new ModelError('invalid_tool', 'The provider ended without its proposed tools.');
       const identities = new Set<string>();
       for (const call of calls.values()) {
+        const tool = /^[a-zA-Z0-9_-]{1,64}$/.test(call.name) ? call.name : '(invalid name)';
+        if (!call.id || identities.has(call.id)) throw new ToolProposalError({ kind: 'identity', tool, issues: [] });
+        identities.add(call.id);
         let args: Record<string, unknown>;
-        try { args = object(JSON.parse(call.arguments)); } catch { throw new ModelError('invalid_tool', 'Tool arguments were incomplete or invalid.'); }
+        try { args = object(JSON.parse(call.arguments)); } catch { throw new ToolProposalError({ kind: 'json', tool, issues: [] }); }
         const validate = validators.get(call.name);
-        if (!call.id || identities.has(call.id) || !validate || !validate(args)) throw new ModelError('invalid_tool', 'The proposed tool did not match its schema.');
-        identities.add(call.id); tools.push({ id: call.id, name: call.name, arguments: args });
+        if (!validate) throw new ToolProposalError({ kind: 'unknown_tool', tool, issues: [] });
+        if (!validate(args)) throw new ToolProposalError({ kind: 'schema', tool,
+          issues: (validate.errors ?? []).slice(0, 16).map(error => ({ path: error.instancePath.slice(0, 512), schema: error.schemaPath.slice(0, 512), keyword: error.keyword, message: (error.message ?? 'Schema mismatch.').slice(0, 512) })) });
+        tools.push({ id: call.id, name: call.name, arguments: args });
       }
-    } else if (finish === 'stop' && calls.size) throw new ModelError('invalid_tool', 'Tools arrived without a tool-call termination.');
+    } else if (!refusal && finish === 'stop' && calls.size) throw new ModelError('invalid_tool', 'Tools arrived without a tool-call termination.');
     yield { kind: 'result', status: refusal || finish === 'content_filter' ? 'refused' : finish === 'length' ? 'limited' : 'complete', tools, finishReason: finish, nativeFinishReason: nativeFinish,
       continuation: { role: 'assistant', content: text || null, ...(refusal ? { refusal } : {}),
         ...(reasoningText ? { reasoning: reasoningText } : {}),

@@ -4,7 +4,7 @@ import { modelChoices, allModelChoices, zenChoice, embeddingCandidate, type Mode
 import type { Persistence } from '../persistence.ts';
 import { ModelCatalog, isFree } from './catalog.ts';
 import { ModelCredentials } from './credentials.ts';
-import { ModelError, object, strings } from './json.ts';
+import { ModelError, ToolProposalError, object, strings } from './json.ts';
 import { OpenRouter, unknownUsage, mergeUsage } from './openrouter.ts';
 import { parseModelRequest } from './request.ts';
 import { Zen } from './zen.ts';
@@ -205,6 +205,7 @@ export class ModelService extends EventEmitter {
       attempt.status = signal.aborted ? 'interrupted' : 'failed';
       attempt.error = signal.aborted ? 'Stopped. Any partial output and known usage are retained.' : error instanceof ModelError ? error.message : 'The model connection failed. Partial output and known usage are retained.';
       if (!signal.aborted && error instanceof ModelError) attempt.failure = { code: error.code, retryable: error.retryable, ...(error.retryAfterMs === undefined ? {} : { retryAfterMs: error.retryAfterMs }) };
+      if (!signal.aborted && error instanceof ToolProposalError) attempt.failure!.toolFailure = error.toolFailure;
     } finally {
       attempt.endedAt = new Date().toISOString();
       attempt.accountingPending = !usingZen && Boolean(attempt.providerId && attempt.usage.cost === null);
