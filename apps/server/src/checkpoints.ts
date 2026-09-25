@@ -7,6 +7,8 @@ import type { Persistence } from './persistence.ts';
 import { KnowledgeAssets } from './knowledge/assets.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Checkpoint, CheckpointEntry, CheckpointFile as FileIdentity } from '../../../packages/protocol/src/recovery.ts';
+import type { BuildIdentity } from '../../../packages/protocol/src/recovery.ts';
+import { buildIdentity } from './build-identity.ts';
 const identity = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const noSignal = new AbortController().signal;
 
@@ -50,7 +52,7 @@ function databaseContents(path: string) {
 export class Checkpoints {
   private readonly root: string;
   private busy = false;
-  constructor(dataDirectory: string, private readonly persistence: Pick<Persistence, 'backup' | 'knowledge'>, private readonly runtimeVersion: string) {
+  constructor(dataDirectory: string, private readonly persistence: Pick<Persistence, 'backup' | 'knowledge'>, private readonly build: string | BuildIdentity = buildIdentity) {
     this.root = resolve(dataDirectory, 'checkpoints');
   }
   private async directory() {
@@ -94,7 +96,8 @@ export class Checkpoints {
       }
       const dbFile = await open(path, 'r+');
       try { await dbFile.sync(); } finally { await dbFile.close(); }
-      const checkpoint: Checkpoint = { version: 1, id, createdAt: new Date().toISOString(), runtimeVersion: this.runtimeVersion,
+      const checkpoint: Checkpoint = { version: 1, id, createdAt: new Date().toISOString(), runtimeVersion: typeof this.build === 'string' ? this.build : this.build.version,
+        ...(typeof this.build === 'string' ? {} : { build: this.build }),
         ...contents, database: await fingerprint(path, signal) };
       const manifest = await open(join(staging, 'manifest.json'), 'wx', 0o600);
       try { await manifest.writeFile(JSON.stringify(checkpoint)); await manifest.sync(); } finally { await manifest.close(); }

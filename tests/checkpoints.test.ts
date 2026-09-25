@@ -82,7 +82,10 @@ test('authenticated checkpoint requests are retry-stable and expose verified pin
     assert.equal((await fetch(base)).status, 401);
     const headers = { Authorization: `Bearer ${server.connection.token}`, 'Content-Type': 'application/json' };
     const id = randomUUID(), create = () => fetch(base, { method: 'POST', headers, body: JSON.stringify({ id }) });
-    const first = await create(); assert.equal(first.status, 200); const checkpoint = await first.json();
+    const first = await create(); assert.equal(first.status, 200); const checkpoint = await first.json() as { build: { sourceHash: string; commit: string; node: string } };
+    assert.match(checkpoint.build.sourceHash, /^[a-f0-9]{64}$/);
+    assert.match(checkpoint.build.commit, /^[a-f0-9]{40}$/);
+    assert.equal(checkpoint.build.node, process.version);
     assert.deepEqual(await (await create()).json(), checkpoint);
     const pin = await fetch(`${base}/pin`, { method: 'POST', headers, body: JSON.stringify({ id, pinned: true }) });
     assert.equal(pin.status, 200);

@@ -1,8 +1,20 @@
 import { build } from 'esbuild';
-import { mkdir, copyFile, readdir } from 'node:fs/promises';
+import { mkdir, copyFile, readdir, readFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { buildNative } from './build-native.mjs';
 
-const common = { bundle: true, platform: 'node', target: 'node24', format: 'cjs', sourcemap: true, logLevel: 'warning', loader: { '.md': 'text' } };
+const tracked = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8' }).split('\0')
+  .filter(path => /^(apps\/|packages\/|resources\/|scripts\/|package(?:-lock)?\.json$|tsconfig\.json$)/.test(path));
+const source = createHash('sha256');
+for (const path of [...new Set(tracked)].sort()) {
+  source.update(path).update('\0');
+  try { source.update(createHash('sha256').update(await readFile(path)).digest()); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; source.update('deleted'); }
+}
+const identity = { version: JSON.parse(await readFile('package.json', 'utf8')).version,
+  commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), sourceHash: source.digest('hex'), node: process.version };
+const common = { bundle: true, platform: 'node', target: 'node24', format: 'cjs', sourcemap: true, logLevel: 'warning', loader: { '.md': 'text' }, define: { __ADA_BUILD__: JSON.stringify(identity) } };
 await mkdir('dist/server', { recursive: true });
 await buildNative();
 await mkdir('dist/desktop/renderer', { recursive: true });

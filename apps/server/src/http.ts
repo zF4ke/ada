@@ -28,7 +28,7 @@ export async function startServer(dataDirectory: string) {
   const persistence = new Persistence(join(dataDirectory, 'ada.sqlite'));
   const runtime = await persistence.ready.catch(async error => { await persistence.close(); throw error; });
   await finishKnowledgeErasure(persistence, dataDirectory).catch(async error => { await persistence.close(); throw error; });
-  const checkpoints = new Checkpoints(dataDirectory, persistence, '0.1.0');
+  const checkpoints = new Checkpoints(dataDirectory, persistence);
   const token = randomBytes(32).toString('hex');
   const instanceId = randomUUID();
   const changes = new EventEmitter();

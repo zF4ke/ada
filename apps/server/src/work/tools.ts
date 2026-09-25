@@ -66,12 +66,12 @@ export class LocalTools {
   }
   async checkpoint(persistence: Persistence, attemptId: string, signal: AbortSignal, authorize: () => Promise<boolean>): Promise<ToolExecution> {
     if (!await authorize() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before checkpoint creation.' } };
-    this.checkpoints ??= new Checkpoints(this.directory, persistence, '0.1.0');
+    this.checkpoints ??= new Checkpoints(this.directory, persistence);
     const checkpoint = await this.checkpoints.create(signal, attemptId);
     return { outcome: 'succeeded', released: true, value: { checkpointId: checkpoint.id, createdAt: checkpoint.createdAt, verified: true, assets: checkpoint.assets.length } };
   }
   async recoverCheckpoint(persistence: Persistence, attemptId: string): Promise<ToolExecution> {
-    this.checkpoints ??= new Checkpoints(this.directory, persistence, '0.1.0');
+    this.checkpoints ??= new Checkpoints(this.directory, persistence);
     try {
       const checkpoint = await this.checkpoints.verify(attemptId);
       return { outcome: 'succeeded', released: true, value: { checkpointId: checkpoint.id, createdAt: checkpoint.createdAt, verified: true, assets: checkpoint.assets.length } };
