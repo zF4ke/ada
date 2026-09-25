@@ -28,6 +28,12 @@ async function main() {
     console.log(cases.map(item => item.id).join('\n'));
     return;
   }
+  const caseFlag = process.argv.indexOf('--case');
+  const selectedCases = caseFlag < 0 ? cases : cases.filter(item => item.id === process.argv[caseFlag + 1]);
+  if (!selectedCases.length) throw new Error('Unknown evaluation case.');
+  const timeoutFlag = process.argv.indexOf('--timeout-ms');
+  const timeoutMs = timeoutFlag < 0 ? 120_000 : Number(process.argv[timeoutFlag + 1]);
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 600_000) throw new Error('Evaluation timeout must be between 1000 and 600000 milliseconds.');
   const dataDirectory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA!, 'Ada');
   const connection = JSON.parse(await readFile(join(dataDirectory, 'connection.json'), 'utf8')) as { token: string; port: number };
   async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -43,7 +49,7 @@ async function main() {
   const model = configuration.configuration.selected;
   const runId = randomUUID();
   const directory = await mkdtemp(join(tmpdir(), 'Ada conversation evaluation '));
-  const report = { version: 1, runId, startedAt: new Date().toISOString(), model, directory,
+  const report = { version: 1, runId, timeoutMs, startedAt: new Date().toISOString(), model, directory,
     code: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
     dirty: Boolean(execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim()),
     promptHash: createHash('sha256').update(instructions).update(writing).digest('hex'),
@@ -54,7 +60,7 @@ async function main() {
   await mkdir(reportDirectory, { recursive: true });
   const reportPath = join(reportDirectory, `${runId}.json`);
   console.log(`Evaluating ${model}. Synthetic sources stay in ${directory}. No task executor is started.`);
-  for (const scenario of cases) {
+  for (const scenario of selectedCases) {
     const started = Date.now();
     const persistence = new Persistence(join(directory, `${scenario.id}.sqlite`));
     await persistence.ready;
@@ -80,7 +86,7 @@ async function main() {
     try {
       await persistence.accept({ version: 1, conversationId: 'main', commandId, content: scenario.input });
       interpreter.kick();
-      while (Date.now() - started < 120_000) {
+      while (Date.now() - started < timeoutMs) {
         handling = await persistence.interpretation('get', commandId);
         if (handling && !['pending', 'interpreting'].includes(handling.status)) break;
         await delay(100);
@@ -95,6 +101,15 @@ async function main() {
       for (const attempt of attempts.values()) if (attempt.status === 'running' || attempt.accountingPending) {
         await api('/cancel', attempt.id).catch(() => problems.push('Could not cancel an unfinished evaluation request.'));
       }
+      for (const [id, attempt] of attempts) if (attempt.status === 'running' || attempt.accountingPending) {
+        for (let check = 0; check < 30; check++) {
+          const final = await api<ModelAttempt>(`/attempt?id=${encodeURIComponent(id)}`).catch(() => undefined);
+          if (!final) break;
+          attempts.set(id, final);
+          if (final.status !== 'running' && !final.accountingPending) break;
+          await delay(200);
+        }
+      }
       const snapshot = await persistence.snapshot();
       if (snapshot.messages[0]?.content !== scenario.input) problems.push('Original source did not survive unchanged.');
       const tasks = snapshot.tasks?.length ?? 0;
@@ -108,6 +123,6 @@ async function main() {
     if ([...attempts.values()].some(attempt => attempt.failure?.code === 'eligibility' || attempt.failure?.code === 'authentication')) break;
   }
   console.log(`Report: ${reportPath}`);
-  if (report.results.length !== cases.length || report.results.some(item => !item.pass)) process.exitCode = 1;
+  if (report.results.length !== selectedCases.length || report.results.some(item => !item.pass)) process.exitCode = 1;
 }
 void main().catch(error => { console.error(error instanceof Error ? error.message : 'Evaluation failed.'); process.exitCode = 1; });
