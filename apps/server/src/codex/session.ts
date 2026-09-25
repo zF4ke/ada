@@ -2,6 +2,7 @@ import { CodexClient, record, type RpcObject } from './client.ts';
 import { discoverCodex, requestedCodexModel } from './discovery.ts';
 import type { ToolSchema } from '../models/request.ts';
 import Ajv from 'ajv';
+import { codexErrorCode } from './errors.ts';
 export type CodexInput = { type: 'text'; text: string } | { type: 'image'; url: string; detail?: 'auto' | 'low' | 'high' } | { type: 'localImage'; path: string; detail?: 'auto' | 'low' | 'high' };
 
 // These are per-thread overrides; Ada never edits the owner's Codex settings.
@@ -76,7 +77,7 @@ export class CodexSession {
       const error = turn.error ? record(turn.error) : null;
       const result: CodexTurn = { threadId: this.threadId!, turnId: turn.id, status: turn.status, text: [...this.texts.values()].join('\n'),
         itemTypes: [...this.itemTypes], compacted: this.compacted, contextWindow: this.contextWindow, usage: { ...this.usage },
-        errorCode: typeof error?.codexErrorInfo === 'string' ? error.codexErrorInfo : error ? 'codex_turn_error' : null };
+        errorCode: codexErrorCode(error) };
       if (turn.id !== this.activeTurn && this.activeTurn !== 'starting') return;
       if (this.activeTurn === 'starting') this.activeTurn = turn.id;
       this.completed.set(turn.id, result);

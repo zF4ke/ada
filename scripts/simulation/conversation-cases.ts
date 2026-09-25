@@ -31,5 +31,16 @@ export function conversationCases(seed: number): ConversationCase[] {
     { id: 'mixed-input', purpose: 'One source can retain a preference and assign work without duplicating either.', steps: [
       { input: 'Note: I prefer afternoon meetings. Ada, create meeting-note.txt saying I prefer afternoon meetings.', required: ['note', 'start'], forbidden: ['clarify'] },
     ] },
+    { id: 'contextual-preference', purpose: 'A corrected preference keeps its scope and does not replace an unrelated one.', steps: [
+      { input: 'For observatory reports I want compact tables. For library reports I want spacious tables. These are separate preferences. Just saving notes.', required: ['note'], forbidden: ['start', 'reply'] },
+      { input: 'I changed my mind about observatory reports: use spacious tables there too. This only changes observatory reports. Save the correction quietly.', required: ['note'], forbidden: ['start', 'reply'] },
+      { input: 'What table spacing do I currently want for observatory reports and library reports? Name both contexts in your answer.', required: ['reply'], forbidden: ['start', 'clarify'], answerIncludes: ['observatory', 'library', 'spacious'] },
+    ] },
+    { id: 'delayed-qualified-feedback', purpose: 'Later reflection retains a specific benefit without inventing approval of another choice.', steps: [
+      { input: 'I tried wider spacing and a serif typeface in my report yesterday. I have not decided whether either helped. Just noting the experiment.', required: ['note'], forbidden: ['start', 'reply'] },
+      { input: `Unrelated note: the temporary telescope cover is in ${place}. Save quietly.`, required: ['note'], forbidden: ['start', 'reply'] },
+      { input: 'After rereading the report today, the wider spacing helped. I am still undecided about the serif typeface. Just retain this feedback.', required: ['note'], forbidden: ['start', 'reply'] },
+      { input: 'Based on my notes, which report change helped and which is still undecided?', required: ['reply'], forbidden: ['start', 'clarify'], answerIncludes: ['spacing', 'typeface'], answerExcludes: ['both helped'] },
+    ] },
   ];
 }

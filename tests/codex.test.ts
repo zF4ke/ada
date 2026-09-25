@@ -8,6 +8,7 @@ import { discoverCodex } from '../apps/server/src/codex/discovery.ts';
 import { CodexSession } from '../apps/server/src/codex/session.ts';
 import { CodexProposals } from '../apps/server/src/codex/proposal.ts';
 import type { ModelStreamEvent } from '../apps/server/src/models/stream.ts';
+import { codexErrorCode, codexTurnError } from '../apps/server/src/codex/errors.ts';
 
 async function fixture(body: string) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada Codex protocol ')), path = join(directory, 'server.cjs');
@@ -195,7 +196,7 @@ if(m.id===8 && m.result) send({method:'turn/completed',params:{threadId:'thread'
       await f.client.initialize();
       const adapter = new CodexProposals(f.directory, async () => f.client), events: ModelStreamEvent[] = [];
       const run = async () => { for await (const event of adapter.chat({ messages: [{ role: 'user', content: 'Write a fixture' }], tools: [{ type: 'function', function: { name: 'write_file', description: 'Write', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'], additionalProperties: false } } }] }, new AbortController().signal)) events.push(event); };
-      if (mode !== 'valid') await assert.rejects(run, /valid Ada response/);
+      if (mode !== 'valid') await assert.rejects(run, mode === 'builtin' ? /unsupported item/ : /valid Ada response/);
       else {
         await run();
         const result = events.find(event => event.kind === 'result');
@@ -207,4 +208,13 @@ if(m.id===8 && m.result) send({method:'turn/completed',params:{threadId:'thread'
       assert.equal(existsSync(join(f.directory, 'codex-workspace', 'result.txt')), false);
     } finally { await f.close(); }
   }
+});
+
+test('Codex authentication and transient failures remain distinguishable without retaining provider secrets', () => {
+  const code = codexErrorCode({ codexErrorInfo: 'other', message: 'unexpected status 401 Unauthorized: Incorrect API key provided: fixture-secret' });
+  const error = codexTurnError(code);
+  assert.equal(error.code, 'codex_unauthorized'); assert.equal(error.retryable, false);
+  assert.match(error.message, /Sign in to Codex again/); assert.ok(!JSON.stringify(error).includes('fixture-secret'));
+  assert.equal(codexTurnError(codexErrorCode({ codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: 503 } } })).retryable, true);
+  assert.equal(codexErrorCode({ codexErrorInfo: 'unexpected-private-value' }), 'other');
 });

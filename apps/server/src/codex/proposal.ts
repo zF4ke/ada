@@ -6,6 +6,7 @@ import instructions from '../../../../resources/prompts/codex-proposal.md';
 import { launchCodex, type CodexClient } from './client.ts';
 import { CodexSession, type CodexInput } from './session.ts';
 import { ModelError } from '../models/json.ts';
+import { codexTurnError } from './errors.ts';
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
 import type { ModelStreamEvent } from '../models/stream.ts';
 
@@ -79,7 +80,9 @@ export class CodexProposals {
       yield { kind: 'usage', usage: { inputTokens: turn.usage.inputTokens, outputTokens: turn.usage.outputTokens, cost: null, accounting: 'unknown', billing: 'subscription' } };
       signal.throwIfAborted();
       const allowed = new Set(['userMessage', 'agentMessage', 'reasoning', 'dynamicToolCall', 'contextCompaction']);
-      if (turn.status !== 'completed' || invalid || !response || turn.itemTypes.some(type => !allowed.has(type))) {
+      if (turn.status !== 'completed') throw codexTurnError(turn.errorCode);
+      if (turn.itemTypes.some(type => !allowed.has(type))) throw new ModelError('codex_boundary', 'Codex used an unsupported item. No proposed action was executed.');
+      if (invalid || !response) {
         throw new ModelError('codex_response', 'Codex did not return a valid Ada response. No proposed action was executed.');
       }
       const result = response as Response;
