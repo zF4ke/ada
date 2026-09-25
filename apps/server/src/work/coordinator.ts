@@ -13,12 +13,14 @@ import { LocalTools, workTools } from './tools.ts';
 import { knowledgeTools, knowledgeWriteTool, contextToolNames } from '../knowledge/tools.ts';
 import { prepareKnowledgeRevision } from '../knowledge/content.ts';
 import type { SemanticIndex } from '../knowledge/indexer.ts';
+import { delegationTools, delegationToolNames, validateDelegation } from './delegation.ts';
 
 type Continuation = {
   version: 1; step: string; stage: 'model' | 'tools'; messages: ChatMessage[];
   proposals?: NonNullable<ModelAttempt['tools']>; modelAttemptId?: string;
   blocked?: boolean; resources?: boolean; result?: unknown;
   children?: boolean;
+  joinChildren?: boolean;
   offerId?: string;
 };
 type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'>;
@@ -43,6 +45,12 @@ export class WorkCoordinator extends EventEmitter {
     await this.persistence.work('recover');
     for (const task of (await this.persistence.work('snapshot')).tasks) {
       for (const attempt of await this.persistence.work('attempts', task.id)) {
+        if (attempt.outcome === 'uncertain' && delegationToolNames.has(attempt.adapter)) {
+          // Coordination mutations and their observations share one transaction.
+          // An unfinished receipt therefore has no committed child effect.
+          await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
+            result: { error: 'Coordination was interrupted before a result was committed. Reconsider the operation.' } }); continue;
+        }
         if (attempt.outcome === 'uncertain' && attempt.adapter === 'import_sources') {
           await this.persistence.importing('recover', attempt.id); continue;
         }
@@ -62,7 +70,7 @@ export class WorkCoordinator extends EventEmitter {
       const current = await this.persistence.work('task', id);
       if (!current || current.intent !== 'run' || current.revision !== running.claim.revision) running.abort.abort();
     }
-    this.emit('change'); this.kick();
+    await this.wakeChildren(); this.emit('change'); this.kick();
   }
   events(after: number) { return this.persistence.work('events', after); }
   async command(command: TaskCommand) {
@@ -72,7 +80,7 @@ export class WorkCoordinator extends EventEmitter {
       const running = this.active.get(task.id), current = await this.persistence.work('task', task.id);
       if (running && current && (current.intent !== 'run' || current.revision !== running.claim.revision)) running.abort.abort();
     }
-    this.emit('change'); this.kick(); return changed;
+    await this.wakeChildren(); this.emit('change'); this.kick(); return changed;
   }
   private kick() {
     if (this.closed || this.failure) return;
@@ -109,7 +117,7 @@ export class WorkCoordinator extends EventEmitter {
             this.emit('fault', this.failure);
           }
         }).finally(async () => {
-          try { await this.persistence.work('abandon', claim); }
+          try { await this.persistence.work('abandon', claim); await this.wakeChildren(); }
           catch (error) { this.failure = error instanceof Error ? error : new Error('Task storage failed.'); this.emit('fault', this.failure); }
           finally { this.active.delete(claim.taskId); this.emit('change'); this.kick(); }
         });
@@ -130,7 +138,7 @@ export class WorkCoordinator extends EventEmitter {
     if (!saved || saved.blocked && saved.stage === 'model') {
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages: saved?.messages ?? [] }); return;
     }
-    const state = { ...saved, resources: undefined, children: undefined };
+    const state = { ...saved, resources: undefined, children: undefined, joinChildren: undefined };
     if (state.stage === 'model') await this.modelStep(task, claim, state, signal);
     else await this.toolStep(task, claim, state, signal);
   }
@@ -149,7 +157,7 @@ export class WorkCoordinator extends EventEmitter {
     if (activation) try { await this.persistence.context('assert', task.id, activation.id); current = true; } catch { /* The offer supplies the material to reconsider. */ }
     const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${knowledgeInstructions}\n${writing}` }, { role: 'user', content: task.goal }, ...state.messages,
       { role: 'user', content: JSON.stringify({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, knowledge: current ? { activation } : { knowledgeOffer: offer }, originalRequest: offer.source }) }];
-    const request = { model: task.model, messages, tools: [...workTools, ...knowledgeTools, knowledgeWriteTool], sessionId: task.id };
+    const request = { model: task.model, messages, tools: [...workTools, ...knowledgeTools, knowledgeWriteTool, ...delegationTools], sessionId: task.id };
     const key = `model:${state.step}`;
     let attempt = await this.persistence.work('operation', task.id, key);
     if (attempt?.outcome === 'cancelled' && attempt.released) {
@@ -193,9 +201,9 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];
-    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => contextToolNames.has(proposal.name) || ['revise_knowledge', 'import_sources'].includes(proposal.name))) {
+    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || ['revise_knowledge', 'import_sources'].includes(proposal.name))) {
       for (const proposal of state.proposals!) messages.push({ role: 'tool', tool_call_id: proposal.id,
-        content: JSON.stringify({ error: 'Use each knowledge tool alone. This entire batch was rejected before dispatch.' }) });
+        content: JSON.stringify({ error: 'Use each knowledge or coordination tool alone. This entire batch was rejected before dispatch.' }) });
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
     }
     for (const proposal of state.proposals ?? []) {
@@ -246,10 +254,18 @@ export class WorkCoordinator extends EventEmitter {
         continue;
       }
       if (proposal.name === 'finish_task' && await this.persistence.work('waitForChildren', claim, { ...state, children: true })) { this.emit('change'); return; }
+      if (proposal.name === 'await_child_tasks' && !attempt && await this.persistence.work('waitForChildResults', claim, { ...state, joinChildren: true })) { this.emit('change'); return; }
       if (!attempt) {
         let resources: Resource[];
         try {
           if (proposal.name === 'revise_knowledge') { prepareKnowledgeRevision(proposal.arguments); resources = []; }
+          else if (delegationToolNames.has(proposal.name)) {
+            validateDelegation(proposal.name, proposal.arguments); resources = [];
+            if (proposal.name === 'read_child_file') {
+              await this.persistence.work('childArtifact', task.id, proposal.arguments.taskId as string, proposal.arguments.path as string, proposal.arguments.hash as string);
+              resources = [await this.tools.workspace(proposal.arguments.taskId as string).resource(proposal.arguments.path as string, 'read')];
+            }
+          }
           else resources = await this.tools.prepare(task.id, proposal.name, proposal.arguments);
         }
         catch (error) { messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ error: error instanceof Error ? error.message : 'Tool preparation failed.' }) }); continue; }
@@ -270,6 +286,12 @@ export class WorkCoordinator extends EventEmitter {
         }
       }
       if (!attempt) continue;
+      if (attempt.outcome === 'pending' && delegationToolNames.has(proposal.name) && proposal.name !== 'read_child_file') {
+        try { attempt = await this.persistence.work('coordinate', claim, attempt.id); }
+        catch (error) { attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
+          result: { error: error instanceof Error ? error.message : 'Task coordination failed.' } }); }
+        await this.refresh();
+      }
       if (attempt.outcome === 'pending' && proposal.name === 'revise_knowledge') {
         try { attempt = await this.persistence.context('revise', claim, attempt.id); }
         catch (error) {
@@ -287,7 +309,13 @@ export class WorkCoordinator extends EventEmitter {
             if (evidence.some(id => !history.some(item => item.operationId === id && item.outcome === 'succeeded' && item.released))) throw new Error('Completion evidence must name observed successful operations from this task.');
             if (history.some(item => ['write_file', 'run_shell', 'import_sources'].includes(item.adapter)) && !evidence.length) throw new Error('Verify the produced result and cite the supporting operation before finishing.');
           }
-          if (proposal.name === 'import_sources') {
+          if (proposal.name === 'read_child_file') {
+            const reference = await this.persistence.work('childArtifact', task.id, proposal.arguments.taskId as string, proposal.arguments.path as string, proposal.arguments.hash as string);
+            await this.persistence.work('markSent', claim, attempt.id); signal.throwIfAborted();
+            const value = await this.tools.workspace(proposal.arguments.taskId as string).read(reference.path);
+            if (value.hash !== reference.hash || value.bytes !== reference.bytes) throw new Error('The child artifact changed after delivery.');
+            execution = { outcome: 'succeeded' as const, released: true, value };
+          } else if (proposal.name === 'import_sources') {
             const value = await this.tools.importSources(this.persistence, claim, attempt.id, proposal.arguments, signal);
             execution = { outcome: 'succeeded' as const, released: true, value };
           } else execution = await this.tools.execute(task.id, attempt.id, proposal.name, proposal.arguments, signal, async () => {
@@ -319,6 +347,10 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async wakeChildren() {
     const tasks = (await this.snapshot()).tasks;
+    for (const task of tasks) if (task.status === 'waiting' && continuation(task)?.joinChildren) {
+      const children = await this.persistence.work('children', task.id);
+      if (children.some(child => child.needsAttention) || children.every(child => child.status === 'completed')) await this.persistence.work('wake', task.id, task.revision);
+    }
     for (const task of tasks) if (task.status === 'waiting' && continuation(task)?.children &&
       tasks.filter(child => child.parentId === task.id).every(child => child.status === 'completed')) await this.persistence.work('wake', task.id, task.revision);
   }

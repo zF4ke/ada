@@ -46,6 +46,79 @@ function lastTool(request: Invocation): { operationId: string; outcome: string; 
   return message ? JSON.parse(message.content as string) : undefined;
 }
 
+test('parent delegates, waits without model polling, and integrates a verified child artifact', { timeout: 15000 }, async () => {
+  let releaseChild!: () => void, childId = '', parentCalls = 0;
+  const gate = new Promise<void>(resolve => { releaseChild = resolve; });
+  const f = await fixture(async request => {
+    const parent = request.messages[1]?.content === 'Assemble report';
+    if (parent) parentCalls++;
+    const block = JSON.parse(request.messages.at(-1)!.content as string) as { knowledge: { knowledgeOffer?: KnowledgeOffer } };
+    const offer = block.knowledge.knowledgeOffer;
+    if (offer) return response(request, [proposal('select_knowledge', { offerId: offer.id,
+      selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Review observed child work.' })), exclusions: [],
+      reviews: offer.changes.map(item => ({ sequence: item.sequence, disposition: 'applicable', reason: 'Observed results of this delegated work.' })), gaps: [],
+    })]);
+    const outputs = request.messages.filter(message => message.role === 'tool').map(message => JSON.parse(message.content as string));
+    if (!parent) {
+      await gate;
+      const previous = lastTool(request);
+      if (!previous) return response(request, [proposal('write_file', { path: 'child.txt', text: 'Checked child result.', expectedHash: null })]);
+      if (!previous.result.text) return response(request, [proposal('read_file', { path: 'child.txt' })]);
+      return response(request, [proposal('finish_task', { summary: 'Checked the child result.', files: [{ path: 'child.txt', hash: previous.result.hash, bytes: previous.result.bytes }], evidence: [previous.operationId] })]);
+    }
+    const delegated = outputs.find(value => value.result?.taskId);
+    if (!delegated) return response(request, [proposal('delegate_task', { goal: 'Produce child artifact' })]);
+    childId = delegated.result.taskId;
+    const joined = outputs.find(value => value.result?.children);
+    if (!joined) return response(request, [proposal('await_child_tasks', {})]);
+    const artifact = joined.result.children[0].result.files[0];
+    const read = outputs.find(value => value.result?.path === 'child.txt' && value.result?.text);
+    if (!read) return response(request, [proposal('read_child_file', { taskId: childId, path: artifact.path, hash: artifact.hash })]);
+    const written = outputs.find(value => value.result?.path === 'report.txt');
+    if (!written) return response(request, [proposal('write_file', { path: 'report.txt', text: read.result.text, expectedHash: null })]);
+    const verified = outputs.find(value => value.result?.path === 'report.txt' && value.result?.text);
+    if (!verified) return response(request, [proposal('read_file', { path: 'report.txt' })]);
+    return response(request, [proposal('finish_task', { summary: 'Integrated and verified the child result.', files: [{ path: 'report.txt', hash: verified.result.hash, bytes: verified.result.bytes }], evidence: [verified.operationId] })]);
+  });
+  try {
+    const command = start('Assemble report'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.waitReason === 'Waiting for child results.');
+    const waitingCalls = parentCalls;
+    await new Promise(resolve => setTimeout(resolve, 80));
+    assert.equal(parentCalls, waitingCalls, 'Waiting does not spend additional model calls.');
+    releaseChild();
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.equal(await readFile(join(f.directory, 'workspaces', command.taskId, 'report.txt'), 'utf8'), 'Checked child result.');
+    assert.equal((await f.persistence.work('task', childId))?.status, 'completed');
+    assert.equal((await f.persistence.work('task', childId))?.parentId, command.taskId);
+    assert.equal((await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'delegate_task').length, 1);
+    assert.deepEqual(f.faults, []);
+  } finally { releaseChild(); await f.close(); }
+});
+
+test('a blocked child wakes its waiting parent without claiming successful completion', async () => {
+  let releaseChild!: () => void;
+  const gate = new Promise<void>(resolve => { releaseChild = resolve; });
+  let observedAttention = false;
+  const f = await fixture(async request => {
+    if (request.messages[1]?.content !== 'Parent waits') { await gate; return response(request, []); }
+    const outputs = request.messages.filter(message => message.role === 'tool').map(message => JSON.parse(message.content as string));
+    if (!outputs.length) return response(request, [proposal('delegate_task', { goal: 'Blocked child' })]);
+    const children = outputs.find(value => value.result?.children)?.result.children;
+    if (!children) return response(request, [proposal('await_child_tasks', {})]);
+    observedAttention = children[0].needsAttention && children[0].status === 'waiting';
+    return response(request, []);
+  });
+  try {
+    const command = start('Parent waits'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.waitReason === 'Waiting for child results.');
+    releaseChild();
+    await until(async () => observedAttention);
+    assert.notEqual((await f.persistence.work('task', command.taskId))?.status, 'completed');
+    assert.deepEqual(f.faults, []);
+  } finally { releaseChild(); await f.close(); }
+});
+
 test('task pipeline writes an actual artifact, reads it, and finishes with observed evidence', { timeout: 15000 }, async () => {
   let calls = 0;
   const f = await fixture(async request => {

@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
+import { validateDelegation } from './delegation.ts';
 import type { Task, TaskClaim, TaskCommand, TaskEvent, WorkSnapshot, OperationRequest, WorkAttempt, AttemptObservation, Resource } from '../../../../packages/protocol/src/work.ts';
 
 const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -127,6 +128,55 @@ export class WorkStore {
       sequence: (this.db.prepare('SELECT coalesce(max(sequence),0) AS n FROM task_transition').get() as { n: number }).n,
       tasks: (this.db.prepare('SELECT task_id AS id FROM task ORDER BY created_at,task_id').all() as { id: string }[]).map(row => this.requireTask(row.id)),
     }))();
+  }
+  children(taskId: string) {
+    this.requireTask(taskId);
+    return (this.db.prepare('SELECT task_id AS id FROM task WHERE parent_task_id=? ORDER BY created_at,task_id').all(taskId) as { id: string }[]).map(({ id }) => {
+      const task = this.requireTask(id), continuation = task.continuation as { result?: unknown; blocked?: boolean; children?: boolean; resources?: boolean } | null;
+      return { id, goal: task.goal, revision: task.revision, intent: task.intent, status: task.status, waitReason: task.waitReason,
+        needsAttention: terminal(task) && task.status !== 'completed' || task.intent !== 'run' || task.status === 'waiting' && !continuation?.children && !continuation?.resources,
+        result: task.status === 'completed' ? continuation?.result ?? null : null };
+    });
+  }
+  coordinate(claim: TaskClaim, attemptId: string) {
+    return this.db.transaction(() => {
+      const attempt = this.attempt(attemptId);
+      if (!attempt || attempt.taskId !== claim.taskId || !['delegate_task', 'steer_child_task', 'inspect_child_tasks', 'await_child_tasks'].includes(attempt.adapter)) return conflict('Unknown coordination operation.');
+      if (attempt.outcome !== 'pending') return attempt;
+      validateDelegation(attempt.adapter, attempt.request);
+      this.markSent(claim, attemptId);
+      const task = this.current(claim);
+      let result: unknown;
+      if (attempt.adapter === 'delegate_task') {
+        const request = attempt.request as { goal: string; dependencies?: string[] };
+        for (const id of request.dependencies ?? []) if (this.requireTask(id).parentId !== task.id) invalid('A delegated dependency must be a direct child of this task.');
+        const child = this.apply({ kind: 'start', commandId: attempt.id, taskId: randomUUID(), goal: request.goal, model: task.model,
+          parent: { id: task.id, revision: task.revision }, ...(task.sourceCommandId ? { sourceCommandId: task.sourceCommandId } : {}), dependencies: request.dependencies })[0]!;
+        result = { taskId: child.id, goal: child.goal, status: child.status, revision: child.revision };
+      } else if (attempt.adapter === 'steer_child_task') {
+        const request = attempt.request as { taskId: string; revision: number; goal: string }, child = this.requireTask(request.taskId);
+        if (child.parentId !== task.id) invalid('Only direct child work can be steered here.');
+        const revision = this.rebaseProgress(child.id, request.revision);
+        const changed = this.apply({ kind: 'steer', commandId: attempt.id, taskId: child.id, revision, goal: request.goal })[0]!;
+        result = { taskId: changed.id, goal: changed.goal, revision: changed.revision, status: changed.status };
+      } else result = { children: this.children(task.id) };
+      return this.observe({ id: randomUUID(), attemptId, outcome: 'succeeded', released: true, result });
+    })();
+  }
+  childArtifact(parentId: string, childId: string, path: string, hash: string) {
+    const child = this.requireTask(childId);
+    if (child.parentId !== parentId || child.status !== 'completed') conflict('This artifact is not from a completed direct child.');
+    const state = child.continuation as { result?: { files?: { path: string; hash: string; bytes: number }[] } } | null;
+    const artifact = state?.result?.files?.find(file => file.path === path && file.hash === hash);
+    if (!artifact) return conflict('The child did not deliver this artifact revision.');
+    return artifact;
+  }
+  waitForChildResults(claim: TaskClaim, continuation: unknown) {
+    return this.db.transaction(() => {
+      const task = this.current(claim), children = this.children(task.id);
+      if (!children.length || children.some(child => child.needsAttention) || children.every(child => child.status === 'completed')) return false;
+      this.change(task, 'task.child-wait', { status: 'waiting', generation: null, continuation, waitReason: 'Waiting for child results.' }); return true;
+    })();
   }
   events(after: number): TaskEvent[] {
     if (!Number.isSafeInteger(after) || after < 0) invalid('Invalid event cursor.');

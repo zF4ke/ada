@@ -22,6 +22,46 @@ const command = (task: Task, kind: 'stop' | 'pause' | 'resume'): TaskCommand => 
 const operation = (resources: Resource[] = []): OperationRequest => ({ id: randomUUID(), effectKey: randomUUID(), adapter: 'fixture', request: { text: 'work' }, resources });
 const outcome = (attemptId: string, released = true) => ({ id: randomUUID(), attemptId, outcome: 'succeeded' as const, result: { verified: true }, released });
 
+test('delegation and its receipt commit atomically and recovery cannot duplicate child work', async () => {
+  const f = await fixture(), db = new Database(f.path);
+  try {
+    const parent = f.work.apply(start('Build a report.'))[0]!, claim = f.work.claim()!;
+    const attempt = f.work.admit(claim, { ...operation(), adapter: 'delegate_task', request: { goal: 'Check the report references.' } }, randomUUID()).attempt;
+    db.exec("CREATE TRIGGER reject_coordination BEFORE INSERT ON operation_observation BEGIN SELECT RAISE(ABORT,'fixture receipt failure'); END");
+    assert.throws(() => f.work.coordinate(claim, attempt.id), /receipt failure/);
+    assert.equal(f.work.children(parent.id).length, 0); assert.equal(f.work.attempt(attempt.id)?.sentAt, null);
+    db.exec('DROP TRIGGER reject_coordination');
+    const result = f.work.coordinate(claim, attempt.id);
+    assert.equal(result.outcome, 'succeeded'); assert.equal(f.work.children(parent.id).length, 1);
+    assert.equal(f.work.snapshot().tasks.find(task => task.parentId === parent.id)?.model, parent.model);
+    f.work.recover();
+    assert.deepEqual(f.work.coordinate(claim, attempt.id), result);
+    assert.equal(f.work.children(parent.id).length, 1); assert.deepEqual(db.pragma('foreign_key_check'), []);
+  } finally { db.close(); await f.close(); }
+});
+
+test('delegation respects current parent intent and cannot steer unrelated or owner-paused tasks', async () => {
+  const f = await fixture();
+  try {
+    const parent = f.work.apply(start('Parent'))[0]!, claim = f.work.claim()!;
+    const unrelated = f.work.apply(start('Independent'))[0]!;
+    const child = f.work.apply(start('Child', { parent: { id: parent.id, revision: claim.revision } }))[0]!;
+    const admission = (adapter: string, request: unknown) => f.work.admit(claim, { ...operation(), adapter, request }, randomUUID()).attempt;
+    const wrong = admission('steer_child_task', { taskId: unrelated.id, revision: unrelated.revision, goal: 'Change unrelated work.' });
+    assert.throws(() => f.work.coordinate(claim, wrong.id), /direct child/);
+    f.work.observe({ id: randomUUID(), attemptId: wrong.id, outcome: 'failed', released: true, result: null });
+    const paused = f.work.apply(command(child, 'pause'))[0]!;
+    const steer = admission('steer_child_task', { taskId: paused.id, revision: paused.revision, goal: 'Bypass the owner pause.' });
+    assert.throws(() => f.work.coordinate(claim, steer.id), /Resume/);
+    f.work.observe({ id: randomUUID(), attemptId: steer.id, outcome: 'failed', released: true, result: null });
+    const next = admission('delegate_task', { goal: 'After Stop.' });
+    f.work.apply(command(f.work.task(parent.id)!, 'stop'));
+    assert.throws(() => f.work.coordinate(claim, next.id));
+    assert.equal(f.work.children(parent.id).length, 1); assert.equal(f.work.task(child.id)?.intent, 'stop');
+    assert.equal(f.work.task(unrelated.id)?.intent, 'run');
+  } finally { await f.close(); }
+});
+
 test('task commands, journal and delivery commit together and duplicate commands retain their receipt', async () => {
   const f = await fixture(), db = new Database(f.path);
   try {
