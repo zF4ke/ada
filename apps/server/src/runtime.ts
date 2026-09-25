@@ -7,7 +7,7 @@ import { LocalTools } from './work/tools.ts';
 import { ImageInspector } from './work/images.ts';
 import { ConversationInterpreter } from './conversation/interpreter.ts';
 
-export async function startRuntime(persistence: Persistence, dataDirectory: string, checkpoints: Checkpoints, changed: () => void) {
+export async function startRuntime(persistence: Persistence, dataDirectory: string, checkpoints: Checkpoints, changed: () => void, suspended = false) {
   const models = new ModelService(persistence, dataDirectory);
   let indexing: SemanticIndex | undefined, work: WorkCoordinator | undefined, interpreter: ConversationInterpreter | undefined;
   async function close() {
@@ -20,12 +20,15 @@ export async function startRuntime(persistence: Persistence, dataDirectory: stri
   }
   try {
     await models.initialize();
-    indexing = new SemanticIndex(persistence, models); await indexing.initialize();
+    indexing = new SemanticIndex(persistence, models); if (suspended) await indexing.suspend(); await indexing.initialize();
     work = new WorkCoordinator(persistence, models, new LocalTools(dataDirectory, undefined, undefined, undefined, checkpoints), undefined, undefined, indexing, new ImageInspector(persistence, dataDirectory, models));
-    work.on('change', changed); await work.initialize();
+    work.on('change', changed); if (suspended) await work.suspend(); await work.initialize();
     interpreter = new ConversationInterpreter(persistence, models, work, indexing);
-    interpreter.on('change', changed); interpreter.kick();
-    return { models, indexing, work, interpreter, close };
+    interpreter.on('change', changed); if (suspended) await interpreter.suspend(); interpreter.kick();
+    return { models, indexing, work, interpreter, close,
+      async suspend() { await Promise.all([interpreter!.suspend(), work!.suspend(), indexing!.suspend()]); },
+      resume() { indexing!.resumeScheduling(); work!.resumeScheduling(); interpreter!.resumeScheduling(); },
+    };
   } catch (error) {
     try { await close(); } catch (cleanup) { throw new AggregateError([error, cleanup], 'Runtime startup failed.'); }
     throw error;

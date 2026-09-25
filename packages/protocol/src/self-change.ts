@@ -1,4 +1,8 @@
 export type ChangeCriteria = { id: string; description: string; required: boolean };
+export type ReleaseReference = { id: string; hash: string };
+export type RuntimeSelection = { version: 1; current: ReleaseReference | null; previous: ReleaseReference | null; provisional: boolean; checkpointId: string; adoptedAt: string; recoveryReason?: string };
+export type RuntimeSwitch = { id: string; taskId: string | null; createdAt: string; target: ReleaseReference | null; expected: ReleaseReference | null; mode: 'adopt' | 'restore'; reason: string };
+export type RuntimeRecoveryState = { selection: RuntimeSelection | null; changes: { id: string; mode: 'adopt' | 'restore'; status: 'pending' | 'adopted' | 'failed' | 'rejected'; createdAt: string; error?: string }[] };
 export type ChangeProposal = {
   version: 1; id: string; taskId: string; createdAt: string;
   benefit: string; affectedBehavior: string[]; uncertainty: string;

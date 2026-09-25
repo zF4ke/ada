@@ -1,0 +1,151 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { copyFile, link, lstat, mkdir, open, readFile, readdir, realpath, rename, unlink } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import type { BuildIdentity } from '../../../../packages/protocol/src/recovery.ts';
+import { ChangeCandidates } from './candidates.ts';
+import type { ReleaseReference, RuntimeSelection, RuntimeSwitch } from '../../../../packages/protocol/src/self-change.ts';
+export type { ReleaseReference, RuntimeSelection, RuntimeSwitch } from '../../../../packages/protocol/src/self-change.ts';
+
+export type RuntimeMetadata = { protocol: 1; schema: number; build: BuildIdentity };
+export type RuntimeRelease = { version: 1; id: string; proposalId: string; evaluationId: string; createdAt: string; sourceHash: string;
+  metadata: RuntimeMetadata; files: { path: string; hash: string; bytes: number }[] };
+const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+async function fingerprint(path: string, signal: AbortSignal) {
+  const stat = await lstat(path); if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Runtime releases require regular files.');
+  const file = await open(path, 'r'), hash = createHash('sha256'), buffer = Buffer.alloc(64 * 1024); let bytes = 0;
+  try {
+    const before = await file.stat();
+    for (;;) { signal.throwIfAborted(); const part = await file.read(buffer, 0, buffer.length, bytes); if (!part.bytesRead) break; hash.update(buffer.subarray(0, part.bytesRead)); bytes += part.bytesRead; }
+    const after = await file.stat();
+    if (before.size !== bytes || after.size !== bytes || before.mtimeMs !== after.mtimeMs) throw new Error('Runtime files changed during verification.');
+    return { bytes, hash: hash.digest('hex') };
+  } finally { await file.close(); }
+}
+async function write(path: string, value: unknown) {
+  const file = await open(path, 'wx'); try { await file.writeFile(JSON.stringify(value)); await file.sync(); } finally { await file.close(); }
+}
+async function publish(path: string, value: unknown) {
+  const temporary = `${path}.${randomUUID()}.tmp`; await write(temporary, value);
+  try { await link(temporary, path); } finally { await unlink(temporary); }
+}
+
+/** Version selection changes code only. It never replaces the live database. */
+export class RuntimeReleases {
+  private readonly root: string;
+  constructor(private readonly directory: string) { this.root = resolve(directory, 'runtime-releases'); }
+  private path(id: string) { if (!uuid.test(id)) throw new Error('Invalid runtime release.'); return join(this.root, id); }
+  async stage(proposalId: string, releaseId: string, packagePath: string, signal: AbortSignal, authorize: () => Promise<boolean>) {
+    const candidates = new ChangeCandidates(this.directory), qualified = await candidates.qualify(proposalId, signal, authorize);
+    const candidateRoot = await realpath(join(qualified.proposal.workspace, 'candidate')), source = await realpath(resolve(candidateRoot, packagePath));
+    const within = relative(candidateRoot, source);
+    if (!within || within.startsWith('..') || isAbsolute(within)) throw new Error('Stage a packaged server from inside the evaluated candidate.');
+    const metadata = JSON.parse(await readFile(join(source, 'runtime.json'), 'utf8')) as RuntimeMetadata;
+    if (metadata.protocol !== 1 || !Number.isSafeInteger(metadata.schema) || metadata.build?.sourceHash !== qualified.buildSourceHash || metadata.build.node !== process.version) throw new Error('Build the evaluated source with the current Node runtime before staging it.');
+    await accessEntry(source);
+    if (!await authorize()) throw new Error('Stopped before staging the release.'); signal.throwIfAborted();
+    const destination = this.path(releaseId), staging = `${destination}.${randomUUID()}.staging`;
+    await mkdir(this.root, { recursive: true }); await mkdir(staging);
+    const files: RuntimeRelease['files'] = [];
+    const copy = async (folder = '') => {
+      for (const name of (await readdir(join(source, folder))).sort()) {
+        signal.throwIfAborted(); const path = join(folder, name), stat = await lstat(join(source, path));
+        if (stat.isSymbolicLink()) throw new Error('Runtime releases cannot contain links.');
+        if (stat.isDirectory()) { await mkdir(join(staging, path)); await copy(path); }
+        else {
+          const before = await fingerprint(join(source, path), signal); await copyFile(join(source, path), join(staging, path));
+          const after = await fingerprint(join(staging, path), signal);
+          if (before.hash !== after.hash || before.bytes !== after.bytes) throw new Error('A packaged file changed while staging.');
+          files.push({ path: path.replaceAll('\\', '/'), ...after });
+        }
+      }
+    };
+    await copy();
+    const current = await candidates.qualify(proposalId, signal, authorize);
+    if (current.evaluation.id !== qualified.evaluation.id) throw new Error('The candidate evaluation changed while staging.');
+    const release: RuntimeRelease = { version: 1, id: releaseId, proposalId, evaluationId: qualified.evaluation.id, createdAt: new Date().toISOString(), sourceHash: qualified.evaluation.sourceHash, metadata, files };
+    await write(join(staging, 'release.json'), release); signal.throwIfAborted(); await rename(staging, destination);
+    return { id: releaseId, hash: digest(JSON.stringify(release)), metadata };
+  }
+  async verify(reference: ReleaseReference, signal = new AbortController().signal) {
+    const root = this.path(reference.id), bytes = await readFile(join(root, 'release.json'));
+    if (digest(bytes) !== reference.hash) throw new Error('The runtime release manifest changed.');
+    const release = JSON.parse(bytes.toString('utf8')) as RuntimeRelease;
+    if (release.version !== 1 || release.id !== reference.id || !Array.isArray(release.files) || new Set(release.files.map(file => file.path)).size !== release.files.length) throw new Error('Invalid runtime release manifest.');
+    const inventory: string[] = [];
+    const walk = async (folder = '') => {
+      const stat = await lstat(join(root, folder)); if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Runtime directories cannot be links.');
+      for (const name of await readdir(join(root, folder))) {
+        const path = join(folder, name), stat = await lstat(join(root, path));
+        if (stat.isSymbolicLink()) throw new Error('Runtime releases cannot contain links.');
+        if (stat.isDirectory()) await walk(path); else inventory.push(path.replaceAll('\\', '/'));
+      }
+    };
+    await walk();
+    if (inventory.length !== release.files.length + 1 || inventory.some(path => path !== 'release.json' && !release.files.some(file => file.path === path))) throw new Error('Runtime files differ from the sealed release.');
+    for (const file of release.files) {
+      const path = resolve(root, file.path), within = relative(root, path);
+      if (!within || within.startsWith('..') || isAbsolute(within)) throw new Error('Invalid runtime file path.');
+      const actual = await fingerprint(path, signal);
+      if (actual.hash !== file.hash || actual.bytes !== file.bytes) throw new Error(`Runtime file changed: ${file.path}`);
+    }
+    await accessEntry(root); return { root, release };
+  }
+  async selection(): Promise<RuntimeSelection | null> {
+    try { return JSON.parse(await readFile(join(this.root, 'active.json'), 'utf8')) as RuntimeSelection; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+  }
+  async select(reference: ReleaseReference | null, expected: ReleaseReference | null, checkpointId: string, recoveryReason?: string) {
+    const prior = await this.selection();
+    if (!sameRelease(prior?.current ?? null, expected)) throw new Error('The active runtime changed. Review it before switching.');
+    if (reference) await this.verify(reference);
+    const selection: RuntimeSelection = { version: 1, current: reference, previous: prior?.current ?? null, provisional: Boolean(reference), checkpointId, adoptedAt: new Date().toISOString(), ...(recoveryReason ? { recoveryReason } : {}) };
+    const temporary = join(this.root, `active-${randomUUID()}.tmp`); await write(temporary, selection); await rename(temporary, join(this.root, 'active.json'));
+    return selection;
+  }
+  async request(request: RuntimeSwitch): Promise<{ requested: boolean; id: string; deployed: boolean }> {
+    if (!uuid.test(request.id) || request.taskId !== null && !uuid.test(request.taskId) || !request.reason.trim() || !['adopt', 'restore'].includes(request.mode)) throw new Error('Invalid runtime switch request.');
+    const folder = join(this.root, 'switches'); await mkdir(folder, { recursive: true });
+    try {
+      const existing = JSON.parse(await readFile(join(folder, `${request.id}.json`), 'utf8')) as RuntimeSwitch;
+      if (existing.taskId !== request.taskId || existing.mode !== request.mode || !sameRelease(existing.target, request.target) || !sameRelease(existing.expected, request.expected) || existing.reason !== request.reason) throw new Error('That switch identity already refers to another request.');
+      return { requested: true, id: request.id, deployed: false };
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    const selection = await this.selection();
+    if (!sameRelease(selection?.current ?? null, request.expected)) throw new Error('The active runtime changed. Read it again before requesting a switch.');
+    if (sameRelease(request.target, request.expected)) throw new Error('That runtime is already active.');
+    if (request.mode === 'restore' && (!selection || !sameRelease(request.target, selection.previous))) throw new Error('Choose the previous active runtime for restoration.');
+    if (request.mode === 'adopt' && !request.target) throw new Error('Choose a staged release.');
+    if (request.target) await this.verify(request.target);
+    try { await publish(join(folder, `${request.id}.json`), request); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; return this.request(request); }
+    return { requested: true, id: request.id, deployed: false };
+  }
+  async switches() {
+    const folder = join(this.root, 'switches');
+    let names: string[]; try { names = await readdir(folder); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
+    const entries = [];
+    for (const name of names.filter(name => /^[a-f0-9-]+\.json$/.test(name))) {
+      const request = JSON.parse(await readFile(join(folder, name), 'utf8')) as RuntimeSwitch;
+      if (!uuid.test(request.id) || name !== `${request.id}.json`) throw new Error('Invalid retained runtime switch.');
+      const result = names.includes(`${request.id}.result.json`) ? JSON.parse(await readFile(join(folder, `${request.id}.result.json`), 'utf8')) : null;
+      entries.push({ request, result });
+    }
+    return entries.sort((a, b) => a.request.createdAt.localeCompare(b.request.createdAt));
+  }
+  async settled(id: string, result: { status: 'adopted' | 'failed' | 'rejected'; checkpointId?: string; error?: string }) {
+    if (!uuid.test(id)) throw new Error('Invalid runtime switch identity.');
+    await publish(join(this.root, 'switches', `${id}.result.json`), { ...result, recordedAt: new Date().toISOString() });
+  }
+  async beginBoot(reference: ReleaseReference) {
+    const path = join(this.root, 'booting.json'); let previous: ReleaseReference | null = null;
+    try { previous = JSON.parse(await readFile(path, 'utf8')).reference; } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    const temporary = join(this.root, `boot-${randomUUID()}.tmp`); await write(temporary, { reference, startedAt: new Date().toISOString() }); await rename(temporary, path);
+    return previous;
+  }
+  async finishBoot() { await unlink(join(this.root, 'booting.json')).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
+}
+export function sameRelease(a: ReleaseReference | null, b: ReleaseReference | null) { return a === null || b === null ? a === b : a.id === b.id && a.hash === b.hash; }
+async function accessEntry(root: string) {
+  if (!(await lstat(join(root, 'runtime-entry.cjs'))).isFile()) throw new Error('The package does not contain a runtime entry.');
+}

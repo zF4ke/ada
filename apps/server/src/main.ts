@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, writeFile, rename, unlink, realpath } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { startServer } from './http.ts';
+import { RuntimeHost } from './self-change/host.ts';
 
 async function main() {
   const directory = process.argv[2];
@@ -17,13 +18,15 @@ async function main() {
     ownership.once('error', reject);
     ownership.listen(String.raw`\\.\pipe\ada-${name}`, accept);
   });
-  const server = await startServer(dataDirectory);
   const descriptor = join(dataDirectory, 'connection.json');
-  const temporary = `${descriptor}.${process.pid}.tmp`;
-  await writeFile(temporary, JSON.stringify(server.connection), { mode: 0o600 });
-  await rename(temporary, descriptor);
+  const host = new RuntimeHost(dataDirectory, startServer, async server => {
+    const temporary = `${descriptor}.${process.pid}.tmp`;
+    await writeFile(temporary, JSON.stringify(server.connection), { mode: 0o600 });
+    await rename(temporary, descriptor);
+  });
+  await host.start();
   const shutdown = async () => {
-    await server.close();
+    await host.close();
     await unlink(descriptor).catch(() => undefined);
     ownership.close();
   };

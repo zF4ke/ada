@@ -42,10 +42,11 @@ export class ConversationInterpreter extends EventEmitter {
   private lifetime = new AbortController();
   private running?: Promise<void>;
   private dirty = false;
+  private suspended = false;
   constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly work: Pick<WorkCoordinator, 'refresh'>,
     private readonly retrieval?: Pick<SemanticIndex, 'query'>) { super(); }
   kick() {
-    if (this.lifetime.signal.aborted) return;
+    if (this.lifetime.signal.aborted || this.suspended) return;
     this.dirty = true;
     if (this.running) return;
     this.running = this.run().catch(error => { this.emit('fault', error); }).finally(() => {
@@ -59,7 +60,7 @@ export class ConversationInterpreter extends EventEmitter {
       this.dirty = false;
       if (!this.models.state().configured) return;
       let job = await this.persistence.interpretation('next');
-      while (job && !this.lifetime.signal.aborted) {
+      while (job && !this.lifetime.signal.aborted && !this.suspended) {
         if (!job.request) {
           const history = await this.persistence.interpretation('history', job.commandId);
           const followUps = await this.persistence.interpretation('history', job.commandId, '', undefined, 'after');
@@ -75,7 +76,7 @@ export class ConversationInterpreter extends EventEmitter {
         await this.step(job);
         job = await this.persistence.interpretation('next');
       }
-    } while (this.dirty && !this.lifetime.signal.aborted);
+    } while (this.dirty && !this.lifetime.signal.aborted && !this.suspended);
   }
   private async step(job: InterpretationJob) {
     try {
@@ -125,5 +126,7 @@ export class ConversationInterpreter extends EventEmitter {
       this.emit('change');
     }
   }
+  async suspend() { this.suspended = true; await this.running; }
+  resumeScheduling() { this.suspended = false; this.kick(); }
   async close() { this.lifetime.abort(); await this.running; }
 }

@@ -14,4 +14,8 @@ Report each criterion exactly once. Send diagnostics to stderr. Test observable 
 
 inspect_self_change retains failed runs as well as successful ones. Compare individual outcomes, regressions, and uncertainty. If criteria need revision, use reassess_self_change with a reason and the retained evaluation identities. Its evaluator receives the new criteria and the exact saved artifacts on stdin. Return a JSON object with checks in the same format. The old judgments and criteria remain available. Reassessment changes how existing evidence is judged; it does not qualify different code. Never erase the old criteria or label missing evidence a pass.
 
-These tools prepare and evaluate candidates. They do not replace the running runtime. Do not present a candidate as deployed or restart Ada through shell commands to bypass the runtime adoption mechanism.
+After verification, package the candidate and use stage_self_change on its resources/server directory. This checks the packaged build identity against the evaluated source and retains the exact packaged bytes.
+
+Read runtime_state before requesting provisional adoption with request_runtime_change. The host waits for active work to reach a saved boundary, creates a checkpoint, and switches compatible server code. It preserves the current database. Later notes and explicit Stops remain in force. Restore selects the previous runtime; it does not rewind owner data or undo external effects. Schema-changing releases require a separately evaluated migration and cannot use this compatible-code switch.
+
+The accepted switch request is not evidence of deployment. Read runtime_state for its outcome. Do not restart Ada through shell commands to bypass the host. These runtime tools change the server implementation. They do not replace the desktop renderer or the stable host executable.

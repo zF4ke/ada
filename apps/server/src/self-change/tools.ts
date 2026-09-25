@@ -1,5 +1,6 @@
 import type { ToolSchema } from '../models/request.ts';
 const text = { type: 'string', minLength: 1, maxLength: 4000 };
+const release = { type: ['object', 'null'], properties: { id: { type: 'string', pattern: '^[a-f0-9-]{36}$' }, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' } }, required: ['id', 'hash'], additionalProperties: false };
 const tool = (name: string, description: string, properties: Record<string, unknown>): ToolSchema => ({ type: 'function', function: {
   name, description, parameters: { type: 'object', properties, required: Object.keys(properties), additionalProperties: false },
 } });
@@ -12,6 +13,9 @@ export const selfChangeTools = [
   }),
   tool('evaluate_self_change', 'Run the saved evaluator against the original baseline or current candidate. Retains source fingerprints, every criterion result and observed artifacts. No runtime activation. Run alone.', { id: text, side: { enum: ['baseline', 'candidate'] } }),
   tool('inspect_self_change', 'Read a proposed change and all retained evaluations, including failed runs and criterion-by-criterion comparisons. Run alone.', { id: text }),
+  tool('stage_self_change', 'Verify that the current candidate still matches its passing evaluation and packaged build, then retain an immutable runtime release. packagePath is the packaged resources/server folder relative to the candidate worktree. Does not activate it. Run alone.', { id: text, packagePath: text }),
+  tool('runtime_state', 'Read the active and previous runtime identities plus requested switches and their observed results. A staged release or accepted request is not a deployment. Run alone.', {}),
+  tool('request_runtime_change', 'Request provisional adoption of a staged server runtime, or restoration of the previous runtime. The host waits for admitted work to reach a saved boundary and retains current data and owner controls. Use identities from stage_self_change and runtime_state. Null refers to the installed runtime. Does not change the desktop renderer. Run alone, then inspect runtime_state for the actual result.', { target: release, expected: release, mode: { enum: ['adopt', 'restore'] }, reason: text }),
   tool('reassess_self_change', 'Save revised criteria and run a new evaluator over the exact artifacts retained by earlier evaluations. Keeps the old judgments and criteria. Cannot qualify different source code or activate a runtime. Run alone.', {
     id: text, reason: text, evaluations: { type: 'array', minItems: 1, items: text },
     evaluator: { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' } }, required: ['path', 'hash'], additionalProperties: false },

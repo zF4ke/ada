@@ -44,6 +44,7 @@ export class WorkCoordinator extends EventEmitter {
   private pumping = false;
   private dirty = false;
   private closed = false;
+  private suspended = false;
   private failure?: Error;
   constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly tools: LocalTools,
     private readonly concurrency = 4, private readonly retryDelay = (number: number) => 500 * 2 ** (number - 1) + Math.floor(Math.random() * 250),
@@ -104,7 +105,7 @@ export class WorkCoordinator extends EventEmitter {
     await this.cleanBrowsers(); await this.wakeChildren(); this.emit('change'); this.kick(); return changed;
   }
   private kick() {
-    if (this.closed || this.failure) return;
+    if (this.closed || this.suspended || this.failure) return;
     this.dirty = true;
     if (this.pumping) return;
     this.pumping = true;
@@ -112,11 +113,12 @@ export class WorkCoordinator extends EventEmitter {
       .finally(() => { this.pumping = false; if (this.dirty && !this.closed && !this.failure) this.kick(); });
   }
   private async pump() {
-    while (this.dirty && !this.closed) {
+    while (this.dirty && !this.closed && !this.suspended) {
       this.dirty = false;
-      while (this.active.size < this.concurrency && !this.closed) {
+      while (this.active.size < this.concurrency && !this.closed && !this.suspended) {
         const claim = await this.persistence.work('claim', [...this.active.keys()]);
         if (!claim) break;
+        if (this.suspended) { await this.persistence.work('abandon', claim); break; }
         const abort = new AbortController();
         if (this.closed) abort.abort();
         const done = this.step(claim, abort.signal).catch(async error => {
@@ -455,6 +457,14 @@ export class WorkCoordinator extends EventEmitter {
     for (const task of tasks) if (task.status === 'waiting' && continuation(task)?.children &&
       tasks.filter(child => child.parentId === task.id).every(child => child.status === 'completed')) await this.persistence.work('wake', task.id, task.revision);
   }
+  /** Finish current steps without starting another. Owner controls remain writable. */
+  async suspend() {
+    this.suspended = true;
+    while (this.pumping) await delay(5);
+    await Promise.all([...this.active.values()].map(entry => entry.done));
+    if (this.failure) throw this.failure;
+  }
+  resumeScheduling() { this.suspended = false; this.kick(); }
   async close() {
     this.closed = true;
     for (const entry of this.active.values()) entry.abort.abort();

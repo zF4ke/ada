@@ -15,6 +15,7 @@ export class SemanticIndex extends EventEmitter {
   private queries = new Map<string, { promise: Promise<RetrievalQuery['embedding']>; controller: AbortController; users: number }>();
   private pendingQueries = new Set<Promise<RetrievalQuery['embedding']>>();
   private dirty = false;
+  private suspended = false;
   private error?: string;
   constructor(private readonly persistence: Persistence, private readonly models: Models) { super(); }
   private changed = () => {
@@ -24,7 +25,7 @@ export class SemanticIndex extends EventEmitter {
   };
   async initialize() { await this.persistence.indexing('recover'); this.models.on('configuration', this.changed); this.changed(); }
   kick() {
-    if (this.lifetime.signal.aborted) return;
+    if (this.lifetime.signal.aborted || this.suspended) return;
     this.dirty = true; if (this.running) return;
     this.running = this.run().catch(error => { this.error = error instanceof Error ? error.message : 'Indexing failed.'; this.emit('change'); }).finally(() => {
       this.running = undefined;
@@ -37,7 +38,7 @@ export class SemanticIndex extends EventEmitter {
       const state = this.models.state(), configured = state.configuration.embedding;
       if (!configured || !(state.connections?.openrouter ?? state.configured)) return;
       const signal = AbortSignal.any([this.lifetime.signal, this.configuration.signal]);
-      while (!signal.aborted) {
+      while (!signal.aborted && !this.suspended) {
         const plan = await this.persistence.indexing('plan', configured.generation);
         if (!plan.batch) {
           for (const source of plan.sources ?? []) {
@@ -62,7 +63,7 @@ export class SemanticIndex extends EventEmitter {
         }
         this.emit('change');
       }
-    } while (this.dirty && !this.lifetime.signal.aborted);
+    } while (this.dirty && !this.lifetime.signal.aborted && !this.suspended);
   }
   async query(request: RetrievalQuery, signal: AbortSignal): Promise<RetrievalQuery> {
     const state = this.models.state(), configured = state.configuration.embedding;
@@ -120,6 +121,8 @@ export class SemanticIndex extends EventEmitter {
     if (generation) await this.persistence.indexing('retry', generation);
     this.error = undefined; this.kick();
   }
+  async suspend() { this.suspended = true; await this.running; }
+  resumeScheduling() { this.suspended = false; this.kick(); }
   async close() {
     this.models.off('configuration', this.changed); this.lifetime.abort();
     await Promise.allSettled([this.running, ...this.pendingQueries].filter(value => value !== undefined));

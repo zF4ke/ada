@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { mkdir, copyFile, readdir, readFile } from 'node:fs/promises';
+import { mkdir, copyFile, readdir, readFile, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { buildNative } from './build-native.mjs';
@@ -16,9 +16,11 @@ const identity = { version: JSON.parse(await readFile('package.json', 'utf8')).v
   commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), sourceHash: source.digest('hex'), node: process.version };
 const common = { bundle: true, platform: 'node', target: 'node24', format: 'cjs', sourcemap: true, logLevel: 'warning', loader: { '.md': 'text' }, define: { __ADA_BUILD__: JSON.stringify(identity) } };
 await mkdir('dist/server', { recursive: true });
+await writeFile('dist/server/runtime.json', JSON.stringify({ protocol: 1, schema: 14, build: identity }));
 await buildNative();
 await mkdir('dist/desktop/renderer', { recursive: true });
 await build({ ...common, entryPoints: ['apps/server/src/main.ts', 'apps/server/src/worker.ts'], outdir: 'dist/server', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await build({ ...common, entryPoints: ['apps/server/src/runtime-entry.ts'], outdir: 'dist/server', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['apps/server/src/text-worker.ts'], outfile: 'dist/server/text-worker.cjs' });
 await build({ ...common, entryPoints: ['apps/server/src/browser-host.ts'], outfile: 'dist/server/browser-host.cjs', external: ['playwright-core'] });
 await build({ ...common, entryPoints: ['apps/desktop/src/main.ts', 'apps/desktop/src/preload.ts', 'apps/desktop/src/navigation-preload.ts'], outdir: 'dist/desktop', outExtension: { '.js': '.cjs' }, external: ['electron'] });

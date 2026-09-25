@@ -43,6 +43,8 @@ export type DesktopBridge = {
   previewDeletion(roots: string[]): Promise<DeletionPreview>;
   eraseKnowledge(request: DeletionRequest): Promise<DeletionResult>;
   checkpoints(): Promise<CheckpointEntry[]>;
+  runtimeState(): Promise<import('./self-change.ts').RuntimeRecoveryState>;
+  restoreRuntime(id: string, expected: import('./self-change.ts').ReleaseReference | null): Promise<void>;
   createCheckpoint(id: string): Promise<Checkpoint>;
   pinCheckpoint(id: string, pinned: boolean): Promise<void>;
   removeCheckpoint(id: string): Promise<void>;

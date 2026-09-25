@@ -100,6 +100,19 @@ export class ChangeCandidates {
     }
     return { entries, hash: hash(JSON.stringify(entries)) };
   }
+  async qualify(id: string, signal: AbortSignal, authorize: () => Promise<boolean>) {
+    const retained = await this.inspect(id), candidate = retained.evaluations.filter(item => item.side === 'candidate').at(-1);
+    if (!retained.evaluations.some(item => item.side === 'baseline' && item.checks.length === retained.proposal.criteria.length) ||
+        !candidate || candidate.outcome !== 'passed' || !candidate.released) throw new Error('Compare the original baseline and a passing candidate before staging a release.');
+    const source = await this.source(join(retained.proposal.workspace, 'candidate'), signal, authorize);
+    if (source.hash !== candidate.sourceHash) throw new Error('The candidate changed after its evaluation. Evaluate it again before staging.');
+    const build = createHash('sha256');
+    for (const entry of source.entries.filter(entry => /^(apps\/|packages\/|resources\/|scripts\/|package(?:-lock)?\.json$|tsconfig\.json$)/.test(entry.path))) {
+      build.update(entry.path).update('\0');
+      if (entry.hash) build.update(Buffer.from(entry.hash, 'hex')); else build.update('deleted');
+    }
+    return { proposal: retained.proposal, evaluation: candidate, buildSourceHash: build.digest('hex') };
+  }
   async reassess(taskId: string, id: string, revisionId: string, input: { evaluator: { path: string; hash: string }; criteria: ChangeCriteria[]; evaluations: string[]; reason: string }, signal: AbortSignal, authorize: () => Promise<boolean>) {
     if (!uuid.test(taskId) || !uuid.test(revisionId) || !input.reason.trim() || !input.criteria.length ||
         new Set(input.criteria.map(item => item.id)).size !== input.criteria.length || !input.evaluations.length || new Set(input.evaluations).size !== input.evaluations.length) throw new Error('Describe the revised criteria and select distinct retained evaluations.');

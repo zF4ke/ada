@@ -22,6 +22,23 @@ const command = (task: Task, kind: 'stop' | 'pause' | 'resume'): TaskCommand => 
 const operation = (resources: Resource[] = []): OperationRequest => ({ id: randomUUID(), effectKey: randomUUID(), adapter: 'fixture', request: { text: 'work' }, resources });
 const outcome = (attemptId: string, released = true) => ({ id: randomUUID(), attemptId, outcome: 'succeeded' as const, result: { verified: true }, released });
 
+test('runtime switch admission binds the requested target and remains valid only through ordinary progress', async () => {
+  const f = await fixture();
+  try {
+    const task = f.work.apply(start('Adopt a verified runtime'))[0]!, claim = f.work.claim()!;
+    const request = { target: { id: randomUUID(), hash: 'a'.repeat(64) }, expected: null, mode: 'adopt', reason: 'Observed improvement.' };
+    const attempt = f.work.admit(claim, { ...operation(), adapter: 'request_runtime_change', request }, randomUUID()).attempt;
+    assert.equal(f.work.runtimeSwitchReady(task.id, attempt.id, request), 'waiting');
+    f.work.markSent(claim, attempt.id); f.work.observe(outcome(attempt.id));
+    f.work.advance(claim, 'waiting', null, 'Waiting for replacement.');
+    assert.equal(f.work.runtimeSwitchReady(task.id, attempt.id, request), 'ready');
+    assert.equal(f.work.runtimeSwitchReady(task.id, attempt.id, { ...request, reason: 'A different instruction.' }), 'rejected');
+    f.work.apply(command(f.work.task(task.id)!, 'pause'));
+    f.work.apply(command(f.work.task(task.id)!, 'resume'));
+    assert.equal(f.work.runtimeSwitchReady(task.id, attempt.id, request), 'rejected', 'Resume cannot revive an older queued deployment.');
+  } finally { await f.close(); }
+});
+
 test('delegation and its receipt commit atomically and recovery cannot duplicate child work', async () => {
   const f = await fixture(), db = new Database(f.path);
   try {

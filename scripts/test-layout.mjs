@@ -12,6 +12,9 @@ const directory = await mkdtemp(join(tmpdir(), 'Ada layout '));
 const instanceId = randomUUID(), token = randomBytes(32).toString('hex');
 let modelsAvailable = false, accountingPolls = 0, indexingRetries = 0;
 let checkpointEntries = [];
+let runtimeRestorations = 0;
+const runtimeReference = { id: randomUUID(), hash: 'a'.repeat(64) };
+const runtimeRecovery = { selection: { version: 1, current: runtimeReference, previous: null, provisional: true, checkpointId: randomUUID(), adoptedAt: new Date().toISOString() }, changes: [] };
 let toolkitRequests = 0;
 const toolkitApp = { application: 'reading-list', releaseId: randomUUID(), revision: 1, name: 'Reading list', purpose: 'Track books and where you left off.', version: '1', stateSchema: { type: 'object' },
   state: { books: [{ title: 'The Left Hand of Darkness', page: 37 }] }, actions: [{ name: 'update-page', input: { type: 'object', required: ['page'], properties: { page: { type: 'integer', minimum: 0 } }, additionalProperties: false } }] };
@@ -42,6 +45,13 @@ const server = createServer((request, response) => {
   response.setHeader('Content-Type', 'application/json');
   if (path === '/v1/health') response.end(JSON.stringify({ version: 1, instanceId }));
   else if (path === '/v1/conversation') response.end(JSON.stringify(conversation));
+  else if (path === '/v1/runtime') response.end(JSON.stringify(runtimeRecovery));
+  else if (path === '/v1/runtime/restore') {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => { const request = JSON.parse(body); assert.deepEqual(request.expected, runtimeReference); runtimeRestorations++;
+      runtimeRecovery.selection.current = null; runtimeRecovery.selection.previous = runtimeReference;
+      runtimeRecovery.changes.push({ id: request.id, mode: 'restore', status: 'adopted', createdAt: new Date().toISOString() }); response.end('{}'); });
+  }
   else if (path === '/v1/toolkit') response.end(JSON.stringify([toolkitApp]));
   else if (path === '/v1/toolkit/action') {
     let body = ''; request.on('data', chunk => { body += chunk; });
@@ -401,6 +411,13 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/codex-connection-narrow.png' });
   await rail.getByRole('button', { name: 'Recovery', exact: true }).click();
+  await page.getByRole('button', { name: 'Server version', exact: true }).click();
+  await page.getByText('Provisional update', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Restore previous version', exact: true }).click();
+  await page.getByText('Previous version restored.', { exact: true }).waitFor();
+  assert.equal(runtimeRestorations, 1);
+  await page.screenshot({ path: 'tmp/desktop/runtime-recovery-narrow.png' });
+  await page.getByRole('button', { name: 'Server version', exact: true }).click();
   await page.getByText('No checkpoints yet.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Create checkpoint', exact: true }).click();
   await page.getByText('Checkpoint saved and verified.', { exact: true }).waitFor();

@@ -46,6 +46,31 @@ function lastTool(request: Invocation): { operationId: string; outcome: string; 
   return message ? JSON.parse(message.content as string) : undefined;
 }
 
+test('runtime suspension finishes an admitted step, retains new work and honors Stop before resuming scheduling', async () => {
+  let release!: () => void, entered!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; }), started = new Promise<void>(resolve => { entered = resolve; });
+  let calls = 0, aborted = false;
+  const f = await fixture(async (request, signal) => {
+    calls++; entered(); await gate; aborted ||= Boolean(signal?.aborted);
+    return response(request, [proposal('finish_task', { summary: 'Observed fixture result.', files: [], evidence: [] })]);
+  });
+  try {
+    const first = start('Finish the current model step'); await f.work.command(first); await started;
+    const suspended = f.work.suspend();
+    const later = start('Wait through the runtime switch'); await f.work.command(later);
+    release(); await suspended;
+    assert.equal(calls, 1); assert.equal(aborted, false);
+    const saved = (await f.persistence.work('task', first.taskId))!;
+    assert.equal((saved.continuation as { stage: string }).stage, 'tools');
+    await f.work.command({ kind: 'stop', commandId: randomUUID(), taskId: first.taskId, revision: saved.revision });
+    f.work.resumeScheduling();
+    await until(async () => (await f.persistence.work('task', later.taskId))?.status === 'completed');
+    assert.equal((await f.persistence.work('task', first.taskId))?.intent, 'stop');
+    assert.equal((await f.persistence.work('attempts', first.taskId)).some(attempt => attempt.adapter === 'finish_task'), false);
+    assert.equal(calls, 2); assert.deepEqual(f.faults, []);
+  } finally { release(); await f.close(); }
+});
+
 test('a task creates a verified checkpoint through admission and cites its committed operation', async () => {
   const f = await fixture(async request => {
     const previous = lastTool(request);

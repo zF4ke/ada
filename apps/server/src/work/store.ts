@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
 import { validateDelegation } from './delegation.ts';
 import Ajv from 'ajv';
+import { isDeepStrictEqual } from 'node:util';
 import { toolkitTools } from '../toolkit/tools.ts';
 import { readTaskHistory, type HistoryQuery } from './history.ts';
 import type { Task, TaskClaim, TaskCommand, TaskEvent, WorkSnapshot, OperationRequest, WorkAttempt, AttemptObservation, Resource } from '../../../../packages/protocol/src/work.ts';
@@ -29,6 +30,16 @@ export class WorkStore {
     const row = this.db.prepare(`${taskQuery} WHERE task_id=?`).get(id) as Omit<Task, 'continuation' | 'dependencies'> & { continuation: string } | undefined;
     if (!row) return undefined;
     return { ...row, continuation: JSON.parse(row.continuation), dependencies: (this.db.prepare('SELECT prerequisite_id AS id FROM task_dependency WHERE task_id=? ORDER BY prerequisite_id').all(id) as { id: string }[]).map(row => row.id) };
+  }
+  runtimeSwitchReady(taskId: string, attemptId: string, request?: unknown): 'ready' | 'waiting' | 'rejected' {
+    const attempt = this.attempt(attemptId), task = this.task(taskId);
+    if (!task || task.intent !== 'run' || !attempt || attempt.taskId !== taskId || attempt.adapter !== 'request_runtime_change' || request !== undefined && !isDeepStrictEqual(attempt.request, request)) return 'rejected';
+    try {
+      this.rebaseProgress(taskId, attempt.taskRevision);
+      const operation = this.db.prepare('SELECT activation_id AS activationId FROM operation WHERE operation_id=?').get(attempt.operationId) as { activationId: string | null };
+      if (operation.activationId) this.checkContext(taskId, operation.activationId);
+    } catch { return 'rejected'; }
+    return attempt.outcome === 'pending' ? 'waiting' : attempt.outcome === 'succeeded' && attempt.released ? 'ready' : 'rejected';
   }
   private requireTask(id: string) { return this.task(id) ?? conflict('Unknown task.'); }
   private record(task: Task, kind: string) {

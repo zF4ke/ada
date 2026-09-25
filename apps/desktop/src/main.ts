@@ -66,6 +66,8 @@ async function main() {
   ipcMain.handle('ada:toolkit', event => { guard(event); return conversation.toolkit(); });
   ipcMain.handle('ada:toolkit-action', (event, command: unknown) => { guard(event); return conversation.runToolkit(parseToolkitCommand(command)); });
   ipcMain.handle('ada:checkpoints', event => { guard(event); return conversation.checkpointRequest(); });
+  ipcMain.handle('ada:runtime-state', event => { guard(event); return conversation.runtimeState(); });
+  ipcMain.handle('ada:runtime-restore', (event, id: string, expected: import('../../../packages/protocol/src/self-change.ts').ReleaseReference | null) => { guard(event); return conversation.restoreRuntime(id, expected); });
   ipcMain.handle('ada:deletion-preview', (event, roots: string[]) => { guard(event); return conversation.deletionRequest('plan', { roots }); });
   ipcMain.handle('ada:deletion-erase', (event, request: unknown) => { guard(event); return conversation.deletionRequest('erase', request); });
   ipcMain.handle('ada:checkpoint-create', (event, id: string) => { guard(event); return conversation.checkpointRequest('', { id }); });

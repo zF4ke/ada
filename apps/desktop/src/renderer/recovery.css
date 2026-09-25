@@ -31,3 +31,6 @@
 .recovery-restore-actions button:disabled { opacity: .5; }
 @keyframes checkpoint-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .recovery-working { animation: none; } }
+.runtime-recovery { margin-bottom: 20px; }
+.runtime-recovery-body { padding: 4px 4px 16px; }
+.runtime-recovery-body > p:first-child { margin: 8px 0; font-size: 13px; }

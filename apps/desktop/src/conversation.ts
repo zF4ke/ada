@@ -84,6 +84,15 @@ export class ConversationClient extends EventEmitter {
     if (!response.ok) throw new Error('Could not load applications.');
     return response.json() as Promise<import('../../../packages/protocol/src/toolkit.ts').ToolkitApplication[]>;
   }
+  async runtimeState(): Promise<import('../../../packages/protocol/src/self-change.ts').RuntimeRecoveryState> {
+    const response = await this.request('/v1/runtime');
+    if (!response.ok) throw new Error('Runtime recovery is unavailable.');
+    return response.json();
+  }
+  async restoreRuntime(id: string, expected: import('../../../packages/protocol/src/self-change.ts').ReleaseReference | null) {
+    const response = await this.request('/v1/runtime/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, expected }) });
+    if (!response.ok) throw new Error('The runtime changed. Refresh before restoring.');
+  }
   async runToolkit(command: import('../../../packages/protocol/src/toolkit.ts').ToolkitCommand) {
     await this.local.change(state => {
       const existing = state.toolkit?.find(entry => entry.command.commandId === command.commandId);

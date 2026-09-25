@@ -14,6 +14,7 @@ import { restoreMemory } from './checkpoint-recovery.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ToolkitPrograms } from './toolkit/programs.ts';
 import type { ToolkitAction } from '../../../packages/protocol/src/toolkit.ts';
+import { RuntimeReleases, sameRelease, type ReleaseReference } from './self-change/releases.ts';
 
 async function readJson(request: import('node:http').IncomingMessage) {
   if (request.headers['content-type'] !== 'application/json') throw new ModelError('invalid_request', 'Expected JSON.');
@@ -26,7 +27,7 @@ async function readJson(request: import('node:http').IncomingMessage) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
 }
 
-export async function startServer(dataDirectory: string) {
+export async function startServer(dataDirectory: string, options: { suspended?: boolean } = {}) {
   await mkdir(dataDirectory, { recursive: true });
   const persistence = new Persistence(join(dataDirectory, 'ada.sqlite'));
   const runtime = await persistence.ready.catch(async error => { await persistence.close(); throw error; });
@@ -36,9 +37,11 @@ export async function startServer(dataDirectory: string) {
   const instanceId = randomUUID();
   const changes = new EventEmitter();
   changes.setMaxListeners(0);
-  let services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit')).catch(async error => { await persistence.close(); throw error; });
+  let services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit'), options.suspended).catch(async error => { await persistence.close(); throw error; });
   changes.on('commit', () => services.indexing.kick());
   let maintenance: Promise<unknown> | undefined, closing = false, runtimeFailed = false, activeWrites = 0;
+  let switchingRuntime = false;
+  if (options.suspended) maintenance = Promise.resolve();
   const erase = async (id: string, roots: string[], fingerprint: string) => {
     const receipt = await persistence.deletionReceipt(id);
     if (receipt && JSON.stringify(receipt.plan.roots) !== JSON.stringify([...new Set(roots)].sort())) throw new CommandError('conflict', 'That deletion identity has different sources.');
@@ -105,6 +108,21 @@ export async function startServer(dataDirectory: string) {
       if (closing || (maintenance || runtimeFailed) && request.method === 'POST' && !duringMaintenance) throw new ModelError('maintenance', 'Ada is finishing local maintenance. Try again shortly.');
       if (request.method === 'GET' && url.pathname === '/v1/health') {
         answer(response, 200, { version: 1, instanceId, runtime, maintenance: Boolean(maintenance), runtimeFailed, features: ['models', 'tasks', 'interpretation'] });
+      } else if (request.method === 'GET' && url.pathname === '/v1/runtime') {
+        const releases = new RuntimeReleases(dataDirectory);
+        answer(response, 200, { selection: await releases.selection(), changes: (await releases.switches()).map(({ request, result }) => ({ id: request.id, mode: request.mode, createdAt: request.createdAt, status: result?.status ?? 'pending', error: result?.error })) });
+      } else if (request.method === 'POST' && url.pathname === '/v1/runtime/restore') {
+        const body = await read() as { id?: string; expected?: ReleaseReference | null };
+        if (!body || typeof body.id !== 'string' || !/^[a-f0-9-]{36}$/.test(body.id) || !('expected' in body) || Object.keys(body).some(key => !['id', 'expected'].includes(key))) throw new ModelError('invalid_request', 'Invalid runtime restoration.');
+        const releases = new RuntimeReleases(dataDirectory), prior = (await releases.switches()).find(entry => entry.request.id === body.id);
+        if (prior) {
+          if (prior.request.taskId !== null || prior.request.mode !== 'restore' || !sameRelease(prior.request.expected, body.expected!)) throw new CommandError('conflict', 'That restoration identity has different content.');
+          answer(response, 200, { requested: true, id: body.id });
+        } else {
+          const selection = await releases.selection();
+          if (!selection || !sameRelease(selection.current, body.expected!)) throw new CommandError('conflict', 'The active runtime changed. Refresh before restoring.');
+          answer(response, 200, await releases.request({ id: body.id, taskId: null, expected: selection.current, target: selection.previous, mode: 'restore', reason: 'Owner requested restoration from Recovery.', createdAt: new Date().toISOString() }));
+        }
       } else if (request.method === 'GET' && url.pathname === '/v1/toolkit') {
         answer(response, 200, await new ToolkitPrograms(dataDirectory).catalog(persistence));
       } else if (request.method === 'POST' && url.pathname === '/v1/toolkit/action') {
@@ -276,6 +294,20 @@ export async function startServer(dataDirectory: string) {
   return {
     connection,
     runtime,
+    switchReady(taskId: string, attemptId: string, request?: unknown) { return persistence.work('runtimeSwitchReady', taskId, attemptId, request); },
+    async prepareRuntimeSwitch() {
+      if (maintenance || closing || runtimeFailed) throw new Error('Runtime maintenance is already in progress.');
+      switchingRuntime = true;
+      const drain = async () => {
+        while (activeWrites) await delay(10);
+        await services.suspend(); await checkpoints.whenIdle();
+        return checkpoints.create();
+      };
+      maintenance = drain();
+      return await maintenance as Awaited<ReturnType<Checkpoints['create']>>;
+    },
+    async cancelRuntimeSwitch() { if (switchingRuntime) await services.close(); },
+    resumeRuntime() { switchingRuntime = false; maintenance = undefined; services.resume(); },
     async close() {
       closing = true;
       await maintenance?.catch(() => undefined);

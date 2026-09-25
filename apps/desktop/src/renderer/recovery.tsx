@@ -5,6 +5,7 @@ import { AnimatePresence } from 'motion/react';
 import { Panel } from './design-system/panel.tsx';
 import './recovery.css';
 import { RestoreMemory } from './recovery-restore.tsx';
+import { RuntimeRecovery } from './recovery-runtime.tsx';
 
 function size(bytes: number) { return bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`; }
 export function Recovery() {
@@ -44,6 +45,7 @@ export function Recovery() {
     finally { setBusy(false); }
   }
   return <div className="recovery-content">
+    <RuntimeRecovery />
     <div className="recovery-heading"><h2>Checkpoints</h2><button className="recovery-create" disabled={busy} onClick={() => void create()}>
       <Icon name={busy ? 'refresh' : 'checkpoint'} className={busy ? 'recovery-working' : ''} />{busy ? 'Working…' : 'Create checkpoint'}
     </button></div>

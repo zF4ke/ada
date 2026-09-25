@@ -8,6 +8,11 @@ import { join, dirname, resolve, basename } from 'node:path';
 import { ChangeCandidates } from '../apps/server/src/self-change/candidates.ts';
 import { WorkspaceFiles } from '../apps/server/src/work/files.ts';
 import { WindowsProcess, type ProcessRequest } from '../apps/server/src/work/process.ts';
+import { RuntimeReleases } from '../apps/server/src/self-change/releases.ts';
+import { RuntimeHost } from '../apps/server/src/self-change/host.ts';
+import { Persistence } from '../apps/server/src/persistence.ts';
+import { startServer } from '../apps/server/src/http.ts';
+import type { Connection } from '../packages/protocol/src/index.ts';
 
 const evaluator = `import {readFile} from 'node:fs/promises';
 const observed=Number(await readFile('value.txt','utf8'));
@@ -17,7 +22,7 @@ async function fixture(script = evaluator) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada self change ')), repository = join(directory, 'repository'), taskId = randomUUID();
   await mkdir(repository);
   const git = (...args: string[]) => execFileSync('git', args, { cwd: repository, windowsHide: true, stdio: 'pipe', encoding: 'utf8' });
-  git('init'); await writeFile(join(repository, 'value.txt'), '1'); git('add', '.');
+  git('init'); await writeFile(join(repository, 'value.txt'), '1'); await writeFile(join(repository, '.gitignore'), 'release/\n'); git('add', '.');
   git('-c', 'user.name=Ada fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Baseline');
   const files = new WorkspaceFiles(join(directory, 'workspaces', taskId)); await files.initialize();
   const retained = await files.write('evaluate.mjs', script, null, signal), candidates = new ChangeCandidates(directory);
@@ -99,4 +104,130 @@ test('stopping an evaluator cancels its owned process and retains an incomplete 
     assert.deepEqual((await f.candidates.inspect(id)).unresolved, [interrupted]);
     assert.equal(await readFile(join(f.repository, 'value.txt'), 'utf8'), '1');
   } finally { abort.abort(); await f.close(); }
+});
+
+test('runtime staging binds packaged bytes to the evaluated source and rejects later mutation', async () => {
+  const f = await fixture();
+  try {
+    const id = randomUUID(), prepared = await f.candidates.create(f.taskId, id, f.input, signal, authorize);
+    await f.candidates.evaluate(id, randomUUID(), 'baseline', signal, authorize);
+    await writeFile(join(prepared.candidate, 'value.txt'), '2');
+    await f.candidates.evaluate(id, randomUUID(), 'candidate', signal, authorize);
+    const qualified = await f.candidates.qualify(id, signal, authorize), packaged = join(prepared.candidate, 'release', 'server');
+    await mkdir(packaged, { recursive: true });
+    await writeFile(join(packaged, 'runtime.json'), JSON.stringify({ protocol: 1, schema: 14, build: { version: 'fixture', commit: prepared.proposal.baselineCommit, sourceHash: qualified.buildSourceHash, node: process.version } }));
+    await writeFile(join(packaged, 'runtime-entry.cjs'), 'exports.startServer=()=>{};');
+    const releases = new RuntimeReleases(f.directory), sealed = await releases.stage(id, randomUUID(), 'release/server', signal, authorize);
+    const verified = await releases.verify(sealed); assert.equal(verified.release.sourceHash, qualified.evaluation.sourceHash);
+    assert.equal(await releases.selection(), null, 'Staging does not adopt code.');
+    await writeFile(join(packaged, 'runtime-entry.cjs'), 'throw new Error("modified build output");');
+    assert.equal(await readFile(join(verified.root, 'runtime-entry.cjs'), 'utf8'), 'exports.startServer=()=>{};');
+    await writeFile(join(verified.root, 'unexpected.cjs'), 'extra');
+    await assert.rejects(releases.verify(sealed), /differ from the sealed/);
+    await writeFile(join(prepared.candidate, 'value.txt'), '3');
+    await assert.rejects(releases.stage(id, randomUUID(), 'release/server', signal, authorize), /changed after its evaluation/);
+  } finally { await f.close(); }
+});
+
+async function releaseFixture(f: Awaited<ReturnType<typeof fixture>>, entry = 'exports.startServer=()=>{};') {
+  const id = randomUUID(), prepared = await f.candidates.create(f.taskId, id, f.input, signal, authorize);
+  await f.candidates.evaluate(id, randomUUID(), 'baseline', signal, authorize);
+  await writeFile(join(prepared.candidate, 'value.txt'), '2');
+  await f.candidates.evaluate(id, randomUUID(), 'candidate', signal, authorize);
+  const qualified = await f.candidates.qualify(id, signal, authorize), packaged = join(prepared.candidate, 'release', 'server');
+  await mkdir(packaged, { recursive: true });
+  await writeFile(join(packaged, 'runtime.json'), JSON.stringify({ protocol: 1, schema: 14, build: { version: 'fixture', commit: prepared.proposal.baselineCommit, sourceHash: qualified.buildSourceHash, node: process.version } }));
+  await writeFile(join(packaged, 'runtime-entry.cjs'), entry);
+  const releases = new RuntimeReleases(f.directory), sealed = await releases.stage(id, randomUUID(), 'release/server', signal, authorize);
+  return { releases, reference: { id: sealed.id, hash: sealed.hash } };
+}
+async function retainedSwitch(persistence: Persistence, target: { id: string; hash: string }) {
+  const taskId = randomUUID(), id = randomUUID();
+  await persistence.work('apply', { kind: 'start', commandId: randomUUID(), taskId, goal: 'Try a verified runtime change.', model: 'fixture' });
+  const claim = (await persistence.work('claim', []))!; assert.equal(claim.taskId, taskId);
+  await persistence.work('admit', claim, { id: randomUUID(), effectKey: randomUUID(), adapter: 'request_runtime_change', request: { target, expected: null, mode: 'adopt', reason: 'Verify compatible runtime adoption and restoration.' }, resources: [] }, id);
+  await persistence.work('markSent', claim, id);
+  await persistence.work('observe', { id: randomUUID(), attemptId: id, outcome: 'succeeded', released: true, result: { requested: true } });
+  await persistence.work('advance', claim, 'waiting', null, 'Retained fixture request.');
+  return { id, taskId, createdAt: new Date().toISOString(), reason: 'Verify compatible runtime adoption and restoration.' };
+}
+async function until(predicate: () => Promise<boolean>) {
+  const end = Date.now() + 15000;
+  while (!await predicate()) { if (Date.now() > end) throw new Error('Runtime transition did not settle.'); await new Promise(resolve => setTimeout(resolve, 25)); }
+}
+
+test('provisional runtime replacement and restoration preserve later owner input and explicit Stops in the same database', { timeout: 30000 }, async () => {
+  const f = await fixture(); let host: RuntimeHost | undefined, persistence: Persistence | undefined;
+  try {
+    const { releases, reference } = await releaseFixture(f);
+    persistence = new Persistence(join(f.directory, 'ada.sqlite')); await persistence.ready;
+    const adopt = await retainedSwitch(persistence, reference), restore = { id: randomUUID() }, stopped = await retainedSwitch(persistence, reference);
+    let connection: Connection | undefined, candidateStarts = 0;
+    host = new RuntimeHost(f.directory, startServer, async server => { connection = server.connection; }, () => async (...args) => { candidateStarts++; return startServer(...args); });
+    const running = await host.start();
+    assert.equal(await running.switchReady(adopt.taskId, adopt.id), 'ready', JSON.stringify(await persistence.work('attempt', adopt.id)));
+    await releases.request({ ...adopt, target: reference, expected: null, mode: 'adopt' });
+    await until(async () => (await releases.switches()).find(entry => entry.request.id === adopt.id)?.result?.status === 'adopted');
+    assert.equal(candidateStarts, 1); assert.equal((await releases.selection())?.provisional, true);
+    const inputId = randomUUID(), response = await fetch(`http://127.0.0.1:${connection!.port}/v1/input`, { method: 'POST', headers: { Authorization: `Bearer ${connection!.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: 1, conversationId: 'main', commandId: inputId, content: 'A note received after provisional adoption.' }) });
+    assert.equal(response.status, 200);
+    const current = (await persistence.work('task', stopped.taskId))!;
+    await persistence.work('apply', { kind: 'stop', commandId: randomUUID(), taskId: current.id, revision: current.revision });
+    await host.close();
+    host = new RuntimeHost(f.directory, startServer, async server => { connection = server.connection; }, () => async (...args) => { candidateStarts++; return startServer(...args); });
+    await host.start(); assert.equal(candidateStarts, 2, 'Restart loads the selected provisional runtime.');
+    const restoreRequest = () => fetch(`http://127.0.0.1:${connection!.port}/v1/runtime/restore`, { method: 'POST', headers: { Authorization: `Bearer ${connection!.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: restore.id, expected: reference }) });
+    assert.equal((await restoreRequest()).status, 200); assert.equal((await restoreRequest()).status, 200);
+    await until(async () => (await releases.switches()).find(entry => entry.request.id === restore.id)?.result?.status === 'adopted');
+    assert.equal((await releases.selection())?.current, null);
+    assert.equal((await restoreRequest()).status, 200, 'A lost restoration acknowledgement is safe to retry after replacement.');
+    assert.equal((await releases.switches()).filter(entry => entry.request.id === restore.id).length, 1);
+    assert.equal((await persistence.snapshot()).messages.find(message => message.commandId === inputId)?.content, 'A note received after provisional adoption.');
+    assert.equal((await persistence.work('task', stopped.taskId))?.intent, 'stop');
+    assert.equal(candidateStarts, 2);
+  } finally { await host?.close(); await persistence?.close(); await f.close(); }
+});
+
+test('the default host loads a sealed CommonJS entry and recovers an interrupted provisional boot', { timeout: 30000 }, async () => {
+  const f = await fixture(); let host: RuntimeHost | undefined, persistence: Persistence | undefined;
+  try {
+    // Delegate this fixture entry to the actual built server, including its worker and native adapters.
+    const entry = `module.exports=require(${JSON.stringify(resolve('dist/server/runtime-entry.cjs'))});`;
+    const { releases, reference } = await releaseFixture(f, entry);
+    persistence = new Persistence(join(f.directory, 'ada.sqlite')); await persistence.ready;
+    const request = await retainedSwitch(persistence, reference); let publications = 0;
+    host = new RuntimeHost(f.directory, startServer, async () => { publications++; });
+    await host.start(); await releases.request({ ...request, target: reference, expected: null, mode: 'adopt' });
+    await until(async () => (await releases.switches())[0]?.result?.status === 'adopted');
+    assert.equal(publications, 2);
+    await host.close();
+    await releases.beginBoot(reference);
+    host = new RuntimeHost(f.directory, startServer, async () => { publications++; }, () => { throw new Error('An interrupted boot must fall back before loading this candidate.'); });
+    await host.start();
+    assert.equal((await releases.selection())?.current, null);
+    assert.equal(publications, 3);
+    assert.equal((await persistence.work('task', request.taskId))?.intent, 'run');
+  } finally { await host?.close(); await persistence?.close(); await f.close(); }
+});
+
+test('a candidate startup failure resumes the previous runtime and retains a failed deployment record', { timeout: 30000 }, async () => {
+  const f = await fixture(); let host: RuntimeHost | undefined, persistence: Persistence | undefined;
+  try {
+    const { releases, reference } = await releaseFixture(f);
+    persistence = new Persistence(join(f.directory, 'ada.sqlite')); await persistence.ready;
+    const request = await retainedSwitch(persistence, reference), cancelled = await retainedSwitch(persistence, reference); let publications = 0;
+    const stopped = (await persistence.work('task', cancelled.taskId))!;
+    await persistence.work('apply', { kind: 'stop', commandId: randomUUID(), taskId: stopped.id, revision: stopped.revision });
+    host = new RuntimeHost(f.directory, startServer, async () => { publications++; }, () => async () => { throw new Error('Synthetic startup regression.'); });
+    const running = await host.start(); assert.equal(await running.switchReady(request.taskId, request.id), 'ready', JSON.stringify(await persistence.work('attempt', request.id)));
+    await releases.request({ ...request, target: reference, expected: null, mode: 'adopt' });
+    await until(async () => (await releases.switches())[0]?.result?.status === 'failed');
+    assert.equal(publications, 2); assert.equal(await releases.selection(), null);
+    assert.match((await releases.switches())[0]?.result?.error, /Synthetic startup regression/);
+    assert.equal((await persistence.work('task', request.taskId))?.intent, 'run');
+    await releases.request({ ...cancelled, target: reference, expected: null, mode: 'adopt' });
+    await until(async () => (await releases.switches()).find(entry => entry.request.id === cancelled.id)?.result?.status === 'rejected');
+    assert.equal(publications, 2, 'A stopped request cannot start another runtime.');
+  } finally { await host?.close(); await persistence?.close(); await f.close(); }
 });
