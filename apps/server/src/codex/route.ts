@@ -8,7 +8,7 @@ import { ModelError } from '../models/json.ts';
 
 export class CodexRoute {
   readonly adapter: CodexProposals;
-  private metadata: ModelMetadata = { id: codexChoice.id, name: codexChoice.name, observedAt: '', modalities: ['text'], endpoints: [], intelligence: null };
+  private metadata: ModelMetadata = { id: codexChoice.id, name: codexChoice.name, observedAt: '', modalities: ['text', 'image'], endpoints: [], intelligence: null };
   private status: { available: boolean; error?: string; usedPercent: number | null } = { available: false, usedPercent: null };
   private refreshing?: Promise<void>;
   private capacity?: number;

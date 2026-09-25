@@ -1,10 +1,10 @@
 import Ajv from 'ajv';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile, unlink, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import instructions from '../../../../resources/prompts/codex-proposal.md';
 import { launchCodex, type CodexClient } from './client.ts';
-import { CodexSession } from './session.ts';
+import { CodexSession, type CodexInput } from './session.ts';
 import { ModelError } from '../models/json.ts';
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
 import type { ModelStreamEvent } from '../models/stream.ts';
@@ -16,17 +16,21 @@ type Response = { text: string; actions: { name: string; arguments: Record<strin
 export class CodexProposals {
   constructor(private readonly directory: string, private readonly launch: (cwd: string) => Promise<CodexClient> = launchCodex,
     private readonly observedCapacity: (capacity: number) => void = () => {}) {}
+  /** Called once before scheduling, after process ownership has excluded a surviving coordinator. */
+  async recoverImages() {
+    const folder = join(this.directory, 'codex-workspace');
+    const entries = await readdir(folder, { withFileTypes: true }).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+    for (const entry of entries) if (entry.isFile() && /^image-[a-f0-9-]{36}\.(png|jpeg|webp|gif)$/.test(entry.name)) await unlink(join(folder, entry.name));
+  }
   async *chat(request: Request, signal: AbortSignal): AsyncGenerator<ModelStreamEvent> {
     signal.throwIfAborted();
-    if (request.messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === 'image_url'))) {
-      throw new ModelError('unsupported_input', 'Use an enabled vision route for image inspection.');
-    }
     const cwd = join(this.directory, 'codex-workspace');
     await mkdir(cwd, { recursive: true });
     const client = await this.launch(cwd), session = new CodexSession(client);
     const close = () => { void session.close().catch(() => {}); };
     signal.addEventListener('abort', close, { once: true });
     let response: Response | undefined, invalid = false;
+    const images: CodexInput[] = [], temporary: string[] = [];
     const validators = new Map((request.tools ?? []).map(tool => [tool.function.name, new Ajv({ strict: false }).compile(tool.function.parameters)]));
     const bridge: ToolSchema = { type: 'function', function: { name: 'ada_response', description: 'Return the next assistant response and proposed Ada actions. This does not execute them.', parameters: {
       type: 'object', properties: { text: { type: 'string' }, actions: { type: 'array', items: { type: 'object', properties: {
@@ -47,8 +51,30 @@ export class CodexProposals {
       yield { kind: 'identity', id: `codex:${started.threadId}` };
       signal.throwIfAborted();
       // Opaque provider reasoning is never translated into ordinary messages.
-      const messages = request.messages.map(({ role, content, tool_calls, tool_call_id, refusal }) => ({ role, content, ...(tool_calls ? { tool_calls } : {}), ...(tool_call_id ? { tool_call_id } : {}), ...(refusal ? { refusal } : {}) }));
-      const turn = await session.run(JSON.stringify({ messages, tools: request.tools ?? [] }));
+      let imageIndex = 0;
+      const messages = [];
+      for (const [messageIndex, message] of request.messages.entries()) {
+        const { role, content, tool_calls, tool_call_id, refusal } = message;
+        const parts = [];
+        if (Array.isArray(content)) for (const part of content) {
+          if (part.type === 'text') { parts.push(part); continue; }
+          const image = part.image_url, label = `Ada image ${++imageIndex}, message ${messageIndex}`;
+          images.push({ type: 'text', text: label });
+          if (image.url.startsWith('data:')) {
+            const match = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/.exec(image.url);
+            if (!match) throw new ModelError('unsupported_input', 'The image data is invalid.');
+            const bytes = Buffer.from(match[2]!, 'base64');
+            if (bytes.length > 20_000_000) throw new ModelError('unsupported_input', 'Use an image up to 20 MB.');
+            const path = join(cwd, `image-${randomUUID()}.${match[1]}`); temporary.push(path);
+            await writeFile(path, bytes, { flag: 'wx' });
+            images.push({ type: 'localImage', path, ...(image.detail ? { detail: image.detail } : {}) });
+          } else images.push({ type: 'image', url: image.url, ...(image.detail ? { detail: image.detail } : {}) });
+          parts.push({ type: 'image', attachment: label });
+        }
+        messages.push({ role, content: Array.isArray(content) ? parts : content, ...(tool_calls ? { tool_calls } : {}), ...(tool_call_id ? { tool_call_id } : {}), ...(refusal ? { refusal } : {}) });
+      }
+      signal.throwIfAborted();
+      const turn = await session.run([{ type: 'text', text: JSON.stringify({ messages, tools: request.tools ?? [] }) }, ...images]);
       if (turn.contextWindow) this.observedCapacity(turn.contextWindow);
       yield { kind: 'usage', usage: { inputTokens: turn.usage.inputTokens, outputTokens: turn.usage.outputTokens, cost: null, accounting: 'unknown', billing: 'subscription' } };
       signal.throwIfAborted();
@@ -63,7 +89,7 @@ export class CodexProposals {
         continuation: { role: 'assistant', content: result.text || (tools.length ? null : ''), ...(tools.length ? { tool_calls: tools.map(tool => ({ id: tool.id, type: 'function', function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } })) } : {}) } };
     } finally {
       signal.removeEventListener('abort', close);
-      await session.close();
+      try { await session.close(); } finally { await Promise.all(temporary.map(path => unlink(path).catch(error => { if (error.code !== 'ENOENT') throw error; }))); }
     }
   }
 }

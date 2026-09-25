@@ -76,6 +76,7 @@ export class ModelService extends EventEmitter {
     this.zen = zen ?? { catalog: new ZenCatalog(), adapter: new Zen(), credentials: new ModelCredentials(directory, process.env.OPENCODE_API_KEY ?? '', 'zen') };
   }
   async initialize() {
+    await this.codex.adapter.recoverImages();
     this.configuration = validateConfiguration(await this.persistence.modelConfiguration() ?? defaultConfiguration());
     await this.persistence.recoverModelAttempts();
     const charge = await this.persistence.unreviewedModelCharge(zenChoice.id);
@@ -169,7 +170,6 @@ export class ModelService extends EventEmitter {
     const capabilities = { tools: Boolean(tools?.length), images: messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === 'image_url')) };
     const evidence = usingZen ? await this.zen.catalog.admit(configuration.zenPolicy, capabilities) : undefined;
     const codexMetadata = usingCodex ? await this.codex.admit() : undefined;
-    if (usingCodex && capabilities.images) throw new ModelError('unsupported_input', 'Use an enabled vision route for image inspection.');
     const provider = usingZen || usingCodex ? {} : await this.catalog.admit(configuration, input.model, capabilities);
     signal.throwIfAborted();
     const metadata = codexMetadata ?? evidence?.metadata ?? this.catalog.read().find(model => model.id === input.model)!;

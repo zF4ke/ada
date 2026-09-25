@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, rm, readdir } from 'node:fs/promises';
 import { join, resolve, dirname, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { CodexClient, CodexRpcError, record } from '../apps/server/src/codex/client.ts';
@@ -126,6 +126,33 @@ if(m.method==='account/rateLimits/read') reply(m,{rateLimits:{},ordinaryUsageAll
 if(m.method==='config/read') reply(m,{config:{}});
 if(m.method==='thread/start') reply(m,{thread:{id:'thread',ephemeral:m.params.ephemeral,path:null},model:'gpt-6-astra',modelProvider:'openai',sandbox:{type:'readOnly'}});
 `;
+
+test('Codex attaches retained image bytes natively and removes temporary copies after the turn', async () => {
+  const f = await fixture(ready + `if(m.method==='turn/start') {
+    const input=m.params.input;
+    const image=input.find(part=>part.type==='localImage');
+    if(!image || image.detail!=='high' || require('node:fs').readFileSync(image.path).toString()!=='fixture bytes') process.exit(3);
+    if(input[0].text.includes('base64') || !input[0].text.includes('Ada image 1, message 0')) process.exit(4);
+    send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}});
+    reply(m,{turn:{id:'turn'}});
+    send({id:7,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'proposal',tool:'ada_response',arguments:{text:'Observed',actions:[]}}});
+  }
+  if(m.id===7 && m.result) send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});`);
+  try {
+    await f.client.initialize();
+    const adapter = new CodexProposals(f.directory, async () => f.client), events: ModelStreamEvent[] = [];
+    for await (const event of adapter.chat({ messages: [{ role: 'user', content: [
+      { type: 'text', text: 'Read this.' }, { type: 'image_url', image_url: { url: `data:image/png;base64,${Buffer.from('fixture bytes').toString('base64')}`, detail: 'high' } },
+    ] }] }, new AbortController().signal)) events.push(event);
+    assert.equal(events.find(event => event.kind === 'text')?.text, 'Observed');
+    const folder = join(f.directory, 'codex-workspace');
+    assert.equal((await readdir(folder)).some(name => name.startsWith('image-')), false);
+    await writeFile(join(folder, 'image-11111111-1111-1111-1111-111111111111.png'), 'interrupted');
+    await writeFile(join(folder, 'owner.png'), 'keep');
+    await adapter.recoverImages();
+    assert.deepEqual(await readdir(folder), ['owner.png']);
+  } finally { await f.close(); }
+});
 
 test('compaction handles completion both before and after acknowledgement', async () => {
   for (const early of [true, false]) {

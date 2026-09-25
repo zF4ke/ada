@@ -71,6 +71,16 @@ test('declaring text as an image does not bypass image format verification', asy
   } finally { await f.close(); }
 });
 
+test('an enabled subscription vision route can inspect images without enabling paid fallback', async () => {
+  const f = await fixture();
+  try {
+    f.state.configuration.routes[0]!.charging = 'subscription';
+    assert.equal(f.inspector.available('text')[0]?.model, 'vision');
+    const result = await f.inspector.inspect('fixture', randomUUID(), { recordId: f.record.recordId, revisionId: f.record.revisionId, model: 'vision', question: 'Read it.' }, new AbortController().signal, async () => true, 'text');
+    assert.equal(result.outcome, 'succeeded'); assert.equal(f.requests.length, 1);
+  } finally { await f.close(); }
+});
+
 test('workspace image import retains original bytes and can be inspected without rewriting through a model', async () => {
   const f = await fixture(), tools = new LocalTools(f.directory);
   try {

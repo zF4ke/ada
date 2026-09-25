@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { Persistence } from '../apps/server/src/persistence.ts';
 import { LocalTools } from '../apps/server/src/work/tools.ts';
 import { ImageInspector } from '../apps/server/src/work/images.ts';
+import { ModelService } from '../apps/server/src/models/service.ts';
 import type { ModelAttempt, ModelState } from '../packages/protocol/src/models.ts';
 
 function fixtureImage() {
@@ -30,14 +31,28 @@ function fixtureImage() {
 }
 async function main() {
   if (!process.argv.includes('--live')) { console.log('Use --live to run one image check through the selected enabled model and normal cost ledger.'); return; }
-  const connection = JSON.parse(await readFile(join(process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA!, 'Ada'), 'connection.json'), 'utf8')) as { token: string; port: number };
+  const directory = await mkdtemp(join(tmpdir(), 'Ada vision evaluation '));
+  const persistence = new Persistence(join(directory,'ada.sqlite')); await persistence.ready;
+  const isolated = process.argv.includes('--codex');
+  let models: ModelService | undefined;
+  if (isolated) {
+    await persistence.saveModelConfiguration({ version: 1, selected: 'codex/gpt-6-astra', routes: [{ model: 'codex/gpt-6-astra', providers: ['codex'], charging: 'subscription' }], embedding: null });
+    models = new ModelService(persistence, directory); await models.initialize();
+  }
+  const connection = isolated ? undefined : JSON.parse(await readFile(join(process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA!, 'Ada'), 'connection.json'), 'utf8')) as { token: string; port: number };
   const api = async <T>(path: string, body?: unknown): Promise<T> => {
+    if (models) {
+      if (path === '') return models.state() as T;
+      if (path === '/invoke') return await models.invoke(body) as T;
+      if (path === '/cancel') { models.cancel(body as string); return undefined as T; }
+      return await models.attempt(new URLSearchParams(path.split('?')[1]).get('id')!) as T;
+    }
+    if (!connection) throw new Error('No model connection.');
     const result = await fetch(`http://127.0.0.1:${connection.port}/v1/models${path}`, { method: body === undefined ? 'GET' : 'POST', signal: AbortSignal.timeout(15_000),
       headers: { Authorization: `Bearer ${connection.token}`, 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     if(!result.ok) throw new Error(`Local model API returned HTTP ${result.status}.`); return result.json() as Promise<T>;
   };
-  const state = await api<ModelState>(''), directory = await mkdtemp(join(tmpdir(), 'Ada vision evaluation '));
-  const persistence = new Persistence(join(directory,'ada.sqlite')); await persistence.ready;
+  const state = await api<ModelState>('');
   const tools = new LocalTools(directory), taskId = randomUUID(), attemptId = randomUUID(), abort = new AbortController();
   const modelFlag = process.argv.indexOf('--model');
   const model = modelFlag < 0 ? state.configuration.selected : process.argv[modelFlag+1]!;
@@ -65,7 +80,7 @@ async function main() {
   finally {
     clearTimeout(timeout); if(abort.signal.aborted) await api('/cancel',attemptId).catch(()=>{});
     report.attempt=await api<ModelAttempt>(`/attempt?id=${attemptId}`).catch(()=>last);
-    await tools.close(); await persistence.close(); report.endedAt=new Date().toISOString();
+    await tools.close(); await models?.close(); await persistence.close(); report.endedAt=new Date().toISOString();
     const path=join(output,`vision-${attemptId}.json`); await writeFile(path,JSON.stringify(report,null,2)); console.log(JSON.stringify({pass:report.pass,model,path,attemptId}));
     if(!report.pass) process.exitCode=1;
   }

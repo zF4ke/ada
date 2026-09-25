@@ -35,7 +35,7 @@ export class ImageInspector {
     const freeOnly = parentModel !== undefined && state?.configuration.routes.find(route => route.model === parentModel)?.charging !== 'paid';
     return state?.configuration.routes.flatMap(route => {
       const metadata = state.catalog.find(model => model.id === route.model);
-      return metadata && !metadata.error && metadata.modalities.includes('image') && (!freeOnly || route.charging === 'free') ? [{ model: route.model, name: metadata.name, charging: route.charging }] : [];
+      return metadata && !metadata.error && metadata.modalities.includes('image') && (!freeOnly || route.charging !== 'paid') ? [{ model: route.model, name: metadata.name, charging: route.charging }] : [];
     }) ?? [];
   }
   async inspect(taskId: string, attemptId: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>, parentModel = args.model as string): Promise<ToolExecution> {
