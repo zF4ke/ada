@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import crypto, { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -25,13 +25,13 @@ export async function simulate(directory: string, scenario: ScenarioId, historyL
   if (!Number.isSafeInteger(historyLength) || historyLength < 0 || historyLength > 100_000 || !Number.isSafeInteger(seed)) throw new Error('Invalid simulation parameters.');
   const definition = scenarios.find(item => item.id === scenario); if (!definition) throw new Error('Unknown scenario.');
   await mkdir(directory, { recursive: false });
-  const initial = { scenario: definition, scenarioVersion, evaluatorVersion, seed, historyLength, clock: origin, mode: 'deterministic-recorded-adapters', world: [] };
+  const initial = { scenario: definition, scenarioVersion, evaluatorVersion, seed, historyLength, clock: origin, identities: 'seeded-uuid-v1', mode: 'deterministic-recorded-adapters', world: [] };
   await writeFile(join(directory, 'initial.json'), JSON.stringify(initial, null, 2));
   const trace: { index: number; at: string; kind: string; request: unknown; observation: unknown }[] = [];
   const world: { operation: string; value: string }[] = [];
   const metrics = { receipts: 0, replays: 0, selectedEvidence: 0, modelCalls: 0 as const, costUsd: 0 as const };
   let ordinal = 0, now = origin, store: ConversationStore | undefined;
-  const id = () => { const hex = hash([scenarioVersion, scenario, seed, ordinal++]); return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`; };
+  const id = (): ReturnType<typeof crypto.randomUUID> => { const hex = hash([scenarioVersion, scenario, seed, ordinal++]); return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`; };
   const emit = (kind: string, request: unknown, observation: unknown) => {
     trace.push({ index: trace.length, at: new Date().toISOString(), kind, request, observation }); now += 17; mock.timers.setTime(now);
   };
@@ -70,6 +70,9 @@ export async function simulate(directory: string, scenario: ScenarioId, historyL
   };
   const started = performance.now(); let pass = false, error: string | undefined;
   mock.timers.enable({ apis: ['Date'], now });
+  // The CLI runs in its own process without accounts or network adapters.
+  // Seed internal record identities too, since retrieval uses IDs to break ties.
+  const nativeUUID = crypto.randomUUID; crypto.randomUUID = id;
   try {
     store = new ConversationStore(join(directory, 'ada.sqlite'));
     const guidance = scenario === 'rare-guidance' || scenario === 'new-relevance' ? installGuidance() : undefined;
@@ -130,7 +133,7 @@ export async function simulate(directory: string, scenario: ScenarioId, historyL
     }
     pass = true;
   } catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
-  finally { store?.close(); mock.timers.reset(); }
+  finally { try { store?.close(); } finally { crypto.randomUUID = nativeUUID; mock.timers.reset(); } }
   const result: SimulationResult = { scenario, scenarioVersion, evaluatorVersion, seed, historyLength, initialHash: hash(initial), pass, ...(error ? { error } : {}), elapsedMs: performance.now() - started,
     events: trace.length, effects: world.length, criteria: definition.criteria, metrics, traceHash: hash(trace), directory };
   await writeFile(join(directory, 'trace.jsonl'), trace.map(event => JSON.stringify(event)).join('\n') + '\n');
