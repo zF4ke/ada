@@ -10,8 +10,10 @@ import { executeKnowledge, type KnowledgeRequest } from './knowledge/store.ts';
 import { executeSearch, type SearchRequest } from './knowledge/search.ts';
 import { executeContext, type ContextRequest } from './knowledge/activation.ts';
 import { executeIndex, type IndexRequest } from './knowledge/index-store.ts';
+import { executeToolkit, type ToolkitRequest } from './toolkit/store.ts';
 
 export type StoreRequest = { id: number } & (
+  { kind: 'toolkit'; request: ToolkitRequest } |
   { kind: 'restorePreview'; path: string } | { kind: 'restoreReceipt'; restoreId: string } |
   { kind: 'restoreCheckpoint'; restoreId: string; checkpointId: string; path: string } |
   { kind: 'deletionReceipt'; deletionId: string } |
@@ -33,6 +35,7 @@ try {
     try {
       let value;
       switch (request.kind) {
+        case 'toolkit': value = executeToolkit(store.toolkit, request.request); break;
         case 'deletionReceipt': value = store.deletionReceipt(request.deletionId); break;
         case 'restorePreview': value = store.restorePreview(request.path); break;
         case 'restoreReceipt': value = store.restoreReceipt(request.restoreId); break;

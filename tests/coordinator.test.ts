@@ -65,6 +65,37 @@ test('a task creates a verified checkpoint through admission and cites its commi
   } finally { await f.close(); }
 });
 
+test('a task registers a checked capability and uses it before completing the original request', { timeout: 15000 }, async () => {
+  const manifest = { format: 1, id: 'fixture-double', version: '1', name: 'Double', purpose: 'Double a number.', entry: 'double.mjs', files: ['double.mjs'], initialState: null, stateSchema: { type: 'null' },
+    actions: [{ name: 'double', description: 'Double input.', input: { type: 'number' }, output: { type: 'number' } }],
+    checks: [{ name: 'Known example', action: 'double', input: 4, state: null, expected: { state: null, result: 8, events: [] } }] };
+  const source = `let text='';for await(const c of process.stdin)text+=c;console.log(JSON.stringify({state:null,result:JSON.parse(text).input*2,events:[]}));`;
+  const f = await fixture(async request => {
+    const block = JSON.parse(request.messages.at(-1)!.content as string) as { knowledge: { knowledgeOffer?: KnowledgeOffer } };
+    const offer = block.knowledge.knowledgeOffer;
+    if (offer) return response(request, [proposal('select_knowledge', { offerId: offer.id,
+      selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Inspect the verified capability.' })), exclusions: [],
+      reviews: offer.changes.map(item => ({ sequence: item.sequence, disposition: 'applicable', reason: 'Review the recorded capability checks.' })), gaps: [] })]);
+    const outputs = request.messages.filter(message => message.role === 'tool').map(message => JSON.parse(message.content as string));
+    assert.ok(outputs.every(value => !value.outcome || value.outcome === 'succeeded'), JSON.stringify(outputs));
+    if (!outputs.some(value => value.result?.path === 'double.mjs')) return response(request, [proposal('write_file', { path: 'double.mjs', text: source, expectedHash: null })]);
+    if (!outputs.some(value => value.result?.path === 'manifest.json')) return response(request, [proposal('write_file', { path: 'manifest.json', text: JSON.stringify(manifest), expectedHash: null })]);
+    const registration = outputs.find(value => value.result?.release);
+    if (!registration) return response(request, [proposal('register_toolkit', { manifestPath: 'manifest.json', expectedRevision: null })]);
+    const acted = outputs.find(value => value.result?.application === manifest.id && value.result?.result === 42);
+    if (!acted) return response(request, [proposal('toolkit_action', { application: manifest.id, releaseId: registration.result.state.releaseId, expectedRevision: registration.result.state.revision, action: 'double', input: 21 })]);
+    return response(request, [proposal('finish_task', { summary: 'The verified program doubled 21 to 42.', files: [], evidence: [registration.operationId, acted.operationId] })]);
+  });
+  try {
+    const command = start('Build a reusable doubling capability and use it to double 21.'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed', 12000);
+    assert.deepEqual(f.faults, []);
+    const attempts = await f.persistence.work('attempts', command.taskId);
+    assert.equal(attempts.filter(attempt => attempt.adapter === 'toolkit_action').length, 1);
+    assert.equal((await f.persistence.toolkit('state', manifest.id))?.revision, 2);
+  } finally { await f.close(); }
+});
+
 test('context pressure creates a durable handoff and earlier evidence can be read before completion', async () => {
   let phase = 0, operationId = '';
   const f = await fixture(async request => {

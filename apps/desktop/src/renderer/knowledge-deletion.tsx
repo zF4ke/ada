@@ -31,6 +31,7 @@ export function KnowledgeDeletion({ root, onCancel, onDeleted }: { root: string;
         <p>Permanently removes this source and the memory derived from it.</p>
         <dl className="deletion-counts"><div><dt>Memory records</dt><dd>{preview.records}</dd></div>
           {preview.replies > 0 && <div><dt>Replies cleared</dt><dd>{preview.replies}</dd></div>}
+          {(preview.applications ?? 0) > 0 && <div><dt>Toolkit apps and their data</dt><dd>{preview.applications}</dd></div>}
           {preview.tasks > 0 && <div><dt>Tasks stopped and cleared</dt><dd>{preview.tasks}</dd></div>}
           {preview.assets > 0 && <div><dt>Stored files removed</dt><dd>{preview.assets}</dd></div>}
         </dl>

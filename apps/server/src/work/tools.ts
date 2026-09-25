@@ -17,6 +17,8 @@ import { ScreenTools, screenTools, screenToolNames } from './screen.ts';
 import { Checkpoints } from '../checkpoints.ts';
 import { historyTool } from './history.ts';
 import { compactContextTool } from './context.ts';
+import { toolkitTools, toolkitToolNames } from '../toolkit/tools.ts';
+import { ToolkitPrograms } from '../toolkit/programs.ts';
 
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
   type: 'function', function: { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } },
@@ -26,6 +28,7 @@ const reference = { type: 'object', properties: { path: text, hash: { type: 'str
 export const workTools = [
   historyTool,
   compactContextTool,
+  ...toolkitTools,
   tool('create_checkpoint', 'Create and verify a local database and asset checkpoint before a requested system change, or when the owner asks. Does not undo external actions. Run alone. Returns the verified checkpoint identity.', {}),
   ...browserTools,
   ...screenTools,
@@ -52,6 +55,9 @@ export class LocalTools {
     const validate = this.validators.get(name);
     if (!validate || !validate(args)) throw new Error('The tool request does not match an available tool.');
     const files = this.workspace(taskId); await files.initialize();
+    if (toolkitToolNames.has(name)) return name === 'register_toolkit' || name === 'toolkit_action'
+      ? [{ key: 'local', mode: 'write' }, { key: 'toolkit', mode: 'write' }]
+      : [{ key: 'toolkit', mode: 'read' }];
     if (name === 'create_checkpoint') return [{ key: 'checkpoints', mode: 'write' }];
     if (name === 'inspect_image') return [{ key: `knowledge/image/${encodeURIComponent(args.recordId as string)}`, mode: 'read' }];
     if (screenToolNames.has(name)) return [{ key: 'local', mode: name === 'screen_act' ? 'write' : 'read' }];
@@ -67,6 +73,9 @@ export class LocalTools {
   async importSources(persistence: Persistence, claim: TaskClaim, attemptId: string, args: Record<string, unknown>, signal: AbortSignal) {
     const importer = new SourceImporter(persistence, new KnowledgeAssets(this.directory, persistence));
     return importer.run(claim, attemptId, args as ImportRequest, this.workspace(claim.taskId), signal);
+  }
+  async toolkit(persistence: Persistence, claim: TaskClaim, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal) {
+    return new ToolkitPrograms(this.directory, this.processes).execute(persistence, claim, attemptId, name, args, signal);
   }
   async checkpoint(persistence: Persistence, attemptId: string, signal: AbortSignal, authorize: () => Promise<boolean>): Promise<ToolExecution> {
     if (!await authorize() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before checkpoint creation.' } };

@@ -39,7 +39,7 @@ const server = createServer((request, response) => {
   response.setHeader('Content-Type', 'application/json');
   if (path === '/v1/health') response.end(JSON.stringify({ version: 1, instanceId }));
   else if (path === '/v1/conversation') response.end(JSON.stringify(conversation));
-  else if (path === '/v1/knowledge/deletion/plan') response.end(JSON.stringify({ roots: [graphSourceId], fingerprint: 'fixture', records: 8, tasks: 2, replies: 3, assets: 1 }));
+  else if (path === '/v1/knowledge/deletion/plan') response.end(JSON.stringify({ roots: [graphSourceId], fingerprint: 'fixture', records: 8, tasks: 2, replies: 3, assets: 1, applications: 1 }));
   else if (path === '/v1/knowledge/deletion/erase') {
     let body = ''; request.on('data', chunk => { body += chunk; });
     request.on('end', () => { const command = JSON.parse(body); assert.deepEqual(command.roots, [graphSourceId]); assert.equal(command.fingerprint, 'fixture'); response.end(JSON.stringify({ id: command.id, complete: true, affectedCheckpoints: ['older-copy'] })); });

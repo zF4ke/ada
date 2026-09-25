@@ -15,6 +15,7 @@ import type { KnowledgeStore, KnowledgeMethod, KnowledgeRequest } from './knowle
 import type { KnowledgeSearch, SearchMethod, SearchRequest } from './knowledge/search.ts';
 import type { KnowledgeContext, ContextMethod, ContextRequest } from './knowledge/activation.ts';
 import type { KnowledgeIndex, IndexMethod, IndexRequest } from './knowledge/index-store.ts';
+import type { ToolkitStore, ToolkitMethod, ToolkitRequest } from './toolkit/store.ts';
 
 type Request = StoreRequest extends infer R ? R extends StoreRequest ? Omit<R, 'id'> : never : never;
 export class Persistence {
@@ -71,6 +72,9 @@ export class Persistence {
   reviewModelCharge(attemptId: string) { return this.request<void>({ kind: 'reviewModelCharge', attemptId }); }
   work<K extends WorkMethod>(method: K, ...args: Parameters<WorkStore[K]>): Promise<WorkResult<K>> {
     return this.request<WorkResult<K>>({ kind: 'work', request: { method, args } as WorkRequest });
+  }
+  toolkit<K extends ToolkitMethod>(method: K, ...args: Parameters<ToolkitStore[K]>): Promise<ReturnType<ToolkitStore[K]>> {
+    return this.request({ kind: 'toolkit', request: { method, args } as ToolkitRequest });
   }
   importing<K extends ImportMethod>(method: K, ...args: Parameters<KnowledgeImportStore[K]>): Promise<ReturnType<KnowledgeImportStore[K]>> {
     return this.request({ kind: 'importing', request: { method, args } as ImportStoreRequest });

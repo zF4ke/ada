@@ -7,6 +7,7 @@ export type DeletionPlan = {
   roots: string[]; records: { recordId: string; revisionId: string }[];
   taskIds: string[]; inputIds: string[]; interpretationIds: string[]; assetHashes: string[];
   affectedReplyInputIds: string[];
+  toolkitApplications: string[];
   fingerprint: string;
 };
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
@@ -48,9 +49,20 @@ export class KnowledgeDeletion {
       const observations = this.db.prepare('SELECT namespace,record_id AS record FROM source_identity WHERE namespace LIKE ?').all('ada/%') as { namespace: string; record: string }[];
       const assetRows = this.db.prepare('SELECT a.hash,r.record_id AS record FROM knowledge_asset a JOIN knowledge_revision r USING(revision_id)').all() as { hash: string; record: string }[];
       const imports = this.db.prepare('SELECT i.task_id AS task,i.asset_hash AS hash,x.record_id AS record FROM source_import i JOIN source_import_item x USING(import_id)').all() as { task: string; hash: string; record: string }[];
+      const applications = new Set<string>();
+      const releases = this.db.prepare('SELECT application_id AS application,task_id AS task,record_id AS record FROM toolkit_release').all() as { application: string; task: string; record: string }[];
+      const toolkitOperations = this.db.prepare("SELECT task_id AS task,json_extract(request,'$.application') AS application FROM operation WHERE adapter IN ('toolkit_action','toolkit_state')").all() as { task: string; application: string | null }[];
       let changed = true;
       while (changed) {
-        const before = records.size + tasks.size + inputs.size + interpretations.size + replies.size;
+        const before = records.size + tasks.size + inputs.size + interpretations.size + replies.size + applications.size;
+        for (const row of releases) {
+          if (records.has(row.record) || tasks.has(row.task)) applications.add(row.application);
+          if (applications.has(row.application)) { records.add(row.record); tasks.add(row.task); }
+        }
+        for (const row of toolkitOperations) if (row.application) {
+          if (tasks.has(row.task)) applications.add(row.application);
+          if (applications.has(row.application)) tasks.add(row.task);
+        }
         for (const link of links) if (records.has(link.target)) records.add(link.owner);
         for (const owner of owners) if (records.has(owner.record)) inputs.add(owner.id);
         for (const row of imports) if (records.has(row.record)) tasks.add(row.task);
@@ -60,17 +72,18 @@ export class KnowledgeDeletion {
         for (const row of attempts) if (inputs.has(row.input) || references(row.request, identities)) { interpretations.add(row.id); replies.add(row.input); }
         for (const row of consequences) if (interpretations.has(row.attempt)) { if (row.record) records.add(row.record); if (row.task) tasks.add(row.task); }
         for (const row of experiences) if (tasks.has(row.task)) { records.add(row.record); records.add(row.observation); }
-        for (const row of observations) for (const task of tasks) if (['browser', 'screen', 'image-import'].some(kind => row.namespace === `ada/${kind}/${task}`)) records.add(row.record);
+        for (const row of observations) for (const task of tasks) if (['browser', 'screen', 'image-import', 'toolkit'].some(kind => row.namespace === `ada/${kind}/${task}`)) records.add(row.record);
         const hashes = new Set(assetRows.filter(row => records.has(row.record)).map(row => row.hash));
         for (const row of assetRows) if (hashes.has(row.hash)) records.add(row.record);
-        changed = records.size + tasks.size + inputs.size + interpretations.size + replies.size !== before;
+        changed = records.size + tasks.size + inputs.size + interpretations.size + replies.size + applications.size !== before;
       }
       const assetHashes = new Set(assetRows.filter(row => records.has(row.record)).map(row => row.hash));
       for (const row of imports) if (records.has(row.record)) assetHashes.add(row.hash);
       const value = { roots: [...new Set(roots)].sort(), records: allRecords.filter(row => records.has(row.recordId)).sort((a, b) => a.recordId.localeCompare(b.recordId)),
-        taskIds: [...tasks].sort(), inputIds: [...inputs].sort(), affectedReplyInputIds: [...replies].sort(), interpretationIds: [...interpretations].sort(), assetHashes: [...assetHashes].sort() };
+        taskIds: [...tasks].sort(), inputIds: [...inputs].sort(), affectedReplyInputIds: [...replies].sort(), interpretationIds: [...interpretations].sort(), assetHashes: [...assetHashes].sort(), toolkitApplications: [...applications].sort() };
       const through = this.db.prepare('SELECT coalesce(max(sequence),0) AS sequence FROM client_event').get();
-      return { ...value, fingerprint: createHash('sha256').update(JSON.stringify({ value, through, tasks: taskRows.filter(row => tasks.has(row.id)), attempts: attempts.filter(row => interpretations.has(row.id)) })).digest('hex') };
+      const toolkit = this.db.prepare('SELECT application_id AS application,release_id,revision FROM toolkit_state ORDER BY application_id').all() as { application: string; release_id: string; revision: number }[];
+      return { ...value, fingerprint: createHash('sha256').update(JSON.stringify({ value, through, toolkit: toolkit.filter(row => applications.has(row.application)), tasks: taskRows.filter(row => tasks.has(row.id)), attempts: attempts.filter(row => interpretations.has(row.id)) })).digest('hex') };
     })();
   }
   /** Called only after inference and workers have stopped. File removal follows the durable receipt. */
@@ -99,6 +112,10 @@ export class KnowledgeDeletion {
       for (const attempt of plan.interpretationIds) this.db.prepare('INSERT INTO erase_interpretations VALUES(?)').run(attempt);
       const records = 'SELECT record_id FROM erase_records', tasks = 'SELECT task_id FROM erase_tasks', inputs = 'SELECT command_id FROM erase_inputs', interpretations = 'SELECT attempt_id FROM erase_interpretations';
       const revisions = `SELECT revision_id FROM knowledge_revision WHERE record_id IN (${records})`;
+      for (const application of plan.toolkitApplications) {
+        this.db.prepare('DELETE FROM toolkit_event WHERE application_id=?').run(application);
+        this.db.prepare('DELETE FROM toolkit_state WHERE application_id=?').run(application);
+      }
       for (const taskId of plan.taskIds) {
         const task = work.task(taskId)!;
         work.apply({ commandId: randomUUID(), taskId, kind: 'stop', revision: task.revision });

@@ -16,6 +16,7 @@ import { KnowledgeSearch } from './knowledge/search.ts';
 import { KnowledgeContext } from './knowledge/activation.ts';
 import { KnowledgeImportStore } from './knowledge/import-store.ts';
 import { KnowledgeIndex } from './knowledge/index-store.ts';
+import { ToolkitStore } from './toolkit/store.ts';
 
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const eventQuery = `SELECT e.sequence, c.command_id AS commandId, c.received_at AS receivedAt,
@@ -36,6 +37,7 @@ export class ConversationStore {
   readonly indexing: KnowledgeIndex;
   readonly importing: KnowledgeImportStore;
   readonly experience: KnowledgeExperience;
+  readonly toolkit: ToolkitStore;
 
   constructor(path: string, migration = readFileSync(join(__dirname, 'migration.sql'), 'utf8')) {
     this.database = new Database(path);
@@ -57,7 +59,7 @@ export class ConversationStore {
         throw new Error('The loaded storage engine does not match the verified runtime.');
       }
       const version = Number(this.database.pragma('user_version', { simple: true }));
-      if (version > 13) throw new Error('This database requires a newer Ada version.');
+      if (version > 14) throw new Error('This database requires a newer Ada version.');
       if (version === 0) this.database.transaction(() => {
         this.database.exec(migration);
         this.database.prepare('INSERT INTO schema_version VALUES (1,?)').run(new Date().toISOString());
@@ -130,6 +132,12 @@ export class ConversationStore {
         this.database.pragma('user_version = 13');
       })();
       this.experience = new KnowledgeExperience(this.database, this.knowledge);
+      if (version < 14) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-14.sql'), 'utf8'));
+        this.database.prepare('INSERT INTO schema_version VALUES (14,?)').run(new Date().toISOString());
+        this.database.pragma('user_version = 14');
+      })();
+      this.toolkit = new ToolkitStore(this.database, this.knowledge, this.work);
       this.indexing = new KnowledgeIndex(this.database, this.search);
       this.interpretation = new InterpretationStore(this.database, this.work, this.knowledge);
       this.database.prepare('INSERT OR IGNORE INTO conversation VALUES (?,?)').run('main', new Date().toISOString());

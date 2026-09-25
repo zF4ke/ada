@@ -107,7 +107,7 @@ export async function startServer(dataDirectory: string) {
         const body = await read() as { roots?: string[] };
         if (!body || typeof body !== 'object' || Object.keys(body).some(key => key !== 'roots')) throw new ModelError('invalid_request', 'Invalid deletion preview.');
         const plan = await persistence.deletionPlan(body.roots!);
-        answer(response, 200, { roots: plan.roots, fingerprint: plan.fingerprint, records: plan.records.length, tasks: plan.taskIds.length, replies: plan.affectedReplyInputIds.length, assets: plan.assetHashes.length });
+        answer(response, 200, { roots: plan.roots, fingerprint: plan.fingerprint, records: plan.records.length, tasks: plan.taskIds.length, replies: plan.affectedReplyInputIds.length, assets: plan.assetHashes.length, applications: plan.toolkitApplications.length });
       } else if (request.method === 'POST' && url.pathname === '/v1/knowledge/deletion/erase') {
         const body = await read() as { id?: string; roots?: string[]; fingerprint?: string };
         if (!body || typeof body !== 'object' || typeof body.id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(body.id) || !Array.isArray(body.roots) || typeof body.fingerprint !== 'string' || Object.keys(body).some(key => !['id', 'roots', 'fingerprint'].includes(key))) throw new ModelError('invalid_request', 'Invalid deletion request.');
