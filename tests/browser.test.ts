@@ -6,7 +6,7 @@ import { chromium, type Browser } from 'playwright-core';
 import { BrowserTools, type BrowserObservation } from '../apps/server/src/work/browser.ts';
 import { LocalTools } from '../apps/server/src/work/tools.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve, basename } from 'node:path';
 import { KnowledgeAssets } from '../apps/server/src/knowledge/assets.ts';
@@ -23,7 +23,9 @@ async function fixture() {
     }
     if (request.url === '/effect') { effects++; response.end('done'); return; }
     if (request.url === '/slow') return;
+    if (request.url === '/binary') { response.setHeader('content-disposition', 'attachment; filename="sample.bin"'); response.setHeader('content-type', 'application/octet-stream'); response.end(Buffer.from([0, 255, 33])); return; }
     response.setHeader('content-type', 'text/html');
+    if (request.url === '/download') { response.end('<title>Download</title><a href="/binary" download>Download sample</a>'); return; }
     if (request.url === '/popup') { response.end('<title>Popup launcher</title><a target="_blank" href="/nested">Open detail</a>'); return; }
     if (request.url === '/dialogs') { response.end(`<title>Dialogs</title><p id="result">Ready</p><button onclick="document.querySelector('p').textContent=confirm('Submit this item?')?'Accepted':'Dismissed'">Confirm</button><button onclick="document.querySelector('p').textContent=prompt('Label?')??'Cancelled'">Prompt</button><button onclick="if(confirm('Submit this item?'))document.querySelector('p').textContent=confirm('Submit this item?')?'Twice':'Once'">Two dialogs</button>`); return; }
     if (request.url === '/upload') { response.end(`<title>Upload fixture</title><p>Choose a file</p><input type="file" aria-label="Attachment" onchange="this.files[0].arrayBuffer().then(bytes=>fetch('/uploaded',{method:'POST',body:bytes})).then(()=>document.querySelector('p').textContent='Uploaded')">`); return; }
@@ -47,6 +49,40 @@ async function fixture() {
   } };
 }
 const observation = (value: unknown) => value as BrowserObservation;
+
+test('browser downloads save verified bytes to a new workspace file without overwriting or crossing tasks', { timeout: 30000 }, async () => {
+  const f = await fixture(), directory = await mkdtemp(join(tmpdir(), 'Ada browser '));
+  const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
+  const tools = new LocalTools(directory, undefined, f.tools), signal = new AbortController().signal;
+  try {
+    await tools.prepare('download', 'browser_open', { url: `${f.url}/download` });
+    const opened = observation((await f.run('download', 'browser_open', { url: `${f.url}/download` })).value);
+    const arriving = f.browsers[0]!.contexts()[0]!.pages()[0]!.waitForEvent('download');
+    const clicked = await f.run('download', 'browser_act', { observation: opened.id, target: opened.targets[0]!.id, action: 'click' });
+    assert.equal(clicked.outcome, 'succeeded'); await arriving;
+    const current = observation((await f.run('download', 'browser_observe', { offset: 0 })).value);
+    assert.equal(current.downloads.length, 1); const download = current.downloads[0]!;
+    assert.equal(download.suggestedName, 'sample.bin'); assert.equal(download.url, `${f.url}/binary`);
+    const args = { download: download.id, path: 'received.bin' };
+    assert.equal((await tools.browser(persistence, 'download', 'browser_download', args, signal, async () => false)).outcome, 'cancelled');
+    const result = await tools.browser(persistence, 'download', 'browser_download', args, signal, async () => true);
+    assert.equal(result.outcome, 'succeeded', JSON.stringify(result.value));
+    const file = (result.value as { file: { path: string; hash: string; bytes: number } }).file;
+    assert.equal(await tools.workspace('download').verify(file), true);
+    assert.deepEqual(await readFile(await tools.workspace('download').path('received.bin')), Buffer.from([0, 255, 33]));
+    await writeFile(await tools.workspace('download').path('received.bin'), 'Preserve this file');
+    assert.notEqual((await tools.browser(persistence, 'download', 'browser_download', args, signal, async () => true)).outcome, 'succeeded');
+    assert.equal(await readFile(await tools.workspace('download').path('received.bin'), 'utf8'), 'Preserve this file');
+    await f.run('other', 'browser_open', { url: f.url });
+    assert.equal((await tools.browser(persistence, 'other', 'browser_download', args, signal, async () => true)).outcome, 'failed');
+    await f.tools.close('download');
+    assert.deepEqual(await readFile(await tools.workspace('download').path('received.bin'), 'utf8'), 'Preserve this file');
+  } finally {
+    await tools.close(); await persistence.close(); await f.close();
+    assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada browser '));
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
 
 test('popup tabs stay task-owned and switching tabs invalidates old target identities', { timeout: 30000 }, async () => {
   const f = await fixture();

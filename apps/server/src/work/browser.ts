@@ -1,5 +1,5 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { type Browser, type BrowserContext, type Page, type Frame, type ElementHandle } from 'playwright-core';
+import { type Browser, type BrowserContext, type Page, type Frame, type ElementHandle, type Download } from 'playwright-core';
 import type { ToolSchema } from '../models/request.ts';
 import type { ToolExecution } from './tools.ts';
 import { launchOwnedBrowser, type OwnedBrowser } from './browser-owner.ts';
@@ -17,16 +17,18 @@ export const browserTools = [
   }, ['observation', 'target', 'action']),
   tool('browser_close', 'Close this task\'s browser and discard its temporary session.', {}),
   tool('browser_upload', 'Choose a workspace file for an observed file input. Use its SHA-256 hash from inspect_file. The exact verified bytes are supplied to the page, which may upload them immediately. Verify the page result before claiming submission. Run alone.', { observation: string, target: string, path: string, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' } }),
+  tool('browser_download', 'Save a download from this task browser to a new workspace path. Use an identity from the observed downloads list. Waits for download completion and verifies the saved bytes, up to 20 MB. Never replaces an existing file. Run alone.', { download: string, path: string }),
 ];
 export const browserToolNames = new Set(browserTools.map(tool => tool.function.name));
 type Target = { handle: ElementHandle<HTMLElement | SVGElement>; fingerprint: string };
 type DialogPolicy = { type: string; message: string; action: 'accept' | 'dismiss'; text?: string };
 type DialogReceipt = { page: string; type: string; message: string; action: 'accept' | 'dismiss'; matched: boolean; completed: boolean };
-type Session = { browser: Browser; close(): Promise<void>; context: BrowserContext; page: Page; pages: Map<string, Page>; id: string; observation?: string; url?: string; frame?: Frame; frameUrl?: string; frames: Map<string, Frame>; targets: Map<string, Target>; dialogPolicy?: DialogPolicy; dialogs: DialogReceipt[]; pendingDialogs: Set<Promise<void>> };
+type Session = { browser: Browser; close(): Promise<void>; context: BrowserContext; page: Page; pages: Map<string, Page>; downloads: Map<string, { page: string; download: Download }>; id: string; observation?: string; url?: string; frame?: Frame; frameUrl?: string; frames: Map<string, Frame>; targets: Map<string, Target>; dialogPolicy?: DialogPolicy; dialogs: DialogReceipt[]; pendingDialogs: Set<Promise<void>> };
 export type BrowserObservation = {
   id: string; session: string; observedAt: string; url: string; title: string; text: string;
   dialogs: DialogReceipt[];
   page: string; pages: { id: string; url: string }[];
+  downloads: { id: string; page: string; url: string; suggestedName: string }[];
   targets: { id: string; tag: string; role: string; name: string; type: string; value?: string; options?: { value: string; label: string; selected: boolean; disabled: boolean }[]; optionCount?: number; files?: { name: string; bytes: number; mediaType: string }[] }[]; targetsTruncated: boolean;
   targetRange: { start: number; end: number; total: number; next: number | null };
   frames: { id: string; url: string; name: string; parent: string | null }[]; frame: string; topLevelUrl: string; scope: 'main-frame' | 'frame'; screenshotScope: 'viewport';
@@ -71,12 +73,13 @@ export class BrowserTools {
     const launched = await this.launch(), owned = 'browser' in launched ? launched : { browser: launched, close: () => launched.close() };
     const { browser } = owned;
     try {
-      const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: false, serviceWorkers: 'block' });
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true, serviceWorkers: 'block' });
       context.setDefaultTimeout(10_000); context.setDefaultNavigationTimeout(30_000);
       const page = await context.newPage();
-      const session: Session = { browser, close: () => owned.close(), context, page, pages: new Map(), id: randomUUID(), targets: new Map(), frames: new Map(), dialogs: [], pendingDialogs: new Set() };
+      const session: Session = { browser, close: () => owned.close(), context, page, pages: new Map(), downloads: new Map(), id: randomUUID(), targets: new Map(), frames: new Map(), dialogs: [], pendingDialogs: new Set() };
       const attach = (page: Page) => {
         const id = randomUUID(); session.pages.set(id, page);
+        page.on('download', download => session.downloads.set(randomUUID(), { page: id, download }));
         page.on('close', () => { session.pages.delete(id); if (session.page === page) invalidate(session); });
         page.on('dialog', dialog => {
           const policy = session.dialogPolicy;
@@ -143,6 +146,7 @@ export class BrowserTools {
       for (const [id, value] of session.frames) if (!liveFrames.includes(value)) session.frames.delete(id);
       const observation: BrowserObservation = { id: randomUUID(), session: session.id, observedAt: new Date().toISOString(), url: frameUrl, topLevelUrl: url, frame: frameId(session, frame), title, text, targets,
         page: [...session.pages].find(([, value]) => value === page)![0], pages: [...session.pages].filter(([, value]) => !value.isClosed()).map(([id, value]) => ({ id, url: value.url() })),
+        downloads: [...session.downloads].map(([id, { page, download }]) => ({ id, page, url: download.url(), suggestedName: download.suggestedFilename() })),
         dialogs: session.dialogs.map(dialog => ({ ...dialog })), targetsTruncated: targetOffset > 0 || visibleCount > 200,
         targetRange: { start: targetOffset, end: targetOffset + targets.length, total: visibleCount, next: targetOffset + targets.length < visibleCount ? targetOffset + targets.length : null },
         frames: liveFrames.map(item => ({ id: frameId(session, item), url: item.url(), name: item.name(), parent: item.parentFrame() ? frameId(session, item.parentFrame()!) : null })), scope: frame === page.mainFrame() ? 'main-frame' : 'frame', screenshotScope: 'viewport' };
@@ -152,7 +156,8 @@ export class BrowserTools {
   }
   async execute(taskId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>,
     retain: (observation: BrowserObservation, screenshot: Buffer) => Promise<unknown>,
-    resolveUpload?: (path: string, hash: string) => Promise<{ name: string; mimeType: string; buffer: Buffer }>): Promise<ToolExecution> {
+    resolveUpload?: (path: string, hash: string) => Promise<{ name: string; mimeType: string; buffer: Buffer }>,
+    saveDownload?: (path: string, bytes: Buffer) => Promise<unknown>): Promise<ToolExecution> {
     let dispatched = false, closing: Promise<void> | undefined;
     const cancel = () => { closing ??= this.close(taskId); void closing.catch(() => {}); };
     signal.addEventListener('abort', cancel, { once: true });
@@ -167,6 +172,24 @@ export class BrowserTools {
         if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Use an HTTP(S) URL without embedded credentials.');
       } else if (!this.sessions.has(taskId)) throw new Error('This task has no live browser. Open a fresh session; prior target identities cannot be reused.');
       const session = await this.session(taskId); signal.throwIfAborted();
+      if (name === 'browser_download') {
+        const entry = session.downloads.get(args.download as string);
+        if (!entry || !saveDownload) throw new Error('Choose a download from this task browser.');
+        if (!await authorize() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before saving the download.' } };
+        const stream = await entry.download.createReadStream();
+        if (!stream) throw new Error('The browser download is unavailable.');
+        const chunks: Buffer[] = []; let bytes = 0;
+        try {
+          for await (const chunk of stream) {
+            signal.throwIfAborted(); bytes += chunk.length;
+            if (bytes > 20_000_000) throw new Error('This download exceeds 20 MB. Use a chunked file adapter.');
+            chunks.push(Buffer.from(chunk));
+          }
+        } finally { stream.destroy(); }
+        signal.throwIfAborted(); dispatched = true;
+        const file = await saveDownload(args.path as string, Buffer.concat(chunks));
+        return { outcome: 'succeeded', released: true, value: { download: args.download, sourceUrl: entry.download.url(), file, goalVerified: false } };
+      }
       let target: Target | undefined, upload: Awaited<ReturnType<NonNullable<typeof resolveUpload>>> | undefined;
       const acts = name === 'browser_act' || name === 'browser_upload';
       if (acts) {

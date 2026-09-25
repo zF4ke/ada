@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, open, readdir, readFile, realpath, rename, unlink } from 'node:fs/promises';
+import { link, lstat, mkdir, open, readdir, readFile, realpath, rename, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Resource } from '../../../../packages/protocol/src/work.ts';
 
@@ -53,6 +53,22 @@ export class WorkspaceFiles {
   }
   async inspect(name: string, signal?: AbortSignal): Promise<FileReference> {
     const bytes = await this.bytes(name, signal); return { path: name, hash: digest(bytes), bytes: bytes.length };
+  }
+  async createBinary(name: string, bytes: Buffer, signal: AbortSignal): Promise<FileReference> {
+    signal.throwIfAborted();
+    if (bytes.length > 20_000_000) throw new Error('Choose a file up to 20 MB.');
+    const path = await this.path(name); await mkdir(dirname(path), { recursive: true });
+    const temporary = join(dirname(path), `.ada-${randomUUID()}.tmp`);
+    try {
+      const file = await open(temporary, 'wx');
+      try { await file.writeFile(bytes); await file.sync(); } finally { await file.close(); }
+      signal.throwIfAborted();
+      // Publish without replacing an existing path, even if another writer created it while staging.
+      await link(temporary, path);
+      const observed = await this.inspect(name, signal);
+      if (observed.hash !== digest(bytes)) throw new Error('Downloaded file verification failed after writing.');
+      return observed;
+    } finally { await unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; }); }
   }
   async verifiedBytes(name: string, expectedHash: string, signal?: AbortSignal) {
     if (!/^[a-f0-9]{64}$/.test(expectedHash)) throw new Error('Use the file hash from an observed file inspection.');

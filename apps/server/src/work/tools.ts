@@ -62,7 +62,7 @@ export class LocalTools {
     if (name === 'create_checkpoint') return [{ key: 'checkpoints', mode: 'write' }];
     if (name === 'inspect_image') return [{ key: `knowledge/image/${encodeURIComponent(args.recordId as string)}`, mode: 'read' }];
     if (screenToolNames.has(name)) return [{ key: 'local', mode: name === 'screen_act' ? 'write' : 'read' }];
-    if (browserToolNames.has(name)) return [{ key: 'local', mode: 'read' }, { key: `browser/${taskId}`, mode: 'write' }, ...(name === 'browser_upload' ? [await files.resource(args.path as string, 'read')] : [])];
+    if (browserToolNames.has(name)) return [{ key: 'local', mode: 'read' }, { key: `browser/${taskId}`, mode: 'write' }, ...(['browser_upload', 'browser_download'].includes(name) ? [await files.resource(args.path as string, name === 'browser_download' ? 'write' : 'read')] : [])];
     if (name === 'import_sources') return [await files.resource(args.path as string, 'read'), { key: `knowledge/import/${encodeURIComponent(args.namespace as string)}`, mode: 'write' }];
     if (name === 'run_shell') return [{ key: 'local', mode: 'write' }];
     if (name === 'finish_task') {
@@ -109,7 +109,7 @@ export class LocalTools {
       const buffer = await this.workspace(taskId).verifiedBytes(path, hash, signal);
       const types: Record<string, string> = { '.pdf': 'application/pdf', '.txt': 'text/plain', '.md': 'text/markdown', '.csv': 'text/csv', '.json': 'application/json', '.zip': 'application/zip' };
       return { name: basename(path), mimeType: imageMediaType(buffer) ?? types[extname(path).toLowerCase()] ?? 'application/octet-stream', buffer };
-    });
+    }, (path, bytes) => this.workspace(taskId).createBinary(path, bytes, signal));
   }
   async importImage(persistence: Persistence, taskId: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>): Promise<ToolExecution> {
     const path = await this.workspace(taskId).path(args.path as string), stat = await lstat(path);
