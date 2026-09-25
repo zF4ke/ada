@@ -10,6 +10,7 @@ import { LocalTools } from '../apps/server/src/work/tools.ts';
 import { ToolkitPrograms } from '../apps/server/src/toolkit/programs.ts';
 import type { ToolkitManifest } from '../packages/protocol/src/toolkit.ts';
 import { validateResponse } from '../apps/server/src/toolkit/manifest.ts';
+import { WindowsProcess } from '../apps/server/src/work/process.ts';
 
 const program = `let text=''; for await (const chunk of process.stdin) text+=chunk;
 const {input,state}=JSON.parse(text); const total=state.total+input.amount;
@@ -107,4 +108,43 @@ test('unreleased execution stays uncertain and never publishes state', async () 
     assert.equal(result.outcome, 'uncertain'); assert.equal(result.released, false); assert.deepEqual(await f.persistence.toolkit('list'), []);
     assert.throws(() => validateResponse({ ...manifest, actions: [{ ...manifest.actions[0]!, output: {} }] }, 'add', { state: { total: 0 }, events: [] }), /invalid/);
   } finally { await f.close(); }
+});
+
+test('Stop cancels an active toolkit process and releases competing work without committing its state', { timeout: 30000 }, async () => {
+  const f = await fixture(), abort = new AbortController();
+  let started!: () => void;
+  const running = new Promise<void>(resolve => { started = resolve; });
+  const process = new WindowsProcess();
+  const runner = new ToolkitPrograms(f.directory, { run: (request, signal, authorize) => process.run(request, signal, authorize, (_channel, text) => { if (text.includes('ready')) started(); }) });
+  let pending: ReturnType<ToolkitPrograms['execute']> | undefined;
+  try {
+    const original = await f.files.read('counter.mjs');
+    const waitingProgram = program.replace('const total=state.total+input.amount;', "if(input.amount===99){console.log('ready');await new Promise(()=>setInterval(()=>{},1000));} const total=state.total+input.amount;");
+    await f.files.write('counter.mjs', waitingProgram, original.hash, abort.signal);
+    assert.equal((await f.run('register_toolkit', { manifestPath: 'manifest.json', expectedRevision: null })).outcome, 'succeeded');
+    const state = (await f.persistence.toolkit('state', manifest.id))!;
+    const args = { application: manifest.id, releaseId: state.releaseId, expectedRevision: state.revision, action: 'add', input: { amount: 99 } };
+    const attempt = await f.admit('toolkit_action', args);
+    pending = runner.execute(f.persistence, f.claim, attempt.id, 'toolkit_action', args, abort.signal);
+    await running;
+    const otherId = randomUUID();
+    await f.persistence.work('apply', { kind: 'start', commandId: randomUUID(), taskId: otherId, goal: 'Add two to the existing counter.', model: 'fixture' });
+    const otherClaim = (await f.persistence.work('claim', []))!;
+    assert.equal(otherClaim.taskId, otherId);
+    const otherArgs = { ...args, input: { amount: 2 } }, resources = await f.tools.prepare(otherId, 'toolkit_action', otherArgs);
+    const request = { id: randomUUID(), effectKey: randomUUID(), adapter: 'toolkit_action', request: otherArgs, resources };
+    await assert.rejects(f.persistence.work('admit', otherClaim, request, randomUUID()), /resource_conflict/);
+    const task = (await f.persistence.work('task', f.taskId))!;
+    await f.persistence.work('apply', { kind: 'stop', commandId: randomUUID(), taskId: task.id, revision: task.revision });
+    abort.abort();
+    const result = await pending;
+    assert.equal(result.outcome, 'cancelled'); assert.equal(result.released, true);
+    assert.deepEqual((await f.persistence.toolkit('state', manifest.id))?.state, { total: 0 });
+    assert.deepEqual(await f.persistence.toolkit('events', manifest.id), []);
+    const next = (await f.persistence.work('admit', otherClaim, request, randomUUID())).attempt;
+    const resumed = await f.tools.toolkit(f.persistence, otherClaim, next.id, 'toolkit_action', otherArgs, new AbortController().signal);
+    assert.equal(resumed.outcome, 'succeeded', JSON.stringify(resumed.result));
+    assert.deepEqual((await f.persistence.toolkit('state', manifest.id))?.state, { total: 2 });
+    assert.deepEqual(await readdir(join(f.directory, 'toolkit-runs')), []);
+  } finally { abort.abort(); await pending; await f.close(); }
 });
