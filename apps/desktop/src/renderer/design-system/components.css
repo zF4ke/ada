@@ -16,11 +16,6 @@
 }
 .icon-button:hover:enabled { background: var(--control-hover); color: var(--control-hover-foreground); }
 .icon-button:active:enabled { transform: scale(.90); }
-.text-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 28px; padding: 4px 10px; font-size: 12px; color: var(--text-body); background: var(--control-hover); border: 1px solid var(--border-divider); border-radius: var(--radius-control); transition: background var(--motion-fast), transform var(--motion-press); }
-.text-button .ui-icon { width: 14px; height: 14px; }
-.text-button:hover:enabled { background: var(--selection-fill); color: var(--text-primary); }
-.text-button:active:enabled { transform: scale(.96); }
-.text-button:disabled { color: var(--control-disabled-foreground); background: var(--control-disabled); }
 .icon-button-primary { border-color: var(--action-border); color: var(--text-action); background: var(--action-fill); box-shadow: var(--action-shadow); }
 .icon-button-primary:hover:enabled { background: var(--action-hover); color: var(--text-action); box-shadow: var(--action-hover-shadow); }
 .icon-button:disabled { background: var(--control-disabled); color: var(--control-disabled-foreground); border-color: var(--control-disabled-border); box-shadow: none; }

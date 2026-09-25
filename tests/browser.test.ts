@@ -38,17 +38,44 @@ async function fixture() {
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const browsers: Browser[] = [], captures: BrowserObservation[] = [];
-  const tools = new BrowserTools(async () => { const browser = await chromium.launch({ channel: 'msedge', headless: true }); browsers.push(browser); return browser; });
+  const browsers: Browser[] = [], captures: BrowserObservation[] = [], visibleRequests: boolean[] = [];
+  const tools = new BrowserTools(async visible => { visibleRequests.push(Boolean(visible)); const browser = await chromium.launch({ channel: 'msedge', headless: true }); browsers.push(browser); return browser; });
   const run = (task: string, name: string, args: Record<string, unknown>, signal = new AbortController().signal, authorize = async () => true) =>
     tools.execute(task, name, args, signal, authorize, async (observation, screenshot) => {
       assert.equal(screenshot.subarray(1, 4).toString(), 'PNG'); captures.push(observation); return { retained: observation.id };
     });
-  return { tools, run, captures, browsers, uploads, url, effects: () => effects, async close() {
+  return { tools, run, captures, browsers, visibleRequests, uploads, url, effects: () => effects, async close() {
     await tools.closeAll(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
   } };
 }
 const observation = (value: unknown) => value as BrowserObservation;
+
+test('browser handoff preserves only its own session, suspends observations and resumes after owner continuation', { timeout: 30000 }, async () => {
+  const f = await fixture();
+  try {
+    await f.run('owner', 'browser_open', { url: f.url });
+    const prior = f.browsers[0]!.contexts()[0]!;
+    await prior.addCookies([{ name: 'owner-session', value: 'fixture-only', url: f.url }]);
+    await prior.pages()[0]!.evaluate(() => localStorage.setItem('fixture-setting', 'retained'));
+    const captures = f.captures.length;
+    const handoff = await f.run('owner', 'browser_handoff', { url: f.url, reason: 'Complete fixture sign-in.' });
+    assert.equal(handoff.outcome, 'succeeded'); assert.deepEqual(f.visibleRequests, [false, true]);
+    assert.equal(f.browsers[0]!.isConnected(), false);
+    const owner = f.browsers[1]!.contexts()[0]!;
+    assert.equal((await owner.cookies()).find(cookie => cookie.name === 'owner-session')?.value, 'fixture-only');
+    assert.equal(await owner.pages()[0]!.evaluate(() => localStorage.getItem('fixture-setting')), 'retained');
+    assert.equal(f.captures.length, captures, 'Handoff retains no screenshot or entered content');
+    assert.equal((await f.run('owner', 'browser_observe', { offset: 0 })).outcome, 'failed');
+    assert.equal((await f.run('owner', 'browser_open', { url: `${f.url}/nested` })).outcome, 'failed');
+    await owner.pages()[0]!.evaluate(() => { document.querySelector('p')!.textContent = 'Owner completed the interaction'; });
+    await f.tools.showOwner('owner'); f.tools.resumeOwner('owner');
+    const resumed = observation((await f.run('owner', 'browser_observe', { offset: 0 })).value);
+    assert.match(resumed.text, /Owner completed/);
+    assert.equal(f.visibleRequests.length, 2, 'Continuation uses the owner browser without replacing its session');
+    await f.tools.close('owner'); assert.equal(f.browsers[1]!.isConnected(), false);
+    await assert.rejects(f.tools.showOwner('owner'), /closed/);
+  } finally { await f.close(); }
+});
 
 test('browser downloads save verified bytes to a new workspace file without overwriting or crossing tasks', { timeout: 30000 }, async () => {
   const f = await fixture(), directory = await mkdtemp(join(tmpdir(), 'Ada browser '));

@@ -55,6 +55,8 @@ export class LocalTools {
   private readonly validators = new Map(workTools.map(schema => [schema.function.name, new Ajv({ strict: false }).compile(schema.function.parameters)]));
   constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly browsers = new BrowserTools(), private readonly screen = new ScreenTools(), private checkpoints?: Checkpoints) {}
   async close() { this.screen.retainOnly(new Set()); await this.browsers.closeAll(); }
+  resumeBrowserOwner(taskId: string) { this.browsers.resumeOwner(taskId); }
+  showBrowserOwner(taskId: string) { return this.browsers.showOwner(taskId); }
   async retainBrowsers(taskIds: Set<string>) { this.screen.retainOnly(taskIds); await this.browsers.retainOnly(taskIds); }
   workspace(taskId: string) { return new WorkspaceFiles(join(this.directory, 'workspaces', taskId)); }
   async prepare(taskId: string, name: string, args: Record<string, unknown>): Promise<Resource[]> {

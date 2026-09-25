@@ -145,6 +145,10 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         }
       } else if (request.method === 'GET' && url.pathname === '/v1/toolkit') {
         answer(response, 200, await new ToolkitPrograms(dataDirectory).catalog(persistence));
+      } else if (request.method === 'POST' && url.pathname === '/v1/tasks/browser') {
+        const body = await read() as { taskId?: string };
+        if (!body || typeof body.taskId !== 'string') throw new ModelError('invalid_request', 'Invalid task.');
+        await services.work.showBrowser(body.taskId); answer(response, 200, { shown: true });
       } else if (request.method === 'GET' && url.pathname === '/v1/toolkit/view') {
         answer(response, 200, await new ToolkitPrograms(dataDirectory).view(persistence, url.searchParams.get('application') ?? '', url.searchParams.get('release') ?? ''));
       } else if (request.method === 'POST' && url.pathname === '/v1/toolkit/action') {

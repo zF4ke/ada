@@ -86,6 +86,7 @@ export type DesktopBridge = {
   modelAttempt(id: string): Promise<ModelAttempt | null>;
   cancelModel(id: string): Promise<void>;
   controlTask(id: string, revision: number, kind: 'stop' | 'pause' | 'resume'): Promise<void>;
+  showTaskBrowser(id: string): Promise<void>;
   subscribe(listener: (state: DesktopState) => void): () => void;
 };
 

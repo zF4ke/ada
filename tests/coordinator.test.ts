@@ -13,6 +13,9 @@ import { LocalTools } from '../apps/server/src/work/tools.ts';
 import { WindowsProcess } from '../apps/server/src/work/process.ts';
 import type { ChatMessage, ToolSchema } from '../apps/server/src/models/request.ts';
 import type { KnowledgeOffer } from '../packages/protocol/src/activation.ts';
+import { BrowserTools } from '../apps/server/src/work/browser.ts';
+import { chromium } from 'playwright-core';
+import { createServer } from 'node:http';
 
 type Invocation = { id: string; model: string; messages: ChatMessage[]; tools?: ToolSchema[] };
 type Proposal = NonNullable<ModelAttempt['tools']>[number];
@@ -22,13 +25,13 @@ function response(request: Invocation, tools: Proposal[]): ModelAttempt {
     continuation: { role: 'assistant', content: null, tool_calls: tools.map(tool => ({ id: tool.id, type: 'function', function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } })) } };
 }
 const proposal = (name: string, args: Record<string, unknown>): Proposal => ({ id: randomUUID(), name, arguments: args });
-async function fixture(respond: (request: Invocation, signal?: AbortSignal) => Promise<ModelAttempt>, retryDelay = () => 5, contextWindow?: number) {
+async function fixture(respond: (request: Invocation, signal?: AbortSignal) => Promise<ModelAttempt>, retryDelay = () => 5, contextWindow?: number, browsers?: BrowserTools) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada coordinator '));
   const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
   const attempts = new Map<string, ModelAttempt>(), faults: unknown[] = [];
   const models = { async invoke(raw: unknown, signal?: AbortSignal) { const request = raw as Invocation; const result = await respond(request, signal); attempts.set(request.id, result); return result; },
     async attempt(id: string) { return attempts.get(id); }, cancel() {}, async contextWindow() { return contextWindow; } };
-  const work = new WorkCoordinator(persistence, models, new LocalTools(directory, new WindowsProcess(resolve('dist/server/AdaJob.exe'))), 4, retryDelay);
+  const work = new WorkCoordinator(persistence, models, new LocalTools(directory, new WindowsProcess(resolve('dist/server/AdaJob.exe')), browsers), 4, retryDelay);
   work.on('fault', error => faults.push(error)); await work.initialize();
   return { directory, persistence, work, faults, async close() {
     await work.close(); await persistence.close();
@@ -45,6 +48,68 @@ function lastTool(request: Invocation): { operationId: string; outcome: string; 
   const message = request.messages.filter(message => message.role === 'tool').at(-1);
   return message ? JSON.parse(message.content as string) : undefined;
 }
+
+test('browser owner handoff waits without model polling and only resumes with current owner intent', { timeout: 30000 }, async () => {
+  const server = createServer((_request, response) => { response.setHeader('Content-Type', 'text/html'); response.end('<title>Owner fixture</title><p>Ready</p>'); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address(); if (!address || typeof address === 'string') throw new Error('No fixture port');
+  let calls = 0, observed: string | undefined;
+  const browsers = new BrowserTools(async () => chromium.launch({ channel: 'msedge', headless: true }));
+  const f = await fixture(async request => {
+    calls++;
+    if (calls > 6) throw new Error(`Unexpected continuation: ${JSON.stringify(lastTool(request))}`);
+    const prior = lastTool(request);
+    if (prior?.result?.scope === 'main-frame') observed = prior.operationId;
+    const offer = (JSON.parse(request.messages.at(-1)!.content as string) as { knowledge: { knowledgeOffer?: KnowledgeOffer } }).knowledge.knowledgeOffer;
+    if (offer) return response(request, [proposal('select_knowledge', { offerId: offer.id,
+      selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Inspect the resumed page evidence.' })), exclusions: [],
+      reviews: offer.changes.map(item => ({ sequence: item.sequence, disposition: 'applicable', reason: 'The browser observation belongs to this task.' })), gaps: [] })]);
+    if (calls === 1) return response(request, [proposal('browser_handoff', { url: `http://127.0.0.1:${address.port}`, reason: 'Complete the fixture interaction.' })]);
+    if (calls === 2) return response(request, [proposal('browser_observe', { offset: 0 })]);
+    return response(request, [proposal('finish_task', { summary: 'Verified the continued page.', files: [], evidence: [observed!] })]);
+  }, undefined, undefined, browsers);
+  try {
+    const command = start('Wait for the owner before inspecting the browser'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting');
+    const waiting = (await f.persistence.work('task', command.taskId))!;
+    assert.ok((waiting.continuation as { browserOwner?: string }).browserOwner);
+    await f.work.showBrowser(command.taskId); await f.work.refresh();
+    await new Promise(resolve => setTimeout(resolve, 150)); assert.equal(calls, 1);
+    await f.work.command({ kind: 'resume', commandId: randomUUID(), taskId: command.taskId, revision: waiting.revision });
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed').catch(async error => {
+      const task = await f.persistence.work('task', command.taskId);
+      throw new Error(`${String(error)}; calls=${calls}; status=${task?.status}; reason=${task?.waitReason}`);
+    });
+    assert.equal(calls, 4); assert.deepEqual(f.faults, []);
+    await assert.rejects(f.work.showBrowser(command.taskId), /not waiting/);
+  } finally { await f.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
+});
+
+test('Stop closes a browser held for owner interaction without another model call', { timeout: 30000 }, async () => {
+  const server = createServer((_request, response) => response.end('Owner interaction'));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address(); if (!address || typeof address === 'string') throw new Error('No fixture port');
+  const launched: Awaited<ReturnType<typeof chromium.launch>>[] = [];
+  const browsers = new BrowserTools(async () => {
+    const browser = await chromium.launch({ channel: 'msedge', headless: true }); launched.push(browser); return browser;
+  });
+  let calls = 0;
+  const f = await fixture(async request => {
+    calls++;
+    return response(request, [proposal('browser_handoff', { url: `http://127.0.0.1:${address.port}`, reason: 'Sign in.' })]);
+  }, undefined, undefined, browsers);
+  try {
+    const command = start('Wait for sign-in'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting');
+    const waiting = (await f.persistence.work('task', command.taskId))!;
+    await f.work.command({ kind: 'stop', commandId: randomUUID(), taskId: command.taskId, revision: waiting.revision });
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'stopped');
+    assert.equal(launched.length, 1); assert.equal(launched[0]!.isConnected(), false);
+    await f.work.refresh(); assert.equal(calls, 1);
+    await assert.rejects(f.work.showBrowser(command.taskId), /not waiting/);
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
+});
 
 test('runtime suspension finishes an admitted step, retains new work and honors Stop before resuming scheduling', async () => {
   let release!: () => void, entered!: () => void;

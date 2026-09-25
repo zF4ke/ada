@@ -16,6 +16,7 @@ let runtimeRestorations = 0;
 const runtimeReference = { id: randomUUID(), hash: 'a'.repeat(64) };
 const runtimeRecovery = { selection: { version: 1, current: runtimeReference, previous: null, provisional: true, checkpointId: randomUUID(), adoptedAt: new Date().toISOString() }, changes: [] };
 let toolkitRequests = 0;
+let browserOpenRequests = 0;
 let forbiddenRequests = 0;
 const toolkitHtml = await readFile('tests/fixtures/toolkit-view.html', 'utf8');
 const toolkitApp = { application: 'reading-list', releaseId: randomUUID(), revision: 1, name: 'Reading list', purpose: 'Track books and where you left off.', version: '1', stateSchema: { type: 'object' },
@@ -55,6 +56,7 @@ const server = createServer((request, response) => {
       runtimeRecovery.changes.push({ id: request.id, mode: 'restore', status: 'adopted', createdAt: new Date().toISOString() }); response.end('{}'); });
   }
   else if (path === '/v1/toolkit') response.end(JSON.stringify([toolkitApp]));
+  else if (path === '/v1/tasks/browser') { browserOpenRequests++; response.end('{"shown":true}'); }
   else if (path === '/v1/toolkit/view') response.end(JSON.stringify({ html: toolkitHtml, releaseId: toolkitApp.releaseId }));
   else if (path === '/forbidden') { forbiddenRequests++; response.end('{}'); }
   else if (path === '/v1/toolkit/action') {
@@ -540,6 +542,24 @@ try {
   await page.waitForTimeout(400);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/delegated-tasks.png' });
+  await page.getByRole('button', { name: /Prepare the reading report Waiting/ }).click();
+  const browserTask = { ...fixtureTask('Sign in to the research library'), continuation: { version: 1, browserOwner: randomUUID() },
+    waitReason: 'Sign in in the browser. Continue this task when you are done.' };
+  conversation.tasks.push(browserTask);
+  for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'task.changed', sequence: ++conversation.sequence, task: browserTask })}\n\n`);
+  await page.getByRole('button', { name: /Sign in to the research library Waiting/ }).click();
+  const openBrowser = page.getByRole('button', { name: 'Open browser', exact: true });
+  await page.keyboard.press('Tab');
+  await openBrowser.focus();
+  assert.equal(await openBrowser.evaluate(element => element.matches(':focus-visible')), true);
+  await openBrowser.press('Enter');
+  await page.waitForTimeout(200);
+  assert.equal(browserOpenRequests, 1);
+  const browserRow = page.locator('.task-row').filter({ has: openBrowser });
+  await browserRow.getByRole('button', { name: 'Continue task', exact: true }).waitFor();
+  await browserRow.getByRole('button', { name: 'Stop task', exact: true }).waitFor();
+  await openBrowser.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'tmp/desktop/browser-handoff.png' });
   await rail.getByRole('button', { name: 'Conversation', exact: true }).click();
   await page.getByRole('list', { name: 'Conversation', exact: true }).waitFor();
   assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');

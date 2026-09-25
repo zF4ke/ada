@@ -6,12 +6,12 @@ import { WindowsProcess } from './process.ts';
 export type OwnedBrowser = { browser: Browser; close(): Promise<void> };
 
 /** The host and browser enter an OS-owned job before either can execute. */
-export async function launchOwnedBrowser(host = join(__dirname, 'browser-host.cjs'), helper = join(__dirname, 'AdaJob.exe')): Promise<OwnedBrowser> {
+export async function launchOwnedBrowser(host = join(__dirname, 'browser-host.cjs'), helper = join(__dirname, 'AdaJob.exe'), visible = false): Promise<OwnedBrowser> {
   const stop = new AbortController();
   let buffer = '', settled = false, resolveEndpoint!: (value: string) => void, rejectEndpoint!: (error: Error) => void;
   const endpoint = new Promise<string>((resolve, reject) => { resolveEndpoint = resolve; rejectEndpoint = reject; });
   const timeout = setTimeout(() => { rejectEndpoint(new Error('The managed browser did not start in time.')); stop.abort(); }, 30_000);
-  const done = new WindowsProcess(helper, 64_000).run({ attempt: randomUUID(), executable: process.execPath, arguments: [host], cwd: dirname(host) }, stop.signal, async () => !stop.signal.aborted,
+  const done = new WindowsProcess(helper, 64_000).run({ attempt: randomUUID(), executable: process.execPath, arguments: [host, ...(visible ? ['--owner-visible'] : [])], cwd: dirname(host) }, stop.signal, async () => !stop.signal.aborted,
     (channel, text) => {
       if (channel !== 'stdout' || settled) return;
       buffer += text;

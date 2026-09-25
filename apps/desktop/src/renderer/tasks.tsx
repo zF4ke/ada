@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Task, TaskControl } from '../../../../packages/protocol/src/work.ts';
 import type { LocalState } from '../../../../packages/protocol/src/index.ts';
-import { Icon, IconButton, InlineNotice } from './design-system/components.tsx';
+import { Icon, IconButton, InlineNotice, TextButton } from './design-system/components.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
 import './tasks.css';
 
@@ -19,6 +19,7 @@ function TaskRow({ task, controls, onTarget, childrenByParent, depth = 0 }: { ta
   const canContinue = task.intent !== 'run' || task.status === 'waiting' || task.status === 'failed';
   const result = (task.continuation as { result?: { summary?: string; files?: { path: string }[] } } | null)?.result;
   const direct = (task.continuation as { directToolkit?: unknown; result?: { value?: { error?: string } } } | null);
+  const browserOwner = task.status === 'waiting' && Boolean((task.continuation as { browserOwner?: string } | null)?.browserOwner);
   async function control(kind: TaskControl['kind']) {
     setBusy(true); setError(undefined);
     try { await window.ada.controlTask(task.id, task.revision, kind); }
@@ -31,8 +32,9 @@ function TaskRow({ task, controls, onTarget, childrenByParent, depth = 0 }: { ta
         <span className="task-status">{pending ? `${pending.command.kind === 'stop' ? 'Stop' : pending.command.kind === 'pause' ? 'Pause' : 'Continue'} pending` : status(task)}</span>
       </>}>
       <div className="task-detail">
-        <p>{task.goal}</p>
+        {task.goal.includes('\n') && <p>{task.goal}</p>}
         {task.waitReason && <p className="task-wait">{task.waitReason}</p>}
+        {browserOwner && <TextButton icon="window" onClick={() => { void window.ada.showTaskBrowser(task.id).catch(error => setError(error instanceof Error ? error.message : 'Could not open the browser.')); }}>Open browser</TextButton>}
         {Boolean(direct?.directToolkit) && direct?.result?.value?.error && <InlineNotice tone="danger">{direct.result.value.error}</InlineNotice>}
         {complete && result?.summary && <p>{result.summary}</p>}
         {complete && result?.files?.length ? <ul className="task-files">{result.files.map(file => <li key={file.path}><Icon name="document" /><span>{file.path}</span></li>)}</ul> : null}

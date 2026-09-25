@@ -113,6 +113,7 @@ async function main() {
   ipcMain.handle('ada:model-attempt', (event, id: string) => { guard(event); return conversation.modelRequest(`/attempt?id=${encodeURIComponent(id)}`); });
   ipcMain.handle('ada:model-cancel', (event, id: string) => { guard(event); return conversation.modelRequest('/cancel', id, true); });
   ipcMain.handle('ada:task-control', (event, id: string, revision: number, kind: 'stop' | 'pause' | 'resume') => { guard(event); return conversation.controlTask(id, revision, kind); });
+  ipcMain.handle('ada:task-browser', (event, id: string) => { guard(event); return conversation.showTaskBrowser(id); });
   conversation.on('state', state => { if (!view.isDestroyed()) view.webContents.send('ada:state-change', state); });
   // Tray entry keeps a dismissed window discoverable even if the shortcut is occupied.
   tray = new Tray(join(__dirname, 'assets', 'ada.ico'));

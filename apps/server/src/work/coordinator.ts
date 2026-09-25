@@ -30,6 +30,7 @@ type Continuation = {
   joinChildren?: boolean;
   offerId?: string;
   directToolkit?: import('../../../../packages/protocol/src/toolkit.ts').ToolkitAction;
+  browserOwner?: string;
 };
 type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state' | 'contextWindow'>>;
 
@@ -95,6 +96,11 @@ export class WorkCoordinator extends EventEmitter {
     await this.cleanBrowsers(); await this.wakeChildren(); this.emit('change'); this.kick();
   }
   events(after: number) { return this.persistence.work('events', after); }
+  async showBrowser(taskId: string) {
+    const task = await this.persistence.work('task', taskId);
+    if (!task || task.status !== 'waiting' || task.intent !== 'run' || !continuation(task)?.browserOwner) throw new Error('This task is not waiting for browser interaction.');
+    return this.tools.showBrowserOwner(taskId);
+  }
   async command(command: TaskCommand) {
     if (this.closed || this.failure) throw new Error('Task scheduling is unavailable.');
     const changed = await this.persistence.work('apply', command);
@@ -159,10 +165,11 @@ export class WorkCoordinator extends EventEmitter {
     const task = (await this.persistence.work('task', claim.taskId))!;
     signal.throwIfAborted();
     const saved = continuation(task);
+    if (!saved || saved.browserOwner) this.tools.resumeBrowserOwner(task.id);
     if (!saved || saved.blocked && saved.stage === 'model') {
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages: saved?.messages ?? [] }); return;
     }
-    const state = { ...saved, resources: undefined, children: undefined, joinChildren: undefined };
+    const state = { ...saved, resources: undefined, children: undefined, joinChildren: undefined, browserOwner: undefined };
     if (state.directToolkit) { await this.directToolkitStep(task, claim, state, signal); return; }
     if (state.stage === 'model') await this.modelStep(task, claim, state, signal);
     else await this.toolStep(task, claim, state, signal);
@@ -252,7 +259,7 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];
-    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => selfChangeToolNames.has(proposal.name) || toolkitToolNames.has(proposal.name) || contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || screenToolNames.has(proposal.name) || ['revise_knowledge', 'import_sources', 'import_image', 'inspect_image', 'create_checkpoint', 'read_task_history', 'compact_task_context', 'browser_upload', 'browser_download'].includes(proposal.name))) {
+    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => selfChangeToolNames.has(proposal.name) || toolkitToolNames.has(proposal.name) || contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || screenToolNames.has(proposal.name) || ['revise_knowledge', 'import_sources', 'import_image', 'inspect_image', 'create_checkpoint', 'read_task_history', 'compact_task_context', 'browser_upload', 'browser_download', 'browser_handoff'].includes(proposal.name))) {
       for (const proposal of state.proposals!) messages.push({ role: 'tool', tool_call_id: proposal.id,
         content: JSON.stringify({ error: 'Use knowledge, image, screen, checkpoint, and coordination tools individually. This entire batch was rejected before dispatch.' }) });
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
@@ -428,6 +435,11 @@ export class WorkCoordinator extends EventEmitter {
       signal.throwIfAborted();
       if (!attempt.released || attempt.outcome === 'uncertain') return;
       messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ operationId: attempt.operationId, outcome: attempt.outcome, result: attempt.result }) });
+      if (proposal.name === 'browser_handoff' && attempt.outcome === 'succeeded') {
+        const result = attempt.result as { ownerHandoff: string; reason: string };
+        await this.advance(claim, 'waiting', { version: 1, step: randomUUID(), stage: 'model', messages, browserOwner: result.ownerHandoff }, `${result.reason} Continue this task when you are done in the browser.`);
+        return;
+      }
       if (proposal.name === 'finish_task' && attempt.outcome === 'succeeded') {
         try { await this.advance(claim, 'completed', { ...state, messages, result: attempt.result }); }
         catch (error) {

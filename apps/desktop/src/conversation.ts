@@ -91,6 +91,10 @@ export class ConversationClient extends EventEmitter {
     if (!response.ok) throw new Error('This application view is unavailable.');
     return response.json();
   }
+  async showTaskBrowser(taskId: string) {
+    const response = await this.request('/v1/tasks/browser', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ taskId }) });
+    if (!response.ok) throw new Error('That browser is closed. Continue the task to open a new session.');
+  }
   async toolkit() {
     const response = await this.request('/v1/toolkit');
     if (!response.ok) throw new Error('Could not load applications.');
