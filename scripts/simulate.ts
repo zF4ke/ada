@@ -3,10 +3,22 @@ import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { simulate, type SimulationResult } from './simulation/runner.ts';
 import { scenarios } from './simulation/scenarios.ts';
+import { simulateConversation } from './simulation/live.ts';
 declare const __ADA_BUILD__: { version: string; commit: string; sourceHash: string; node: string };
 
 async function main() {
   const option = (name: string) => { const index = process.argv.indexOf(name); if (index === -1) return undefined; const value = process.argv[index + 1]; if (!value || value.startsWith('--')) throw new Error(`Pass a value after ${name}.`); return value; };
+  if (process.argv.includes('--live')) {
+    const model = option('--model'); if (!model) throw new Error('Choose the exact enabled subscription model with --model.');
+    const history = Number(option('--history') ?? 20), repetitions = Number(option('--repeat') ?? 1), seed = Number(option('--seed') ?? 73), timeoutMs = Number(option('--timeout-ms') ?? 180000);
+    if (![history, repetitions, seed, timeoutMs].every(Number.isSafeInteger) || history < 0 || history > 100000 || repetitions < 1 || repetitions > 100 || timeoutMs < 1000 || timeoutMs > 600000) throw new Error('Invalid live simulation parameters.');
+    const directory = resolve('tmp/simulations', randomUUID()); await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'environment.json'), JSON.stringify({ build: __ADA_BUILD__, platform: process.platform, architecture: process.arch, mode: 'live', model, seed, history, repetitions }, null, 2));
+    const results = await simulateConversation(directory, { model, seed, history, repetitions, selected: option('--case'), timeoutMs });
+    console.log(JSON.stringify({ directory, pass: results.every(result => result.pass), cases: results.length }));
+    if (results.some(result => !result.pass)) process.exitCode = 1;
+    return;
+  }
   const size = option('--history'), sizes = size === undefined ? process.argv.includes('--long') ? [100, 1000, 10000] : [20] : [Number(size)];
   const selected = option('--case'), cases = selected ? scenarios.filter(scenario => scenario.id === selected) : scenarios;
   if (!cases.length || sizes.some(value => !Number.isSafeInteger(value) || value < 0 || value > 100_000)) throw new Error('Choose a known case and a history length from 0 to 100000.');

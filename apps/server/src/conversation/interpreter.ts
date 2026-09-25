@@ -90,16 +90,21 @@ export class ConversationInterpreter extends EventEmitter {
         !job.request!.messages.some(message => message.role === 'system' && message.content === toolCorrection)) {
         // Persist the correction marker and its request identity before another call.
         // Restart can resume this request but cannot replenish the correction allowance.
-        await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(),
-          messages: [...job.request!.messages, { role: 'system', content: toolCorrection },
-            { role: 'user', content: JSON.stringify({ toolValidationFailure: result.failure.toolFailure }) }] });
+        await this.correct(job, result.failure.toolFailure);
         this.emit('change'); return;
       }
       if (result.status !== 'complete' || !result.tools?.length || !result.continuation) throw new Error(result.error ?? 'Ada could not finish interpreting this message.');
       const commit = result.tools.find(tool => tool.name === 'interpret_input');
       if (commit) {
         if (result.tools.length !== 1) throw new Error('Interpretation and history retrieval must be separate steps.');
-        await this.persistence.interpretation('commit', job.commandId, job.attemptId!, commit.arguments.consequences, commit.arguments.knowledge);
+        try { await this.persistence.interpretation('commit', job.commandId, job.attemptId!, commit.arguments.consequences, commit.arguments.knowledge); }
+        catch (error) {
+          if (error instanceof Error && error.message === 'invalid_input' && await this.correct(job, {
+            kind: 'source-or-knowledge-validation', rejected: commit.arguments, sourceLength: job.content.length,
+            spans: spanDiagnostics(job.content, commit.arguments.consequences),
+          })) { this.emit('change'); return; }
+          throw error;
+        }
         await this.work.refresh();
       } else {
         const messages: ChatMessage[] = [...job.request!.messages, result.continuation as ChatMessage];
@@ -126,7 +131,25 @@ export class ConversationInterpreter extends EventEmitter {
       this.emit('change');
     }
   }
+  private async correct(job: InterpretationJob, diagnostic: unknown) {
+    if (job.request!.messages.some(message => message.role === 'system' && message.content === toolCorrection)) return false;
+    await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(),
+      messages: [...job.request!.messages, { role: 'system', content: toolCorrection },
+        { role: 'user', content: JSON.stringify({ toolValidationFailure: diagnostic }) }] });
+    return true;
+  }
   async suspend() { this.suspended = true; await this.running; }
   resumeScheduling() { this.suspended = false; this.kick(); }
   async close() { this.lifetime.abort(); await this.running; }
+}
+
+/** Suggest positions only for an exact, unique quotation. Never repair or commit model meaning. */
+function spanDiagnostics(source: string, raw: unknown) {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 64).flatMap((item, index) => {
+    const span = item?.span;
+    if (!span || typeof span.quote !== 'string' || !span.quote || source.slice(span.start, span.end) === span.quote) return [];
+    const start = source.indexOf(span.quote), unique = start >= 0 && source.indexOf(span.quote, start + 1) === -1;
+    return [{ consequenceIndex: index, exactQuoteFound: start >= 0, ...(unique ? { exactSpan: { start, end: start + span.quote.length } } : {}) }];
+  });
 }
