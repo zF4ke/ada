@@ -75,7 +75,21 @@ export async function simulate(directory: string, scenario: ScenarioId, historyL
   const nativeUUID = crypto.randomUUID; crypto.randomUUID = id;
   try {
     store = new ConversationStore(join(directory, 'ada.sqlite'));
-    const guidance = scenario === 'rare-guidance' || scenario === 'new-relevance' ? installGuidance() : undefined;
+    const guidance = scenario === 'rare-guidance' || scenario === 'new-relevance' || scenario === 'deletion-after-indexing' ? installGuidance() : undefined;
+    const experienceSetup = (() => {
+      if (scenario !== 'delayed-feedback') return undefined;
+      const spacing = source('Use wider spacing for this report.'), typeface = source('Use a serif typeface for this report.'), claim = start();
+      const activation = store!.context.accept(claim.taskId, select(store!.context.offer(claim.taskId, claim.revision)));
+      const attempt = admission(claim, activation.id); dispatch(claim, attempt.id);
+      store!.work.observe({ id: id(), attemptId: attempt.id, outcome: 'succeeded', released: true, result: { reportCreated: true } });
+      store!.work.advance(claim, 'completed', null, null);
+      const inspected = store!.experience.inspect(claim.taskId);
+      assert.ok(inspected.experience?.content.kind === 'experience');
+      assert.equal(inspected.experience.content.attribution, 'unassessed');
+      assert.deepEqual(inspected.experience.links.filter(link => link.role === 'choice'), []);
+      emit('experience.initial', { taskId: claim.taskId }, inspected);
+      return { spacing, typeface, claim, experience: inspected.experience };
+    })();
     const authoredInputs: { commandId: string; content: string }[] = [];
     for (let index = 0; index < historyLength; index++) {
       const input = { version: 1 as const, commandId: id(), conversationId: 'main' as const, content: `Synthetic run ${seed}, note ${index}: report example ${index % 19}. Café 日本語.` };
@@ -89,6 +103,37 @@ export async function simulate(directory: string, scenario: ScenarioId, historyL
       const received = store.snapshot().messages.map(({ commandId, content }) => ({ commandId, content }));
       emit('receipt.inspect', {}, { count: received.length, contentHash: hash(received) });
       assert.deepEqual(received, authoredInputs.map(({ commandId, content }) => ({ commandId, content })));
+    } else if (scenario === 'delayed-feedback') {
+      const { spacing, typeface, claim, experience } = experienceSetup!;
+      assert.equal(store.knowledge.inspect(experience.recordId)?.revisionId, experience.revisionId);
+      const feedback = source('The wider spacing helped this report. I have not decided about the typeface.');
+      assert.equal(experience.content.kind, 'experience');
+      if (experience.content.kind !== 'experience') throw new Error('Missing experience.');
+      const change: KnowledgeChange = { recordId: experience.recordId, revisionId: id(), baseRevisionId: experience.revisionId,
+        content: { ...experience.content, attribution: 'supported', summary: 'The owner found spacing useful for this report. Typeface remains unassessed.' },
+        links: [...experience.links, { role: 'derived_from', recordId: feedback.recordId, revisionId: feedback.revisionId },
+          { role: 'feedback', recordId: feedback.recordId, revisionId: feedback.revisionId }, { role: 'choice', recordId: spacing.recordId, revisionId: spacing.revisionId }] };
+      emit('experience.feedback', change, store.knowledge.commit({ id: id(), causeId: id(), changes: [change] }));
+      store.close(); store = new ConversationStore(join(directory, 'ada.sqlite'));
+      const history = store.knowledge.history(experience.recordId), current = store.experience.inspect(claim.taskId);
+      assert.equal(history.length, 2); assert.equal(history[0]!.content.kind === 'experience' && history[0]!.content.attribution, 'unassessed');
+      assert.deepEqual(current.experience?.links.filter(link => link.role === 'choice').map(link => link.recordId), [spacing.recordId]);
+      assert.equal(store.knowledge.history(typeface.recordId).length, 1);
+      for (const link of experience.links) assert.ok(store.knowledge.inspect(link.recordId, link.revisionId));
+      emit('experience.reopened', {}, current);
+    } else if (scenario === 'deletion-after-indexing') {
+      const { original, instruction, qualifier } = guidance!;
+      const before = store.search.query({ text: 'uncertainty' }); emit('knowledge.indexed', {}, before);
+      assert.ok(before.guidance.some(item => item.record.recordId === instruction.recordId));
+      const plan = store.deletionPlan([original.recordId]), deletionId = id();
+      emit('knowledge.erase', { deletionId, roots: plan.roots }, store.eraseKnowledge(deletionId, plan.roots, plan.fingerprint));
+      store.close(); store = new ConversationStore(join(directory, 'ada.sqlite'));
+      const after = store.search.query({ text: 'uncertainty' }); emit('knowledge.after-erasure', {}, after);
+      for (const record of [original, instruction, qualifier]) {
+        assert.equal(store.knowledge.inspect(record.recordId), undefined);
+        assert.ok(![...after.guidance, ...after.candidates].some(item => item.record.recordId === record.recordId));
+      }
+      assert.deepEqual(store.snapshot().messages.map(({ commandId, content }) => ({ commandId, content })), authoredInputs.map(({ commandId, content }) => ({ commandId, content })));
     } else if (scenario === 'rare-guidance' || scenario === 'new-relevance') {
       const { original, instruction, qualifier } = guidance!;
       if (scenario === 'new-relevance') {
