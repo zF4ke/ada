@@ -1,8 +1,10 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { promisify } from 'node:util';
 import { EventEmitter } from 'node:events';
 import { StringDecoder } from 'node:string_decoder';
 import { join } from 'node:path';
 import { access } from 'node:fs/promises';
+import { OwnedStdio } from '../work/owned-stdio.ts';
 
 export type RpcObject = Record<string, unknown>;
 export const record = (value: unknown): RpcObject => {
@@ -13,11 +15,11 @@ export class CodexRpcError extends Error {
   constructor(readonly code: number, readonly detail?: string) { super(`Codex request failed (${code}).`); }
 }
 type Pending = { resolve(value: unknown): void; reject(error: Error): void; clear(): void };
-type Launch = { executable: string; arguments: string[]; cwd: string; env?: NodeJS.ProcessEnv };
+type Launch = { executable: string; arguments: string[]; cwd: string; env?: NodeJS.ProcessEnv; owned?: boolean };
 
 /** Supported app-server JSON-RPC over stdio. It does not read or export Codex credentials. */
 export class CodexClient extends EventEmitter {
-  private readonly child: ChildProcessWithoutNullStreams;
+  private readonly child: ChildProcessWithoutNullStreams | OwnedStdio;
   private readonly pending = new Map<string, Pending>();
   private readonly inbound = new Set<string | number>();
   private sequence = 0;
@@ -27,7 +29,7 @@ export class CodexClient extends EventEmitter {
   private handler?: (method: string, params: RpcObject) => Promise<unknown>;
   constructor(launch: Launch) {
     super();
-    this.child = spawn(launch.executable, launch.arguments, { cwd: launch.cwd, env: launch.env, windowsHide: true, stdio: 'pipe' });
+    this.child = launch.owned ? new OwnedStdio(launch) : spawn(launch.executable, launch.arguments, { cwd: launch.cwd, env: launch.env, windowsHide: true, stdio: 'pipe' });
     const decoder = new StringDecoder('utf8');
     this.child.stdout.on('data', (bytes: Buffer) => {
       if (this.failure) return;
@@ -113,11 +115,16 @@ export class CodexClient extends EventEmitter {
 
 export async function codexExecutable() {
   const installed = join(process.env.LOCALAPPDATA ?? '', 'Programs/OpenAI/Codex/bin/codex.exe');
-  try { await access(installed); return installed; } catch { return 'codex'; }
+  try { await access(installed); return installed; } catch {
+    const result = await promisify(execFile)(join(process.env.SystemRoot ?? 'C:/Windows', 'System32/where.exe'), ['codex.exe'], { windowsHide: true });
+    const path = result.stdout.trim().split(/\r?\n/)[0];
+    if (!path) throw new Error('Codex is not installed.');
+    return path;
+  }
 }
 export async function launchCodex(cwd: string) {
   const env = { ...process.env };
-  delete env.OPENAI_API_KEY;
-  const client = new CodexClient({ executable: await codexExecutable(), arguments: ['app-server', '--stdio'], cwd, env });
+  for (const key of Object.keys(env)) if (key.toUpperCase() === 'OPENAI_API_KEY') delete env[key];
+  const client = new CodexClient({ executable: await codexExecutable(), arguments: ['app-server', '--stdio'], cwd, env, owned: true });
   try { await client.initialize(); return client; } catch (error) { await client.close(); throw error; }
 }

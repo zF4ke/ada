@@ -104,7 +104,7 @@ internal static class AdaJob
             output = Drain(stdoutRead, "stdout"); stdoutRead = IntPtr.Zero;
             errorOutput = Drain(stderrRead, "stderr"); stderrRead = IntPtr.Zero;
             IntPtr writer = stdinWrite; stdinWrite = IntPtr.Zero;
-            input = Task.Run(() => {
+            if (!request.duplex) input = Task.Run(() => {
                 using (FileStream stream = new FileStream(new SafeFileHandle(writer, true), FileAccess.Write)) {
                     byte[] bytes = Convert.FromBase64String(request.input ?? "");
                     try { stream.Write(bytes, 0, bytes.Length); } catch (IOException) { /* Child closed input. */ }
@@ -120,13 +120,26 @@ internal static class AdaJob
             }
             Close(ref process.Thread);
             Task.Run(() => {
-                try { string next; do { next = Console.ReadLine(); } while (next != null && next != "cancel"); Cancel(); }
+                try {
+                    if (request.duplex) {
+                        using (FileStream stream = new FileStream(new SafeFileHandle(writer, true), FileAccess.Write)) {
+                            string next;
+                            while ((next = Console.ReadLine()) != null && next != "cancel") {
+                                InputFrame frame = Json.Deserialize<InputFrame>(next);
+                                if (frame == null || frame.kind != "input" || frame.data == null) throw new InvalidOperationException("Invalid process input frame.");
+                                byte[] bytes = Convert.FromBase64String(frame.data);
+                                stream.Write(bytes, 0, bytes.Length); stream.Flush();
+                            }
+                        }
+                    } else { string next; do { next = Console.ReadLine(); } while (next != null && next != "cancel"); }
+                    Cancel();
+                }
                 catch { try { Cancel(); } catch { Cancelled = true; } }
             });
             while (Active() != 0) Thread.Sleep(20);
             released = true;
             uint exitCode; Check(GetExitCodeProcess(process.Process, out exitCode)); Close(ref process.Process);
-            Task.WaitAll(output, errorOutput, input);
+            if (input == null) Task.WaitAll(output, errorOutput); else Task.WaitAll(output, errorOutput, input);
             Emit(new { kind = "finished", exitCode, cancelled = Cancelled, released = true, activeProcesses = 0 });
             return 0;
         } catch (Exception error) {
@@ -150,7 +163,8 @@ internal static class AdaJob
         }
     }
     private static bool IsGuid(string value) { Guid parsed; return Guid.TryParseExact(value, "D", out parsed); }
-    public sealed class Request { public string attempt; public string job; public string executable; public string[] arguments; public string cwd; public Dictionary<string, string> environment; public string input; }
+    public sealed class Request { public string attempt; public string job; public string executable; public string[] arguments; public string cwd; public Dictionary<string, string> environment; public string input; public bool duplex; }
+    public sealed class InputFrame { public string kind; public string data; }
     [StructLayout(LayoutKind.Sequential)] private struct SecurityAttributes { public int Length; public IntPtr Descriptor; [MarshalAs(UnmanagedType.Bool)] public bool Inherit; }
     [StructLayout(LayoutKind.Sequential)] private struct StartupInfo { public int Size; public IntPtr Reserved, Desktop, Title; public uint X, Y, XSize, YSize, XCountChars, YCountChars, FillAttribute, Flags; public ushort ShowWindow, Reserved2; public IntPtr ReservedPointer, StandardInput, StandardOutput, StandardError; }
     [StructLayout(LayoutKind.Sequential)] private struct StartupInfoEx { public StartupInfo Startup; public IntPtr Attributes; }

@@ -50,6 +50,7 @@ if (tests.length) {
   await copyFile('dist/server/AdaScreen.exe', 'dist/tests/AdaScreen.exe');
   await copyFile('dist/server/AdaScreen.exe.config', 'dist/tests/AdaScreen.exe.config');
   await build({ ...common, entryPoints: ['tests/fixtures/browser-owner-crash.ts'], outfile: 'dist/tests/browser-owner-crash.cjs', external: ['playwright-core'] });
+  await build({ ...common, entryPoints: ['tests/fixtures/stdio-owner-crash.ts'], outfile: 'dist/tests/stdio-owner-crash.cjs' });
   await copyFile('apps/server/src/migration.sql', 'dist/tests/migration.sql');
   await copyFile('apps/server/src/migration-2.sql', 'dist/tests/migration-2.sql');
   await copyFile('apps/server/src/migration-3.sql', 'dist/tests/migration-3.sql');
