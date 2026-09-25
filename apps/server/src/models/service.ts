@@ -75,9 +75,9 @@ export class ModelService extends EventEmitter {
       if (prior?.generation === configuration.embedding.generation && (prior.model !== configuration.embedding.model || prior.dimensions !== configuration.embedding.dimensions)) throw new ModelError('generation_conflict', 'A different embedding space requires a new generation.');
       await this.catalog.admitEmbedding(configuration.embedding);
     }
-    await this.persistence.saveModelConfiguration(configuration); this.configuration = configuration; return this.state();
+    await this.persistence.saveModelConfiguration(configuration); this.configuration = configuration; this.emit('configuration'); return this.state();
   }
-  async connect(key: unknown) { await this.credentials.set(key); this.credentialError = undefined; this.verified.clear(); return this.state(); }
+  async connect(key: unknown) { await this.credentials.set(key); this.credentialError = undefined; this.verified.clear(); this.emit('configuration'); return this.state(); }
   invoke(raw: unknown, signal?: AbortSignal) {
     return this.track(() => this.prepare(raw, AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : [])])));
   }
@@ -138,15 +138,16 @@ export class ModelService extends EventEmitter {
     }
   }
   attempt(id: string) { return this.persistence.modelAttempt(id); }
-  embed(id: string, input: string[], signal: AbortSignal) {
-    return this.track(() => this.prepareEmbedding(id, input, AbortSignal.any([signal, this.lifetime.signal])));
+  embed(id: string, input: string[], signal: AbortSignal, expectedGeneration?: string) {
+    return this.track(() => this.prepareEmbedding(id, input, AbortSignal.any([signal, this.lifetime.signal]), expectedGeneration));
   }
-  private async prepareEmbedding(id: string, input: string[], signal: AbortSignal) {
+  private async prepareEmbedding(id: string, input: string[], signal: AbortSignal, expectedGeneration?: string) {
     signal.throwIfAborted();
     if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) || !Array.isArray(input) || !input.length || !input.every(value => typeof value === 'string' && value.length)) throw new ModelError('invalid_request', 'Invalid embedding request.');
     if (this.storageFailed) throw new ModelError('storage_unavailable', 'Model attempt storage is unavailable.');
     const configuration = this.configuration.embedding;
     if (!configuration) throw new ModelError('embedding_unavailable', 'Enable an embedding model separately from chat.');
+    if (expectedGeneration && configuration.generation !== expectedGeneration) throw new ModelError('generation_conflict', 'Embedding configuration changed before dispatch.');
     const provider = await this.catalog.admitEmbedding(configuration);
     signal.throwIfAborted();
     const fingerprint = createHash('sha256').update(JSON.stringify({ configuration, input })).digest('hex');

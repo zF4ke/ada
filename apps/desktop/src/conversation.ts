@@ -5,6 +5,7 @@ import { LocalStateStore } from './local-state.ts';
 import { randomUUID } from 'node:crypto';
 import { parseTaskControl, type TaskControl } from '../../../packages/protocol/src/work.ts';
 import type { InputKnowledge } from '../../../packages/protocol/src/knowledge.ts';
+import type { IndexState } from '../../../packages/protocol/src/retrieval.ts';
 
 /** Owns connection/replay and outbox delivery. Renderer state is a projection. */
 export class ConversationClient extends EventEmitter {
@@ -40,6 +41,15 @@ export class ConversationClient extends EventEmitter {
     const response = await this.request(`/v1/knowledge/input?id=${encodeURIComponent(id)}`);
     if (!response.ok) throw new Error('The original source could not be loaded.');
     return await response.json() as InputKnowledge;
+  }
+  async indexStatus(): Promise<IndexState | null> {
+    const response = await this.request('/v1/knowledge/index');
+    if (!response.ok) throw new Error('Indexing progress is unavailable.');
+    return await response.json() as IndexState | null;
+  }
+  async retryIndex() {
+    const response = await this.request('/v1/knowledge/index/retry', { method: 'POST' });
+    if (!response.ok) throw new Error('Could not retry indexing.');
   }
   async dismissInput(id: string) {
     if (!this.snapshot.messages.some(message => message.commandId === id)) throw new Error('Only saved inputs can be dismissed.');

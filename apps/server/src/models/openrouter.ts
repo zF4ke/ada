@@ -123,6 +123,8 @@ export class OpenRouter {
   }
   async embed(request: { model: string; input: string[]; dimensions: number; generation: string; provider: Record<string, unknown> }, key: string, signal: AbortSignal) {
     if (!request.input.length || !Number.isSafeInteger(request.dimensions) || request.dimensions < 1 || !request.generation) throw new ModelError('invalid_embedding', 'Invalid embedding configuration.');
+    await validateEmbeddingInWorker(request.input, signal);
+    signal.throwIfAborted();
     const response = await this.transport('https://openrouter.ai/api/v1/embeddings', {
       method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-OpenRouter-Title': 'Ada' },
       body: JSON.stringify({ model: request.model, input: request.input, dimensions: request.dimensions, encoding_format: 'float', provider: request.provider }), signal, redirect: 'error',
@@ -143,3 +145,4 @@ export class OpenRouter {
       usage: body.usage ? parseUsage(body.usage) : unknownUsage() };
   }
 }
+import { validateEmbeddingInWorker } from '../text-processing.ts';

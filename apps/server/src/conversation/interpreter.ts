@@ -8,6 +8,7 @@ import type { WorkCoordinator } from '../work/coordinator.ts';
 import type { InterpretationJob } from './store.ts';
 import { interpretationKnowledgeSchema } from './knowledge.ts';
 import { knowledgeTools } from '../knowledge/tools.ts';
+import type { SemanticIndex } from '../knowledge/indexer.ts';
 
 const span = { type: 'object', additionalProperties: false, required: ['start', 'end', 'quote'], properties: {
   start: { type: 'integer', minimum: 0 }, end: { type: 'integer', minimum: 1 }, quote: { type: 'string', minLength: 1 },
@@ -49,7 +50,8 @@ export class ConversationInterpreter extends EventEmitter {
   private lifetime = new AbortController();
   private running?: Promise<void>;
   private dirty = false;
-  constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly work: Pick<WorkCoordinator, 'refresh'>) { super(); }
+  constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly work: Pick<WorkCoordinator, 'refresh'>,
+    private readonly retrieval?: Pick<SemanticIndex, 'query'>) { super(); }
   kick() {
     if (this.lifetime.signal.aborted) return;
     this.dirty = true;
@@ -72,7 +74,8 @@ export class ConversationInterpreter extends EventEmitter {
           const tasks = (await this.persistence.work('snapshot')).tasks.map(({ id, goal, revision, intent, status }) => ({ id, goal, revision, intent, status }));
           const holds = await this.persistence.interpretation('holds');
           const source = await this.persistence.knowledge('input', job.commandId);
-          const knowledge = await this.persistence.search('query', { text: job.content, ...(job.targetId ? { taskId: job.targetId } : {}) });
+          const query = { text: job.content, ...(job.targetId ? { taskId: job.targetId } : {}) };
+          const knowledge = await this.persistence.search('query', this.retrieval ? await this.retrieval.query(query, this.lifetime.signal) : query);
           job = await this.persistence.interpretation('prepare', job.commandId, { id: randomUUID(), model: this.models.state().configuration.selected,
             messages: [{ role: 'system', content: instructions }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId }, tasks, holds, history, followUps, knowledge }) }], tools: interpretationTools });
           this.emit('change');
@@ -101,7 +104,10 @@ export class ConversationInterpreter extends EventEmitter {
         for (const tool of result.tools) {
           let value;
           if (tool.name === 'conversation_history') value = await this.persistence.interpretation('history', job.commandId, tool.arguments.query as string, tool.arguments.cursor as number | undefined, tool.arguments.direction as 'before' | 'after' | undefined);
-          else if (tool.name === 'search_knowledge') value = await this.persistence.search('query', { text: tool.arguments.query as string, directIds: tool.arguments.directIds as string[], ...(job.targetId ? { taskId: job.targetId } : {}) });
+          else if (tool.name === 'search_knowledge') {
+            const query = { text: tool.arguments.query as string, directIds: tool.arguments.directIds as string[], ...(job.targetId ? { taskId: job.targetId } : {}) };
+            value = await this.persistence.search('query', this.retrieval ? await this.retrieval.query(query, this.lifetime.signal) : query);
+          }
           else if (tool.name === 'inspect_knowledge') value = await this.persistence.knowledge('inspect', tool.arguments.recordId as string, tool.arguments.revisionId as string | undefined) ?? { unavailable: true };
           else throw new Error('The interpreter proposed an unavailable tool.');
           messages.push({ role: 'tool', tool_call_id: tool.id, content: JSON.stringify(value) });

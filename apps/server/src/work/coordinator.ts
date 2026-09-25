@@ -9,6 +9,7 @@ import type { Task, TaskCommand, TaskClaim, Resource } from '../../../../package
 import { LocalTools, workTools } from './tools.ts';
 import { knowledgeTools, knowledgeWriteTool, contextToolNames } from '../knowledge/tools.ts';
 import { prepareKnowledgeChanges } from '../knowledge/content.ts';
+import type { SemanticIndex } from '../knowledge/indexer.ts';
 
 type Continuation = {
   version: 1; step: string; stage: 'model' | 'tools'; messages: ChatMessage[];
@@ -45,7 +46,8 @@ export class WorkCoordinator extends EventEmitter {
   private closed = false;
   private failure?: Error;
   constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly tools: LocalTools,
-    private readonly concurrency = 4, private readonly retryDelay = (number: number) => 500 * 2 ** (number - 1) + Math.floor(Math.random() * 250)) { super(); }
+    private readonly concurrency = 4, private readonly retryDelay = (number: number) => 500 * 2 ** (number - 1) + Math.floor(Math.random() * 250),
+    private readonly retrieval?: Pick<SemanticIndex, 'query'>) { super(); }
 
   async initialize() {
     await this.persistence.work('recover');
@@ -141,7 +143,8 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async modelStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     if (!state.offerId) {
-      const offer = await this.persistence.context('offer', task.id, task.revision);
+      const query = this.retrieval ? await this.retrieval.query({ text: task.goal }, signal) : undefined;
+      const offer = await this.persistence.context('offer', task.id, task.revision, query);
       if (!offer.candidates.guidance.length && !offer.candidates.candidates.length && !offer.changes.length) {
         await this.persistence.context('accept', task.id, { offerId: offer.id, selections: [], exclusions: [], reviews: [], gaps: [] });
       }
@@ -220,7 +223,9 @@ export class WorkCoordinator extends EventEmitter {
             }
             offerId = undefined;
           } else if (proposal.name === 'search_knowledge') {
-            const offer = await this.persistence.context('offer', task.id, task.revision, { text: proposal.arguments.query as string, directIds: proposal.arguments.directIds as string[] });
+            const request = { text: proposal.arguments.query as string, directIds: proposal.arguments.directIds as string[] };
+            const query = this.retrieval ? await this.retrieval.query(request, signal) : request;
+            const offer = await this.persistence.context('offer', task.id, task.revision, query);
             value = offer; offerId = offer.id;
           } else value = await this.persistence.knowledge('inspect', proposal.arguments.recordId as string, proposal.arguments.revisionId as string | undefined) ?? { unavailable: true };
         } catch (error) { value = { error: error instanceof Error ? error.message : 'Knowledge lookup failed.' }; }

@@ -4,12 +4,13 @@ import { CommandError } from '../../../../packages/protocol/src/index.ts';
 import type { KnowledgeRevision } from '../../../../packages/protocol/src/knowledge.ts';
 import type { KnowledgeCandidate, KnowledgeCandidates, RetrievalPolicy, RetrievalQuery } from '../../../../packages/protocol/src/retrieval.ts';
 import type { KnowledgeStore } from './store.ts';
+import { segmentRepresentation } from './segments.ts';
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 const invalid = (message: string): never => { throw new CommandError('invalid_input', message); };
 export const retrievalPolicy: RetrievalPolicy = { version: 'hybrid-v1', lexical: 40, semantic: 40, experiences: 20, related: 64, rankOffset: 60 };
 type Ref = { recordId: string; revisionId: string };
-const eligible = `SELECT k.record_id AS recordId,r.revision_id AS revisionId,k.kind,CASE WHEN k.kind<>'source' THEN p.inline_text END AS body
+export const eligibleKnowledge = `SELECT k.record_id AS recordId,r.revision_id AS revisionId,k.kind,CASE WHEN k.kind<>'source' THEN p.inline_text END AS body
   FROM knowledge_record k JOIN knowledge_revision r ON r.revision_id=k.current_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
   WHERE k.deleted_at IS NULL AND p.deleted_at IS NULL AND (r.valid_from IS NULL OR r.valid_from<=@at)
     AND (r.valid_until IS NULL OR r.valid_until>@at) AND r.revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
@@ -17,6 +18,7 @@ const eligible = `SELECT k.record_id AS recordId,r.revision_id AS revisionId,k.k
       (json_type(p.inline_text,'$.scope.targets.taskIds') IS NULL OR @taskId IS NULL OR EXISTS(SELECT 1 FROM json_each(p.inline_text,'$.scope.targets.taskIds') WHERE value=@taskId))
       AND (json_type(p.inline_text,'$.scope.targets.applications') IS NULL OR @application IS NULL OR EXISTS(SELECT 1 FROM json_each(p.inline_text,'$.scope.targets.applications') WHERE value=@application))
       ELSE 1 END`;
+const eligible = eligibleKnowledge;
 
 function searchable(record: KnowledgeRevision): string {
   const value = record.content;
@@ -29,7 +31,7 @@ function searchable(record: KnowledgeRevision): string {
     case 'group': return `${value.name}\n${value.purpose}`;
   }
 }
-function vectorBytes(vector: number[], dimensions: number) {
+export function vectorBytes(vector: number[], dimensions: number) {
   if (!Array.isArray(vector) || vector.length !== dimensions || !vector.every(value => Number.isFinite(value))) invalid('The vector does not match its embedding generation.');
   const maximum = vector.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
   if (!maximum) invalid('The vector has no valid cosine direction.');
@@ -57,12 +59,12 @@ export class KnowledgeSearch {
       return through;
     })();
   }
-  private generation(id: string) {
+  private generation(id: string, allowSegments = false) {
     const space = this.db.prepare('SELECT generation,model,dimensions FROM embedding_generation WHERE generation=?').get(id) as { generation: string; model: string; dimensions: number } | undefined ?? invalid('Unknown embedding generation.');
     this.db.prepare("INSERT OR IGNORE INTO knowledge_index_generation VALUES(?,'typed-record-v1','cosine','l2')").run(id);
     const contract = this.db.prepare('SELECT input_version AS version,normalization FROM knowledge_index_generation WHERE generation=?').get(id) as { version: string; normalization: string };
-    if (contract.version !== 'typed-record-v1' || contract.normalization !== 'l2') throw new CommandError('conflict', 'A new input representation requires a new embedding generation.');
-    return space;
+    if ((contract.version !== 'typed-record-v1' && !(allowSegments && contract.version === segmentRepresentation)) || contract.normalization !== 'l2') throw new CommandError('conflict', 'A new input representation requires a new embedding generation.');
+    return { ...space, segmented: contract.version === segmentRepresentation };
   }
   embeddingInputs(generation: string, limit = 16) {
     this.generation(generation);
@@ -127,12 +129,33 @@ export class KnowledgeSearch {
       lexical.filter(ref => kinds.get(ref.recordId) === 'experience').slice(0, policy.experiences).forEach((ref, index) => add(ref, 'experience', index));
       let embedded = 0;
       if (request.embedding) {
-        const space = this.generation(request.embedding.generation), query = vectorBytes(request.embedding.vector, space.dimensions);
-        const distances = this.db.prepare(`WITH eligible AS (${eligible}) SELECT e.recordId,e.revisionId,vec_distance_cosine(v.vector,@query) AS distance
-          FROM eligible e JOIN knowledge_search_record s ON s.revision_id=e.revisionId JOIN knowledge_vector v ON v.revision_id=e.revisionId
-          WHERE v.generation=@generation AND v.input_hash=s.input_hash ORDER BY distance,e.recordId`).all({ ...filters, query, generation: space.generation }) as (Ref & { distance: number })[];
-        const semantic = distances.filter(row => Number.isFinite(row.distance));
-        embedded = semantic.length;
+        const space = this.generation(request.embedding.generation, true);
+        const vectors = request.embedding.vectors ?? [request.embedding.vector];
+        if (!vectors.length) invalid('An embedded query needs at least one segment.');
+        const fused = new Map<string, Ref & { score: number }>();
+        for (const vector of vectors) {
+          const query = vectorBytes(vector, space.dimensions);
+          const sql = space.segmented ? `WITH eligible AS (${eligible}) SELECT e.recordId,e.revisionId,min(vec_distance_cosine(v.vector,@query)) AS distance
+            FROM eligible e JOIN knowledge_search_record s ON s.revision_id=e.revisionId JOIN knowledge_segment v ON v.revision_id=e.revisionId
+            JOIN knowledge_segment_projection p ON p.generation=v.generation AND p.revision_id=v.revision_id
+            WHERE v.generation=@generation AND p.input_hash=s.input_hash AND v.vector IS NOT NULL GROUP BY e.recordId,e.revisionId ORDER BY distance,e.recordId` :
+            `WITH eligible AS (${eligible}) SELECT e.recordId,e.revisionId,vec_distance_cosine(v.vector,@query) AS distance
+            FROM eligible e JOIN knowledge_search_record s ON s.revision_id=e.revisionId JOIN knowledge_vector v ON v.revision_id=e.revisionId
+            WHERE v.generation=@generation AND v.input_hash=s.input_hash ORDER BY distance,e.recordId`;
+          const distances = this.db.prepare(sql).all({ ...filters, query, generation: space.generation }) as (Ref & { distance: number })[];
+          distances.filter(row => Number.isFinite(row.distance)).forEach((row, rank) => {
+            const item = fused.get(row.recordId) ?? { recordId: row.recordId, revisionId: row.revisionId, score: 0 };
+            item.score += 1 / (policy.rankOffset + rank + 1); fused.set(row.recordId, item);
+          });
+        }
+        const semantic = [...fused.values()].sort((a, b) => b.score - a.score || a.recordId.localeCompare(b.recordId));
+        // A partial source can match, but its unseen tail remains a coverage gap.
+        embedded = space.segmented ? (this.db.prepare(`WITH eligible AS (${eligible}) SELECT count(*) AS complete FROM (
+          SELECT e.revisionId FROM eligible e JOIN knowledge_search_record s ON s.revision_id=e.revisionId
+          JOIN knowledge_segment_projection p ON p.revision_id=e.revisionId AND p.input_hash=s.input_hash
+          JOIN knowledge_segment v ON v.revision_id=p.revision_id AND v.generation=p.generation
+          WHERE p.generation=@generation AND p.error IS NULL GROUP BY e.revisionId HAVING count(v.vector)=count(*)
+        )`).get({ ...filters, generation: space.generation }) as { complete: number }).complete : semantic.length;
         semantic.slice(0, policy.semantic).forEach((ref, index) => add(ref, 'semantic', index));
         semantic.filter(ref => kinds.get(ref.recordId) === 'experience').slice(0, policy.experiences).forEach((ref, index) => add(ref, 'experience', index));
       }
@@ -167,6 +190,7 @@ export class KnowledgeSearch {
       const missingDirectIds = [...new Set(request.directIds ?? [])].filter(id => !eligibleIds.has(id));
       return { memorySequence, policy: { ...policy }, guidance, candidates, coverage: { lexicalVersion: 'typed-record-v1', lexicalSequence: memorySequence,
         eligible: refs.length, embedded, generation: request.embedding?.generation ?? null, missingDirectIds,
+        ...(request.semanticError ? { semanticError: request.semanticError } : {}),
         limited: !request.embedding || embedded < refs.length || embedded > policy.semantic || lexical.length > policy.lexical || related >= policy.related || missingDirectIds.length > 0 } };
     })();
   }

@@ -11,6 +11,7 @@ import { WorkCoordinator } from './work/coordinator.ts';
 import { LocalTools } from './work/tools.ts';
 import type { TaskCommand } from '../../../packages/protocol/src/work.ts';
 import { ConversationInterpreter } from './conversation/interpreter.ts';
+import { SemanticIndex } from './knowledge/indexer.ts';
 
 async function readJson(request: import('node:http').IncomingMessage) {
   if (request.headers['content-type'] !== 'application/json') throw new ModelError('invalid_request', 'Expected JSON.');
@@ -33,10 +34,13 @@ export async function startServer(dataDirectory: string) {
   const instanceId = randomUUID();
   const changes = new EventEmitter();
   changes.setMaxListeners(0);
-  const work = new WorkCoordinator(persistence, models, new LocalTools(dataDirectory));
+  const indexing = new SemanticIndex(persistence, models);
+  await indexing.initialize().catch(async error => { await models.close(); await persistence.close(); throw error; });
+  changes.on('commit', () => indexing.kick());
+  const work = new WorkCoordinator(persistence, models, new LocalTools(dataDirectory), undefined, undefined, indexing);
   work.on('change', () => changes.emit('commit'));
-  await work.initialize().catch(async error => { await models.close(); await persistence.close(); throw error; });
-  const interpreter = new ConversationInterpreter(persistence, models, work);
+  await work.initialize().catch(async error => { await indexing.close(); await models.close(); await persistence.close(); throw error; });
+  const interpreter = new ConversationInterpreter(persistence, models, work, indexing);
   interpreter.on('change', () => changes.emit('commit'));
   interpreter.kick();
   const streams = new Set<ServerResponse>();
@@ -84,6 +88,10 @@ export async function startServer(dataDirectory: string) {
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/input') {
         const result = await persistence.knowledge('input', url.searchParams.get('id') ?? '');
         answer(response, result ? 200 : 404, result ?? { error: 'source_unavailable' });
+      } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/index') {
+        answer(response, 200, await indexing.status());
+      } else if (request.method === 'POST' && url.pathname === '/v1/knowledge/index/retry') {
+        await indexing.retry(); answer(response, 200, { requested: true });
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/record') {
         const result = await persistence.knowledge('inspect', url.searchParams.get('id') ?? '', url.searchParams.get('revision') ?? undefined);
         answer(response, result ? 200 : 404, result ?? { error: 'knowledge_unavailable' });
@@ -166,6 +174,7 @@ export async function startServer(dataDirectory: string) {
     async close() {
       await interpreter.close();
       await work.close();
+      await indexing.close();
       await models.close();
       for (const stream of streams) stream.destroy();
       await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });

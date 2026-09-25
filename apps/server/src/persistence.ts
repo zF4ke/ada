@@ -9,6 +9,7 @@ import type { InterpretationStore, InterpretationMethod, InterpretationRequest }
 import type { KnowledgeStore, KnowledgeMethod, KnowledgeRequest } from './knowledge/store.ts';
 import type { KnowledgeSearch, SearchMethod, SearchRequest } from './knowledge/search.ts';
 import type { KnowledgeContext, ContextMethod, ContextRequest } from './knowledge/activation.ts';
+import type { KnowledgeIndex, IndexMethod, IndexRequest } from './knowledge/index-store.ts';
 
 type Request = StoreRequest extends infer R ? R extends StoreRequest ? Omit<R, 'id'> : never : never;
 export class Persistence {
@@ -55,6 +56,9 @@ export class Persistence {
     return this.request<WorkResult<K>>({ kind: 'work', request: { method, args } as WorkRequest });
   }
   async close() { await this.worker.terminate(); }
+  indexing<K extends IndexMethod>(method: K, ...args: Parameters<KnowledgeIndex[K]>): Promise<ReturnType<KnowledgeIndex[K]>> {
+    return this.request({ kind: 'indexing', request: { method, args } as IndexRequest });
+  }
   context<K extends ContextMethod>(method: K, ...args: Parameters<KnowledgeContext[K]>): Promise<ReturnType<KnowledgeContext[K]>> {
     return this.request({ kind: 'context', request: { method, args } as ContextRequest });
   }

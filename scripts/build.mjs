@@ -7,6 +7,7 @@ await mkdir('dist/server', { recursive: true });
 await buildNative();
 await mkdir('dist/desktop/renderer', { recursive: true });
 await build({ ...common, entryPoints: ['apps/server/src/main.ts', 'apps/server/src/worker.ts'], outdir: 'dist/server', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec'] });
+await build({ ...common, entryPoints: ['apps/server/src/text-worker.ts'], outfile: 'dist/server/text-worker.cjs' });
 await build({ ...common, entryPoints: ['apps/desktop/src/main.ts', 'apps/desktop/src/preload.ts'], outdir: 'dist/desktop', outExtension: { '.js': '.cjs' }, external: ['electron'] });
 await build({ bundle: true, platform: 'browser', target: 'chrome148', entryPoints: ['apps/desktop/src/renderer/main.tsx'], outfile: 'dist/desktop/renderer/renderer.js', loader: { '.svg': 'dataurl' }, define: { 'process.env.NODE_ENV': '"production"' }, minify: true, sourcemap: true });
 await copyFile('apps/server/src/migration.sql', 'dist/server/migration.sql');
@@ -16,11 +17,13 @@ await copyFile('apps/server/src/migration-4.sql', 'dist/server/migration-4.sql')
 await copyFile('apps/server/src/migration-5.sql', 'dist/server/migration-5.sql');
 await copyFile('apps/server/src/migration-6.sql', 'dist/server/migration-6.sql');
 await copyFile('apps/server/src/migration-7.sql', 'dist/server/migration-7.sql');
+await copyFile('apps/server/src/migration-8.sql', 'dist/server/migration-8.sql');
 await copyFile('apps/desktop/src/renderer/index.html', 'dist/desktop/renderer/index.html');
 const tests = await readdir('tests').catch(() => []);
 if (tests.length) {
   await build({ ...common, entryPoints: tests.filter(name => name.endsWith('.test.ts')).map(name => `tests/${name}`), outdir: 'dist/tests', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec'] });
   await copyFile('dist/server/worker.cjs', 'dist/tests/worker.cjs');
+  await copyFile('dist/server/text-worker.cjs', 'dist/tests/text-worker.cjs');
   await copyFile('apps/server/src/migration.sql', 'dist/tests/migration.sql');
   await copyFile('apps/server/src/migration-2.sql', 'dist/tests/migration-2.sql');
   await copyFile('apps/server/src/migration-3.sql', 'dist/tests/migration-3.sql');
@@ -28,4 +31,5 @@ if (tests.length) {
   await copyFile('apps/server/src/migration-5.sql', 'dist/tests/migration-5.sql');
   await copyFile('apps/server/src/migration-6.sql', 'dist/tests/migration-6.sql');
   await copyFile('apps/server/src/migration-7.sql', 'dist/tests/migration-7.sql');
+  await copyFile('apps/server/src/migration-8.sql', 'dist/tests/migration-8.sql');
 }

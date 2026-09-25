@@ -155,7 +155,7 @@ row([("Source", "Original message, document, image or observation."), ("Interpre
 note("Records are not proof of understanding", "The store validates identity, evidence and revision conflicts. Model evaluation must still establish that an interpretation follows from its cited source.")
 
 page("Retrieval assembles a task-specific activation", "The owner request stays explicit. Required instructions do not compete with popular memories.",
-     "Acting-model path implemented", "Selection and admission checks: implemented-retrieval.md. Live semantic quality and indexing worker remain pending.")
+     "Acting-model path implemented", "Selection, semantic indexing and admission checks: implemented-retrieval.md. Live semantic quality remains pending.")
 row([("Information need", "Current goal, task state, entities and direct references."), ("Candidates", "Direct instructions, lexical and semantic search, relations and experience."),
      ("Selection", "Check scope, exceptions, contradictory evidence and gaps."), ("Activation", "Current revisions and source excerpts for this step.")], height=165)
 note("The model can ask for more evidence", "Retrieval limits bound one pass. They do not authorize silently dropping an applicable instruction. Index coverage and missing evidence remain visible in diagnostics.", y=395, color=BLUE)
@@ -188,7 +188,7 @@ note("Unrelated work can continue", "A targeted unresolved correction blocks con
 page("Model access has an explicit owner policy", "A small enabled roster controls what Ada may call. Catalog discovery does not enable a paid route.",
      "Mixed implementation and design", "Implemented OpenRouter path: implemented-model-access.md. Subscription direction: ADR 0002.")
 node(44, 180, 263, "Direct model calls", "OpenRouter supplies model responses. Ada owns context, tools and the task loop.", 163, "Implemented")
-node(348, 180, 263, "Separate embeddings", "Model, dimensions and index generation remain independent of the chat choice.", 163, "Index records; worker pending")
+node(348, 180, 263, "Separate embeddings", "Model, dimensions and index generation remain independent of the chat choice.", 163, "Worker implemented")
 node(652, 180, 264, "Subscription access", "Zen direct access and Codex integration need supported account and behavior verification.", 163, "Pending", planned=True)
 note("One attempt has one accounting record", "The free route cannot fall back to paid inference. Eligible retries have new identities and retained cost evidence. Unknown cost remains unknown.")
 
@@ -250,6 +250,14 @@ node(44, 335, 248, "Task work", "The acting model can propose a knowledge revisi
 node(349, 225, 258, "KnowledgeStore", "Validate exact evidence and the expected base revision. Commit the change and its obligations together.", 178)
 node(664, 225, 252, "Continued use", "Keep source history. Inspect current understanding. Review the change before the next action.", 178)
 arrow(292, 243, 345, 279); arrow(292, 394, 345, 351); arrow(607, 314, 660, 314)
+
+page("Semantic indexing preserves exact source ranges", "Embedding access is configured separately. Indexing never silently enables a paid model.",
+     "Implemented; live quality pending", "Segment ranges, durable batches, query caching and eligibility: implemented-retrieval.md; migration-8.sql.")
+row([("Exact segments", "Keep structure, Unicode, source offsets and the final passage."),
+     ("Durable batch", "Bind each request to one generation, its segments and their hashes."),
+     ("Model response", "Retain usage. Reject malformed vectors and outdated source results."),
+     ("Eligible search", "Rank current records. Overlapping passages share their source identity.")], height=164)
+note("Failures do not create an inference loop", "Interrupted batches remain visible and wait for explicit retry. Query results are cached within their generation. Retrieval reports incomplete coverage while an index is building.", y=397)
 
 c.save()
 print(f"Built {PAGE} pages: {OUTPUT}")
