@@ -1,3 +1,4 @@
+import type { CostSummary } from '../../../packages/protocol/src/costs.ts';
 import { Worker } from 'node:worker_threads';
 import { join } from 'node:path';
 import type { InputCommand, InputAcceptedEvent, ConversationEvent, Snapshot, RuntimeInfo } from '../../../packages/protocol/src/index.ts';
@@ -48,6 +49,7 @@ export class Persistence {
   acknowledgeEvents(sequence: number) { return this.request<void>({ kind: 'acknowledgeEvents', sequence }); }
   modelConfiguration() { return this.request<ModelConfiguration | undefined>({ kind: 'modelConfiguration' }); }
   saveModelConfiguration(configuration: ModelConfiguration) { return this.request<void>({ kind: 'saveModelConfiguration', configuration }); }
+  costs(dayStart: string) { return this.request<CostSummary>({ kind: 'costs', dayStart }); }
   modelAttempt(attemptId: string) { return this.request<ModelAttempt | undefined>({ kind: 'modelAttempt', attemptId }); }
   beginModelAttempt(attempt: ModelAttempt, fingerprint: string) { return this.request<{ attempt: ModelAttempt; created: boolean }>({ kind: 'beginModelAttempt', attempt, fingerprint }); }
   saveModelAttempt(attempt: ModelAttempt) { return this.request<void>({ kind: 'saveModelAttempt', attempt }); }

@@ -227,6 +227,7 @@ try {
     headers: { Authorization: `Bearer ${taskConnection.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(command) });
   assert.equal(started.status, 200);
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'waiting'));
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
   const taskRow = page.getByRole('list', { name: 'Tasks', exact: true }).locator('.task-row');
   await taskRow.locator('.disclosure-trigger').click();
   await taskRow.getByRole('button', { name: 'Discuss this task', exact: true }).click();
@@ -237,17 +238,22 @@ try {
   assert.equal(await page.evaluate(async () => (await window.ada.state()).local.draftTargetId), command.taskId);
   await page.getByRole('button', { name: 'Clear task target', exact: true }).click();
   await until(() => page.evaluate(async () => !(await window.ada.state()).local.draftTargetId));
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
   await taskRow.locator('.disclosure-trigger').click();
   await page.screenshot({ path: join(screenshotDirectory, 'task-waiting.png') });
   await taskRow.getByRole('button', { name: 'Stop task', exact: true }).click();
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'stopped'));
   await page.reload();
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
   await page.getByRole('list', { name: 'Tasks', exact: true }).waitFor();
   assert.equal(await page.locator('.task-status').textContent(), 'Stopped');
   await page.getByRole('button', { name: 'Continue task', exact: true }).click();
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'waiting'));
   await page.getByRole('button', { name: 'Stop task', exact: true }).click();
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'stopped' && !(await window.ada.state()).local.controls?.length));
+  await page.getByRole('button', { name: 'Costs', exact: true }).click();
+  await page.getByText('Total recorded', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('alert').count(), 0, 'Costs loads through the real authenticated server and preload');
   console.log('Task status, durable stop/continue, and renderer reload passed.');
   console.log('Packaged Windows checks passed: native loading, capture, draft reload, dismissal, desktop relaunch, detached server, server crash recovery, isolated renderer.');
 } finally {

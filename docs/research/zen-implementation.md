@@ -79,3 +79,10 @@ The direct connector, separate Windows-protected key, native continuation, model
 Admission refreshes the three public sources and requires the accepted privacy revision. The revision includes the full privacy section so newly added global terms cannot keep an old acceptance. Revocation cancels active Zen attempts and pending requests recheck policy at dispatch. A detected charge blocks further Zen calls immediately, persists the block, and can recover it from unreviewed charged attempts after a configuration-write failure. Explicit billing review rechecks published evidence before re-enabling the route.
 
 Offline fixtures exercise the native tool round trip and failure paths. A public GET check on 2026-09-25 verified the parser against current metadata and documentation without credentials or inference. Live account eligibility and model quality remain unverified. There is still no provider-enforced zero-spend guarantee. Opaque native state cannot cross model routes; canonical reconstruction on an intentional route change remains unfinished.
+
+
+### Streaming comparison, 2026-09-25
+
+The merged [Headroom fix](https://github.com/headroomlabs-ai/headroom/pull/3659) isolates a proxy rewrite from streaming Responses to non-streaming JSON. Preserving the original stream restored that reporter's OpenCode CLI request. Ada already sends `stream: true`, and the earlier live streaming controls also returned 403. This fix therefore does not establish a remedy for Ada. No production identity or route changed in this follow-up.
+
+OpenRouter publishes [SDKs and agent tooling](https://github.com/OpenRouterTeam). Those repositories are separate from OpenCode Zen and do not provide Zen's eligibility implementation. The direct Zen success criterion remains unmet.

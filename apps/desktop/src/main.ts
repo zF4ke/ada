@@ -73,6 +73,7 @@ async function main() {
   ipcMain.handle('ada:retry', event => { guard(event); conversation.retry(); });
   ipcMain.handle('ada:hide', async event => { guard(event); await hide(); });
   ipcMain.handle('ada:fit', (event, height: number, reducedMotion: boolean, contentRevision?: string) => { guard(event); presentation.fit(height, reducedMotion, contentRevision); });
+  ipcMain.handle('ada:costs', (event, dayStart: string) => { guard(event); return conversation.modelRequest(`/costs?dayStart=${encodeURIComponent(dayStart)}`); });
   ipcMain.handle('ada:models', (event, refresh: boolean) => { guard(event); return conversation.modelRequest(refresh ? '/refresh' : '', undefined, Boolean(refresh)); });
   ipcMain.handle('ada:model-configure', (event, configuration: unknown) => { guard(event); return conversation.modelRequest('/configuration', configuration, true); });
   ipcMain.handle('ada:model-key', (event, key: unknown) => { guard(event); return conversation.modelRequest('/key', key, true); });

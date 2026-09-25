@@ -65,6 +65,11 @@ export async function startServer(dataDirectory: string) {
         const command = await readJson(request) as TaskCommand;
         if (command?.kind === 'start' && !models.state().configuration.routes.some(route => route.model === command.model)) throw new ModelError('model_unavailable', 'Enable this model before starting a task.');
         answer(response, 200, await work.command(command));
+      } else if (request.method === 'GET' && url.pathname === '/v1/models/costs') {
+        const dayStart = url.searchParams.get('dayStart') ?? '';
+        const timestamp = Date.parse(dayStart);
+        if (!Number.isFinite(timestamp) || timestamp > Date.now() || timestamp < Date.now() - 48 * 60 * 60 * 1000) throw new ModelError('invalid_request', 'Invalid day boundary.');
+        answer(response, 200, await persistence.costs(dayStart));
       } else if (request.method === 'GET' && url.pathname === '/v1/models') {
         answer(response, 200, models.state());
       } else if (request.method === 'POST' && url.pathname === '/v1/models/refresh') {

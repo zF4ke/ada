@@ -13,7 +13,7 @@ export type StoreRequest = { id: number } & (
   { kind: 'accept'; command: InputCommand } | { kind: 'snapshot' } |
   { kind: 'events'; after: number } | { kind: 'acknowledgeEvents'; sequence: number } | { kind: 'close' } |
   { kind: 'modelConfiguration' } | { kind: 'saveModelConfiguration'; configuration: ModelConfiguration } |
-  { kind: 'modelAttempt'; attemptId: string } | { kind: 'beginModelAttempt'; attempt: ModelAttempt; fingerprint: string } |
+  { kind: 'costs'; dayStart: string } | { kind: 'modelAttempt'; attemptId: string } | { kind: 'beginModelAttempt'; attempt: ModelAttempt; fingerprint: string } |
   { kind: 'saveModelAttempt'; attempt: ModelAttempt } | { kind: 'recoverModelAttempts' } | { kind: 'unreviewedModelCharge'; model: string } | { kind: 'reviewModelCharge'; attemptId: string } |
   { kind: 'work'; request: WorkRequest } | { kind: 'interpretation'; request: InterpretationRequest } | { kind: 'knowledge'; request: KnowledgeRequest } | { kind: 'search'; request: SearchRequest } | { kind: 'context'; request: ContextRequest } | { kind: 'indexing'; request: IndexRequest }
 );
@@ -31,6 +31,7 @@ try {
         case 'acknowledgeEvents': store.acknowledgeEvents(request.sequence); break;
         case 'modelConfiguration': value = store.modelConfiguration(); break;
         case 'saveModelConfiguration': store.saveModelConfiguration(request.configuration); break;
+        case 'costs': value = store.costs(request.dayStart); break;
         case 'modelAttempt': value = store.modelAttempt(request.attemptId); break;
         case 'beginModelAttempt': value = store.beginModelAttempt(request.attempt, request.fingerprint); break;
         case 'saveModelAttempt': store.saveModelAttempt(request.attempt); break;

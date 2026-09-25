@@ -48,6 +48,11 @@ const server = createServer((request, response) => {
       references: [{ recordId: sourceId, revisionId: sourceRevision, label: source, kind: 'source' }, { recordId: participantId, revisionId: participantRevision, label: 'Compact report tables', kind: 'statement' }],
     }));
   }
+  else if (path === '/v1/models/costs') response.end(JSON.stringify({ observedAt: new Date().toISOString(), since: '2026-09-25T00:00:00Z', dayStart: '2026-09-25T00:00:00Z',
+    today: { usd: .00423, requests: 5, known: 3, unknown: 1, pending: 1 }, total: { usd: 1.26423, requests: 35, known: 33, unknown: 1, pending: 1 },
+    models: [{ model: 'z-ai/glm-5.3-flash', kind: 'chat', total: { usd: 1.26, requests: 25, known: 23, unknown: 1, pending: 1 } },
+      { model: 'openai/text-embedding-3-small', kind: 'embedding', total: { usd: .00423, requests: 8, known: 8, unknown: 0, pending: 0 } },
+      { model, kind: 'chat', total: { usd: 0, requests: 2, known: 2, unknown: 0, pending: 0 } }] }));
   else if (modelsAvailable && (path === '/v1/models' || path === '/v1/models/refresh')) response.end(JSON.stringify(modelState));
   else if (modelsAvailable && path === '/v1/models/configuration') {
     let body = ''; request.on('data', chunk => { body += chunk; });
@@ -283,7 +288,32 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Test selected model', exact: true }).isDisabled(), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/zen-connection.png' });
-  console.log('Picker motion, selection, dropdown keyboard/placement, note gutters, reduced motion, draft continuity and manual resize passed.');
+  await page.getByRole('button', { name: 'Costs', exact: true }).click();
+  await page.getByRole('heading', { name: 'Costs', exact: true }).waitFor();
+  await page.getByText('Total recorded', { exact: true }).waitFor();
+  await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
+  assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.equal(await page.locator('.costs-models li').count(), 3);
+  assert.equal(await page.locator('.costs-totals').innerText().then(text => text.includes('unknown cost')), true);
+  await page.screenshot({ path: 'tmp/desktop/costs-narrow.png' });
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(680, 580));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.waitForTimeout(350);
+  await page.waitForTimeout(400);
+  const navBounds = await page.locator('.view-navigation').evaluate(nav => {
+    const active = nav.querySelector('[aria-current]').getBoundingClientRect();
+    const highlight = nav.querySelector('.navigation-highlight').getBoundingClientRect();
+    return { left: Math.abs(active.left - highlight.left), width: Math.abs(active.width - highlight.width) };
+  });
+  assert.ok(navBounds.left < 1 && navBounds.width < 1, 'Navigation highlight follows selection after responsive resizing');
+  await page.screenshot({ path: 'tmp/desktop/costs.png' });
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await page.getByText('No tasks yet.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Conversation', exact: true }).click();
+  await page.getByRole('list', { name: 'Conversation', exact: true }).waitFor();
+  assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');
+  console.log('Costs, navigation, picker motion, selection, dropdown keyboard/placement, note gutters, reduced motion, draft continuity and manual resize passed.');
 } catch (error) {
   if (desktop) await (await desktop.firstWindow()).screenshot({ path: 'tmp/desktop/layout-failure.png' }).catch(() => {});
   throw error;

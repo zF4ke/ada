@@ -1,3 +1,4 @@
+import type { CostSummary } from './costs.ts';
 export const protocolVersion = 1;
 import type { ModelAttempt, ModelConfiguration, ModelState } from './models.ts';
 import type { Task, TaskControl } from './work.ts';
@@ -46,6 +47,7 @@ export type DesktopBridge = {
   retry(): Promise<void>;
   hide(): Promise<void>;
   fitContent(height: number, reducedMotion: boolean, contentRevision?: string): Promise<void>;
+  costs(dayStart: string): Promise<CostSummary>;
   models(refresh?: boolean): Promise<ModelState>;
   configureModels(configuration: ModelConfiguration): Promise<ModelState>;
   connectOpenRouter(key: string): Promise<ModelState>;

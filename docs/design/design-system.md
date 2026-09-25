@@ -150,11 +150,15 @@ Keep pending controls distinct from committed intent. Show "Stop pending" while 
 
 ## UI drift correction, 2026-09-25
 
-### Navigation proposal
+### Navigation and costs
 
-The owner asked how to reach spending and other views, and sketched a detached vertical rail to the left of the launcher. Proposed destinations are Conversation, Tasks, Costs, and Settings. Keep the rail compact, use labelled tooltips and keyboard focus, and animate the active indicator. View changes must preserve the composer draft and task target. A detached rail needs native focus, window movement, hiding, display-edge and scaling checks before delivery. This navigation and the Costs view are not implemented yet.
+Conversation, Tasks, and Costs now share a compact navigation control beside the model selector. Labels collapse to accessible, titled icons at narrow widths. One measured highlight follows selection with the shared spring and tracks responsive resizing. The composer stays mounted; switching views preserves its draft and task target. Discussing a task returns to Conversation. The model selector still opens model and memory-search configuration.
 
-The proposed Costs view shows today's observed spend, total recorded spend, and a model breakdown. Account for embeddings as well as chat. Separate missing accounting from known zero costs and show pending requests explicitly. Totals must state their recorded coverage; an unknown-cost attempt cannot silently count as free.
+The owner's detached left rail remains a proposed alternative. The current navigation stays inside the native window. A detached version needs coordinated focus, movement, hiding, display-edge and scaling checks; it is not implemented or accepted yet.
+
+Costs shows today's observed spend, total recorded spend, and a model breakdown, including memory indexing and search. Today starts at the desktop's local midnight. Attribute requests to their start date. Count each retained attempt once, including connection checks and failed or interrupted attempts; late accounting updates its existing entry. Never count missing accounting as a free call. Show pending and unknown counts alongside the totals. A dash means requests exist but none has a known cost; an empty ledger shows zero and a short empty state.
+
+The view reads Ada's local ledger, not the provider's entire account balance or invoice. State its earliest recorded date. Refresh every five seconds while visible, and stop reading while the window is hidden. Keep stale amounts visible after a refresh failure with a concise error and Retry. This refresh performs no inference.
 
 The owner rejected unanimated panels, cramped right edges, default browser controls and feature settings added without a coherent layout. New features must compose the shared controls above. A new setting is not finished because its data is wired up. Review its collapsed, expanded, hover, focus and narrow states in the packaged client, and keep default copy brief.
 

@@ -1,0 +1,57 @@
+import { useEffect, useState } from 'react';
+import type { CostSummary, CostTotal } from '../../../../packages/protocol/src/costs.ts';
+import { allModelChoices } from '../../../../packages/protocol/src/models.ts';
+import { ModelBrandIcon } from './design-system/brand-icon.tsx';
+import { InlineNotice } from './design-system/components.tsx';
+import './costs.css';
+
+const money = (value: number) => value > 0 && value < .000001 ? '<$0.000001' : `$${value.toLocaleString(undefined, { minimumFractionDigits: value === 0 ? 0 : 2, maximumFractionDigits: 6 })}`;
+function amount(total: CostTotal) { return total.known ? money(total.usd) : total.requests ? '—' : money(0); }
+function missing(total: CostTotal) {
+  return [total.pending ? `${total.pending} pending` : '', total.unknown ? `${total.unknown} with unknown cost` : ''].filter(Boolean).join(', ');
+}
+
+export function Costs() {
+  const [summary, setSummary] = useState<CostSummary>();
+  const [error, setError] = useState(false);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    let inFlight = false;
+    const refresh = async () => {
+      if (document.hidden || inFlight) return;
+      inFlight = true;
+      try {
+        const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+        const next = await window.ada.costs(midnight.toISOString());
+        if (alive) { setSummary(next); setError(false); }
+      } catch { if (alive) setError(true); }
+      finally { inFlight = false; }
+    };
+    const onVisible = () => { void refresh(); };
+    const timer = setInterval(onVisible, 5000);
+    document.addEventListener('visibilitychange', onVisible);
+    void refresh();
+    return () => { alive = false; clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
+  }, [revision]);
+  return <div className="costs-content">
+    <div className="costs-heading"><h2>Costs</h2><span>USD</span></div>
+    {error && <InlineNotice tone="danger"><span>Could not update costs.</span><button onClick={() => setRevision(value => value + 1)}>Retry</button></InlineNotice>}
+    {!summary && !error && <p role="status" className="costs-empty">Loading costs…</p>}
+    {summary && <>
+      <dl className="costs-totals">
+        <div><dt>Today</dt><dd>{amount(summary.today)}</dd>{missing(summary.today) && <small>{missing(summary.today)}</small>}</div>
+        <div><dt>Total recorded</dt><dd>{amount(summary.total)}</dd>{missing(summary.total) && <small>{missing(summary.total)}</small>}</div>
+      </dl>
+      {summary.total.requests === 0 ? <p className="costs-empty">No model usage yet.</p> : <>
+        <div className="costs-table-head"><span>Model</span><span>Requests</span><span>Recorded</span></div>
+        <ul className="costs-models" aria-label="Costs by model">{summary.models.map(row => <li key={row.model}>
+          <div className="costs-model"><ModelBrandIcon model={row.model} /><div><span title={row.model}>{allModelChoices.find(choice => choice.id === row.model)?.name ?? (row.kind === 'embedding' ? 'Memory search' : row.model)}</span>
+            <small>{missing(row.total)}</small></div></div>
+          <span>{row.total.requests.toLocaleString()}</span><span className="costs-amount">{amount(row.total)}</span>
+        </li>)}</ul>
+        <p className="costs-coverage">Recorded by Ada since {new Date(summary.since!).toLocaleDateString()}.{summary.total.pending || summary.total.unknown ? ' Unreported charges are excluded.' : ''}{error ? ' Updates unavailable.' : ''}</p>
+      </>}
+    </>}
+  </div>;
+}

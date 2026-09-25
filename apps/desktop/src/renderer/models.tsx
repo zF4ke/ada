@@ -23,7 +23,7 @@ function modelPrice(endpoints: ModelEndpoint[]) {
   const input = priceRange(endpoints, 'input'), output = priceRange(endpoints, 'output');
   return input === 'Unknown' && output === 'Unknown' ? 'Unavailable' : `${input} / ${output}`;
 }
-export function ModelPicker({ connected, onOpenChange, trailing }: { connected: boolean; onOpenChange(open: boolean): void; trailing?: ReactNode }) {
+export function ModelPicker({ connected, onOpenChange, trailing, closeRevision = 0 }: { closeRevision?: number; connected: boolean; onOpenChange(open: boolean): void; trailing?: ReactNode }) {
   const [state, setState] = useState<ModelState>();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -48,6 +48,7 @@ export function ModelPicker({ connected, onOpenChange, trailing }: { connected: 
   }
   useEffect(() => { if (connected) void window.ada.models().then(setState).catch(() => undefined); }, [connected]);
   useEffect(() => { setKey(''); }, [isZen]);
+  useEffect(() => { toggle(false); }, [closeRevision]);
   useEffect(() => {
     if (!open) return;
     panel.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();

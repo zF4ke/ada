@@ -15,6 +15,7 @@ const bridge: DesktopBridge = {
   retry: () => ipcRenderer.invoke('ada:retry'),
   hide: () => ipcRenderer.invoke('ada:hide'),
   fitContent: (height, reducedMotion, contentRevision) => ipcRenderer.invoke('ada:fit', height, reducedMotion, contentRevision),
+  costs: dayStart => ipcRenderer.invoke('ada:costs', dayStart),
   models: refresh => ipcRenderer.invoke('ada:models', refresh),
   configureModels: configuration => ipcRenderer.invoke('ada:model-configure', configuration),
   connectOpenRouter: key => ipcRenderer.invoke('ada:model-key', key),

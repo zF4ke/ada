@@ -1,3 +1,4 @@
+import { summarizeCosts } from './models/costs.ts';
 import Database from 'better-sqlite3';
 import * as vector from 'sqlite-vec';
 import { createHash, randomUUID } from 'node:crypto';
@@ -153,6 +154,7 @@ export class ConversationStore {
       this.database.prepare('INSERT INTO model_configuration VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET value=excluded.value').run(JSON.stringify(configuration));
     })();
   }
+  costs(dayStart: string) { return summarizeCosts(this.database, dayStart); }
   modelAttempt(id: string): ModelAttempt | undefined {
     const row = this.database.prepare('SELECT value FROM model_attempt WHERE attempt_id=?').get(id) as { value: string } | undefined;
     return row ? JSON.parse(row.value) as ModelAttempt : undefined;

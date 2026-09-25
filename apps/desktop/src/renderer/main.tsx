@@ -1,3 +1,5 @@
+import { Costs } from './costs.tsx';
+import { Navigation, type Destination } from './navigation.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import { createRoot } from 'react-dom/client';
@@ -19,6 +21,11 @@ function App() {
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [destination, setDestination] = useState<Destination>('conversation');
+  const [closeModels, setCloseModels] = useState(0);
+  function navigate(next: Destination) {
+    setDestination(next); setCloseModels(value => value + 1); setInspected(undefined); setHistoryOpen(false);
+  }
   const [modelsOpen, setModelsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyShown, setHistoryShown] = useState(false);
@@ -58,10 +65,10 @@ function App() {
   }, []);
   const count = (state?.snapshot.messages.length ?? 0) + (state?.local.outbox.length ?? 0) + (state?.snapshot.handling?.reduce((sum, item) => sum + item.consequences.length, 0) ?? 0);
   const dismissed = new Set(state?.local.dismissed ?? []);
-  useContentSize(root, field, draft, `${count}/${dismissed.size}`, modelsOpen ? 'models' : inspected ? 'knowledge' : historyShown ? 'history' : undefined);
+  useContentSize(root, field, draft, `${count}/${dismissed.size}`, modelsOpen ? 'models' : inspected ? 'knowledge' : historyShown ? 'history' : destination === 'conversation' ? undefined : destination);
   const target = state?.snapshot.tasks?.find(task => task.id === state.local.draftTargetId);
   async function targetTask(id?: string) {
-    try { await window.ada.targetTask(id); field.current?.focus(); }
+    try { await window.ada.targetTask(id); navigate('conversation'); field.current?.focus(); }
     catch { setError('Could not select that task. Try again.'); }
   }
   useEffect(() => { if (follow.current) scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); }, [count]);
@@ -93,7 +100,7 @@ function App() {
           disabled={!state} onChange={event => void saveDraft(event.target.value)}
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
-            if (event.key === 'Escape' && !modelsOpen) { if (inspected) closeInspection(); else if (historyOpen) setHistoryOpen(false); else void window.ada.hide(); }
+            if (event.key === 'Escape' && !modelsOpen) { if (inspected) closeInspection(); else if (historyOpen) setHistoryOpen(false); else if (destination !== 'conversation') navigate('conversation'); else void window.ada.hide(); }
           }} />
         <div className="composer-actions">
           <span className="sr-only" role="status">{error ? 'Draft not saved' : saving ? 'Saving draft…' : draft ? 'Draft saved' : ''}</span>
@@ -103,9 +110,9 @@ function App() {
         </div>
       </form>
       {target && <div className="task-target"><Icon name="reply" /><span>{target.goal}</span><IconButton icon="close" label="Clear task target" onClick={() => void targetTask()} /></div>}
-      <ModelPicker connected={state?.connection === 'connected'} onOpenChange={open => { setModelsOpen(open); if (open) { setInspected(undefined); setHistoryOpen(false); } }} trailing={(dismissed.size > 0 || historyOpen) && <IconButton ref={historyTrigger} icon="history" label="Show dismissed inputs" aria-pressed={historyOpen} onClick={() => {
+      <ModelPicker closeRevision={closeModels} connected={state?.connection === 'connected'} onOpenChange={open => { setModelsOpen(open); if (open) { setInspected(undefined); setHistoryOpen(false); } }} trailing={<><Navigation selected={destination} onSelect={navigate} />{(dismissed.size > 0 || historyOpen) && <IconButton ref={historyTrigger} icon="history" label="Show dismissed inputs" aria-pressed={historyOpen} onClick={() => {
         setInspected(undefined); if (!historyOpen) setHistoryShown(true); setHistoryOpen(current => !current);
-      }} />} />
+      }} />}</>} />
       {state?.connection === 'disconnected' && <InlineNotice><span>{state.error}</span><button onClick={() => void window.ada.retry()}>Retry</button></InlineNotice>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     </header>
@@ -120,11 +127,17 @@ function App() {
           onRestore={id => { void window.ada.restoreInput(id).catch(() => setError('Could not restore this message.')); }} /></ol> : <p className="dismissed-empty">No dismissed messages.</p>}
       </div></Panel>}
     </AnimatePresence>
-    <div className="conversation" hidden={modelsOpen || Boolean(inspected) || historyShown} ref={scroll} onScroll={() => {
+    <AnimatePresence mode="wait">
+      {!modelsOpen && !inspected && !historyShown && destination !== 'conversation' && <Panel key={destination} className="destination-panel" role="region" aria-label={destination === 'costs' ? 'Costs' : 'Tasks'} onKeyDown={event => {
+        if (event.key === 'Escape') { event.stopPropagation(); navigate('conversation'); field.current?.focus(); }
+      }}>
+        {destination === 'costs' ? <Costs /> : <div className="tasks-view-content">{state?.snapshot.tasks?.length ? <Tasks tasks={state.snapshot.tasks} controls={state.local.controls} onTarget={id => void targetTask(id)} /> : <p className="tasks-view-empty">No tasks yet.</p>}</div>}
+      </Panel>}
+    </AnimatePresence>
+    <div className="conversation" hidden={modelsOpen || Boolean(inspected) || historyShown || destination !== 'conversation'} ref={scroll} onScroll={() => {
       const view = scroll.current; if (view) follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 50;
     }}>
       <div className="conversation-content">
-      <Tasks tasks={state?.snapshot.tasks ?? []} controls={state?.local.controls} onTarget={id => void targetTask(id)} />
       <ol className="messages" aria-label="Conversation">
         {state && <Conversation snapshot={state.snapshot} dismissed={dismissed} onInspect={inspect} onDismiss={id => {
           void window.ada.dismissInput(id).catch(() => setError('Could not dismiss this input. Try again.'));
