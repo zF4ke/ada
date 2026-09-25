@@ -58,6 +58,14 @@ Test fragmented UTF-8/SSE, interleaved calls with different item/call IDs, nativ
 
 ## Implementation checkpoint
 
+### Live rejection reported by the owner
+
+On 2026-09-25 the owner's Muse Spark 1.3 test returned HTTP 403 with `FreeTierError`. Direct access from Ada is therefore rejected for this tested route, not verified working. First-hand [Headroom reproduction for the same model](https://github.com/headroomlabs-ai/headroom/issues/3656) records the corresponding upstream message: "OpenCode's free tier can only be used from within OpenCode". Its same-account comparison succeeds inside unmodified OpenCode. This is evidence of a client restriction, not a reason to replace the key or assume a quota reset will fix it. The public free listing did not establish third-party eligibility.
+
+Ada maps this exact status/type to a concise explanation and does not retry it automatically. It does not switch to the paid sibling. The attempt's cost remains unknown because no accounting was returned; that label does not establish a charge. The error-message regression uses a fixture and does not establish successful live inference. Supported access that preserves Ada's own runtime remains unresolved.
+
+### Implemented mechanisms
+
 The direct connector, separate Windows-protected key, native continuation, model picker connection and public-evidence admission are implemented. Ada retains tool execution. Native text and accounting observations survive cancellation; executable proposals require validated completion. The stream drains for at most 1.5 seconds after completion to collect the Zen cost trailer. Missing or contradictory accounting remains unknown. Raw decimal cost and native token details are retained.
 
 Admission refreshes the three public sources and requires the accepted privacy revision. The revision includes the full privacy section so newly added global terms cannot keep an old acceptance. Revocation cancels active Zen attempts and pending requests recheck policy at dispatch. A detected charge blocks further Zen calls immediately, persists the block, and can recover it from unreviewed charged attempts after a configuration-write failure. Explicit billing review rechecks published evidence before re-enabling the route.

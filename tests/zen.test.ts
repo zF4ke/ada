@@ -127,6 +127,20 @@ test('Zen reports structured eligibility and rate errors without reflecting prov
   }
 });
 
+test('Zen explains a free-tier client restriction without retrying or exposing provider text', async () => {
+  let calls = 0;
+  await assert.rejects(() => collect(new Zen(async () => {
+    calls++;
+    return Response.json({ error: { type: 'FreeTierError', message: 'SECRET reflected request' } }, { status: 403 });
+  })), (error: { code?: string; message?: string; retryable?: boolean }) => {
+    assert.equal(error.code, 'eligibility');
+    assert.equal(error.message, 'Zen restricts this free model to OpenCode. Direct access from Ada was rejected.');
+    assert.equal(error.retryable, false);
+    return true;
+  });
+  assert.equal(calls, 1);
+});
+
 test('owner cancellation during accounting keeps the stream cancelled', async () => {
   const controller = new AbortController();
   const adapter = new Zen(async () => stream([terminal()], true));

@@ -80,6 +80,7 @@ function usage(raw: unknown): ModelUsage {
 async function httpError(response: Response) {
   let type = '';
   try { const body = object(await response.json()), error = object(body.error); type = String(error.type ?? error.code ?? ''); } catch { /* Do not expose a reflected request or key in provider error text. */ }
+  if (response.status === 403 && type === 'FreeTierError') return new ModelError('eligibility', 'Zen restricts this free model to OpenCode. Direct access from Ada was rejected.');
   const retry = response.headers.get('retry-after');
   const milliseconds = retry && /^\d+$/.test(retry) ? Number(retry) * 1000 : retry ? Math.max(0, Date.parse(retry) - Date.now()) : NaN;
   const delay = Number.isSafeInteger(milliseconds) ? milliseconds : undefined;
