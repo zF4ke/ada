@@ -24,6 +24,7 @@ async function fixture() {
     if (request.url === '/effect') { effects++; response.end('done'); return; }
     if (request.url === '/slow') return;
     response.setHeader('content-type', 'text/html');
+    if (request.url === '/dialogs') { response.end(`<title>Dialogs</title><p id="result">Ready</p><button onclick="document.querySelector('p').textContent=confirm('Submit this item?')?'Accepted':'Dismissed'">Confirm</button><button onclick="document.querySelector('p').textContent=prompt('Label?')??'Cancelled'">Prompt</button><button onclick="if(confirm('Submit this item?'))document.querySelector('p').textContent=confirm('Submit this item?')?'Twice':'Once'">Two dialogs</button>`); return; }
     if (request.url === '/upload') { response.end(`<title>Upload fixture</title><p>Choose a file</p><input type="file" aria-label="Attachment" onchange="this.files[0].arrayBuffer().then(bytes=>fetch('/uploaded',{method:'POST',body:bytes})).then(()=>document.querySelector('p').textContent='Uploaded')">`); return; }
     if (request.url === '/embedded') { response.end('<title>Embedded fixture</title><button>Outer button</button><iframe name="child" sandbox="allow-scripts" src="/frame"></iframe>'); return; }
     if (request.url?.startsWith('/frame')) { response.end(`<title>Child document</title><p id="status">Choose a theme</p><select aria-label="Theme" onchange="document.getElementById('status').textContent='Selected '+this.value;fetch('/effect')"><option value="light">Light</option><option value="dark">Dark</option></select><input aria-label="Child input"><iframe name="nested" src="/nested"></iframe>`); return; }
@@ -45,6 +46,29 @@ async function fixture() {
   } };
 }
 const observation = (value: unknown) => value as BrowserObservation;
+
+test('dialog responses match one exact dispatch and unexpected dialogs are visibly dismissed', { timeout: 30000 }, async () => {
+  const f = await fixture();
+  try {
+    let current = observation((await f.run('one', 'browser_open', { url: `${f.url}/dialogs` })).value);
+    const act = async (button: string, dialog?: Record<string, unknown>) => {
+      const result = await f.run('one', 'browser_act', { observation: current.id, target: current.targets.find(target => target.name === button)!.id, action: 'click', ...(dialog ? { dialog } : {}) });
+      assert.equal(result.outcome, 'succeeded', JSON.stringify(result.value)); current = observation(result.value); return current;
+    };
+    await act('Confirm'); assert.match(current.text, /Dismissed/);
+    assert.deepEqual(current.dialogs.at(-1), { type: 'confirm', message: 'Submit this item?', action: 'dismiss', matched: false, completed: true });
+    await act('Confirm', { type: 'confirm', message: 'A different message', action: 'accept' });
+    assert.match(current.text, /Dismissed/); assert.equal(current.dialogs.at(-1)?.matched, false);
+    await act('Confirm', { type: 'confirm', message: 'Submit this item?', action: 'accept' });
+    assert.match(current.text, /Accepted/); assert.equal(current.dialogs.at(-1)?.matched, true);
+    await act('Confirm'); assert.match(current.text, /Dismissed/);
+    await act('Prompt', { type: 'prompt', message: 'Label?', action: 'accept', text: 'Owner label' });
+    assert.match(current.text, /Owner label/);
+    await act('Two dialogs', { type: 'confirm', message: 'Submit this item?', action: 'accept' });
+    assert.match(current.text, /Once/);
+    assert.deepEqual(current.dialogs.slice(-2).map(dialog => [dialog.action, dialog.matched]), [['accept', true], ['dismiss', false]]);
+  } finally { await f.close(); }
+});
 
 test('uploads dispatch only verified workspace bytes and retain the selected file evidence', { timeout: 30000 }, async () => {
   const f = await fixture(), directory = await mkdtemp(join(tmpdir(), 'Ada browser '));
