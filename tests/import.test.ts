@@ -9,6 +9,7 @@ import { Persistence } from '../apps/server/src/persistence.ts';
 import { KnowledgeAssets } from '../apps/server/src/knowledge/assets.ts';
 import { SourceImporter } from '../apps/server/src/knowledge/importer.ts';
 import { WorkspaceFiles } from '../apps/server/src/work/files.ts';
+import { LocalTools } from '../apps/server/src/work/tools.ts';
 import type { ImportRequest } from '../apps/server/src/knowledge/import-store.ts';
 
 const request: ImportRequest = { path: 'notes.jsonl', namespace: 'fixture-discord/channel', format: 'jsonl' };
@@ -58,9 +59,17 @@ test('streaming import preserves source order, author, time and exact text witho
     const again = await f.importer.run(f.claim, await f.admit(), request, f.files, new AbortController().signal);
     assert.equal(again.progress.id, result.progress.id); assert.equal(again.progress.ordinal, 140);
     await f.persistence.work('recover');
+    const tools = new LocalTools(f.directory);
+    let originalAsset: { hash: string; recordId: string };
+    try {
+      const retained = await tools.importAsset(f.persistence, f.taskId, { path: request.path, purpose: 'Original export retained before normalization.' }, new AbortController().signal, async () => true);
+      originalAsset = retained.value as { hash: string; recordId: string };
+    } finally { await tools.close(); }
     const retained = await f.persistence.knowledge('browse', 0, 1);
     const plan = await f.persistence.deletionPlan([retained.records[0]!.recordId]);
+    assert.ok(plan.assetHashes.includes(originalAsset.hash), 'Deletion includes original export copies retained by this import task');
     await f.persistence.eraseKnowledge(randomUUID(), plan.roots, plan.fingerprint);
+    assert.equal(await f.persistence.knowledge('inspect', originalAsset.recordId), undefined);
     assert.deepEqual(await f.persistence.importing('list'), { imports: [], nextCursor: null });
   } finally { await f.close(); }
 });

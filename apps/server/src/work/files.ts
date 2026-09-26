@@ -70,6 +70,26 @@ export class WorkspaceFiles {
       return observed;
     } finally { await unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; }); }
   }
+  async createStream(name: string, chunks: AsyncIterable<Buffer>, signal: AbortSignal): Promise<FileReference> {
+    signal.throwIfAborted();
+    const path = await this.path(name); await mkdir(dirname(path), { recursive: true });
+    const temporary = join(dirname(path), `.ada-${randomUUID()}.tmp`), hash = createHash('sha256');
+    let bytes = 0;
+    try {
+      const file = await open(temporary, 'wx');
+      try {
+        for await (const chunk of chunks) { signal.throwIfAborted(); await file.writeFile(chunk); hash.update(chunk); bytes += chunk.length; }
+        await file.sync();
+      } finally { await file.close(); }
+      signal.throwIfAborted();
+      const expected = hash.digest('hex'), verified = createHash('sha256'), input = await open(temporary, 'r');
+      try { for await (const chunk of input.createReadStream({ autoClose: false })) { signal.throwIfAborted(); verified.update(chunk); } }
+      finally { await input.close(); }
+      if (verified.digest('hex') !== expected) throw new Error('Generated file verification failed.');
+      signal.throwIfAborted(); await link(temporary, path);
+      return { path: name, hash: expected, bytes };
+    } finally { await unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; }); }
+  }
   async verifiedBytes(name: string, expectedHash: string, signal?: AbortSignal) {
     if (!/^[a-f0-9]{64}$/.test(expectedHash)) throw new Error('Use the file hash from an observed file inspection.');
     const bytes = await this.bytes(name, signal);

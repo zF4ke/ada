@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@streamparser/json": "0.0.26",
     "ajv": "^8.20.0",
     "better-sqlite3": "13.0.3",
     "gpt-tokenizer": "4.0.0",

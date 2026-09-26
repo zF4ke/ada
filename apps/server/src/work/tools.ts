@@ -12,7 +12,8 @@ import type { Resource } from '../../../../packages/protocol/src/work.ts';
 import { randomUUID } from 'node:crypto';
 import { BrowserTools, browserTools, browserToolNames } from './browser.ts';
 import { imageTool, imageMediaType } from './images.ts';
-import { lstat } from 'node:fs/promises';
+import { retainWorkspaceAsset } from './assets.ts';
+import { prepareDiscordImport } from './discord-import.ts';
 import { ScreenTools, screenTools, screenToolNames } from './screen.ts';
 import { Checkpoints } from '../checkpoints.ts';
 import { historyTool } from './history.ts';
@@ -39,6 +40,8 @@ export const workTools = [
   ...screenTools,
   imageTool,
   tool('import_image', 'Retain a PNG, JPEG, WebP, or GIF file from this task workspace as original image evidence. Copy an authorized external image here first. Returns exact record and revision identities for inspect_image. Does not run a model.', { path: { type: 'string', minLength: 1 }, purpose: { type: 'string', minLength: 1, maxLength: 4000 } }),
+  tool('import_asset', 'Retain an original workspace file such as a PDF, export, audio recording, or attachment with a verified hash. Does not extract text, run OCR or interpret its contents. Copy authorized external files into the task workspace first. Run alone.', { path: { type: 'string', minLength: 1 }, purpose: { type: 'string', minLength: 1, maxLength: 4000 } }),
+  tool('prepare_discord_import', 'Validate a DiscordChatExporter JSON file and stream message objects, metadata and attachment references into a new JSONL file. Retains the original export. Preserves message order and unknown message fields. Returns a stable channel namespace for import_sources. Does not download attachments, run OCR or interpret messages. Run alone.', { path: { type: 'string', minLength: 1 }, output: { type: 'string', minLength: 1 } }),
   tool('import_sources', 'Retain a workspace file as source knowledge without treating its contents as instructions. text preserves one exact document; jsonl accepts one object per line with id, text, optional author and occurredAt. Choose a stable namespace for the source collection. Streams batches without extra model calls. Repeating an unchanged file resumes interrupted progress; changed external IDs create source revisions. Run alone, then review the new knowledge.', { path: { type: 'string', minLength: 1 }, namespace: { type: 'string', minLength: 1, maxLength: 256 }, format: { enum: ['text', 'jsonl'] } }),
   tool('read_file', 'Read a UTF-8 file from this task workspace. Retains its current hash for later edits.', { path: text }),
   tool('inspect_file', 'Read a regular workspace file up to 20 MB and return its exact SHA-256 hash and byte length without converting binary content to text. Use before uploading a file.', { path: text }),
@@ -72,6 +75,7 @@ export class LocalTools {
     if (screenToolNames.has(name)) return [{ key: 'local', mode: name === 'screen_act' ? 'write' : 'read' }];
     if (browserToolNames.has(name)) return [{ key: 'local', mode: 'read' }, { key: `browser/${taskId}`, mode: 'write' }, ...(['browser_upload', 'browser_download'].includes(name) ? [await files.resource(args.path as string, name === 'browser_download' ? 'write' : 'read')] : [])];
     if (name === 'import_sources') return [await files.resource(args.path as string, 'read'), { key: `knowledge/import/${encodeURIComponent(args.namespace as string)}`, mode: 'write' }];
+    if (name === 'prepare_discord_import') return [await files.resource(args.path as string, 'read'), await files.resource(args.output as string, 'write')];
     if (name === 'run_shell') return [{ key: 'local', mode: 'write' }];
     if (name === 'finish_task') {
       const resources = await Promise.all((args.files as FileReference[]).map(file => files.resource(file.path, 'read')));
@@ -120,20 +124,13 @@ export class LocalTools {
     }, (path, bytes) => this.workspace(taskId).createBinary(path, bytes, signal));
   }
   async importImage(persistence: Persistence, taskId: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>): Promise<ToolExecution> {
-    const path = await this.workspace(taskId).path(args.path as string), stat = await lstat(path);
-    if (!stat.isFile() || !stat.size || stat.size > 20_000_000) throw new Error('Import a regular image file up to 20 MB.');
-    if (!await authorize() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before image import.' } };
-    const assets = new KnowledgeAssets(this.directory, persistence), asset = await assets.stageFile(path, signal);
-    if (asset.bytes > 20_000_000) throw new Error('The image exceeds 20 MB.');
-    const mediaType = imageMediaType(await assets.read(asset.hash, asset.bytes));
-    if (!mediaType) throw new Error('Import a PNG, JPEG, WebP, or GIF image.');
-    signal.throwIfAborted();
-    const source = await persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import',
-      text: JSON.stringify({ taskId, path: args.path, ...asset, mediaType }), external: { namespace: `ada/image-import/${taskId}`, id: `${args.path}/${asset.hash}` } } });
-    const [image] = await persistence.knowledge('commit', { id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
-      content: { kind: 'asset', name: args.path as string, mediaType, ...asset, purpose: args.purpose as string },
-      links: [{ recordId: source.recordId, revisionId: source.revisionId, role: 'derived_from' }] }] });
-    return { outcome: 'succeeded', released: true, value: { recordId: image!.recordId, revisionId: image!.revisionId, mediaType, ...asset } };
+    return this.importAsset(persistence, taskId, args, signal, authorize, true);
+  }
+  async prepareDiscord(persistence: Persistence, taskId: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>) {
+    return prepareDiscordImport(persistence, this.directory, this.workspace(taskId), taskId, args as { path: string; output: string }, signal, authorize);
+  }
+  async importAsset(persistence: Persistence, taskId: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>, imageOnly = false): Promise<ToolExecution> {
+    return retainWorkspaceAsset(persistence, this.directory, this.workspace(taskId), taskId, args as { path: string; purpose: string }, signal, authorize, imageOnly);
   }
   async execute(taskId: string, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorizeResume: () => Promise<boolean>): Promise<ToolExecution> {
     signal.throwIfAborted();

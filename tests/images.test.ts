@@ -90,10 +90,33 @@ test('workspace image import retains original bytes and can be inspected without
     const imported = await tools.importImage(f.persistence, 'fixture', { path: 'photo.png', purpose: 'Inspect this supplied image.' }, new AbortController().signal, async () => true);
     assert.equal(imported.outcome, 'succeeded'); assert.equal(f.requests.length, 0);
     const reference = imported.value as { recordId: string; revisionId: string };
+    const repeated = await tools.importImage(f.persistence, 'fixture', { path: 'photo.png', purpose: 'Inspect this supplied image.' }, new AbortController().signal, async () => true);
+    assert.deepEqual(repeated, imported, 'Repeating a retained file does not create duplicate asset interpretations');
     const record = await f.persistence.knowledge('inspect', reference.recordId, reference.revisionId);
     const source = await f.persistence.knowledge('inspect', record!.links[0]!.recordId);
     assert.equal(source?.origin, 'import');
     assert.equal((await f.inspector.inspect('fixture', randomUUID(), { ...reference, model: 'vision', question: 'Describe it.' }, new AbortController().signal, async () => true)).outcome, 'succeeded');
     await assert.rejects(tools.prepare('fixture', 'import_image', { path: '../outside.png', purpose: 'Escape.' }), /outside/);
+  } finally { await tools.close(); await f.close(); }
+});
+
+test('generic assets retain exact PDF bytes without claiming OCR, and stop before evidence capture', async () => {
+  const f = await fixture(), tools = new LocalTools(f.directory);
+  try {
+    const workspace = tools.workspace('fixture'); await workspace.initialize();
+    const bytes = Buffer.from('%PDF-1.7\nSynthetic attachment fixture, not extracted text.');
+    await writeFile(await workspace.path('paper.pdf'), bytes);
+    const args = { path: 'paper.pdf', purpose: 'Original reference paper.' };
+    await tools.prepare('fixture', 'import_asset', args);
+    const imported = await tools.importAsset(f.persistence, 'fixture', args, new AbortController().signal, async () => true);
+    const reference = imported.value as { hash: string; bytes: number; mediaType: string; interpretation: string };
+    assert.equal(reference.mediaType, 'application/pdf'); assert.match(reference.interpretation, /not been extracted/);
+    assert.deepEqual(await new KnowledgeAssets(f.directory, f.persistence).read(reference.hash, reference.bytes), bytes);
+    assert.equal(f.requests.length, 0);
+    let authorizations = 0;
+    const stopped = await tools.importAsset(f.persistence, 'fixture', { ...args, purpose: 'Do not create this interpretation.' }, new AbortController().signal, async () => ++authorizations === 1);
+    assert.equal(stopped.outcome, 'cancelled');
+    const records = await f.persistence.knowledge('browse', 0, 40, 'Do not create this interpretation.');
+    assert.equal(records.records.length, 0);
   } finally { await tools.close(); await f.close(); }
 });

@@ -72,7 +72,7 @@ export class KnowledgeDeletion {
         for (const row of attempts) if (inputs.has(row.input) || references(row.request, identities)) { interpretations.add(row.id); replies.add(row.input); }
         for (const row of consequences) if (interpretations.has(row.attempt)) { if (row.record) records.add(row.record); if (row.task) tasks.add(row.task); }
         for (const row of experiences) if (tasks.has(row.task)) { records.add(row.record); records.add(row.observation); }
-        for (const row of observations) for (const task of tasks) if (['browser', 'screen', 'image-import', 'toolkit'].some(kind => row.namespace === `ada/${kind}/${task}`)) records.add(row.record);
+        for (const row of observations) for (const task of tasks) if (['browser', 'screen', 'image-import', 'asset-import', 'toolkit'].some(kind => row.namespace === `ada/${kind}/${task}`)) records.add(row.record);
         const hashes = new Set(assetRows.filter(row => records.has(row.record)).map(row => row.hash));
         for (const row of assetRows) if (hashes.has(row.hash)) records.add(row.record);
         changed = records.size + tasks.size + inputs.size + interpretations.size + replies.size + applications.size !== before;
