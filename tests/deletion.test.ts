@@ -169,3 +169,36 @@ test('deleted input receipts, old events and interpretation retries cannot resur
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
+
+
+test('partial source deletion permits fresh interpretation from surviving evidence without reviving erased context', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada partial deletion ')), store = new ConversationStore(join(directory, 'ada.sqlite'));
+  try {
+    const capture = (text: string) => store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text } });
+    const privateSource = capture('Private background that must disappear.'), surviving = capture('Public result: the telescope passed calibration.');
+    const derive = (text: string, sources: KnowledgeRevision[]) => store.knowledge.commit({ id: randomUUID(), causeId: randomUUID(), changes: [{
+      recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+      content: { kind: 'statement', mode: 'inference', text, uncertainty: 'tentative', scope: { mode: 'unknown', basis: 'inferred', description: '', entities: [] } },
+      links: sources.map(source => ({ role: 'derived_from' as const, recordId: source.recordId, revisionId: source.revisionId })),
+    }] })[0]!;
+    const old = derive('Combined private background and public calibration result.', [privateSource, surviving]);
+    store.search.synchronize();
+    const plan = store.deletionPlan([privateSource.recordId]);
+    assert.ok(plan.records.some(record => record.recordId === old.recordId));
+    assert.ok(!plan.records.some(record => record.recordId === surviving.recordId));
+    store.eraseKnowledge(randomUUID(), plan.roots, plan.fingerprint);
+    assert.equal(store.knowledge.inspect(old.recordId), undefined);
+    assert.ok(store.knowledge.inspect(surviving.recordId));
+    assert.throws(() => derive('Reuse old context', [old]), /deleted/);
+    const fresh = derive('The telescope calibration succeeded.', [surviving]);
+    store.search.synchronize();
+    const results = store.search.query({ text: 'telescope calibration' });
+    assert.ok(JSON.stringify(results).includes(fresh.recordId));
+    assert.ok(!JSON.stringify(results).includes(privateSource.recordId));
+    assert.ok(!JSON.stringify(results).includes('Private background'));
+    assert.deepEqual(store.knowledge.inspect(fresh.recordId)?.links.map(link => link.recordId), [surviving.recordId]);
+  } finally {
+    store.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada partial deletion '));
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
