@@ -1,10 +1,10 @@
 # Codex subscription integration
 
-Ada has a supported app-server client, account/model discovery, and a controlled-session adapter. This is not yet an enabled model-picker route or a replacement for Ada's task coordinator. #22 remains open.
+Ada exposes GPT-6-Astra through the supported Codex app-server and the existing subscription sign-in. The model picker enables this route after account discovery. Ada retains task, context and tool-execution ownership.
 
 The client launches the installed Codex CLI over stdio, identifies itself as Ada, initializes the protocol, correlates requests, rejects unsolicited unsupported requests, and distinguishes timeout/disconnection from a successful result. It never reads an authentication file or exports an OAuth token. Discovery requires a managed ChatGPT account and preserves the exact `gpt-6-astra` identifier. An API-key account does not trigger an API fallback.
 
-`CodexSession` implements thread start/resume, turn start, observation, steering, interruption, and persisted-thread inspection. Dynamic tools are validated against Ada's supplied schemas and associated with the current thread/turn. Repeated call identities share their result; changed arguments under an existing identity fail. The application must still persist tool effects before using this adapter for consequential production work.
+`CodexSession` implements thread start/resume, turn start, observation, steering, interruption, and persisted-thread inspection. Dynamic tools are validated against Ada's supplied schemas and associated with the current thread/turn. Repeated call identities share their result; changed arguments under an existing identity fail. The production proposal adapter uses one temporary Codex thread to return a structured response and proposed Ada actions. It does not execute those actions inside Codex. Ada validates, admits, executes and records them through its own coordinator.
 
 Per-thread overrides disable shell execution, apps, plugins, hooks, memory, subagents, browser/computer tools and web search. Configured MCP server names are read through the supported configuration API and disabled for the thread. The client's own account settings are not edited. Threads request read-only execution with no approval prompts, no selected capability roots and no model-provider fallback. These settings and a benign probe do not prove that every built-in capability is absent.
 
@@ -18,8 +18,16 @@ The final local report is `tmp/evaluations/codex-cad32c8b-d7cb-4616-894d-9a932c5
 
 `npm run check:codex` performs discovery without inference. `npm run evaluate:codex -- --live` performs the synthetic subscription checks. Without `--live`, the evaluator performs no inference. Protocol fixtures cover concurrent response identity, late timeout results, unavailable authentication, inventory pagination, tool schema rejection, duplicate tool calls, foreign-turn calls, completion-before-response and disconnection.
 
-## Remaining acceptance
+## Integrated evidence, 26 September 2026
 
-Ada still needs durable parent-task delegation, operation/resource admission for every dynamic effect, quota and usage UI, interrupted-effect reconciliation, and production continuation ownership. Adversarial built-in-tool probes, context-compaction behavior and instruction composition also need assessment. The current interface exposes Codex's thread and turn lifecycle; that is not evidence of a raw subscription inference API. Unsupported control must stay visible rather than silently changing Ada's architecture or enabling paid API access.
+The production route uses ephemeral proposal threads, native image attachments and Ada-owned continuation. Local image copies are removed after the turn and recovered on startup. Codex usage remains subscription token usage with unknown monetary cost. Account discovery and inference are separate checks, so an expired inference sign-in produces a reconnect instruction instead of a paid fallback.
+
+Live controls in `tmp/evaluations/codex-controls-a9eebcc1-78b0-416f-9b2d-10e1850059d7.json` reported built-in file creation unavailable, left the disposable directory empty, and retained the dynamic-tool marker through compaction. These are scoped conformance observations, not proof against every future Codex capability.
+
+Recorded live task runs include a verified file write, a reading-list application, and a delegated child that built the application before the parent used it. The delegated run is `tmp/evaluations/codex-task-5c427ff0-ab11-4bd5-a0f8-9658962c52c4.json`. It retained exactly one Synthetic Book at page 37. An earlier run failed its authored field-name check and remains recorded as a failure.
+
+Twelve protocol tests now cover identity, cancellation, compaction ordering, proposal validation, native image cleanup, quota failure, duplicate cumulative usage, late prior-turn output and refusal to resume an unreconciled active turn. Quota exhaustion is injected in the protocol fixture; the owner's allowance was not deliberately exhausted. Actual task recovery and resource claims are tested in the coordinator and work suites.
+
+The adapter still uses Codex's instruction composition and inference machinery. It is not advertised as a raw subscription inference API. A future Codex update requires renewed conformance checks.
 
 Protocol and configuration references: [official app-server documentation](https://learn.chatgpt.com/docs/app-server), [configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference), and [configuration schema](https://learn.chatgpt.com/docs/config-schema.json). The installed CLI's generated experimental JSON schemas were also checked; a future CLI update requires renewed conformance checks.

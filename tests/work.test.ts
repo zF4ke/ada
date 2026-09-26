@@ -269,3 +269,36 @@ test('dependency checks include the parent completion obligation and child waits
     assert.equal(f.work.advance(resumed, 'completed', null, null).status, 'completed');
   } finally { await f.close(); }
 });
+
+
+test('dispatch and observation write failures preserve ownership and recover without replaying an unknown effect', async () => {
+  const f = await fixture(), db = new Database(f.path);
+  let reopened: ConversationStore | undefined;
+  try {
+    const task = f.work.apply(start('Perform one external fixture action'))[0]!, claim = f.work.claim()!;
+    const attempt = f.work.admit(claim, operation([{ key: 'fixture/shared', mode: 'write' }]), randomUUID()).attempt;
+    let externalEffects = 0;
+    db.exec("CREATE TRIGGER fail_dispatch BEFORE UPDATE OF sent_at ON operation_attempt BEGIN SELECT RAISE(ABORT,'Injected dispatch write failure'); END");
+    assert.throws(() => { f.work.markSent(claim, attempt.id); externalEffects++; }, /dispatch write failure/);
+    assert.equal(externalEffects, 0); assert.equal(f.work.attempt(attempt.id)?.sentAt, null);
+    db.exec('DROP TRIGGER fail_dispatch');
+    f.work.markSent(claim, attempt.id); externalEffects++;
+    db.exec("CREATE TRIGGER fail_release BEFORE DELETE ON resource_claim BEGIN SELECT RAISE(ABORT,'Injected observation write failure'); END");
+    const observation = outcome(attempt.id);
+    assert.throws(() => f.work.observe(observation), /observation write failure/);
+    assert.equal(f.work.attempt(attempt.id)?.outcome, 'pending');
+    assert.equal(f.work.attempt(attempt.id)?.released, false);
+    assert.equal(db.prepare('SELECT 1 FROM operation_observation WHERE observation_id=?').get(observation.id), undefined);
+    assert.ok(db.prepare('SELECT 1 FROM resource_claim WHERE attempt_id=?').get(attempt.id));
+    db.exec('DROP TRIGGER fail_release');
+    f.work.apply(command(f.work.task(task.id)!, 'stop'));
+    f.store.close(); reopened = new ConversationStore(f.path); reopened.work.recover();
+    assert.equal(reopened.work.attempt(attempt.id)?.outcome, 'uncertain');
+    assert.equal(reopened.work.claim(), undefined);
+    reopened.work.observe(observation); reopened.work.observe(observation);
+    assert.equal(externalEffects, 1); assert.equal(reopened.work.task(task.id)?.status, 'stopped');
+    assert.equal(reopened.work.attempt(attempt.id)?.outcome, 'succeeded');
+    assert.equal(reopened.work.claim(), undefined);
+    assert.equal(db.prepare('SELECT 1 FROM resource_claim WHERE attempt_id=?').get(attempt.id), undefined);
+  } finally { reopened?.close(); db.close(); await f.close(); }
+});

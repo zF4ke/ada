@@ -218,3 +218,37 @@ test('Codex authentication and transient failures remain distinguishable without
   assert.equal(codexTurnError(codexErrorCode({ codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: 503 } } })).retryable, true);
   assert.equal(codexErrorCode({ codexErrorInfo: 'unexpected-private-value' }), 'other');
 });
+
+
+test('Codex cumulative usage is charged once per turn and late prior-turn output cannot enter a quota failure', async () => {
+  const f = await fixture(ready + `
+if(m.method==='turn/start') {
+ global.n=(global.n||0)+1; const id='turn-'+global.n;
+ send({method:'turn/started',params:{threadId:'thread',turn:{id}}}); reply(m,{turn:{id}});
+ if(global.n===2) send({method:'item/completed',params:{threadId:'thread',turnId:'turn-1',item:{type:'agentMessage',id:'late',text:'Stale success'}}});
+ const total=global.n===1?{inputTokens:10,outputTokens:4,totalTokens:14}:{inputTokens:13,outputTokens:5,totalTokens:18};
+ for(let i=0;i<3;i++) send({method:'thread/tokenUsage/updated',params:{threadId:'thread',turnId:id,tokenUsage:{total}}});
+ send({method:'turn/completed',params:{threadId:'thread',turn:{id,status:global.n===1?'completed':'failed',...(global.n===2?{error:{codexErrorInfo:'usageLimitExceeded',message:'Private provider detail'}}:{})}}});
+}`);
+  const session = new CodexSession(f.client);
+  try {
+    await f.client.initialize(); await session.start(f.directory, 'Fixture', [], async () => ({}));
+    const first = await session.run('First'); assert.equal(first.usage.inputTokens, 10); assert.equal(first.usage.outputTokens, 4);
+    const next = await session.run('Next'); assert.equal(next.usage.inputTokens, 3); assert.equal(next.usage.outputTokens, 1);
+    assert.equal(next.status, 'failed'); assert.equal(next.errorCode, 'usageLimitExceeded'); assert.equal(next.text, '');
+    assert.equal(next.usage.cost, null); assert.equal(codexTurnError(next.errorCode).retryable, false);
+    assert.ok(!JSON.stringify(next).includes('Private provider detail'));
+  } finally { await session.close(); await f.close(); }
+});
+
+test('Codex resume rejects an unreconciled active turn before dispatching more work', async () => {
+  const f = await fixture(ready + `
+if(m.method==='thread/resume') reply(m,{thread:{id:'thread',turns:[{id:'old',status:'inProgress'}]},model:'gpt-6-astra',modelProvider:'openai',sandbox:{type:'readOnly'}});
+if(m.method==='turn/start') process.exit(2);`);
+  const session = new CodexSession(f.client);
+  try {
+    await f.client.initialize();
+    await assert.rejects(session.resume('thread', f.directory, 'Fixture', [], async () => ({})), /active work/);
+    await assert.rejects(session.run('Must not dispatch'), /not ready/);
+  } finally { await session.close(); await f.close(); }
+});
