@@ -13,12 +13,53 @@ import { RuntimeHost } from '../apps/server/src/self-change/host.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
 import { startServer } from '../apps/server/src/http.ts';
 import { DesktopRuntime } from '../apps/desktop/src/runtime-selection.ts';
+import { EnginePackages } from '../apps/server/src/self-change/engine-packages.ts';
 import type { Connection } from '../packages/protocol/src/index.ts';
 import type { KnowledgeRevision } from '../packages/protocol/src/knowledge.ts';
 
 const evaluator = `import {readFile} from 'node:fs/promises';
 const observed=Number(await readFile('value.txt','utf8'));
 console.log(JSON.stringify({checks:[{id:'correct-value',passed:observed===2,detail:'Observed value '+observed}],artifacts:[{name:'value',value:observed}]}));`;
+
+test('complete engine staging checks both executable identities, retains exact bytes and refuses changed source or files', async () => {
+  const f = await fixture();
+  class Probe extends WindowsProcess {
+    readonly seen: string[] = [];
+    wrong = false;
+    override async run(request: ProcessRequest) {
+      const engine = request.arguments.at(-1)!; this.seen.push(engine);
+      return { outcome: 'exited' as const, started: true, released: true, exitCode: 0, stderr: '', outputBytes: 1, truncated: false,
+        stdout: JSON.stringify(engine === 'node' ? { protocol: 1, node: this.wrong ? 'v1.0.0' : 'v26.0.0', nativeStorage: true } : { protocol: 1, electron: '46.0.0' }) };
+    }
+  }
+  try {
+    const proposal = randomUUID(), prepared = await f.candidates.create(f.taskId, proposal, f.input, signal, authorize);
+    await f.candidates.evaluate(proposal, randomUUID(), 'baseline', signal, authorize);
+    await writeFile(join(prepared.candidate, 'value.txt'), '2');
+    await f.candidates.evaluate(proposal, randomUUID(), 'candidate', signal, authorize);
+    const qualified = await f.candidates.qualify(proposal, signal, authorize), root = join(prepared.candidate, 'release/Ada');
+    const build = { version: 'fixture', commit: prepared.proposal.baselineCommit, sourceHash: qualified.buildSourceHash, node: 'v26.0.0' };
+    for (const path of ['Ada.exe', 'resources/app/main.cjs', 'resources/app/desktop-entry.cjs', 'resources/server/node.exe', 'resources/server/main.cjs', 'resources/server/runtime-entry.cjs', 'resources/server/engine-probe.cjs']) {
+      await mkdir(dirname(join(root, path)), { recursive: true }); await writeFile(join(root, path), 'recorded executable fixture');
+    }
+    await writeFile(join(root, 'resources/server/runtime.json'), JSON.stringify({ protocol: 1, schema: 14, build }));
+    await writeFile(join(root, 'resources/app/desktop.json'), JSON.stringify({ protocol: 1, electron: '46.0.0', build }));
+    const probe = new Probe(), packages = new EnginePackages(f.directory, probe);
+    const reference = await packages.stage(proposal, randomUUID(), 'release/Ada', signal, authorize);
+    assert.deepEqual(probe.seen, ['node', 'electron']);
+    const retained = await packages.verify(reference);
+    assert.equal(retained.manifest.build.node, 'v26.0.0'); assert.equal(retained.manifest.electron, '46.0.0');
+    assert.equal(await new RuntimeReleases(f.directory).selection(), null);
+    await writeFile(join(root, 'Ada.exe'), 'new candidate output');
+    assert.equal(await readFile(join(retained.root, 'Ada.exe'), 'utf8'), 'recorded executable fixture');
+    probe.wrong = true;
+    await assert.rejects(packages.stage(proposal, randomUUID(), 'release/Ada', signal, authorize), /does not match/);
+    await writeFile(join(retained.root, 'Ada.exe'), 'tampered');
+    await assert.rejects(packages.verify(reference), /differ from/);
+    await writeFile(join(prepared.candidate, 'value.txt'), '3');
+    await assert.rejects(packages.stage(proposal, randomUUID(), 'release/Ada', signal, authorize), /changed after its evaluation/);
+  } finally { await f.close(); }
+});
 const signal = new AbortController().signal, authorize = async () => true;
 async function fixture(script = evaluator) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada self change ')), repository = join(directory, 'repository'), taskId = randomUUID();
