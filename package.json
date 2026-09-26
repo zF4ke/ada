@@ -1,6 +1,6 @@
 {
   "name": "ada",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "engines": {
@@ -25,7 +25,8 @@
     "check:codex": "npm run build && node dist/tests/check-codex.cjs",
     "evaluate:codex": "npm run build && node dist/tests/evaluate-codex.cjs",
     "simulate": "npm run build && node dist/tests/simulate.cjs",
-    "installer": "npm run package && node scripts/build-installer.mjs"
+    "installer": "npm run package && node scripts/build-installer.mjs",
+    "test:installer": "npm run package && node scripts/test-installer.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.13.0",

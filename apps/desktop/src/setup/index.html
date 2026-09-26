@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Install Ada</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="scene" aria-hidden="true"><div class="wave wave-one"></div><div class="wave wave-two"></div><div class="wave wave-three"></div><div class="grain"></div></div>
+  <header class="bar">
+    <span class="bar-name">Ada setup</span>
+    <div class="window-actions">
+      <button id="minimize" class="window-action" aria-label="Minimize" title="Minimize"><svg viewBox="0 0 20 20"><path d="M5 10h10"/></svg></button>
+      <button id="close" class="window-action" aria-label="Close" title="Close"><svg viewBox="0 0 20 20"><path d="m6 6 8 8m0-8-8 8"/></svg></button>
+    </div>
+  </header>
+  <main>
+    <div class="mark-wrap"><img class="mark" src="./ada.svg" alt="Ada"></div>
+    <h1 id="title">Install Ada</h1>
+    <p id="version" class="version"></p>
+    <p id="description" class="description">Set up Ada on this PC. Updates keep your notes, tasks and settings.</p>
+    <div id="progress" class="progress-area" role="progressbar" aria-label="Installation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
+      <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
+      <span id="status" class="status">Preparing the update</span>
+    </div>
+    <p id="error" class="error" role="alert" hidden></p>
+    <button id="action" class="primary">Install Ada</button>
+  </main>
+  <script src="./renderer.js"></script>
+</body>
+</html>

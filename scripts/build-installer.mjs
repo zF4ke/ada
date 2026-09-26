@@ -1,7 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import './build-installer-art.mjs';
 
 // Unsigned per-user installer. Requires NSIS 3 (winget install NSIS.NSIS).
 // Produces release/Ada-Setup-<version>.exe from the packaged release/Ada folder.
@@ -12,9 +11,6 @@ const version = JSON.parse(await readFile('package.json', 'utf8')).version;
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Unversioned package: ${version}`);
 await stat('release/Ada/Ada.exe').catch(() => {
   throw new Error('Run npm run package first: release/Ada/Ada.exe is missing.');
-});
-await stat('dist/server/stop-server.cjs').catch(() => {
-  throw new Error('Run npm run build first: dist/server/stop-server.cjs is missing.');
 });
 const candidates = ['C:\\Program Files (x86)\\NSIS\\makensis.exe', 'makensis.exe'];
 let makensis = null;
@@ -30,9 +26,6 @@ execFileSync(makensis, [
   `/DVERSION=${version}`,
   `/DSOURCE=${resolve('release/Ada')}`,
   `/DICON=${resolve('apps/desktop/assets/ada.ico')}`,
-  `/DSIDEBAR=${resolve('apps/desktop/assets/installer-sidebar.bmp')}`,
-  `/DHEADER=${resolve('apps/desktop/assets/installer-header.bmp')}`,
-  `/DSTOPPER=${resolve('dist/server/stop-server.cjs')}`,
   `/DOUT=${resolve('release')}`,
   `scripts\\Ada.nsi`,
 ], { stdio: 'inherit' });

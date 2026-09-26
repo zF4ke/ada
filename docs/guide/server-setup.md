@@ -63,7 +63,7 @@ This does not install a Windows service or boot-time startup. Usually opening Ad
 
 ## Update to a new version
 
-Run the newer `Ada-Setup-<version>.exe`. If the installer finds Ada running, choose **Quit desktop** from Ada's tray icon, then select Retry. Closing Ada's window only hides it. The installer then stops the running server gracefully (a confirmed local shutdown that preserves notes, tasks and checkpoints), replaces the application files, and finishes. Opening Ada afterwards boots the new server against the same data directory. The database is never replaced; a new server migrates it forward with the same qualification used at startup.
+Run the newer `Ada-Setup-<version>.exe` and select **Install Ada** in its setup window. If it finds Ada running, choose **Quit desktop** from Ada's tray icon, then select **Try again**. Closing Ada's window only hides it. Setup stops the running server gracefully, copies the new application to a staging folder, and replaces the app directory after copying finishes. It leaves notes, tasks, settings, and checkpoints in the data directory. Select **Open Ada** when setup completes. The new server migrates the existing database at startup.
 
 If the installer refuses because the server is not answering, close Ada fully and run the Setup again. A manual portable upgrade follows the same order by hand: close the window, stop the server, replace the folder, reopen:
 

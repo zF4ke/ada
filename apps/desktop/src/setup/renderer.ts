@@ -1,0 +1,51 @@
+export {};
+
+declare global {
+  interface Window { adaSetup: {
+    install(): Promise<{ ok: boolean; error?: string }>;
+    open(): Promise<void>; close(): Promise<void>; minimize(): Promise<void>;
+    onProgress(callback: (progress: { percent: number; label: string }) => void): void;
+  }; }
+}
+
+const button = document.querySelector<HTMLButtonElement>('#action')!;
+const title = document.querySelector<HTMLElement>('#title')!;
+const description = document.querySelector<HTMLElement>('#description')!;
+const progress = document.querySelector<HTMLElement>('#progress')!;
+const progressFill = document.querySelector<HTMLElement>('#progress-fill')!;
+const statusLabel = document.querySelector<HTMLElement>('#status')!;
+const error = document.querySelector<HTMLElement>('#error')!;
+const version = new URLSearchParams(location.search).get('version') ?? '';
+document.querySelector<HTMLElement>('#version')!.textContent = version ? `Version ${version}` : '';
+
+let complete = false;
+button.addEventListener('click', async () => {
+  if (complete) { await window.adaSetup.open(); return; }
+  button.disabled = true;
+  button.textContent = 'Installing…';
+  error.hidden = true;
+  progress.hidden = false;
+  statusLabel.textContent = 'Preparing the update';
+  const result = await window.adaSetup.install();
+  if (result.ok) {
+    complete = true;
+    title.textContent = 'Ada is ready';
+    description.textContent = 'Your notes, tasks and settings are where you left them.';
+    progress.hidden = true;
+    button.textContent = 'Open Ada';
+    button.disabled = false;
+  } else {
+    error.textContent = result.error ?? 'Installation failed.';
+    error.hidden = false;
+    button.textContent = 'Try again';
+    button.disabled = false;
+    progress.hidden = true;
+  }
+});
+window.adaSetup.onProgress(({ percent, label }) => {
+  progressFill.style.width = `${percent}%`;
+  statusLabel.textContent = label;
+  progress.setAttribute('aria-valuenow', String(percent));
+});
+document.querySelector('#close')!.addEventListener('click', () => void window.adaSetup.close());
+document.querySelector('#minimize')!.addEventListener('click', () => void window.adaSetup.minimize());

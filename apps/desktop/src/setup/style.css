@@ -1,0 +1,40 @@
+:root{font-family:"Segoe UI Variable","Segoe UI",sans-serif;color:#eef8f5;background:#071619;font-synthesis:none}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;overflow:hidden;background:linear-gradient(145deg,#071316 2%,#102b2d 60%,#0a2222);position:relative}
+.scene{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.wave{position:absolute;width:1050px;height:690px;border-radius:48%;filter:blur(45px);transform-origin:center;opacity:.8;will-change:transform}
+.wave-one{left:-350px;top:235px;background:radial-gradient(ellipse at center,#549e9580 0%,#347a733a 37%,transparent 68%);animation:float-one 16s ease-in-out infinite alternate}
+.wave-two{right:-620px;top:90px;background:radial-gradient(ellipse at center,#8bbfb36b 0%,#2b716840 35%,transparent 69%);animation:float-two 21s ease-in-out infinite alternate}
+.wave-three{left:-180px;top:500px;background:radial-gradient(ellipse at center,#55ae9a52 0%,transparent 64%);animation:float-three 13s ease-in-out infinite alternate}
+.scene:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#06131616 0%,#07171817 52%,#05151866 100%)}
+.grain{position:absolute;inset:0;opacity:.25;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.6' numOctaves='3' seed='8' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.1'/%3E%3C/svg%3E")}
+@keyframes float-one{from{transform:translate(-45px,15px) rotate(-9deg) scale(1)}to{transform:translate(115px,-70px) rotate(13deg) scale(1.14)}}
+@keyframes float-two{from{transform:translate(70px,0) rotate(10deg) scale(1)}to{transform:translate(-100px,85px) rotate(-8deg) scale(1.13)}}
+@keyframes float-three{from{transform:translate(-20px,20px) scale(1)}to{transform:translate(80px,-75px) scale(1.2)}}
+.bar{height:58px;padding-left:26px;display:flex;align-items:center;justify-content:space-between;position:relative;-webkit-app-region:drag}
+.bar-name{font-size:12px;font-weight:600;letter-spacing:.03em;color:#c5d8d4}
+.window-actions{display:flex;align-self:stretch;-webkit-app-region:no-drag}
+button{font:inherit;cursor:pointer}
+.window-action{width:48px;border:0;background:transparent;color:#c4d6d3;display:grid;place-items:center;transition:background .2s,color .2s}
+.window-action:hover{background:#ffffff15;color:white}
+#close:hover{background:#b64b4d;color:white}
+.window-action svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round}
+main{position:relative;height:calc(100% - 58px);display:flex;flex-direction:column;align-items:center;text-align:center;padding:55px 60px 0}
+.mark-wrap{width:134px;height:134px;display:grid;place-items:center;margin-bottom:27px;filter:drop-shadow(0 15px 27px #0515118c)}
+.mark{display:block;width:134px;height:134px;object-fit:contain}
+h1{margin:0;font-size:34px;line-height:1.12;letter-spacing:-.04em;font-weight:630;color:#f4faf7}
+.version{margin:9px 0 0;font-size:12px;color:#a9c4be;letter-spacing:.025em}
+.description{max-width:410px;min-height:50px;margin:28px 0 0;color:#d2e1dd;font-size:15px;line-height:1.6}
+.progress-area{width:286px;min-height:37px;margin:20px 0 0}
+.progress-area[hidden]{display:block;visibility:hidden}
+.progress-track{height:5px;border-radius:99px;background:#bdded43b;overflow:hidden}
+.progress-fill{height:100%;width:0;border-radius:inherit;background:#a3e4cc;box-shadow:0 0 12px #a3e4cc8c;transition:width .24s ease-out}
+.status{display:block;margin-top:10px;color:#c4d8d3;font-size:12px}
+.error{max-width:420px;padding:10px 14px;border:1px solid #f5aa9360;border-radius:9px;background:#8a4c4540;color:#ffe5dc;font-size:12px;line-height:1.4;margin:0 0 13px}
+.error[hidden]{display:none}
+.primary{height:44px;min-width:174px;padding:0 22px;border:1px solid #b5e6d5;border-radius:8px;background:#a7d8c7;color:#0a2824;font-size:14px;font-weight:600;transition:background .16s ease,border-color .16s ease}
+.primary:hover{background:#b6e4d4;border-color:#d5f2e8}
+.primary:active{background:#94c7b6}
+.primary:disabled{cursor:default;opacity:.65}
+button:focus-visible{outline:2px solid #e7fff3;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){.wave{animation:none;will-change:auto}.primary,.window-action,.progress-fill{transition:none}}

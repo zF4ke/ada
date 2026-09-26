@@ -1,4 +1,4 @@
-import { cp, mkdir, writeFile, copyFile, readFile } from 'node:fs/promises';
+import { cp, mkdir, writeFile, copyFile, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { rcedit } from 'rcedit';
 
@@ -8,6 +8,7 @@ if (process.platform !== 'win32' || process.arch !== 'x64' || process.version !=
 const root = process.env.ADA_PACKAGE_DIR ?? 'release/Ada';
 await mkdir(root, { recursive: true });
 await cp('node_modules/electron/dist', root, { recursive: true });
+await rm(join(root, 'resources/default_app.asar'), { force: true });
 const appDirectory = join(root, 'resources/app');
 await mkdir(appDirectory, { recursive: true });
 const version = JSON.parse(await readFile('package.json', 'utf8')).version;

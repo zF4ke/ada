@@ -186,4 +186,6 @@ The shortcut recorder accepts Windows-key combinations where Electron can regist
 
 ## Installer, 2026-09-26
 
-The Windows installer uses Ada's existing per-user NSIS update path with a custom dark sidebar and a light header. The artwork uses the same lowercase `a` as the desktop app. Keep welcome, progress and finish; omit a directory choice because this installer always writes to `%LOCALAPPDATA%\Ada\app`. The branded bitmaps come from `scripts/build-installer-art.mjs`. The welcome and finish copy states what will happen and where owner data remains. Preserve the graceful server shutdown and the refusal to overwrite a running desktop.
+The Windows Setup executable uses NSIS to extract the package, then opens a dedicated Electron setup window. That window owns welcome, progress, errors, and completion. The logo is the original SVG at device resolution; text is real UI text. The background has slow, low-contrast waves and stops moving under reduced motion. There is no promotional banner, bitmap text, directory picker, or stock NSIS install wizard.
+
+Setup stages the new application under `%LOCALAPPDATA%\Ada`, then swaps the app directory. It keeps owner data outside the app directory, checks for a running installed Ada, and requests a graceful server shutdown. Progress follows actual copied bytes. Success offers to open Ada.

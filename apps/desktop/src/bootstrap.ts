@@ -5,10 +5,11 @@ import { DesktopRuntime } from './runtime-selection.ts';
 import { sameRelease } from '../../server/src/self-change/releases.ts';
 import { DesktopEngine } from './engine-selection.ts';
 
-protocol.registerSchemesAsPrivileged([{ scheme: 'ada', privileges: { standard: true, secure: true, supportFetchAPI: true } }, { scheme: 'ada-toolkit', privileges: { standard: true, secure: true } }]);
+const isSetup = process.argv.includes('--ada-setup');
+if (!isSetup) protocol.registerSchemesAsPrivileged([{ scheme: 'ada', privileges: { standard: true, secure: true, supportFetchAPI: true } }, { scheme: 'ada-toolkit', privileges: { standard: true, secure: true } }]);
 const directory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
-app.setPath('userData', join(directory, 'desktop'));
-const ownsInstance = app.requestSingleInstanceLock();
+if (!isSetup) app.setPath('userData', join(directory, 'desktop'));
+const ownsInstance = isSetup || app.requestSingleInstanceLock();
 
 async function boot() {
   const engine = new DesktopEngine(directory), target = await engine.target();
@@ -46,4 +47,6 @@ async function boot() {
     } else { dialog.showErrorBox('Ada could not open', error instanceof Error ? error.message : 'Startup failed.'); app.quit(); }
   }
 }
-if (ownsInstance) void boot(); else app.quit();
+if (isSetup) void import('./setup/main.ts').then(({ openSetup }) => openSetup());
+else if (ownsInstance) void boot();
+else app.quit();
