@@ -1,4 +1,5 @@
 import { _electron as electron } from 'playwright';
+import AxeBuilder from '@axe-core/playwright';
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
@@ -8,6 +9,28 @@ import assert from 'node:assert/strict';
 
 // Use the actual renderer and native window against an unavailable-model server.
 // This isolates the two reported layout failures from external provider availability.
+const accessibility = [];
+async function audit(page, name) {
+  if (!process.argv.includes('--accessibility')) return;
+  // Electron cannot create a blank CDP target. Cross-origin app frames need their own audit.
+  const result = await new AxeBuilder({ page }).setLegacyMode().withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+  accessibility.push({ name, violations: result.violations, incomplete: result.incomplete, passed: result.passes.map(rule => rule.id) });
+  if (result.incomplete.some(rule => rule.id === 'aria-hidden-focus')) {
+    for (const key of ['Tab', 'Shift+Tab']) {
+      await page.keyboard.press(key);
+      assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('[role=listbox]'))), true, `${name}: popup focus must not enter its hidden background`);
+    }
+  }
+  // Native acrylic is outside Chromium's contrast model. Check the actual opaque-fallback color separately.
+  if (await page.locator('.workspace').count()) {
+    const original = await page.locator('.workspace').evaluate(element => { const prior = element.style.background; element.style.background = 'var(--surface-opaque)'; return prior; });
+    try {
+      const opaque = await new AxeBuilder({ page }).setLegacyMode().withRules(['color-contrast']).analyze();
+      accessibility.push({ name: `${name}-opaque-contrast`, violations: opaque.violations, incomplete: opaque.incomplete, passed: opaque.passes.map(rule => rule.id) });
+    } finally { await page.locator('.workspace').evaluate((element, prior) => { element.style.background = prior; }, original); }
+  }
+  await writeFile('tmp/desktop/accessibility.json', JSON.stringify(accessibility, null, 2));
+}
 const directory = await mkdtemp(join(tmpdir(), 'Ada layout '));
 const instanceId = randomUUID(), token = randomBytes(32).toString('hex');
 let modelsAvailable = false, accountingPolls = 0, indexingRetries = 0;
@@ -263,6 +286,7 @@ try {
   assert.equal(menuGeometry.inside, true, 'Dropdown stays inside the window near the bottom edge');
   assert.ok(menuGeometry.arrowInset >= 12, 'Dropdown arrow keeps an inner right gutter');
   await page.screenshot({ path: 'tmp/desktop/settings-dropdown.png' });
+  await audit(page, 'settings-dropdown');
   await page.keyboard.press('ArrowDown');
   await page.waitForFunction(() => document.activeElement?.textContent === '768');
   await page.keyboard.press('Enter');
@@ -302,6 +326,7 @@ try {
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/conversation-handling.png' });
+  await audit(page, 'conversation-handling');
   await page.getByText('Thinking…', { exact: true }).waitFor();
   const thinking = await page.locator('.thinking-row').evaluate(async row => {
     const frames = [];
@@ -379,6 +404,7 @@ try {
   await page.getByText('Tasks stopped and cleared', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Delete permanently', exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'tmp/desktop/deletion-review-narrow.png' });
+  await audit(page, 'deletion-review-narrow');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.getByRole('button', { name: 'Delete permanently', exact: true }).click();
   await page.getByText('Removed from memory and future context.', { exact: true }).waitFor();
@@ -407,6 +433,7 @@ try {
   assert.equal(await page.locator('.select-menu').evaluate(menu => getComputedStyle(menu).animationName), 'none');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/settings-narrow.png' });
+  await audit(page, 'settings-narrow');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
@@ -458,6 +485,7 @@ try {
   await page.getByText('Previous version restored.', { exact: true }).waitFor();
   assert.equal(runtimeRestorations, 1);
   await page.screenshot({ path: 'tmp/desktop/runtime-recovery-narrow.png' });
+  await audit(page, 'runtime-recovery-narrow');
   await page.getByRole('button', { name: 'Server version', exact: true }).click();
   await page.getByRole('button', { name: 'App version', exact: true }).click();
   await page.getByText('Provisional update', { exact: true }).waitFor();
@@ -489,6 +517,7 @@ try {
   await page.getByRole('button', { name: 'Model settings', exact: true }).click();
   await page.getByRole('button', { name: 'Restore memory', exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'tmp/desktop/restore-review-narrow.png' });
+  await audit(page, 'restore-review-narrow');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.getByRole('button', { name: 'Restore memory', exact: true }).click();
   await page.getByText('4 restored, 2 withdrawn.', { exact: true }).waitFor();
@@ -519,6 +548,7 @@ try {
   await page.getByRole('button', { name: 'Update page', exact: true }).scrollIntoViewIfNeeded();
   assert.ok(await page.getByRole('button', { name: 'Update page', exact: true }).evaluate(button => innerWidth - button.getBoundingClientRect().right) >= 23);
   await page.screenshot({ path: 'tmp/desktop/apps-narrow.png' });
+  await audit(page, 'apps-narrow');
   toolkitApp.hasView = true;
   await page.getByRole('button', { name: 'Refresh apps', exact: true }).click();
   const appFrame = page.frameLocator('iframe[title="Reading list"]');
@@ -587,7 +617,9 @@ try {
   });
   assert.ok(navBounds.left < 1 && navBounds.width < 1, 'Navigation highlight follows selection after responsive resizing');
   await page.screenshot({ path: 'tmp/desktop/costs.png' });
+  await audit(page, 'costs');
   await rail.screenshot({ path: 'tmp/desktop/navigation-rail.png' });
+  await audit(rail, 'navigation-rail');
   await rail.emulateMedia({ forcedColors: 'active' });
   const selectedContrast = await rail.locator('button[aria-current]').evaluate(element => {
     const style = getComputedStyle(element); return { outline: style.outlineStyle, width: style.outlineWidth };
@@ -618,6 +650,7 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.locator('.revision-history').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'tmp/desktop/memory-history-narrow.png' });
+  await audit(page, 'memory-history-narrow');
   await desktop.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setBounds(bounds), memoryBounds);
   await page.getByRole('button', { name: 'Revision history', exact: true }).click();
   await page.getByRole('button', { name: 'Processing', exact: true }).click();
@@ -626,6 +659,7 @@ try {
   await page.waitForTimeout(500);
   await page.getByText('2 of 4 sections indexed', { exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'tmp/desktop/memory-processing.png' });
+  await audit(page, 'memory-processing');
   await page.getByRole('button', { name: 'Processing', exact: true }).click();
   await page.getByRole('button', { name: 'Connections', exact: true }).click();
   await page.getByRole('region', { name: 'Memory connections', exact: true }).waitFor();
@@ -639,6 +673,7 @@ try {
   await page.getByRole('progressbar', { name: 'Import progress for notes.jsonl' }).scrollIntoViewIfNeeded();
   await page.waitForTimeout(350);
   await page.screenshot({ path: 'tmp/desktop/import-progress.png' });
+  await audit(page, 'import-progress');
   const railInsets = await rail.locator('.navigation-rail').evaluate(element => {
     const buttons = element.querySelectorAll('button'), box = element.getBoundingClientRect();
     return { top: buttons[0].getBoundingClientRect().top - box.top, bottom: box.bottom - buttons[buttons.length - 1].getBoundingClientRect().bottom };
@@ -689,6 +724,7 @@ try {
   await page.waitForTimeout(400);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/delegated-tasks.png' });
+  await audit(page, 'delegated-tasks');
   await page.getByRole('button', { name: /Prepare the reading report Waiting/ }).click();
   const browserTask = { ...fixtureTask('Sign in to the research library'), continuation: { version: 1, browserOwner: randomUUID() },
     waitReason: 'Sign in in the browser. Continue this task when you are done.' };
@@ -740,6 +776,31 @@ try {
   await page.getByRole('heading', { name: 'Costs', exact: true }).waitFor();
   await rail.keyboard.press('Escape');
   assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.webContents.getURL()), 'ada://app/index.html');
+  if (process.argv.includes('--soak')) {
+    await rail.getByRole('button', { name: 'Conversation', exact: true }).click();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const samples = [], failures = [];
+    const environment = await desktop.evaluate(({ app, screen }) => ({ electron: process.versions.electron, node: process.version,
+      displays: screen.getAllDisplays().map(({ bounds, workArea, scaleFactor, displayFrequency }) => ({ bounds, workArea, scaleFactor, displayFrequency })), metrics: app.getAppMetrics() }));
+    const started = Date.now();
+    for (let cycle = 0; cycle < 100; cycle++) {
+      const before = Date.now(), draft = `Keep this draft through repeated motion. Café 日本語 ${cycle}`;
+      await page.getByLabel('Message', { exact: true }).fill(draft);
+      await page.locator('.model-trigger').evaluate(button => button.click());
+      await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
+      await page.getByLabel('Message', { exact: true }).focus();
+      await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
+      const observed = await page.getByLabel('Message', { exact: true }).evaluate(field => ({ value: field.value, focused: document.activeElement === field,
+        nodes: document.querySelectorAll('*').length, overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth }));
+      if (observed.value !== draft || !observed.focused || observed.overflow) failures.push({ cycle, observed });
+      samples.push({ cycle, elapsedMs: Date.now() - before, ...observed });
+      if (cycle % 20 === 19) console.log(`UI motion soak: ${cycle + 1}/100 cycles`);
+    }
+    const final = await desktop.evaluate(({ app, BrowserWindow }) => ({ metrics: app.getAppMetrics(), windows: BrowserWindow.getAllWindows().length }));
+    await writeFile('tmp/desktop/soak.json', JSON.stringify({ environment, final, elapsedMs: Date.now() - started, samples, failures,
+      scope: '100 scripted packaged model-panel reversals with draft and focus checks. Timing is observational; no native frame, mixed-DPI, IME or hardware sleep claim.' }, null, 2));
+    assert.deepEqual(failures, []); assert.equal(final.windows, 2, 'Repeated panel transitions must not accumulate native windows');
+  }
   await page.getByRole('button', { name: 'Hide Ada', exact: true }).click();
   for (let check = 0; check < 40 && await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(view => view.isVisible())); check++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(view => view.isVisible())), false, 'Both windows hide together');
@@ -748,6 +809,7 @@ try {
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL().endsWith('?navigation')).close());
   for (let check = 0; check < 40 && await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(view => view.isVisible())); check++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 2, 'Closing the rail dismisses Ada without destroying navigation');
+  assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id} (${rule.nodes.length})`)), [], 'Accessibility violations; see tmp/desktop/accessibility.json');
   console.log('Costs, navigation, picker motion, selection, dropdown keyboard/placement, note gutters, reduced motion, draft continuity and manual resize passed.');
 } catch (error) {
   if (desktop) await desktop.windows().find(view => view.url() === 'ada://app/index.html')?.screenshot({ path: 'tmp/desktop/layout-failure.png' }).catch(() => {});

@@ -12,7 +12,7 @@ function HandlingError({ id, message }: { id: string; message?: string }) {
     catch { setError('Could not retry. Check the connection and try again.'); }
     finally { setRetrying(false); }
   }
-  return <li className="handling-error" role="status"><span>{message}{error && <small>{error}</small>}</span><button disabled={retrying} onClick={() => void retry()}>Retry</button></li>;
+  return <li className="handling-error"><span role="status">{message}{error && <small>{error}</small>}</span><button disabled={retrying} onClick={() => void retry()}>Retry</button></li>;
 }
 
 export function Conversation({ snapshot, dismissed, onDismiss, onInspect, history = false, onRestore }: { snapshot: Snapshot; dismissed: Set<string>; onDismiss?(id: string): void; onInspect(id: string): void; history?: boolean; onRestore?(id: string): void }) {
@@ -24,10 +24,10 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
         <span className="sr-only">Saved</span><Icon name="check" />
         <time dateTime={message.receivedAt}>{new Date(message.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
       </>}>{message.content}</MessageRow>
-      <AnimatePresence>{!history && handling?.status === 'interpreting' && <motion.li key="thinking" className="thinking-row" role="status"
+      <AnimatePresence>{!history && handling?.status === 'interpreting' && <motion.li key="thinking" className="thinking-row"
         initial={{ height: reduced ? 'auto' : 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: reduced ? 'auto' : 0, opacity: 0 }}
         transition={{ duration: reduced ? 0 : .18 }}>
-        <div><span className="thinking-dots" aria-hidden="true"><i /><i /><i /></span><span>Thinking…</span></div>
+        <div role="status"><span className="thinking-dots" aria-hidden="true"><i /><i /><i /></span><span>Thinking…</span></div>
       </motion.li>}</AnimatePresence>
       {handling?.consequences.map((item, index) => (item.kind === 'reply' || item.kind === 'clarify' || item.kind === 'hold') &&
         <li className="ada-response" key={index}><span className="response-author">Ada</span><p>{item.kind === 'hold' ? item.question : item.text}</p></li>)}

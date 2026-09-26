@@ -34,7 +34,7 @@ export function KnowledgeHistory({ recordId, sequence }: { recordId: string; seq
     void window.ada.knowledgeHistory(recordId, page).then(result => { if (alive) setValue(result); }, () => { if (alive) setError('Could not load revision history.'); });
     return () => { alive = false; };
   }, [recordId, page, sequence, retry]);
-  return <div className="revision-history" aria-label="Revision history">
+  return <div className="revision-history" role="group" aria-label="Revision history">
     {error && <InlineNotice tone="danger">{error}<TextButton onClick={() => setRetry(value => value + 1)}>Retry</TextButton></InlineNotice>}
     {!value && !error && <p className="revision-note" role="status">Loading history…</p>}
     {value && !value.revisions.length && <p className="revision-note">No accessible revisions.</p>}

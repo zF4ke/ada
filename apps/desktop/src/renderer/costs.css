@@ -6,7 +6,7 @@
 .costs-totals { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 24px 0 28px; }
 .costs-totals dt { color: var(--text-muted); font-size: 12px; }
 .costs-totals dd { margin: 6px 0 0; font-size: clamp(21px, 4vw, 28px); font-weight: 400; letter-spacing: -.6px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.costs-totals small { display: block; color: var(--text-muted); font-size: 11px; margin-top: 8px; }
+.costs-totals small { display: block; letter-spacing: normal; color: var(--text-muted); font-size: 11px; margin-top: 8px; }
 .costs-table-head, .costs-models li { display: grid; grid-template-columns: minmax(0,1fr) 64px minmax(88px,auto); gap: 16px; align-items: center; }
 .costs-table-head { color: var(--text-muted); font-size: 11px; padding-bottom: 10px; }
 .costs-table-head > :not(:first-child), .costs-models li > span { text-align: right; }

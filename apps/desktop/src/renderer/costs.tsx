@@ -40,8 +40,8 @@ export function Costs() {
     {!summary && !error && <p role="status" className="costs-empty">Loading costs…</p>}
     {summary && <>
       <dl className="costs-totals">
-        <div><dt>Today</dt><dd>{amount(summary.today)}</dd>{missing(summary.today) && <small>{missing(summary.today)}</small>}</div>
-        <div><dt>Total recorded</dt><dd>{amount(summary.total)}</dd>{missing(summary.total) && <small>{missing(summary.total)}</small>}</div>
+        <div><dt>Today</dt><dd>{amount(summary.today)}{missing(summary.today) && <small>{missing(summary.today)}</small>}</dd></div>
+        <div><dt>Total recorded</dt><dd>{amount(summary.total)}{missing(summary.total) && <small>{missing(summary.total)}</small>}</dd></div>
       </dl>
       {summary.total.requests === 0 ? <p className="costs-empty">No model usage yet.</p> : <>
         <div className="costs-table-head"><span>Model</span><span>Requests</span><span>Recorded</span></div>
