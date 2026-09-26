@@ -23,6 +23,10 @@ export type KnowledgeRevision = {
 export type KnowledgeChange = { recordId: string; revisionId: string; baseRevisionId: string | null; content: KnowledgeContent; links: KnowledgeLink[]; validFrom?: string; validUntil?: string; status?: 'current' | 'superseded' };
 export type KnowledgeBatch = { id: string; causeId: string; changes: KnowledgeChange[] };
 export type KnowledgeReference = { recordId: string; revisionId: string; kind: KnowledgeKind; label: string };
+export type KnowledgeHistory = { revisions: KnowledgeRevision[]; nextCursor: number | null };
+export type KnowledgeProcessing = { revisionId: string; input: { status: string; error?: string } | null;
+  reviews: { reason: string; state: string; error: string | null }[];
+  search: { lexical: boolean; generation: string | null; projected: boolean; segments: number; indexed: number; errors: string[] } };
 export type InputKnowledge = { source: KnowledgeRevision; interpretations: KnowledgeRevision[]; references?: KnowledgeReference[]; handling: string; error?: string };
 export type KnowledgeNeighborhood = { focus: KnowledgeRevision; nodes: (KnowledgeReference & { current: boolean; needsReview: boolean })[];
   edges: { id: number; from: string; to: string; role: KnowledgeLink['role'] }[]; nextCursor: number | null };

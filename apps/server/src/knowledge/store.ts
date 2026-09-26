@@ -68,6 +68,32 @@ export class KnowledgeStore {
     return (this.db.prepare('SELECT revision_id AS id FROM knowledge_revision WHERE record_id=? ORDER BY revision_number').all(recordId) as { id: string }[])
       .map(row => this.inspect(recordId, row.id)).filter((row): row is KnowledgeRevision => row !== undefined);
   }
+  historyPage(recordId: string, before = 0, limit = 20) {
+    if (!Number.isSafeInteger(before) || before < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) invalid('Invalid history page.');
+    return this.db.transaction(() => {
+      const rows = this.db.prepare(`SELECT r.revision_id AS id,r.revision_number AS number FROM knowledge_revision r
+        JOIN knowledge_record k USING(record_id) WHERE r.record_id=? AND k.deleted_at IS NULL
+        AND (?=0 OR r.revision_number<?) AND r.revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
+        ORDER BY r.revision_number DESC LIMIT ?`).all(recordId, before, before, limit + 1) as { id: string; number: number }[];
+      return { revisions: rows.slice(0, limit).map(row => this.inspect(recordId, row.id)).filter((row): row is KnowledgeRevision => Boolean(row)),
+        nextCursor: rows.length > limit ? rows[limit - 1]!.number : null };
+    })();
+  }
+  recordProcessing(recordId: string, generation?: string): import('../../../../packages/protocol/src/knowledge.ts').KnowledgeProcessing | undefined {
+    return this.db.transaction(() => {
+      const record = this.inspect(recordId); if (!record) return undefined;
+      const handled = this.db.prepare(`SELECT h.value FROM input_command c JOIN input_handling h USING(command_id) WHERE c.source_revision_id=?`).get(record.revisionId) as { value: string } | undefined;
+      const input = handled ? JSON.parse(handled.value) as { status: string; error?: string } : null;
+      const reviews = this.db.prepare(`SELECT reason,state,error FROM knowledge_review WHERE record_id=? AND revision_id=? AND state<>'complete' ORDER BY cause_sequence DESC`).all(recordId, record.revisionId) as { reason: string; state: string; error: string | null }[];
+      const projection = generation ? this.db.prepare('SELECT error FROM knowledge_segment_projection WHERE generation=? AND revision_id=?').get(generation, record.revisionId) as { error: string | null } | undefined : undefined;
+      const counts = generation ? this.db.prepare('SELECT count(*) AS segments,count(vector) AS indexed FROM knowledge_segment WHERE generation=? AND revision_id=?').get(generation, record.revisionId) as { segments: number; indexed: number } : { segments: 0, indexed: 0 };
+      const failures = generation ? this.db.prepare(`SELECT DISTINCT error FROM knowledge_embedding_batch b WHERE generation=? AND state='failed' AND error IS NOT NULL
+        AND EXISTS (SELECT 1 FROM json_each(b.items) item WHERE json_extract(item.value,'$.revisionId')=?)`).all(generation, record.revisionId) as { error: string }[] : [];
+      return { revisionId: record.revisionId, input: input ? { status: input.status, ...(input.error ? { error: input.error } : {}) } : null, reviews,
+        search: { lexical: Boolean(this.db.prepare('SELECT 1 FROM knowledge_search_record WHERE revision_id=?').get(record.revisionId)), generation: generation ?? null,
+          projected: Boolean(projection), ...counts, errors: [...new Set([...(projection?.error ? [projection.error] : []), ...failures.map(row => row.error)])] } };
+    })();
+  }
   neighborhood(recordId: string, revisionId?: string, after = 0, limit = 6): KnowledgeNeighborhood | undefined {
     if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 40) invalid('Invalid connection page.');
     return this.db.transaction(() => {

@@ -44,6 +44,7 @@ test('segmented indexes retain valid batch results, discard revised sources, and
     assert.equal(result.retained, 1); assert.equal(result.discarded, job.items.length - 1);
     assert.deepEqual(store.indexing.finish(job.id, embedding.generation, vectors), result);
     const query = store.search.query({ text: '', embedding: { generation: embedding.generation, vectors: [[1, 0], [0, 1]] } });
+    assert.equal(store.knowledge.recordProcessing(first.recordId, embedding.generation)?.search.projected, false, 'Old revision coverage is not displayed for the new source.');
     assert.deepEqual(query.candidates.map(item => item.record.recordId), [retained.recordId]);
     assert.equal(query.coverage.embedded, 1);
     observer.prepare('UPDATE knowledge_record SET deleted_at=? WHERE record_id=?').run(new Date().toISOString(), retained.recordId);
@@ -55,16 +56,19 @@ test('interrupted indexing holds its inputs until explicit retry and records sep
   const dir = await directory(), path = join(dir, 'ada.sqlite'); let store = new ConversationStore(path);
   try {
     store.saveModelConfiguration({ ...defaultConfiguration(), embedding });
-    store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Index this exact source.' } });
+    const source = store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Index this exact source.' } });
     const first = plan(store).batch!; store.indexing.begin(first.id);
     store.close(); store = new ConversationStore(path); store.indexing.recover();
     assert.equal(store.indexing.plan(embedding.generation).batch, undefined);
     assert.equal(store.indexing.status(embedding.generation).errors[0]?.attemptId, first.id);
+    assert.match(store.knowledge.recordProcessing(source.recordId, embedding.generation)!.search.errors[0]!, /interrupted/);
+    assert.deepEqual(store.knowledge.recordProcessing(source.recordId, 'another-generation')!.search.errors, []);
     store.indexing.retry(embedding.generation);
     const retry = store.indexing.plan(embedding.generation).batch!;
     assert.notEqual(retry.id, first.id); assert.deepEqual(retry.items, first.items);
     store.indexing.begin(retry.id); store.indexing.finish(retry.id, embedding.generation, [[1, 0]]);
     assert.equal(store.indexing.status(embedding.generation).indexed, 1);
+    assert.deepEqual(store.knowledge.recordProcessing(source.recordId, embedding.generation)!.search.errors, []);
   } finally { store.close(); await cleanup(dir); }
 });
 
@@ -78,6 +82,8 @@ test('partial source embeddings remain searchable without claiming complete cove
     store.indexing.begin(first.id); store.indexing.finish(first.id, embedding.generation, first.input.map(() => [1, 0]));
     const query = () => store.search.query({ text: '', embedding: { generation: embedding.generation, vector: [1, 0] } });
     const partial = query();
+    const coverage = store.knowledge.recordProcessing(source.recordId, embedding.generation)!.search;
+    assert.equal(coverage.indexed, 32); assert.ok(coverage.segments > coverage.indexed);
     assert.equal(partial.candidates[0]?.record.recordId, source.recordId);
     assert.equal(partial.coverage.embedded, 0);
     assert.equal(partial.coverage.limited, true);

@@ -71,9 +71,17 @@ const server = createServer((request, response) => {
   else if (path === '/v1/knowledge') {
     const params = new URL(request.url, 'http://localhost').searchParams;
     const records = graphNodes.filter(node => (!params.get('query') || node.label.toLowerCase().includes(params.get('query').toLowerCase())) && (!params.get('kind') || node.kind === params.get('kind')))
-      .map(node => ({ ...node, content: { kind: node.kind, text: node.label }, number: 1 }));
+      .map(node => ({ ...node, content: { kind: node.kind, text: node.label, uncertainty: 'tentative' }, number: 1, origin: 'inference', links: [] }));
     response.end(JSON.stringify({ records, nextCursor: null }));
   }
+  else if (path === '/v1/knowledge/history-page') {
+    const params = new URL(request.url, 'http://localhost').searchParams, older = params.get('before') === '2';
+    response.end(JSON.stringify({ revisions: [{ recordId: params.get('id'), revisionId: randomUUID(), number: older ? 1 : 2,
+      kind: 'source', content: { kind: 'source', text: older ? 'Earlier wording, preserved as evidence.' : 'Compact report tables with readable labels.', author: 'Owner', occurredAt: '2026-09-20T12:00:00Z' },
+      origin: 'owner', current: !older, recordedAt: '2026-09-25T12:00:00Z', links: [] }], nextCursor: older ? null : 2 }));
+  }
+  else if (path === '/v1/knowledge/processing') response.end(JSON.stringify({ revisionId: graphSourceRevision, input: null,
+    reviews: [{ reason: 'intake', state: 'pending', error: null }], search: { lexical: true, generation: 'fixture', projected: true, segments: 4, indexed: 2, errors: [] } }));
   else if (path === '/v1/toolkit/view') response.end(JSON.stringify({ html: toolkitHtml, releaseId: toolkitApp.releaseId }));
   else if (path === '/forbidden') { forbiddenRequests++; response.end('{}'); }
   else if (path === '/v1/toolkit/action') {
@@ -594,7 +602,34 @@ try {
   await page.getByRole('button', { name: /Compact report tables/ }).waitFor();
   assert.equal(await page.locator('.memory-result').count(), 1);
   await page.getByRole('button', { name: /Compact report tables/ }).click();
+  assert.equal(await page.getByRole('region', { name: 'Memory connections', exact: true }).count(), 0, 'Reading memory does not require opening the graph.');
+  await page.getByRole('button', { name: 'Revision history', exact: true }).click();
+  await page.getByRole('button', { name: /Revision 2 \/ Current/ }).click();
+  await page.getByText('Compact report tables with readable labels.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Older', exact: true }).click();
+  await page.getByRole('button', { name: /Revision 1/ }).click();
+  await page.getByText('Earlier wording, preserved as evidence.', { exact: true }).waitFor();
+  await page.waitForTimeout(500);
+  await page.locator('.revision-history').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'tmp/desktop/memory-history.png' });
+  const memoryBounds = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').getBounds());
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(460, 620));
+  await page.waitForTimeout(500);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.locator('.revision-history').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'tmp/desktop/memory-history-narrow.png' });
+  await desktop.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setBounds(bounds), memoryBounds);
+  await page.getByRole('button', { name: 'Revision history', exact: true }).click();
+  await page.getByRole('button', { name: 'Processing', exact: true }).click();
+  await page.getByText('2 of 4 sections indexed', { exact: true }).waitFor();
+  await page.getByText('Interpretation pending', { exact: true }).waitFor();
+  await page.waitForTimeout(500);
+  await page.getByText('2 of 4 sections indexed', { exact: true }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'tmp/desktop/memory-processing.png' });
+  await page.getByRole('button', { name: 'Processing', exact: true }).click();
+  await page.getByRole('button', { name: 'Connections', exact: true }).click();
   await page.getByRole('region', { name: 'Memory connections', exact: true }).waitFor();
+  await page.waitForTimeout(500);
   await page.screenshot({ path: 'tmp/desktop/memory-browser.png' });
   await page.getByRole('searchbox', { name: 'Search text', exact: true }).fill('no-match-fixture');
   await page.getByText('No matching records.', { exact: true }).waitFor();

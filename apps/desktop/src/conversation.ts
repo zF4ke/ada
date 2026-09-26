@@ -80,6 +80,16 @@ export class ConversationClient extends EventEmitter {
     if (!response.ok) throw new Error('Connections are unavailable.');
     return await response.json() as KnowledgeNeighborhood;
   }
+  async knowledgeHistory(id: string, before = 0) {
+    const response = await this.request(`/v1/knowledge/history-page?${new URLSearchParams({ id, before: String(before) })}`);
+    if (!response.ok) throw new Error('Could not load revision history.');
+    return response.json() as Promise<import('../../../packages/protocol/src/knowledge.ts').KnowledgeHistory>;
+  }
+  async knowledgeProcessing(id: string) {
+    const response = await this.request(`/v1/knowledge/processing?id=${encodeURIComponent(id)}`);
+    if (!response.ok) throw new Error('Could not load processing status.');
+    return response.json() as Promise<import('../../../packages/protocol/src/knowledge.ts').KnowledgeProcessing>;
+  }
   async retryIndex() {
     const response = await this.request('/v1/knowledge/index/retry', { method: 'POST' });
     if (!response.ok) throw new Error('Could not retry indexing.');

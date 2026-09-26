@@ -7,6 +7,8 @@ import './knowledge.css';
 import { KnowledgeNeighborhoodView } from './knowledge-neighborhood.tsx';
 import { KnowledgeDeletion } from './knowledge-deletion.tsx';
 import { AnimatePresence } from 'motion/react';
+import { KnowledgeHistory } from './knowledge-history.tsx';
+import { KnowledgeProcessing } from './knowledge-processing.tsx';
 
 function Interpretation({ record, references }: { record: KnowledgeRevision; references: KnowledgeReference[] }) {
   const value = record.content;
@@ -55,6 +57,8 @@ export function KnowledgeInspector({ id, sequence, onClose }: { id: string; sequ
         <article className="knowledge-entry"><div className="knowledge-caption"><span>Original <span className="knowledge-origin">{value.source.origin}</span></span><time>{new Date(value.source.recordedAt).toLocaleString()}</time></div>
           <p>{value.source.content.kind === 'source' ? value.source.content.text : ''}</p>
         </article>
+        <Disclosure title="Revision history" className="knowledge-history-disclosure"><KnowledgeHistory key={value.source.recordId} recordId={value.source.recordId} sequence={sequence} /></Disclosure>
+        <Disclosure title="Processing" className="knowledge-history-disclosure"><KnowledgeProcessing key={value.source.recordId} recordId={value.source.recordId} /></Disclosure>
         <Disclosure title="Connections" className="knowledge-connections"><KnowledgeNeighborhoodView key={value.source.recordId} rootId={value.source.recordId} sequence={sequence} /></Disclosure>
         {value.interpretations.map(record => <article className="knowledge-entry" key={record.recordId}>
           <div className="knowledge-caption"><span>{({ source: 'Source', statement: 'Interpretation', relationship: 'Relationship', experience: 'Experience', asset: 'Asset', group: 'Group' })[record.kind]}</span><span>Revision {record.number}</span></div>

@@ -5,6 +5,10 @@ import { Icon, IconButton, InlineNotice, TextButton, type IconName } from './des
 import { SelectField } from './design-system/select.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
 import { Imports } from './imports.tsx';
+import { KnowledgeHistory, RevisionContent } from './knowledge-history.tsx';
+import { AnimatePresence } from 'motion/react';
+import { Panel } from './design-system/panel.tsx';
+import { KnowledgeProcessing } from './knowledge-processing.tsx';
 import './memory.css';
 
 const kinds = [
@@ -35,7 +39,12 @@ export function Memory({ sequence }: { sequence: number }) {
       <button className="memory-result" aria-expanded={selected === record.recordId} onClick={() => setSelected(selected === record.recordId ? undefined : record.recordId)}>
         <Icon name={icons[record.kind]!} /><span><span className="memory-result-label">{knowledgeLabel(record.content)}</span><small>{record.kind === 'group' && record.content.kind === 'group' ? record.content.abilityEvidence === 'observed' ? 'Group with linked experience' : 'Group, not assessed' : kinds.find(item => item.value === record.kind)?.label}{record.status === 'superseded' ? ' / Superseded' : record.needsReview ? ' / Review pending' : ''}</small></span><Icon name="chevron" />
       </button>
-      {selected === record.recordId && <KnowledgeNeighborhoodView rootId={record.recordId} sequence={sequence} />}
+      <AnimatePresence>{selected === record.recordId && <Panel key={record.recordId} className="memory-record-details">
+        <RevisionContent record={record} />
+        <Disclosure title="Revision history"><KnowledgeHistory recordId={record.recordId} sequence={sequence} /></Disclosure>
+        <Disclosure title="Processing"><KnowledgeProcessing recordId={record.recordId} /></Disclosure>
+        <Disclosure title="Connections"><KnowledgeNeighborhoodView rootId={record.recordId} sequence={sequence} /></Disclosure>
+      </Panel>}</AnimatePresence>
     </li>)}</ul>
     {Boolean(previous.length || value?.nextCursor !== null && value) && <nav className="memory-pagination" aria-label="Memory pages">
       <TextButton disabled={!previous.length} onClick={() => { setPage(previous.at(-1)!); setPrevious(previous.slice(0, -1)); setSelected(undefined); }}>Previous</TextButton>

@@ -73,6 +73,8 @@ export type DesktopBridge = {
   retryInput(id: string): Promise<void>;
   inspectInput(id: string): Promise<InputKnowledge>;
   knowledgeNeighborhood(id: string, revision?: string, after?: number): Promise<KnowledgeNeighborhood>;
+  knowledgeHistory(id: string, before?: number): Promise<import('./knowledge.ts').KnowledgeHistory>;
+  knowledgeProcessing(id: string): Promise<import('./knowledge.ts').KnowledgeProcessing>;
   browseKnowledge(query: string, kind?: string, after?: number): Promise<{ records: import('./knowledge.ts').KnowledgeRevision[]; nextCursor: number | null }>;
   sourceImports(after?: number): Promise<import('./imports.ts').SourceImports>;
   taskContext(id: string): Promise<import('./activation.ts').KnowledgeActivation | null>;

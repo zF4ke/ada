@@ -76,6 +76,9 @@ test('targeted inspection preserves historical and floating deletion boundaries 
     assert.ok(store.knowledge.inspect(second.recordId), 'A floating reference follows the accessible current revision.');
     observer.prepare('UPDATE payload SET deleted_at=?,inline_text=NULL,asset_path=NULL WHERE payload_id=(SELECT content_payload_id FROM knowledge_revision WHERE revision_id=?)').run(new Date().toISOString(), revised.revisionId);
     checkAgainstClosure(); assert.equal(store.knowledge.inspect(second.recordId), undefined);
+    assert.equal(store.knowledge.historyPage(original.recordId).revisions.length, 0);
+    assert.equal(store.knowledge.historyPage(fixed.recordId).revisions.length, 0, 'History cannot expose deleted supporting quotations.');
+    assert.equal(store.knowledge.recordProcessing(original.recordId), undefined, 'Deleted sources cannot expose processing error text.');
   } finally { observer.close(); store.close(); await cleanup(dir); }
 });
 
@@ -92,6 +95,19 @@ test('source identity preserves distinct occurrences and revisions without chang
     const second = store.knowledge.capture({ ...request, id: randomUUID(), baseRevisionId: first.revisionId, source: { ...source, text: 'Second edition.' } });
     assert.equal(second.recordId, first.recordId); assert.equal(second.number, 2);
     assert.equal((store.knowledge.history(first.recordId)[0]!.content as SourceContent).text, 'First edition.');
+    const page = store.knowledge.historyPage(first.recordId, 0, 1);
+    assert.deepEqual(page.revisions.map(record => record.revisionId), [second.revisionId]);
+    assert.equal(page.nextCursor, 2);
+    const older = store.knowledge.historyPage(first.recordId, page.nextCursor!, 1);
+    assert.deepEqual(older.revisions.map(record => record.revisionId), [first.revisionId]);
+    assert.equal(older.nextCursor, null);
+    assert.throws(() => store.knowledge.historyPage(first.recordId, -1), /history page/);
+    const processing = store.knowledge.recordProcessing(first.recordId)!;
+    assert.equal(processing.revisionId, second.revisionId);
+    assert.equal(processing.search.generation, null);
+    assert.ok(processing.reviews.every(item => item.state === 'pending'));
+    assert.ok(processing.reviews.length > 0);
+    assert.equal(processing.input, null, 'An imported source is not a pending chat command.');
     assert.throws(() => store.knowledge.capture({ ...request, id: randomUUID(), baseRevisionId: second.revisionId, source: { ...source, origin: 'owner' } }), /origin/);
   } finally { store.close(); await cleanup(dir); }
 });

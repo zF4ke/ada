@@ -1,0 +1,14 @@
+.revision-content { font-size: var(--text-body-size); line-height: var(--line-body); }
+.revision-text { margin: 12px 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-body); }
+.revision-details { margin: 0 0 12px; font-size: var(--text-meta-size); }
+.revision-details > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; padding: 4px 0; }
+.revision-details dt, .revision-note { color: var(--text-muted); }
+.revision-details dd { margin: 0; color: var(--text-body); overflow-wrap: anywhere; }
+.revision-note { font-size: var(--text-meta-size); line-height: var(--line-body); }
+.revision-heading { display: grid; gap: 4px; text-align: left; }
+.revision-heading time { color: var(--text-muted); font-size: var(--text-meta-size); font-weight: 400; }
+.revision-pagination { display: flex; justify-content: space-between; gap: 16px; padding-top: 12px; }
+.revision-content blockquote { margin: 8px 0; padding-left: 12px; border-left: 2px solid var(--border-divider); color: var(--text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.memory-record-details { padding: 4px 12px 16px; }
+.memory-record-details > .disclosure { margin-top: 8px; }
+.knowledge-history-disclosure { margin: 0 12px 12px; }
