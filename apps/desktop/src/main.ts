@@ -26,6 +26,8 @@ let localState: LocalStateStore | undefined;
 let quitting = false;
 let readyToQuit = false;
 let screenSharing: ReturnType<typeof attachScreenSharing> | undefined;
+const defaultShortcut = 'Control+Shift+Space';
+let shortcut = defaultShortcut;
 
 function show() { window?.show(); window?.focus(); }
 async function hide() {
@@ -45,6 +47,7 @@ async function main() {
   const local = new LocalStateStore(join(dataDirectory, 'desktop', 'input.json'));
   await local.load();
   localState = local;
+  shortcut = local.read().shortcut ?? defaultShortcut;
   const runtimeDirectory = app.isPackaged ? join(process.resourcesPath, 'server') : join(__dirname, '..', 'server');
   const nodePath = app.isPackaged ? join(runtimeDirectory, 'node.exe') : process.env.ADA_NODE_PATH;
   if (!nodePath) throw new Error('Start development with npm start so the standalone Node runtime is selected.');
@@ -59,6 +62,7 @@ async function main() {
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   const view = window;
+  view.setAlwaysOnTop(Boolean(local.read().keepOpen));
   const presentation = attachPresentation(view);
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   view.webContents.on('will-navigate', event => event.preventDefault());
@@ -103,6 +107,7 @@ async function main() {
   ipcMain.handle('ada:index-status', event => { guard(event); return conversation.indexStatus(); });
   ipcMain.handle('ada:index-retry', event => { guard(event); return conversation.retryIndex(); });
   ipcMain.handle('ada:dismiss-input', (event, id: string) => { guard(event); return conversation.dismissInput(id); });
+  ipcMain.handle('ada:dismiss-all-inputs', event => { guard(event); return conversation.dismissAllInputs(); });
   ipcMain.handle('ada:restore-input', (event, id: string) => { guard(event); return conversation.restoreInput(id); });
   ipcMain.handle('ada:retry', event => { guard(event); conversation.retry(); });
   ipcMain.handle('ada:hide', async event => { guard(event); await hide(); });
@@ -132,7 +137,41 @@ async function main() {
   const navigation = await createNavigationWindow(view, hide, () => readyToQuit);
   pinned = attachPinnedWindows(view, conversation, guard, toolkitViews.attach, () => { navigation.navigate('tasks'); show(); });
   attachArtifactWindows(view, conversation, guard);
-  globalShortcut.register('CommandOrControl+Shift+Space', () => { if (view.isVisible() && (view.isFocused() || navigation.focused())) void hide(); else show(); });
+  const toggle = () => { if (view.isVisible() && (view.isFocused() || navigation.focused())) void hide(); else show(); };
+  const registerShortcut = (accelerator: string) => {
+    if (!/^(?:(?:CommandOrControl|Control|Alt|Shift)\+){1,3}(?:[A-Z0-9]|Space|F(?:[1-9]|1[0-2]))$/.test(accelerator) ||
+      !/(?:CommandOrControl|Control|Alt)\+/.test(accelerator)) throw new Error('Use Ctrl or Alt with a letter, number, Space, or F key.');
+    if (!globalShortcut.register(accelerator, toggle)) throw new Error('That shortcut is already in use.');
+  };
+  try { registerShortcut(shortcut); }
+  catch { shortcut = defaultShortcut; registerShortcut(shortcut); }
+  ipcMain.handle('ada:set-shortcut', async (event, accelerator: string) => {
+    guard(event);
+    if (accelerator === shortcut) return;
+    registerShortcut(accelerator);
+    try { await local.change(state => ({ ...state, shortcut: accelerator })); }
+    catch (error) { globalShortcut.unregister(accelerator); throw error; }
+    globalShortcut.unregister(shortcut); shortcut = accelerator;
+    view.webContents.send('ada:state-change', conversation.state());
+  });
+  ipcMain.handle('ada:keep-open', async (event, value: boolean) => {
+    guard(event);
+    if (typeof value !== 'boolean') throw new Error('Invalid window setting.');
+    await local.change(state => ({ ...state, keepOpen: value }));
+    view.setAlwaysOnTop(value);
+    view.webContents.send('ada:state-change', conversation.state());
+  });
+  let blurTimer: ReturnType<typeof setTimeout> | undefined;
+  const scheduleBlur = () => {
+    clearTimeout(blurTimer);
+    blurTimer = setTimeout(() => {
+      if (!view.isDestroyed() && view.isVisible() && !view.isFocused() && !navigation.focused() && !local.read().keepOpen) void hide();
+    }, 700);
+  };
+  view.on('blur', scheduleBlur);
+  navigation.rail.on('blur', scheduleBlur);
+  view.on('focus', () => clearTimeout(blurTimer));
+  navigation.rail.on('focus', () => clearTimeout(blurTimer));
   await view.loadURL('ada://app/index.html');
   show();
   conversation.start();

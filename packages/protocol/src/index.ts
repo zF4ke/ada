@@ -30,7 +30,7 @@ export type Snapshot = { version: 1; sequence: number; messages: InputAcceptedEv
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
 export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number };
 export type PendingInput = { command: InputCommand; error?: string };
-export type LocalState = { version: 1; draft: string; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; controls?: { command: TaskControl; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
+export type LocalState = { version: 1; draft: string; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; shortcut?: string; keepOpen?: boolean; controls?: { command: TaskControl; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
 export type DesktopState = {
   connection: 'connecting' | 'connected' | 'disconnected';
   snapshot: Snapshot;
@@ -81,7 +81,11 @@ export type DesktopBridge = {
   indexStatus(): Promise<IndexState | null>;
   retryIndex(): Promise<void>;
   dismissInput(id: string): Promise<void>;
+  dismissAllInputs(): Promise<void>;
   restoreInput(id: string): Promise<void>;
+  setShortcut(accelerator: string): Promise<void>;
+  setKeepOpen(value: boolean): Promise<void>;
+  filePath(file: File): string;
   retry(): Promise<void>;
   hide(): Promise<void>;
   fitContent(height: number, reducedMotion: boolean, contentRevision?: string): Promise<void>;

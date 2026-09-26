@@ -22,6 +22,12 @@ test('Codex subscription configuration cannot be disguised as a free or paid API
   for (const charging of ['free', 'paid']) assert.throws(() => validateConfiguration({ ...configuration, routes: [{ ...configuration.routes[0], charging }] }));
   assert.throws(() => validateConfiguration({ ...configuration, routes: [{ ...configuration.routes[0], providers: ['openai'] }] }));
 });
+test('Codex reasoning is stored per model and rejects unsupported levels', () => {
+  const configuration = { ...defaultConfiguration(), selected: 'codex/gpt-6-luna', routes: [{ model: 'codex/gpt-6-luna', providers: ['codex'], charging: 'subscription', effort: 'max' }] };
+  assert.equal(validateConfiguration(configuration).routes[0]!.effort, 'max');
+  assert.throws(() => validateConfiguration({ ...configuration, routes: [{ ...configuration.routes[0], effort: 'ultra' }] }));
+  assert.throws(() => validateConfiguration({ ...defaultConfiguration(), routes: [{ ...defaultConfiguration().routes[0], effort: 'high' }] }));
+});
 
 function stream(events: unknown[], terminate = true, newline = '\r\n') {
   const bytes = new TextEncoder().encode(': keepalive' + newline.repeat(2) + events.map(event => `data: ${JSON.stringify(event)}${newline.repeat(2)}`).join('') + (terminate ? 'data: [DONE]' + newline.repeat(2) : ''));

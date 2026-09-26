@@ -99,6 +99,11 @@ export class ConversationClient extends EventEmitter {
     await this.local.change(state => ({ ...state, dismissed: [...new Set([...(state.dismissed ?? []), id])] }));
     this.publish();
   }
+  async dismissAllInputs() {
+    const ids = this.snapshot.messages.map(message => message.commandId);
+    await this.local.change(state => ({ ...state, dismissed: [...new Set([...(state.dismissed ?? []), ...ids])] }));
+    this.publish();
+  }
   async restoreInput(id: string) {
     if (!this.snapshot.messages.some(message => message.commandId === id)) throw new Error('Unknown saved input.');
     await this.local.change(state => ({ ...state, dismissed: (state.dismissed ?? []).filter(value => value !== id) }));

@@ -9,9 +9,10 @@ import { ModelError } from '../models/json.ts';
 import { codexTurnError } from './errors.ts';
 import { requestedCodexModel } from './discovery.ts';
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
+import type { CodexEffort } from '../../../../packages/protocol/src/models.ts';
 import type { ModelStreamEvent } from '../models/stream.ts';
 
-type Request = { model?: string; messages: ChatMessage[]; tools?: ToolSchema[] };
+type Request = { model?: string; effort?: CodexEffort; messages: ChatMessage[]; tools?: ToolSchema[] };
 type Response = { text: string; actions: { name: string; arguments: Record<string, unknown> }[] };
 
 /** Codex only proposes. Ada's existing admission and execution journal owns every effect. */
@@ -77,7 +78,7 @@ export class CodexProposals {
         messages.push({ role, content: Array.isArray(content) ? parts : content, ...(tool_calls ? { tool_calls } : {}), ...(tool_call_id ? { tool_call_id } : {}), ...(refusal ? { refusal } : {}) });
       }
       signal.throwIfAborted();
-      const turn = await session.run([{ type: 'text', text: JSON.stringify({ messages, tools: request.tools ?? [] }) }, ...images]);
+      const turn = await session.run([{ type: 'text', text: JSON.stringify({ messages, tools: request.tools ?? [] }) }, ...images], request.effort ?? 'medium');
       if (turn.contextWindow) this.observedCapacity(turn.contextWindow, model);
       yield { kind: 'usage', usage: { inputTokens: turn.usage.inputTokens, outputTokens: turn.usage.outputTokens, cost: null, accounting: 'unknown', billing: 'subscription' } };
       signal.throwIfAborted();

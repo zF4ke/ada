@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { modelChoices, allModelChoices, zenChoice, cliChoice, isCliModel, isCodexModel, codexModelName, embeddingCandidate, type ModelAttempt, type ModelConfiguration, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { modelChoices, allModelChoices, zenChoice, cliChoice, isCliModel, isCodexModel, codexModelName, codexEffortsFor, embeddingCandidate, type ModelAttempt, type ModelConfiguration, type ModelState } from '../../../../packages/protocol/src/models.ts';
 import { CodexRoute } from '../codex/route.ts';
 import type { Persistence } from '../persistence.ts';
 import { ModelCatalog, isFree } from './catalog.ts';
@@ -35,7 +35,9 @@ export function validateConfiguration(raw: unknown): ModelConfiguration {
     identities.add(choice.id);
     if (choice.id === cliChoice.id && (route.providers.length !== 1 || route.providers[0] !== 'opencodecli')) throw new ModelError('invalid_configuration', 'Use the exact CLI free route.');
     if (isCodexModel(choice.id) && (route.providers.length !== 1 || route.providers[0] !== 'codex')) throw new ModelError('invalid_configuration', 'Use the exact Codex subscription route.');
-    return { model: choice.id, providers: strings(route.providers), charging: isCodexModel(choice.id) ? 'subscription' as const : choice.free ? 'free' as const : 'paid' as const };
+    if (route.effort !== undefined && (!isCodexModel(choice.id) || !codexEffortsFor(choice.id).includes(route.effort as never))) throw new ModelError('invalid_configuration', 'This reasoning level is unavailable for the selected model.');
+    return { model: choice.id, providers: strings(route.providers), charging: isCodexModel(choice.id) ? 'subscription' as const : choice.free ? 'free' as const : 'paid' as const,
+      ...(route.effort ? { effort: route.effort as import('../../../../packages/protocol/src/models.ts').CodexEffort } : {}) };
   });
   if (!identities.has(value.selected)) throw new ModelError('invalid_configuration', 'The selected model must be enabled.');
   let embedding: ModelConfiguration['embedding'] = null;
@@ -199,7 +201,7 @@ export class ModelService extends EventEmitter {
     if (!created) return attempt;
     const controller = new AbortController();
     const combined = AbortSignal.any([signal, controller.signal]);
-    const events = usingCodex ? this.codex.adapter.chat({ model: codexModelName(input.model), messages, tools }, combined) : usingCli ? this.cli.chat({ model: input.model, messages, tools }, key, combined) : usingZen ? this.zen.adapter.chat({ model: input.model, messages, tools, attemptId: input.id, sessionId: input.sessionId ?? input.id }, key, combined) : this.adapter.chat({ model: input.model, messages, tools, provider }, key, combined);
+    const events = usingCodex ? this.codex.adapter.chat({ model: codexModelName(input.model), effort: route.effort ?? 'medium', messages, tools }, combined) : usingCli ? this.cli.chat({ model: input.model, messages, tools }, key, combined) : usingZen ? this.zen.adapter.chat({ model: input.model, messages, tools, attemptId: input.id, sessionId: input.sessionId ?? input.id }, key, combined) : this.adapter.chat({ model: input.model, messages, tools, provider }, key, combined);
     const done = this.run(attempt, events, key, combined, usingZen)
       .catch(() => { this.storageFailed = true; })
       .finally(() => this.active.delete(attempt.id));

@@ -1,5 +1,6 @@
 import { CodexClient, record, type RpcObject } from './client.ts';
 import { discoverCodex, requestedCodexModel } from './discovery.ts';
+import type { CodexEffort } from '../../../../packages/protocol/src/models.ts';
 import type { ToolSchema } from '../models/request.ts';
 import Ajv from 'ajv';
 import { codexErrorCode } from './errors.ts';
@@ -131,7 +132,7 @@ export class CodexSession {
     this.totals = resumeId ? null : { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
     return { threadId: thread.id, model: started.model, sandbox: started.sandbox, instructionSources: started.instructionSources ?? [], discovery };
   }
-  async run(text: string | CodexInput[]) {
+  async run(text: string | CodexInput[], effort: CodexEffort = 'medium') {
     if (!this.threadId || this.activeTurn || this.closed || this.disconnected) throw new Error('Codex session is not ready for a turn.');
     this.baseline = this.totals ? { ...this.totals } : null;
     this.completed.clear(); this.toolCalls.clear();
@@ -140,7 +141,7 @@ export class CodexSession {
     // Reserve the session while turn/start is in flight; completion can arrive before its response.
     this.activeTurn = 'starting';
     try {
-      const response = record(await this.client.request('turn/start', { threadId: this.threadId, input: typeof text === 'string' ? [{ type: 'text', text }] : text, model: this.model, effort: 'medium', serviceTierForTurn: 'default' }));
+      const response = record(await this.client.request('turn/start', { threadId: this.threadId, input: typeof text === 'string' ? [{ type: 'text', text }] : text, model: this.model, effort, serviceTierForTurn: 'default' }));
       const turn = record(response.turn);
       if (typeof turn.id !== 'string') throw new Error('Codex returned no turn identity.');
       this.activeTurn = turn.id;

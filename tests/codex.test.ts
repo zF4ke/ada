@@ -134,6 +134,7 @@ for (const model of ['gpt-6-sol', 'gpt-6-luna']) test(`Codex proposals preserve 
   const f = await fixture(ready.replaceAll('gpt-6-astra', model).replace("if(m.method==='thread/start') reply", `if(m.method==='thread/start' && m.params.model!=='${model}') process.exit(5);\nif(m.method==='thread/start') reply`) + `
 if(m.method==='turn/start') {
  if(m.params.model!=='${model}') process.exit(6);
+ if(m.params.effort!=='high') process.exit(8);
  send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}});
  reply(m,{turn:{id:'turn'}});
  send({id:7,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'proposal',tool:'ada_response',arguments:{text:'Selected model response',actions:[]}}});
@@ -147,7 +148,7 @@ if(m.id===7 && m.result) {
     let observed: { capacity: number; model: string } | undefined;
     const adapter = new CodexProposals(f.directory, async () => f.client, (capacity, model) => { observed = { capacity, model }; });
     const events: ModelStreamEvent[] = [];
-    for await (const event of adapter.chat({ model, messages: [{ role: 'user', content: 'Fixture' }] }, new AbortController().signal)) events.push(event);
+    for await (const event of adapter.chat({ model, effort: 'high', messages: [{ role: 'user', content: 'Fixture' }] }, new AbortController().signal)) events.push(event);
     assert.ok(events.some(event => event.kind === 'result' && event.status === 'complete'));
     assert.deepEqual(observed, { model, capacity: 123456 });
     const configuration = { version: 1, selected: `codex/${model}`, routes: [{ model: `codex/${model}`, providers: ['codex'], charging: 'subscription' }], embedding: null };

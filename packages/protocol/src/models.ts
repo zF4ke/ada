@@ -15,6 +15,11 @@ export const codexChoices = [codexChoice,
   { id: 'codex/gpt-6-luna', name: 'GPT-6-Luna', free: false },
 ] as const;
 export function isCodexModel(model: string) { return codexChoices.some(choice => choice.id === model); }
+export const codexEfforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
+export type CodexEffort = typeof codexEfforts[number];
+export function codexEffortsFor(model: string): readonly CodexEffort[] {
+  return model === 'codex/gpt-6-luna' ? codexEfforts.slice(0, 5) : codexEfforts;
+}
 export function codexModelName(model: string) {
   if (!isCodexModel(model)) throw new Error('Unknown Codex model choice.');
   return model.slice('codex/'.length);
@@ -32,7 +37,7 @@ export type ModelMetadata = {
 export type ModelConfiguration = {
   version: 1;
   selected: string;
-  routes: { model: string; providers: string[]; charging: 'free' | 'paid' | 'subscription' }[];
+  routes: { model: string; providers: string[]; charging: 'free' | 'paid' | 'subscription'; effort?: CodexEffort }[];
   embedding: { model: string; dimensions: number; generation: string; providers: string[] } | null;
   zenPolicy?: string;
   zenCharge?: { attemptId: string; cost: string; observedAt: string };

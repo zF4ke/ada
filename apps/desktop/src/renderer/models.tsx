@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
-import { allModelChoices as modelChoices, zenChoice, cliChoice, isCodexModel, type ModelAttempt, type ModelEndpoint, type ModelMetadata, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { allModelChoices as modelChoices, zenChoice, cliChoice, isCodexModel, codexEffortsFor, type CodexEffort, type ModelAttempt, type ModelEndpoint, type ModelMetadata, type ModelState } from '../../../../packages/protocol/src/models.ts';
 import { Icon, InlineNotice } from './design-system/components.tsx';
 import { BrandIcon, ModelBrandIcon } from './design-system/brand-icon.tsx';
 import { EmbeddingSettings } from './embedding-settings.tsx';
 import { Disclosure, panelSpring } from './design-system/disclosure.tsx';
 import { Panel } from './design-system/panel.tsx';
+import { SelectField } from './design-system/select.tsx';
 import './models.css';
 
 const price = (value: number | null) => value === null ? 'Unknown' : value === 0 ? '$0' : `$${(value * 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 4 })}`;
@@ -23,7 +24,7 @@ function modelPrice(endpoints: ModelEndpoint[]) {
   const input = priceRange(endpoints, 'input'), output = priceRange(endpoints, 'output');
   return input === 'Unknown' && output === 'Unknown' ? 'Unavailable' : `${input} / ${output}`;
 }
-export function ModelPicker({ connected, onOpenChange, trailing, closeRevision = 0 }: { closeRevision?: number; connected: boolean; onOpenChange(open: boolean): void; trailing?: ReactNode }) {
+export function ModelPicker({ connected, onOpenChange, trailing, closeRevision = 0, shortcut }: { closeRevision?: number; connected: boolean; onOpenChange(open: boolean): void; trailing?: ReactNode; shortcut?: string }) {
   const [state, setState] = useState<ModelState>();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -32,6 +33,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
   const [acceptedPolicy, setAcceptedPolicy] = useState('');
   const [pendingPolicy, setPendingPolicy] = useState<boolean>();
   const [attempt, setAttempt] = useState<ModelAttempt>();
+  const [recording, setRecording] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
@@ -40,6 +42,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
   const isZen = selected === zenChoice.id;
   const isCli = selected === cliChoice.id;
   const isCodex = isCodexModel(selected);
+  const selectedRoute = state?.configuration.routes.find(route => route.model === selected);
   const connector = isCodex ? 'Codex' : isZen || isCli ? 'Zen' : 'OpenRouter';
   const accountConfigured = state?.connections?.[isCodex ? 'codex' : isZen || isCli ? 'zen' : 'openrouter'] ?? state?.configured;
   const accepted = Boolean(state?.zenPolicy && (acceptedPolicy === state.zenPolicy.revision || state.configuration.zenPolicy === state.zenPolicy.revision));
@@ -96,6 +99,16 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       setState(await window.ada.configureModels({ ...current, selected: id, routes }));
     });
   }
+  function recordShortcut(event: React.KeyboardEvent<HTMLButtonElement>) {
+    if (!recording) return;
+    event.preventDefault(); event.stopPropagation();
+    if (event.key === 'Escape') { setRecording(false); return; }
+    if (['Control', 'Shift', 'Alt', 'Meta'].includes(event.key) || event.repeat) return;
+    const key = event.code === 'Space' ? 'Space' : /^Key[A-Z]$/.test(event.code) ? event.code.slice(3) : /^Digit[0-9]$/.test(event.code) ? event.code.slice(5) : /^F(?:[1-9]|1[0-2])$/.test(event.code) ? event.code : '';
+    if (!key || !(event.ctrlKey || event.altKey)) { setError('Use Ctrl or Alt with a letter, number, Space, or F key.'); return; }
+    const accelerator = `${event.ctrlKey ? 'Control+' : ''}${event.altKey ? 'Alt+' : ''}${event.shiftKey ? 'Shift+' : ''}${key}`;
+    void action(async () => { await window.ada.setShortcut(accelerator); setRecording(false); });
+  }
   return <>
     <div className="model-bar"><button ref={trigger} className="model-trigger" aria-expanded={open} aria-haspopup="dialog" onClick={() => toggle(!open)}>
       <ModelBrandIcon model={selected} compact />{modelChoices.find(model => model.id === selected)?.name ?? 'Models'}<Icon name="chevron" />
@@ -123,9 +136,15 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
           </button>;
         })}
       </div></LayoutGroup>
+      {isCodex && state && <div className="model-setting"><SelectField label="Reasoning" value={selectedRoute?.effort ?? 'medium'} disabled={busy}
+        options={codexEffortsFor(selected).map(value => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1) }))}
+        onChange={value => void action(async () => setState(await window.ada.configureModels({ ...state.configuration,
+          routes: state.configuration.routes.map(route => route.model === selected ? { ...route, effort: value as CodexEffort } : route) })))} /></div>}
       {state && <EmbeddingSettings configuration={state.configuration} metadata={state.embeddingMetadata} busy={busy}
         onChange={embedding => void action(async () => setState(await window.ada.configureModels({ ...state.configuration, embedding })))} />}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
+      <div className="model-shortcut"><span>Open Ada</span><button className="text-button" type="button" aria-label="Record shortcut to open Ada" aria-pressed={recording}
+        onClick={() => { setRecording(true); setError(''); }} onKeyDown={recordShortcut}>{recording ? 'Press shortcut…' : (shortcut ?? 'Ctrl+Shift+Space').replaceAll('Control+', 'Ctrl+')}</button></div>
       <Disclosure key={connector} className="model-details model-connection" title={<span className="connection-title"><BrandIcon brand={isCodex ? 'openai' : isZen || isCli ? 'opencode' : 'openrouter'} compact />{connector} connection</span>} defaultOpen={!accountConfigured}>
       {isCodex && <div className="model-test"><span>{state?.codex?.error ?? (accountConfigured ? `Connected${state?.codex?.usedPercent == null ? '' : ` / ${state.codex.usedPercent}% of current allowance used`}` : 'Sign in through the Codex app or CLI.')}</span><button className="text-button" disabled={busy} onClick={() => void action(async () => setState(await window.ada.models(true)))}><Icon name="refresh" />Check connection</button></div>}
       {isZen && state?.configuration.zenCharge && <InlineNotice tone="danger"><span>Zen reported a ${state.configuration.zenCharge.cost} charge. Requests are paused.</span><button className="text-button" disabled={busy} onClick={() => void action(async () => setState(await window.ada.reviewZenCharge()))}>Resume after billing review</button></InlineNotice>}

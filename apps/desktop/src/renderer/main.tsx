@@ -39,16 +39,13 @@ function App() {
     const receive = (next: import('../../../../packages/protocol/src/navigation.ts').NavigationState) => {
       if (!alive || next.revision < revision) return;
       revision = next.revision;
-      setDestination(next.destination); setCloseModels(value => value + 1); setInspected(undefined); setHistoryOpen(false);
+      setDestination(next.destination); setCloseModels(value => value + 1); setInspected(undefined);
     };
     const unsubscribe = window.ada.onNavigation(receive);
     void window.ada.navigation().then(receive).catch(() => setError('Navigation is unavailable.'));
     return () => { alive = false; unsubscribe(); };
   }, []);
   const [modelsOpen, setModelsOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [historyShown, setHistoryShown] = useState(false);
-  const historyTrigger = useRef<HTMLButtonElement>(null);
   const [inspected, setInspected] = useState<string>();
   const [inspectionOpen, setInspectionOpen] = useState(false);
   const inspectionTrigger = useRef<HTMLElement | null>(null);
@@ -63,7 +60,7 @@ function App() {
   function finishInspection() {
     if (inspectionOpen) return;
     setInspected(undefined);
-    requestAnimationFrame(() => { if (inspectionTrigger.current?.isConnected) inspectionTrigger.current.focus(); else if (historyOpen) historyTrigger.current?.focus(); else field.current?.focus(); });
+    requestAnimationFrame(() => { if (inspectionTrigger.current?.isConnected) inspectionTrigger.current.focus(); else field.current?.focus(); });
   }
   const draftVersion = useRef(0);
   const follow = useRef(true);
@@ -83,8 +80,11 @@ function App() {
     return () => { alive = false; unsubscribe(); };
   }, []);
   const count = (state?.snapshot.messages.length ?? 0) + (state?.local.outbox.length ?? 0) + (state?.snapshot.handling?.reduce((sum, item) => sum + item.consequences.length, 0) ?? 0);
-  const dismissed = new Set(state?.local.dismissed ?? []);
-  useContentSize(root, field, draft, `${count}/${dismissed.size}`, modelsOpen ? 'models' : inspected ? 'knowledge' : historyShown ? 'history' : destination === 'conversation' ? undefined : destination);
+  const messages = state?.snapshot.messages ?? [];
+  const dismissed = new Set([...(state?.local.dismissed ?? []), ...messages.slice(0, -30)
+    .filter(message => state?.snapshot.handling?.find(item => item.commandId === message.commandId)?.status === 'handled')
+    .map(message => message.commandId)]);
+  useContentSize(root, field, draft, `${count}/${dismissed.size}`, modelsOpen ? 'models' : inspected ? 'knowledge' : destination === 'conversation' ? undefined : destination);
   const target = state?.snapshot.tasks?.find(task => task.id === state.local.draftTargetId);
   async function targetTask(id?: string) {
     try { await window.ada.targetTask(id); navigate('conversation'); field.current?.focus(); }
@@ -111,16 +111,29 @@ function App() {
     } catch { setError('Could not save your input. Your text is still here.'); }
     finally { submissionInFlight.current = false; setSubmitting(false); field.current?.focus(); }
   }
-  return <main className="workspace" data-models-open={modelsOpen} ref={root}>
+  return <main className="workspace" data-models-open={modelsOpen} ref={root}
+    onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
+    onDrop={event => {
+      if (!event.dataTransfer.files.length) return;
+      event.preventDefault();
+      if (event.dataTransfer.files.length > 20) { setError('Drop up to 20 files at a time.'); return; }
+      let paths: string[];
+      try { paths = [...event.dataTransfer.files].map(file => window.ada.filePath(file)).filter(Boolean); }
+      catch { setError('Could not read the dropped file paths.'); return; }
+      if (paths.length !== event.dataTransfer.files.length) { setError('Could not read the dropped file paths.'); return; }
+      const content = [draft.trimEnd(), ...paths.map(path => `File: ${path}`)].filter(Boolean).join('\n');
+      if (content.length > maxTextLength) { setError('The draft is too long for these file paths.'); return; }
+      void saveDraft(content); field.current?.focus();
+    }}>
     <header className="compose-area">
       <div className="drag-strip" aria-hidden="true" />
-      <form className="composer" onFocusCapture={() => setHistoryOpen(false)} onPointerDown={() => setHistoryOpen(false)} onSubmit={event => { event.preventDefault(); void submit(); }}>
+      <form className="composer" onSubmit={event => { event.preventDefault(); void submit(); }}>
         <label className="sr-only" htmlFor="input">Message</label>
         <textarea id="input" ref={field} value={draft} maxLength={maxTextLength} placeholder="Message Ada…" rows={1} autoFocus
           disabled={!state} onChange={event => void saveDraft(event.target.value)}
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
-            if (event.key === 'Escape' && !modelsOpen) { if (inspected) closeInspection(); else if (historyOpen) setHistoryOpen(false); else if (destination !== 'conversation') navigate('conversation'); else void window.ada.hide(); }
+            if (event.key === 'Escape' && !modelsOpen) { if (inspected) closeInspection(); else if (destination !== 'conversation') navigate('conversation'); else void window.ada.hide(); }
           }} />
         <div className="composer-actions">
           <span className="sr-only" role="status">{error ? 'Draft not saved' : saving ? 'Saving draft…' : draft ? 'Draft saved' : ''}</span>
@@ -130,8 +143,10 @@ function App() {
         </div>
       </form>
       {target && <div className="task-target"><Icon name="reply" /><span>{target.goal}</span><IconButton icon="close" label="Clear task target" onClick={() => void targetTask()} /></div>}
-      <ModelPicker closeRevision={closeModels} connected={state?.connection === 'connected'} onOpenChange={open => { setModelsOpen(open); if (open) { setInspected(undefined); setHistoryOpen(false); } }} trailing={<>{screenSharing.control}{(dismissed.size > 0 || historyOpen) && <IconButton ref={historyTrigger} icon="history" label="Show dismissed inputs" aria-pressed={historyOpen} onClick={() => {
-        setInspected(undefined); if (!historyOpen) setHistoryShown(true); setHistoryOpen(current => !current);
+      <ModelPicker closeRevision={closeModels} connected={state?.connection === 'connected'} shortcut={state?.local.shortcut} onOpenChange={open => { setModelsOpen(open); if (open) setInspected(undefined); }} trailing={<>{screenSharing.control}<IconButton icon="pin" label={state?.local.keepOpen ? 'Resume hiding when focus changes' : 'Keep Ada open while using other windows'} aria-pressed={Boolean(state?.local.keepOpen)} onClick={() => {
+        void window.ada.setKeepOpen(!state?.local.keepOpen).catch(() => setError('Could not change the window setting.'));
+      }} />{state?.snapshot.messages.some(message => !dismissed.has(message.commandId)) && <IconButton icon="trash" label="Dismiss all messages" onClick={() => {
+        void window.ada.dismissAllInputs().catch(() => setError('Could not dismiss messages. Try again.'));
       }} />}</>} />
       {screenSharing.panel}
       {state?.connection === 'disconnected' && <InlineNotice><span>{state.error}</span><button onClick={() => void window.ada.retry()}>Retry</button></InlineNotice>}
@@ -140,22 +155,14 @@ function App() {
     {!modelsOpen && <AnimatePresence onExitComplete={finishInspection}>
       {inspected && inspectionOpen && <KnowledgeInspector key={inspected} id={inspected} sequence={state?.snapshot.sequence ?? 0} onClose={closeInspection} />}
     </AnimatePresence>}
-    <AnimatePresence onExitComplete={() => { if (!historyOpen) setHistoryShown(false); }}>
-      {historyOpen && !modelsOpen && !inspected && state && <Panel key="history" className="dismissed-panel" role="region" aria-label="Dismissed messages" onKeyDown={event => {
-        if (event.key === 'Escape') { event.stopPropagation(); setHistoryOpen(false); field.current?.focus(); }
-      }}><div className="dismissed-panel-content"><h2>Dismissed</h2>
-        {dismissed.size ? <ol className="messages"><Conversation snapshot={state.snapshot} dismissed={dismissed} history onInspect={inspect}
-          onRestore={id => { void window.ada.restoreInput(id).catch(() => setError('Could not restore this message.')); }} /></ol> : <p className="dismissed-empty">No dismissed messages.</p>}
-      </div></Panel>}
-    </AnimatePresence>
     <AnimatePresence mode="wait">
-      {!modelsOpen && !inspected && !historyShown && destination !== 'conversation' && <Panel key={destination} className="destination-panel" role="region" aria-label={destination === 'costs' ? 'Costs' : destination === 'recovery' ? 'Recovery' : destination === 'toolkit' ? 'Apps' : destination === 'memory' ? 'Memory' : 'Tasks'} onKeyDown={event => {
+      {!modelsOpen && !inspected && destination !== 'conversation' && <Panel key={destination} className="destination-panel" role="region" aria-label={destination === 'costs' ? 'Costs' : destination === 'recovery' ? 'Recovery' : destination === 'toolkit' ? 'Apps' : destination === 'memory' ? 'Memory' : 'Tasks'} onKeyDown={event => {
         if (event.key === 'Escape') { event.stopPropagation(); navigate('conversation'); field.current?.focus(); }
       }}>
         {destination === 'costs' ? <Costs /> : destination === 'recovery' ? <Recovery /> : destination === 'toolkit' ? state && <Toolkit state={state} /> : destination === 'memory' ? <Memory sequence={state?.snapshot.sequence ?? 0} /> : <div className="tasks-view-content">{state?.snapshot.tasks?.length ? <Tasks tasks={state.snapshot.tasks} controls={state.local.controls} onTarget={id => void targetTask(id)} /> : <p className="tasks-view-empty">No tasks yet.</p>}</div>}
       </Panel>}
     </AnimatePresence>
-    <div className="conversation" hidden={modelsOpen || Boolean(inspected) || historyShown || destination !== 'conversation'} ref={scroll} onScroll={() => {
+    <div className="conversation" hidden={modelsOpen || Boolean(inspected) || destination !== 'conversation'} ref={scroll} onScroll={() => {
       const view = scroll.current; if (view) follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 50;
     }}>
       <div className="conversation-content">

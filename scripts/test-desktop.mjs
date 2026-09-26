@@ -74,6 +74,18 @@ try {
   });
   assert.equal(centered, true, 'Close icon is centered geometrically');
   assert.equal(await page.getByLabel('Message', { exact: true }).getAttribute('placeholder'), 'Message Ada…');
+  const draggedFile = join(dataDirectory, 'dragged.txt');
+  await writeFile(draggedFile, 'A local file for the drop check.');
+  await page.evaluate(() => { const input = document.createElement('input'); input.type = 'file'; input.id = 'drop-fixture'; document.body.append(input); });
+  await page.locator('#drop-fixture').setInputFiles(draggedFile);
+  await page.evaluate(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(document.querySelector('#drop-fixture').files[0]);
+    document.querySelector('.workspace').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: transfer }));
+    document.querySelector('#drop-fixture').remove();
+  });
+  await until(() => page.getByLabel('Message', { exact: true }).inputValue().then(value => value.includes(draggedFile)));
+  await page.getByLabel('Message', { exact: true }).fill('');
   await page.screenshot({ path: join(screenshotDirectory, 'empty.png') });
   await page.getByLabel('Message', { exact: true }).fill('A note that survives reopening. Café 日本語.');
   await until(() => page.evaluate(async () => (await window.ada.state()).local.draft === document.querySelector('textarea').value));
@@ -96,6 +108,28 @@ try {
   desktop = await launch(); page = await connectPage();
   assert.equal((await descriptor()).pid, firstConnection.pid, 'Reopening reuses the coordinator');
   assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'This unfinished draft stays with me.');
+  await desktop.evaluate(async ({ BrowserWindow }) => {
+    const other = new BrowserWindow({ width: 320, height: 180, title: 'Ada focus test' });
+    await other.loadURL('data:text/html,<title>Other window</title>');
+    other.show(); other.focus();
+  });
+  await until(() => desktop.evaluate(({ BrowserWindow }) => !BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').isVisible()));
+  await desktop.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows().find(view => view.getTitle() === 'Other window')?.close();
+    const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
+    view.show(); view.focus();
+  });
+  assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'This unfinished draft stays with me.');
+  await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
+  await until(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').isAlwaysOnTop()));
+  await page.getByRole('button', { name: 'Resume hiding when focus changes' }).click();
+  await page.locator('.model-trigger').click();
+  await page.getByRole('button', { name: 'Record shortcut to open Ada' }).click();
+  await page.keyboard.press('Control+Alt+F9');
+  await until(() => page.evaluate(async () => (await window.ada.state()).local.shortcut === 'Control+Alt+F9'));
+  assert.equal(await desktop.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Control+Alt+F9')), true);
+  await page.evaluate(() => window.ada.setShortcut('Control+Shift+Space'));
+  await page.getByLabel('Message', { exact: true }).focus();
   assert.equal(await page.evaluate(async () => (await window.ada.state()).snapshot.messages.length), 1);
   process.kill(firstConnection.pid);
   await until(() => page.evaluate(async () => (await window.ada.state()).connection !== 'connected'));
@@ -136,19 +170,11 @@ try {
   await until(() => page.locator('.message').count().then(count => count === 1));
   assert.equal(await page.evaluate(async () => (await window.ada.state()).snapshot.messages.length), 2, 'Dismissing changes the view, not the saved source');
   await page.reload();
-  await page.getByRole('button', { name: 'Show dismissed inputs', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Dismiss all messages', exact: true }).waitFor();
   assert.equal(await page.locator('.message').count(), 1, 'Dismissal survives renderer reload');
-  await page.getByRole('button', { name: 'Show dismissed inputs', exact: true }).click();
-  const dismissedHistory = page.getByRole('region', { name: 'Dismissed messages' });
-  await dismissedHistory.waitFor();
-  assert.equal(await page.evaluate(async () => (await window.ada.state()).local.dismissed.length), 1, 'Opening history does not restore or retry inputs');
-  assert.equal(await dismissedHistory.locator('.message').count(), 1);
-  await dismissedHistory.locator('.message').hover();
-  await dismissedHistory.getByRole('button', { name: 'Restore to conversation' }).click();
-  await page.getByLabel('Message', { exact: true }).focus();
-  await dismissedHistory.waitFor({ state: 'hidden' });
-  await until(() => page.locator('.conversation .message').count().then(count => count === 2));
-  assert.equal(await page.evaluate(async () => (await window.ada.state()).snapshot.messages.length), 2, 'Restoration never submits a duplicate source');
+  await page.getByRole('button', { name: 'Dismiss all messages', exact: true }).click();
+  await until(() => page.locator('.conversation .message').count().then(count => count === 0));
+  assert.equal(await page.evaluate(async () => (await window.ada.state()).snapshot.messages.length), 2, 'Bulk dismissal keeps saved sources');
   const nativeImage = await desktop.evaluate(async ({ desktopCapturer, BrowserWindow }) => {
     const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
     const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1500, height: 1000 } });

@@ -83,7 +83,7 @@ Teal is the restrained action accent. Warning and danger colors are reserved for
 
 Use a quiet checkmark and timestamp for acknowledged input. Keep pending and failed delivery explicit. Preserve entered text through errors. A saved receipt does not mean the requested work completed.
 
-Saved inputs can be dismissed from the launcher with a row control revealed on hover or keyboard focus. The receipt and action group share one grid slot, both aligned 24px from the row edge. Hover and keyboard focus exchange their opacity without moving or rewrapping the message. Touch input keeps actions visible. Do not reserve invisible buttons after the timestamp or let an action touch the window edge. This is local view state, not deletion, cancellation, or a queue operation. The history control opens dismissed messages without restoring them. Unacknowledged inputs retain their delivery status and cannot be hidden this way.
+Saved inputs can be dismissed from the launcher with a row control revealed on hover or keyboard focus. The receipt and action group share one grid slot, both aligned 24px from the row edge. Hover and keyboard focus exchange their opacity without moving or rewrapping the message. Touch input keeps actions visible. Do not reserve invisible buttons after the timestamp or let an action touch the window edge. This is local view state, not deletion, cancellation, or a queue operation. The bulk control dismisses all saved messages; the oldest completed messages leave the view after 30 newer saved messages. Unacknowledged inputs retain their delivery status and cannot be hidden this way.
 
 Use icons where they help identify a model, provider, or action. Model rows show the maker's logo; the connection form shows the access provider's logo. Keep the serving endpoint in route text so these identities remain distinct. Preserve each logo's proportions and original colors; render monochrome marks light against the dark glass. Use a neutral model icon when no mark is available. The small [local asset set](../../apps/desktop/src/renderer/design-system/brands/README.md) includes its source and license.
 
@@ -144,7 +144,7 @@ Disclosure springs measure their content with ResizeObserver so asynchronous res
 
 Replies appear below the source they answer, with a small Ada label and the same text measure as other messages. Quiet capture adds no empty reply or placeholder. Interpretation failures explain the problem beside a Retry action. The saved checkmark always means receipt, independently of handling.
 
-The history button opens dismissed messages in a separate view. Opening it never restores or retries inputs. Restore is an explicit action on one message and changes only local visibility; it does not create another source or model request.
+Ada hides to the tray when focus moves to another app. The pin control keeps the launcher visible and on top while working with another window. Dropping local files adds their paths to the draft for review before sending. Hiding preserves the draft and current view. The model settings panel records a replacement global shortcut from the next supported key combination.
 
 The app, executable and tray use the original lowercase `a` in `apps/desktop/assets/ada.svg`. Keep its open bowl, rounded stem and restrained mint glass treatment. Do not replace it with a capital letter or reintroduce a logo inside the composer. `scripts/build-icons.mjs` produces the PNG and multi-size Windows ICO assets from the vector.
 

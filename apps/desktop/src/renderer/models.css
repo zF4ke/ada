@@ -29,6 +29,8 @@
 .model-name { overflow-wrap: anywhere; }
 .model-identity { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .model-details { margin: var(--space-3) 0 0; padding-top: var(--space-2); border-top: 1px solid var(--border-divider); overflow-wrap: anywhere; }
+.model-setting { margin: var(--space-3) var(--space-3) 0; max-width: 240px; }
+.model-shortcut { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin: var(--space-3); color: var(--text-body); font-size: var(--text-status-size); }
 .model-details:first-of-type { margin-top: var(--space-3); }
 .connection-title { display: flex; align-items: center; gap: var(--space-2); }
 .model-account { margin: 0; font-size: var(--text-status-size); }

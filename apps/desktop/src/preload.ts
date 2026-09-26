@@ -1,5 +1,5 @@
 import type { NavigationState } from '../../../packages/protocol/src/navigation.ts';
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { DesktopBridge, DesktopState } from '../../../packages/protocol/src/index.ts';
 
 const bridge: DesktopBridge = {
@@ -56,7 +56,11 @@ const bridge: DesktopBridge = {
   indexStatus: () => ipcRenderer.invoke('ada:index-status'),
   retryIndex: () => ipcRenderer.invoke('ada:index-retry'),
   dismissInput: id => ipcRenderer.invoke('ada:dismiss-input', id),
+  dismissAllInputs: () => ipcRenderer.invoke('ada:dismiss-all-inputs'),
   restoreInput: id => ipcRenderer.invoke('ada:restore-input', id),
+  setShortcut: accelerator => ipcRenderer.invoke('ada:set-shortcut', accelerator),
+  setKeepOpen: value => ipcRenderer.invoke('ada:keep-open', value),
+  filePath: file => webUtils.getPathForFile(file),
   retry: () => ipcRenderer.invoke('ada:retry'),
   hide: () => ipcRenderer.invoke('ada:hide'),
   fitContent: (height, reducedMotion, contentRevision) => ipcRenderer.invoke('ada:fit', height, reducedMotion, contentRevision),

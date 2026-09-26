@@ -8,7 +8,7 @@ This is a development build with substantial working capability, not a declarati
 
 | Area | Evidence |
 | --- | --- |
-| Runtime invariants | TypeScript passes; all 256 runtime tests pass with concurrency 4 after the 26 September review |
+| Runtime invariants | TypeScript passes; all 257 runtime tests pass with concurrency 4 after the desktop controls update |
 | Subscription choices | Live Sol and Luna structured response checks passed; exact selection, model availability and rejection of provider substitution have protocol coverage |
 | OpenCode CLI | The genuine 1.18.32 client completed a live free Muse Spark request at reported $0 and produced one validated Ada tool proposal; an unwanted answer preamble shows exact text is not guaranteed |
 | Conversation and learning | Ten live GPT-6-Astra cases pass with 1,000 retained distractors; a separate two-task ambiguity case also passes |
@@ -17,7 +17,7 @@ This is a development build with substantial working capability, not a declarati
 | Full engine change | Actual package handoff, cold start, later note and reverse schema migration pass with and without an open Electron desktop |
 | Native images | GPT-6-Astra identified the authored PNG label and shape counts through native attachments |
 | Toolkit development | Live child-built reading-list app was used and verified by its parent task |
-| Packaged UI | Layout, keyboard navigation, reduced motion, drafts, panel dismissal, source history and processing checks pass |
+| Packaged UI | Desktop smoke passes for drafts, file path drop, focus hiding, pinning, recorded shortcuts, and message dismissal. The broader scripted layout check still has a native resize/dropdown timing failure on this PC. |
 | Final packaged smoke | Native loading, capture, draft reload, dismissal, relaunch, detached server, server crash recovery, task Stop/Continue and renderer isolation pass on the final documentation build |
 | Accessibility | 13 axe A/AA state scans report no violations after markup fixes; dropdown background focus checked directly |
 | Repeated UI transitions | 100 model-panel cycles preserve drafts/focus, report no overflow and retain two native windows; DOM count stays 71 |

@@ -32,6 +32,8 @@ export class LocalStateStore {
       for (const entry of value.controls) parseTaskControl(entry.command);
     }
     if (value.dismissed !== undefined && (!Array.isArray(value.dismissed) || !value.dismissed.every(id => typeof id === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)))) throw new Error('The saved view state could not be read. It has been left untouched.');
+    if (value.shortcut !== undefined && (typeof value.shortcut !== 'string' || value.shortcut.length > 80)) throw new Error('The saved shortcut could not be read.');
+    if (value.keepOpen !== undefined && typeof value.keepOpen !== 'boolean') throw new Error('The saved window setting could not be read.');
     this.value = value;
     this.latestDraft = value.draft;
   }
