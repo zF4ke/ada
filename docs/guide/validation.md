@@ -16,11 +16,14 @@ This is a development build with substantial working capability, not a declarati
 | Native images | GPT-6-Astra identified the authored PNG label and shape counts through native attachments |
 | Toolkit development | Live child-built reading-list app was used and verified by its parent task |
 | Packaged UI | Layout, keyboard navigation, reduced motion, drafts, panel dismissal, source history and processing checks pass |
+| Final packaged smoke | Native loading, capture, draft reload, dismissal, relaunch, detached server, server crash recovery, task Stop/Continue and renderer isolation pass on the final documentation build |
 | Accessibility | 13 axe A/AA state scans report no violations after markup fixes; dropdown background focus checked directly |
 | Repeated UI transitions | 100 model-panel cycles preserve drafts/focus, report no overflow and retain two native windows; DOM count stays 71 |
 | Controlled faults | Commit/dispatch/observation/backup failures, uncertain effects, child-process cleanup, restore after Stop/deletion and lossy schema reversal are tested |
 
 The UI-cycle run used a 1440x900 logical display at 200% scaling and 120 Hz. Its 24.819-second total is an observation, not a compositor benchmark or an accepted latency target. Model runs are stochastic; seeds identify fixture variants, not deterministic provider output.
+
+The final desktop smoke first exposed an outdated test assertion expecting seven logos in total. The picker has seven model rows plus the provider connection. The test now verifies a loaded maker logo in every row and a loaded provider logo separately; the complete rerun passed. This was a test expectation correction, not a removed assertion or a product rendering change. See the [review record](review.md) for the independently reviewed scope.
 
 ## Still open
 

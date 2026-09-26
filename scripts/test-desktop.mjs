@@ -225,7 +225,15 @@ try {
   assert.equal(await page.getByRole('radio', { name: /GLM 5.3 Flash/ }).evaluate(button => document.activeElement === button), true, 'Refreshing metadata preserves keyboard focus');
   assert.equal(await selectedModel.getAttribute('aria-checked'), 'true', 'Refreshing metadata preserves selection');
   await page.screenshot({ path: join(screenshotDirectory, 'model-picker.png') });
-  assert.equal(await page.locator('.model-panel .brand-icon img').evaluateAll(images => images.length === 7 && images.every(image => image.complete && image.naturalWidth > 0)), true, 'All bundled model and provider logos render');
+  const modelRows = page.getByRole('dialog', { name: 'Model settings' }).getByRole('radio');
+  assert.equal(await modelRows.count(), 7, 'The configured model roster is present');
+  for (const row of await modelRows.all()) {
+    assert.equal(await row.locator('.brand-icon img').count(), 1, 'Every model row has its maker logo');
+    await until(() => row.locator('.brand-icon img').evaluate(image => image.complete && image.naturalWidth > 0));
+  }
+  const connectionLogo = page.locator('.model-connection .brand-icon img');
+  assert.equal(await connectionLogo.count(), 1, 'The connection has its provider logo');
+  await until(() => connectionLogo.evaluate(image => image.complete && image.naturalWidth > 0));
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(460, 600));
   await until(() => page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth));
   await page.screenshot({ path: join(screenshotDirectory, 'model-picker-narrow.png') });
