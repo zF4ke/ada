@@ -5,6 +5,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { join } from 'node:path';
 import { access } from 'node:fs/promises';
 import { OwnedStdio } from '../work/owned-stdio.ts';
+import { buildIdentity } from '../build-identity.ts';
 
 export type RpcObject = Record<string, unknown>;
 export const record = (value: unknown): RpcObject => {
@@ -103,7 +104,7 @@ export class CodexClient extends EventEmitter {
     });
   }
   async initialize() {
-    const result = await this.request('initialize', { clientInfo: { name: 'ada', title: 'Ada', version: '0.1.0' }, capabilities: { experimentalApi: true } });
+    const result = await this.request('initialize', { clientInfo: { name: 'ada', title: 'Ada', version: buildIdentity.version }, capabilities: { experimentalApi: true } });
     this.send({ method: 'initialized' }); return record(result);
   }
   async close() {
