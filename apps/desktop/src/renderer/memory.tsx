@@ -33,7 +33,7 @@ export function Memory({ sequence }: { sequence: number }) {
     {value && !value.records.length && <p className="memory-empty">{query || kind !== 'all' ? 'No matching records.' : 'No memory yet.'}</p>}
     <ul className="memory-results">{value?.records.map(record => <li key={record.recordId}>
       <button className="memory-result" aria-expanded={selected === record.recordId} onClick={() => setSelected(selected === record.recordId ? undefined : record.recordId)}>
-        <Icon name={icons[record.kind]!} /><span><span className="memory-result-label">{knowledgeLabel(record.content)}</span><small>{record.kind === 'group' && record.content.kind === 'group' ? record.content.abilityEvidence === 'observed' ? 'Group with linked experience' : 'Group, not assessed' : kinds.find(item => item.value === record.kind)?.label}{record.needsReview ? ' / Review pending' : ''}</small></span><Icon name="chevron" />
+        <Icon name={icons[record.kind]!} /><span><span className="memory-result-label">{knowledgeLabel(record.content)}</span><small>{record.kind === 'group' && record.content.kind === 'group' ? record.content.abilityEvidence === 'observed' ? 'Group with linked experience' : 'Group, not assessed' : kinds.find(item => item.value === record.kind)?.label}{record.status === 'superseded' ? ' / Superseded' : record.needsReview ? ' / Review pending' : ''}</small></span><Icon name="chevron" />
       </button>
       {selected === record.recordId && <KnowledgeNeighborhoodView rootId={record.recordId} sequence={sequence} />}
     </li>)}</ul>

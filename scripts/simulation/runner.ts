@@ -6,11 +6,12 @@ import { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
 import { KnowledgeStore } from '../../apps/server/src/knowledge/store.ts';
+import { consolidateKnowledge } from '../../apps/server/src/knowledge/consolidation.ts';
 import { CheckpointRestoration } from '../../apps/server/src/restore.ts';
 import { ConversationStore } from '../../apps/server/src/store.ts';
 import { retrievalPolicy } from '../../apps/server/src/knowledge/search.ts';
 import type { KnowledgeDecision, KnowledgeOffer } from '../../packages/protocol/src/activation.ts';
-import type { KnowledgeChange } from '../../packages/protocol/src/knowledge.ts';
+import type { KnowledgeChange, KnowledgeRevision } from '../../packages/protocol/src/knowledge.ts';
 import type { TaskClaim } from '../../packages/protocol/src/work.ts';
 import { scenarios, scenarioVersion, evaluatorVersion, type ScenarioId } from './scenarios.ts';
 
@@ -78,7 +79,7 @@ export async function simulate(directory: string, scenario: ScenarioId, historyL
   const nativeUUID = crypto.randomUUID; crypto.randomUUID = id;
   try {
     store = new ConversationStore(join(directory, 'ada.sqlite'));
-    const guidance = ['rare-guidance', 'new-relevance', 'deletion-after-indexing', 'repeated-consolidation', 'restore-after-deletion'].includes(scenario) ? installGuidance() : undefined;
+    const guidance = ['rare-guidance', 'new-relevance', 'deletion-after-indexing', 'repeated-consolidation', 'reversible-consolidation', 'restore-after-deletion'].includes(scenario) ? installGuidance() : undefined;
     const restoreSetup = scenario === 'restore-after-deletion' ? { erased: source('Private fixture evidence to delete later.'), checkpointId: id(), path: join(directory, 'before.sqlite') } : undefined;
     if (restoreSetup) { await store.backup(restoreSetup.path); emit('checkpoint.create', { id: restoreSetup.checkpointId }, { path: 'before.sqlite' }); }
     const experienceSetup = (() => {
@@ -104,7 +105,32 @@ export async function simulate(directory: string, scenario: ScenarioId, historyL
         const repeated: ReturnType<ConversationStore['accept']> = store.accept(input); metrics.replays++; emit('input.retry', input, repeated); assert.deepEqual(repeated, receipt);
       }
     }
-    if (scenario === 'repeated-consolidation') {
+    if (scenario === 'reversible-consolidation') {
+      const { original, instruction, qualifier } = guidance!;
+      const duplicate = store.knowledge.commit({ id: id(), causeId: id(), changes: [{ ...instruction, recordId: id(), revisionId: id() }] })[0]!;
+      const repetitions = Math.max(3, Math.min(100, Math.ceil(historyLength / 100)));
+      for (let round = 0; round < repetitions; round++) {
+        const originals = [instruction.recordId, duplicate.recordId].map(recordId => store!.knowledge.inspect(recordId)!);
+        const request = { action: 'merge', records: originals.map(record => ({ recordId: record.recordId, revisionId: record.revisionId })),
+          content: instruction.content, rationale: 'Same instruction derived from the same owner source.' };
+        const merged: KnowledgeRevision = consolidateKnowledge(store.knowledge, id(), request).at(-1)!;
+        emit('knowledge.merge', { round, request }, merged);
+        assert.equal(store.knowledge.lineage(merged.recordId).length, 1);
+        const candidates = store.search.query({ text: 'uncertainty', directIds: [merged.recordId], policy: { ...retrievalPolicy, lexical: 1, related: 1 } });
+        assert.ok([...candidates.guidance, ...candidates.candidates].some(item => item.record.recordId === qualifier.recordId && item.requiredBy.includes(merged.recordId)));
+        assert.ok(![...candidates.guidance, ...candidates.candidates].some(item => originals.some(record => record.recordId === item.record.recordId)));
+        const restored = consolidateKnowledge(store.knowledge, id(), { action: 'undo', recordId: merged.recordId, revisionId: merged.revisionId, rationale: 'Test reversal without changing the evidence.' });
+        emit('knowledge.undo', { round }, restored);
+        for (const record of originals) {
+          const current: KnowledgeRevision = store.knowledge.inspect(record.recordId)!;
+          assert.equal(current.validUntil, record.validUntil); assert.equal(current.status, 'current'); assert.deepEqual(current.content, record.content);
+        }
+        assert.deepEqual(store.knowledge.inspect(original.recordId), original);
+      }
+      store.close(); store = new ConversationStore(join(directory, 'ada.sqlite'));
+      assert.equal(store.knowledge.inspect(instruction.recordId)?.status, 'current');
+      emit('consolidation.reopened', {}, store.knowledge.inspect(instruction.recordId));
+    } else if (scenario === 'repeated-consolidation') {
       const { original, instruction, qualifier } = guidance!;
       const createGroup = (name: string): KnowledgeChange => ({ recordId: id(), revisionId: id(), baseRevisionId: null,
         content: { kind: 'group', name, purpose: 'Report writing with uncertainty and its exception.', abilityEvidence: 'unassessed' },

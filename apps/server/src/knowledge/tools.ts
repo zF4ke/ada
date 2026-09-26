@@ -1,6 +1,11 @@
 import type { ToolSchema } from '../models/request.ts';
 import { knowledgeDecisionSchema } from './activation.ts';
 import { knowledgeRevisionSchema } from './content.ts';
+import { consolidationSchema } from './consolidation.ts';
+
+export const consolidationTool: ToolSchema = { type: 'function', function: {
+  name: 'consolidate_knowledge', description: 'Merge redundant statement interpretations with the same scope, authority, uncertainty and validity, or undo a merge. Preserves original evidence, qualifications and revision history. Inspect all records first. Call alone after context selection.', parameters: consolidationSchema,
+} };
 
 export const knowledgeTools: ToolSchema[] = [
   { type: 'function', function: { name: 'inspect_knowledge_processing', description: 'Page pending intake digestion and changed-evidence reviews. Inspect original records before proposing revisions. Pass the last cursor for the next page; an empty page ends the scan. Reading does not clear reviews or strengthen knowledge. Call alone.', parameters: { type: 'object', additionalProperties: false, properties: { after: { type: 'integer', minimum: 0 } }, required: [] } } },

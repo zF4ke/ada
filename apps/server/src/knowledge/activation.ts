@@ -9,6 +9,7 @@ import type { KnowledgeSearch } from './search.ts';
 import type { WorkStore } from '../work/store.ts';
 import type { TaskClaim } from '../../../../packages/protocol/src/work.ts';
 import { prepareKnowledgeRevision } from './content.ts';
+import { consolidateKnowledge } from './consolidation.ts';
 
 const text = { type: 'string', minLength: 1, maxLength: 64_000 };
 const shape = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
@@ -25,6 +26,17 @@ const conflict = (message: string): never => { throw new CommandError('context_s
 export class KnowledgeContext {
   constructor(private readonly db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'inspect' | 'lineage' | 'commit'>,
     private readonly search: Pick<KnowledgeSearch, 'query'>, private readonly work: Pick<WorkStore, 'task' | 'rebaseProgress' | 'attempt' | 'markSent' | 'observe'>) {}
+  consolidate(claim: TaskClaim, attemptId: string) {
+    return this.db.transaction(() => {
+      const attempt = this.work.attempt(attemptId);
+      if (!attempt || attempt.taskId !== claim.taskId || attempt.adapter !== 'consolidate_knowledge') return conflict('Unknown consolidation operation.');
+      if (attempt.outcome !== 'pending') return attempt;
+      this.work.markSent(claim, attemptId);
+      const records = consolidateKnowledge(this.knowledge, attempt.id, attempt.request);
+      return this.work.observe({ id: randomUUID(), attemptId, outcome: 'succeeded', released: true,
+        result: { records: records.map(record => ({ recordId: record.recordId, revisionId: record.revisionId, status: record.status })) } });
+    })();
+  }
   revise(claim: TaskClaim, attemptId: string) {
     return this.db.transaction(() => {
       const attempt = this.work.attempt(attemptId);

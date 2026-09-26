@@ -380,6 +380,14 @@ try {
   await page.getByRole('button', { name: 'Memory search', exact: true }).click();
   await page.getByRole('button', { name: 'Advanced search settings', exact: true }).click();
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(460, 480));
+  // Electron returns from setSize before Chromium receives its resize. Radix correctly
+  // closes a popup on that resize, so open it after the native bounds have settled.
+  await page.evaluate(() => new Promise(resolve => {
+    let last = '', stable = 0;
+    const frame = () => { const size = `${innerWidth}:${innerHeight}`; stable = size === last ? stable + 1 : 0; last = size;
+      if (stable >= 4) resolve(); else requestAnimationFrame(frame); };
+    requestAnimationFrame(frame);
+  }));
   await page.getByRole('combobox', { name: 'Dimensions', exact: true }).click();
   await page.getByRole('option', { name: '768', exact: true }).waitFor();
   assert.equal(await page.locator('.select-menu').evaluate(menu => getComputedStyle(menu).animationName), 'none');

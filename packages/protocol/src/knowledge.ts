@@ -18,8 +18,9 @@ export type KnowledgeRevision = {
   kind: KnowledgeKind; current: boolean; origin: 'owner' | 'import' | 'observation' | 'inference';
   recordedAt: string; validFrom: string | null; validUntil: string | null;
   content: KnowledgeContent | SourceContent; links: KnowledgeLink[]; needsReview: boolean;
+  status?: 'current' | 'proposed' | 'disputed' | 'superseded' | 'deleted';
 };
-export type KnowledgeChange = { recordId: string; revisionId: string; baseRevisionId: string | null; content: KnowledgeContent; links: KnowledgeLink[]; validFrom?: string; validUntil?: string };
+export type KnowledgeChange = { recordId: string; revisionId: string; baseRevisionId: string | null; content: KnowledgeContent; links: KnowledgeLink[]; validFrom?: string; validUntil?: string; status?: 'current' | 'superseded' };
 export type KnowledgeBatch = { id: string; causeId: string; changes: KnowledgeChange[] };
 export type KnowledgeReference = { recordId: string; revisionId: string; kind: KnowledgeKind; label: string };
 export type InputKnowledge = { source: KnowledgeRevision; interpretations: KnowledgeRevision[]; references?: KnowledgeReference[]; handling: string; error?: string };

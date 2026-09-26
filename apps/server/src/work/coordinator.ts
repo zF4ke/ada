@@ -12,7 +12,8 @@ import type { ChatMessage } from '../models/request.ts';
 import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
 import type { Task, TaskCommand, TaskClaim, Resource } from '../../../../packages/protocol/src/work.ts';
 import { LocalTools, workTools } from './tools.ts';
-import { knowledgeTools, knowledgeWriteTool, contextToolNames } from '../knowledge/tools.ts';
+import { knowledgeTools, knowledgeWriteTool, consolidationTool, contextToolNames } from '../knowledge/tools.ts';
+import { validateConsolidation } from '../knowledge/consolidation.ts';
 import { prepareKnowledgeRevision } from '../knowledge/content.ts';
 import type { SemanticIndex } from '../knowledge/indexer.ts';
 import { delegationTools, delegationToolNames, validateDelegation } from './delegation.ts';
@@ -211,7 +212,7 @@ export class WorkCoordinator extends EventEmitter {
     if (activation) try { await this.persistence.context('assert', task.id, activation.id); current = true; } catch { /* The offer supplies the material to reconsider. */ }
     const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${knowledgeInstructions}\n${writing}` }, { role: 'user', content: task.goal }, ...state.messages,
       { role: 'user', content: JSON.stringify({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, availableVisionModels: this.images?.available(task.model) ?? [], knowledge: current ? { activation } : { knowledgeOffer: offer }, originalRequest: offer.source }) }];
-    const tools = [...workTools, ...knowledgeTools, knowledgeWriteTool, ...delegationTools];
+    const tools = [...workTools, ...knowledgeTools, knowledgeWriteTool, consolidationTool, ...delegationTools];
     const window = await this.models.contextWindow?.(task.model);
     const compact = state.messages.length > 1 && contextPressure({ messages, tools }, window, await this.persistence.work('contextUsage', task.id));
     if (compact) messages[0] = { ...messages[0]!, content: `${messages[0]!.content}\n${handoffInstructions}` };
@@ -259,7 +260,7 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];
-    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => selfChangeToolNames.has(proposal.name) || toolkitToolNames.has(proposal.name) || contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || screenToolNames.has(proposal.name) || ['revise_knowledge', 'import_sources', 'import_image', 'inspect_image', 'create_checkpoint', 'read_task_history', 'compact_task_context', 'browser_upload', 'browser_download', 'browser_handoff'].includes(proposal.name))) {
+    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => selfChangeToolNames.has(proposal.name) || toolkitToolNames.has(proposal.name) || contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || screenToolNames.has(proposal.name) || ['revise_knowledge', 'consolidate_knowledge', 'import_sources', 'import_image', 'inspect_image', 'create_checkpoint', 'read_task_history', 'compact_task_context', 'browser_upload', 'browser_download', 'browser_handoff'].includes(proposal.name))) {
       for (const proposal of state.proposals!) messages.push({ role: 'tool', tool_call_id: proposal.id,
         content: JSON.stringify({ error: 'Use knowledge, image, screen, checkpoint, and coordination tools individually. This entire batch was rejected before dispatch.' }) });
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
@@ -335,6 +336,7 @@ export class WorkCoordinator extends EventEmitter {
         let resources: Resource[];
         try {
           if (proposal.name === 'revise_knowledge') { prepareKnowledgeRevision(proposal.arguments); resources = []; }
+          else if (proposal.name === 'consolidate_knowledge') { validateConsolidation(proposal.arguments); resources = []; }
           else if (delegationToolNames.has(proposal.name)) {
             validateDelegation(proposal.name, proposal.arguments); resources = [];
             if (proposal.name === 'read_child_file') {
@@ -368,8 +370,8 @@ export class WorkCoordinator extends EventEmitter {
           result: { error: error instanceof Error ? error.message : 'Task coordination failed.' } }); }
         await this.refresh();
       }
-      if (attempt.outcome === 'pending' && proposal.name === 'revise_knowledge') {
-        try { attempt = await this.persistence.context('revise', claim, attempt.id); }
+      if (attempt.outcome === 'pending' && ['revise_knowledge', 'consolidate_knowledge'].includes(proposal.name)) {
+        try { attempt = await this.persistence.context(proposal.name === 'revise_knowledge' ? 'revise' : 'consolidate', claim, attempt.id); }
         catch (error) {
           attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
             result: { error: error instanceof Error ? error.message : 'Knowledge revision failed.' } });

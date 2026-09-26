@@ -52,7 +52,7 @@ export function KnowledgeNeighborhoodView({ rootId, rootRevision, sequence }: { 
           })}
         </svg>
         <div className="memory-center"><Icon name={kinds[value.focus.kind].icon} /><span>{kinds[value.focus.kind].label}</span>
-          {!value.focus.current && <small>Historical</small>}{value.focus.needsReview && <small>Review pending</small>}</div>
+          {!value.focus.current && <small>Historical</small>}{value.focus.status === 'superseded' && <small>Superseded</small>}{value.focus.needsReview && <small>Review pending</small>}</div>
         {neighbors.map(node => {
           const position = positions.get(node.revisionId)!;
           const links = value.edges.filter(edge => edge.from === node.revisionId || edge.to === node.revisionId);
@@ -68,7 +68,7 @@ export function KnowledgeNeighborhoodView({ rootId, rootRevision, sequence }: { 
         <button type="button" className="memory-next" onClick={() => navigate({ ...focus, after: value.nextCursor! })}>More connections<Icon name="chevron" /></button>}</div>
       <Disclosure title="Selected record" key={value.focus.revisionId}>
         <p className="memory-record-text">{body}</p>
-        <p className="memory-record-meta">Revision {value.focus.number}{!value.focus.current ? ' / Historical' : ''}</p>
+        <p className="memory-record-meta">Revision {value.focus.number}{!value.focus.current ? ' / Historical' : ''}{value.focus.status === 'superseded' ? ' / Superseded' : ''}</p>
         {content?.kind === 'group' && <p className="memory-record-meta">{content.abilityEvidence === 'observed' ? 'Linked experience available' : 'Ability not assessed'}</p>}
         {content?.kind === 'experience' && <p className="memory-record-meta">Attribution {content.attribution}</p>}
         {content && 'scope' in content && content.scope.description && <p className="memory-record-meta">{content.scope.description}</p>}

@@ -12,7 +12,7 @@ export const retrievalPolicy: RetrievalPolicy = { version: 'hybrid-v1', lexical:
 type Ref = { recordId: string; revisionId: string };
 export const eligibleKnowledge = `SELECT k.record_id AS recordId,r.revision_id AS revisionId,k.kind,CASE WHEN k.kind<>'source' THEN p.inline_text END AS body
   FROM knowledge_record k JOIN knowledge_revision r ON r.revision_id=k.current_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
-  WHERE k.deleted_at IS NULL AND p.deleted_at IS NULL AND (r.valid_from IS NULL OR r.valid_from<=@at)
+  WHERE k.deleted_at IS NULL AND p.deleted_at IS NULL AND r.status<>'superseded' AND (r.valid_from IS NULL OR r.valid_from<=@at)
     AND (r.valid_until IS NULL OR r.valid_until>@at) AND r.revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
     AND CASE WHEN k.kind IN ('statement','relationship') AND json_extract(p.inline_text,'$.scope.basis')='explicit' THEN
       (json_type(p.inline_text,'$.scope.targets.taskIds') IS NULL OR @taskId IS NULL OR EXISTS(SELECT 1 FROM json_each(p.inline_text,'$.scope.targets.taskIds') WHERE value=@taskId))
@@ -164,14 +164,20 @@ export class KnowledgeSearch {
           WHERE l.owner_revision_id=@revision OR l.target_record_id=@record AND l.owner_revision_id IN (SELECT current_revision_id FROM knowledge_record WHERE deleted_at IS NULL)
           ORDER BY CASE l.role WHEN 'challenges' THEN 0 WHEN 'qualifies' THEN 1 WHEN 'derived_from' THEN 2 WHEN 'supersedes' THEN 3 ELSE 4 END,k.record_id`).all({ revision: seed.record.revisionId, record: seed.record.recordId }) as (Ref & { role: string; outbound: number })[];
       const seeds = [...selected.values()].sort((a, b) => b.rankScore - a.rankScore || a.record.recordId.localeCompare(b.record.recordId));
-      const queue = seeds.filter(seed => seed.reasons.includes('instruction') || seed.reasons.includes('direct')).map(seed => ({ seed, root: seed.record.recordId }));
+      const queue = seeds.filter(seed => seed.reasons.includes('instruction') || seed.reasons.includes('direct') || seed.record.links.some(link => link.role === 'supersedes')).map(seed => ({ seed, root: seed.record.recordId }));
       const visited = new Set<string>();
       for (let index = 0; index < queue.length; index++) {
         const { seed, root } = queue[index]!;
         if (visited.has(`${seed.record.recordId}:${root}`)) continue;
         visited.add(`${seed.record.recordId}:${root}`);
         for (const ref of neighbors(seed)) {
-          if (!['challenges', 'qualifies', 'derived_from', 'supports', 'supersedes'].includes(ref.role) || ['derived_from', 'supports'].includes(ref.role) && !ref.outbound || !eligibleIds.has(ref.recordId)) continue;
+          if (!['challenges', 'qualifies', 'derived_from', 'supports', 'supersedes'].includes(ref.role) || ['derived_from', 'supports'].includes(ref.role) && !ref.outbound) continue;
+          if (!eligibleIds.has(ref.recordId)) {
+            // A retired interpretation is a path to its qualifications, not actionable guidance.
+            const retired = ref.role === 'supersedes' && ref.outbound ? this.knowledge.inspect(ref.recordId, ref.revisionId) : undefined;
+            if (retired?.status === 'superseded') queue.push({ seed: { record: retired, reasons: [], rankScore: 0, requiredBy: [], lineage: [] }, root });
+            continue;
+          }
           add(ref, 'related'); const candidate = selected.get(ref.recordId)!;
           if (!candidate.requiredBy.includes(root)) candidate.requiredBy.push(root);
           queue.push({ seed: candidate, root });

@@ -38,7 +38,7 @@ export class KnowledgeStore {
   inspect(recordId: string, revisionId?: string): KnowledgeRevision | undefined {
     const row = this.db.prepare(`SELECT k.kind,k.current_revision_id AS currentId,r.record_id AS recordId,r.revision_id AS revisionId,
       r.revision_number AS number,r.base_revision_id AS baseRevisionId,r.change_sequence AS changeSequence,r.origin_kind AS origin,
-      r.recorded_at AS recordedAt,r.valid_from AS validFrom,r.valid_until AS validUntil,p.inline_text AS body,r.attributes_json AS attributes
+      r.recorded_at AS recordedAt,r.valid_from AS validFrom,r.valid_until AS validUntil,r.status,p.inline_text AS body,r.attributes_json AS attributes
       FROM knowledge_record k JOIN knowledge_revision r ON r.record_id=k.record_id JOIN payload p ON p.payload_id=r.content_payload_id
       WHERE k.record_id=? AND r.revision_id=coalesce(?,k.current_revision_id) AND k.deleted_at IS NULL AND p.deleted_at IS NULL`).get(recordId, revisionId ?? null) as
       Omit<KnowledgeRevision, 'content' | 'links' | 'current' | 'needsReview'> & { currentId: string; body: string; attributes: string } | undefined;
@@ -159,7 +159,7 @@ export class KnowledgeStore {
         const number = (this.db.prepare('SELECT max(revision_number)+1 AS n FROM knowledge_revision WHERE record_id=?').get(old.recordId) as { n: number }).n;
         const revisionId = randomUUID();
         this.db.prepare(`INSERT INTO knowledge_revision(revision_id,record_id,revision_number,base_revision_id,change_sequence,content_payload_id,origin_kind,status,recorded_at,valid_from,valid_until)
-          VALUES(?,?,?,?,?,?,'inference','current',?,?,?)`).run(revisionId, old.recordId, number, current.id, sequence, this.payload(JSON.stringify(old.content)), now, old.validFrom, old.validUntil);
+          VALUES(?,?,?,?,?,?,'inference',?,?,?,?)`).run(revisionId, old.recordId, number, current.id, sequence, this.payload(JSON.stringify(old.content)), old.status ?? 'current', now, old.validFrom, old.validUntil);
         this.db.prepare('UPDATE knowledge_record SET current_revision_id=?,deleted_at=NULL WHERE record_id=?').run(revisionId, old.recordId);
         restored.push({ recordId: old.recordId, revisionId, old });
       }
@@ -219,6 +219,7 @@ export class KnowledgeStore {
       for (const change of batch.changes) {
         if (!validId(change.recordId) || !validId(change.revisionId) || change.baseRevisionId !== null && !validId(change.baseRevisionId) || identities.has(change.recordId)) invalid('Invalid knowledge revision identity.');
         identities.add(change.recordId); validateKnowledge(change.content, change.links);
+        if (change.status !== undefined && !['current', 'superseded'].includes(change.status)) invalid('Invalid interpretation status.');
         const before = this.inspect(change.recordId);
         if (before ? before.revisionId !== change.baseRevisionId : change.baseRevisionId !== null) conflict('Knowledge changed. Reconsider against its current revision.');
         if (before && before.kind !== change.content.kind) invalid('A record cannot change its kind.');
@@ -230,7 +231,7 @@ export class KnowledgeStore {
         const previous = this.inspect(change.recordId);
         if (!previous) this.db.prepare('INSERT INTO knowledge_record VALUES(?,?,?,NULL)').run(change.recordId, change.content.kind, change.revisionId);
         this.db.prepare(`INSERT INTO knowledge_revision(revision_id,record_id,revision_number,base_revision_id,change_sequence,content_payload_id,origin_kind,status,recorded_at,valid_from,valid_until)
-          VALUES(?,?,?,?,?,?,'inference','current',?,?,?)`).run(change.revisionId, change.recordId, (previous?.number ?? 0) + 1, change.baseRevisionId, sequence, this.payload(JSON.stringify(change.content)), now,
+          VALUES(?,?,?,?,?,?,'inference',?,?,?,?)`).run(change.revisionId, change.recordId, (previous?.number ?? 0) + 1, change.baseRevisionId, sequence, this.payload(JSON.stringify(change.content)), change.status ?? 'current', now,
             change.validFrom ? new Date(change.validFrom).toISOString() : null, change.validUntil ? new Date(change.validUntil).toISOString() : null);
         this.db.prepare('UPDATE knowledge_record SET current_revision_id=? WHERE record_id=?').run(change.revisionId, change.recordId);
       }
@@ -302,7 +303,8 @@ export class KnowledgeStore {
     if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) invalid('Invalid processing page.');
     return this.db.prepare(`SELECT v.rowid AS cursor,v.cause_sequence AS causeSequence,v.record_id AS recordId,v.revision_id AS revisionId,v.reason,v.state,v.error
       FROM knowledge_review v JOIN knowledge_record k ON k.record_id=v.record_id AND k.current_revision_id=v.revision_id
-      WHERE v.state<>'complete' AND v.rowid>? AND k.deleted_at IS NULL AND v.revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
+      JOIN knowledge_revision r ON r.revision_id=v.revision_id
+      WHERE v.state<>'complete' AND v.rowid>? AND k.deleted_at IS NULL AND r.status<>'superseded' AND v.revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
       ORDER BY v.rowid LIMIT ?`).all(after, limit);
   }
   registerAsset(asset: { hash: string; bytes: number; path: string }) {
