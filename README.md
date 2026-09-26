@@ -16,6 +16,14 @@ npm start
 
 [Getting started](docs/guide/getting-started.md) covers packaging, model connection, keyboard controls, local data and troubleshooting. The desktop and server have separate lifetimes. Closing the window does not stop work.
 
+## Install the packaged app
+
+```powershell
+npm run installer
+```
+
+This builds the unsigned per-user installer at `release/Ada-Setup-<version>.exe`. Run it on any Windows x64 PC: it installs under `%LOCALAPPDATA%\Ada\app` (no admin rights), adds Start Menu and desktop shortcuts, and never touches owner data in `%LOCALAPPDATA%\Ada`. The client starts (or joins) its own local server automatically. For details see [Install on another Windows PC](docs/guide/server-setup.md#install-on-another-windows-pc).
+
 ## User guide
 
 [Open the complete reading document as a designed PDF](output/pdf/ada-manual.pdf). It connects the system walkthrough, diagrams, feature guides and component internals in one searchable offline manual. The Markdown chapters below also work directly on GitHub.
@@ -54,7 +62,7 @@ npm run test:desktop
 npm run test:layout
 ```
 
-The portable application is `release/Ada/Ada.exe`. Keep the entire folder together. It is unsigned and has no installer. Tests use disposable data; live provider evaluations make real requests and may consume quota or money. See the [development guide](docs/guide/development.md).
+The installed application is `release/Ada/Ada.exe` (or `%LOCALAPPDATA%\Ada\app\Ada.exe` after running the Setup). Keep the entire application folder together. It is unsigned. Tests use disposable data; live provider evaluations make real requests and may consume quota or money. See the [development guide](docs/guide/development.md).
 
 Current evidence includes 235 passing runtime tests, live conversation and learning scenarios, Astra/Sol/Luna subscription requests, packaged engine upgrade/reversal, and accessibility checks across 13 UI states. These do not certify every display, assistive technology or provider account.
 
