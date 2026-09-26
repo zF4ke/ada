@@ -31,7 +31,7 @@ async function readJson(request: import('node:http').IncomingMessage, limit = 40
   return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
 }
 
-export async function startServer(dataDirectory: string, options: { suspended?: boolean; probe?: boolean } = {}) {
+export async function startServer(dataDirectory: string, options: { suspended?: boolean; probe?: boolean; onShutdown?: () => unknown } = {}) {
   await mkdir(dataDirectory, { recursive: true });
   const persistence = new Persistence(join(dataDirectory, 'ada.sqlite'));
   const runtime = await persistence.ready.catch(async error => { await persistence.close(); throw error; });
@@ -101,7 +101,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       answer(response, 401, { error: 'unauthorized' }); return;
     }
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-    const duringMaintenance = ['/v1/input', '/v1/tasks/command', '/v1/events/ack', '/v1/screen/stop', '/v1/screen/frame', '/v1/screen/fail'].includes(url.pathname);
+    const duringMaintenance = ['/v1/input', '/v1/tasks/command', '/v1/events/ack', '/v1/screen/stop', '/v1/screen/frame', '/v1/screen/fail', '/v1/shutdown'].includes(url.pathname);
     const trackedWrite = request.method === 'POST' && !duringMaintenance && !['/v1/knowledge/deletion/erase', '/v1/checkpoints/restore'].includes(url.pathname);
     if (trackedWrite) activeWrites++;
     const read = async () => {
@@ -113,6 +113,18 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       if (closing || (maintenance || runtimeFailed) && request.method === 'POST' && !duringMaintenance) throw new ModelError('maintenance', 'Ada is finishing local maintenance. Try again shortly.');
       if (request.method === 'GET' && url.pathname === '/v1/health') {
         answer(response, 200, { version: 1, instanceId, runtime, maintenance: Boolean(maintenance), runtimeFailed, features: ['models', 'tasks', 'interpretation'] });
+      } else if (request.method === 'POST' && url.pathname === '/v1/shutdown') {
+        // Owner-confirmed local shutdown for version updates. Authenticated like every
+        // other route; explicit confirmation only, no parameters. Works during maintenance
+        // so a stuck server can always be stopped. The process exits when its handles drain.
+        const body = await read() as { confirm?: unknown };
+        if (!body || typeof body !== 'object' || (body as { confirm?: unknown }).confirm !== true || Object.keys(body).some(key => key !== 'confirm')) throw new ModelError('invalid_request', 'Confirm the server shutdown.');
+        closing = true;
+        answer(response, 200, { stopping: true });
+        setImmediate(() => {
+          const done = options.onShutdown ? options.onShutdown() : api.close();
+          Promise.resolve(done).catch(error => console.error(error instanceof Error ? error.message : 'Server shutdown failed.'));
+        });
       } else if (request.method === 'GET' && url.pathname === '/v1/screen') {
         answer(response, 200, sharedScreen.state());
       } else if (request.method === 'GET' && url.pathname === '/v1/screen/next') {
@@ -352,10 +364,10 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
   });
   server.requestTimeout = 10_000;
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('No local server address.');
-  const connection: Connection = { version: 1, port: address.port, token, instanceId, pid: process.pid };
-  return {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('No local server address.');
+    const connection: Connection = { version: 1, port: address.port, token, instanceId, pid: process.pid };
+    const api = {
     connection,
     runtime,
     switchReady(taskId: string, attemptId: string, request?: unknown, adapter?: string) { return persistence.work('runtimeSwitchReady', taskId, attemptId, request, adapter); },
@@ -385,4 +397,5 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       await persistence.close();
     },
   };
+  return api;
 }

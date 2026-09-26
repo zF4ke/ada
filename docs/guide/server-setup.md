@@ -6,9 +6,9 @@ Ada currently runs its desktop and server on the same Windows PC. You can instal
 
 ## Install on another Windows PC
 
-Copy the complete portable Ada folder to the other PC and open `Ada.exe`. The package includes its Node runtime and server dependencies. Keep `resources` and the other files next to the executable. It starts a local server automatically and uses that PC's `%LOCALAPPDATA%\Ada` directory.
+Run `npm run installer` in the repository, then run the produced `release/Ada-Setup-<version>.exe` on the other PC. The per-user Setup needs no admin rights. It installs the app under `%LOCALAPPDATA%\Ada\app`, adds Start Menu and desktop shortcuts, and registers an Apps & Features entry. Owner data stays in `%LOCALAPPDATA%\Ada` and is never touched by install, upgrade or uninstall.
 
-Alternatively, clone the private repository on that PC with an authorized GitHub account, install Node 24.21.0, and run:
+Alternatively, copy the complete portable `release/Ada` folder to the other PC and open `Ada.exe`. Keep `resources` and the other files next to the executable. Or clone the private repository on that PC with an authorized GitHub account, install Node 24.21.0, and run:
 
 ```powershell
 npm ci
@@ -60,6 +60,20 @@ Start-Process -FilePath $adaNode -WorkingDirectory $adaPackage `
 ```
 
 This does not install a Windows service or boot-time startup. Usually opening Ada normally is simpler: it starts or joins the detached server itself. The server enforces one coordinator per data directory. Do not try to solve an existing server/version conflict by deleting its database or launching another copy against the same live files.
+
+## Update to a new version
+
+Run the newer `Ada-Setup-<version>.exe`. Close the Ada window when asked. The installer then stops the running server gracefully (a confirmed local shutdown that preserves notes, tasks and checkpoints), replaces the application files, and finishes. Opening Ada afterwards boots the new server against the same data directory. The database is never replaced; a new server migrates it forward with the same qualification used at startup.
+
+If the installer refuses because the server is not answering, close Ada fully and run the Setup again. A manual portable upgrade follows the same order by hand: close the window, stop the server, replace the folder, reopen:
+
+```powershell
+$adaPackage = (Resolve-Path '.').Path
+$adaData = Join-Path $env:LOCALAPPDATA 'Ada'
+& (Join-Path $adaPackage 'resources\server\node.exe') (Join-Path $adaPackage 'resources\server\stop-server.cjs') "$adaData"
+```
+
+The stopper only acts on the server recorded in that data directory's `connection.json` and exits without changes when nothing is running. It never force-kills: an unresponsive server means close Ada and retry rather than deleting files.
 
 ## How the local endpoint is configured
 

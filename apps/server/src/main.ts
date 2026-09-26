@@ -44,7 +44,7 @@ async function main() {
   const host = new RuntimeHost(dataDirectory, startServer, async server => {
     if (handoffId && awaitingHandoff) await engineState.write(engineState.path(handoffId, `${side}-ready.json`), { handoffId, side, nonce, connection: server.connection } as EngineReady);
     else await publish(server);
-  }, undefined, server => engineHost.poll(server));
+  }, undefined, server => engineHost.poll(server), () => void shutdown());
   const server = await host.start({ suspended: Boolean(handoffId), initialOnly: Boolean(handoffId) && side === 'candidate' && !handoff?.startup });
   const shutdown = async () => {
     await host.close();

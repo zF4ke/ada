@@ -20,8 +20,11 @@ export class RuntimeHost {
   private readonly releases: RuntimeReleases;
   constructor(private readonly directory: string, private readonly initial: Factory, private readonly changed: (server: Server) => Promise<void>,
     private readonly load: (root: string) => Factory = root => createRequire(__filename)(join(root, 'runtime-entry.cjs')).startServer,
-    private readonly enginePoll?: (server: Server) => Promise<boolean>) {
+    private readonly enginePoll?: (server: Server) => Promise<boolean>, private readonly onShutdown?: () => unknown) {
     this.factory = initial; this.releases = new RuntimeReleases(directory);
+  }
+  private factoryOptions() {
+    return { suspended: true, ...(this.onShutdown ? { onShutdown: this.onShutdown } : {}) };
   }
   async start(options: { suspended?: boolean; initialOnly?: boolean } = {}) {
     this.suspended = options.suspended ?? false;
@@ -34,12 +37,12 @@ export class RuntimeHost {
         if (verified.release.metadata.build.node !== process.version) throw new Error('This code release requires a different Node engine.');
         this.factory = this.load(verified.root); this.active = selection.current;
       }
-      this.server = await this.factory(this.directory, { suspended: true });
+      this.server = await this.factory(this.directory, this.factoryOptions());
     } catch (error) {
       if (!selection?.current) throw error;
       const prior = selection.previous ? await this.releases.verify(selection.previous) : null;
       this.factory = prior ? this.load(prior.root) : this.initial; this.active = selection.previous;
-      this.server = await this.factory(this.directory, { suspended: true });
+      this.server = await this.factory(this.directory, this.factoryOptions());
       await this.releases.select(selection.previous, selection.current, selection.checkpointId, 'Previous version restored because the update could not start.');
     }
     await this.changed(this.server);
@@ -85,7 +88,7 @@ export class RuntimeHost {
       await old.close(); closed = true;
       const factory = target ? this.load(target.root) : this.initial;
       if (typeof factory !== 'function') throw new Error('The candidate does not implement the runtime contract.');
-      replacement = await factory(this.directory, { suspended: true });
+      replacement = await factory(this.directory, this.factoryOptions());
       // New inputs and explicit controls remain in the same database throughout.
       await this.releases.select(request.target, previous, checkpoint.id);
       await this.changed(replacement);
@@ -97,7 +100,7 @@ export class RuntimeHost {
       if (closed && !this.closing) {
         const selected = await this.releases.selection();
         if (!sameRelease(selected?.current ?? null, previous)) await this.releases.select(previous, selected?.current ?? null, checkpointId!);
-        this.server = await oldFactory(this.directory, { suspended: true });
+        this.server = await oldFactory(this.directory, this.factoryOptions());
         this.factory = oldFactory; this.active = previous;
         await this.changed(this.server); this.server.resumeRuntime();
       } else if (!this.closing) old.resumeRuntime();
