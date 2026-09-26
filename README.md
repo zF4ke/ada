@@ -38,7 +38,7 @@ The guides explain purpose, triggers, behavior and limits. Natural-language exam
 
 ## Understand the system
 
-[Open the zoomable system atlas](docs/architecture/drawio/index.html), [download its editable draw.io document](docs/architecture/drawio/ada-system.drawio), or [read the diagram guide](docs/architecture/system-map.md). The viewer works offline when opened locally. On GitHub, use the guide's full-size SVG and PNG links.
+[Read the diagram guide](docs/architecture/system-map.md), [download the editable draw.io document](docs/architecture/drawio/ada-system.drawio), or see the canvases printed in the [PDF manual](output/pdf/ada-manual.pdf). On GitHub, use the guide's full-size SVG and PNG links.
 
 ![Ada system overview](docs/architecture/drawio/01-system-topology.svg)
 

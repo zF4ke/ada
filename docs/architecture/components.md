@@ -1,6 +1,6 @@
 # Component reference
 
-[Diagram navigator](drawio/index.html) | [Feature directory](../guide/features.md) | [Exact tool arguments](../guide/tool-reference.md) | [Class inventory](class-inventory.md)
+[Diagrams](system-map.md) | [Feature directory](../guide/features.md) | [Exact tool arguments](../guide/tool-reference.md) | [Class inventory](class-inventory.md)
 
 Read the overview for process ownership, then open the named component canvas. Each section below identifies its input, durable data, actions, result and failure behavior. This describes the current local implementation; [validation limits](../guide/validation.md) are separate from implementation presence.
 

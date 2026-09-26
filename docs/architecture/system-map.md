@@ -1,14 +1,14 @@
 # System atlas
 
-[Guide index](../../README.md) | [Open the zoomable atlas](drawio/index.html) | [Editable draw.io document](drawio/ada-system.drawio) | [Feature directory](../guide/features.md)
+[Guide index](../../README.md) | [PDF manual](../../output/pdf/ada-manual.pdf) | [Editable draw.io document](drawio/ada-system.drawio) | [Feature directory](../guide/features.md)
 
 These 13 canvases describe the implemented local system on 26 September 2026. Start with the system overview, then follow the relevant component. Each canvas answers a specific question. The [component reference](components.md) explains the data, actions, failure behavior and source files behind it.
 
-Open `drawio/index.html` locally in a browser for offline pan and zoom. Drag to pan, use the wheel or + and - to zoom, and press F to fit. The original draw.io document has editable nodes, containers, labels and connectors. Open it in draw.io Desktop or diagrams.net. SVG and PNG exports preserve each entire canvas without pagination. GitHub displays the exports; download the HTML to use its interactive viewer.
+Each canvas is exported as SVG and PNG at its own dimensions, without pagination. GitHub displays the exports inline. The original draw.io document has editable nodes, containers, labels and connectors; open it in draw.io Desktop or diagrams.net. All thirteen canvases are also printed with explanations in the [PDF manual](../../output/pdf/ada-manual.pdf).
 
 ## Whole system
 
-[Open canvas 01](drawio/index.html#01-system-topology) | [Full-size SVG](drawio/01-system-topology.svg) | [PNG](drawio/01-system-topology.png)
+[Full-size SVG](drawio/01-system-topology.svg) | [PNG](drawio/01-system-topology.png)
 
 ![Ada system topology](drawio/01-system-topology.svg)
 
@@ -20,9 +20,9 @@ Blue identifies the client, teal runtime coordination, purple knowledge and mode
 
 | Canvas | Question it answers | Formats |
 | --- | --- | --- |
-| 02. Conversation intake | How does one input become a quiet note, reply, clarification or task change? | [Zoom](drawio/index.html#02-conversation-intake), [SVG](drawio/02-conversation-intake.svg), [PNG](drawio/02-conversation-intake.png) |
-| 05. Task execution | What happens between a model proposal and an external effect, including a concurrent Stop? | [Zoom](drawio/index.html#05-task-execution), [SVG](drawio/05-task-execution.svg), [PNG](drawio/05-task-execution.png) |
-| 06. Delegation and toolkit | How do independent tasks share resources, build a program and use it for the original goal? | [Zoom](drawio/index.html#06-delegation-toolkit), [SVG](drawio/06-delegation-toolkit.svg), [PNG](drawio/06-delegation-toolkit.png) |
+| 02. Conversation intake | How does one input become a quiet note, reply, clarification or task change? | [SVG](drawio/02-conversation-intake.svg), [PNG](drawio/02-conversation-intake.png) |
+| 05. Task execution | What happens between a model proposal and an external effect, including a concurrent Stop? | [SVG](drawio/05-task-execution.svg), [PNG](drawio/05-task-execution.png) |
+| 06. Delegation and toolkit | How do independent tasks share resources, build a program and use it for the original goal? | [SVG](drawio/06-delegation-toolkit.svg), [PNG](drawio/06-delegation-toolkit.png) |
 
 The saved checkmark means the original input committed. It does not mean a task finished. Quiet notes can end without a reply or task. A task has its own identity and intent, independent of the current conversation. Stop changes durable intent before cancellation; a late observation cannot restart the task. See [conversation](../guide/conversation.md) and [tasks](../guide/work.md).
 
@@ -30,9 +30,9 @@ The saved checkmark means the original input committed. It does not mean a task 
 
 | Canvas | Question it answers | Formats |
 | --- | --- | --- |
-| 03. Memory structure | How do sources, statements, relationships, experience and emerging abilities connect? | [Zoom](drawio/index.html#03-memory-structure), [SVG](drawio/03-memory-structure.svg), [PNG](drawio/03-memory-structure.png) |
-| 04. Memory in action | How is evidence retrieved, selected, checked for freshness and revised after feedback? | [Zoom](drawio/index.html#04-memory-in-action), [SVG](drawio/04-memory-in-action.svg), [PNG](drawio/04-memory-in-action.png) |
-| 07. Imports and documents | How do bulk notes, Discord, PDFs and images become retained and usable evidence? | [Zoom](drawio/index.html#07-imports-documents), [SVG](drawio/07-imports-documents.svg), [PNG](drawio/07-imports-documents.png) |
+| 03. Memory structure | How do sources, statements, relationships, experience and emerging abilities connect? | [SVG](drawio/03-memory-structure.svg), [PNG](drawio/03-memory-structure.png) |
+| 04. Memory in action | How is evidence retrieved, selected, checked for freshness and revised after feedback? | [SVG](drawio/04-memory-in-action.svg), [PNG](drawio/04-memory-in-action.png) |
+| 07. Imports and documents | How do bulk notes, Discord, PDFs and images become retained and usable evidence? | [SVG](drawio/07-imports-documents.svg), [PNG](drawio/07-imports-documents.png) |
 
 Memory structure is an illustrated neighborhood, not a claim that every relationship follows one fixed pattern. Retrieval indexes are derived from retained records. An activation selects evidence for current work; ending it does not erase that evidence. Later feedback can change contextual guidance without treating repeated use as approval. Importing bytes, extracting text, indexing and interpreting are separate stages. See [memory and learning](../guide/memory.md).
 
@@ -40,8 +40,8 @@ Memory structure is an illustrated neighborhood, not a claim that every relation
 
 | Canvas | Question it answers | Formats |
 | --- | --- | --- |
-| 08. Models and costs | How do route selection, credentials, capabilities, attempts and spending connect? | [Zoom](drawio/index.html#08-models-costs), [SVG](drawio/08-models-costs.svg), [PNG](drawio/08-models-costs.png) |
-| 09. Browser and screen | What can Ada observe and control through each of the three different access paths? | [Zoom](drawio/index.html#09-browser-screen), [SVG](drawio/09-browser-screen.svg), [PNG](drawio/09-browser-screen.png) |
+| 08. Models and costs | How do route selection, credentials, capabilities, attempts and spending connect? | [SVG](drawio/08-models-costs.svg), [PNG](drawio/08-models-costs.png) |
+| 09. Browser and screen | What can Ada observe and control through each of the three different access paths? | [SVG](drawio/09-browser-screen.svg), [PNG](drawio/09-browser-screen.png) |
 
 Model discovery is not proof of account access. Unknown cost remains unknown. Browser sessions belong to tasks; sharing makes an owner-selected source available for requested frames; native Windows input has separate observation and action checks. See [models and costs](../guide/models.md), [capabilities](../guide/capabilities.md), and the generated [tool contracts](../guide/tool-reference.md).
 
@@ -49,8 +49,8 @@ Model discovery is not proof of account access. Unknown cost remains unknown. Br
 
 | Canvas | Question it answers | Formats |
 | --- | --- | --- |
-| 10. Recovery and deletion | What can be restored, what must survive restoration, and what does deletion remove? | [Zoom](drawio/index.html#10-recovery-deletion), [SVG](drawio/10-recovery-deletion.svg), [PNG](drawio/10-recovery-deletion.png) |
-| 11. Self-change | What evidence qualifies new code, how does ownership switch, and how does failure recover? | [Zoom](drawio/index.html#11-self-change), [SVG](drawio/11-self-change.svg), [PNG](drawio/11-self-change.png) |
+| 10. Recovery and deletion | What can be restored, what must survive restoration, and what does deletion remove? | [SVG](drawio/10-recovery-deletion.svg), [PNG](drawio/10-recovery-deletion.png) |
+| 11. Self-change | What evidence qualifies new code, how does ownership switch, and how does failure recover? | [SVG](drawio/11-self-change.svg), [PNG](drawio/11-self-change.png) |
 
 Restoring understanding, restoring model settings and adopting code are distinct operations. Newer input, Stops, deletion markers and known effects constrain recovery. External actions do not rewind. A changed schema needs additional qualification using retained data and both actual runtimes. See [recovery and self-change](../guide/recovery.md).
 
@@ -58,8 +58,8 @@ Restoring understanding, restoring model settings and adopting code are distinct
 
 | Canvas | Question it answers | Formats |
 | --- | --- | --- |
-| 12. Data identities | Which IDs and revisions connect inputs, knowledge, tasks, attempts and selected evidence? | [Zoom](drawio/index.html#12-data-identities), [SVG](drawio/12-data-identities.svg), [PNG](drawio/12-data-identities.png) |
-| 13. Desktop continuity | How do drafts, navigation, reconnects, floating windows and native motion interact? | [Zoom](drawio/index.html#13-desktop-continuity), [SVG](drawio/13-desktop-continuity.svg), [PNG](drawio/13-desktop-continuity.png) |
+| 12. Data identities | Which IDs and revisions connect inputs, knowledge, tasks, attempts and selected evidence? | [SVG](drawio/12-data-identities.svg), [PNG](drawio/12-data-identities.png) |
+| 13. Desktop continuity | How do drafts, navigation, reconnects, floating windows and native motion interact? | [SVG](drawio/13-desktop-continuity.svg), [PNG](drawio/13-desktop-continuity.png) |
 
 Canvas 12 shows key logical record families, not every database column. The [component reference](components.md) and [class inventory](class-inventory.md) provide implementation links. The desktop's dismissed IDs affect presentation; they do not delete retained sources. Its outbox and draft are separate from server task state. See [getting started](../guide/getting-started.md) and [development](../guide/development.md).
 

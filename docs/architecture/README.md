@@ -1,6 +1,6 @@
 # Architecture records
 
-Start with the [zoomable system atlas](drawio/index.html), [diagram reading guide](system-map.md), [component internals](components.md), [feature directory](../guide/features.md), and [verification report](../guide/validation.md). The 13 editable draw.io canvases replace the earlier seven-sheet atlas and presentation PDFs as the current explanation.
+Start with the [system atlas and diagram guide](system-map.md), [component internals](components.md), [feature directory](../guide/features.md), and [verification report](../guide/validation.md). The 13 editable draw.io canvases replace the earlier seven-sheet atlas and presentation PDFs as the current explanation.
 
 ## Historical proposals and implementation reports
 

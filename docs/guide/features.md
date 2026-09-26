@@ -1,6 +1,6 @@
 # Feature directory
 
-[Start](../../README.md) | [Zoomable diagrams](../architecture/drawio/index.html) | [Component internals](../architecture/components.md) | [Exact tool contracts](tool-reference.md)
+[Start](../../README.md) | [Diagrams](../architecture/system-map.md) | [Component internals](../architecture/components.md) | [Exact tool contracts](tool-reference.md)
 
 This directory connects an owner action to its result and explanation. Chat examples express intent, not special commands. Ada still needs a working model and the relevant input or account. A tool being implemented does not establish that every provider or external application works.
 

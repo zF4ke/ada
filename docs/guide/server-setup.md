@@ -1,6 +1,6 @@
 # Server setup and endpoints
 
-[Manual (PDF)](../../output/pdf/ada-manual.pdf) | [Getting started](getting-started.md) | [Process diagram](../architecture/drawio/index.html#01-system-topology)
+[Manual (PDF)](../../output/pdf/ada-manual.pdf) | [Getting started](getting-started.md) | [Process diagram](../architecture/drawio/01-system-topology.svg)
 
 Ada currently runs its desktop and server on the same Windows PC. You can install and start it on another Windows x64 PC as a separate installation. Connecting a desktop on PC A to a server on PC B is not implemented yet. There is no remote server URL field or supported `ADA_SERVER_URL` setting.
 
