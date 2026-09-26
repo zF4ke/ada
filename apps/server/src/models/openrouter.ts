@@ -32,12 +32,12 @@ function responseError(status: number, retryAfter: string | null = null): ModelE
 /** A direct model transport. Produces tool proposals and never executes them. */
 export class OpenRouter {
   constructor(private readonly transport: typeof fetch = fetch) {}
-  async *chat(request: { model: string; messages: ChatMessage[]; provider: Record<string, unknown>; tools?: ToolSchema[] }, key: string, signal: AbortSignal): AsyncGenerator<ModelStreamEvent> {
+  async *chat(request: { model: string; messages: ChatMessage[]; provider: Record<string, unknown>; tools?: ToolSchema[]; toolChoice?: 'required' }, key: string, signal: AbortSignal): AsyncGenerator<ModelStreamEvent> {
     if (request.messages.some(message => message.native)) throw new ModelError('continuation_mismatch', 'Rebuild context before changing model connectors.');
     const validators = new Map((request.tools ?? []).map(tool => [tool.function.name, new Ajv({ allErrors: true, strict: false }).compile(tool.function.parameters)]));
     const response = await this.transport('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-OpenRouter-Title': 'Ada' },
-      body: JSON.stringify({ ...request, stream: true, stream_options: { include_usage: true }, plugins: [], service_tier: 'default',
+      body: JSON.stringify({ ...request, toolChoice: undefined, ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}), stream: true, stream_options: { include_usage: true }, plugins: [], service_tier: 'default',
         ...(request.tools?.length ? {} : { tools: undefined }) }), signal, redirect: 'error',
     });
     if (!response.ok) { await response.body?.cancel(); throw responseError(response.status, response.headers.get('retry-after')); }

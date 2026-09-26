@@ -22,6 +22,7 @@ function contentPart(value: unknown): ContentPart {
 export function parseModelRequest(raw: unknown) {
   const input = object(raw);
   if (input.sessionId !== undefined && (typeof input.sessionId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(input.sessionId))) throw invalid();
+  if (input.toolChoice !== undefined && input.toolChoice !== 'required') throw invalid();
   if (typeof input.id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(input.id) ||
       typeof input.model !== 'string' || !Array.isArray(input.messages) || !input.messages.length ||
       (input.tools !== undefined && !Array.isArray(input.tools))) throw invalid();
@@ -73,5 +74,7 @@ export function parseModelRequest(raw: unknown) {
     names.add(fn.name);
     return { type: 'function', function: { name: fn.name, description: fn.description, parameters } };
   });
-  return { id: input.id, model: input.model, messages, tools, ...(typeof input.sessionId === 'string' ? { sessionId: input.sessionId } : {}) };
+  if (input.toolChoice === 'required' && !tools.length) throw invalid();
+  return { id: input.id, model: input.model, messages, tools, ...(typeof input.sessionId === 'string' ? { sessionId: input.sessionId } : {}),
+    ...(input.toolChoice === 'required' ? { toolChoice: 'required' as const } : {}) };
 }

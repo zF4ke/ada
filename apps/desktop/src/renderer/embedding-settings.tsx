@@ -61,9 +61,9 @@ export function EmbeddingSettings({ configuration, metadata, busy, onChange }: {
     <Disclosure title="Advanced search settings">
       <p className="setting-detail">{embeddingCandidate} via OpenRouter</p>
       <div className="embedding-fields">
-        <SelectField label="Provider" value={provider} disabled={busy} onChange={setProvider}
+        <SelectField label="Provider" icon="connections" value={provider} disabled={busy} onChange={setProvider}
           options={[...new Set([provider, ...(metadata?.endpoints.map(endpoint => endpoint.provider) ?? [])])].map(value => ({ value, label: value === 'openai' ? 'OpenAI' : value }))} />
-        <SelectField label="Dimensions" value={String(dimensions)} disabled={busy} onChange={value => setDimensions(Number(value))}
+        <SelectField label="Dimensions" icon="grid" value={String(dimensions)} disabled={busy} onChange={value => setDimensions(Number(value))}
           options={[...new Set([1536, 768, 512, dimensions])].map(value => ({ value: String(value), label: String(value) }))} />
       </div>
       {current && dimensions !== current.dimensions && <p>Changing dimensions rebuilds the index.</p>}

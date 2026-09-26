@@ -139,9 +139,10 @@ async function main() {
   attachArtifactWindows(view, conversation, guard);
   const toggle = () => { if (view.isVisible() && (view.isFocused() || navigation.focused())) void hide(); else show(); };
   const registerShortcut = (accelerator: string) => {
-    if (!/^(?:(?:CommandOrControl|Control|Alt|Shift)\+){1,3}(?:[A-Z0-9]|Space|F(?:[1-9]|1[0-2]))$/.test(accelerator) ||
-      !/(?:CommandOrControl|Control|Alt)\+/.test(accelerator)) throw new Error('Use Ctrl or Alt with a letter, number, Space, or F key.');
-    if (!globalShortcut.register(accelerator, toggle)) throw new Error('That shortcut is already in use.');
+    if (!/^(?:(?:CommandOrControl|Control|Alt|Super|Shift)\+){1,4}(?:[A-Z0-9]|Space|F(?:[1-9]|1[0-2]))$/.test(accelerator) ||
+      !/(?:CommandOrControl|Control|Alt|Super)\+/.test(accelerator)) throw new Error('Use Ctrl, Alt, or Windows with a letter, number, Space, or F key.');
+    if (accelerator === 'Super+Space') throw new Error('Windows+Space switches keyboard languages. Choose another shortcut.');
+    if (!globalShortcut.register(accelerator, toggle)) throw new Error('Windows or another app is using that shortcut. Choose another.');
   };
   try { registerShortcut(shortcut); }
   catch { shortcut = defaultShortcut; registerShortcut(shortcut); }

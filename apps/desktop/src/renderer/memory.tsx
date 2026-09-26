@@ -31,7 +31,7 @@ export function Memory({ sequence }: { sequence: number }) {
   return <section className="memory-browser" aria-label="Memory">
     <header><h2>Memory</h2><IconButton icon="refresh" label="Refresh memory" onClick={() => setRefresh(value => value + 1)} /></header>
     <div className="memory-filters"><label className="memory-search"><span>Search text</span><input type="search" value={query} maxLength={500} placeholder="Search memory…" onChange={event => { setQuery(event.target.value); reset(); }} /></label>
-      <SelectField label="Show" value={kind} options={kinds} onChange={value => { setKind(value); reset(); }} /></div>
+      <SelectField label="Show" icon="grid" value={kind} options={kinds.map(item => ({ ...item, icon: item.value === 'all' ? 'grid' as const : icons[item.value] }))} onChange={value => { setKind(value); reset(); }} /></div>
     {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     {!value && !error && <p className="memory-empty" role="status">Loading memory…</p>}
     {value && !value.records.length && <p className="memory-empty">{query || kind !== 'all' ? 'No matching records.' : 'No memory yet.'}</p>}

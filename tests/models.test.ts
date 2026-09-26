@@ -84,6 +84,20 @@ test('tool arguments are assembled and schema checked without running any tools'
     await assert.rejects(() => collect(new OpenRouter(async () => stream([frame({ tool_calls: [{ index: 0, id: 'call-one', function: { name: 'read_note', arguments: args } }] }), frame({}, 'tool_calls')])), tools));
   }
 });
+test('interpretation requests require a tool call from OpenRouter', async () => {
+  const tool = { type: 'function' as const, function: { name: 'interpret_input', description: 'Commit interpretation', parameters: { type: 'object' } } };
+  const request = parseModelRequest({ id: randomUUID(), model: modelChoices[0].id, messages: [{ role: 'user', content: 'Fixture' }], tools: [tool], toolChoice: 'required' });
+  const adapter = new OpenRouter(async (_url, options) => {
+    const body = JSON.parse(String(options?.body));
+    assert.equal(body.tool_choice, 'required');
+    assert.equal(body.toolChoice, undefined);
+    return stream([frame({ tool_calls: [{ index: 0, id: 'call-one', function: { name: 'interpret_input', arguments: '{}' } }] }), frame({}, 'tool_calls')]);
+  });
+  const events: ModelStreamEvent[] = [];
+  for await (const event of adapter.chat({ model: request.model, messages: request.messages, tools: request.tools, toolChoice: request.toolChoice, provider: {} }, 'fixture-key', new AbortController().signal)) events.push(event);
+  assert.equal(events.at(-1)?.kind, 'result');
+  assert.throws(() => parseModelRequest({ id: randomUUID(), model: modelChoices[0].id, messages: [{ role: 'user', content: 'Fixture' }], toolChoice: 'required' }));
+});
 test('invalid tool diagnostics identify the failing schema path without exposing argument values', async () => {
   const tools = [{ type: 'function' as const, function: { name: 'read_note', description: 'Read a note', parameters: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'], additionalProperties: false } } }];
   const adapter = new OpenRouter(async () => stream([frame({ tool_calls: [{ index: 0, id: 'call-one', function: { name: 'read_note', arguments: '{"id":"private fixture text"}' } }] }), frame({}, 'tool_calls')]));

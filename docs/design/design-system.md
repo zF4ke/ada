@@ -173,3 +173,13 @@ The view reads Ada's local ledger, not the provider's entire account balance or 
 The owner rejected unanimated panels, cramped right edges, default browser controls and feature settings added without a coherent layout. New features must compose the shared controls above. A new setting is not finished because its data is wired up. Review its collapsed, expanded, hover, focus and narrow states in the packaged client, and keep default copy brief.
 
 The automated layout check now samples picker entry/exit and selection movement, measures both resting and hovered note gutters, verifies dropdown keyboard selection and collision handling, and checks reduced motion and preserved drafts. Screenshot review remains necessary for composition and feel. The owner's acceptance of earlier glass styling does not approve these later changes automatically.
+
+## Control and notice experiment, 2026-09-26
+
+The owner found the screen, pin, and dismiss controls cramped. Keep each model-bar control at the shared 32px hit size with at least 6px between them. Pin and screen sharing use `aria-pressed`; their active state needs a persistent tinted fill, border, and icon response. The pin also gets a small status dot. Hover and press motion supplements the state rather than carrying it alone.
+
+The send button uses a flat pale teal fill with only a subtle highlight on hover. Keep color concentrated in the primary action, selected controls, and status. The outer shell may have a faint colored reflection. Settings remain a solid reading surface. Select controls can show a small icon when it explains the field; menu options use icons for named objects such as memory kinds and reasoning, while numeric or user-defined options keep their text.
+
+Errors use the shared `InlineNotice` with a muted tinted ground, a compact symbol, readable text, and an adjacent recovery action when available. Conversation interpretation failures use the same treatment. Loading retains a compact activity row whose dots move only while work is pending. All effects stop under reduced motion.
+
+The shortcut recorder accepts Windows-key combinations where Electron can register them. Windows+Space belongs to Windows language switching, so show that conflict during recording and keep the previous shortcut. Registration failures leave the stored shortcut unchanged and give a specific error.

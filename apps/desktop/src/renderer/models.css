@@ -5,8 +5,8 @@
 .model-trigger .ui-icon { transition: transform 280ms var(--ease-press); }
 .model-trigger[aria-expanded=true] .ui-icon { transform: rotate(180deg); }
 .model-trigger .ui-icon { width: 13px; height: 13px; }
-.model-bar-actions { margin-left: auto; display: flex; }
-.model-bar-actions .icon-button { width: 24px; height: 24px; }
+.model-bar-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.model-bar-actions .icon-button { width: 32px; height: 32px; }
 .model-panel { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border-divider); background: var(--surface-panel); scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
 .model-panel-content { padding: var(--space-3) var(--space-4) var(--space-5); }
 .model-panel .inline-notice { margin: var(--space-3); }
@@ -31,6 +31,10 @@
 .model-details { margin: var(--space-3) 0 0; padding-top: var(--space-2); border-top: 1px solid var(--border-divider); overflow-wrap: anywhere; }
 .model-setting { margin: var(--space-3) var(--space-3) 0; max-width: 240px; }
 .model-shortcut { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin: var(--space-3); color: var(--text-body); font-size: var(--text-status-size); }
+.model-shortcut > span { display: inline-flex; align-items: center; gap: 8px; }
+.model-shortcut > span .ui-icon { width: 15px; height: 15px; color: var(--text-success); }
+.model-shortcut button[aria-pressed=true] { border-color: var(--selection-border); background: var(--selection-fill); color: var(--text-primary); }
+.shortcut-help { margin: 0 var(--space-3) var(--space-3); color: var(--text-muted); font-size: var(--text-meta-size); }
 .model-details:first-of-type { margin-top: var(--space-3); }
 .connection-title { display: flex; align-items: center; gap: var(--space-2); }
 .model-account { margin: 0; font-size: var(--text-status-size); }

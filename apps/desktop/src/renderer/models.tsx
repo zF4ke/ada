@@ -105,8 +105,9 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
     if (event.key === 'Escape') { setRecording(false); return; }
     if (['Control', 'Shift', 'Alt', 'Meta'].includes(event.key) || event.repeat) return;
     const key = event.code === 'Space' ? 'Space' : /^Key[A-Z]$/.test(event.code) ? event.code.slice(3) : /^Digit[0-9]$/.test(event.code) ? event.code.slice(5) : /^F(?:[1-9]|1[0-2])$/.test(event.code) ? event.code : '';
-    if (!key || !(event.ctrlKey || event.altKey)) { setError('Use Ctrl or Alt with a letter, number, Space, or F key.'); return; }
-    const accelerator = `${event.ctrlKey ? 'Control+' : ''}${event.altKey ? 'Alt+' : ''}${event.shiftKey ? 'Shift+' : ''}${key}`;
+    if (event.metaKey && key === 'Space' && !event.ctrlKey && !event.altKey && !event.shiftKey) { setError('Windows+Space switches keyboard languages. Choose another shortcut.'); return; }
+    if (!key || !(event.ctrlKey || event.altKey || event.metaKey)) { setError('Use Ctrl, Alt, or Windows with a letter, number, Space, or F key.'); return; }
+    const accelerator = `${event.ctrlKey ? 'Control+' : ''}${event.altKey ? 'Alt+' : ''}${event.metaKey ? 'Super+' : ''}${event.shiftKey ? 'Shift+' : ''}${key}`;
     void action(async () => { await window.ada.setShortcut(accelerator); setRecording(false); });
   }
   return <>
@@ -136,15 +137,16 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
           </button>;
         })}
       </div></LayoutGroup>
-      {isCodex && state && <div className="model-setting"><SelectField label="Reasoning" value={selectedRoute?.effort ?? 'medium'} disabled={busy}
-        options={codexEffortsFor(selected).map(value => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1) }))}
+      {isCodex && state && <div className="model-setting"><SelectField label="Reasoning" icon="spark" value={selectedRoute?.effort ?? 'medium'} disabled={busy}
+        options={codexEffortsFor(selected).map(value => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1), icon: 'spark' as const }))}
         onChange={value => void action(async () => setState(await window.ada.configureModels({ ...state.configuration,
           routes: state.configuration.routes.map(route => route.model === selected ? { ...route, effort: value as CodexEffort } : route) })))} /></div>}
       {state && <EmbeddingSettings configuration={state.configuration} metadata={state.embeddingMetadata} busy={busy}
         onChange={embedding => void action(async () => setState(await window.ada.configureModels({ ...state.configuration, embedding })))} />}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
-      <div className="model-shortcut"><span>Open Ada</span><button className="text-button" type="button" aria-label="Record shortcut to open Ada" aria-pressed={recording}
-        onClick={() => { setRecording(true); setError(''); }} onKeyDown={recordShortcut}>{recording ? 'Press shortcut…' : (shortcut ?? 'Ctrl+Shift+Space').replaceAll('Control+', 'Ctrl+')}</button></div>
+      <div className="model-shortcut"><span><Icon name="key" />Open Ada</span><button className="text-button" type="button" aria-label="Record shortcut to open Ada" aria-pressed={recording}
+        onClick={() => { setRecording(true); setError(''); }} onKeyDown={recordShortcut}>{recording ? 'Press shortcut…' : (shortcut ?? 'Ctrl+Shift+Space').replaceAll('Control+', 'Ctrl+').replaceAll('Super+', 'Win+')}</button></div>
+      {recording && <p className="shortcut-help">Windows+Space belongs to Windows. Press Escape to cancel.</p>}
       <Disclosure key={connector} className="model-details model-connection" title={<span className="connection-title"><BrandIcon brand={isCodex ? 'openai' : isZen || isCli ? 'opencode' : 'openrouter'} compact />{connector} connection</span>} defaultOpen={!accountConfigured}>
       {isCodex && <div className="model-test"><span>{state?.codex?.error ?? (accountConfigured ? `Connected${state?.codex?.usedPercent == null ? '' : ` / ${state.codex.usedPercent}% of current allowance used`}` : 'Sign in through the Codex app or CLI.')}</span><button className="text-button" disabled={busy} onClick={() => void action(async () => setState(await window.ada.models(true)))}><Icon name="refresh" />Check connection</button></div>}
       {isZen && state?.configuration.zenCharge && <InlineNotice tone="danger"><span>Zen reported a ${state.configuration.zenCharge.cost} charge. Requests are paused.</span><button className="text-button" disabled={busy} onClick={() => void action(async () => setState(await window.ada.reviewZenCharge()))}>Resume after billing review</button></InlineNotice>}

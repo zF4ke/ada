@@ -32,7 +32,7 @@ export function Application({ application, state, bridge = window.ada, floating 
     {pinError && <InlineNotice tone="danger">{pinError}</InlineNotice>}
     {application.hasView ? <><ToolkitView key={application.releaseId} application={application} busy={busy} operation={operation} run={runAction} bridge={bridge} /><Disclosure title="Data"><ToolkitData value={application.state} /></Disclosure></> : <ToolkitData value={application.state} />}
     <Disclosure title="Actions"><div className="toolkit-actions">
-      <SelectField label="Action" value={selected} options={application.actions.map(item => ({ value: item.name, label: fieldLabel(item.name) }))} onChange={setSelected} disabled={busy} />
+      <SelectField label="Action" icon="spark" value={selected} options={application.actions.map(item => ({ value: item.name, label: fieldLabel(item.name) }))} onChange={setSelected} disabled={busy} />
       {action && <ToolkitForm key={`${application.releaseId}/${selected}`} schema={action.input} label={fieldLabel(action.name)} busy={busy} run={input => runAction(action.name, input)} />}
     </div></Disclosure>
     {busy && <p className="toolkit-status" role="status"><Icon name="clock" />{active ? 'Running' : 'Waiting to send'}<button className="toolkit-secondary" onClick={() => void bridge.navigate('tasks')}>View task</button></p>}

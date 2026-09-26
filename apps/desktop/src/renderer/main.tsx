@@ -143,7 +143,7 @@ function App() {
         </div>
       </form>
       {target && <div className="task-target"><Icon name="reply" /><span>{target.goal}</span><IconButton icon="close" label="Clear task target" onClick={() => void targetTask()} /></div>}
-      <ModelPicker closeRevision={closeModels} connected={state?.connection === 'connected'} shortcut={state?.local.shortcut} onOpenChange={open => { setModelsOpen(open); if (open) setInspected(undefined); }} trailing={<>{screenSharing.control}<IconButton icon="pin" label={state?.local.keepOpen ? 'Resume hiding when focus changes' : 'Keep Ada open while using other windows'} aria-pressed={Boolean(state?.local.keepOpen)} onClick={() => {
+      <ModelPicker closeRevision={closeModels} connected={state?.connection === 'connected'} shortcut={state?.local.shortcut} onOpenChange={open => { setModelsOpen(open); if (open) setInspected(undefined); }} trailing={<>{screenSharing.control}<IconButton icon="pin" className="pin-toggle" label={state?.local.keepOpen ? 'Resume hiding when focus changes' : 'Keep Ada open while using other windows'} aria-pressed={Boolean(state?.local.keepOpen)} onClick={() => {
         void window.ada.setKeepOpen(!state?.local.keepOpen).catch(() => setError('Could not change the window setting.'));
       }} />{state?.snapshot.messages.some(message => !dismissed.has(message.commandId)) && <IconButton icon="trash" label="Dismiss all messages" onClick={() => {
         void window.ada.dismissAllInputs().catch(() => setError('Could not dismiss messages. Try again.'));

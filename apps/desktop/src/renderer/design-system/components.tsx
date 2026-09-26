@@ -1,13 +1,16 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode, Ref } from 'react';
 import './components.css';
 
-export type IconName = 'screen' | 'window' | 'close' | 'send' | 'check' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs' | 'connections' | 'group' | 'checkpoint' | 'pin' | 'trash';
+export type IconName = 'screen' | 'window' | 'close' | 'send' | 'check' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs' | 'connections' | 'group' | 'checkpoint' | 'pin' | 'trash' | 'alert' | 'spark' | 'grid';
 const paths: Record<IconName, string> = {
   screen: 'M3 4h18v13H3V4ZM8 21h8M12 17v4',
   window: 'M3 4h18v16H3V4ZM3 9h18M6 6.5h.01M9 6.5h.01',
   trash: 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',
   checkpoint: 'M12 3 4 6v6c0 4 4 7 8 9 4-2 8-5 8-9V6l-8-3Zm-4 9 3 3 5-6',
   pin: 'M8 3h8l-1 6 3 3v2H6v-2l3-3-1-6ZM12 14v7',
+  alert: 'M12 3 2 21h20L12 3ZM12 9v5M12 18h.01',
+  spark: 'm12 2 1.8 7.2L21 11l-7.2 1.8L12 20l-1.8-7.2L3 11l7.2-1.8L12 2ZM19 18l.5 1.5L21 20l-1.5.5L19 22l-.5-1.5L17 20l1.5-.5L19 18Z',
+  grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   connections: 'M8 7h8M8 17h8M6 9v6m12-6v6M8 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM20 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM8 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM20 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
   group: 'M3 7h7l2-3h9v15H3V7ZM7 11h10M7 15h6',
   conversation: 'M5 4h14v12H9l-4 4V4Z',
@@ -62,5 +65,5 @@ export function MessageRow({ children, metadata, pending = false, onDismiss, onI
 }
 
 export function InlineNotice({ children, tone = 'warning', className = '', ...props }: HTMLAttributes<HTMLDivElement> & { tone?: 'warning' | 'danger' }) {
-  return <div {...props} className={`inline-notice inline-notice-${tone} ${className}`} role={tone === 'danger' ? 'alert' : 'status'}>{children}</div>;
+  return <div {...props} className={`inline-notice inline-notice-${tone} ${className}`} role={tone === 'danger' ? 'alert' : 'status'}><span className="notice-symbol" aria-hidden="true"><Icon name="alert" /></span><div className="notice-body">{children}</div></div>;
 }

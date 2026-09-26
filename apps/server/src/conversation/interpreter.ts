@@ -70,7 +70,7 @@ export class ConversationInterpreter extends EventEmitter {
           const source = await this.persistence.knowledge('input', job.commandId);
           const query = { text: job.content, ...(job.targetId ? { taskId: job.targetId } : {}) };
           const knowledge = await this.persistence.search('query', this.retrieval ? await this.retrieval.query(query, this.lifetime.signal) : query);
-          job = await this.persistence.interpretation('prepare', job.commandId, { id: randomUUID(), model: this.models.state().configuration.selected, sessionId: 'conversation-main',
+          job = await this.persistence.interpretation('prepare', job.commandId, { id: randomUUID(), model: this.models.state().configuration.selected, sessionId: 'conversation-main', toolChoice: 'required',
             messages: [{ role: 'system', content: `${instructions}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen: this.sharedScreen?.state() ?? null, tasks, holds, history, followUps, knowledge }) }], tools: interpretationTools });
           this.emit('change');
         }
@@ -97,6 +97,7 @@ export class ConversationInterpreter extends EventEmitter {
       if (result.status !== 'complete' || !result.tools?.length || !result.continuation) {
         console.error(`Interpretation failed: model=${job.request!.model} status=${result.status} failure=${result.failure?.code ?? 'none'} attempt=${job.attemptId ?? 'none'} error=${result.error ?? 'none'}`);
         if (job.request!.model === cliChoice.id) throw new Error('The CLI route cannot call tools, so Ada cannot interpret messages on it. Select an API route for conversation.');
+        if (result.status === 'complete' && !result.tools?.length) throw new Error('This model answered without the tool Ada needs to interpret messages. Choose another model or provider.');
         throw new Error(`Ada could not finish interpreting this message (model ${job.request!.model}, status ${result.status}${result.failure ? `, ${result.failure.code}` : ''}${result.error ? `: ${result.error}` : ''}).`);
       }
       const commit = result.tools.find(tool => tool.name === 'interpret_input');

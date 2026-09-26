@@ -99,6 +99,16 @@ try {
   assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').isVisible()), false);
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').show());
   await page.screenshot({ path: join(screenshotDirectory, 'conversation.png') });
+  const pin = page.getByRole('button', { name: 'Keep Ada open while using other windows' });
+  const controls = await page.locator('.model-bar-actions .icon-button').evaluateAll(buttons => buttons.map(button => ({ width: button.getBoundingClientRect().width, left: button.getBoundingClientRect().left, right: button.getBoundingClientRect().right })));
+  assert.ok(controls.every(control => control.width >= 32), 'Context controls keep a full hit target');
+  assert.ok(controls.slice(1).every((control, index) => control.left - controls[index].right >= 6), 'Context controls have visible separation');
+  await pin.click();
+  await until(() => page.getByRole('button', { name: 'Resume hiding when focus changes' }).getAttribute('aria-pressed').then(value => value === 'true'));
+  assert.match(await page.getByRole('button', { name: 'Resume hiding when focus changes' }).evaluate(button => getComputedStyle(button).backgroundColor), /rgba?\(/);
+  await page.screenshot({ path: join(screenshotDirectory, 'pin-active.png') });
+  await page.getByRole('button', { name: 'Resume hiding when focus changes' }).click();
+  await until(() => page.getByRole('button', { name: 'Keep Ada open while using other windows' }).getAttribute('aria-pressed').then(value => value === 'false'));
   const firstConnection = await descriptor();
   console.log('Capture, draft reload, and dismissal passed. Closing desktop.');
   await closeDesktop();
