@@ -59,7 +59,16 @@ export async function openSetup() {
         }
       }
       installed = true;
-      if (result.backup) await rm(result.backup, { recursive: true, force: true });
+      if (result.backup) {
+        try {
+          if (process.env.ADA_SETUP_TEST === '1' && process.env.ADA_SETUP_DATA_DIR && process.env.ADA_SETUP_TEST_BACKUP_BUSY === '1') {
+            throw Object.assign(new Error('EBUSY: resource busy or locked, rmdir previous app'), { code: 'EBUSY' });
+          }
+          await rm(result.backup, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 });
+        } catch (error) {
+          console.warn('Ada installed; previous app backup remains:', error);
+        }
+      }
       view.webContents.send('setup:progress', { percent: 100, label: 'Ada is ready' });
       return { ok: true, restartRequired: result.restartRequired };
     } catch (error) {

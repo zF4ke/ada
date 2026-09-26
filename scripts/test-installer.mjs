@@ -61,3 +61,20 @@ try {
   await new Promise(resolve => server.close(resolve));
   await rm(legacyData, { recursive: true, force: true });
 }
+
+const busyData = await mkdtemp(join(tmpdir(), 'ada-setup-busy-'));
+await mkdir(join(busyData, 'app'));
+await writeFile(join(busyData, 'app', 'old-build.txt'), 'old version');
+const busyDesktop = await electron.launch({ executablePath: resolve('release/Ada/Ada.exe'), args: ['--ada-setup'], env: { ...env, ADA_SETUP_DATA_DIR: busyData, ADA_SETUP_TEST_BACKUP_BUSY: '1' }, timeout: 30000 });
+try {
+  const page = await busyDesktop.firstWindow();
+  await page.getByRole('button', { name: 'Install Ada' }).click();
+  await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Ada is ready' || !document.querySelector('#error')?.hidden, { timeout: 120000 });
+  assert.equal(await page.getByRole('heading', { name: 'Ada is ready' }).count(), 1, await page.locator('#error').textContent());
+  assert.equal(await page.locator('#error').isHidden(), true);
+  assert.ok((await stat(join(busyData, 'app', 'Ada.exe'))).size > 0);
+  console.log('Locked backup cleanup does not turn a completed install into a failure.');
+} finally {
+  await busyDesktop.close();
+  await rm(busyData, { recursive: true, force: true });
+}
