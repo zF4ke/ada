@@ -1,0 +1,51 @@
+# Tasks and coordination
+
+[Guide index](../../README.md) · [Task pipeline](../architecture/system-map.md#conversation-and-work)
+
+A task is durable work toward an outcome. It can continue while you discuss another subject or hide the desktop. Conversation interpretation creates or changes tasks; it does not perform their external actions.
+
+## Start, inspect and steer
+
+Make an explicit request with an outcome and constraints. In **Tasks**, inspect progress, retained observations and selected context. You can target a task from the interface, then send a correction through the shared composer.
+
+| Action | Meaning |
+| --- | --- |
+| Pause | Preserve work and stop scheduling until resumed |
+| Stop | Commit durable stop intent and cancel active execution |
+| Resume / Continue | Explicitly permit eligible work to proceed |
+| Steer | Replace the goal with a complete corrected goal, preserving unchanged constraints |
+| Open browser | Open the task's temporary browser when owner interaction is needed |
+| Pin a supported item | Keep an artifact or application in its own working window |
+
+A task waiting for a browser handoff or child task does not keep making model calls just to poll. Failed or uncertain actions remain visible. "Completed" means the task reported observed results, not that the owner approved every design choice.
+
+## The execution loop
+
+1. Claim the current task revision and prepare applicable context.
+2. Ask the explicitly enabled model for the next proposal.
+3. Validate the proposal, current owner intent, context freshness and resource claims.
+4. Record an attempt before dispatching through its adapter.
+5. Retain the observed result and accounting.
+6. Continue, wait, ask, fail or finish from that evidence.
+
+A proposal is not an executed action. A successful process exit alone is not verification of the requested outcome. Ada can read the produced file, inspect a page or run an application check before completing work.
+
+## Multiple tasks and child work
+
+Independent tasks can proceed together. Conflicting resources, such as the same file path or browser session, prevent unsafe concurrent dispatch. A resource stays owned until cleanup is known to have completed.
+
+A parent can delegate a bounded goal to a child, wait without model polling and inspect the child's artifact. Child completion does not automatically finish the parent. The parent integrates and verifies it. Stop propagates to owned descendants, not unrelated independent prerequisites. Cyclic dependencies are rejected.
+
+This also supports "build what you need, then use it." If a capability is missing, Ada can develop a toolkit application as child work and then resume the original task with the verified capability.
+
+## Context over long work
+
+Ada retains task observations independently of the model window. It can page earlier history and create a durable handoff when context pressure requires it. Native provider reasoning is not converted into ordinary evidence. A route change reconstructs usable context from canonical records and completed tool results.
+
+New guidance can require a fresh context review before dispatch. Late model output cannot overrule a committed Stop or a newer task revision.
+
+## Interrupted effects
+
+Some failures prove an action never began. Others leave its external result unknown. Ada does not blindly repeat a potentially completed effect. Adapter evidence, retained observations and resource cleanup determine what can continue. A checkpoint cannot unsend a message or undo another program's action.
+
+The native process adapter owns the launched process tree with a Windows job. A shell parent exiting does not release its still-running children. Cancellation and reconciliation apply to that owned tree, not arbitrary processes found by name.

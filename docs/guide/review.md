@@ -1,0 +1,26 @@
+# Final implementation and documentation review
+
+[Guide index](../../README.md) | [Verification evidence](validation.md)
+
+Reviewed on 26 September 2026. The code-review skill ran separate standards and specification reviews of `fcda82f...3a96537`, plus the final manuals and diagram generator in the working tree. This scope covers schema qualification, deletion recovery, quota and dispatch faults, learning scenarios and accessibility fixes. Reviewers also traced existing implementation paths to check documentation claims. This is not a claim that every earlier line received a fresh audit.
+
+## Standards
+
+No documented-standard violations were found. The review checked domain distinctions, migration preservation and ownership, Markdown prompt storage, and accessible markup within the existing design system.
+
+One low-priority heuristic finding concerned abbreviated palette names and compressed drawing helpers in the atlas generator. The palette names now read `COLORS` and `TINTS`. The drawing code remains a small document generator, separate from the application runtime.
+
+## Specification
+
+Two documentation defects were found and corrected:
+
+- Three guide links used headings absent from the diagram walkthrough. The corrected paths and heading fragments pass the local link check.
+- The tool appendix omitted the task context-compaction tool. It now documents ordinary execution tools, the separate context-handoff phase and the conversation interpreter's own tool menu.
+
+The review traced package evaluation, migration qualification, handoff, task admission, indexing and controls. It found no additional implementation defect in that scope. It confirmed that schema evidence establishes retained-value preservation, structural compatibility and startup, rather than arbitrary behavioral compatibility.
+
+## Acceptance
+
+GitHub issue #34 remains open. Native hardware/input acceptance, owner visual judgment, frozen performance budgets and remaining provider verification are separate from code review. Their status is recorded in the verification guide. Passing offline tests and finishing documentation do not replace them.
+
+Result: zero documented standards violations, one low-priority readability observation, and two corrected specification/documentation findings.

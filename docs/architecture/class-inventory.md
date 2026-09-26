@@ -1,0 +1,63 @@
+# Exported class inventory
+
+[System atlas](system-map.md) | [Development guide](../guide/development.md)
+
+Source navigation for the current exported TypeScript classes. Many React views, protocol definitions and storage operations are functions or types and are not classes. Follow the development guide for those entry points.
+
+| Class | Implementation |
+| --- | --- |
+| `ConversationClient` | [apps/desktop/src/conversation.ts](../../apps/desktop/src/conversation.ts) |
+| `DesktopEngine` | [apps/desktop/src/engine-selection.ts](../../apps/desktop/src/engine-selection.ts) |
+| `LocalStateStore` | [apps/desktop/src/local-state.ts](../../apps/desktop/src/local-state.ts) |
+| `DesktopRuntime` | [apps/desktop/src/runtime-selection.ts](../../apps/desktop/src/runtime-selection.ts) |
+| `Checkpoints` | [apps/server/src/checkpoints.ts](../../apps/server/src/checkpoints.ts) |
+| `CodexRpcError` | [apps/server/src/codex/client.ts](../../apps/server/src/codex/client.ts) |
+| `CodexClient` | [apps/server/src/codex/client.ts](../../apps/server/src/codex/client.ts) |
+| `CodexProposals` | [apps/server/src/codex/proposal.ts](../../apps/server/src/codex/proposal.ts) |
+| `CodexRoute` | [apps/server/src/codex/route.ts](../../apps/server/src/codex/route.ts) |
+| `CodexSession` | [apps/server/src/codex/session.ts](../../apps/server/src/codex/session.ts) |
+| `ConversationInterpreter` | [apps/server/src/conversation/interpreter.ts](../../apps/server/src/conversation/interpreter.ts) |
+| `InterpretationStore` | [apps/server/src/conversation/store.ts](../../apps/server/src/conversation/store.ts) |
+| `KnowledgeContext` | [apps/server/src/knowledge/activation.ts](../../apps/server/src/knowledge/activation.ts) |
+| `KnowledgeAssets` | [apps/server/src/knowledge/assets.ts](../../apps/server/src/knowledge/assets.ts) |
+| `KnowledgeDeletion` | [apps/server/src/knowledge/deletion.ts](../../apps/server/src/knowledge/deletion.ts) |
+| `KnowledgeExperience` | [apps/server/src/knowledge/experience.ts](../../apps/server/src/knowledge/experience.ts) |
+| `KnowledgeImportStore` | [apps/server/src/knowledge/import-store.ts](../../apps/server/src/knowledge/import-store.ts) |
+| `SourceImporter` | [apps/server/src/knowledge/importer.ts](../../apps/server/src/knowledge/importer.ts) |
+| `KnowledgeIndex` | [apps/server/src/knowledge/index-store.ts](../../apps/server/src/knowledge/index-store.ts) |
+| `SemanticIndex` | [apps/server/src/knowledge/indexer.ts](../../apps/server/src/knowledge/indexer.ts) |
+| `KnowledgeSearch` | [apps/server/src/knowledge/search.ts](../../apps/server/src/knowledge/search.ts) |
+| `KnowledgeStore` | [apps/server/src/knowledge/store.ts](../../apps/server/src/knowledge/store.ts) |
+| `ModelCatalog` | [apps/server/src/models/catalog.ts](../../apps/server/src/models/catalog.ts) |
+| `ModelCredentials` | [apps/server/src/models/credentials.ts](../../apps/server/src/models/credentials.ts) |
+| `ModelError` | [apps/server/src/models/json.ts](../../apps/server/src/models/json.ts) |
+| `ToolProposalError` | [apps/server/src/models/json.ts](../../apps/server/src/models/json.ts) |
+| `OpenRouter` | [apps/server/src/models/openrouter.ts](../../apps/server/src/models/openrouter.ts) |
+| `ModelService` | [apps/server/src/models/service.ts](../../apps/server/src/models/service.ts) |
+| `ZenCatalog` | [apps/server/src/models/zen-catalog.ts](../../apps/server/src/models/zen-catalog.ts) |
+| `Zen` | [apps/server/src/models/zen.ts](../../apps/server/src/models/zen.ts) |
+| `Persistence` | [apps/server/src/persistence.ts](../../apps/server/src/persistence.ts) |
+| `CheckpointRestoration` | [apps/server/src/restore.ts](../../apps/server/src/restore.ts) |
+| `ChangeExecutionError` | [apps/server/src/self-change/candidates.ts](../../apps/server/src/self-change/candidates.ts) |
+| `ChangeCandidates` | [apps/server/src/self-change/candidates.ts](../../apps/server/src/self-change/candidates.ts) |
+| `EngineHandoffWorker` | [apps/server/src/self-change/engine-handoff.ts](../../apps/server/src/self-change/engine-handoff.ts) |
+| `EngineHost` | [apps/server/src/self-change/engine-host.ts](../../apps/server/src/self-change/engine-host.ts) |
+| `EnginePackages` | [apps/server/src/self-change/engine-packages.ts](../../apps/server/src/self-change/engine-packages.ts) |
+| `EngineState` | [apps/server/src/self-change/engine-state.ts](../../apps/server/src/self-change/engine-state.ts) |
+| `RuntimeHost` | [apps/server/src/self-change/host.ts](../../apps/server/src/self-change/host.ts) |
+| `RuntimeReleases` | [apps/server/src/self-change/releases.ts](../../apps/server/src/self-change/releases.ts) |
+| `SchemaMigrations` | [apps/server/src/self-change/schema-migrations.ts](../../apps/server/src/self-change/schema-migrations.ts) |
+| `ConversationStore` | [apps/server/src/store.ts](../../apps/server/src/store.ts) |
+| `ToolkitPrograms` | [apps/server/src/toolkit/programs.ts](../../apps/server/src/toolkit/programs.ts) |
+| `ToolkitStore` | [apps/server/src/toolkit/store.ts](../../apps/server/src/toolkit/store.ts) |
+| `BrowserTools` | [apps/server/src/work/browser.ts](../../apps/server/src/work/browser.ts) |
+| `WorkCoordinator` | [apps/server/src/work/coordinator.ts](../../apps/server/src/work/coordinator.ts) |
+| `WorkspaceFiles` | [apps/server/src/work/files.ts](../../apps/server/src/work/files.ts) |
+| `ImageInspector` | [apps/server/src/work/images.ts](../../apps/server/src/work/images.ts) |
+| `OwnedStdio` | [apps/server/src/work/owned-stdio.ts](../../apps/server/src/work/owned-stdio.ts) |
+| `WindowsProcess` | [apps/server/src/work/process.ts](../../apps/server/src/work/process.ts) |
+| `ScreenTools` | [apps/server/src/work/screen.ts](../../apps/server/src/work/screen.ts) |
+| `SharedScreen` | [apps/server/src/work/shared-screen.ts](../../apps/server/src/work/shared-screen.ts) |
+| `WorkStore` | [apps/server/src/work/store.ts](../../apps/server/src/work/store.ts) |
+| `LocalTools` | [apps/server/src/work/tools.ts](../../apps/server/src/work/tools.ts) |
+| `CommandError` | [packages/protocol/src/index.ts](../../packages/protocol/src/index.ts) |

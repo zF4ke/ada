@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1100" viewBox="0 0 1680 1100" role="img" aria-labelledby="title desc"><title id="title">Change the system without rewinding life</title><desc id="desc">Keep the evidence, switch at a safe point, and preserve later owner intent.</desc>
+<rect x="0" y="0" width="1680" height="1100" rx="0" fill="#f3f6fa" stroke="none"/>
+<rect x="46" y="44" width="52" height="52" rx="16" fill="#177d78" stroke="none"/>
+<text x="61" y="80.8" font-family="Segoe UI, sans-serif" font-size="40" font-weight="600" fill="#ffffff">a</text>
+<text x="119" y="59.3" font-family="Segoe UI, sans-serif" font-size="15" font-weight="600" fill="#5e6f85">ADA / SYSTEM ATLAS</text>
+<text x="119" y="108.16" font-family="Segoe UI, sans-serif" font-size="38" font-weight="600" fill="#24344b">Change the system without rewinding life</text>
+<text x="65" y="154.57999999999998" font-family="Segoe UI, sans-serif" font-size="19" font-weight="400" fill="#5e6f85">Keep the evidence, switch at a safe point, and preserve later owner intent.</text>
+<text x="65" y="1057.66" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600" fill="#5e6f85">IMPLEMENTED STRUCTURE  /  26 SEPTEMBER 2026</text>
+<text x="1150" y="1057.66" font-family="Segoe UI, sans-serif" font-size="13" font-weight="400" fill="#5e6f85">Validation limits: docs/guide/validation.md</text>
+<text x="1570" y="1062.68" font-family="Segoe UI, sans-serif" font-size="24" font-weight="600" fill="#177d78">05</text>
+<rect x="45" y="190" width="1590" height="278" rx="18" fill="#e7f4f0" stroke="none"/>
+<text x="65" y="221.12" font-family="Segoe UI, sans-serif" font-size="16" font-weight="600" fill="#177d78">REQUEST / PREPARATION</text>
+<rect x="45" y="530" width="1590" height="278" rx="18" fill="#f0eafa" stroke="none"/>
+<text x="65" y="561.12" font-family="Segoe UI, sans-serif" font-size="16" font-weight="600" fill="#7655bb">RESULT / CONTINUATION</text>
+<rect x="65" y="260" width="320" height="145" rx="14" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="83" y="278" width="42" height="42" rx="11" fill="#3869c8" stroke="none"/>
+<polyline points="92,289 116,289 116,305 101,305 95,311 95,305 92,305 92,289" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="141" y="296.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">Owner-triggered</text>
+<text x="141" y="321.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">change</text>
+<text x="83" y="353.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">Benefit, affected behavior and</text>
+<text x="83" y="376.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">uncertainty.</text>
+<rect x="465" y="260" width="320" height="145" rx="14" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="483" y="278" width="42" height="42" rx="11" fill="#177d78" stroke="none"/>
+<polyline points="499,290 492,299 499,308" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="509,290 516,299 509,308" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="541" y="296.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">Separate worktrees</text>
+<text x="483" y="345.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">Baseline and candidate built</text>
+<text x="483" y="368.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">independently.</text>
+<rect x="865" y="260" width="320" height="145" rx="14" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="883" y="278" width="42" height="42" rx="11" fill="#7655bb" stroke="none"/>
+<polyline points="892,289 895,292 899,287" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="903,289 916,289" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="892,298 895,301 899,296" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="903,298 916,298" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="892,307 895,310 899,305" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="903,307 916,307" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="941" y="296.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">Retained evaluation</text>
+<text x="883" y="345.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">Same criteria and observable</text>
+<text x="883" y="368.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">artifacts.</text>
+<rect x="1265" y="260" width="320" height="145" rx="14" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="1283" y="278" width="42" height="42" rx="11" fill="#b8682a" stroke="none"/>
+<polyline points="1292,292 1300,292 1303,288 1316,288 1316,310 1292,310 1292,292" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1341" y="296.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">Sealed package</text>
+<text x="1283" y="345.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">Exact bytes tied to evaluated source.</text>
+<rect x="65" y="610" width="320" height="145" rx="14" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="83" y="628" width="42" height="42" rx="11" fill="#ad516e" stroke="none"/>
+<polyline points="104,637 116,642 114,654 104,662 94,654 92,642 104,637" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="98,649 102,653 110,645" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="141" y="646.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">Restore or retain</text>
+<text x="83" y="695.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">Refuse lossy reversal; preserve</text>
+<text x="83" y="718.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">current data.</text>
+<rect x="465" y="610" width="320" height="145" rx="14" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="483" y="628" width="42" height="42" rx="11" fill="#177d78" stroke="none"/>
+<polyline points="492,637 516,637 516,654 492,654 492,637" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="504,654 504,661 497,661 511,661" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="541" y="646.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">Readiness + adoption</text>
+<text x="483" y="695.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">Check actual server and open</text>
+<text x="483" y="718.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">desktop.</text>
+<rect x="865" y="610" width="320" height="145" rx="14" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="883" y="628" width="42" height="42" rx="11" fill="#177d78" stroke="none"/>
+<polyline points="899,640 892,649 899,658" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="909,640 916,649 909,658" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="941" y="646.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">Suspended startup</text>
+<text x="883" y="695.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">One coordinator; exact target</text>
+<text x="883" y="718.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">identity.</text>
+<rect x="1265" y="610" width="320" height="145" rx="14" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="1283" y="628" width="42" height="42" rx="11" fill="#ad516e" stroke="none"/>
+<polyline points="1304,637 1316,642 1314,654 1304,662 1294,654 1292,642 1304,637" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="1298,649 1302,653 1310,645" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1341" y="646.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">Safe-point handoff</text>
+<text x="1283" y="695.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">Drain affected work and verify</text>
+<text x="1283" y="718.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">checkpoint.</text>
+<polyline points="385,332 465,332" fill="none" stroke="#177d78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="455.9955289764732,336.3496553411123 465,332 455.9955289764732,327.6503446588877" fill="none" stroke="#177d78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="785,332 865,332" fill="none" stroke="#177d78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="855.9955289764732,336.3496553411123 865,332 855.9955289764732,327.6503446588877" fill="none" stroke="#177d78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="1185,332 1265,332" fill="none" stroke="#177d78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="1255.9955289764732,336.3496553411123 1265,332 1255.9955289764732,327.6503446588877" fill="none" stroke="#177d78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="1425,405 1425,610" fill="none" stroke="#177d78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="1420.6503446588877,600.9955289764732 1425,610 1429.3496553411123,600.9955289764732" fill="none" stroke="#177d78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1440" y="479" width="69.89453125" height="24" rx="4" fill="#f3f6fa" stroke="none"/>
+<text x="1448" y="493.48" font-family="Segoe UI, sans-serif" font-size="14" font-weight="400" fill="#177d78">continue</text>
+<polyline points="1265,682 1185,682" fill="none" stroke="#7655bb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="1194.0044710235268,677.6503446588877 1185,682 1194.0044710235268,686.3496553411123" fill="none" stroke="#7655bb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="865,682 785,682" fill="none" stroke="#7655bb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="794.0044710235268,677.6503446588877 785,682 794.0044710235268,686.3496553411123" fill="none" stroke="#7655bb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="465,682 385,682" fill="none" stroke="#7655bb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="394.0044710235268,677.6503446588877 385,682 394.0044710235268,686.3496553411123" fill="none" stroke="#7655bb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="65" y="872" width="1545" height="128" rx="16" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="85" y="893" width="42" height="42" rx="11" fill="#ad516e" stroke="none"/>
+<polyline points="106,902 118,907 116,919 106,927 96,919 94,907 106,902" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="100,914 104,918 112,910" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="145" y="912.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">Schema changes are evaluated on copies before live mutation</text>
+<text x="85" y="956.76" font-family="Segoe UI, sans-serif" font-size="18" font-weight="400" fill="#5e6f85">Forward and reverse SQL preserve retained values and exact schema identities. Both packaged runtimes open disposable copies. Under exclusive ownership, changes and their</text>
+<text x="85" y="981.76" font-family="Segoe UI, sans-serif" font-size="18" font-weight="400" fill="#5e6f85">receipt commit together. A checkpoint cannot undo an external action.</text>
+</svg>

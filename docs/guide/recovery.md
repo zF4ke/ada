@@ -1,0 +1,53 @@
+# Recovery, checkpoints and self-change
+
+[Guide index](../../README.md) · [Recovery diagram](../architecture/system-map.md#recovery-and-self-change)
+
+A checkpoint is a verified local snapshot. Restoring it does not mean replacing current life with the past. Newer notes, explicit Stops, deletions and known external effects must survive.
+
+## Recovery view
+
+Use **Recovery** to create, inspect, pin or remove checkpoints, preview a memory restoration and inspect selected runtime versions. Checkpoints include a consistent database and the referenced managed assets. Incomplete or changed contents cannot be treated as a valid point.
+
+Retention keeps the configured simple set of recent unpinned points and pinned points. A checkpoint is not encrypted cloud backup. Files outside Ada and provider-held copies are separate.
+
+Memory restore previews differences and applies compatible older understanding as new revisions. It retains later independent input and current control/deletion markers. Model settings have their own preview and restore operation, so a memory restore does not silently change provider access or charging policy.
+
+## A crash is different from Quit or Stop
+
+The coordinator has an OS ownership lock. Two launchers cannot both own the same database runtime. The desktop reconnects to a healthy server or performs bounded recovery. Repeated failure is visible rather than an endless restart loop.
+
+Task intent persists independently. Stop is recorded before cancellation and remains in force after restart. An adapter that cannot establish an external outcome leaves an uncertain attempt for reconciliation; recovery does not assume the action never happened.
+
+The server can outlive the desktop. Closing a pinned panel, hiding the launcher, quitting the client and stopping a task are different operations.
+
+## Ask Ada to improve itself
+
+Example: "Add an EPUB importer, compare it against the current behavior with retained fixtures, and use it on this book once it passes." Ordinary changes can proceed as requested work. Changes to agreed product commitments require discussion with the owner. Continuous autonomous initiation is disabled.
+
+The self-change flow:
+
+1. Record intended benefit, affected behavior, criteria and uncertainty.
+2. Create independent baseline and candidate worktrees from a clean checkout.
+3. Build and evaluate both with the same retained evaluator and observable artifacts.
+4. Keep failures and earlier criteria. Reassessing criteria does not qualify different code.
+5. Stage exact packaged bytes tied to the evaluated source.
+6. Wait for affected work to reach a saved safe point, create a checkpoint and provisionally switch.
+7. Inspect actual server and desktop readiness. Restore the prior version if needed.
+
+A request to deploy is not evidence of deployment. The accepted package identity, running server and running desktop are checked separately.
+
+## Two update paths
+
+**Compatible server/desktop modules** switch without changing the database schema. The original launcher loads the selected retained module. Later input and Stops stay in the current database.
+
+**Complete engine packages** include Node, Electron, native dependencies and operational launchers in a separate version directory. Running executables are never overwritten. An external handoff worker waits for the prior coordinator to release ownership, starts the target suspended and validates readiness before work resumes. The open desktop saves its draft before changing executables.
+
+Keep the original installed package available for old shortcuts and recovery. Initial shortcut routing remains a dependency. A failed desktop startup can fall back without endlessly relaunching.
+
+## Schema changes
+
+A complete package can carry a forward/reverse SQL migration. The host evaluates it against a fresh checkpoint, opens migrated/restored copies with the actual packaged runtimes and records exact schema identities. The migration worker repeats checks against current data under coordinator ownership. SQL changes, schema version and a receipt commit together.
+
+Reversal must preserve current data, including data created after the upgrade. If a new column contains values the old schema cannot preserve, restoration is refused. Ada retains the current database and reports the recovery problem; it does not silently replace it with an older snapshot.
+
+These checks verify retained values, structural compatibility and startup. Changed task behavior still requires its own evaluation. Tested fixtures cover an additive schema transition with the same Node/Electron versions; arbitrary future migrations and cross-version binaries need fresh evidence.

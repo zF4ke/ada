@@ -1,8 +1,14 @@
-# Ada architecture proposal
+# Architecture records
+
+Start with the current [system atlas](system-map.md), [user guide](../../README.md), and [verification report](../guide/validation.md). The seven-page atlas replaces the older presentation PDFs as the current overview.
+
+## Historical proposals and implementation reports
+
+The records below preserve earlier decisions and incremental evidence. Their dated status statements may describe work that has since shipped. Use the current verification report for acceptance status.
 
 The current runtime reports cover [source import](implemented-import.md), [knowledge records](implemented-knowledge.md), [retrieval in progress](implemented-retrieval.md), [conversation handling](implemented-conversation.md), [task execution](implemented-work.md), and [model access](implemented-model-access.md). Their evidence and limitations take precedence over the original proposal's implementation status.
 
-Recent implementation reports describe [task experience](implemented-experience.md), [recorded memory processing](implemented-processing.md), [child-task delegation](implemented-delegation.md), [memory neighborhood inspection](implemented-neighborhood.md), [task-owned browser tools](implemented-browser.md), and [retained image inspection](implemented-images.md). The existing PDFs predate these changes. Their final replacement remains scheduled after implementation.
+Recent implementation reports describe [task experience](implemented-experience.md), [recorded memory processing](implemented-processing.md), [child-task delegation](implemented-delegation.md), [memory neighborhood inspection](implemented-neighborhood.md), [task-owned browser tools](implemented-browser.md), and [retained image inspection](implemented-images.md). The older PDFs predate these changes; use the system atlas above for the current overview.
 
 [Foreground screen capture and input](implemented-screen.md) documents the Windows helper, actual input tests, and remaining desktop-automation limits.
 

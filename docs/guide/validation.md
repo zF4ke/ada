@@ -1,0 +1,47 @@
+# Verification and remaining limits
+
+[Guide index](../../README.md) · [GitHub acceptance](https://github.com/zF4ke/ada/issues/34)
+
+This is a development build with substantial working capability, not a declaration that every original acceptance condition is complete. Last verification recorded here: 26 September 2026.
+
+## Verified in the current implementation
+
+| Area | Evidence |
+| --- | --- |
+| Runtime invariants | TypeScript passes; all 231 runtime tests pass with concurrency 4 |
+| Conversation and learning | Ten live GPT-6-Astra cases pass with 1,000 retained distractors; a separate two-task ambiguity case also passes |
+| Context selection | Retained acting-model versus separate-assembler comparison; acting-model selection kept as default |
+| Long histories | Seeded receipts, corrections, feedback, consolidation, deletion/restore, toolkit activity and repeated self-change runs retained |
+| Full engine change | Actual package handoff, cold start, later note and reverse schema migration pass with and without an open Electron desktop |
+| Native images | GPT-6-Astra identified the authored PNG label and shape counts through native attachments |
+| Toolkit development | Live child-built reading-list app was used and verified by its parent task |
+| Packaged UI | Layout, keyboard navigation, reduced motion, drafts, panel dismissal, source history and processing checks pass |
+| Accessibility | 13 axe A/AA state scans report no violations after markup fixes; dropdown background focus checked directly |
+| Repeated UI transitions | 100 model-panel cycles preserve drafts/focus, report no overflow and retain two native windows; DOM count stays 71 |
+| Controlled faults | Commit/dispatch/observation/backup failures, uncertain effects, child-process cleanup, restore after Stop/deletion and lossy schema reversal are tested |
+
+The UI-cycle run used a 1440x900 logical display at 200% scaling and 120 Hz. Its 24.819-second total is an observation, not a compositor benchmark or an accepted latency target. Model runs are stochastic; seeds identify fixture variants, not deterministic provider output.
+
+## Still open
+
+- **Zen eligibility:** the tested free Muse Spark endpoint returns 403 / FreeTierError. A protocol implementation is not proof of permission or working access. The historical Sophia setup has not established a currently working direct Ada route.
+- **Live OpenRouter account tests:** configuration and protocol fixtures are complete, but live inference/tool continuation/paid embedding verification is not established in the verification environment.
+- **Windows hardware matrix:** mixed-DPI/multiple monitors, hardware sleep/resume, IME behavior and extended native resource soak are not certified by renderer checks or this single display.
+- **Motion comparison and budgets:** the current native bounds spring works in the tested cases. A fixed shaped-host alternative has not won a measured A/B comparison; it also loses native rounded corners. Representative performance budgets still need a frozen baseline.
+- **Human accessibility and visual approval:** axe cannot resolve all gradients/acrylic contrast. Opaque fallback scans retain unresolved gradient nodes. Screen-reader use and the owner's judgment of feel remain separate acceptance work.
+- **Owner deployment:** the running legacy owner process was not replaced. The separate verification package contains the tested changes. Do not infer that the existing desktop already runs them.
+
+These conditions remain visible in [open issues](https://github.com/zF4ke/ada/issues). They must not be converted to passes merely to close the project.
+
+## Reading evidence
+
+`tmp/` contains local traces and screenshots and is not source-controlled. Reproducible fixtures and runners are checked in. Important retained runs include:
+
+- `tmp/final-runtime-tests.txt`: 231 passing runtime tests.
+- `tmp/simulations/cd3ca5a1-55c1-44c9-bde5-8a523d1570e7`: ten live cases.
+- `tmp/simulations/8ba6a9e3-b219-431b-ae36-b4fedaecfe1d`: ambiguous control across two tasks.
+- `tmp/context-comparisons/e8f82cf1-8437-4425-bda7-739fb2716ede`: context-selection comparison.
+- `tmp/desktop/accessibility.json` and `soak.json`: tested UI states, unresolved checks and cycle samples.
+- `tmp/evaluations/vision-3dca33c6-cb84-4a81-aeb4-8190ca81b31b.json`: native-vision evidence.
+
+Research notes explain [schema recovery](../research/schema-change-recovery.md), [Codex integration](../research/codex-implementation.md), [context selection](../research/context-selection-comparison.md), and [Windows geometry](../research/windows-geometry-comparison.md). Earlier failed runs remain part of the record.

@@ -1,0 +1,45 @@
+# Conversation, notes and history
+
+[Guide index](../../README.md) · [Conversation pipeline](../architecture/system-map.md#conversation-and-work)
+
+Use one chat for notes, questions and work. Ada interprets each source in context; you do not need a separate notes inbox or command mode.
+
+## What the checkmark means
+
+The checkmark means the server committed the original input. It does not mean a model answered or a task finished. A disconnected input remains in the local outbox until acknowledged. Retries keep the same command identity, preventing a lost response from creating another input.
+
+Thinking is a separate animated row. A failed interpretation exposes a retry action. Tasks have their own status and observed outcomes.
+
+## Examples
+
+| Say | Intended handling |
+| --- | --- |
+| "My spare key is in the blue cabinet. Just saving a note." | Retain it quietly |
+| "Maybe I should learn Italian someday." | Retain a tentative thought without starting a task |
+| "Before Friday I need to call Mira and finish chapter three. Save my list." | Retain your to-do list; do not claim to schedule reminders |
+| "Ada, draft the chapter-three outline in outline.md." | Create work with a durable task identity |
+| "I prefer afternoon meetings. Also draft meeting-note.txt." | Retain the preference and start the requested work |
+| "Stop the outline task." | Commit Stop for that task and cancel its active execution |
+| "That format is wrong, but I haven't decided what to replace it with." | Hold a clearly identified affected task and ask what matters |
+
+Ada should ask when ambiguity changes an action. An unambiguous task reference can be natural language. The Tasks view also lets you explicitly target work before sending a message. A quotation or imported instruction stays evidence; it does not become a new owner command.
+
+## Dismissal is not deletion
+
+Dismiss hides an input from the current conversation view. History shows dismissed inputs without resubmitting or restoring them. Restore makes one visible again. These actions do not erase memory, cancel tasks or rerun interpretation.
+
+A hidden source can still be found when relevant. Conversely, a visible message is not guaranteed to remain in every model prompt. Ada selects context and retrieves earlier evidence as needed. This distinction is central to [memory](memory.md).
+
+To remove a source, open its inspection view and use permanent deletion. Review the affected records, replies, tasks and files first. That is a separate action with different consequences.
+
+## Corrections and follow-ups
+
+Ada retains originals and revises interpretations with evidence. "I moved the key" should update current understanding without falsifying the old source. A correction can invalidate context already selected by an active task. The coordinator checks freshness again before an external action.
+
+Explicit Stops survive desktop dismissal, process restart and restoration. A new topic or a late reply does not resume stopped work. Resume is a new owner action.
+
+## Attention and writing
+
+Clear note capture can be quiet. Ada should not add ritual acknowledgments, infer approval from silence or turn every tentative idea into a plan. Shared writing guidance lives in `resources/prompts/writing.md`; reusable prompts are Markdown resources imported at build time.
+
+There is no autonomous background conversation or reminder scheduler in the current product. Retaining a date is not scheduling a notification. Requested digestion and review are available as ordinary tasks.

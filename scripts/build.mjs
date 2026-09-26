@@ -93,3 +93,5 @@ await build({ ...common, entryPoints: ['scripts/evaluate-codex-proposals.ts'], o
 await build({ ...common, entryPoints: ['scripts/evaluate-codex-task.ts'], outfile: 'dist/tests/evaluate-codex-task.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/simulate.ts'], outfile: 'dist/tests/simulate.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/benchmark-retrieval.ts'], outfile: 'dist/tests/benchmark-retrieval.cjs', external: ['better-sqlite3', 'sqlite-vec'] });
+
+await build({ ...common, entryPoints: ['scripts/export-tool-reference.ts'], outfile: 'dist/tests/export-tool-reference.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });

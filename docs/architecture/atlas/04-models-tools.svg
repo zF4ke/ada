@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1100" viewBox="0 0 1680 1100" role="img" aria-labelledby="title desc"><title id="title">Models propose. Ada executes.</title><desc id="desc">Provider transport is separate from authority over work and external effects.</desc>
+<rect x="0" y="0" width="1680" height="1100" rx="0" fill="#f3f6fa" stroke="none"/>
+<rect x="46" y="44" width="52" height="52" rx="16" fill="#177d78" stroke="none"/>
+<text x="61" y="80.8" font-family="Segoe UI, sans-serif" font-size="40" font-weight="600" fill="#ffffff">a</text>
+<text x="119" y="59.3" font-family="Segoe UI, sans-serif" font-size="15" font-weight="600" fill="#5e6f85">ADA / SYSTEM ATLAS</text>
+<text x="119" y="108.16" font-family="Segoe UI, sans-serif" font-size="38" font-weight="600" fill="#24344b">Models propose. Ada executes.</text>
+<text x="65" y="154.57999999999998" font-family="Segoe UI, sans-serif" font-size="19" font-weight="400" fill="#5e6f85">Provider transport is separate from authority over work and external effects.</text>
+<text x="65" y="1057.66" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600" fill="#5e6f85">IMPLEMENTED STRUCTURE  /  26 SEPTEMBER 2026</text>
+<text x="1150" y="1057.66" font-family="Segoe UI, sans-serif" font-size="13" font-weight="400" fill="#5e6f85">Validation limits: docs/guide/validation.md</text>
+<text x="1570" y="1062.68" font-family="Segoe UI, sans-serif" font-size="24" font-weight="600" fill="#177d78">04</text>
+<rect x="45" y="190" width="1590" height="278" rx="18" fill="#e7f4f0" stroke="none"/>
+<text x="65" y="221.12" font-family="Segoe UI, sans-serif" font-size="16" font-weight="600" fill="#177d78">REQUEST / PREPARATION</text>
+<rect x="45" y="530" width="1590" height="278" rx="18" fill="#f0eafa" stroke="none"/>
+<text x="65" y="561.12" font-family="Segoe UI, sans-serif" font-size="16" font-weight="600" fill="#7655bb">RESULT / CONTINUATION</text>
+<rect x="65" y="260" width="320" height="145" rx="14" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="83" y="278" width="42" height="42" rx="11" fill="#177d78" stroke="none"/>
+<polyline points="92,289 95,292 99,287" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="103,289 116,289" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="92,298 95,301 99,296" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="103,298 116,298" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="92,307 95,310 99,305" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="103,307 116,307" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="141" y="296.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">Task context</text>
+<text x="83" y="345.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">Current goal, evidence and prior</text>
+<text x="83" y="368.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">results.</text>
+<rect x="465" y="260" width="320" height="145" rx="14" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="483" y="278" width="42" height="42" rx="11" fill="#7655bb" stroke="none"/>
+<polyline points="495,291 514,294 502,310 495,291" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="495" cy="291" r="3.7" fill="#ffffff" stroke="none"/>
+<circle cx="514" cy="294" r="3.7" fill="#ffffff" stroke="none"/>
+<circle cx="502" cy="310" r="3.7" fill="#ffffff" stroke="none"/>
+<text x="541" y="296.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">Model service</text>
+<text x="483" y="345.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">Enabled route, capabilities and</text>
+<text x="483" y="368.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">charging.</text>
+<rect x="865" y="260" width="320" height="145" rx="14" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="883" y="278" width="42" height="42" rx="11" fill="#7655bb" stroke="none"/>
+<polyline points="899,290 892,299 899,308" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="909,290 916,299 909,308" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="941" y="296.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">Provider connector</text>
+<text x="883" y="345.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">Direct API or controlled Codex</text>
+<text x="883" y="368.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">proposal.</text>
+<rect x="1265" y="260" width="320" height="145" rx="14" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="1283" y="278" width="42" height="42" rx="11" fill="#177d78" stroke="none"/>
+<polyline points="1304,287 1316,292 1314,304 1304,312 1294,304 1292,292 1304,287" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="1298,299 1302,303 1310,295" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1341" y="296.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">Validated response</text>
+<text x="1283" y="345.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">Complete text, tools, refusal or</text>
+<text x="1283" y="368.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">failure.</text>
+<rect x="65" y="610" width="320" height="145" rx="14" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="83" y="628" width="42" height="42" rx="11" fill="#b8682a" stroke="none"/>
+<polyline points="92,639 97,642 111,642 116,639" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="92,646 97,649 111,649 116,646" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="92,653 97,656 111,656 116,653" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="92,639 92,659 97,661 111,661 116,659 116,639" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="141" y="646.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">Canonical outcome</text>
+<text x="83" y="695.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">Task observation, evidence and</text>
+<text x="83" y="718.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">accounting.</text>
+<rect x="465" y="610" width="320" height="145" rx="14" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="483" y="628" width="42" height="42" rx="11" fill="#b8682a" stroke="none"/>
+<polyline points="492,642 500,642 503,638 516,638 516,660 492,660 492,642" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="541" y="646.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">Adapter evidence</text>
+<text x="483" y="695.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">Files, browser, native input or toolkit.</text>
+<rect x="865" y="610" width="320" height="145" rx="14" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="883" y="628" width="42" height="42" rx="11" fill="#177d78" stroke="none"/>
+<polyline points="899,640 892,649 899,658" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="909,640 916,649 909,658" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="941" y="646.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">Owned execution</text>
+<text x="883" y="695.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">Resource claim and process/session</text>
+<text x="883" y="718.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">lifetime.</text>
+<rect x="1265" y="610" width="320" height="145" rx="14" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="1283" y="628" width="42" height="42" rx="11" fill="#177d78" stroke="none"/>
+<polyline points="1304,637 1316,642 1314,654 1304,662 1294,654 1292,642 1304,637" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="1298,649 1302,653 1310,645" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1341" y="646.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">Current admission</text>
+<text x="1283" y="695.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">Recheck Stop and corrections before</text>
+<text x="1283" y="718.94" font-family="Segoe UI, sans-serif" font-size="17" font-weight="400" fill="#5e6f85">effect.</text>
+<polyline points="385,332 465,332" fill="none" stroke="#177d78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="455.9955289764732,336.3496553411123 465,332 455.9955289764732,327.6503446588877" fill="none" stroke="#177d78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="785,332 865,332" fill="none" stroke="#177d78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="855.9955289764732,336.3496553411123 865,332 855.9955289764732,327.6503446588877" fill="none" stroke="#177d78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="1185,332 1265,332" fill="none" stroke="#177d78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="1255.9955289764732,336.3496553411123 1265,332 1255.9955289764732,327.6503446588877" fill="none" stroke="#177d78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="1425,405 1425,610" fill="none" stroke="#177d78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="1420.6503446588877,600.9955289764732 1425,610 1429.3496553411123,600.9955289764732" fill="none" stroke="#177d78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1440" y="479" width="69.89453125" height="24" rx="4" fill="#f3f6fa" stroke="none"/>
+<text x="1448" y="493.48" font-family="Segoe UI, sans-serif" font-size="14" font-weight="400" fill="#177d78">continue</text>
+<polyline points="1265,682 1185,682" fill="none" stroke="#7655bb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="1194.0044710235268,677.6503446588877 1185,682 1194.0044710235268,686.3496553411123" fill="none" stroke="#7655bb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="865,682 785,682" fill="none" stroke="#7655bb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="794.0044710235268,677.6503446588877 785,682 794.0044710235268,686.3496553411123" fill="none" stroke="#7655bb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="465,682 385,682" fill="none" stroke="#7655bb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="394.0044710235268,677.6503446588877 385,682 394.0044710235268,686.3496553411123" fill="none" stroke="#7655bb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="65" y="872" width="1545" height="128" rx="16" fill="#ffffff" stroke="#dce4ed"/>
+<rect x="85" y="893" width="42" height="42" rx="11" fill="#177d78" stroke="none"/>
+<polyline points="106,902 118,907 116,919 106,927 96,919 94,907 106,902" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="100,914 104,918 112,910" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="145" y="912.22" font-family="Segoe UI, sans-serif" font-size="21" font-weight="600" fill="#24344b">No hidden paid fallback</text>
+<text x="85" y="956.76" font-family="Segoe UI, sans-serif" font-size="18" font-weight="400" fill="#5e6f85">Free routing uses verified metadata and service-side price ceilings. Unknown charges stay unknown. Codex subscription calls are not raw API equivalence. The tested Zen free route</text>
+<text x="85" y="981.76" font-family="Segoe UI, sans-serif" font-size="18" font-weight="400" fill="#5e6f85">is rejected and remains unverified.</text>
+</svg>
