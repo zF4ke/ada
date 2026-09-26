@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { codexChoice, type ModelMetadata } from '../../../../packages/protocol/src/models.ts';
+import { codexChoices, codexModelName, type ModelMetadata } from '../../../../packages/protocol/src/models.ts';
 import { launchCodex } from './client.ts';
 import { discoverCodex } from './discovery.ts';
 import { CodexProposals } from './proposal.ts';
@@ -8,12 +8,12 @@ import { ModelError } from '../models/json.ts';
 
 export class CodexRoute {
   readonly adapter: CodexProposals;
-  private metadata: ModelMetadata = { id: codexChoice.id, name: codexChoice.name, observedAt: '', modalities: ['text', 'image'], endpoints: [], intelligence: null };
+  private metadata: ModelMetadata[] = codexChoices.map(choice => ({ id: choice.id, name: choice.name, observedAt: '', modalities: [], endpoints: [], intelligence: null }));
   private status: { available: boolean; error?: string; usedPercent: number | null } = { available: false, usedPercent: null };
   private refreshing?: Promise<void>;
-  private capacity?: number;
-  constructor(private readonly directory: string) { this.adapter = new CodexProposals(directory, undefined, capacity => { this.capacity = capacity; }); }
-  contextWindow() { return this.capacity; }
+  private readonly capacity = new Map<string, number>();
+  constructor(private readonly directory: string, private readonly launch = launchCodex) { this.adapter = new CodexProposals(directory, launch, (capacity, model) => { this.capacity.set(model, capacity); }); }
+  contextWindow(model: string) { return this.capacity.get(codexModelName(model)); }
   read() { return structuredClone(this.metadata); }
   state() { return { ...this.status }; }
   refresh() {
@@ -24,20 +24,28 @@ export class CodexRoute {
     await mkdir(cwd, { recursive: true });
     let client;
     try {
-      client = await launchCodex(cwd);
+      client = await this.launch(cwd);
       const result = await discoverCodex(client);
-      const available = result.account === 'chatgpt' && result.listed && result.quota.ordinaryUsageAllowed !== false;
-      const error = available ? undefined : result.account !== 'chatgpt' ? 'Sign in to Codex with your ChatGPT account.' : !result.listed ? 'GPT-6-Astra is not available in this Codex account.' : 'Your Codex allowance is currently exhausted.';
+      const accountError = result.account !== 'chatgpt' ? 'Sign in to Codex with your ChatGPT account.' : result.quota.ordinaryUsageAllowed === false ? 'Your Codex allowance is currently exhausted.' : undefined;
+      this.metadata = this.metadata.map(metadata => {
+        const discovered = result.models.find(model => model.id === codexModelName(metadata.id));
+        const error = accountError ?? (discovered ? undefined : `${metadata.name} is not available in this Codex account.`);
+        return { ...metadata, observedAt: result.observedAt, modalities: discovered?.inputModalities ?? [], error,
+          endpoints: error ? [] : [{ provider: 'codex', name: 'Codex subscription', price: { input: null, output: null, baseFree: false, other: {} }, parameters: ['tools'], contextLength: this.capacity.get(codexModelName(metadata.id)) ?? 0 }] };
+      });
+      const available = this.metadata.some(metadata => metadata.endpoints.length > 0);
+      const error = available ? undefined : accountError ?? 'The configured Codex models are not available in this account.';
       this.status = { available, usedPercent: result.quota.primaryUsedPercent, ...(error ? { error } : {}) };
-      this.metadata = { ...this.metadata, observedAt: result.observedAt, error, endpoints: available ? [{ provider: 'codex', name: 'Codex subscription', price: { input: null, output: null, baseFree: false, other: {} }, parameters: ['tools'], contextLength: 0 }] : [] };
     } catch {
       this.status = { available: false, usedPercent: null, error: 'Install Codex and sign in with your ChatGPT account.' };
-      this.metadata = { ...this.metadata, endpoints: [], error: this.status.error };
+      this.metadata = this.metadata.map(metadata => ({ ...metadata, endpoints: [], error: this.status.error }));
     } finally { await client?.close(); }
   }
-  async admit() {
+  async admit(model: string, capabilities: { images: boolean }) {
     await this.refresh();
-    if (!this.status.available) throw new ModelError('codex_unavailable', this.status.error ?? 'Codex is unavailable.');
-    return this.read();
+    const metadata = this.metadata.find(entry => entry.id === model);
+    if (!metadata?.endpoints.length) throw new ModelError('codex_unavailable', metadata?.error ?? 'Codex is unavailable.');
+    if (capabilities.images && !metadata.modalities.includes('image')) throw new ModelError('unsupported_input', 'The selected Codex model does not report image input support.');
+    return structuredClone(metadata);
   }
 }

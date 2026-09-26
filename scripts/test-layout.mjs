@@ -584,7 +584,10 @@ try {
   await floatingFrame.getByText('Page 43', { exact: true }).waitFor();
   assert.equal(await floating.evaluate(() => typeof window.ada), 'undefined', 'Floating apps do not receive the main desktop bridge');
   await floating.getByRole('button', { name: 'Keep on top', exact: true }).click();
+  // The control updates after its native IPC promise resolves, not after the click is dispatched.
+  await floating.waitForFunction(() => document.querySelector('button[aria-label="Keep on top"]')?.getAttribute('aria-pressed') === 'true');
   assert.equal(await floating.getByRole('button', { name: 'Keep on top', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL().includes('?application='))?.isAlwaysOnTop()), true);
   await page.evaluate(() => window.ada.hide());
   assert.equal(await floating.isVisible('body'), true);
   await floatingFrame.getByRole('button', { name: 'Save page', exact: true }).click();

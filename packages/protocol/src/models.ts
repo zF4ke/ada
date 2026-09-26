@@ -7,7 +7,16 @@ export const modelChoices = [
 ] as const;
 export const zenChoice = { id: 'muse-spark-1.3-contributor-free', name: 'Muse Spark 1.3', free: true } as const;
 export const codexChoice = { id: 'codex/gpt-6-astra', name: 'GPT-6-Astra', free: false } as const;
-export const allModelChoices = [...modelChoices, zenChoice, codexChoice] as const;
+export const codexChoices = [codexChoice,
+  { id: 'codex/gpt-6-sol', name: 'GPT-6-Sol', free: false },
+  { id: 'codex/gpt-6-luna', name: 'GPT-6-Luna', free: false },
+] as const;
+export function isCodexModel(model: string) { return codexChoices.some(choice => choice.id === model); }
+export function codexModelName(model: string) {
+  if (!isCodexModel(model)) throw new Error('Unknown Codex model choice.');
+  return model.slice('codex/'.length);
+}
+export const allModelChoices = [...modelChoices, zenChoice, ...codexChoices] as const;
 export type ZenPolicy = { revision: string; text: string; observedAt: string; source: string };
 export const embeddingCandidate = 'openai/text-embedding-3-small';
 export type Price = { input: number | null; output: number | null; baseFree: boolean; other: Record<string, number | null> };

@@ -8,11 +8,11 @@ export type CodexDiscovery = {
   quota: { available: boolean; ordinaryUsageAllowed: boolean | null; primaryUsedPercent: number | null; secondaryUsedPercent: number | null };
 };
 /** A listed model is a candidate, not proof of account eligibility for a completed turn. */
-export async function discoverCodex(client: Pick<CodexClient, 'request'>): Promise<CodexDiscovery> {
+export async function discoverCodex(client: Pick<CodexClient, 'request'>, requested = requestedCodexModel): Promise<CodexDiscovery> {
   const response = record(await client.request('account/read', { refreshToken: false }));
   const account = response.account ? record(response.account) : null;
   const result: CodexDiscovery = { account: account?.type === 'chatgpt' ? 'chatgpt' : 'unavailable', plan: typeof account?.planType === 'string' ? account.planType : null,
-    observedAt: new Date().toISOString(), models: [], requested: requestedCodexModel, listed: false, inferenceVerified: false,
+    observedAt: new Date().toISOString(), models: [], requested, listed: false, inferenceVerified: false,
     quota: { available: false, ordinaryUsageAllowed: null, primaryUsedPercent: null, secondaryUsedPercent: null } };
   if (result.account !== 'chatgpt') return result; // No API-key or other-provider fallback.
   let cursor: string | null = null;
@@ -31,7 +31,7 @@ export async function discoverCodex(client: Pick<CodexClient, 'request'>): Promi
     if (cursor && cursors.has(cursor)) throw new Error('Codex repeated its model inventory cursor.');
     if (cursor) cursors.add(cursor);
   } while (cursor);
-  result.listed = identities.has(requestedCodexModel);
+  result.listed = identities.has(requested);
   try {
     const quota = record(await client.request('account/rateLimits/read')), limits = record(quota.rateLimits);
     const used = (value: unknown) => { const raw = value ? record(value).usedPercent : null; return typeof raw === 'number' && Number.isFinite(raw) ? raw : null; };

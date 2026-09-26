@@ -7,16 +7,17 @@ import { launchCodex, type CodexClient } from './client.ts';
 import { CodexSession, type CodexInput } from './session.ts';
 import { ModelError } from '../models/json.ts';
 import { codexTurnError } from './errors.ts';
+import { requestedCodexModel } from './discovery.ts';
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
 import type { ModelStreamEvent } from '../models/stream.ts';
 
-type Request = { messages: ChatMessage[]; tools?: ToolSchema[] };
+type Request = { model?: string; messages: ChatMessage[]; tools?: ToolSchema[] };
 type Response = { text: string; actions: { name: string; arguments: Record<string, unknown> }[] };
 
 /** Codex only proposes. Ada's existing admission and execution journal owns every effect. */
 export class CodexProposals {
   constructor(private readonly directory: string, private readonly launch: (cwd: string) => Promise<CodexClient> = launchCodex,
-    private readonly observedCapacity: (capacity: number) => void = () => {}) {}
+    private readonly observedCapacity: (capacity: number, model: string) => void = () => {}) {}
   /** Called once before scheduling, after process ownership has excluded a surviving coordinator. */
   async recoverImages() {
     const folder = join(this.directory, 'codex-workspace');
@@ -27,7 +28,8 @@ export class CodexProposals {
     signal.throwIfAborted();
     const cwd = join(this.directory, 'codex-workspace');
     await mkdir(cwd, { recursive: true });
-    const client = await this.launch(cwd), session = new CodexSession(client);
+    const model = request.model ?? requestedCodexModel;
+    const client = await this.launch(cwd), session = new CodexSession(client, model);
     const close = () => { void session.close().catch(() => {}); };
     signal.addEventListener('abort', close, { once: true });
     let response: Response | undefined, invalid = false;
@@ -76,7 +78,7 @@ export class CodexProposals {
       }
       signal.throwIfAborted();
       const turn = await session.run([{ type: 'text', text: JSON.stringify({ messages, tools: request.tools ?? [] }) }, ...images]);
-      if (turn.contextWindow) this.observedCapacity(turn.contextWindow);
+      if (turn.contextWindow) this.observedCapacity(turn.contextWindow, model);
       yield { kind: 'usage', usage: { inputTokens: turn.usage.inputTokens, outputTokens: turn.usage.outputTokens, cost: null, accounting: 'unknown', billing: 'subscription' } };
       signal.throwIfAborted();
       const allowed = new Set(['userMessage', 'agentMessage', 'reasoning', 'dynamicToolCall', 'contextCompaction']);

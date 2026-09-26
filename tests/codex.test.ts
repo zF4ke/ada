@@ -7,6 +7,8 @@ import { CodexClient, CodexRpcError, record } from '../apps/server/src/codex/cli
 import { discoverCodex } from '../apps/server/src/codex/discovery.ts';
 import { CodexSession } from '../apps/server/src/codex/session.ts';
 import { CodexProposals } from '../apps/server/src/codex/proposal.ts';
+import { CodexRoute } from '../apps/server/src/codex/route.ts';
+import { validateConfiguration } from '../apps/server/src/models/service.ts';
 import type { ModelStreamEvent } from '../apps/server/src/models/stream.ts';
 import { codexErrorCode, codexTurnError } from '../apps/server/src/codex/errors.ts';
 
@@ -127,6 +129,57 @@ if(m.method==='account/rateLimits/read') reply(m,{rateLimits:{},ordinaryUsageAll
 if(m.method==='config/read') reply(m,{config:{}});
 if(m.method==='thread/start') reply(m,{thread:{id:'thread',ephemeral:m.params.ephemeral,path:null},model:'gpt-6-astra',modelProvider:'openai',sandbox:{type:'readOnly'}});
 `;
+
+for (const model of ['gpt-6-sol', 'gpt-6-luna']) test(`Codex proposals preserve ${model} through discovery, thread creation and turn dispatch`, async () => {
+  const f = await fixture(ready.replaceAll('gpt-6-astra', model).replace("if(m.method==='thread/start') reply", `if(m.method==='thread/start' && m.params.model!=='${model}') process.exit(5);\nif(m.method==='thread/start') reply`) + `
+if(m.method==='turn/start') {
+ if(m.params.model!=='${model}') process.exit(6);
+ send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}});
+ reply(m,{turn:{id:'turn'}});
+ send({id:7,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'proposal',tool:'ada_response',arguments:{text:'Selected model response',actions:[]}}});
+}
+if(m.id===7 && m.result) {
+ send({method:'thread/tokenUsage/updated',params:{threadId:'thread',turnId:'turn',tokenUsage:{modelContextWindow:123456,total:{inputTokens:9,outputTokens:2,totalTokens:11}}}});
+ send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});
+}`);
+  try {
+    await f.client.initialize();
+    let observed: { capacity: number; model: string } | undefined;
+    const adapter = new CodexProposals(f.directory, async () => f.client, (capacity, model) => { observed = { capacity, model }; });
+    const events: ModelStreamEvent[] = [];
+    for await (const event of adapter.chat({ model, messages: [{ role: 'user', content: 'Fixture' }] }, new AbortController().signal)) events.push(event);
+    assert.ok(events.some(event => event.kind === 'result' && event.status === 'complete'));
+    assert.deepEqual(observed, { model, capacity: 123456 });
+    const configuration = { version: 1, selected: `codex/${model}`, routes: [{ model: `codex/${model}`, providers: ['codex'], charging: 'subscription' }], embedding: null };
+    assert.equal(validateConfiguration(configuration).selected, `codex/${model}`);
+    assert.throws(() => validateConfiguration({ ...configuration, routes: [{ ...configuration.routes[0], charging: 'paid', providers: ['openai'] }] }));
+  } finally { await f.close(); }
+});
+
+test('Codex availability belongs to the selected model, not the presence of Astra', async () => {
+  const f = await fixture(ready.replaceAll('gpt-6-astra', 'gpt-6-sol'));
+  try {
+    await f.client.initialize();
+    const route = new CodexRoute(f.directory, async () => f.client);
+    await route.refresh();
+    assert.equal(route.state().available, true);
+    assert.equal(route.read().find(model => model.id === 'codex/gpt-6-sol')?.endpoints.length, 1);
+    for (const id of ['codex/gpt-6-astra', 'codex/gpt-6-luna']) {
+      assert.equal(route.read().find(model => model.id === id)?.endpoints.length, 0);
+      assert.match(route.read().find(model => model.id === id)?.error ?? '', /not available/);
+    }
+    assert.equal(route.contextWindow('codex/gpt-6-sol'), undefined);
+  } finally { await f.close(); }
+});
+
+test('Codex rejects a provider substitution for the requested subscription model', async () => {
+  const f = await fixture(ready.replace("data:[{id:'gpt-6-astra'}]", "data:[{id:'gpt-6-sol'}]"));
+  const session = new CodexSession(f.client, 'gpt-6-sol');
+  try {
+    await f.client.initialize();
+    await assert.rejects(session.start(f.directory, 'Fixture', [], async () => ({})), /changed the requested route/);
+  } finally { await session.close(); await f.close(); }
+});
 
 test('Codex attaches retained image bytes natively and removes temporary copies after the turn', async () => {
   const f = await fixture(ready + `if(m.method==='turn/start') {

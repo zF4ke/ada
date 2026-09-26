@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { modelChoices, allModelChoices, zenChoice, codexChoice, embeddingCandidate, type ModelAttempt, type ModelConfiguration, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { modelChoices, allModelChoices, zenChoice, isCodexModel, codexModelName, embeddingCandidate, type ModelAttempt, type ModelConfiguration, type ModelState } from '../../../../packages/protocol/src/models.ts';
 import { CodexRoute } from '../codex/route.ts';
 import type { Persistence } from '../persistence.ts';
 import { ModelCatalog, isFree } from './catalog.ts';
@@ -21,14 +21,14 @@ export function validateConfiguration(raw: unknown): ModelConfiguration {
   const identities = new Set<string>();
   const routes = value.routes.map(raw => {
     const route = object(raw), choice = allModelChoices.find(choice => choice.id === route.model);
-    if (!choice || identities.has(choice.id) || route.charging !== (choice.id === codexChoice.id ? 'subscription' : choice.free ? 'free' : 'paid') || !Array.isArray(route.providers) ||
+    if (!choice || identities.has(choice.id) || route.charging !== (isCodexModel(choice.id) ? 'subscription' : choice.free ? 'free' : 'paid') || !Array.isArray(route.providers) ||
       !route.providers.length || !route.providers.every(value => typeof value === 'string' && /^[a-z0-9./_-]+$/i.test(value)) || new Set(route.providers).size !== route.providers.length) {
       throw new ModelError('invalid_configuration', 'Choose an available model and explicit provider route.');
     }
     identities.add(choice.id);
     if (choice.id === zenChoice.id && (route.providers.length !== 1 || route.providers[0] !== 'zen')) throw new ModelError('invalid_configuration', 'Use the exact Zen free route.');
-    if (choice.id === codexChoice.id && (route.providers.length !== 1 || route.providers[0] !== 'codex')) throw new ModelError('invalid_configuration', 'Use the exact Codex subscription route.');
-    return { model: choice.id, providers: strings(route.providers), charging: choice.id === codexChoice.id ? 'subscription' as const : choice.free ? 'free' as const : 'paid' as const };
+    if (isCodexModel(choice.id) && (route.providers.length !== 1 || route.providers[0] !== 'codex')) throw new ModelError('invalid_configuration', 'Use the exact Codex subscription route.');
+    return { model: choice.id, providers: strings(route.providers), charging: isCodexModel(choice.id) ? 'subscription' as const : choice.free ? 'free' as const : 'paid' as const };
   });
   if (!identities.has(value.selected)) throw new ModelError('invalid_configuration', 'The selected model must be enabled.');
   let embedding: ModelConfiguration['embedding'] = null;
@@ -84,18 +84,18 @@ export class ModelService extends EventEmitter {
     this.zenBlocked = Boolean(this.configuration.zenCharge);
     try { await this.credentials.load(); } catch { this.credentialError = 'The saved API key could not be opened. Reconnect OpenRouter.'; }
     try { await this.zen.credentials.load(); } catch { this.zenCredentialError = 'The saved Zen key could not be opened. Reconnect Zen.'; }
-    if (discoverAccount && this.configuration.selected === codexChoice.id) await this.codex.refresh();
+    if (discoverAccount && isCodexModel(this.configuration.selected)) await this.codex.refresh();
   }
   state(): ModelState {
     const connections = { openrouter: this.credentials.configured(), zen: this.zen.credentials.configured(), codex: this.codex.state().available };
-    return { configuration: structuredClone(this.configuration), catalog: [...this.catalog.read(), this.zen.catalog.read(), this.codex.read()], embeddingMetadata: this.catalog.readEmbedding(),
-      configured: this.configuration.selected === codexChoice.id ? connections.codex : this.configuration.selected === zenChoice.id ? connections.zen : connections.openrouter, connections, codex: this.codex.state(), zenPolicy: this.zen.catalog.policy(), liveVerified: [...this.verified] };
+    return { configuration: structuredClone(this.configuration), catalog: [...this.catalog.read(), this.zen.catalog.read(), ...this.codex.read()], embeddingMetadata: this.catalog.readEmbedding(),
+      configured: isCodexModel(this.configuration.selected) ? Boolean(this.codex.read().find(model => model.id === this.configuration.selected)?.endpoints.length) : this.configuration.selected === zenChoice.id ? connections.zen : connections.openrouter, connections, codex: this.codex.state(), zenPolicy: this.zen.catalog.policy(), liveVerified: [...this.verified] };
   }
   async refresh() { await Promise.allSettled([this.catalog.refresh(), this.zen.catalog.refresh(), this.codex.refresh()]); return this.state(); }
   async contextWindow(model: string): Promise<number | undefined> {
     const route = this.configuration.routes.find(route => route.model === model);
     if (!route?.providers.length) return undefined;
-    if (model === codexChoice.id) return this.codex.contextWindow();
+    if (isCodexModel(model)) return this.codex.contextWindow(model);
     if (!this.state().catalog.find(entry => entry.id === model)?.endpoints.length) {
       try { if (model === zenChoice.id) await this.zen.catalog.refresh(); else await this.catalog.refresh(); } catch { return undefined; }
     }
@@ -171,7 +171,7 @@ export class ModelService extends EventEmitter {
     const previous = await this.persistence.modelAttempt(input.id);
     if (previous) return (await this.persistence.beginModelAttempt(previous, fingerprint)).attempt;
     signal.throwIfAborted();
-    const usingZen = input.model === zenChoice.id, usingCodex = input.model === codexChoice.id;
+    const usingZen = input.model === zenChoice.id, usingCodex = isCodexModel(input.model);
     if (usingZen && (this.zenBlocked || this.configuration.zenCharge)) throw new ModelError('billing_review', 'Zen is paused after a charge on its free route. Review billing in model settings.');
     const credentialError = usingCodex ? undefined : usingZen ? this.zenCredentialError : this.credentialError;
     if (credentialError) throw new ModelError('credentials_unavailable', credentialError);
@@ -181,7 +181,7 @@ export class ModelService extends EventEmitter {
     if (!route) throw new ModelError('model_disabled', 'Enable this model before using it.');
     const capabilities = { tools: Boolean(tools?.length), images: messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === 'image_url')) };
     const evidence = usingZen ? await this.zen.catalog.admit(configuration.zenPolicy, capabilities) : undefined;
-    const codexMetadata = usingCodex ? await this.codex.admit() : undefined;
+    const codexMetadata = usingCodex ? await this.codex.admit(input.model, capabilities) : undefined;
     const provider = usingZen || usingCodex ? {} : await this.catalog.admit(configuration, input.model, capabilities);
     signal.throwIfAborted();
     const metadata = codexMetadata ?? evidence?.metadata ?? this.catalog.read().find(model => model.id === input.model)!;
@@ -189,7 +189,7 @@ export class ModelService extends EventEmitter {
     if (!created) return attempt;
     const controller = new AbortController();
     const combined = AbortSignal.any([signal, controller.signal]);
-    const events = usingCodex ? this.codex.adapter.chat({ messages, tools }, combined) : usingZen ? this.zen.adapter.chat({ model: input.model, messages, tools, attemptId: input.id, sessionId: input.sessionId ?? input.id }, key, combined) : this.adapter.chat({ model: input.model, messages, tools, provider }, key, combined);
+    const events = usingCodex ? this.codex.adapter.chat({ model: codexModelName(input.model), messages, tools }, combined) : usingZen ? this.zen.adapter.chat({ model: input.model, messages, tools, attemptId: input.id, sessionId: input.sessionId ?? input.id }, key, combined) : this.adapter.chat({ model: input.model, messages, tools, provider }, key, combined);
     const done = this.run(attempt, events, key, combined, usingZen)
       .catch(() => { this.storageFailed = true; })
       .finally(() => this.active.delete(attempt.id));
@@ -226,7 +226,7 @@ export class ModelService extends EventEmitter {
         if (event.kind === 'result') {
           attempt.status = event.status; attempt.continuation = event.continuation; attempt.tools = event.tools;
           attempt.finishReason = event.finishReason; attempt.nativeFinishReason = event.nativeFinishReason;
-          attempt.accountingPending = !usingZen && attempt.model !== codexChoice.id && Boolean(attempt.providerId && attempt.usage.cost === null);
+          attempt.accountingPending = !usingZen && !isCodexModel(attempt.model) && Boolean(attempt.providerId && attempt.usage.cost === null);
           if (event.status === 'complete' && attempt.text) this.verified.add(attempt.model);
         }
         await this.persistence.saveModelAttempt(attempt); this.emit('attempt', structuredClone(attempt));
@@ -238,7 +238,7 @@ export class ModelService extends EventEmitter {
       if (!signal.aborted && error instanceof ToolProposalError) attempt.failure!.toolFailure = error.toolFailure;
     } finally {
       attempt.endedAt = new Date().toISOString();
-      attempt.accountingPending = !usingZen && attempt.model !== codexChoice.id && Boolean(attempt.providerId && attempt.usage.cost === null);
+      attempt.accountingPending = !usingZen && !isCodexModel(attempt.model) && Boolean(attempt.providerId && attempt.usage.cost === null);
       await this.persistence.saveModelAttempt(attempt); this.emit('attempt', structuredClone(attempt));
       if (attempt.providerId && attempt.accountingPending) {
         try {

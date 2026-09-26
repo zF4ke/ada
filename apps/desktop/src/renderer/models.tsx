@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
-import { allModelChoices as modelChoices, zenChoice, codexChoice, type ModelAttempt, type ModelEndpoint, type ModelMetadata, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { allModelChoices as modelChoices, zenChoice, isCodexModel, type ModelAttempt, type ModelEndpoint, type ModelMetadata, type ModelState } from '../../../../packages/protocol/src/models.ts';
 import { Icon, InlineNotice } from './design-system/components.tsx';
 import { BrandIcon, ModelBrandIcon } from './design-system/brand-icon.tsx';
 import { EmbeddingSettings } from './embedding-settings.tsx';
@@ -38,7 +38,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
   const openRef = useRef(false);
   const selected = state?.configuration.selected ?? modelChoices[0].id;
   const isZen = selected === zenChoice.id;
-  const isCodex = selected === codexChoice.id;
+  const isCodex = isCodexModel(selected);
   const connector = isCodex ? 'Codex' : isZen ? 'Zen' : 'OpenRouter';
   const accountConfigured = state?.connections?.[isCodex ? 'codex' : isZen ? 'zen' : 'openrouter'] ?? state?.configured;
   const accepted = Boolean(state?.zenPolicy && (acceptedPolicy === state.zenPolicy.revision || state.configuration.zenPolicy === state.zenPolicy.revision));
@@ -91,7 +91,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
     const choice = modelChoices.find(model => model.id === id)!;
     await action(async () => {
       const current = state.configuration;
-      const routes = current.routes.some(route => route.model === id) ? current.routes : [...current.routes, { model: id, providers: [endpoint!.provider], charging: id === codexChoice.id ? 'subscription' as const : choice.free ? 'free' as const : 'paid' as const }];
+      const routes = current.routes.some(route => route.model === id) ? current.routes : [...current.routes, { model: id, providers: [endpoint!.provider], charging: isCodexModel(id) ? 'subscription' as const : choice.free ? 'free' as const : 'paid' as const }];
       setState(await window.ada.configureModels({ ...current, selected: id, routes }));
     });
   }
@@ -117,9 +117,9 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
           const updated = metadata?.observedAt ? `Updated ${new Date(metadata.observedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : 'Pricing unavailable';
           return <button key={choice.id} role="radio" aria-checked={selected === choice.id} aria-disabled={busy} className="model-option" onClick={() => void select(choice.id)}>
             {selected === choice.id && <motion.span className="model-selection" layoutId="selected" aria-hidden="true" transition={reduced ? { duration: 0 } : panelSpring} />}
-            <span className="model-identity"><ModelBrandIcon model={choice.id} /><span className="model-name">{choice.name}<small>{choice.id === codexChoice.id ? 'Codex / ChatGPT subscription' : choice.id === zenChoice.id ? 'Zen / limited free offer' : choice.free ? 'Free' : providers ? providers.join(', ') : 'Paid'}{stale ? ' / outdated data' : ''}</small></span></span>
+            <span className="model-identity"><ModelBrandIcon model={choice.id} /><span className="model-name">{choice.name}<small>{isCodexModel(choice.id) ? 'Codex / ChatGPT subscription' : choice.id === zenChoice.id ? 'Zen / limited free offer' : choice.free ? 'Free' : providers ? providers.join(', ') : 'Paid'}{stale ? ' / outdated data' : ''}</small></span></span>
             <span className="model-score" title={metadata?.intelligence?.benchmark ?? 'No score published'}>{metadata?.intelligence?.value.toFixed(1) ?? '—'}</span>
-            <span className="model-price" title={`${shownEndpoints.map(endpoint => endpoint.provider).join(', ')}${shownEndpoints.length ? '\n' : ''}${updated}`}>{choice.id === codexChoice.id ? 'Subscription' : modelPrice(shownEndpoints)}</span>
+            <span className="model-price" title={`${shownEndpoints.map(endpoint => endpoint.provider).join(', ')}${shownEndpoints.length ? '\n' : ''}${updated}`}>{isCodexModel(choice.id) ? 'Subscription' : modelPrice(shownEndpoints)}</span>
           </button>;
         })}
       </div></LayoutGroup>
@@ -141,7 +141,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       {isZen && <Disclosure className="connection-policy" title="Data use and availability">{state?.zenPolicy ? <><p>Published free for a limited time. Remaining quota and the end date are not supplied.</p><p>Pricing is checked before each request. Zen does not document a zero-spend cap for this route.</p><p className="policy-original">{state.zenPolicy.text}</p></> : <p>Refresh to check the current offer and data use.</p>}</Disclosure>}
       {accountConfigured && <div className="model-test"><button className="text-button" disabled={busy || attempt?.status === 'running' || isZen && !accepted} onClick={() => void action(async () => setAttempt(await window.ada.testModel(selected)))}><Icon name="play" />Test selected model</button><span>{isCodex ? 'Uses your Codex allowance' : modelChoices.find(choice => choice.id === selected)?.free ? 'Uses the free route' : 'Uses this model’s paid route'}</span></div>}
       </Disclosure>
-      {attempt && <div className="model-test-output model-test-result" role="status"><p>{attempt.text || attempt.error || (typeof attempt.continuation?.refusal === 'string' ? attempt.continuation.refusal : attempt.status === 'running' ? 'Connecting…' : 'No text returned.')}</p><small>{modelChoices.find(choice => choice.id === attempt.model)?.name} / {attempt.status}{attempt.error && attempt.text ? `: ${attempt.error}` : ''} / {attempt.model === codexChoice.id ? 'Subscription' : attempt.usage.cost === null ? 'Cost unknown' : `$${attempt.usage.cost.toFixed(6)}`}</small>{attempt.status === 'running' && <button className="text-button" onClick={() => void window.ada.cancelModel(attempt.id)}><Icon name="stop" />Stop</button>}</div>}
+      {attempt && <div className="model-test-output model-test-result" role="status"><p>{attempt.text || attempt.error || (typeof attempt.continuation?.refusal === 'string' ? attempt.continuation.refusal : attempt.status === 'running' ? 'Connecting…' : 'No text returned.')}</p><small>{modelChoices.find(choice => choice.id === attempt.model)?.name} / {attempt.status}{attempt.error && attempt.text ? `: ${attempt.error}` : ''} / {isCodexModel(attempt.model) ? 'Subscription' : attempt.usage.cost === null ? 'Cost unknown' : `$${attempt.usage.cost.toFixed(6)}`}</small>{attempt.status === 'running' && <button className="text-button" onClick={() => void window.ada.cancelModel(attempt.id)}><Icon name="stop" />Stop</button>}</div>}
     </div></Panel>}
     </AnimatePresence>
   </>;

@@ -84,14 +84,14 @@ export class CodexSession {
       if (turn.id === this.activeTurn) this.waiter?.resolve(result);
     }
   };
-  constructor(private readonly client: CodexClient) {
+  constructor(private readonly client: CodexClient, private readonly model = requestedCodexModel) {
     client.on('notification', this.notification); client.on('disconnect', this.onDisconnect);
   }
   start(cwd: string, instructions: string, tools: ToolSchema[], handler: ToolHandler, ephemeral = false) { return this.open(cwd, instructions, tools, handler, undefined, ephemeral); }
   resume(threadId: string, cwd: string, instructions: string, tools: ToolSchema[], handler: ToolHandler) { return this.open(cwd, instructions, tools, handler, threadId); }
   private async open(cwd: string, instructions: string, tools: ToolSchema[], handler: ToolHandler, resumeId?: string, ephemeral = false) {
     if (this.threadId) throw new Error('This Codex session already has a thread.');
-    const discovery = await discoverCodex(this.client);
+    const discovery = await discoverCodex(this.client, this.model);
     if (discovery.account !== 'chatgpt' || !discovery.listed || discovery.quota.ordinaryUsageAllowed === false) throw new Error('The requested Codex subscription route is unavailable.');
     const effective = record(await this.client.request('config/read', { includeLayers: false }));
     const config = record(effective.config);
@@ -117,13 +117,13 @@ export class CodexSession {
       this.toolCalls.set(key, { fingerprint, result });
       return result;
     });
-    const started = record(await this.client.request(resumeId ? 'thread/resume' : 'thread/start', { cwd, model: requestedCodexModel, modelProvider: 'openai',
+    const started = record(await this.client.request(resumeId ? 'thread/resume' : 'thread/start', { cwd, model: this.model, modelProvider: 'openai',
       ...(resumeId ? { threadId: resumeId } : { ephemeral, allowProviderModelFallback: false, environments: [], selectedCapabilityRoots: [],
         dynamicTools: tools.map(tool => ({ type: 'function', name: tool.function.name, description: tool.function.description, inputSchema: tool.function.parameters })) }),
       sandbox: 'read-only', approvalPolicy: 'never', baseInstructions: instructions, developerInstructions: '', config: overrides,
     }));
     const thread = record(started.thread);
-    if (started.model !== requestedCodexModel || started.modelProvider !== 'openai' || typeof thread.id !== 'string') throw new Error('Codex changed the requested route.');
+    if (started.model !== this.model || started.modelProvider !== 'openai' || typeof thread.id !== 'string') throw new Error('Codex changed the requested route.');
     if (ephemeral && (thread.ephemeral !== true || thread.path != null)) throw new Error('Codex did not confirm a temporary thread.');
     if (resumeId && thread.id !== resumeId) throw new Error('Codex resumed a different thread.');
     if (resumeId && Array.isArray(thread.turns) && thread.turns.some(value => record(value).status === 'inProgress')) throw new Error('Codex still has active work. Reconcile or interrupt that turn before resuming.');
@@ -140,7 +140,7 @@ export class CodexSession {
     // Reserve the session while turn/start is in flight; completion can arrive before its response.
     this.activeTurn = 'starting';
     try {
-      const response = record(await this.client.request('turn/start', { threadId: this.threadId, input: typeof text === 'string' ? [{ type: 'text', text }] : text, model: requestedCodexModel, effort: 'medium', serviceTierForTurn: 'default' }));
+      const response = record(await this.client.request('turn/start', { threadId: this.threadId, input: typeof text === 'string' ? [{ type: 'text', text }] : text, model: this.model, effort: 'medium', serviceTierForTurn: 'default' }));
       const turn = record(response.turn);
       if (typeof turn.id !== 'string') throw new Error('Codex returned no turn identity.');
       this.activeTurn = turn.id;
