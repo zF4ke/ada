@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { InputKnowledge, KnowledgeRevision, KnowledgeReference } from '../../../../packages/protocol/src/knowledge.ts';
-import { IconButton, InlineNotice } from './design-system/components.tsx';
+import { Icon, IconButton, InlineNotice } from './design-system/components.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
 import { Panel } from './design-system/panel.tsx';
 import './knowledge.css';
@@ -57,9 +57,12 @@ export function KnowledgeInspector({ id, sequence, onClose }: { id: string; sequ
         <article className="knowledge-entry"><div className="knowledge-caption"><span>Original <span className="knowledge-origin">{value.source.origin}</span></span><time>{new Date(value.source.recordedAt).toLocaleString()}</time></div>
           <p>{value.source.content.kind === 'source' ? value.source.content.text : ''}</p>
         </article>
-        <Disclosure title="Revision history" className="knowledge-history-disclosure"><KnowledgeHistory key={value.source.recordId} recordId={value.source.recordId} sequence={sequence} /></Disclosure>
-        <Disclosure title="Processing" className="knowledge-history-disclosure"><KnowledgeProcessing key={value.source.recordId} recordId={value.source.recordId} /></Disclosure>
-        <Disclosure title="Connections" className="knowledge-connections"><KnowledgeNeighborhoodView key={value.source.recordId} rootId={value.source.recordId} sequence={sequence} /></Disclosure>
+        <Disclosure title={<span className="section-card-title"><Icon name="history" />Revision history<small>Earlier versions of this source</small></span>}
+          className="knowledge-history-disclosure"><KnowledgeHistory key={value.source.recordId} recordId={value.source.recordId} sequence={sequence} /></Disclosure>
+        <Disclosure title={<span className="section-card-title"><Icon name="refresh" />Processing<small>Review and search status</small></span>}
+          className="knowledge-history-disclosure"><KnowledgeProcessing key={value.source.recordId} recordId={value.source.recordId} /></Disclosure>
+        <Disclosure title={<span className="section-card-title"><Icon name="connections" />Connections<small>Related memories and evidence</small></span>}
+          className="knowledge-connections"><KnowledgeNeighborhoodView key={value.source.recordId} rootId={value.source.recordId} sequence={sequence} /></Disclosure>
         {value.interpretations.map(record => <article className="knowledge-entry" key={record.recordId}>
           <div className="knowledge-caption"><span>{({ source: 'Source', statement: 'Interpretation', relationship: 'Relationship', experience: 'Experience', asset: 'Asset', group: 'Group' })[record.kind]}</span><span>Revision {record.number}</span></div>
           <Interpretation record={record} references={value.references ?? []} />

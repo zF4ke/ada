@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 
 const dataDirectory = await mkdtemp(join(tmpdir(), 'Ada desktop café '));
 const screenshotDirectory = resolve('tmp/desktop');
@@ -135,6 +136,29 @@ try {
   await page.getByRole('button', { name: 'Resume hiding when focus changes' }).click();
   await page.locator('.model-trigger').click();
   await page.getByRole('button', { name: 'Record shortcut to open Ada' }).click();
+  await page.getByRole('button', { name: 'Record shortcut to open Ada' }).evaluate(button => button.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', altKey: true, bubbles: true })));
+  await until(() => page.evaluate(async () => (await window.ada.state()).local.shortcut === 'Alt+Space'));
+  assert.equal(await desktop.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Alt+Space')), true);
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').hide());
+  const shortcutProbe = join(dataDirectory, 'alt-space.ps1');
+  await writeFile(shortcutProbe, `Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class AdaTestKeyboard {
+  [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+}
+'@
+[AdaTestKeyboard]::keybd_event(0x12,0,0,[UIntPtr]::Zero)
+[AdaTestKeyboard]::keybd_event(0x20,0,0,[UIntPtr]::Zero)
+[AdaTestKeyboard]::keybd_event(0x20,0,2,[UIntPtr]::Zero)
+[AdaTestKeyboard]::keybd_event(0x12,0,2,[UIntPtr]::Zero)
+`);
+  execFileSync('powershell.exe', ['-NoProfile', '-File', shortcutProbe]);
+  await until(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').isVisible()));
+  console.log('Alt+Space opened Ada from the desktop.');
+  await page.getByRole('button', { name: 'Record shortcut to open Ada' }).click();
+  await page.getByRole('button', { name: 'Record shortcut to open Ada' }).evaluate(button => button.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', metaKey: true, bubbles: true })));
+  await page.getByText('Windows-key shortcuts are reserved by Windows. Use Ctrl or Alt.', { exact: true }).waitFor();
   await page.keyboard.press('Control+Alt+F9');
   await until(() => page.evaluate(async () => (await window.ada.state()).local.shortcut === 'Control+Alt+F9'));
   assert.equal(await desktop.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Control+Alt+F9')), true);

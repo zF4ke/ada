@@ -29,7 +29,10 @@ let screenSharing: ReturnType<typeof attachScreenSharing> | undefined;
 const defaultShortcut = 'Control+Shift+Space';
 let shortcut = defaultShortcut;
 
-function show() { window?.show(); window?.focus(); }
+function show() {
+  if (window?.isMinimized()) window.restore();
+  window?.show(); window?.moveTop(); window?.focus();
+}
 async function hide() {
   try { await localState?.flush(); window?.hide(); }
   catch { show(); dialog.showErrorBox('Your latest input could not be saved', 'Ada will stay open. Try editing or saving your input again.'); }
@@ -139,9 +142,9 @@ async function main() {
   attachArtifactWindows(view, conversation, guard);
   const toggle = () => { if (view.isVisible() && (view.isFocused() || navigation.focused())) void hide(); else show(); };
   const registerShortcut = (accelerator: string) => {
-    if (!/^(?:(?:CommandOrControl|Control|Alt|Super|Shift)\+){1,4}(?:[A-Z0-9]|Space|F(?:[1-9]|1[0-2]))$/.test(accelerator) ||
-      !/(?:CommandOrControl|Control|Alt|Super)\+/.test(accelerator)) throw new Error('Use Ctrl, Alt, or Windows with a letter, number, Space, or F key.');
-    if (accelerator === 'Super+Space') throw new Error('Windows+Space switches keyboard languages. Choose another shortcut.');
+    if (accelerator.includes('Super+')) throw new Error('Windows-key shortcuts are reserved by Windows. Use Ctrl or Alt.');
+    if (!/^(?:(?:CommandOrControl|Control|Alt|Shift)\+){1,4}(?:[A-Z0-9]|Space|F(?:[1-9]|1[0-2]))$/.test(accelerator) ||
+      !/(?:CommandOrControl|Control|Alt)\+/.test(accelerator)) throw new Error('Use Ctrl or Alt with a letter, number, Space, or F key.');
     if (!globalShortcut.register(accelerator, toggle)) throw new Error('Windows or another app is using that shortcut. Choose another.');
   };
   try { registerShortcut(shortcut); }
@@ -175,6 +178,7 @@ async function main() {
   navigation.rail.on('focus', () => clearTimeout(blurTimer));
   await view.loadURL('ada://app/index.html');
   show();
+  if (process.argv.includes('--show-after-setup')) setTimeout(show, 700);
   conversation.start();
 }
 export async function restartDesktop() {
@@ -186,7 +190,10 @@ export async function restartDesktop() {
 export let desktopReady: Promise<void> = Promise.resolve();
 if (!ownsInstance) app.quit();
 else {
-  app.on('second-instance', show);
+  app.on('second-instance', (_event, commandLine) => {
+    show();
+    if (commandLine.includes('--show-after-setup')) setTimeout(show, 700);
+  });
   app.on('activate', show);
   app.on('window-all-closed', () => { /* The tray owns desktop lifetime. */ });
   app.on('before-quit', event => {

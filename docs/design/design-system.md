@@ -33,7 +33,7 @@ Future model selection, tools, and artifact views should feel related through th
 | Content rows | Fine horizontal dividers and a subtle hover fill | Separates adjacent messages without a card around each |
 | Primary control | Muted pale teal glass highlight | Identifies the immediate action |
 
-Use translucency once at the window boundary. Avoid stacking reflective cards, blurred backgrounds, and bordered disclosures inside settings. Group controls by task, keep secondary configuration collapsed, and show a technical value only where it helps a choice. On narrow windows, each model stays one compact row: identity and a small index label at left, price at right.
+Use translucency once at the window boundary. Give major settings sections a quiet dark ground, a small bare icon, and a clear title. Separate nested controls with spacing and a single fine rule. Avoid icon boxes, reflective cards, and repeated borders at every level. Keep secondary configuration collapsed, and show a technical value only where it helps a choice. On narrow windows, each model stays one compact row: identity and a small index label at left, price at right.
 
 **One owner draws the outside edge.** Windows owns native-window corners, outline, clipping, and shadow. The renderer paints to the client edges and adds no competing outer radius, border, or inset perimeter shadow. A previous 12px CSS frame inside the native rounded frame produced the visible doubled corner and exposed crescents. Native sizing must include the difference between client and outer bounds.
 
@@ -78,6 +78,7 @@ Teal is the restrained action accent. Warning and danger colors are reserved for
 | `IconButton` | Required accessible label, quiet or primary treatment, stable square hit target, explicit hover/press/focus/disabled states |
 | `MessageRow` | Readable content column, shared receipt/action slot, clear divider, brief arrival transition |
 | `Disclosure` | Full-width label with a right chevron, spring expansion, inert closing content, stable focus |
+| `section-card` | One quiet boundary for a major settings section; icons sit directly beside titles without a second box |
 | `SelectField` | Label above a 36px control, 12px inner side padding, separate arrow, keyboard and typeahead support |
 | `Panel` | Shared enter/exit motion; native geometry still owns window height |
 | `InlineNotice` | Relevant warning or error with a useful recovery action when one exists |
@@ -99,13 +100,13 @@ The top input is the entry point. History grows below it, then scrolls within a 
 
 Native content expansion uses one retargetable height spring, currently stiffness 420 and damping 38 with unit mass. Retarget from the current position and velocity. Preserve the top input's position unless fitting within the display requires movement. User resizing takes priority. Stop animation work while hidden.
 
-After a manual resize, the current view fills the chosen client height. The model panel and conversation own their scrolling. Do not put a fixed height cap on content inside a larger window; cap only the automatic window-size request. Keep intrinsic content measurements separate from the stretched layout to avoid resize feedback. Dismissing the window returns it to automatic sizing for the next opening. Nested notices align with the content inset of their parent rather than adding the global inset a second time.
+After a manual resize, the current view fills the chosen client height. The model panel and conversation own their scrolling. A hidden conversation must use `display: none` even though its visible layout uses flex. Do not put a fixed height cap on content inside a larger window; cap only the automatic window-size request. Keep intrinsic content measurements separate from the stretched layout to avoid resize feedback. Dismissing the window returns it to automatic sizing for the next opening. Nested notices align with their section edge rather than adding the global inset a second time.
 
 Renderer baselines are 140ms for control feedback, 180ms for hover, 220ms for press response, and 320ms for content arrival. Use transform and opacity for local effects. Messages enter by 6px and fade in; buttons compress slightly under a press. Stable keyed content must not replay its arrival animation on every update.
 
 Panels and disclosures use the shared renderer spring, stiffness 420 and damping 34. Panels enter by 8px and fade in over 180ms; they leave by 4px over 120ms before unmounting. Their composer stays mounted and stationary. A single shared selection highlight travels between model rows. The panel background tint changes over 280ms. Disclosures animate measured height and use `overflow: clip`, not a hidden scroll container: focusing a field during expansion must not scroll away its labels. Closing content is inert.
 
-Dropdowns use the shared `SelectField`, with Radix handling keyboard focus, typeahead and viewport collisions. The menu opens from its trigger with a 260ms scale/fade and closes in 120ms. Leave at least 12px between the arrow and the control edge, independently of the text length. Preserve the same spacing on the menu items. Escape first closes the dropdown and restores its trigger focus; another Escape can close the surrounding panel. Reduced motion disables these animations.
+Dropdowns use the shared `SelectField`, with Radix handling keyboard focus, typeahead and viewport collisions. The menu uses an opaque raised charcoal surface so it reads as a menu against the black panel. Options retain their leading icon and a separate selected check. The menu opens from its trigger with a 260ms scale/fade and closes in 120ms. Leave at least 12px between the arrow and the control edge, independently of the text length. Preserve the same spacing on the menu items. Escape first closes the dropdown and restores its trigger focus; another Escape can close the surrounding panel. Reduced motion disables these animations.
 
 Use motion to communicate expansion, arrival, dismissal, or direct manipulation. Avoid idle shimmer, repeated wobble, and effects added solely to make a view busier. Reduced motion skips spatial transitions while keeping all functions available. Exact tuning remains subject to owner use and Windows performance checks.
 
@@ -117,7 +118,8 @@ Use sentence case, direct labels, and concrete errors. "Message Ada…", "Retry"
 
 Keep the model list to identity, intelligence and price. Show the intelligence score actually reported by OpenRouter even when optional benchmark metadata is absent. Use a dash only when no score is published. Put the source in a short tooltip; do not invent a version or imply Ada measured the provider. State USD per million input/output tokens once in the column heading. Zero prices stay explicit zeroes; unavailable prices are not zero. Do not add a separate score/pricing explanation section.
 
-Opening the picker refreshes metadata. Focusing or clicking the composer closes it with its exit animation; omit separate Refresh and close buttons. Separate section dividers from rounded hover backgrounds by 8px. Label semantic retrieval as "Memory search", explain it with "Find memories by meaning", and put the embedding model, provider and dimensions under "Advanced search settings".
+Opening the picker refreshes metadata. Focusing or clicking the composer closes it with its exit animation; omit separate Refresh and close buttons. The picker replaces the chat while open. Put memory search, provider connection, and keyboard shortcut in separate section cards, with the shortcut after the connection. Leave at least 12px between an action row and the next nested disclosure. Label semantic retrieval as "Memory search", explain it with "Find memories by meaning", and put the embedding model, provider and dimensions under "Advanced search settings".
+Source details use the same bare icons and spacing, but their disclosures sit in the reading flow with fine separators. A border around each source-detail disclosure would make the page look like stacked settings cards.
 
 Show information when it helps the owner decide or act. Keep technical explanations in deliberate disclosure, diagnostics, or documentation. Remove permanent implementation caveats and redundant shortcut instructions from routine UI. Keep accessible labels and keyboard support even when visible labels are unnecessary.
 
@@ -149,6 +151,7 @@ Disclosure springs measure their content with ResizeObserver so asynchronous res
 Replies appear below the source they answer, with a small Ada label and the same text measure as other messages. Quiet capture adds no empty reply or placeholder. Interpretation failures explain the problem beside a Retry action. The saved checkmark always means receipt, independently of handling.
 
 Ada hides to the tray when focus moves to another app. The pin control keeps the launcher visible and on top while working with another window. Dropping local files adds their paths to the draft for review before sending. Hiding preserves the draft and current view. The model settings panel records a replacement global shortcut from the next supported key combination.
+Windows-key combinations cannot be used for Ada's global shortcut. Explain the conflict beside the recorder when someone tries one, and keep recording so they can press another combination.
 
 The app, executable and tray use the original lowercase `a` in `apps/desktop/assets/ada.svg`. Keep its open bowl, rounded stem and restrained mint glass treatment. Do not replace it with a capital letter or reintroduce a logo inside the composer. `scripts/build-icons.mjs` produces the PNG and multi-size Windows ICO assets from the vector.
 

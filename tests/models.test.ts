@@ -135,6 +135,13 @@ test('embeddings are reordered by index, bound to a generation, and reject inval
     await assert.rejects(() => new OpenRouter(async () => Response.json({ model: request.model, data })).embed(request, 'fixture-key', new AbortController().signal));
   }
 });
+test('embedding responses accept OpenRouter provider-normalized model names', async () => {
+  const request = { model: 'openai/text-embedding-3-small', input: ['a'], dimensions: 2, generation: 'index-v1', provider: {} };
+  const adapter = new OpenRouter(async () => Response.json({ model: 'text-embedding-3-small', data: [{ index: 0, embedding: [1, 2] }] }));
+  assert.deepEqual((await adapter.embed(request, 'fixture-key', new AbortController().signal)).vectors, [[1, 2]]);
+  const wrong = new OpenRouter(async () => Response.json({ model: 'different-embedding-model', data: [{ index: 0, embedding: [1, 2] }] }));
+  await assert.rejects(() => wrong.embed(request, 'fixture-key', new AbortController().signal), /did not match/);
+});
 test('a short embedding batch retries per item and names the failing input', async () => {
   const request = { model: 'openai/text-embedding-3-small', input: ['a', 'b'], dimensions: 2, generation: 'index-v1', provider: {} };
   const calls: string[][] = [];

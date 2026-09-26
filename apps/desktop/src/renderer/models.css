@@ -28,15 +28,13 @@
 .model-price { text-align: right; }
 .model-name { overflow-wrap: anywhere; }
 .model-identity { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.model-details { margin: var(--space-3) 0 0; padding-top: var(--space-2); border-top: 1px solid var(--border-divider); overflow-wrap: anywhere; }
+.model-details { overflow-wrap: anywhere; }
 .model-setting { margin: var(--space-3) var(--space-3) 0; max-width: 240px; }
-.model-shortcut { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin: var(--space-3); color: var(--text-body); font-size: var(--text-status-size); }
-.model-shortcut > span { display: inline-flex; align-items: center; gap: 8px; }
-.model-shortcut > span .ui-icon { width: 15px; height: 15px; color: var(--text-success); }
+.model-shortcut { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: 10px 12px; color: var(--text-body); font-size: var(--text-status-size); }
 .model-shortcut button[aria-pressed=true] { border-color: var(--selection-border); background: var(--selection-fill); color: var(--text-primary); }
-.shortcut-help { margin: 0 var(--space-3) var(--space-3); color: var(--text-muted); font-size: var(--text-meta-size); }
+.shortcut-help { grid-column: 1 / -1; margin: 0 0 2px 28px; color: var(--text-muted); font-size: var(--text-meta-size); }
+.model-shortcut .inline-notice { grid-column: 1 / -1; margin: 0; }
 .model-details:first-of-type { margin-top: var(--space-3); }
-.connection-title { display: flex; align-items: center; gap: var(--space-2); }
 .model-account { margin: 0; font-size: var(--text-status-size); }
 .model-account label { display: flex; align-items: center; gap: var(--space-2); }
 .model-account > div { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
@@ -46,11 +44,19 @@
 .model-test > span, .model-test-output small { font-size: var(--text-meta-size); color: var(--text-muted); }
 .model-test-output { padding: var(--space-2) 0; font-size: var(--text-status-size); white-space: pre-wrap; }
 .embedding-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(112px, .65fr); gap: var(--space-3); margin: var(--space-4) 0; }
-.embedding-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; margin: var(--space-4) 0; }
-.setting-summary { display: flex; justify-content: space-between; gap: var(--space-4); color: var(--text-body); }
-.setting-summary > :last-child { color: var(--text-muted); font-size: var(--text-meta-size); }
+.embedding-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; margin: var(--space-4) 0 var(--space-5); }
 .setting-detail { color: var(--text-muted); font-size: var(--text-meta-size); }
-.embedding-settings .disclosure-content > .disclosure { margin: 8px 0 0; border-top: 1px solid var(--border-divider); }
+.nested-setting-title { display: inline-flex; align-items: center; gap: 8px; }
+.nested-setting-title > .ui-icon { width: 14px; height: 14px; color: var(--text-success); }
+.embedding-settings .disclosure-content > .disclosure { margin: 16px 0 0; padding-top: 8px; border-top: 1px solid var(--border-divider); }
+.embedding-settings .disclosure-content > .disclosure > .disclosure-trigger { padding-inline: 0; }
+.embedding-settings .disclosure-content > .disclosure > .disclosure-clip > .disclosure-content { padding: 6px 0 4px; }
+.embedding-problems { border-color: #efb5a326 !important; }
+.embedding-problems .nested-setting-title > .ui-icon { color: var(--text-danger); }
+.embedding-problem-list { padding-left: 10px; border-left: 1px solid #f4aaa42b; }
+.embedding-advanced .select-trigger { border-color: #d7e5e21c; background: #111619; }
+.embedding-advanced .select-trigger:hover:enabled, .embedding-advanced .select-trigger[data-state=open] { background: #161d20; }
+.embedding-rebuild { margin-top: var(--space-4) !important; }
 .embedding-settings .inline-notice { margin: 12px 0; }
 @media (max-width: 500px) {
   .model-column-head, .model-option { grid-template-columns: minmax(0,1fr) auto; gap: var(--space-2); }
@@ -68,3 +74,8 @@
 .connection-policy { margin: var(--space-2) -12px 0; }
 .policy-original { white-space: pre-wrap; }
 .model-test-result { margin: var(--space-2) var(--space-3) 0; border-top: 1px solid var(--border-divider); }
+@media (max-width: 430px) {
+  .embedding-fields { grid-template-columns: 1fr; }
+  .model-shortcut { grid-template-columns: 1fr; }
+  .model-shortcut > button { justify-self: start; margin-left: 28px; }
+}

@@ -9,8 +9,9 @@
 .task-target { display: flex; align-items: center; gap: var(--space-2); margin: 0 var(--space-6) var(--space-3); color: var(--text-muted); font-size: var(--text-meta-size); }
 .task-target > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .task-target .icon-button { flex-shrink: 0; width: 24px; height: 24px; margin-left: auto; }
-.thinking-row { overflow: hidden; }
-.thinking-row > div { display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 10px var(--space-6); border-top: 1px solid var(--border-divider); font-size: var(--text-status-size); line-height: 20px; }
+.thinking-row { overflow: hidden; border-top: 1px solid var(--border-divider); }
+.thinking-row:last-child { display: flex; flex: 1 0 84px; align-items: center; }
+.thinking-row > div { display: flex; width: 100%; align-items: center; gap: 9px; min-height: 42px; padding: 10px var(--space-6); font-size: var(--text-status-size); line-height: 20px; }
 .thinking-mark { display: grid; flex: 0 0 18px; width: 18px; height: 20px; place-items: center; color: var(--text-success); }
 .thinking-mark .ui-icon { width: 16px; height: 16px; animation: thinking-spark 2.8s ease-in-out infinite; }
 .thinking-label { color: #a8b4b3; background: linear-gradient(100deg, #a8b4b3 30%, #effff8 50%, #a8b4b3 70%); background-size: 250% 100%; background-position: 100% 0; background-clip: text; -webkit-text-fill-color: transparent; animation: thinking-sheen 2.8s ease-in-out infinite; }

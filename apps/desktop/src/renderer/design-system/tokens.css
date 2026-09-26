@@ -20,7 +20,11 @@
   --surface-row: #090b0c24;
   --surface-row-hover: #e4f0ff07;
   --surface-panel: #090b0cfa;
-  --shadow-menu: 0 8px 24px #080d1860;
+  --surface-section: #ffffff04;
+  --surface-menu: #161b1d;
+  --border-section: #d7e5e214;
+  --border-menu: #c8e4df30;
+  --shadow-menu: 0 12px 28px #000000a6;
   --surface-field: #00000015;
   --selection-fill: #83dfd519;
   --selection-border: #9ce7dd38;

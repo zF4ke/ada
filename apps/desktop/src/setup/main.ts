@@ -38,7 +38,8 @@ export async function openSetup() {
   ipcMain.handle('setup:close', () => { if (!working) app.quit(); });
   ipcMain.handle('setup:open', () => {
     if (!installed) return;
-    spawn(join(target, 'Ada.exe'), [], { cwd: target, detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    view.hide();
+    spawn(join(target, 'Ada.exe'), ['--show-after-setup'], { cwd: target, detached: true, stdio: 'ignore', windowsHide: true }).unref();
     app.quit();
   });
   ipcMain.handle('setup:install', async () => {

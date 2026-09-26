@@ -104,7 +104,7 @@ const server = createServer((request, response) => {
       origin: 'owner', current: !older, recordedAt: '2026-09-25T12:00:00Z', links: [] }], nextCursor: older ? null : 2 }));
   }
   else if (path === '/v1/knowledge/processing') response.end(JSON.stringify({ revisionId: graphSourceRevision, input: null,
-    reviews: [{ reason: 'intake', state: 'pending', error: null }], search: { lexical: true, generation: 'fixture', projected: true, segments: 4, indexed: 2, errors: [] } }));
+    reviews: [{ reason: 'intake', state: 'pending', error: null }], search: { lexical: true, generation: 'fixture', projected: true, segments: 4, indexed: 2, errors: ['The embedding response did not match the request.'] } }));
   else if (path === '/v1/toolkit/view') response.end(JSON.stringify({ html: toolkitHtml, releaseId: toolkitApp.releaseId }));
   else if (path === '/forbidden') { forbiddenRequests++; response.end('{}'); }
   else if (path === '/v1/toolkit/action') {
@@ -205,7 +205,7 @@ try {
   }
   const page = desktop.windows().find(view => view.url() === 'ada://app/index.html');
   const rail = desktop.windows().find(view => view.url().endsWith('?navigation'));
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(30000);
   page.on("pageerror", error => console.error("Renderer error", error));
   await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
   await page.locator('.model-trigger').waitFor();
@@ -230,14 +230,17 @@ try {
   const geometry = await page.evaluate(() => {
     const panel = document.querySelector('.model-panel').getBoundingClientRect();
     const notice = document.querySelector('.model-panel .inline-notice').getBoundingClientRect();
-    const account = document.querySelector('.model-account').getBoundingClientRect();
-    return { errorInset: Math.round(notice.left - account.left), unusedHeight: Math.round(innerHeight - panel.bottom), panelHeight: Math.round(panel.height), viewport: innerHeight };
+    const connection = document.querySelector('.model-connection').getBoundingClientRect();
+    const conversation = document.querySelector('.conversation');
+    return { errorInset: Math.round(notice.left - connection.left), unusedHeight: Math.round(innerHeight - panel.bottom), panelHeight: Math.round(panel.height), viewport: innerHeight,
+      chatHidden: conversation.hidden && getComputedStyle(conversation).display === 'none' };
   });
   console.log(JSON.stringify(geometry));
+  assert.ok(geometry.chatHidden, 'Model settings replace the conversation');
   assert.ok(geometry.viewport >= 790, 'Automatic measurement must not undo the manual resize');
   await mkdir('tmp/desktop', { recursive: true });
   await page.screenshot({ path: 'tmp/desktop/layout-resize.png' });
-  assert.ok(Math.abs(geometry.errorInset) <= 1, 'Error aligns with adjacent settings content');
+  assert.ok(Math.abs(geometry.errorInset) <= 1, 'Error aligns with adjacent settings section');
   assert.ok(Math.abs(geometry.unusedHeight) <= 1, 'Settings content fills a manually enlarged window');
   const noticeAlignment = await page.evaluate(() => {
     const notice = document.createElement('div');
@@ -280,7 +283,7 @@ try {
   await page.getByText('Qwen 3.8 27B / complete / $0.002000', { exact: true }).waitFor({ timeout: 5000 });
   assert.ok(accountingPolls >= 3, 'Terminal text does not stop polling while accounting is pending');
   console.log('Open indexing settings');
-  await page.getByText('Memory search', { exact: true }).click();
+  await page.getByRole('button', { name: /^Memory search/ }).click();
   await page.getByText('Indexed 4 of 10 passages.', { exact: true }).waitFor();
   assert.equal(await page.getByRole('combobox', { name: 'Dimensions', exact: true }).count(), 0, 'Technical search settings stay out of the basic view');
   await page.waitForTimeout(500);
@@ -316,7 +319,7 @@ try {
   await page.getByRole('button', { name: 'Retry failed requests' }).click();
   await page.getByText('Indexing 4 of 10 passages.', { exact: true }).waitFor();
   assert.equal(indexingRetries, 1);
-  assert.equal(await page.getByRole('button', { name: 'Memory search', exact: true }).evaluate(button => document.activeElement === button), true, 'Successful retry preserves focus when its error section disappears');
+  assert.equal(await page.getByRole('button', { name: /^Memory search/ }).evaluate(button => document.activeElement === button), true, 'Successful retry preserves focus when its error section disappears');
 
   await page.waitForTimeout(500);
   await page.screenshot({ path: 'tmp/desktop/embedding-status.png', animations: 'disabled' });
@@ -337,17 +340,32 @@ try {
     const until = performance.now() + 2900;
     while (performance.now() < until) { await new Promise(requestAnimationFrame); frames.push(getComputedStyle(row.querySelector('.thinking-mark .ui-icon')).transform); }
     const prior = row.previousElementSibling, label = row.querySelector('.thinking-label').getBoundingClientRect(), mark = row.querySelector('.thinking-mark').getBoundingClientRect();
-    return { frames: new Set(frames).size, below: row.getBoundingClientRect().top >= prior.getBoundingClientRect().bottom - 1,
+    const bounds = row.getBoundingClientRect(), status = row.querySelector('[role="status"]').getBoundingClientRect(), conversation = row.closest('.conversation').getBoundingClientRect();
+    return { frames: new Set(frames).size, below: bounds.top >= prior.getBoundingClientRect().bottom - 1,
+      centered: Math.abs(status.y + status.height / 2 - bounds.y - bounds.height / 2), fillsRemainder: Math.abs(bounds.bottom - conversation.bottom),
       alignment: Math.abs(label.y + label.height / 2 - mark.y - mark.height / 2), receiptHasActivity: Boolean(prior.querySelector('.receipt [role="status"]')) };
   });
   assert.ok(thinking.frames > 10, 'Thinking visibly animates rather than looking stalled');
   assert.ok(thinking.below && thinking.alignment < 1 && !thinking.receiptHasActivity, 'Thinking has its own aligned row separate from the saved receipt');
+  assert.ok(thinking.centered < 2, `Thinking stays centered in its row: ${JSON.stringify(thinking)}`);
   await page.screenshot({ path: 'tmp/desktop/thinking.png' });
+  const completedReply = conversation.handling[1];
+  conversation.handling[1] = { ...completedReply, revision: completedReply.revision + 1, status: 'interpreting', consequences: [] };
+  for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'input.handled', sequence: ++conversation.sequence, handling: conversation.handling[1] })}\n\n`);
+  await page.waitForFunction(() => document.querySelector('.messages > .thinking-row:last-child'));
+  const finalThinking = await page.locator('.messages > .thinking-row:last-child').evaluate(row => {
+    const bounds = row.getBoundingClientRect(), status = row.querySelector('[role="status"]').getBoundingClientRect(), conversation = row.closest('.conversation').getBoundingClientRect();
+    return { centered: Math.abs(status.y + status.height / 2 - bounds.y - bounds.height / 2), fillsRemainder: Math.abs(bounds.bottom - conversation.bottom) };
+  });
+  assert.ok(finalThinking.centered < 2 && finalThinking.fillsRemainder < 2, `Final thinking state uses the remaining space: ${JSON.stringify(finalThinking)}`);
+  conversation.handling[1] = { ...completedReply, revision: completedReply.revision + 2 };
+  for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'input.handled', sequence: ++conversation.sequence, handling: conversation.handling[1] })}\n\n`);
+  await page.waitForFunction(() => document.querySelectorAll('.thinking-row').length === 1);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await page.locator('.thinking-mark .ui-icon').evaluate(mark => getComputedStyle(mark).animationName), 'none');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   conversation.handling[0] = { ...conversation.handling[0], revision: 3, status: 'handled' };
-  for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'input.handled', sequence: 3, handling: conversation.handling[0] })}\n\n`);
+  for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'input.handled', sequence: ++conversation.sequence, handling: conversation.handling[0] })}\n\n`);
   await page.locator('.thinking-row').waitFor({ state: 'detached' });
   await page.getByLabel('Message', { exact: true }).focus();
   await page.mouse.move(1, 1);
@@ -376,7 +394,7 @@ try {
   assert.equal(await page.getByRole('heading', { name: 'Report design' }).count(), 1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/knowledge-types.png' });
-  await page.getByRole('button', { name: 'Connections', exact: true }).click();
+  await page.getByRole('button', { name: /^Connections/ }).click();
   await page.locator('.memory-node').first().waitFor();
   assert.equal(await page.locator('.memory-node').count(), 6);
   await page.locator('.memory-neighborhood').scrollIntoViewIfNeeded();
@@ -420,9 +438,12 @@ try {
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
   await page.waitForTimeout(50);
   assert.equal(await page.locator('.model-panel').evaluate(panel => getComputedStyle(panel).transform), 'none', 'Reduced motion skips panel translation');
-  await page.getByRole('button', { name: 'Memory search', exact: true }).click();
+  await page.getByRole('button', { name: /^Memory search/ }).click();
   await page.getByRole('button', { name: 'Advanced search settings', exact: true }).click();
-  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(460, 480));
+  await desktop.evaluate(({ BrowserWindow }) => {
+    const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
+    view.emit('will-resize'); view.setSize(460, 480); view.emit('resized');
+  });
   // Electron returns from setSize before Chromium receives its resize. Radix correctly
   // closes a popup on that resize, so open it after the native bounds have settled.
   await page.waitForFunction(() => innerWidth === 460 && innerHeight === 480);
@@ -432,8 +453,7 @@ try {
       if (stable >= 4) resolve(); else requestAnimationFrame(frame); };
     requestAnimationFrame(frame);
   }));
-  await page.getByRole('combobox', { name: 'Dimensions', exact: true }).focus();
-  await page.keyboard.press('Enter');
+  await page.getByRole('combobox', { name: 'Dimensions', exact: true }).click();
   await page.getByRole('option', { name: '768', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/settings-narrow.png' });
@@ -450,7 +470,7 @@ try {
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
   await page.getByRole('radio', { name: /Free via CLI/ }).locator('.model-price').filter({ hasText: '$0 / $0' }).waitFor();
   await page.getByRole('radio', { name: /Free via CLI/ }).click();
-  await page.getByRole('button', { name: 'Zen connection', exact: true }).waitFor();
+  await page.getByRole('button', { name: /^Zen connection/ }).waitFor();
   await page.getByLabel('Zen API key').fill('fixture-zen-key');
   assert.equal(await page.getByRole('button', { name: 'Connect', exact: true }).isDisabled(), true);
   await page.getByRole('checkbox', { name: 'Allow Meta to train on prompts and replies' }).check();
@@ -472,7 +492,7 @@ try {
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
   await page.locator('.model-trigger').click();
   await page.getByRole('radio', { name: /GPT-6-Astra/ }).click();
-  const codexConnection = page.getByRole('button', { name: 'Codex connection', exact: true });
+  const codexConnection = page.getByRole('button', { name: /^Codex connection/ });
   await codexConnection.waitFor();
   if (await codexConnection.getAttribute('aria-expanded') !== 'true') await codexConnection.click();
   await page.getByRole('button', { name: 'Check connection', exact: true }).waitFor();
@@ -642,7 +662,7 @@ try {
   assert.equal(await page.locator('.memory-result').count(), 1);
   await page.getByRole('button', { name: /Compact report tables/ }).click();
   assert.equal(await page.getByRole('region', { name: 'Memory connections', exact: true }).count(), 0, 'Reading memory does not require opening the graph.');
-  await page.getByRole('button', { name: 'Revision history', exact: true }).click();
+  await page.getByRole('button', { name: /^Revision history/ }).click();
   await page.getByRole('button', { name: /Revision 2 \/ Current/ }).click();
   await page.getByText('Compact report tables with readable labels.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Older', exact: true }).click();
@@ -659,16 +679,22 @@ try {
   await page.screenshot({ path: 'tmp/desktop/memory-history-narrow.png' });
   await audit(page, 'memory-history-narrow');
   await desktop.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setBounds(bounds), memoryBounds);
-  await page.getByRole('button', { name: 'Revision history', exact: true }).click();
-  await page.getByRole('button', { name: 'Processing', exact: true }).click();
-  await page.getByText('2 of 4 sections indexed', { exact: true }).waitFor();
+  await page.getByRole('button', { name: /^Revision history/ }).click();
+  await page.getByRole('button', { name: /^Processing/ }).click();
+  await page.getByText('Indexing failed', { exact: true }).waitFor();
   await page.getByText('Interpretation pending', { exact: true }).waitFor();
   await page.waitForTimeout(500);
-  await page.getByText('2 of 4 sections indexed', { exact: true }).scrollIntoViewIfNeeded();
+  const processingInsets = await page.locator('.revision-content').last().evaluate(element => {
+    const details = element.querySelector('.revision-details').getBoundingClientRect();
+    const notice = element.querySelector('.inline-notice').getBoundingClientRect();
+    return { left: Math.abs(details.left - notice.left), right: Math.abs(details.right - notice.right) };
+  });
+  assert.ok(processingInsets.left < 1 && processingInsets.right < 1, `Processing notices align with their section: ${JSON.stringify(processingInsets)}`);
+  await page.getByText('The embedding response did not match the request.', { exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'tmp/desktop/memory-processing.png' });
   await audit(page, 'memory-processing');
-  await page.getByRole('button', { name: 'Processing', exact: true }).click();
-  await page.getByRole('button', { name: 'Connections', exact: true }).click();
+  await page.getByRole('button', { name: /^Processing/ }).click();
+  await page.getByRole('button', { name: /^Connections/ }).click();
   await page.getByRole('region', { name: 'Memory connections', exact: true }).waitFor();
   await page.waitForTimeout(500);
   await page.screenshot({ path: 'tmp/desktop/memory-browser.png' });

@@ -138,7 +138,9 @@ export class OpenRouter {
       });
       if (!response.ok) throw responseError(response.status);
       const body = object(await response.json());
-      if (body.error || body.model !== request.model || !Array.isArray(body.data)) throw new ModelError('invalid_embedding', 'The embedding response did not match the request.');
+      const responseModel = body.model;
+      const acceptedModels = new Set([request.model, request.model.split('/').at(-1)]);
+      if (body.error || typeof responseModel !== 'string' || !acceptedModels.has(responseModel) || !Array.isArray(body.data)) throw new ModelError('invalid_embedding', 'The embedding response did not match the request.');
       const vectors: number[][] = Array.from({ length: input.length });
       for (const raw of body.data) {
         const row = object(raw), index = row.index, vector = row.embedding;

@@ -15,7 +15,10 @@
 .knowledge-references { padding-left: var(--space-4); line-height: var(--line-body); overflow-wrap: anywhere; }
 .knowledge-references li { margin: var(--space-2) 0; }
 .knowledge-references small { display: block; color: var(--text-muted); }
-.knowledge-connections { margin: 0 var(--space-3); }
+.knowledge-connections { margin: var(--space-3); }
+.knowledge-panel-content > .disclosure { padding-top: 8px; border-top: 1px solid var(--border-divider); }
+.knowledge-panel-content > .disclosure > .disclosure-trigger { padding-inline: 12px; }
+.knowledge-panel-content > .disclosure > .disclosure-clip > .disclosure-content { padding-inline: 12px; }
 .knowledge-delete-action, .knowledge-deletion { padding: var(--space-4) var(--space-6); border-top: 1px solid var(--border-divider); }
 .knowledge-deletion { font-size: var(--text-meta-size); line-height: var(--line-body); }
 .knowledge-deletion h3 { margin: 0 0 12px; color: var(--text-primary); font-size: var(--text-body-size); }

@@ -9,6 +9,7 @@
 .revision-heading time { color: var(--text-muted); font-size: var(--text-meta-size); font-weight: 400; }
 .revision-pagination { display: flex; justify-content: space-between; gap: 16px; padding-top: 12px; }
 .revision-content blockquote { margin: 8px 0; padding-left: 12px; border-left: 2px solid var(--border-divider); color: var(--text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.revision-content > .inline-notice { margin: 12px 0 0; }
 .memory-record-details { padding: 4px 12px 16px; }
 .memory-record-details > .disclosure { margin-top: 8px; }
-.knowledge-history-disclosure { margin: 0 12px 12px; }
+.knowledge-history-disclosure { margin: 12px; }
