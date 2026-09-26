@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import './build-installer-art.mjs';
 
 // Unsigned per-user installer. Requires NSIS 3 (winget install NSIS.NSIS).
 // Produces release/Ada-Setup-<version>.exe from the packaged release/Ada folder.
@@ -29,6 +30,8 @@ execFileSync(makensis, [
   `/DVERSION=${version}`,
   `/DSOURCE=${resolve('release/Ada')}`,
   `/DICON=${resolve('apps/desktop/assets/ada.ico')}`,
+  `/DSIDEBAR=${resolve('apps/desktop/assets/installer-sidebar.bmp')}`,
+  `/DHEADER=${resolve('apps/desktop/assets/installer-header.bmp')}`,
   `/DSTOPPER=${resolve('dist/server/stop-server.cjs')}`,
   `/DOUT=${resolve('release')}`,
   `scripts\\Ada.nsi`,

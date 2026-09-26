@@ -183,3 +183,7 @@ The send button uses a flat pale teal fill with only a subtle highlight on hover
 Errors use the shared `InlineNotice` with a muted tinted ground, a compact symbol, readable text, and an adjacent recovery action when available. Conversation interpretation failures use the same treatment. Loading retains a compact activity row whose dots move only while work is pending. All effects stop under reduced motion.
 
 The shortcut recorder accepts Windows-key combinations where Electron can register them. Windows+Space belongs to Windows language switching, so show that conflict during recording and keep the previous shortcut. Registration failures leave the stored shortcut unchanged and give a specific error.
+
+## Installer, 2026-09-26
+
+The Windows installer uses Ada's existing per-user NSIS update path with a custom dark sidebar and a light header. The artwork uses the same lowercase `a` as the desktop app. Keep welcome, progress and finish; omit a directory choice because this installer always writes to `%LOCALAPPDATA%\Ada\app`. The branded bitmaps come from `scripts/build-installer-art.mjs`. The welcome and finish copy states what will happen and where owner data remains. Preserve the graceful server shutdown and the refusal to overwrite a running desktop.

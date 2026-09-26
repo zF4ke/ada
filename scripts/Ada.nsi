@@ -1,5 +1,5 @@
 ; Ada per-user installer. Built by scripts/build-installer.mjs, which defines
-; VERSION (package.json), SOURCE (release/Ada) and ICON (apps/desktop/assets/ada.ico).
+; VERSION, SOURCE, ICON, SIDEBAR and HEADER come from build-installer.mjs.
 ; Per-user install under %LOCALAPPDATA%\Ada\app: no elevation, no admin rights.
 ; Owner data lives in %LOCALAPPDATA%\Ada itself and is never touched or removed.
 !include "MUI2.nsh"
@@ -14,8 +14,23 @@ Icon "${ICON}"
 UninstallIcon "${ICON}"
 
 !define MUI_ABORTWARNING
+!define MUI_BGCOLOR F5F8F8
+!define MUI_TEXTCOLOR 1D3035
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${SIDEBAR}"
+!define MUI_WELCOMEFINISHPAGE_BITMAP_STRETCH AspectFitHeight
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${SIDEBAR}"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP_STRETCH AspectFitHeight
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_RIGHT
+!define MUI_HEADERIMAGE_BITMAP "${HEADER}"
+!define MUI_HEADERIMAGE_BITMAP_STRETCH AspectFitHeight
+!define MUI_INSTFILESPAGE_COLORS "263D43 F5F8F8"
+!define MUI_INSTFILESPAGE_PROGRESSBAR colored
+!define MUI_WELCOMEPAGE_TITLE "Meet Ada"
+!define MUI_WELCOMEPAGE_TEXT "Install Ada ${VERSION} on this PC.$\r$\n$\r$\nYour notes, tasks and settings stay in your local Ada data folder when you update."
+!define MUI_FINISHPAGE_TITLE "Ada is ready"
+!define MUI_FINISHPAGE_TEXT "Ada ${VERSION} is installed. Open it from the desktop or Start menu."
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Ada.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Open Ada now"
@@ -73,7 +88,7 @@ SectionEnd
     ClearErrors
     ExecWait '$SYSDIR\cmd.exe /C tasklist /FI "IMAGENAME eq Ada.exe" /NH | $SYSDIR\find.exe /I "Ada.exe" > NUL' $0
     ${If} $0 == 0
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Ada is still running. Close its window first, then choose Retry. Its background server keeps your data safe and is adopted after the update." IDCANCEL abort
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Ada is still running. Choose Quit desktop from its tray icon, then select Retry. Closing the window only hides it." IDCANCEL abort
       Goto loop
     ${EndIf}
     Return
