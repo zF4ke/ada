@@ -75,7 +75,7 @@ export class ModelService extends EventEmitter {
     super(); this.credentials = credentials; this.codex = new CodexRoute(directory);
     this.zen = zen ?? { catalog: new ZenCatalog(), adapter: new Zen(), credentials: new ModelCredentials(directory, process.env.OPENCODE_API_KEY ?? '', 'zen') };
   }
-  async initialize() {
+  async initialize(discoverAccount = true) {
     await this.codex.adapter.recoverImages();
     this.configuration = validateConfiguration(await this.persistence.modelConfiguration() ?? defaultConfiguration());
     await this.persistence.recoverModelAttempts();
@@ -84,7 +84,7 @@ export class ModelService extends EventEmitter {
     this.zenBlocked = Boolean(this.configuration.zenCharge);
     try { await this.credentials.load(); } catch { this.credentialError = 'The saved API key could not be opened. Reconnect OpenRouter.'; }
     try { await this.zen.credentials.load(); } catch { this.zenCredentialError = 'The saved Zen key could not be opened. Reconnect Zen.'; }
-    if (this.configuration.selected === codexChoice.id) await this.codex.refresh();
+    if (discoverAccount && this.configuration.selected === codexChoice.id) await this.codex.refresh();
   }
   state(): ModelState {
     const connections = { openrouter: this.credentials.configured(), zen: this.zen.credentials.configured(), codex: this.codex.state().available };

@@ -1,12 +1,15 @@
 import { spawn } from 'node:child_process';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { readFile, lstat } from 'node:fs/promises';
 import type { startServer } from '../http.ts';
 import { EngineState, type EngineInstallation } from './engine-state.ts';
 import { EnginePackages } from './engine-packages.ts';
 import { RuntimeReleases, sameRelease } from './releases.ts';
 import { coordinatorPresent, engineDelay } from './engine-handoff.ts';
-import { processEnvironment } from '../work/process.ts';
+import { processEnvironment, WindowsProcess } from '../work/process.ts';
+import { randomUUID } from 'node:crypto';
+import { parseSchemaMigration, schemaMigrationIdentity } from './schema-contract.ts';
+import type { EngineMigration } from './engine-state.ts';
 
 type Server = Awaited<ReturnType<typeof startServer>>;
 /** Safe-point preparation belongs to the current server, before the external worker takes over. */
@@ -41,12 +44,33 @@ export class EngineHost {
         }
         const metadata = packaged?.manifest ?? JSON.parse(await readFile(join(installed.server, '..', 'runtime.json'), 'utf8'));
         const checkpoint = await server.prepareRuntimeSwitch();
-        if (metadata.schema !== checkpoint.schema) throw new Error('This engine package needs an evaluated data migration before activation.');
+        let migration: EngineMigration | undefined;
+        if (metadata.schema !== checkpoint.schema) {
+          const reference = metadata.schema > checkpoint.schema ? target : expected;
+          if (!reference) throw new Error('Retain the schema migration in the newer executable package.');
+          const higher = await new EnginePackages(this.directory).verify(reference);
+          const plan = parseSchemaMigration(JSON.parse(await readFile(join(higher.root, 'resources/server/schema-change.json'), 'utf8')));
+          if (plan.from !== Math.min(metadata.schema, checkpoint.schema) || plan.to !== Math.max(metadata.schema, checkpoint.schema) ||
+              !higher.manifest.files.some(file => file.path === 'resources/server/schema-worker.cjs')) throw new Error('This package has no compatible evaluated schema migration.');
+          const direction = metadata.schema > checkpoint.schema ? 'forward' : 'reverse';
+          const lower = direction === 'forward' ? expected : target;
+          const lowerRoot = lower ? (await new EnginePackages(this.directory).verify(lower)).root : dirname(installed.desktop);
+          const qualification = await new WindowsProcess(join(higher.root, 'resources/server/AdaJob.exe')).run({ attempt: randomUUID(),
+            executable: join(higher.root, 'resources/server/node.exe'), cwd: higher.root,
+            arguments: [join(higher.root, 'resources/server/schema-worker.cjs'), join(this.directory, 'checkpoints', checkpoint.id, 'ada.sqlite'),
+              join(higher.root, 'resources/server/schema-change.json'), direction, request.id, 'evaluate', JSON.stringify({ lower: lowerRoot, higher: higher.root })] },
+          AbortSignal.timeout(180_000), async () => true);
+          if (qualification.outcome !== 'exited' || qualification.exitCode !== 0 || !qualification.released) throw new Error(qualification.stderr.trim() || 'The schema change did not pass runtime qualification.');
+          const evidence = JSON.parse(qualification.stdout);
+          if (evidence.migration !== schemaMigrationIdentity(plan) || evidence.direction !== direction ||
+              ![evidence.fromSchema, evidence.toSchema].every(hash => typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash))) throw new Error('Invalid schema qualification evidence.');
+          migration = { package: reference, direction, hash: evidence.migration, lower, fromSchema: evidence.fromSchema, toSchema: evidence.toSchema };
+        }
         if (request.taskId && await server.switchReady(request.taskId, request.id, content, 'request_engine_change') !== 'ready') throw new Error('The engine change was stopped before activation.');
         const desktop = await this.state.read<{ pid: number; observedAt: string }>(join(this.state.root, 'desktop-status.json'));
         let desktopPid = desktop && Date.now() - Date.parse(desktop.observedAt) < 10_000 && Number.isSafeInteger(desktop.pid) ? desktop.pid : undefined;
         if (desktopPid) { try { process.kill(desktopPid, 0); } catch { desktopPid = undefined; } }
-        const prepared = await this.state.prepare({ version: 1, request, checkpointId: checkpoint.id, installed, ...(desktopPid ? { desktopPid } : {}),
+        const prepared = await this.state.prepare({ version: 1, request, checkpointId: checkpoint.id, installed, ...(desktopPid ? { desktopPid } : {}), ...(migration ? { migration } : {}),
           module: (await new RuntimeReleases(this.directory).selection())?.current ?? null, phase: 'prepared' });
         let childError: Error | undefined;
         const child = spawn(process.execPath, [join(__dirname, 'engine-worker.cjs'), this.directory, request.id], {
@@ -60,6 +84,11 @@ export class EngineHost {
             throw childError ?? new Error('The engine handoff worker could not start.');
           }
           await engineDelay(50);
+        }
+        if (request.taskId && await server.switchReady(request.taskId, request.id, content, 'request_engine_change') !== 'ready') {
+          // This server still owns the coordinator pipe, so the waiting worker cannot have started a replacement.
+          child.kill(); await this.state.update(prepared, 'failed', 'The engine change was stopped before handoff.');
+          throw new Error('The engine change was stopped before handoff.');
         }
         // The worker has acquired its own lock. It still must wait for coordinator ownership.
         await this.exit(server); return true;

@@ -155,7 +155,7 @@ export class ConversationStore {
       }
       const now = new Date().toISOString();
       const source = this.knowledge.ownerSource(command);
-      this.database.prepare("INSERT INTO input_command VALUES (?,?,?,?,?,'pending',NULL)").run(command.commandId, command.conversationId, source.revisionId, fingerprint, now);
+      this.database.prepare("INSERT INTO input_command(command_id,conversation_id,source_revision_id,fingerprint,received_at,handling,interpretation_revision_id) VALUES (?,?,?,?,?,'pending',NULL)").run(command.commandId, command.conversationId, source.revisionId, fingerprint, now);
       const event = this.database.prepare("INSERT INTO client_event(event_id,conversation_id,command_id,kind,committed_at) VALUES(?,?,?,'input.accepted',?)").run(randomUUID(), command.conversationId, command.commandId, now);
       this.interpretation.enqueue(command.commandId, command.targetTaskId ?? null);
       return { commandId: command.commandId, sequence: Number(event.lastInsertRowid), receivedAt: now, handling: 'pending', kind: 'input.accepted', content: command.content };

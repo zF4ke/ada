@@ -1,14 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createConnection, createServer } from 'node:net';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { join } from 'node:path';
-import { realpath } from 'node:fs/promises';
+import { join, dirname } from 'node:path';
+import { realpath, readFile } from 'node:fs/promises';
 import type { Connection } from '../../../../packages/protocol/src/index.ts';
 import type { ReleaseReference } from '../../../../packages/protocol/src/self-change.ts';
 import { EngineState, type EngineHandoff, type EngineInstallation } from './engine-state.ts';
 import { EnginePackages } from './engine-packages.ts';
 import { RuntimeReleases, sameRelease } from './releases.ts';
-import { processEnvironment } from '../work/process.ts';
+import { processEnvironment, WindowsProcess } from '../work/process.ts';
+import { parseSchemaMigration, schemaMigrationIdentity } from './schema-contract.ts';
 
 export const engineDelay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 export async function ownershipName(directory: string, kind: 'coordinator' | 'handoff') {
@@ -56,6 +57,7 @@ export class EngineHandoffWorker {
     }
   }
   private async start(value: EngineHandoff, side: EngineReady['side']) {
+    await this.prepareDatabase(value, side);
     const reference = side === 'candidate' ? value.request.target : value.request.expected;
     const executable = await this.executable(reference, value.installed), nonce = randomUUID();
     const child = spawn(executable.node, [executable.server, this.directory, '--engine-handoff', value.request.id, side, nonce], {
@@ -103,7 +105,7 @@ export class EngineHandoffWorker {
           if (!sameRelease(selected.current, value.module)) throw new Error('Compatible code selection changed during the engine handoff.');
           await modules.select(null, selected.current, value.checkpointId);
         }
-        await this.state.select(value.request.target, value.request.expected, value.checkpointId, id);
+        await this.state.select(value.request.target, value.request.expected, value.checkpointId, id, value.migration);
         if (value.desktopPid) await this.desktopReady(value);
         await this.state.write(this.state.path(id, 'candidate-command.json'), { nonce: ready!.nonce, action: 'resume' } satisfies EngineCommand);
         await this.waitPublished(ready!);
@@ -120,10 +122,12 @@ export class EngineHandoffWorker {
     let ready = await this.state.read<EngineReady>(this.state.path(id, 'previous-ready.json'));
     if (!await this.healthy(ready, id, 'previous')) {
       await this.closeCandidate(value);
+      await this.prepareDatabase(value, 'previous');
       const modules = new RuntimeReleases(this.directory), module = await modules.selection();
       if (!sameRelease(module?.current ?? null, value.module)) await modules.select(value.module, module?.current ?? null, value.checkpointId);
       const selected = await this.state.selection();
-      if (!sameRelease(selected?.current ?? null, value.request.expected)) await this.state.select(value.request.expected, selected?.current ?? null, value.checkpointId, id);
+      if (!sameRelease(selected?.current ?? null, value.request.expected)) await this.state.select(value.request.expected, selected?.current ?? null, value.checkpointId, id,
+        value.migration ? { ...value.migration, direction: value.migration.direction === 'forward' ? 'reverse' : 'forward' } : undefined);
       ready = await this.start(value, 'previous');
     }
     await this.state.write(this.state.path(id, 'previous-command.json'), { nonce: ready!.nonce, action: 'resume' } satisfies EngineCommand);
@@ -142,6 +146,22 @@ export class EngineHandoffWorker {
       await engineDelay(100);
     }
     throw new Error('The open desktop did not confirm the selected package.');
+  }
+  private async prepareDatabase(value: EngineHandoff, side: EngineReady['side']) {
+    if (!value.migration) return;
+    const { root } = await this.packages.verify(value.migration.package);
+    const path = join(root, 'resources/server/schema-change.json');
+    const plan = parseSchemaMigration(JSON.parse(await readFile(path, 'utf8')));
+    if (schemaMigrationIdentity(plan) !== value.migration.hash) throw new Error('The evaluated schema migration changed.');
+    const lower = value.migration.lower ? (await this.packages.verify(value.migration.lower)).root : dirname(value.installed.desktop);
+    const direction = side === 'candidate' ? value.migration.direction : value.migration.direction === 'forward' ? 'reverse' : 'forward';
+    const result = await new WindowsProcess(join(root, 'resources/server/AdaJob.exe')).run({ attempt: randomUUID(), executable: join(root, 'resources/server/node.exe'),
+      arguments: [join(root, 'resources/server/schema-worker.cjs'), this.directory, path, direction, value.request.id, side === 'previous' || value.startup ? 'ensure' : 'apply',
+        JSON.stringify({ lower, higher: root, fromSchema: value.migration.fromSchema, toSchema: value.migration.toSchema })], cwd: root },
+    AbortSignal.timeout(this.timeout * 2), async () => true);
+    if (result.outcome !== 'exited' || result.exitCode !== 0 || !result.released) throw new Error(result.stderr.trim() || 'Database migration did not complete. Current data was retained.');
+    const receipt = JSON.parse(result.stdout);
+    if (receipt.migration !== value.migration.hash || receipt.direction !== direction) throw new Error('The database migration receipt did not match this handoff.');
   }
   private async waitPublished(ready: EngineReady) {
     const until = Date.now() + this.timeout;

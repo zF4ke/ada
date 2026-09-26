@@ -9,7 +9,7 @@ import { ConversationInterpreter } from './conversation/interpreter.ts';
 import { ScreenTools } from './work/screen.ts';
 import { SharedScreen } from './work/shared-screen.ts';
 
-export async function startRuntime(persistence: Persistence, dataDirectory: string, checkpoints: Checkpoints, changed: () => void, suspended = false, sharedScreen = new SharedScreen()) {
+export async function startRuntime(persistence: Persistence, dataDirectory: string, checkpoints: Checkpoints, changed: () => void, suspended = false, sharedScreen = new SharedScreen(), probe = false) {
   const models = new ModelService(persistence, dataDirectory);
   let indexing: SemanticIndex | undefined, work: WorkCoordinator | undefined, interpreter: ConversationInterpreter | undefined;
   async function close() {
@@ -21,7 +21,7 @@ export async function startRuntime(persistence: Persistence, dataDirectory: stri
     if (failures.length) throw new AggregateError(failures, 'Runtime cleanup failed.');
   }
   try {
-    await models.initialize();
+    await models.initialize(!probe);
     indexing = new SemanticIndex(persistence, models); if (suspended) await indexing.suspend(); await indexing.initialize();
     work = new WorkCoordinator(persistence, models, new LocalTools(dataDirectory, undefined, undefined, new ScreenTools(undefined, undefined, sharedScreen), checkpoints), undefined, undefined, indexing, new ImageInspector(persistence, dataDirectory, models));
     work.on('change', changed); if (suspended) await work.suspend(); await work.initialize();

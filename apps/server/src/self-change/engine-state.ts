@@ -6,11 +6,13 @@ import { sameRelease } from './releases.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export type EngineInstallation = { node: string; server: string; desktop: string };
-export type EngineSelection = { version: 1; current: ReleaseReference | null; previous: ReleaseReference | null; checkpointId: string; adoptedAt: string; handoffId?: string };
+export type EngineMigration = { package: ReleaseReference; direction: 'forward' | 'reverse'; hash: string; fromSchema: string; toSchema: string; lower: ReleaseReference | null };
+export type EngineSelection = { version: 1; current: ReleaseReference | null; previous: ReleaseReference | null; checkpointId: string; adoptedAt: string; handoffId?: string; migration?: EngineMigration };
 export type EngineHandoff = { version: 1; request: RuntimeSwitch; checkpointId: string; installed: EngineInstallation;
-  module: ReleaseReference | null; phase: 'prepared' | 'starting' | 'restoring' | 'committed' | 'failed'; startup?: boolean; desktopPid?: number; error?: string };
+  module: ReleaseReference | null; phase: 'prepared' | 'starting' | 'restoring' | 'committed' | 'failed'; startup?: boolean; desktopPid?: number; migration?: EngineMigration; error?: string };
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const validReference = (value: ReleaseReference | null) => value === null || Boolean(value && uuid.test(value.id) && /^[a-f0-9]{64}$/.test(value.hash));
+const validMigration = (value?: EngineMigration) => value === undefined || Boolean(value && value.package && validReference(value.package) && ['forward', 'reverse'].includes(value.direction) && [value.hash, value.fromSchema, value.toSchema].every(hash => /^[a-f0-9]{64}$/.test(hash)) && validReference(value.lower));
 const critical = (path: string) => ['active.json', 'state.json', 'installed.json'].includes(basename(path));
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 function validState(path: string, value: unknown) {
@@ -22,11 +24,11 @@ function validState(path: string, value: unknown) {
   }
   if (basename(path) === 'active.json') {
     const entry = value as EngineSelection;
-    return entry.version === 1 && validReference(entry.current) && validReference(entry.previous) && uuid.test(entry.checkpointId);
+    return entry.version === 1 && validReference(entry.current) && validReference(entry.previous) && uuid.test(entry.checkpointId) && validMigration(entry.migration);
   }
   const entry = value as EngineHandoff;
   return entry.version === 1 && Boolean(entry.request) && uuid.test(entry.request.id) && validReference(entry.request.target) && validReference(entry.request.expected) &&
-    validReference(entry.module) && uuid.test(entry.checkpointId) && ['prepared', 'starting', 'restoring', 'committed', 'failed'].includes(entry.phase);
+    validReference(entry.module) && uuid.test(entry.checkpointId) && validMigration(entry.migration) && ['prepared', 'starting', 'restoring', 'committed', 'failed'].includes(entry.phase);
 }
 
 /** Files used before any candidate opens SQLite. They contain no owner content. */
@@ -93,7 +95,7 @@ export class EngineState {
     if (value && (value.version !== 1 || !validReference(value.current) || !validReference(value.previous) || !uuid.test(value.checkpointId))) throw new Error('Invalid engine selection.');
     return value;
   }
-  async select(target: ReleaseReference | null, expected: ReleaseReference | null, checkpointId: string, handoffId?: string) {
+  async select(target: ReleaseReference | null, expected: ReleaseReference | null, checkpointId: string, handoffId?: string, migration?: EngineMigration) {
     if (!validReference(target) || !validReference(expected) || !uuid.test(checkpointId)) throw new Error('Invalid engine selection.');
     const current = await this.selection();
     if (!sameRelease(current?.current ?? null, expected)) {
@@ -101,7 +103,7 @@ export class EngineState {
       throw new Error('The engine selection changed before activation.');
     }
     if (handoffId !== undefined && !uuid.test(handoffId)) throw new Error('Invalid engine handoff identity.');
-    const next: EngineSelection = { version: 1, current: target, previous: expected, checkpointId, adoptedAt: new Date().toISOString(), ...(handoffId ? { handoffId } : {}) };
+    const next: EngineSelection = { version: 1, current: target, previous: expected, checkpointId, adoptedAt: new Date().toISOString(), ...(handoffId ? { handoffId } : {}), ...(migration ? { migration } : {}) };
     await this.write(join(this.root, 'active.json'), next); return next;
   }
   async request(request: RuntimeSwitch) {

@@ -31,7 +31,7 @@ async function readJson(request: import('node:http').IncomingMessage, limit = 40
   return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
 }
 
-export async function startServer(dataDirectory: string, options: { suspended?: boolean } = {}) {
+export async function startServer(dataDirectory: string, options: { suspended?: boolean; probe?: boolean } = {}) {
   await mkdir(dataDirectory, { recursive: true });
   const persistence = new Persistence(join(dataDirectory, 'ada.sqlite'));
   const runtime = await persistence.ready.catch(async error => { await persistence.close(); throw error; });
@@ -42,7 +42,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
   const changes = new EventEmitter();
   changes.setMaxListeners(0);
   const sharedScreen = new SharedScreen();
-  let services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit'), options.suspended, sharedScreen).catch(async error => { await persistence.close(); throw error; });
+  let services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit'), options.suspended, sharedScreen, options.probe).catch(async error => { await persistence.close(); throw error; });
   changes.on('commit', () => services.indexing.kick());
   let maintenance: Promise<unknown> | undefined, closing = false, runtimeFailed = false, activeWrites = 0;
   let switchingRuntime = false;

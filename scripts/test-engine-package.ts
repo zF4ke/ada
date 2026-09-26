@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { cp, mkdtemp, mkdir, readFile, readdir, rm } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname, basename } from 'node:path';
@@ -16,12 +16,25 @@ async function main() {
   let pid: number | undefined;
   const children: ChildProcess[] = [];
   const desktopEnabled = process.argv.includes('--desktop');
+  const schemaChange = process.argv.includes('--schema');
   const closeDesktop = async () => {
     const desktop = await state.read<{ pid: number }>(join(state.root, 'desktop-status.json'));
     if (desktop?.pid) { try { execFileSync(join(process.env.SystemRoot ?? 'C:/Windows', 'System32/taskkill.exe'), ['/PID', String(desktop.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); } catch { /* Already exited. */ } }
   };
   try {
     await mkdir(root, { recursive: true }); await cp(installed, root, { recursive: true });
+    if (schemaChange) {
+      // Simulate a future runtime that understands this additive schema. Qualification of authored source is tested separately.
+      for (const file of ['worker.cjs', 'runtime-entry.cjs', 'main.cjs']) {
+        const path = join(root, 'resources/server', file), code = await readFile(path, 'utf8');
+        assert.ok(code.includes(file === 'worker.cjs' ? 'version > 14' : 'schema > 14'));
+        await writeFile(path, code.replaceAll('version > 14', 'version > 15').replaceAll('schema > 14', 'schema > 15'));
+      }
+      const metadataPath = join(root, 'resources/server/runtime.json'), metadata = JSON.parse(await readFile(metadataPath, 'utf8'));
+      metadata.schema = 15; await writeFile(metadataPath, JSON.stringify(metadata));
+      await writeFile(join(root, 'resources/server/schema-change.json'), JSON.stringify({ version: 1, from: 14, to: 15,
+        forward: ['ALTER TABLE input_command ADD COLUMN migration_note TEXT'], reverse: ['ALTER TABLE input_command DROP COLUMN migration_note'] }));
+    }
     const files: EngineManifest['files'] = [];
     const walk = async (folder = '') => {
       for (const entry of (await readdir(join(root, folder), { withFileTypes: true })).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
@@ -63,6 +76,7 @@ async function main() {
     await state.request({ id: switchId, taskId: null, target: reference, expected: null, mode: 'adopt', reason: 'Isolated full package verification.', createdAt: new Date().toISOString() });
     const changed = await wait(async () => (await state.handoffs()).find(item => item.request.id === switchId && ['committed', 'failed'].includes(item.phase)) ?? null);
     assert.equal(changed.phase, 'committed', changed.error);
+    if (schemaChange) assert.equal(changed.migration?.direction, 'forward');
     if (desktopEnabled) {
       const status = await state.status(); assert.deepEqual(status.desktop?.reference, reference);
       assert.ok(changed.desktopPid, 'An open desktop participates in the readiness gate.');
@@ -79,13 +93,17 @@ async function main() {
     await wait(async () => (await state.handoffs()).some(value => value.startup && value.phase === 'committed'));
     const post = await fetch(`http://127.0.0.1:${adopted.port}/v1/input`, { method: 'POST', headers: { Authorization: `Bearer ${adopted.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ version: 1, conversationId: 'main', commandId: randomUUID(), content: 'Owner evidence recorded after full engine adoption.' }) });
-    assert.equal(post.status, 200);
+    assert.equal(post.status, 200, await post.text());
     const restoreId = randomUUID();
     const restoreBody = JSON.stringify({ id: restoreId, expected: reference, scope: 'engine' });
     const restoreResponse = await fetch(`http://127.0.0.1:${adopted.port}/v1/runtime/restore`, { method: 'POST', headers: { Authorization: `Bearer ${adopted.token}`, 'Content-Type': 'application/json' }, body: restoreBody });
     assert.equal(restoreResponse.status, 200);
-    const restored = await wait(async () => (await state.handoffs()).find(item => item.request.id === restoreId && ['committed', 'failed'].includes(item.phase)) ?? null);
+    const restored = await wait(async () => {
+      const rejected = await state.read<{ error: string }>(state.path(restoreId, 'rejected.json')); if (rejected) throw new Error(rejected.error);
+      return (await state.handoffs()).find(item => item.request.id === restoreId && ['committed', 'failed'].includes(item.phase)) ?? null;
+    });
     assert.equal(restored.phase, 'committed', restored.error);
+    if (schemaChange) assert.equal(restored.migration?.direction, 'reverse');
     let current = await wait(connection); pid = current.pid;
     assert.notEqual(current.pid, adopted.pid); assert.equal((await state.selection())!.current, null);
     const replay = await fetch(`http://127.0.0.1:${current.port}/v1/runtime/restore`, { method: 'POST', headers: { Authorization: `Bearer ${current.token}`, 'Content-Type': 'application/json' }, body: restoreBody });
@@ -100,6 +118,7 @@ async function main() {
     assert.match(await messages.text(), /Owner evidence recorded after full engine adoption/);
     console.log('PASS: complete package adoption, actual coordinator process replacement, restoration and later owner input retention.');
     if (desktopEnabled) console.log('PASS: open Electron desktop readiness gates adoption and restoration.');
+    if (schemaChange) console.log('PASS: forward schema migration, selected-runtime cold start, later input and reverse migration through the actual handoff.');
     console.log('Scope: separate packaged executables with the same verified Node/Electron versions; no owner runtime or model calls.');
   } finally {
     if (desktopEnabled) await closeDesktop();

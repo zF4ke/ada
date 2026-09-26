@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { mkdir, copyFile, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, copyFile, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { buildNative } from './build-native.mjs';
@@ -16,6 +16,8 @@ const identity = { version: JSON.parse(await readFile('package.json', 'utf8')).v
   commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), sourceHash: source.digest('hex'), node: process.version };
 const common = { bundle: true, platform: 'node', target: 'node24', format: 'cjs', sourcemap: true, logLevel: 'warning', loader: { '.md': 'text' }, define: { __ADA_BUILD__: JSON.stringify(identity) } };
 await mkdir('dist/server', { recursive: true });
+try { await copyFile('resources/schema-change.json', 'dist/server/schema-change.json'); }
+catch (error) { if (error.code !== 'ENOENT') throw error; await rm('dist/server/schema-change.json', { force: true }); }
 await build({ ...common, format: 'esm', entryPoints: ['apps/server/src/document-worker.ts'], outfile: 'dist/server/document-worker.mjs', external: ['pdfjs-dist/*', '@napi-rs/canvas'] });
 await writeFile('dist/server/runtime.json', JSON.stringify({ protocol: 1, schema: 14, build: identity }));
 await buildNative();
@@ -25,6 +27,7 @@ await build({ ...common, entryPoints: ['apps/server/src/main.ts', 'apps/server/s
 await build({ ...common, entryPoints: ['apps/server/src/runtime-entry.ts'], outdir: 'dist/server', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['apps/server/src/engine-probe.ts'], outfile: 'dist/server/engine-probe.cjs', external: ['./runtime-entry.cjs', 'better-sqlite3'] });
 await build({ ...common, entryPoints: ['apps/server/src/engine-worker.ts'], outfile: 'dist/server/engine-worker.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await build({ ...common, entryPoints: ['apps/server/src/schema-worker.ts'], outfile: 'dist/server/schema-worker.cjs', external: ['better-sqlite3', 'sqlite-vec'] });
 await build({ ...common, entryPoints: ['apps/server/src/engine-desktop-worker.ts'], outfile: 'dist/server/engine-desktop-worker.cjs' });
 await build({ ...common, entryPoints: ['apps/server/src/text-worker.ts'], outfile: 'dist/server/text-worker.cjs' });
 await build({ ...common, entryPoints: ['apps/server/src/browser-host.ts'], outfile: 'dist/server/browser-host.cjs', external: ['playwright-core'] });

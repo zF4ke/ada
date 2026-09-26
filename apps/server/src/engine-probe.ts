@@ -8,11 +8,12 @@ async function main() {
     console.log(JSON.stringify({ protocol: 1, electron: process.versions.electron })); return;
   }
   if (process.argv[2] !== 'node' || process.versions.electron) throw new Error('Expected standalone Node.');
-  const directory = await mkdtemp(join(tmpdir(), 'Ada engine probe '));
+  const supplied = process.argv[3];
+  const directory = supplied ?? await mkdtemp(join(tmpdir(), 'Ada engine probe '));
   try {
     // Load through the candidate's standalone runtime, including its native SQLite modules.
     const { startServer } = require('./runtime-entry.cjs') as typeof import('./runtime-entry.ts');
-    const server = await startServer(directory, { suspended: true });
+    const server = await startServer(directory, { suspended: true, probe: true });
     try {
       const response = await fetch(`http://127.0.0.1:${server.connection.port}/v1/health`, { headers: { Authorization: `Bearer ${server.connection.token}` } });
       if (!response.ok || (await response.json() as { instanceId: string }).instanceId !== server.connection.instanceId) throw new Error('Candidate health check failed.');
@@ -21,7 +22,7 @@ async function main() {
     const database = new Database(join(directory, 'ada.sqlite'), { readonly: true });
     let schema: unknown;
     try { schema = database.pragma('user_version', { simple: true }); } finally { database.close(); }
-    console.log(JSON.stringify({ protocol: 1, node: process.version, nativeStorage: true, schema }));
-  } finally { await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+    console.log(JSON.stringify({ protocol: 1, node: process.version, nativeStorage: true, schema, existingDatabase: Boolean(supplied) }));
+  } finally { if (!supplied) await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 }
 main().catch(error => { console.error(error instanceof Error ? error.message : 'Engine startup failed.'); process.exitCode = 1; });

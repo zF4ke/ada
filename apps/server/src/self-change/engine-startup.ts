@@ -31,7 +31,7 @@ export async function routeEngineStartup(directory: string, currentEntry: string
     }
     const installed = await state.installation();
     const handoff = pending ?? await state.prepare({ version: 1, installed, checkpointId: selected!.checkpointId, startup: true,
-      module: (await new RuntimeReleases(directory).selection())?.current ?? null, phase: 'prepared',
+      module: (await new RuntimeReleases(directory).selection())?.current ?? null, phase: 'prepared', ...(selected?.migration ? { migration: selected.migration } : {}),
       request: { id: randomUUID(), taskId: null, target: selected!.current, expected: selected!.previous, mode: 'adopt', reason: 'Resume the selected executable package.', createdAt: new Date().toISOString() } });
     const child = spawn(installed.node, [join(installed.server, '..', 'engine-worker.cjs'), directory, handoff.request.id], {
       detached: true, stdio: 'ignore', windowsHide: true, env: processEnvironment(),
