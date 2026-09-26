@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import './build-setup-icon.mjs';
 
 // Unsigned per-user installer. Requires NSIS 3 (winget install NSIS.NSIS).
 // Produces release/Ada-Setup-<version>.exe from the packaged release/Ada folder.
@@ -25,7 +26,8 @@ if (!makensis) throw new Error('NSIS 3 is missing: winget install NSIS.NSIS, the
 execFileSync(makensis, [
   `/DVERSION=${version}`,
   `/DSOURCE=${resolve('release/Ada')}`,
-  `/DICON=${resolve('apps/desktop/assets/ada.ico')}`,
+  `/DICON=${resolve('apps/desktop/assets/ada-setup.ico')}`,
+  `/DAPPICON=${resolve('apps/desktop/assets/ada.ico')}`,
   `/DOUT=${resolve('release')}`,
   `scripts\\Ada.nsi`,
 ], { stdio: 'inherit' });

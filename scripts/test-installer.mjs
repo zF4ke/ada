@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 
 const data = await mkdtemp(join(tmpdir(), 'ada-setup-check-'));
 await writeFile(join(data, 'owner-note.txt'), 'keep this');
@@ -28,4 +29,35 @@ try {
 } finally {
   await desktop.close();
   await rm(data, { recursive: true, force: true });
+}
+
+const legacyData = await mkdtemp(join(tmpdir(), 'ada-setup-legacy-'));
+await writeFile(join(legacyData, 'owner-note.txt'), 'keep this too');
+await mkdir(join(legacyData, 'app'));
+await writeFile(join(legacyData, 'app', 'old-build.txt'), 'old version');
+const token = 'a'.repeat(64), instanceId = 'legacy-instance';
+const server = createServer((request, response) => {
+  response.setHeader('Content-Type', 'application/json');
+  if (request.url === '/v1/health') response.end(JSON.stringify({ instanceId }));
+  else { response.statusCode = 404; response.end('{}'); }
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+let oldDesktop;
+try {
+  const port = server.address().port;
+  await writeFile(join(legacyData, 'connection.json'), JSON.stringify({ version: 1, port, token, instanceId, pid: process.pid }));
+  oldDesktop = await electron.launch({ executablePath: resolve('release/Ada/Ada.exe'), args: ['--ada-setup'], env: { ...env, ADA_SETUP_DATA_DIR: legacyData }, timeout: 30000 });
+  const page = await oldDesktop.firstWindow();
+  await page.getByRole('button', { name: 'Install Ada' }).click();
+  await page.getByRole('heading', { name: 'Ada is installed' }).waitFor({ timeout: 120000 });
+  assert.match(await page.locator('#description').textContent(), /Restart Windows/);
+  assert.equal(await page.getByRole('button', { name: 'Close setup' }).count(), 1);
+  assert.equal(await page.locator('#error').isHidden(), true);
+  assert.ok((await stat(join(legacyData, 'app', 'Ada.exe'))).size > 0);
+  assert.equal(await readFile(join(legacyData, 'owner-note.txt'), 'utf8'), 'keep this too');
+  console.log('Legacy server leaves a clear restart instruction and owner data intact.');
+} finally {
+  if (oldDesktop) await oldDesktop.close();
+  await new Promise(resolve => server.close(resolve));
+  await rm(legacyData, { recursive: true, force: true });
 }

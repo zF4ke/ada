@@ -26,6 +26,7 @@ h1{margin:0;font-size:34px;line-height:1.12;letter-spacing:-.04em;font-weight:63
 .version{margin:9px 0 0;font-size:12px;color:#a9c4be;letter-spacing:.025em}
 .description{max-width:410px;min-height:50px;margin:28px 0 0;color:#d2e1dd;font-size:15px;line-height:1.6}
 .progress-area{width:286px;min-height:37px;margin:20px 0 0}
+.progress-area:not([hidden]){margin-bottom:20px}
 .progress-area[hidden]{display:block;visibility:hidden}
 .progress-track{height:5px;border-radius:99px;background:#bdded43b;overflow:hidden}
 .progress-fill{height:100%;width:0;border-radius:inherit;background:#a3e4cc;box-shadow:0 0 12px #a3e4cc8c;transition:width .24s ease-out}

@@ -18,6 +18,11 @@ async function call(port: number, token: string, path: string, body?: unknown) {
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
   });
+  if (response.status === 404 && path === '/v1/shutdown') {
+    const error = new Error('An older Ada server cannot shut down through Setup.');
+    Object.assign(error, { exitCode: 20 });
+    throw error;
+  }
   if (!response.ok) throw new Error(`Server answered ${response.status} on ${path}.`);
   return response.json() as Promise<unknown>;
 }
@@ -49,4 +54,4 @@ async function main() {
   throw new Error('The server accepted the shutdown but is still running.');
 }
 
-main().catch(error => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; });
+main().catch(error => { console.error(error instanceof Error ? error.message : error); process.exitCode = (error as { exitCode?: number }).exitCode ?? 1; });

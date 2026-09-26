@@ -8,8 +8,8 @@ OutFile "${OUT}\Ada-Setup-${VERSION}.exe"
 Unicode True
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Ada\app"
-Icon "${ICON}"
-UninstallIcon "${ICON}"
+!define MUI_ICON "${ICON}"
+!define MUI_UNICON "${APPICON}"
 SilentInstall silent
 
 !insertmacro MUI_UNPAGE_CONFIRM

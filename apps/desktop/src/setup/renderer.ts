@@ -2,7 +2,7 @@ export {};
 
 declare global {
   interface Window { adaSetup: {
-    install(): Promise<{ ok: boolean; error?: string }>;
+    install(): Promise<{ ok: boolean; error?: string; restartRequired?: boolean }>;
     open(): Promise<void>; close(): Promise<void>; minimize(): Promise<void>;
     onProgress(callback: (progress: { percent: number; label: string }) => void): void;
   }; }
@@ -19,8 +19,9 @@ const version = new URLSearchParams(location.search).get('version') ?? '';
 document.querySelector<HTMLElement>('#version')!.textContent = version ? `Version ${version}` : '';
 
 let complete = false;
+let restartRequired = false;
 button.addEventListener('click', async () => {
-  if (complete) { await window.adaSetup.open(); return; }
+  if (complete) { if (restartRequired) await window.adaSetup.close(); else await window.adaSetup.open(); return; }
   button.disabled = true;
   button.textContent = 'Installing…';
   error.hidden = true;
@@ -29,10 +30,11 @@ button.addEventListener('click', async () => {
   const result = await window.adaSetup.install();
   if (result.ok) {
     complete = true;
-    title.textContent = 'Ada is ready';
-    description.textContent = 'Your notes, tasks and settings are where you left them.';
+    restartRequired = Boolean(result.restartRequired);
+    title.textContent = restartRequired ? 'Ada is installed' : 'Ada is ready';
+    description.textContent = restartRequired ? 'Restart Windows before opening Ada. An older Ada server is still running.' : 'Your notes, tasks and settings are where you left them.';
     progress.hidden = true;
-    button.textContent = 'Open Ada';
+    button.textContent = restartRequired ? 'Close setup' : 'Open Ada';
     button.disabled = false;
   } else {
     error.textContent = result.error ?? 'Installation failed.';

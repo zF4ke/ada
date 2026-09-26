@@ -61,7 +61,7 @@ export async function openSetup() {
       installed = true;
       if (result.backup) await rm(result.backup, { recursive: true, force: true });
       view.webContents.send('setup:progress', { percent: 100, label: 'Ada is ready' });
-      return { ok: true };
+      return { ok: true, restartRequired: result.restartRequired };
     } catch (error) {
       console.error('Ada setup:', error);
       const message = error instanceof Error ? error.message : 'Installation failed.';

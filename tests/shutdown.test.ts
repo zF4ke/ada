@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { startServer } from '../apps/server/src/http.ts';
@@ -86,3 +87,25 @@ async function waitExit(child: import('node:child_process').ChildProcess, pid: n
   }
   return child.exitCode !== null;
 }
+
+test('older server without a shutdown route has a distinct safe result', async () => {
+  const f = await fixture();
+  const token = 'a'.repeat(64), instanceId = 'legacy-instance';
+  const server = createServer((request, response) => {
+    response.setHeader('Content-Type', 'application/json');
+    if (request.url === '/v1/health') response.end(JSON.stringify({ instanceId }));
+    else { response.statusCode = 404; response.end('{}'); }
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const port = (server.address() as import('node:net').AddressInfo).port;
+    await writeFile(join(f.directory, 'connection.json'), JSON.stringify({ port, token, instanceId, pid: process.pid }));
+    const result = await new Promise<{ code: number; out: string }>(resolvePromise => {
+      execFile(process.execPath, [resolve('dist/server/stop-server.cjs'), f.directory], (error, stdout, stderr) => {
+        resolvePromise({ code: error && 'code' in error ? Number(error.code) : 0, out: `${stdout}${stderr}` });
+      });
+    });
+    assert.equal(result.code, 20);
+    assert.match(result.out, /older Ada server/i);
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await f.close(); }
+});

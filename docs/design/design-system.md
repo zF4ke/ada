@@ -189,3 +189,5 @@ The shortcut recorder accepts Windows-key combinations where Electron can regist
 The Windows Setup executable uses NSIS to extract the package, then opens a dedicated Electron setup window. That window owns welcome, progress, errors, and completion. The logo is the original SVG at device resolution; text is real UI text. The background has slow, low-contrast waves and stops moving under reduced motion. There is no promotional banner, bitmap text, directory picker, or stock NSIS install wizard.
 
 Setup stages the new application under `%LOCALAPPDATA%\Ada`, then swaps the app directory. It keeps owner data outside the app directory, checks for a running installed Ada, and requests a graceful server shutdown. Progress follows actual copied bytes. Success offers to open Ada.
+
+Older servers without a shutdown endpoint get a short recovery instruction. If that server runs outside the app folder, Setup can finish installing and ask for a Windows restart before Ada opens. The Setup executable uses a separate multiresolution icon with a small download mark; the app keeps its original icon.
