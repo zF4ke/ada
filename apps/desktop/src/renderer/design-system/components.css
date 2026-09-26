@@ -59,7 +59,7 @@
 .notice-symbol { display: grid; flex: 0 0 20px; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: #ddc79622; color: var(--text-warning); }
 .inline-notice-danger .notice-symbol { background: #f4aaa425; color: var(--text-danger); }
 .notice-symbol .ui-icon { width: 13px; height: 13px; }
-.notice-body { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; overflow-wrap: anywhere; }
+.notice-body { display: flex; flex: 1; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 12px; line-height: 20px; overflow-wrap: anywhere; }
 .inline-notice button { flex: none; background: #ffffff0d; border: 1px solid #ffffff1b; color: var(--text-primary); padding: 4px 9px; border-radius: 6px; text-decoration: none; }
 .inline-notice button:hover { background: #ffffff1c; }
 @keyframes arrive { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }

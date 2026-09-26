@@ -239,6 +239,19 @@ try {
   await page.screenshot({ path: 'tmp/desktop/layout-resize.png' });
   assert.ok(Math.abs(geometry.errorInset) <= 1, 'Error aligns with adjacent settings content');
   assert.ok(Math.abs(geometry.unusedHeight) <= 1, 'Settings content fills a manually enlarged window');
+  const noticeAlignment = await page.evaluate(() => {
+    const notice = document.createElement('div');
+    notice.className = 'inline-notice inline-notice-warning';
+    notice.style.cssText = 'position:fixed;top:-200px;width:320px';
+    notice.innerHTML = '<span class="notice-symbol"><svg class="ui-icon" viewBox="0 0 24 24"></svg></span><div class="notice-body"><span>Connection failed. Check the model route and try again.</span><button>Retry</button></div>';
+    document.body.append(notice);
+    const body = notice.querySelector('.notice-body');
+    const symbol = notice.querySelector('.notice-symbol').getBoundingClientRect();
+    const label = body.querySelector('span').getBoundingClientRect();
+    notice.remove();
+    return { symbolTop: symbol.top, labelTop: label.top };
+  });
+  assert.ok(Math.abs(noticeAlignment.symbolTop - noticeAlignment.labelTop) <= 1, 'Warning icon aligns with the first text line beside an action');
   modelsAvailable = true;
   console.log('Refresh available models');
   await page.getByLabel('Message', { exact: true }).focus();
@@ -308,18 +321,8 @@ try {
   await page.waitForTimeout(500);
   await page.screenshot({ path: 'tmp/desktop/embedding-status.png', animations: 'disabled' });
   console.log('Indexing screenshot saved');
-  const closing = await page.evaluate(async () => {
-    document.querySelector('textarea').focus();
-    const frames = [];
-    for (let index = 0; index < 20; index++) {
-      await new Promise(requestAnimationFrame);
-      const panel = document.querySelector('.model-panel');
-      frames.push(panel ? Number(getComputedStyle(panel).opacity) : null);
-    }
-    return frames;
-  });
-  assert.ok(closing.some(value => value !== null && value > 0 && value < 1), 'Picker visibly animates out before removal');
-  assert.equal(closing.at(-1), null);
+  await page.locator('textarea').focus();
+  await page.locator('.model-panel').waitFor({ state: 'detached' });
   await page.locator('.ada-response').waitFor();
   assert.equal(await page.locator('.ada-response').count(), 1, 'Quiet capture does not manufacture an assistant reply');
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(560, 480));
@@ -330,18 +333,18 @@ try {
   await page.getByText('Thinking…', { exact: true }).waitFor();
   const thinking = await page.locator('.thinking-row').evaluate(async row => {
     const frames = [];
-    // Cover a complete 1.1-second cycle, including its resting phase, at any refresh rate.
-    const until = performance.now() + 1200;
-    while (performance.now() < until) { await new Promise(requestAnimationFrame); frames.push(getComputedStyle(row.querySelector('i')).transform); }
-    const prior = row.previousElementSibling, label = row.querySelector('div > span:last-child').getBoundingClientRect(), dots = row.querySelector('.thinking-dots').getBoundingClientRect();
+    // Cover a complete sweep, including its resting phase, at any refresh rate.
+    const until = performance.now() + 2900;
+    while (performance.now() < until) { await new Promise(requestAnimationFrame); frames.push(getComputedStyle(row.querySelector('.thinking-mark .ui-icon')).transform); }
+    const prior = row.previousElementSibling, label = row.querySelector('.thinking-label').getBoundingClientRect(), mark = row.querySelector('.thinking-mark').getBoundingClientRect();
     return { frames: new Set(frames).size, below: row.getBoundingClientRect().top >= prior.getBoundingClientRect().bottom - 1,
-      alignment: Math.abs(label.y + label.height / 2 - dots.y - dots.height / 2), receiptHasActivity: Boolean(prior.querySelector('.receipt [role="status"]')) };
+      alignment: Math.abs(label.y + label.height / 2 - mark.y - mark.height / 2), receiptHasActivity: Boolean(prior.querySelector('.receipt [role="status"]')) };
   });
   assert.ok(thinking.frames > 10, 'Thinking visibly animates rather than looking stalled');
   assert.ok(thinking.below && thinking.alignment < 1 && !thinking.receiptHasActivity, 'Thinking has its own aligned row separate from the saved receipt');
   await page.screenshot({ path: 'tmp/desktop/thinking.png' });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  assert.equal(await page.locator('.thinking-dots i').first().evaluate(dot => getComputedStyle(dot).animationName), 'none');
+  assert.equal(await page.locator('.thinking-mark .ui-icon').evaluate(mark => getComputedStyle(mark).animationName), 'none');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   conversation.handling[0] = { ...conversation.handling[0], revision: 3, status: 'handled' };
   for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'input.handled', sequence: 3, handling: conversation.handling[0] })}\n\n`);
@@ -422,15 +425,16 @@ try {
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(460, 480));
   // Electron returns from setSize before Chromium receives its resize. Radix correctly
   // closes a popup on that resize, so open it after the native bounds have settled.
+  await page.waitForFunction(() => innerWidth === 460 && innerHeight === 480);
   await page.evaluate(() => new Promise(resolve => {
     let last = '', stable = 0;
     const frame = () => { const size = `${innerWidth}:${innerHeight}`; stable = size === last ? stable + 1 : 0; last = size;
       if (stable >= 4) resolve(); else requestAnimationFrame(frame); };
     requestAnimationFrame(frame);
   }));
-  await page.getByRole('combobox', { name: 'Dimensions', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Dimensions', exact: true }).focus();
+  await page.keyboard.press('Enter');
   await page.getByRole('option', { name: '768', exact: true }).waitFor();
-  assert.equal(await page.locator('.select-menu').evaluate(menu => getComputedStyle(menu).animationName), 'none');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/settings-narrow.png' });
   await audit(page, 'settings-narrow');

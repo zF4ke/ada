@@ -13,13 +13,13 @@
   --text-link: #bdebe5;
   --focus-ring: #b9dbdc;
   --caret: #c7eeec;
-  --surface-opaque: #202329;
-  --surface-glass: #171a20d4;
-  --surface-reflection: radial-gradient(ellipse 75% 58% at 4% -12%, #70b6b816, transparent 76%);
+  --surface-opaque: #08090a;
+  --surface-glass: #050607f5;
+  --surface-reflection: radial-gradient(ellipse 85% 75% at 82% -25%, #75aea90a, transparent 72%);
   --surface-composer: #ffffff03;
-  --surface-row: #11141b16;
+  --surface-row: #090b0c24;
   --surface-row-hover: #e4f0ff07;
-  --surface-panel: #191d24f2;
+  --surface-panel: #090b0cfa;
   --shadow-menu: 0 8px 24px #080d1860;
   --surface-field: #00000015;
   --selection-fill: #83dfd519;

@@ -10,7 +10,7 @@ const mainUrl = 'ada://app/index.html', railUrl = 'ada://app/index.html?navigati
 export async function createNavigationWindow(owner: BrowserWindow, hide: () => Promise<void>, canClose: () => boolean) {
   const rail = new BrowserWindow({
     parent: owner, width, height, show: false, frame: false, resizable: false, movable: false,
-    minimizable: false, maximizable: false, skipTaskbar: true, title: 'Ada navigation', backgroundColor: '#202329',
+    minimizable: false, maximizable: false, skipTaskbar: true, title: 'Ada navigation', backgroundColor: '#08090a',
     webPreferences: { preload: join(__dirname, 'navigation-preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   attachMaterial(rail);

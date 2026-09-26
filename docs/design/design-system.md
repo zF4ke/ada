@@ -8,6 +8,8 @@ Ada is a focused desktop companion. The main input leads; useful content appears
 
 Keep the Raycast-like compact layout, dark mode, and modern glass. The owner's tentative Frutiger Aero reference informs reflected light, material depth, and restrained gloss. It does not prescribe scenery, ornamental bubbles, or a retro theme. Let the real desktop contribute color through the native backdrop.
 
+The main window is nearly neutral black, as in the owner's reference. The renderer tint is mostly opaque, with only a faint reflection near the top and a little desktop color visible through the acrylic. Navigation and reading panels share that base so opening a view does not jump to a different gray.
+
 The owner explicitly rejected the branding icon, tall empty header, bottom composer, loose message spacing, sentimental placeholder, newline hint, and permanent implementation-status footer. Do not reintroduce these as default chrome. Use "Message Ada…" for the main placeholder. Operational problems appear when relevant.
 
 ## Design a new view
@@ -25,7 +27,7 @@ Future model selection, tools, and artifact views should feel related through th
 
 | Layer | Treatment | Purpose |
 | --- | --- | --- |
-| Native window | Windows acrylic, native rounding, outline, and shadow | Separates Ada from the desktop |
+| Native window | Windows acrylic under a nearly black tint, native rounding, outline, and shadow | Separates Ada from the desktop |
 | Content surface | Nearly solid dark tint, no separate glass treatment per section | Keeps text readable as the background changes |
 | Composer | Very shallow top reflection | Establishes the primary interaction |
 | Content rows | Fine horizontal dividers and a subtle hover fill | Separates adjacent messages without a card around each |
@@ -82,6 +84,8 @@ Teal is the restrained action accent. Warning and danger colors are reserved for
 | Main composer | One mounted textarea, direct placeholder, multiline growth, nearby primary action and dismiss control |
 
 Use a quiet checkmark and timestamp for acknowledged input. Keep pending and failed delivery explicit. Preserve entered text through errors. A saved receipt does not mean the requested work completed.
+
+The thinking row uses an unboxed sparkle and a slow light sweep through its label. Reduced motion keeps both still. Warning symbols align with the first text line even when a recovery button makes the notice taller.
 
 Saved inputs can be dismissed from the launcher with a row control revealed on hover or keyboard focus. The receipt and action group share one grid slot, both aligned 24px from the row edge. Hover and keyboard focus exchange their opacity without moving or rewrapping the message. Touch input keeps actions visible. Do not reserve invisible buttons after the timestamp or let an action touch the window edge. This is local view state, not deletion, cancellation, or a queue operation. The bulk control dismisses all saved messages; the oldest completed messages leave the view after 30 newer saved messages. Unacknowledged inputs retain their delivery status and cannot be hidden this way.
 
@@ -192,4 +196,4 @@ Setup stages the new application under `%LOCALAPPDATA%\Ada`, then swaps the app 
 
 Older servers without a shutdown endpoint get a short recovery instruction. If that server runs outside the app folder, Setup can finish installing and ask for a Windows restart before Ada opens. The Setup executable uses a separate multiresolution icon with a small download mark; the app keeps its original icon.
 
-Removing the previous app folder happens after the new app and Windows shortcuts are ready. A locked old file may leave a backup folder behind, but Setup still shows success because the installed version works. Cleanup retries briefly and logs a remaining backup without exposing a filesystem error in the window.
+Removing the previous app folder happens after the new app and Windows shortcuts are ready. A locked old file may leave a backup folder behind, but Setup still shows success because the installed version works. A cleanup process from the installed package retries after Setup exits. Ada starts it again on the next app launch if the backup remains. It accepts only installer-owned `app.previous-<pid>` folders under the local Ada data directory, skips paths used by a running process, and never touches notes or task data.

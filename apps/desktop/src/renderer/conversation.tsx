@@ -27,7 +27,7 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
       <AnimatePresence>{!history && handling?.status === 'interpreting' && <motion.li key="thinking" className="thinking-row"
         initial={{ height: reduced ? 'auto' : 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: reduced ? 'auto' : 0, opacity: 0 }}
         transition={{ duration: reduced ? 0 : .18 }}>
-        <div role="status"><span className="thinking-dots" aria-hidden="true"><i /><i /><i /></span><span>Thinking…</span></div>
+        <div role="status"><span className="thinking-mark" aria-hidden="true"><Icon name="spark" /></span><span className="thinking-label">Thinking…</span></div>
       </motion.li>}</AnimatePresence>
       {handling?.consequences.map((item, index) => (item.kind === 'reply' || item.kind === 'clarify' || item.kind === 'hold') &&
         <li className="ada-response" key={index}><span className="response-author">Ada</span><p>{item.kind === 'hold' ? item.question : item.text}</p></li>)}

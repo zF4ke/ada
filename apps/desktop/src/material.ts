@@ -7,7 +7,7 @@ export function attachMaterial(view: BrowserWindow) {
     const supported = process.platform === 'win32' && Number(release().split('.')[2]) >= 22621;
     const glass = supported && !nativeTheme.prefersReducedTransparency && !nativeTheme.shouldUseHighContrastColors;
     view.setBackgroundMaterial(glass ? 'acrylic' : 'none');
-    view.setBackgroundColor(glass ? '#00000000' : '#202329');
+    view.setBackgroundColor(glass ? '#00000000' : '#08090a');
   };
   nativeTheme.themeSource = 'dark';
   update();

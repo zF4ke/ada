@@ -57,7 +57,7 @@ async function main() {
   window = new BrowserWindow({
     width: 680, height: 76, minWidth: 460, minHeight: 76, show: false,
     x: Math.round(initialArea.x + (initialArea.width - 680) / 2), y: Math.round(initialArea.y + initialArea.height * .22),
-    title: 'Ada', frame: false, backgroundColor: '#202329',
+    title: 'Ada', frame: false, backgroundColor: '#08090a',
     icon: join(__dirname, 'assets', 'ada.ico'),
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
