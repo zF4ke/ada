@@ -39,7 +39,7 @@ function harness(lines: string[], exitCode: number | null = 0, stderr = '') {
   return { spawn: spawn as never, resolveBinary, seen: () => seen, children: () => children };
 }
 
-async function collect(adapter: OpenCodeCli, messages: { role: string; content: unknown }[], tools?: { function: { name: string; parameters: object } }[]) {
+async function collect(adapter: OpenCodeCli, messages: { role: string; content: unknown }[], tools?: { function: { name: string; description?: string; parameters: object } }[]) {
   const events = [];
   for await (const event of adapter.chat({ model: cliChoice.id, messages: messages as never, ...(tools ? { tools: tools as never } : {}) }, 'fixture-key', new AbortController().signal)) events.push(event);
   return events;
@@ -86,10 +86,10 @@ test('CLI remote images download within limits', async () => {
   }
 });
 
-test('CLI refuses tool payloads and caps image counts', async () => {
+test('CLI foreign forms stay rejected and image counts stay capped', async () => {
   const h = harness([]);
   const adapter = new OpenCodeCli(h.spawn, h.resolveBinary);
-  await assert.rejects(collect(adapter, [{ role: 'tool', content: 'result', tool_call_id: 'x' } as never]), /text and images only/);
+  await assert.rejects(collect(adapter, [{ role: 'assistant', content: 'Hi', reasoning: 'hmm' } as never]), /Rebuild context/);
   const many = Array.from({ length: 11 }, () => ({ type: 'image_url', image_url: { url: `data:image/png;base64,${pixel}` } }));
   await assert.rejects(collect(adapter, [{ role: 'user', content: many }]), /at most ten images/);
   assert.equal(h.children().length, 0);
@@ -102,7 +102,7 @@ test('CLI text, usage and completion map to attempt events', async () => {
     JSON.stringify({ type: 'step_finish', part: { tokens: { total: 20, input: 15, output: 5 }, cost: 0 } }),
   ]);
   const events = await collect(new OpenCodeCli(h.spawn, h.resolveBinary), [{ role: 'user', content: 'Hi' }]);
-  assert.deepEqual(events.map(event => event.kind), ['text', 'text', 'usage', 'result']);
+  assert.deepEqual(events.map(event => event.kind), ['usage', 'text', 'result']);
   const result = events.at(-1);
   assert.equal(result?.kind, 'result');
   if (result?.kind !== 'result') throw new Error('Missing CLI result.');
@@ -118,17 +118,26 @@ test('CLI text, usage and completion map to attempt events', async () => {
   assert.equal(h.seen()?.key, 'fixture-key');
 });
 
-test('CLI route rejects tool calls without spawning', async () => {
-  const h = harness([]);
-  await assert.rejects(() => collect(new OpenCodeCli(h.spawn, h.resolveBinary),
+test('CLI offered tools arrive as a prompt catalog', async () => {
+  const h = harness([JSON.stringify({ type: 'text', part: { type: 'text', text: 'ok' } })]);
+  let prompt = '';
+  const inner = h.spawn;
+  const capturing = ((command: string, args: string[], options: { cwd: string; env: Record<string, string | undefined> }) => {
+    const spawned = (inner as never as (...a: never[]) => { child: FakeChild; done: Promise<number | null> })(command as never, args as never, options as never);
+    try { prompt = readFileSync(join(options.cwd, 'prompt.md'), 'utf8'); } catch { /* not yet written */ }
+    return spawned;
+  }) as never;
+  await collect(new OpenCodeCli(capturing, h.resolveBinary),
     [{ role: 'user', content: 'Hi' }],
-    [{ function: { name: 'probe', parameters: { type: 'object' } } }]), /text and images only/);
-  assert.equal(h.children().length, 0);
+    [{ function: { name: 'probe', description: 'A probe.', parameters: { type: 'object' } } }]);
+  assert.match(prompt, /\[client tools\]/);
+  assert.match(prompt, /probe/);
+  assert.equal(h.children().length, 1);
 });
 
 test('CLI tool execution inside the run stops the attempt', async () => {
   const h = harness([JSON.stringify({ type: 'tool_use', part: { type: 'tool', tool: 'bash' } })]);
-  await assert.rejects(() => collect(new OpenCodeCli(h.spawn, h.resolveBinary), [{ role: 'user', content: 'Hi' }]), /text and images only/);
+  await assert.rejects(() => collect(new OpenCodeCli(h.spawn, h.resolveBinary), [{ role: 'user', content: 'Hi' }]), /built-in tool instead/);
   assert.equal(h.children()[0]?.killCount, 1);
 });
 
@@ -163,13 +172,66 @@ test('CLI route needs its model, key and binary', async () => {
 });
 
 test('CLI abort stops the child process', async () => {
-  const h = harness([JSON.stringify({ type: 'text', part: { type: 'text', text: 'partial' } })], null);
+  const h = harness([
+    JSON.stringify({ type: 'text', part: { type: 'text', text: 'partial' } }),
+    JSON.stringify({ type: 'text', part: { type: 'text', text: 'more' } }),
+  ], null);
   const controller = new AbortController();
+  setTimeout(() => controller.abort(), 20);
   const adapter = new OpenCodeCli(h.spawn, h.resolveBinary);
   await assert.rejects(async () => {
-    for await (const event of adapter.chat({ model: cliChoice.id, messages: [{ role: 'user', content: 'Hi' } as never] }, 'k', controller.signal)) {
-      if (event.kind === 'text') controller.abort();
-    }
+    for await (const _ of adapter.chat({ model: cliChoice.id, messages: [{ role: 'user', content: 'Hi' } as never] }, 'k', controller.signal)) { /* drain */ }
   }, { name: 'AbortError' });
   assert.equal(h.children()[0]?.killCount, 1);
+});
+
+const adder = { function: { name: 'add', description: 'Adds two numbers.', parameters: { type: 'object', properties: { a: { type: 'number' }, b: { type: 'number' } }, required: ['a', 'b'] } } };
+
+test('CLI tool blocks become validated Ada tool calls', async () => {
+  const h = harness([JSON.stringify({ type: 'text', part: { type: 'text', text: 'Sum: <tool_call>\n{"name": "add", "arguments": {"a": 3, "b": 4}}\n</tool_call>\nand legacy [tool_call]{"name": "add", "arguments": {"a": 1, "b": 2}}[/tool_call] done.' } })]);
+  const events = await collect(new OpenCodeCli(h.spawn, h.resolveBinary),
+    [{ role: 'user', content: 'Add.' }], [adder]);
+  const result = events.at(-1);
+  assert.equal(result?.kind, 'result');
+  if (result?.kind !== 'result') throw new Error('Missing CLI result.');
+  assert.deepEqual(result.tools, [
+    { id: 'cli-call-0', name: 'add', arguments: { a: 3, b: 4 } },
+    { id: 'cli-call-1', name: 'add', arguments: { a: 1, b: 2 } },
+  ]);
+  const texts = events.filter(event => event.kind === 'text');
+  assert.equal(texts.length, 1);
+  assert.doesNotMatch((texts[0] as { text: string }).text, /tool_call/);
+  assert.match((texts[0] as { text: string }).text, /Sum:/);
+});
+
+test('CLI tool blocks reject unknown tools and schema violations', async () => {
+  const badName = harness([JSON.stringify({ type: 'text', part: { type: 'text', text: '<tool_call>{"name": "nope", "arguments": {}}</tool_call>' } })]);
+  await assert.rejects(() => collect(new OpenCodeCli(badName.spawn, badName.resolveBinary), [{ role: 'user', content: 'Hi' }], [adder]),
+    (error: { code?: string }) => error.code === 'invalid_tool');
+  const badArgs = harness([JSON.stringify({ type: 'text', part: { type: 'text', text: '<tool_call>{"name": "add", "arguments": {"a": "x"}}</tool_call>' } })]);
+  await assert.rejects(() => collect(new OpenCodeCli(badArgs.spawn, badArgs.resolveBinary), [{ role: 'user', content: 'Hi' }], [adder]),
+    (error: { code?: string }) => error.code === 'invalid_tool');
+  const badJson = harness([JSON.stringify({ type: 'text', part: { type: 'text', text: '<tool_call>{"name": "add", "arguments": }</tool_call>' } })]);
+  await assert.rejects(() => collect(new OpenCodeCli(badJson.spawn, badJson.resolveBinary), [{ role: 'user', content: 'Hi' }], [adder]),
+    (error: { code?: string }) => error.code === 'invalid_tool');
+});
+
+test('CLI tool results rebuild into labeled turns', async () => {
+  const h = harness([JSON.stringify({ type: 'text', part: { type: 'text', text: 'Seven.' } })]);
+  let prompt = '';
+  const inner = h.spawn;
+  const capturing = ((command: string, args: string[], options: { cwd: string; env: Record<string, string | undefined> }) => {
+    const spawned = (inner as never as (...a: never[]) => { child: FakeChild; done: Promise<number | null> })(command as never, args as never, options as never);
+    try { prompt = readFileSync(join(options.cwd, 'prompt.md'), 'utf8'); } catch { /* not yet written */ }
+    return spawned;
+  }) as never;
+  const events = await collect(new OpenCodeCli(capturing, h.resolveBinary), [
+    { role: 'assistant', content: null, tool_calls: [{ id: 'cli-call-0', type: 'function', function: { name: 'add', arguments: '{"a":3,"b":4}' } }] } as never,
+    { role: 'tool', content: '7', tool_call_id: 'cli-call-0' } as never,
+    { role: 'user', content: 'And?' },
+  ], [adder]);
+  assert.match(prompt, /\[assistant tool calls\]/);
+  assert.match(prompt, /\[tool result: add\] \(call cli-call-0\)/);
+  assert.match(prompt, /\[client tools\]/);
+  assert.equal(events.at(-1)?.kind, 'result');
 });

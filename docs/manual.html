@@ -732,7 +732,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 </tr>
 <tr>
 <td>OpenCode Zen</td>
-<td>Direct Responses adapter with native continuation and separate credentials. Protocol fixtures pass; the free Muse Spark route is refused per account (HTTP 403 / FreeTierError) and the paid route reports insufficient funds (HTTP 402) on the tested key. Both remain unavailable.</td>
+<td>Direct Responses adapter with native continuation and separate credentials. Protocol fixtures pass; the route left the picker because the free tier only works from inside OpenCode itself and the paid route reports insufficient funds on the tested key. Saved Zen routes migrate to the CLI free route below.</td>
 </tr>
 <tr>
 <td>opencode CLI (not recommended)</td>
@@ -1360,7 +1360,7 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 <p><code>tmp/</code> contains local traces and screenshots and is not source-controlled. Reproducible fixtures and runners are checked in. Important retained runs include:</p>
 <ul>
 <li><code>tmp/final-runtime-tests.txt</code>: 231 passing runtime tests.</li>
-<li><code>tmp/current-runtime-tests.txt</code>: 249 passing tests, including server shutdown, Zen refusal mapping, the contributor roster and the CLI text and image route.</li>
+<li><code>tmp/current-runtime-tests.txt</code>: 254 passing tests, including server shutdown, Zen refusal mapping, the contributor roster, the CLI text, image and tool-block route, and embedding short-batch recovery.</li>
 <li><code>tmp/evaluations/codex-model-choices.json</code>: successful Sol and Luna requests with subscription accounting and exact route identities.</li>
 <li><code>tmp/simulations/cd3ca5a1-55c1-44c9-bde5-8a523d1570e7</code>: ten live cases.</li>
 <li><code>tmp/simulations/8ba6a9e3-b219-431b-ae36-b4fedaecfe1d</code>: ambiguous control across two tasks.</li>

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -11,7 +12,8 @@ import { ModelCredentials } from '../apps/server/src/models/credentials.ts';
 import { ModelCatalog } from '../apps/server/src/models/catalog.ts';
 import { OpenRouter } from '../apps/server/src/models/openrouter.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
-import { zenChoice } from '../packages/protocol/src/models.ts';
+import { OpenCodeCli } from '../apps/server/src/models/opencode-cli.ts';
+import { zenChoice, cliChoice } from '../packages/protocol/src/models.ts';
 
 const id = zenChoice.id;
 const inventory = { data: [{ id }] };
@@ -63,33 +65,39 @@ test('Zen admission checks exact inventory, prices, endpoint and accepted policy
   }
 });
 
-test('Zen service owns the tool round trip, keeps connector keys separate and retains durable accounting', async () => {
+test('CLI service owns the tool round trip through text blocks with shared Zen policy and accounting', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada Zen '));
   const persistence = new Persistence(join(directory, 'ada.sqlite'));
   await persistence.ready;
-  let requests = 0, reportedCost = '0';
-  let pauseMetadata = false, admissionReached: (() => void) | undefined, releaseAdmission: (() => void) | undefined;
-  const delayedMetadata: typeof fetch = async (url, options) => {
-    if (pauseMetadata && String(url) === zenSources.catalog) { admissionReached?.(); await new Promise<void>(resolve => { releaseAdmission = resolve; }); }
-    return fixtureTransport(url, options);
-  };
-  const nativeCall = { type: 'function_call', id: 'item-note', call_id: 'call-note', name: 'read_note', arguments: '{"id":"note"}', status: 'completed' };
-  const adapter = new Zen(async (_url, options) => {
-    const body = JSON.parse(String(options?.body));
-    assert.equal(new Headers(options?.headers).get('authorization'), 'Bearer zen-fixture-key');
-    assert.equal(new Headers(options?.headers).get('x-opencode-session'), 'task-fixture');
-    requests++;
-    if (requests === 2) {
-      assert.deepEqual(body.input[1], nativeCall);
-      assert.deepEqual(body.input[2], { type: 'function_call_output', call_id: 'call-note', output: 'Retained note' });
-    }
-    const output = requests === 1 ? [nativeCall] : [{ type: 'message', id: 'answer', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'I read the note.' }] }];
-    return new Response(`data: ${JSON.stringify({ type: 'response.completed', response: { id: `response-${requests}`, status: 'completed', output, usage: { input_tokens: 4, output_tokens: 2 } } })}\n\ndata: ${JSON.stringify({ type: 'ping', cost: reportedCost })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
-  });
+  let spawns = 0;
+  const calls: string[][] = [];
+  const cli = new OpenCodeCli((_command, args, _options) => {
+    spawns++;
+    const stdout = new EventEmitter(), errors = new EventEmitter(), child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; killCount: number; kill: () => void };
+    child.stdout = stdout; child.stderr = errors; child.killCount = 0;
+    child.kill = () => { child.killCount++; process.nextTick(() => child.emit('close', null)); };
+    calls.push(args);
+    const script = spawns === 1
+      ? [JSON.stringify({ type: 'text', part: { type: 'text', text: `Calling <tool_call>\n${JSON.stringify({ name: 'read_note', arguments: { id: 'note' } })}\n</tool_call>` } }),
+        JSON.stringify({ type: 'step_finish', part: { tokens: { total: 30, input: 24, output: 6 }, cost: 0 } })]
+      : [JSON.stringify({ type: 'text', part: { type: 'text', text: 'I read the note.' } }),
+        JSON.stringify({ type: 'step_finish', part: { tokens: { total: 40, input: 30, output: 10 }, cost: 0 } })];
+    void (async () => {
+      await new Promise(resolve => setTimeout(resolve, 5));
+      for (const line of script) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+        stdout.emit('data', Buffer.from(`${line}\n`));
+      }
+      await new Promise(resolve => setTimeout(resolve, 5));
+      child.emit('close', 0);
+    })();
+    const done = new Promise<number | null>(resolve => { child.once('close', resolve); });
+    return { child: child as unknown as import('node:child_process').ChildProcess, done };
+  }, () => 'C:\\fixture\\opencode.exe');
   const noRouter = new OpenRouter(async () => { throw new Error('Unexpected OpenRouter inference or accounting request'); });
   const service = new ModelService(persistence, directory, new ModelCatalog(async () => new Response('', { status: 503 })), noRouter, new ModelCredentials(directory, ''), {
-    catalog: new ZenCatalog(delayedMetadata), adapter, credentials: new ModelCredentials(directory, 'zen-fixture-key', 'zen'),
-  });
+    catalog: new ZenCatalog(fixtureTransport), adapter: new Zen(async () => { throw new Error('Unexpected direct Zen request'); }), credentials: new ModelCredentials(directory, 'zen-fixture-key', 'zen'),
+  }, cli);
   const wait = async (attemptId: string) => {
     for (let i = 0; i < 100; i++) { const attempt = await service.attempt(attemptId); if (attempt?.endedAt) return attempt; await new Promise(resolve => setTimeout(resolve, 10)); }
     throw new Error('Fixture attempt did not end');
@@ -97,58 +105,30 @@ test('Zen service owns the tool round trip, keeps connector keys separate and re
   try {
     await service.initialize(); await service.refresh();
     assert.equal(service.state().configured, false); assert.equal(service.state().connections?.zen, true);
-    await service.configure({ ...service.state().configuration, selected: id, routes: [...service.state().configuration.routes, { model: id, providers: ['zen'], charging: 'free' }] });
-    const first = { id: randomUUID(), model: id, sessionId: 'task-fixture', messages: [{ role: 'user', content: 'Read my note' }], tools: [{ type: 'function', function: { name: 'read_note', description: 'Read', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } } }] };
-    await assert.rejects(() => service.invoke(first), /data use/); assert.equal(requests, 0);
+    await service.configure({ ...service.state().configuration, selected: cliChoice.id, routes: [...service.state().configuration.routes, { model: cliChoice.id, providers: ['opencodecli'], charging: 'free' }] });
+    const first = { id: randomUUID(), model: cliChoice.id, sessionId: 'task-fixture', messages: [{ role: 'user', content: 'Read my note' }], tools: [{ type: 'function', function: { name: 'read_note', description: 'Read', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } } }] };
+    await assert.rejects(() => service.invoke(first), /data use/); assert.equal(spawns, 0);
     await service.configure({ ...service.state().configuration, zenPolicy: service.state().zenPolicy!.revision });
     await service.invoke(first); const proposed = await wait(first.id);
-    assert.equal(proposed.status, 'complete'); assert.equal(proposed.tools?.[0]?.id, 'call-note');
+    assert.equal(proposed.status, 'complete'); assert.equal(proposed.tools?.[0]?.id, 'cli-call-0');
     assert.equal(proposed.usage.cost, 0); assert.equal(proposed.usage.costDecimal, '0'); assert.equal(proposed.accountingPending, false);
     assert.equal(proposed.route?.policy?.revision, service.state().zenPolicy?.revision);
-    const second = { ...first, id: randomUUID(), messages: [...first.messages, proposed.continuation, { role: 'tool', tool_call_id: 'call-note', content: 'Retained note' }] };
+    const second = { ...first, id: randomUUID(), messages: [...first.messages, proposed.continuation, { role: 'tool', tool_call_id: 'cli-call-0', content: 'Retained note' }] };
     await service.invoke(second); const answer = await wait(second.id);
     assert.equal(answer.status, 'complete'); assert.equal(answer.text, 'I read the note.');
-    await service.invoke(second); assert.equal(requests, 2);
+    await service.invoke(second); assert.equal(spawns, 2);
     await service.configure({ ...service.state().configuration, zenPolicy: undefined });
-    await assert.rejects(() => service.invoke({ ...first, id: randomUUID() }), /data use/); assert.equal(requests, 2);
+    await assert.rejects(() => service.invoke({ ...first, id: randomUUID() }), /data use/); assert.equal(spawns, 2);
     assert.equal(service.state().connections?.openrouter, false);
     await service.configure({ ...service.state().configuration, zenPolicy: service.state().zenPolicy!.revision });
-    pauseMetadata = true;
-    const reached = new Promise<void>(resolve => { admissionReached = resolve; });
-    const delayed = { ...first, id: randomUUID() };
-    const pending = service.invoke(delayed);
-    await reached;
-    await service.configure({ ...service.state().configuration, zenPolicy: undefined });
-    releaseAdmission!(); await pending;
-    assert.equal((await wait(delayed.id)).failure?.code, 'data_policy'); assert.equal(requests, 2);
-    pauseMetadata = false;
-    await service.configure({ ...service.state().configuration, zenPolicy: service.state().zenPolicy!.revision });
-    reportedCost = '0.01';
-    const charged = { ...first, id: randomUUID() };
-    await service.invoke(charged); const stopped = await wait(charged.id);
-    assert.equal(stopped.failure?.code, 'price_changed'); assert.equal(stopped.usage.cost, .01);
-    assert.equal(service.state().configuration.zenCharge?.attemptId, charged.id);
-    assert.equal((await persistence.modelConfiguration())?.zenCharge?.cost, '0.01');
-    await assert.rejects(() => service.invoke({ ...first, id: randomUUID() }), /paused after a charge/); assert.equal(requests, 3);
-    await assert.rejects(() => service.configure({ ...service.state().configuration, zenCharge: undefined }), /Review the reported/);
-    await service.reviewZenCharge(); reportedCost = '0';
-    const resumed = { ...first, id: randomUUID() }; await service.invoke(resumed); await wait(resumed.id);
-    const saveConfiguration = persistence.saveModelConfiguration.bind(persistence);
-    persistence.saveModelConfiguration = async configuration => { if (configuration.zenCharge) throw new Error('Fixture configuration write failure'); return saveConfiguration(configuration); };
-    reportedCost = '0.01';
-    const unsaved = { ...first, id: randomUUID() }; await service.invoke(unsaved); await wait(unsaved.id);
-    await assert.rejects(() => service.invoke({ ...first, id: randomUUID() }), /storage is unavailable/);
-    assert.equal(requests, 5);
-    persistence.saveModelConfiguration = saveConfiguration;
     await service.close();
     const recovered = new ModelService(persistence, directory, new ModelCatalog(async () => new Response('', { status: 503 })), noRouter, new ModelCredentials(directory, ''), {
-      catalog: new ZenCatalog(fixtureTransport), adapter, credentials: new ModelCredentials(directory, 'zen-fixture-key', 'zen'),
-    });
+      catalog: new ZenCatalog(fixtureTransport), adapter: new Zen(async () => { throw new Error('Unexpected direct Zen request'); }), credentials: new ModelCredentials(directory, 'zen-fixture-key', 'zen'),
+    }, cli);
     try {
       await recovered.initialize();
-      assert.equal(recovered.state().configuration.zenCharge?.attemptId, unsaved.id, 'A retained charge restores the block after failed configuration persistence');
-      await assert.rejects(() => recovered.invoke({ ...first, id: randomUUID() }), /paused after a charge/);
-      assert.equal(requests, 5);
+      assert.deepEqual(recovered.state().configuration.routes.find(route => route.model === cliChoice.id), { model: cliChoice.id, providers: ['opencodecli'], charging: 'free' });
+      assert.equal(recovered.state().configuration.zenPolicy, service.state().zenPolicy?.revision);
     } finally { await recovered.close(); }
   } finally {
     await service.close(); await persistence.close();

@@ -438,14 +438,14 @@ try {
   await page.keyboard.press('Escape');
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
   assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');
-  const zenModel = 'muse-spark-1.3-contributor-free';
-  modelState.catalog.push({ id: zenModel, name: 'Muse Spark 1.3', observedAt: new Date().toISOString(), modalities: ['text'], intelligence: null,
-    endpoints: [{ provider: 'zen', name: 'OpenCode Zen', price: { input: 0, output: 0, baseFree: true, other: { cache_read: 0 } }, parameters: ['tools'], contextLength: 0 }] });
+  const cliModel = 'opencode/muse-spark-1.3-contributor-free';
+  modelState.catalog.push({ id: cliModel, name: 'Muse Spark 1.3 via CLI', observedAt: new Date().toISOString(), modalities: ['text'], intelligence: null,
+    endpoints: [{ provider: 'opencodecli', name: 'opencode CLI', price: { input: 0, output: 0, baseFree: true, other: {} }, parameters: [], contextLength: 0 }] });
   modelState.zenPolicy = { revision: 'a'.repeat(64), text: 'Fixture terms: prompts and replies may be used for model training.', source: 'fixture', observedAt: new Date().toISOString() };
   await page.locator('.model-trigger').click();
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
-  await page.getByRole('radio', { name: /Muse Spark 1.3 Zen/ }).locator('.model-price').filter({ hasText: '$0 / $0' }).waitFor();
-  await page.getByRole('radio', { name: /Muse Spark 1.3 Zen/ }).click();
+  await page.getByRole('radio', { name: /Free via CLI/ }).locator('.model-price').filter({ hasText: '$0 / $0' }).waitFor();
+  await page.getByRole('radio', { name: /Free via CLI/ }).click();
   await page.getByRole('button', { name: 'Zen connection', exact: true }).waitFor();
   await page.getByLabel('Zen API key').fill('fixture-zen-key');
   assert.equal(await page.getByRole('button', { name: 'Connect', exact: true }).isDisabled(), true);

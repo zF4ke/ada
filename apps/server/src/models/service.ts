@@ -18,6 +18,12 @@ export function defaultConfiguration(): ModelConfiguration {
 }
 export function validateConfiguration(raw: unknown): ModelConfiguration {
   const value = object(raw);
+  // The direct Zen row left the picker; saved Zen free routes become the CLI free route for the same model.
+  for (const route of Array.isArray(value.routes) ? value.routes : []) {
+    const entry = object(route);
+    if (entry.model === zenChoice.id) { entry.model = cliChoice.id; entry.providers = ['opencodecli']; entry.charging = 'free'; }
+  }
+  if (value.selected === zenChoice.id) value.selected = cliChoice.id;
   if (value.version !== 1 || typeof value.selected !== 'string' || !Array.isArray(value.routes)) throw new ModelError('invalid_configuration', 'Invalid model settings.');
   const identities = new Set<string>();
   const routes = value.routes.map(raw => {
@@ -27,7 +33,6 @@ export function validateConfiguration(raw: unknown): ModelConfiguration {
       throw new ModelError('invalid_configuration', 'Choose an available model and explicit provider route.');
     }
     identities.add(choice.id);
-    if (choice.id === zenChoice.id && (route.providers.length !== 1 || route.providers[0] !== 'zen')) throw new ModelError('invalid_configuration', 'Use the exact Zen free route.');
     if (choice.id === cliChoice.id && (route.providers.length !== 1 || route.providers[0] !== 'opencodecli')) throw new ModelError('invalid_configuration', 'Use the exact CLI free route.');
     if (isCodexModel(choice.id) && (route.providers.length !== 1 || route.providers[0] !== 'codex')) throw new ModelError('invalid_configuration', 'Use the exact Codex subscription route.');
     return { model: choice.id, providers: strings(route.providers), charging: isCodexModel(choice.id) ? 'subscription' as const : choice.free ? 'free' as const : 'paid' as const };
@@ -194,7 +199,7 @@ export class ModelService extends EventEmitter {
     if (!created) return attempt;
     const controller = new AbortController();
     const combined = AbortSignal.any([signal, controller.signal]);
-    const events = usingCodex ? this.codex.adapter.chat({ model: codexModelName(input.model), messages, tools }, combined) : usingCli ? this.cli.chat({ model: input.model, messages }, key, combined) : usingZen ? this.zen.adapter.chat({ model: input.model, messages, tools, attemptId: input.id, sessionId: input.sessionId ?? input.id }, key, combined) : this.adapter.chat({ model: input.model, messages, tools, provider }, key, combined);
+    const events = usingCodex ? this.codex.adapter.chat({ model: codexModelName(input.model), messages, tools }, combined) : usingCli ? this.cli.chat({ model: input.model, messages, tools }, key, combined) : usingZen ? this.zen.adapter.chat({ model: input.model, messages, tools, attemptId: input.id, sessionId: input.sessionId ?? input.id }, key, combined) : this.adapter.chat({ model: input.model, messages, tools, provider }, key, combined);
     const done = this.run(attempt, events, key, combined, usingZen)
       .catch(() => { this.storageFailed = true; })
       .finally(() => this.active.delete(attempt.id));

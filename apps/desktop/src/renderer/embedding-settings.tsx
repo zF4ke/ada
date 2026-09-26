@@ -46,6 +46,7 @@ export function EmbeddingSettings({ configuration, metadata, busy, onChange }: {
     generation: current?.model === embeddingCandidate && current.dimensions === dimensions ? current.generation : crypto.randomUUID() });
   return <Disclosure triggerRef={trigger} className="model-details embedding-settings" title="Memory search" open={open} onOpenChange={setOpen}>
     <div className="setting-summary"><span>Find memories by meaning</span><span>{current ? 'On' : 'Off'}</span></div>
+    <p>Model {current?.model ?? embeddingCandidate} via OpenRouter{current ? ` · provider ${current.providers.join(', ')}` : ''}</p>
     <p>{cost}</p>
     {current && status?.generation === current.generation && <p role="status">{status.running ? 'Indexing' : 'Indexed'} {status.indexed.toLocaleString()} of {status.segments.toLocaleString()} passages.</p>}
     {(error || status?.error) && <InlineNotice tone="danger">{error || status?.error}</InlineNotice>}

@@ -19,7 +19,7 @@ export function codexModelName(model: string) {
   if (!isCodexModel(model)) throw new Error('Unknown Codex model choice.');
   return model.slice('codex/'.length);
 }
-export const allModelChoices = [...modelChoices, zenChoice, cliChoice, ...codexChoices] as const;
+export const allModelChoices = [...modelChoices, cliChoice, ...codexChoices] as const;
 export type ZenPolicy = { revision: string; text: string; observedAt: string; source: string };
 export const embeddingCandidate = 'openai/text-embedding-3-small';
 export type Price = { input: number | null; output: number | null; baseFree: boolean; other: Record<string, number | null> };

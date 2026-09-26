@@ -98,6 +98,13 @@ test('a refusal with malformed tools remains a refusal and cannot enter automati
   assert.ok(result?.kind === 'result'); assert.equal(result.status, 'refused'); assert.deepEqual(result.tools, []);
 });
 
+test('saved direct Zen routes migrate to the CLI free route', () => {
+  const configuration = { ...defaultConfiguration(), selected: 'muse-spark-1.3-contributor-free',
+    routes: [{ model: 'muse-spark-1.3-contributor-free', providers: ['zen'], charging: 'free' }] };
+  const migrated = validateConfiguration(configuration);
+  assert.equal(migrated.selected, 'opencode/muse-spark-1.3-contributor-free');
+  assert.deepEqual(migrated.routes, [{ model: 'opencode/muse-spark-1.3-contributor-free', providers: ['opencodecli'], charging: 'free' }]);
+});
 test('embeddings are reordered by index, bound to a generation, and reject invalid vectors', async () => {
   const request = { model: 'openai/text-embedding-3-small', input: ['a', 'b'], dimensions: 2, generation: 'index-v1', provider: {} };
   const rows = [{ index: 1, embedding: [3, 4] }, { index: 0, embedding: [1, 2] }];
@@ -107,6 +114,21 @@ test('embeddings are reordered by index, bound to a generation, and reject inval
   for (const data of [[rows[0], rows[0]], [{ index: 0, embedding: [1] }, rows[1]], [{ index: 4, embedding: [1, 2] }, rows[1]]]) {
     await assert.rejects(() => new OpenRouter(async () => Response.json({ model: request.model, data })).embed(request, 'fixture-key', new AbortController().signal));
   }
+});
+test('a short embedding batch retries per item and names the failing input', async () => {
+  const request = { model: 'openai/text-embedding-3-small', input: ['a', 'b'], dimensions: 2, generation: 'index-v1', provider: {} };
+  const calls: string[][] = [];
+  const adapter = new OpenRouter(async (_url, init) => {
+    const input = (JSON.parse(String(init?.body)) as { input: string[] }).input;
+    calls.push(input);
+    const rows = input.length > 1 ? [{ index: 0, embedding: [1, 2] }] : input[0] === 'a' ? [{ index: 0, embedding: [1, 2] }] : [{ index: 0, embedding: [3, 4] }];
+    return Response.json({ model: request.model, data: rows });
+  });
+  const result = await adapter.embed(request, 'fixture-key', new AbortController().signal);
+  assert.deepEqual(result.vectors, [[1, 2], [3, 4]]);
+  assert.deepEqual(calls, [['a', 'b'], ['a'], ['b']]);
+  const failing = new OpenRouter(async () => Response.json({ model: request.model, data: [] }));
+  await assert.rejects(() => failing.embed(request, 'fixture-key', new AbortController().signal), /item 0 failed/);
 });
 test('free admission pins the exact route and rejects repricing, malformed prices and stale metadata', async () => {
   let price = '0', offline = false;

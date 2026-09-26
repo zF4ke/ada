@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Persistence } from '../persistence.ts';
 import type { ModelService } from '../models/service.ts';
+import { cliChoice } from '../../../../packages/protocol/src/models.ts';
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
 import type { WorkCoordinator } from '../work/coordinator.ts';
 import type { InterpretationJob } from './store.ts';
@@ -93,7 +94,11 @@ export class ConversationInterpreter extends EventEmitter {
         await this.correct(job, result.failure.toolFailure);
         this.emit('change'); return;
       }
-      if (result.status !== 'complete' || !result.tools?.length || !result.continuation) throw new Error(result.error ?? 'Ada could not finish interpreting this message.');
+      if (result.status !== 'complete' || !result.tools?.length || !result.continuation) {
+        console.error(`Interpretation failed: model=${job.request!.model} status=${result.status} failure=${result.failure?.code ?? 'none'} attempt=${job.attemptId ?? 'none'} error=${result.error ?? 'none'}`);
+        if (job.request!.model === cliChoice.id) throw new Error('The CLI route cannot call tools, so Ada cannot interpret messages on it. Select an API route for conversation.');
+        throw new Error(`Ada could not finish interpreting this message (model ${job.request!.model}, status ${result.status}${result.failure ? `, ${result.failure.code}` : ''}${result.error ? `: ${result.error}` : ''}).`);
+      }
       const commit = result.tools.find(tool => tool.name === 'interpret_input');
       if (commit) {
         if (result.tools.length !== 1) throw new Error('Interpretation and history retrieval must be separate steps.');

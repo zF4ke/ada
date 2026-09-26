@@ -113,12 +113,11 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
           const metadata = state?.catalog.find(model => model.id === choice.id);
           const providers = state?.configuration.routes.find(route => route.model === choice.id)?.providers;
           const endpoints = eligibleEndpoints(metadata, providers);
-          const shownEndpoints = providers ? endpoints : endpoints.slice(0, 1);
-          const stale = metadata && (metadata.error || Date.now() - Date.parse(metadata.observedAt) > 15 * 60_000);
+          const shownEndpoints = endpoints;
           const updated = metadata?.observedAt ? `Updated ${new Date(metadata.observedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : 'Pricing unavailable';
           return <button key={choice.id} role="radio" aria-checked={selected === choice.id} aria-disabled={busy} className="model-option" onClick={() => void select(choice.id)}>
             {selected === choice.id && <motion.span className="model-selection" layoutId="selected" aria-hidden="true" transition={reduced ? { duration: 0 } : panelSpring} />}
-            <span className="model-identity"><ModelBrandIcon model={choice.id} /><span className="model-name">{choice.name}<small>{isCodexModel(choice.id) ? 'Codex / ChatGPT subscription' : choice.id === zenChoice.id ? 'Zen / limited free offer' : choice.id === cliChoice.id ? 'Free via CLI' : choice.free ? 'Free' : providers ? providers.join(', ') : 'Paid'}{stale ? ' / outdated data' : ''}</small></span></span>
+            <span className="model-identity"><ModelBrandIcon model={choice.id} /><span className="model-name">{choice.name}<small>{isCodexModel(choice.id) ? 'Codex / ChatGPT subscription' : choice.id === cliChoice.id ? 'Free via CLI' : choice.free ? 'Free' : 'Paid'}</small></span></span>
             <span className="model-score" title={metadata?.intelligence?.benchmark ?? 'No score published'}>{metadata?.intelligence?.value.toFixed(1) ?? '—'}</span>
             <span className="model-price" title={`${shownEndpoints.map(endpoint => endpoint.provider).join(', ')}${shownEndpoints.length ? '\n' : ''}${updated}`}>{isCodexModel(choice.id) ? 'Subscription' : modelPrice(shownEndpoints)}</span>
           </button>;

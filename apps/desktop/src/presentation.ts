@@ -12,6 +12,11 @@ export function attachPresentation(view: BrowserWindow) {
   let manualSize = false;
   let contentRevision: string | undefined;
   const cancel = () => { clearTimeout(timer); timer = undefined; };
+  const frameInterval = () => {
+    // Match the display the window is on: a fixed 60 Hz cadence looks laggy on high-refresh monitors.
+    const frequency = screen.getDisplayMatching(view.getBounds()).displayFrequency;
+    return Number.isFinite(frequency) && frequency > 0 ? 1000 / frequency : 1000 / 60;
+  };
   const applyHeight = (height: number) => {
     const bounds = view.getBounds();
     const area = screen.getDisplayMatching(bounds).workArea;
@@ -30,7 +35,7 @@ export function attachPresentation(view: BrowserWindow) {
       position = target; velocity = 0; applyHeight(target); timer = undefined; return;
     }
     applyHeight(position);
-    timer = setTimeout(step, 1000 / 60);
+    timer = setTimeout(step, frameInterval());
   };
   const fit = (height: number, reducedMotion: boolean, revision?: string) => {
     if (!Number.isFinite(height) || typeof reducedMotion !== 'boolean') throw new Error('Invalid window measurement.');

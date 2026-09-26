@@ -122,24 +122,45 @@ export class OpenRouter {
     if (!request.input.length || !Number.isSafeInteger(request.dimensions) || request.dimensions < 1 || !request.generation) throw new ModelError('invalid_embedding', 'Invalid embedding configuration.');
     await validateEmbeddingInWorker(request.input, signal);
     signal.throwIfAborted();
-    const response = await this.transport('https://openrouter.ai/api/v1/embeddings', {
-      method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-OpenRouter-Title': 'Ada' },
-      body: JSON.stringify({ model: request.model, input: request.input, dimensions: request.dimensions, encoding_format: 'float', provider: request.provider }), signal, redirect: 'error',
-    });
-    if (!response.ok) throw responseError(response.status);
-    const body = object(await response.json());
-    if (body.error || body.model !== request.model || !Array.isArray(body.data) || body.data.length !== request.input.length) throw new ModelError('invalid_embedding', 'The embedding response did not match the request.');
-    const vectors: number[][] = Array.from({ length: request.input.length });
-    for (const raw of body.data) {
-      const row = object(raw), index = row.index, vector = row.embedding;
-      if (!Number.isSafeInteger(index) || Number(index) < 0 || Number(index) >= vectors.length || vectors[Number(index)] ||
-          !Array.isArray(vector) || vector.length !== request.dimensions || !vector.every(value => typeof value === 'number' && Number.isFinite(value))) {
-        throw new ModelError('invalid_embedding', 'Embedding dimensions or indices did not match the configured generation.');
+    const send = async (input: string[]) => {
+      const response = await this.transport('https://openrouter.ai/api/v1/embeddings', {
+        method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-OpenRouter-Title': 'Ada' },
+        body: JSON.stringify({ model: request.model, input, dimensions: request.dimensions, encoding_format: 'float', provider: request.provider }), signal, redirect: 'error',
+      });
+      if (!response.ok) throw responseError(response.status);
+      const body = object(await response.json());
+      if (body.error || body.model !== request.model || !Array.isArray(body.data)) throw new ModelError('invalid_embedding', 'The embedding response did not match the request.');
+      const vectors: number[][] = Array.from({ length: input.length });
+      for (const raw of body.data) {
+        const row = object(raw), index = row.index, vector = row.embedding;
+        if (!Number.isSafeInteger(index) || Number(index) < 0 || Number(index) >= vectors.length || vectors[Number(index)] ||
+            !Array.isArray(vector) || vector.length !== request.dimensions || !vector.every(value => typeof value === 'number' && Number.isFinite(value))) {
+          throw new ModelError('invalid_embedding', 'Embedding dimensions or indices did not match the configured generation.');
+        }
+        vectors[Number(index)] = vector;
       }
-      vectors[Number(index)] = vector;
+      for (const vector of vectors) if (!vector) throw new ModelError('invalid_embedding', 'The embedding response did not match the request.');
+      return { vectors, usage: body.usage ? parseUsage(body.usage) : unknownUsage() };
+    };
+    try {
+      const batch = await send(request.input);
+      return { model: request.model, generation: request.generation, dimensions: request.dimensions, vectors: batch.vectors, usage: batch.usage };
+    } catch (error) {
+      // A short batch (dropped inputs) retries per item so one bad input cannot sink the rest.
+      if (!(error instanceof ModelError) || error.code !== 'invalid_embedding' || request.input.length < 2) throw error;
+      const vectors: number[][] = [];
+      for (const [index, text] of request.input.entries()) {
+        signal.throwIfAborted();
+        try {
+          const single = await send([text]);
+          if (!single.vectors[0]) throw new ModelError('invalid_embedding', `Embedding item ${index} returned no vector.`);
+          vectors.push(single.vectors[0]);
+        } catch (retry) {
+          throw new ModelError('invalid_embedding', `Embedding item ${index} failed${retry instanceof Error ? `: ${retry.message}` : '.'}`);
+        }
+      }
+      return { model: request.model, generation: request.generation, dimensions: request.dimensions, vectors, usage: unknownUsage() };
     }
-    return { model: request.model, generation: request.generation, dimensions: request.dimensions, vectors,
-      usage: body.usage ? parseUsage(body.usage) : unknownUsage() };
   }
 }
 import { validateEmbeddingInWorker } from '../text-processing.ts';

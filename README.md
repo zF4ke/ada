@@ -64,6 +64,6 @@ npm run test:layout
 
 The installed application is `release/Ada/Ada.exe` (or `%LOCALAPPDATA%\Ada\app\Ada.exe` after running the Setup). Keep the entire application folder together. It is unsigned. Tests use disposable data; live provider evaluations make real requests and may consume quota or money. See the [development guide](docs/guide/development.md).
 
-Current evidence includes 249 passing runtime tests, live conversation and learning scenarios, Astra/Sol/Luna subscription requests, packaged engine upgrade/reversal, and accessibility checks across 13 UI states. These do not certify every display, assistive technology or provider account.
+Current evidence includes 254 passing runtime tests, live conversation and learning scenarios, Astra/Sol/Luna subscription requests, packaged engine upgrade/reversal, and accessibility checks across 13 UI states. These do not certify every display, assistive technology or provider account.
 
 [GitHub Issues](https://github.com/zF4ke/ada/issues) tracks acceptance. Linux/mobile clients, remote-machine rollout, encrypted cloud storage and continuous autonomous dreaming are deferred. The current scope is local Windows use.

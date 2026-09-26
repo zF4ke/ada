@@ -3,8 +3,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { ModelError, object } from './json.ts';
-import type { ChatMessage } from './request.ts';
+import Ajv from 'ajv';
+import { ModelError, ToolProposalError, object } from './json.ts';
+import type { ChatMessage, ToolSchema } from './request.ts';
 import { unknownUsage, type ModelStreamEvent } from './stream.ts';
 import type { ModelMetadata } from '../../../../packages/protocol/src/models.ts';
 import { cliChoice } from '../../../../packages/protocol/src/models.ts';
@@ -15,7 +16,8 @@ export const cliModelId = cliChoice.id;
 // change anything outside the scratch run. Anything else stops the attempt,
 // because effects outside Ada would bypass intent admission.
 const readOnlyTools = new Set(['read', 'glob', 'grep', 'list']);
-const refuseTools = () => new ModelError('capability_unavailable', 'The CLI route answers text and images only. Enable an API route for tool calls.');
+const foreignForm = () => new ModelError('continuation_mismatch', 'Rebuild context before changing model connectors.');
+const outsideTool = () => new ModelError('capability_unavailable', 'The CLI run reached for a built-in tool instead of the offered client tools.');
 
 function resolveBinary(): string {
   const base = process.env.APPDATA ?? join(process.env.USERPROFILE ?? '', 'AppData', 'Roaming');
@@ -59,27 +61,74 @@ async function loadImage(url: string, signal: AbortSignal): Promise<{ data: Buff
   return { data: bytes, ext };
 }
 
-async function transcript(messages: ChatMessage[], signal: AbortSignal): Promise<{ text: string; images: { data: Buffer; ext: string }[] }> {
-  const lines: string[] = [], images: { data: Buffer; ext: string }[] = [];
+async function transcript(messages: ChatMessage[], tools: ToolSchema[], signal: AbortSignal): Promise<{ text: string; images: { data: Buffer; ext: string }[] }> {
+  const lines: string[] = [], images: { data: Buffer; ext: string }[] = [], names = new Map<string, string>();
+  const label = (role: string) => role === 'user' ? 'User' : role === 'system' ? 'System' : 'Assistant';
   for (const message of messages) {
-    if (message.role === 'tool' || message.tool_calls?.length || message.native || message.refusal || message.reasoning || message.reasoning_details?.length) throw refuseTools();
-    if (typeof message.content === 'string') {
-      if (message.content.trim()) lines.push(`${message.role === 'user' ? 'User' : message.role === 'system' ? 'System' : 'Assistant'}: ${message.content}`);
+    if (message.native || message.refusal || message.reasoning || message.reasoning_details?.length) throw foreignForm();
+    if (message.role === 'tool') {
+      if (!message.tool_call_id || typeof message.content !== 'string') throw foreignForm();
+      lines.push(`[tool result: ${names.get(message.tool_call_id) ?? 'unknown tool'}] (call ${message.tool_call_id})\n<result>\n${message.content}\n</result>`);
       continue;
     }
-    if (message.content === null) throw new ModelError('invalid_request', 'A message has no content.');
-    for (const part of message.content) {
-      if (part.type === 'text') {
-        if (part.text.trim()) lines.push(`${message.role === 'user' ? 'User' : message.role === 'system' ? 'System' : 'Assistant'}: ${part.text}`);
-      } else {
-        if (images.length >= 10) throw new ModelError('invalid_request', 'Attach at most ten images per request.');
-        images.push(await loadImage(part.image_url.url, signal));
+    if (typeof message.content === 'string') {
+      if (message.content.trim()) lines.push(`${label(message.role)}: ${message.content}`);
+    } else if (message.content === null) {
+      if (!message.tool_calls?.length) throw new ModelError('invalid_request', 'A message has no content.');
+    } else {
+      for (const part of message.content) {
+        if (part.type === 'text') {
+          if (part.text.trim()) lines.push(`${label(message.role)}: ${part.text}`);
+        } else {
+          if (images.length >= 10) throw new ModelError('invalid_request', 'Attach at most ten images per request.');
+          images.push(await loadImage(part.image_url.url, signal));
+        }
       }
     }
+    for (const call of message.tool_calls ?? []) {
+      names.set(call.id, call.function.name);
+      lines.push(`[assistant tool calls]\n- ${call.function.name}(${call.function.arguments}) (call ${call.id})`);
+    }
+  }
+  if (tools.length) {
+    lines.push('[client tools]\nOnly these tools exist. To call one, emit exactly:\n<tool_call>\n{"name": "tool_name", "arguments": {"key": "value"}}\n</tool_call>\nRules: arguments must be a JSON object matching the schema; one block per call; surrounding text is fine; only listed tools; no fences; answer directly when no tool fits. Results return as [tool result] turns.' +
+      tools.map(tool => `\n- ${tool.function.name}: ${tool.function.description}. parameters: ${JSON.stringify(tool.function.parameters)}`).join(''));
   }
   const text = lines.join('\n\n');
   if (!text.trim() && !images.length) throw new ModelError('invalid_request', 'There is nothing to send.');
   return { text, images };
+}
+
+type ParsedCall = { id: string; name: string; args: Record<string, unknown> };
+const blockPatterns = [/<tool_call>\s*(\{.*?\})\s*<\/tool_call>/gs, /\[tool_call\]\s*(\{.*?\})\s*\[\/tool_call\]/gs];
+
+function parseCalls(text: string, tools: ToolSchema[]): { clean: string; calls: ParsedCall[] } {
+  const found: { index: number; body: string }[] = [];
+  for (const pattern of blockPatterns) {
+    pattern.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(text)) !== null) found.push({ index: match.index, body: match[1] ?? '' });
+  }
+  found.sort((a, b) => a.index - b.index);
+  const validators = new Map(tools.map(tool => [tool.function.name, new Ajv({ strict: false, allErrors: true }).compile(tool.function.parameters)]));
+  const calls = found.map((item, n) => {
+    let raw: unknown;
+    try { raw = JSON.parse(item.body); } catch { throw new ToolProposalError({ kind: 'json', tool: 'tool_call', issues: [] }); }
+    const value = object(raw);
+    if (typeof value.name !== 'string' || !value.name || typeof value.arguments !== 'object' || !value.arguments || Array.isArray(value.arguments)) {
+      throw new ToolProposalError({ kind: 'json', tool: typeof value.name === 'string' && value.name ? value.name : 'tool_call', issues: [] });
+    }
+    const validate = validators.get(value.name);
+    if (!validate) throw new ToolProposalError({ kind: 'unknown_tool', tool: value.name, issues: [] });
+    if (!validate(value.arguments)) {
+      throw new ToolProposalError({ kind: 'schema', tool: value.name,
+        issues: (validate.errors ?? []).slice(0, 16).map(error => ({ path: error.instancePath.slice(0, 512), schema: error.schemaPath.slice(0, 512), keyword: error.keyword, message: (error.message ?? 'Schema mismatch.').slice(0, 512) })) });
+    }
+    return { id: `cli-call-${n}`, name: value.name, args: value.arguments as Record<string, unknown> };
+  });
+  let clean = text;
+  for (const pattern of blockPatterns) { pattern.lastIndex = 0; clean = clean.replace(pattern, ''); }
+  return { clean: clean.replace(/\n{3,}/g, '\n\n').trim(), calls };
 }
 
 /** Synthetic catalog metadata. Context length matches the published weights metadata. */
@@ -92,11 +141,11 @@ export function cliCatalogEntry(): ModelMetadata {
 /** Free inference through the installed genuine client. Text and images only; only read-only inspection runs inside the CLI, never Ada tools or outside effects. */
 export class OpenCodeCli {
   constructor(private readonly spawnFn: SpawnFn = systemSpawn, private readonly resolveBinaryFn: () => string = resolveBinary) {}
-  async *chat(request: { model: string; messages: ChatMessage[]; tools?: { function: { name: string } }[] }, key: string, signal: AbortSignal): AsyncGenerator<ModelStreamEvent> {
+  async *chat(request: { model: string; messages: ChatMessage[]; tools?: ToolSchema[] }, key: string, signal: AbortSignal): AsyncGenerator<ModelStreamEvent> {
     if (request.model !== cliModelId) throw new ModelError('invalid_request', 'The CLI route serves its own free model only.');
-    if (request.tools?.length) throw refuseTools();
     if (!key) throw new ModelError('not_configured', 'Connect Zen in model settings. The CLI route uses the same key.');
-    const { text, images } = await transcript(request.messages, signal);
+    const tools = request.tools ?? [];
+    const { text, images } = await transcript(request.messages, tools, signal);
     signal.throwIfAborted();
     const binary = this.resolveBinaryFn();
     const directory = await mkdtemp(join(tmpdir(), 'Ada cli attempt '));
@@ -138,11 +187,12 @@ export class OpenCodeCli {
         let event: Record<string, unknown>;
         try { event = object(JSON.parse(line)); } catch { throw new ModelError('provider_error', 'The CLI route returned an unreadable event.'); }
         if (event.type === 'text') {
+          // Batched per part (no token deltas): accumulate, emit cleaned text once at the end.
           const part = object(event.part);
-          if (part.type === 'text' && typeof part.text === 'string' && part.text) { out += part.text; yield { kind: 'text', text: part.text }; }
+          if (part.type === 'text' && typeof part.text === 'string') out += part.text;
         } else if (event.type === 'tool_use') {
           const tool = String(object(event.part).tool ?? '');
-          if (!readOnlyTools.has(tool)) { stop(); throw refuseTools(); }
+          if (!readOnlyTools.has(tool)) { stop(); throw outsideTool(); }
         } else if (event.type === 'step_finish') {
           const tokens = object(object(event.part).tokens ?? {});
           if (Number.isSafeInteger(tokens.input)) inputTokens = (inputTokens ?? 0) + Number(tokens.input);
@@ -160,7 +210,9 @@ export class OpenCodeCli {
       signal.throwIfAborted();
       if (code !== 0) throw new ModelError('provider_error', `The CLI route exited (${String(code)})${stderr.trim() ? `: ${stderr.trim().slice(0, 300)}` : '.'}`);
       finished = true;
-      yield { kind: 'result', status: 'complete', finishReason: 'stop', continuation: { role: 'assistant', content: out || null }, tools: [] };
+      const parsed = parseCalls(out, tools);
+      for (const part of parsed.clean ? [{ kind: 'text', text: parsed.clean }] as const : []) yield part;
+      yield { kind: 'result', status: 'complete', finishReason: parsed.calls.length ? 'tool_calls' : 'stop', continuation: { role: 'assistant', content: out || null }, tools: parsed.calls.map(call => ({ id: call.id, name: call.name, arguments: call.args })) };
     } finally {
       signal.removeEventListener('abort', onAbort);
       stop();
