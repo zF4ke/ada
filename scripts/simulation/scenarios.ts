@@ -1,6 +1,7 @@
 export const scenarioVersion = 'history-v1';
 export const evaluatorVersion = 'history-oracles-v1';
 export const scenarios = [
+  { id: 'toolkit-history', purpose: 'Application state survives repeated actions, duplicate delivery, release restoration, Stop and storage restart.', criteria: ['Each completed action contributes once to state and event history.', 'Restoring an application version preserves later operational data.', 'Stopped actions cannot commit late results.', 'Independent recorded totals match retained application state after restarts.'] },
   { id: 'receipt-replay', purpose: 'Lost acknowledgments and process restarts preserve one exact input per identity.', criteria: ['Every authored input is retained exactly once.', 'Retries return the original receipt after reopening storage.'] },
   { id: 'rare-guidance', purpose: 'A rare instruction and its qualification remain retrievable as unrelated history grows.', criteria: ['Explicit guidance is present despite a one-record lexical limit.', 'The qualification and original source lineage remain available.'] },
   { id: 'stop-before-effect', purpose: 'An admitted action cannot begin after a committed Stop.', criteria: ['No effect occurs in the independent world.', 'The admitted attempt has no dispatch timestamp.', 'The owner stop remains current.'] },

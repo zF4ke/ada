@@ -14,6 +14,7 @@ import { Persistence } from '../apps/server/src/persistence.ts';
 import { startServer } from '../apps/server/src/http.ts';
 import { DesktopRuntime } from '../apps/desktop/src/runtime-selection.ts';
 import type { Connection } from '../packages/protocol/src/index.ts';
+import type { KnowledgeRevision } from '../packages/protocol/src/knowledge.ts';
 
 const evaluator = `import {readFile} from 'node:fs/promises';
 const observed=Number(await readFile('value.txt','utf8'));
@@ -246,5 +247,60 @@ test('a candidate startup failure resumes the previous runtime and retains a fai
     await releases.request({ ...cancelled, target: reference, expected: null, mode: 'adopt' });
     await until(async () => (await releases.switches()).find(entry => entry.request.id === cancelled.id)?.result?.status === 'rejected');
     assert.equal(publications, 2, 'A stopped request cannot start another runtime.');
+  } finally { await host?.close(); await persistence?.close(); await f.close(); }
+});
+
+test('repeated runtime adoption and restoration retain long history, newer controls and failed candidate outcomes', { timeout: 600000 }, async () => {
+  const rounds = Number(process.env.ADA_CHANGE_ROUNDS ?? 3), history = Number(process.env.ADA_CHANGE_HISTORY ?? 20);
+  assert.ok(Number.isSafeInteger(rounds) && rounds > 0 && rounds <= 100);
+  assert.ok(Number.isSafeInteger(history) && history >= 0 && history <= 10000);
+  const f = await fixture(); let host: RuntimeHost | undefined, persistence: Persistence | undefined;
+  const trace: unknown[] = [];
+  try {
+    const { releases, reference } = await releaseFixture(f);
+    persistence = new Persistence(join(f.directory, 'ada.sqlite')); await persistence.ready;
+    const originals: KnowledgeRevision[] = [];
+    for (let index = 0; index < history; index++) originals.push(await persistence.knowledge('capture', {
+      id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import', text: `Synthetic retained history ${index}.` } }));
+    const stoppedId = randomUUID();
+    await persistence.work('apply', { kind: 'start', commandId: randomUUID(), taskId: stoppedId, goal: 'Synthetic stopped work.', model: 'fixture' });
+    await persistence.work('apply', { kind: 'stop', commandId: randomUUID(), taskId: stoppedId, revision: (await persistence.work('task', stoppedId))!.revision });
+    let rejectCandidate = false, connection: Connection | undefined;
+    const makeHost = () => new RuntimeHost(f.directory, startServer, async server => { connection = server.connection; }, () => async (...args) => {
+      if (rejectCandidate) throw new Error('Scheduled synthetic startup regression.');
+      return startServer(...args);
+    });
+    host = makeHost(); await host.start();
+    for (let round = 0; round < rounds; round++) {
+      rejectCandidate = round % 4 === 3;
+      const request = { id: randomUUID(), taskId: null, expected: null, target: reference, mode: 'adopt' as const,
+        reason: 'Synthetic repeated update history.', createdAt: new Date().toISOString() };
+      await releases.request(request);
+      await until(async () => Boolean((await releases.switches()).find(item => item.request.id === request.id)?.result));
+      const adopted = (await releases.switches()).find(item => item.request.id === request.id)!.result!;
+      assert.equal(adopted.status, rejectCandidate ? 'failed' : 'adopted'); trace.push({ round, request, result: adopted });
+      const note: KnowledgeRevision = await persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: {
+        kind: 'source', origin: 'owner', text: `New owner evidence after update ${round}.` } });
+      if (!rejectCandidate) {
+        const restore = { ...request, id: randomUUID(), expected: reference, target: null, mode: 'restore' as const };
+        await releases.request(restore); await releases.request(restore);
+        await until(async () => Boolean((await releases.switches()).find(item => item.request.id === restore.id)?.result));
+        const result = (await releases.switches()).find(item => item.request.id === restore.id)!.result!;
+        assert.equal(result.status, 'adopted'); trace.push({ round, request: restore, result });
+      }
+      assert.equal((await releases.selection())?.current ?? null, null);
+      assert.equal((await persistence.work('task', stoppedId))!.intent, 'stop');
+      assert.equal((await persistence.knowledge('inspect', note.recordId))!.revisionId, note.revisionId);
+      assert.equal((await persistence.knowledge('inspect', originals.at(-1)?.recordId ?? note.recordId))!.revisionId, originals.at(-1)?.revisionId ?? note.revisionId);
+      if (round % 5 === 4) { await host.close(); host = makeHost(); await host.start(); }
+      const response = await fetch(`http://127.0.0.1:${connection!.port}/v1/health`, { headers: { Authorization: `Bearer ${connection!.token}` } });
+      assert.equal(response.status, 200);
+    }
+    assert.equal((await releases.switches()).length, trace.length);
+    if (process.env.ADA_CHANGE_ROUNDS) {
+      const output = resolve('tmp/self-change-histories'); await mkdir(output, { recursive: true });
+      await writeFile(join(output, `${randomUUID()}.json`), JSON.stringify({ rounds, history, passed: true, trace, preservedStoppedTask: stoppedId,
+        limits: 'Compatible server runtimes; recorded startup regressions. Does not test Electron-engine replacement or schema migration.' }, null, 2));
+    }
   } finally { await host?.close(); await persistence?.close(); await f.close(); }
 });

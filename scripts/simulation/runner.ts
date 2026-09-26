@@ -14,6 +14,7 @@ import type { KnowledgeDecision, KnowledgeOffer } from '../../packages/protocol/
 import type { KnowledgeChange, KnowledgeRevision } from '../../packages/protocol/src/knowledge.ts';
 import type { TaskClaim } from '../../packages/protocol/src/work.ts';
 import { scenarios, scenarioVersion, evaluatorVersion, type ScenarioId } from './scenarios.ts';
+import { toolkitHistory } from './toolkit.ts';
 
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const origin = Date.parse('2026-01-01T00:00:00Z');
@@ -105,7 +106,10 @@ export async function simulate(directory: string, scenario: ScenarioId, historyL
         const repeated: ReturnType<ConversationStore['accept']> = store.accept(input); metrics.replays++; emit('input.retry', input, repeated); assert.deepEqual(repeated, receipt);
       }
     }
-    if (scenario === 'reversible-consolidation') {
+    if (scenario === 'toolkit-history') {
+      await toolkitHistory({ directory, rounds: Math.max(60, historyLength), id, emit, world, current: () => store!,
+        reopen: () => { store!.close(); store = new ConversationStore(join(directory, 'ada.sqlite')); } });
+    } else if (scenario === 'reversible-consolidation') {
       const { original, instruction, qualifier } = guidance!;
       const duplicate = store.knowledge.commit({ id: id(), causeId: id(), changes: [{ ...instruction, recordId: id(), revisionId: id() }] })[0]!;
       const repetitions = Math.max(3, Math.min(100, Math.ceil(historyLength / 100)));
