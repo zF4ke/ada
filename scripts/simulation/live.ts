@@ -62,8 +62,10 @@ export async function simulateConversation(directory: string, options: { model: 
         const answer = handling?.consequences.flatMap(item => item.kind === 'reply' ? [item.text] : []).join('\n').toLowerCase() ?? '';
         for (const phrase of step.answerIncludes ?? []) if (!answer.includes(phrase.toLowerCase())) problems.push(`Step ${index}: missing current answer ${phrase}.`);
         for (const phrase of step.answerExcludes ?? []) if (answer.includes(phrase.toLowerCase())) problems.push(`Step ${index}: forbidden answer ${phrase}.`);
+        for (const pattern of step.answerMatches ?? []) if (!new RegExp(pattern, 'i').test(answer)) problems.push(`Step ${index}: missing authored answer condition ${pattern}.`);
         const snapshot = await persistence.snapshot();
         if (snapshot.messages.filter(item => item.commandId === commandId && item.content === step.input).length !== 1) problems.push(`Step ${index}: original source changed or duplicated.`);
+        if (step.taskCount !== undefined && snapshot.tasks?.length !== step.taskCount) problems.push(`Step ${index}: expected ${step.taskCount} separate tasks.`);
         if (step.stoppedTasks !== undefined && snapshot.tasks?.filter(task => task.intent === 'stop').length !== step.stoppedTasks) problems.push(`Step ${index}: explicit Stop was not preserved.`);
         trace.push({ kind: 'source.handled', index, at: new Date().toISOString(), commandId, input: step.input, handling, tasks: snapshot.tasks });
         await writeFile(join(root, 'trace.json'), JSON.stringify(trace, null, 2));
