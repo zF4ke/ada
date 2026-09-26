@@ -46,7 +46,7 @@ These conditions remain visible in [open issues](https://github.com/zF4ke/ada/is
 `tmp/` contains local traces and screenshots and is not source-controlled. Reproducible fixtures and runners are checked in. Important retained runs include:
 
 - `tmp/final-runtime-tests.txt`: 231 passing runtime tests.
-- `tmp/current-runtime-tests.txt`: 238 passing tests, including server shutdown, Zen refusal mapping and the contributor roster.
+- `tmp/current-runtime-tests.txt`: 249 passing tests, including server shutdown, Zen refusal mapping, the contributor roster and the CLI text and image route.
 - `tmp/evaluations/codex-model-choices.json`: successful Sol and Luna requests with subscription accounting and exact route identities.
 - `tmp/simulations/cd3ca5a1-55c1-44c9-bde5-8a523d1570e7`: ten live cases.
 - `tmp/simulations/8ba6a9e3-b219-431b-ae36-b4fedaecfe1d`: ambiguous control across two tasks.

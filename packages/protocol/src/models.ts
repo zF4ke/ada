@@ -7,6 +7,8 @@ export const modelChoices = [
   { id: 'meta/muse-spark-1.3-contributor', name: 'Muse Spark 1.3 Contributor', free: false },
 ] as const;
 export const zenChoice = { id: 'muse-spark-1.3-contributor-free', name: 'Muse Spark 1.3', free: true } as const;
+export const cliChoice = { id: 'opencode/muse-spark-1.3-contributor-free', name: 'Muse Spark 1.3 via CLI', free: true } as const;
+export function isCliModel(model: string) { return model === cliChoice.id; }
 export const codexChoice = { id: 'codex/gpt-6-astra', name: 'GPT-6-Astra', free: false } as const;
 export const codexChoices = [codexChoice,
   { id: 'codex/gpt-6-sol', name: 'GPT-6-Sol', free: false },
@@ -17,7 +19,7 @@ export function codexModelName(model: string) {
   if (!isCodexModel(model)) throw new Error('Unknown Codex model choice.');
   return model.slice('codex/'.length);
 }
-export const allModelChoices = [...modelChoices, zenChoice, ...codexChoices] as const;
+export const allModelChoices = [...modelChoices, zenChoice, cliChoice, ...codexChoices] as const;
 export type ZenPolicy = { revision: string; text: string; observedAt: string; source: string };
 export const embeddingCandidate = 'openai/text-embedding-3-small';
 export type Price = { input: number | null; output: number | null; baseFree: boolean; other: Record<string, number | null> };
@@ -35,7 +37,7 @@ export type ModelConfiguration = {
   zenPolicy?: string;
   zenCharge?: { attemptId: string; cost: string; observedAt: string };
 };
-export type ModelState = { configuration: ModelConfiguration; catalog: ModelMetadata[]; embeddingMetadata: ModelMetadata | null; configured: boolean; liveVerified: string[]; connections?: { openrouter: boolean; zen: boolean; codex?: boolean }; zenPolicy?: ZenPolicy | null; codex?: { available: boolean; error?: string; usedPercent: number | null } };
+export type ModelState = { configuration: ModelConfiguration; catalog: ModelMetadata[]; embeddingMetadata: ModelMetadata | null; configured: boolean; liveVerified: string[]; connections?: { openrouter: boolean; zen: boolean; opencodecli: boolean; codex?: boolean }; zenPolicy?: ZenPolicy | null; codex?: { available: boolean; error?: string; usedPercent: number | null } };
 export type ModelUsage = { inputTokens: number | null; outputTokens: number | null; cost: number | null; accounting: 'observed' | 'unknown'; billing?: 'subscription'; costDecimal?: string; native?: Record<string, unknown>; accountingError?: string };
 export type ToolFailure = { kind: 'json' | 'schema' | 'unknown_tool' | 'identity'; tool: string;
   issues: { path: string; schema: string; keyword: string; message: string }[] };

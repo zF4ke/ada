@@ -735,6 +735,10 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <td>Direct Responses adapter with native continuation and separate credentials. Protocol fixtures pass; the free Muse Spark route is refused per account (HTTP 403 / FreeTierError) and the paid route reports insufficient funds (HTTP 402) on the tested key. Both remain unavailable.</td>
 </tr>
 <tr>
+<td>opencode CLI (not recommended)</td>
+<td>Free Muse Spark through the installed genuine client: Ada writes the prompt and any attached images to a scratch file and runs <code>opencode run</code>, then reads text and usage from its JSON events. Verified live, including image reading. Text and images only: tool calls and native continuation are refused before dispatch, and only read-only inspection (never writes, execution or network) is tolerated inside the run. Requires the opencode client and the Zen key; the free tier only answers pristine official requests, so permission or tool restrictions must not be applied to the sidecar.</td>
+</tr>
+<tr>
 <td>Claude / other subscriptions</td>
 <td>No completed production connector. The architecture permits more adapters; a subscription is not assumed to be API access.</td>
 </tr>
@@ -1356,7 +1360,7 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 <p><code>tmp/</code> contains local traces and screenshots and is not source-controlled. Reproducible fixtures and runners are checked in. Important retained runs include:</p>
 <ul>
 <li><code>tmp/final-runtime-tests.txt</code>: 231 passing runtime tests.</li>
-<li><code>tmp/current-runtime-tests.txt</code>: 238 passing tests, including server shutdown, Zen refusal mapping and the contributor roster.</li>
+<li><code>tmp/current-runtime-tests.txt</code>: 249 passing tests, including server shutdown, Zen refusal mapping, the contributor roster and the CLI text and image route.</li>
 <li><code>tmp/evaluations/codex-model-choices.json</code>: successful Sol and Luna requests with subscription accounting and exact route identities.</li>
 <li><code>tmp/simulations/cd3ca5a1-55c1-44c9-bde5-8a523d1570e7</code>: ten live cases.</li>
 <li><code>tmp/simulations/8ba6a9e3-b219-431b-ae36-b4fedaecfe1d</code>: ambiguous control across two tasks.</li>
