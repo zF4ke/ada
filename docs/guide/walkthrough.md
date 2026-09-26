@@ -1,6 +1,6 @@
 # How Ada works as a whole
 
-[Manual](../manual.html) | [System overview](../architecture/drawio/index.html#01-system-topology) | [Feature directory](features.md)
+[Manual (PDF)](../../output/pdf/ada-manual.pdf) | [System overview](../architecture/drawio/index.html#01-system-topology) | [Feature directory](features.md)
 
 Read this chapter once before the individual guides. It follows the same information through the system, so the diagrams have a shared story. The examples describe intended requests and implemented mechanisms. They are not transcripts of a particular successful model run.
 

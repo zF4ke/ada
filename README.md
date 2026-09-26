@@ -18,7 +18,7 @@ npm start
 
 ## User guide
 
-[Open the complete reading document](docs/manual.html). It connects the system walkthrough, diagrams, feature guides and component internals in one searchable offline manual. The Markdown chapters below also work directly on GitHub.
+[Open the complete reading document as a designed PDF](output/pdf/ada-manual.pdf). It connects the system walkthrough, diagrams, feature guides and component internals in one searchable offline manual. The Markdown chapters below also work directly on GitHub.
 
 | What you want to do | Read |
 | --- | --- |

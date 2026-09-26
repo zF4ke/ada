@@ -70,7 +70,7 @@ Live flags spend the selected subscription allowance. No API fallback is implied
 
 ## Rebuild the manual and diagrams
 
-Markdown chapters remain the source for the reading document. Install `Markdown==3.8.2` for Python, then run `python scripts/build-manual.py` to regenerate `docs/manual.html`. The generator creates cross-chapter anchors and links diagrams to their full canvases.
+Markdown chapters remain the source for the reading document. Install `Markdown==3.8.2` for Python, then run `python scripts/build-manual-pdf.py` to regenerate `output/pdf/ada-manual.pdf`. The generator creates a cover, contents, cross-chapter links and full-width diagram canvases.
 
 The [atlas rebuild instructions](../architecture/system-map.md#rebuild-and-maintain) cover native draw.io generation and rendering with draw.io Desktop. Update the feature directory, component reference and relevant diagram together when behavior changes. Inspect the generated document in a browser and verify its links; a successful generator exit does not prove a readable layout.
 
