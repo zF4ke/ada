@@ -1,4 +1,4 @@
-/* Ada's current dark-glass theme. Use semantic roles in component styles. */
+/* A translucent shell around stable, readable content surfaces. */
 :root {
   color-scheme: dark;
   --font-ui: 'Segoe UI Variable', 'Segoe UI', sans-serif;
@@ -14,12 +14,12 @@
   --focus-ring: #b9dbdc;
   --caret: #c7eeec;
   --surface-opaque: #202329;
-  --surface-glass: #14171d78;
-  --surface-reflection: linear-gradient(125deg, #c4dfff09, transparent 48%, #a9cfc907);
+  --surface-glass: #171a20d4;
+  --surface-reflection: linear-gradient(125deg, #d9e8f006, transparent 48%, #b6d7d004);
   --surface-composer: linear-gradient(#ffffff05, #ffffff00);
   --surface-row: #11141b16;
   --surface-row-hover: #e4f0ff07;
-  --surface-panel: #13172065;
+  --surface-panel: #191d24f2;
   --shadow-menu: 0 8px 24px #080d1860;
   --surface-field: #00000015;
   --selection-fill: #bddfdc10;

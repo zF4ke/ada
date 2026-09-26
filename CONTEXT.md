@@ -41,6 +41,15 @@ A retained version of a source or interpretation. Revising current understanding
 **Personal toolkit**:
 Programs and integrations that extend what the owner and Ada can do together. They may be built specifically for the owner or adapted from existing software, and may provide direct interaction with Ada within the program.
 
+**Model route**:
+An owner-enabled path to a particular model through a provider account or subscription. A route has its own eligibility, capabilities, price evidence, and trust boundary.
+
+**Tool proposal**:
+A model's request for Ada to perform an action. Ada validates and admits the proposal before its own tools run; a tool started inside another client is not an Ada tool proposal.
+
+**Admitted operation**:
+A task action Ada has recorded with its arguments and authority before dispatch. The recorded attempt and result remain separate from the task's current intent.
+
 **Triggered work**:
 Work initiated by an explicit request from the owner. It remains triggered work when Ada carries it out unattended.
 _Avoid_: Attended work, when describing who initiated it.

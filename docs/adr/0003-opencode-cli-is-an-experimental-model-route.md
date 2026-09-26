@@ -1,0 +1,7 @@
+# OpenCode CLI is an experimental model route
+
+The direct Zen free endpoint rejected Ada with HTTP 403 even when Ada copied observed request headers. The genuine installed OpenCode client completed free Muse Spark requests, so Ada added a CLI route instead of pretending its direct adapter had the same eligibility. A paid Muse Spark route remains available through OpenRouter.
+
+The CLI route writes a temporary prompt and image files, runs `opencode run`, and parses its output into Ada model responses and tool proposals. Ada validates those proposals before running Ada tools. OpenCode can also run its own built-in tools before Ada receives a `tool_use` event. The event check can stop later output, but cannot undo a built-in effect or enforce Ada's operation admission. [OpenCode's permission documentation](https://opencode.ai/docs/permissions/) states that shell tools have the host user's filesystem, process, and network authority. The free tier rejected permission-restricted requests in the local tests. Therefore the CLI route is marked experimental and must not be represented as equivalent to a direct, Ada-controlled model transport.
+
+The route has no paid fallback. A service-side eligibility change, policy revision, missing client binary, or failed inference stops the attempt. Before promoting this route for sensitive or autonomous work, establish an enforceable isolation boundary and repeat live tests against the current client and provider behavior.

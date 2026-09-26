@@ -2,6 +2,8 @@
 
 [Guide index](../../README.md) · [Architecture atlas](../architecture/system-map.md) · [Tool schemas](tool-reference.md)
 
+For a fresh clone or Codex thread on another PC, start with the [desktop handoff](desktop-handoff.md). It identifies the current route boundaries and review findings.
+
 ## Code ownership
 
 | Location | Responsibility | Useful entry points |
@@ -65,8 +67,6 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 ```
 
 Live flags spend the selected subscription allowance. No API fallback is implied. Keep each run's initial state, criteria, trace and results, including failures. See [validation status](validation.md) before generalizing from a passing fixture.
-
-## Repository workflow
 
 ## Rebuild the manual and diagrams
 

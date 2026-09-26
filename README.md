@@ -39,6 +39,7 @@ This builds the unsigned per-user installer at `release/Ada-Setup-<version>.exe`
 | Use files, websites, screen sharing, native input and personal apps | [Tools and programs](docs/guide/capabilities.md) |
 | Make checkpoints, restore state or let Ada change its implementation | [Recovery and self-change](docs/guide/recovery.md) |
 | Read or modify the code, prompts and UI | [Development guide](docs/guide/development.md) |
+| Move development to another Windows PC or start a new Codex thread | [Desktop handoff](docs/guide/desktop-handoff.md) |
 | See what was tested and what remains unresolved | [Verification and limits](docs/guide/validation.md) |
 | Inspect every task tool and its exact arguments | [Structured tool reference](docs/guide/tool-reference.md) |
 
@@ -64,6 +65,6 @@ npm run test:layout
 
 The installed application is `release/Ada/Ada.exe` (or `%LOCALAPPDATA%\Ada\app\Ada.exe` after running the Setup). Keep the entire application folder together. It is unsigned. Tests use disposable data; live provider evaluations make real requests and may consume quota or money. See the [development guide](docs/guide/development.md).
 
-Current evidence includes 254 passing runtime tests, live conversation and learning scenarios, Astra/Sol/Luna subscription requests, packaged engine upgrade/reversal, and accessibility checks across 13 UI states. These do not certify every display, assistive technology or provider account.
+Current evidence includes runtime tests, live conversation and learning scenarios, Astra/Sol/Luna subscription requests, a free Muse Spark CLI request, packaged engine upgrade/reversal, and accessibility checks across native UI states. These do not certify every display, assistive technology or provider account. The OpenCode CLI route is experimental because its built-in tools run outside Ada's admission boundary.
 
 [GitHub Issues](https://github.com/zF4ke/ada/issues) tracks acceptance. Linux/mobile clients, remote-machine rollout, encrypted cloud storage and continuous autonomous dreaming are deferred. The current scope is local Windows use.

@@ -1,10 +1,10 @@
 # Ada design system
 
-This is the working guide for designing Ada. The owner accepted the compact dark-glass direction on 2026-09-24 and asked to make it a design system. Individual values remain adjustable through actual use. Preserve the direction while improving the details.
+This is the working guide for designing Ada. The owner accepted the compact dark-glass direction on 2026-09-24, then reported that later configuration views felt cluttered and too glassy. Keep the compact launcher shape while reducing material effects inside it.
 
 ## Character
 
-Ada is a focused desktop companion. The main input leads; useful content appears close to it. The window feels light through translucency, precise edges, and responsive motion. It can become spacious when the work requires it.
+Ada is a focused desktop companion. The main input leads; useful content appears close to it. The outer window can show the desktop through a dark tint. Reading and settings areas need a stable dark ground so wallpaper colors do not compete with text.
 
 Keep the Raycast-like compact layout, dark mode, and modern glass. The owner's tentative Frutiger Aero reference informs reflected light, material depth, and restrained gloss. It does not prescribe scenery, ornamental bubbles, or a retro theme. Let the real desktop contribute color through the native backdrop.
 
@@ -26,10 +26,12 @@ Future model selection, tools, and artifact views should feel related through th
 | Layer | Treatment | Purpose |
 | --- | --- | --- |
 | Native window | Windows acrylic, native rounding, outline, and shadow | Separates Ada from the desktop |
-| Content surface | Dark translucent tint with a faint cool reflection | Keeps text readable as the background changes |
+| Content surface | Nearly solid dark tint, no separate glass treatment per section | Keeps text readable as the background changes |
 | Composer | Very shallow top reflection | Establishes the primary interaction |
 | Content rows | Fine horizontal dividers and a subtle hover fill | Separates adjacent messages without a card around each |
 | Primary control | Muted pale teal glass highlight | Identifies the immediate action |
+
+Use translucency once at the window boundary. Avoid stacking reflective cards, blurred backgrounds, and bordered disclosures inside settings. Group controls by task, keep secondary configuration collapsed, and show a technical value only where it helps a choice. On narrow windows, each model stays one compact row: identity and a small index label at left, price at right.
 
 **One owner draws the outside edge.** Windows owns native-window corners, outline, clipping, and shadow. The renderer paints to the client edges and adds no competing outer radius, border, or inset perimeter shadow. A previous 12px CSS frame inside the native rounded frame produced the visible doubled corner and exposed crescents. Native sizing must include the difference between client and outer bounds.
 

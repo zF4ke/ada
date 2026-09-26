@@ -1,5 +1,7 @@
 # Session review record — 26 September 2026
 
+Historical snapshot. The batch called "uncommitted" below was later committed in `cabcd41` and released with `723eab1` as version 0.4.0. The later independent review, fixes, live checks, and current limits are in [the desktop handoff](../guide/desktop-handoff.md), [validation](../guide/validation.md), and [ADR 0003](../adr/0003-opencode-cli-is-an-experimental-model-route.md). Do not use the counts or safety claims below as current acceptance evidence.
+
 Purpose: a complete, reviewable account of every change made in this working
 session, so an independent agent can verify each one. Commits are listed
 oldest-first. Verification status is stated per item; open risks are marked.

@@ -46,8 +46,7 @@ export function EmbeddingSettings({ configuration, metadata, busy, onChange }: {
     generation: current?.model === embeddingCandidate && current.dimensions === dimensions ? current.generation : crypto.randomUUID() });
   return <Disclosure triggerRef={trigger} className="model-details embedding-settings" title="Memory search" open={open} onOpenChange={setOpen}>
     <div className="setting-summary"><span>Find memories by meaning</span><span>{current ? 'On' : 'Off'}</span></div>
-    <p>Model {current?.model ?? embeddingCandidate} via OpenRouter{current ? ` · provider ${current.providers.join(', ')}` : ''}</p>
-    <p>{cost}</p>
+    <p className="setting-detail">{cost}</p>
     {current && status?.generation === current.generation && <p role="status">{status.running ? 'Indexing' : 'Indexed'} {status.indexed.toLocaleString()} of {status.segments.toLocaleString()} passages.</p>}
     {(error || status?.error) && <InlineNotice tone="danger">{error || status?.error}</InlineNotice>}
     {failures.length > 0 && <Disclosure title={`${failures.length} indexing ${failures.length === 1 ? 'problem' : 'problems'}`}>
@@ -60,7 +59,7 @@ export function EmbeddingSettings({ configuration, metadata, busy, onChange }: {
         : <button className="text-button" disabled={busy || !endpoint || Boolean(metadata?.error)} onClick={apply}>Turn on</button>}
     </div>
     <Disclosure title="Advanced search settings">
-      <p>OpenAI / text-embedding-3-small</p>
+      <p className="setting-detail">{embeddingCandidate} via OpenRouter</p>
       <div className="embedding-fields">
         <SelectField label="Provider" value={provider} disabled={busy} onChange={setProvider}
           options={[...new Set([provider, ...(metadata?.endpoints.map(endpoint => endpoint.provider) ?? [])])].map(value => ({ value, label: value === 'openai' ? 'OpenAI' : value }))} />

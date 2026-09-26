@@ -1,6 +1,6 @@
 # Model calls and delegated execution
 
-Status: selected implementation direction; account eligibility and live compatibility remain validation gates.
+Status: implemented in part. Account eligibility and live compatibility remain route-specific validation gates. [ADR 0003](0003-opencode-cli-is-an-experimental-model-route.md) records the exception for the genuine OpenCode CLI.
 
 Ada's direct model interface never executes tools itself. OpenRouter is the baseline connector with a verified free model as the initial default; Ada owns context, tool admission, task state, and memory. Embeddings use a separate affordable configured model/index generation. Model and provider fallbacks are explicit enabled policy, not silently discovered alternatives. Free-only routes cannot fall back to paid inference. The owner clarified that paid frontier-model tokens are not a sustainable default.
 

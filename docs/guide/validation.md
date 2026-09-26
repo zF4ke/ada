@@ -8,8 +8,9 @@ This is a development build with substantial working capability, not a declarati
 
 | Area | Evidence |
 | --- | --- |
-| Runtime invariants | TypeScript passes; all 235 runtime tests pass with concurrency 4 |
+| Runtime invariants | TypeScript passes; all 256 runtime tests pass with concurrency 4 after the 26 September review |
 | Subscription choices | Live Sol and Luna structured response checks passed; exact selection, model availability and rejection of provider substitution have protocol coverage |
+| OpenCode CLI | The genuine 1.18.32 client completed a live free Muse Spark request at reported $0 and produced one validated Ada tool proposal; an unwanted answer preamble shows exact text is not guaranteed |
 | Conversation and learning | Ten live GPT-6-Astra cases pass with 1,000 retained distractors; a separate two-task ambiguity case also passes |
 | Context selection | Retained acting-model versus separate-assembler comparison; acting-model selection kept as default |
 | Long histories | Seeded receipts, corrections, feedback, consolidation, deletion/restore, toolkit activity and repeated self-change runs retained |
@@ -28,11 +29,12 @@ The final desktop smoke first exposed an outdated test assertion expecting seven
 
 The subsequent Sol/Luna update expands the picker to nine model rows. The updated packaged smoke checks all three subscription names and each row's loaded maker logo. The layout rerun exposed a test race at the floating application's pin control: its state changes after native IPC resolves. The assertion now waits for that result and also checks the actual native `isAlwaysOnTop` state. The full packaged layout rerun passed.
 
-The replacement documentation has 13 native draw.io canvases and a 15-chapter linked HTML manual. Diagram exports were visually inspected; local links, source references, connector identities, manual anchors/images, and the explorer's navigation/zoom/pan controls were checked. These checks do not substitute for the owner's assessment of usefulness.
+The documentation has 13 native draw.io canvases and a designed PDF manual. Diagram exports were visually inspected; local links, source references and connector identities were checked. These checks do not substitute for the owner's assessment of usefulness.
 
 ## Still open
 
 - **Zen eligibility:** the tested free Muse Spark endpoint returns 403 / FreeTierError. A protocol implementation is not proof of permission or working access. The historical Sophia setup has not established a currently working direct Ada route.
+- **CLI execution boundary:** the free OpenCode CLI route works for inference and Ada tool proposals, but its built-in tools can run before Ada receives their events. The route remains experimental. See [ADR 0003](../adr/0003-opencode-cli-is-an-experimental-model-route.md).
 - **Live OpenRouter account tests:** configuration and protocol fixtures are complete, but live inference/tool continuation/paid embedding verification is not established in the verification environment.
 - **Windows hardware matrix:** mixed-DPI/multiple monitors, hardware sleep/resume, IME behavior and extended native resource soak are not certified by renderer checks or this single display.
 - **Motion comparison and budgets:** the current native bounds spring works in the tested cases. A fixed shaped-host alternative has not won a measured A/B comparison; it also loses native rounded corners. Representative performance budgets still need a frozen baseline.
@@ -45,8 +47,7 @@ These conditions remain visible in [open issues](https://github.com/zF4ke/ada/is
 
 `tmp/` contains local traces and screenshots and is not source-controlled. Reproducible fixtures and runners are checked in. Important retained runs include:
 
-- `tmp/final-runtime-tests.txt`: 231 passing runtime tests.
-- `tmp/current-runtime-tests.txt`: 254 passing tests, including server shutdown, Zen refusal mapping, the contributor roster, the CLI text, image and tool-block route, and embedding short-batch recovery.
+- The latest `node --test --test-concurrency=4 dist/tests/*.test.cjs` run passed 256 tests. Older retained logs in `tmp/` show their own earlier counts and should not be used as the current total.
 - `tmp/evaluations/codex-model-choices.json`: successful Sol and Luna requests with subscription accounting and exact route identities.
 - `tmp/simulations/cd3ca5a1-55c1-44c9-bde5-8a523d1570e7`: ten live cases.
 - `tmp/simulations/8ba6a9e3-b219-431b-ae36-b4fedaecfe1d`: ambiguous control across two tasks.
