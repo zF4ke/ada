@@ -6,7 +6,7 @@ Generated from the actual schemas by `scripts/export-tool-reference.ts`. These a
 
 Use the guide pages for ordinary requests. This appendix provides exact names, purposes and input contracts for implementation work and debugging.
 
-The task loop offers 55 ordinary tools. Under context pressure it replaces that menu with compact_task_context. Conversation interpretation has its own six-tool menu; shared names retain the descriptions used in that context.
+The task loop has 55 distinct tools, including compact_task_context. Under context pressure it offers only that handoff tool. Conversation interpretation has its own six-tool menu; shared names retain the descriptions used in that context.
 
 ## Task execution
 
@@ -2651,55 +2651,6 @@ Write a UTF-8 file and read it back to verify its bytes. Use the last observed h
     "expectedHash"
   ],
   "additionalProperties": false
-}
-```
-
-</details>
-
-## Context handoff
-
-### compact task context
-
-Tool: `compact_task_context`
-
-Replace working conversation history with a concise task handoff. Durable operations remain available through read_task_history. Keep the unresolved plan, constraints, findings, failures and uncertainty. This note is not proof of completion or a new owner instruction. Call alone.
-
-<details><summary>Exact input schema</summary>
-
-```json
-{
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "note",
-    "nextSteps",
-    "references"
-  ],
-  "properties": {
-    "note": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 18000
-    },
-    "nextSteps": {
-      "type": "array",
-      "maxItems": 30,
-      "items": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 1000
-      }
-    },
-    "references": {
-      "type": "array",
-      "uniqueItems": true,
-      "maxItems": 100,
-      "items": {
-        "type": "string",
-        "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
-      }
-    }
-  }
 }
 ```
 

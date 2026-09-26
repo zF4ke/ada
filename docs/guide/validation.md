@@ -8,7 +8,8 @@ This is a development build with substantial working capability, not a declarati
 
 | Area | Evidence |
 | --- | --- |
-| Runtime invariants | TypeScript passes; all 231 runtime tests pass with concurrency 4 |
+| Runtime invariants | TypeScript passes; all 235 runtime tests pass with concurrency 4 |
+| Subscription choices | Live Sol and Luna structured response checks passed; exact selection, model availability and rejection of provider substitution have protocol coverage |
 | Conversation and learning | Ten live GPT-6-Astra cases pass with 1,000 retained distractors; a separate two-task ambiguity case also passes |
 | Context selection | Retained acting-model versus separate-assembler comparison; acting-model selection kept as default |
 | Long histories | Seeded receipts, corrections, feedback, consolidation, deletion/restore, toolkit activity and repeated self-change runs retained |
@@ -24,6 +25,10 @@ This is a development build with substantial working capability, not a declarati
 The UI-cycle run used a 1440x900 logical display at 200% scaling and 120 Hz. Its 24.819-second total is an observation, not a compositor benchmark or an accepted latency target. Model runs are stochastic; seeds identify fixture variants, not deterministic provider output.
 
 The final desktop smoke first exposed an outdated test assertion expecting seven logos in total. The picker has seven model rows plus the provider connection. The test now verifies a loaded maker logo in every row and a loaded provider logo separately; the complete rerun passed. This was a test expectation correction, not a removed assertion or a product rendering change. See the [review record](review.md) for the independently reviewed scope.
+
+The subsequent Sol/Luna update expands the picker to nine model rows. The updated packaged smoke checks all three subscription names and each row's loaded maker logo. The layout rerun exposed a test race at the floating application's pin control: its state changes after native IPC resolves. The assertion now waits for that result and also checks the actual native `isAlwaysOnTop` state. The full packaged layout rerun passed.
+
+The replacement documentation has 13 native draw.io canvases and a 15-chapter linked HTML manual. Diagram exports were visually inspected; local links, source references, connector identities, manual anchors/images, and the explorer's navigation/zoom/pan controls were checked. These checks do not substitute for the owner's assessment of usefulness.
 
 ## Still open
 
@@ -41,6 +46,8 @@ These conditions remain visible in [open issues](https://github.com/zF4ke/ada/is
 `tmp/` contains local traces and screenshots and is not source-controlled. Reproducible fixtures and runners are checked in. Important retained runs include:
 
 - `tmp/final-runtime-tests.txt`: 231 passing runtime tests.
+- `tmp/current-runtime-tests.txt`: 235 passing tests after adding subscription choices.
+- `tmp/evaluations/codex-model-choices.json`: successful Sol and Luna requests with subscription accounting and exact route identities.
 - `tmp/simulations/cd3ca5a1-55c1-44c9-bde5-8a523d1570e7`: ten live cases.
 - `tmp/simulations/8ba6a9e3-b219-431b-ae36-b4fedaecfe1d`: ambiguous control across two tasks.
 - `tmp/context-comparisons/e8f82cf1-8437-4425-bda7-739fb2716ede`: context-selection comparison.

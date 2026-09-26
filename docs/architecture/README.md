@@ -1,6 +1,6 @@
 # Architecture records
 
-Start with the current [system atlas](system-map.md), [user guide](../../README.md), and [verification report](../guide/validation.md). The seven-page atlas replaces the older presentation PDFs as the current overview.
+Start with the [zoomable system atlas](drawio/index.html), [diagram reading guide](system-map.md), [component internals](components.md), [feature directory](../guide/features.md), and [verification report](../guide/validation.md). The 13 editable draw.io canvases replace the earlier seven-sheet atlas and presentation PDFs as the current explanation.
 
 ## Historical proposals and implementation reports
 
@@ -12,7 +12,7 @@ Recent implementation reports describe [task experience](implemented-experience.
 
 [Foreground screen capture and input](implemented-screen.md) documents the Windows helper, actual input tests, and remaining desktop-automation limits.
 
-[Read the system walkthrough](../../output/pdf/ada-system-walkthrough.pdf) for the clearer presentation diagrams. Its 20 pages distinguish implemented behavior from pending design, including task execution, Windows process ownership, memory, corrections, recovery, and simulations. Rebuild it with `python docs/architecture/build-walkthrough.py`, using ReportLab 5.0.1 and the Windows Segoe UI fonts. The builder checks text height; rendered pages also need visual review.
+The historical [system walkthrough](../../output/pdf/ada-system-walkthrough.pdf) preserves an earlier 20-page presentation. Its layouts and status statements are superseded by the current draw.io atlas and verification report.
 
 [Read the PDF](../../output/pdf/ada-architecture.pdf). The editable source is [ada-architecture.tex](ada-architecture.tex); diagrams are Graphviz source in [diagrams](diagrams). This is an architecture proposal with explicit evidence gaps, not implementation or reported simulation results.
 

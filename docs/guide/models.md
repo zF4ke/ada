@@ -8,6 +8,8 @@ Ada owns context and tool execution. A provider adapter transports requests and 
 
 The OpenRouter roster includes the chosen free default and the owner's affordable paid choices: GLM 5.3 Flash, DeepSeek V4 Flash 0731, Ling 3.0 Flash VL and MiMo V2.6 Pro. Exact IDs are in `packages/protocol/src/models.ts`. Availability and prices can change; the picker uses current metadata rather than this guide as a price list.
 
+The Codex subscription choices are GPT-6-Astra, GPT-6-Sol and GPT-6-Luna. Each choice keeps its own identity, discovered image capability and observed context capacity. Selecting Sol or Luna does not dispatch Astra. An unavailable model stays unavailable even when another model on the same account works.
+
 Enable the models/providers you want, select the default and deliberately choose overrides where offered. Ada never enables a new route simply because another fails. There is no preset spend cap on owner-triggered work. Autonomous initiation is disabled.
 
 ## Reading the picker
@@ -23,11 +25,13 @@ Opening metadata is not an inference test. **Test selected model** makes a delib
 | Route | Implementation and evidence |
 | --- | --- |
 | OpenRouter | Direct Chat Completions, streaming tools, images, embeddings and accounting implemented; offline conformance passed. Live owner-account verification remains pending in the verification environment. |
-| Codex | Supported app-server, exact GPT-6-Astra discovery, ephemeral structured proposals and native images. Live conversation, task, compaction/control and image fixtures passed. |
+| Codex | Supported app-server with exact Astra/Sol/Luna selection, ephemeral structured proposals and discovered image capability. Astra's live conversation, task, compaction/control and image fixtures passed. Sol and Luna each passed a live structured response check; protocol fixtures cover exact selection and substitution rejection. |
 | OpenCode Zen | Direct Responses adapter with native continuation and separate credentials. Protocol fixtures pass; the tested free Muse Spark route returned HTTP 403 / FreeTierError and remains unavailable. |
 | Claude / other subscriptions | No completed production connector. The architecture permits more adapters; a subscription is not assumed to be API access. |
 
 Codex requires a supported signed-in ChatGPT account with the requested model. Its own instruction composition remains part of the route; it is not described as raw API equivalence. An account listed by discovery may still fail inference. Sign in again when Ada reports authentication rejection, then retry. Ada does not export OAuth credentials into guessed private endpoints.
+
+The [official app-server documentation](https://learn.chatgpt.com/docs/app-server) describes model discovery and thread/turn requests. Account discovery supplies Ada's exact available identities; a public model list is not a substitute for checking the signed-in account.
 
 Zen's published inventory and zero price do not establish third-party client eligibility. A previously working Sophia environment does not prove the current route still permits Ada. The current implementation reports the rejection without automatic retries, disguised client identity or paid substitution.
 

@@ -25,12 +25,14 @@ Open `release/Ada-verification/Ada.exe`. Keep the whole folder together. It cont
 
 The repository build targets the owner's Windows environment. Linux, mobile, cloud hosting and remote-machine rollout are not delivered here.
 
+[Server setup and endpoints](server-setup.md) covers another Windows installation, standalone server commands, data directories and local endpoint discovery. A desktop-to-remote-server setting is not implemented.
+
 ## Connect a model
 
 Open the model selector beneath the message input. Choose an available route, connect its account, then use **Test selected model**. Account discovery, catalog metadata and successful inference are separate checks.
 
 - **OpenRouter:** enter your API key. The initial model is a specifically enabled free model, not a random free router. Paid models are deliberate choices. No paid fallback is enabled when the free route fails.
-- **Codex:** sign in through Codex, then check the connection in Ada. Ada requests the exact GPT-6-Astra model through the supported app-server. Current live fixtures passed.
+- **Codex:** sign in through Codex, then check the connection in Ada. Choose GPT-6-Astra, GPT-6-Sol or GPT-6-Luna. Ada discovers each exact model through the app-server and preserves your selection for dispatch. All three passed live requests in the verification account; use Test selected model to check a route on your account.
 - **Zen:** the adapter is implemented, but the tested free Muse Spark route rejects Ada with a client eligibility error. It is not advertised as a working free route. See [model access](models.md).
 
 A saved input remains saved if inference fails. Resolve the connection and retry the failed handling. Do not repeatedly send the same request to compensate for an unavailable model.

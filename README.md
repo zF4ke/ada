@@ -18,8 +18,12 @@ npm start
 
 ## User guide
 
+[Open the complete reading document](docs/manual.html). It connects the system walkthrough, diagrams, feature guides and component internals in one searchable offline manual. The Markdown chapters below also work directly on GitHub.
+
 | What you want to do | Read |
 | --- | --- |
+| Find every capability, its purpose, trigger and result | [Feature directory](docs/guide/features.md) |
+| Install on another Windows PC, run the server or inspect its local endpoint | [Server setup and endpoints](docs/guide/server-setup.md) |
 | Send messages, dump notes, dismiss history or correct Ada | [Conversation and notes](docs/guide/conversation.md) |
 | Understand what Ada remembers, imports, retrieves or deletes | [Memory and learning](docs/guide/memory.md) |
 | Start several tasks, delegate, pause, stop or inspect results | [Tasks and coordination](docs/guide/work.md) |
@@ -34,11 +38,11 @@ The guides explain purpose, triggers, behavior and limits. Natural-language exam
 
 ## Understand the system
 
-[Open the seven-page system atlas](output/pdf/ada-system-atlas.pdf), or [read the diagrams with explanations](docs/architecture/system-map.md). Each sheet is also an editable SVG.
+[Open the zoomable system atlas](docs/architecture/drawio/index.html), [download its editable draw.io document](docs/architecture/drawio/ada-system.drawio), or [read the diagram guide](docs/architecture/system-map.md). The viewer works offline when opened locally. On GitHub, use the guide's full-size SVG and PNG links.
 
-![Ada system overview](docs/architecture/atlas/01-system-map.svg)
+![Ada system overview](docs/architecture/drawio/01-system-topology.svg)
 
-The atlas covers conversation and task flow, memory activation and learning, model/tool execution, self-change, Windows interaction and the code map. The [class inventory](docs/architecture/class-inventory.md) links implementation classes. [Architecture records](docs/architecture/README.md), [domain vocabulary](CONTEXT.md) and [design system](docs/design/design-system.md) explain the decisions.
+The overview and 12 detailed canvases show process ownership, inputs, data relationships, actions, pipelines and recovery. The [component reference](docs/architecture/components.md) explains how each part works and links its code. The [class inventory](docs/architecture/class-inventory.md), [architecture records](docs/architecture/README.md), [domain vocabulary](CONTEXT.md) and [design system](docs/design/design-system.md) support deeper reading.
 
 ## Verify and package
 
@@ -52,6 +56,6 @@ npm run test:layout
 
 The portable application is `release/Ada/Ada.exe`. Keep the entire folder together. It is unsigned and has no installer. Tests use disposable data; live provider evaluations make real requests and may consume quota or money. See the [development guide](docs/guide/development.md).
 
-Current evidence includes 231 passing runtime tests, live conversation and learning scenarios, packaged engine upgrade/reversal, and accessibility checks across 13 UI states. These do not certify every display, assistive technology or provider account.
+Current evidence includes 235 passing runtime tests, live conversation and learning scenarios, Astra/Sol/Luna subscription requests, packaged engine upgrade/reversal, and accessibility checks across 13 UI states. These do not certify every display, assistive technology or provider account.
 
 [GitHub Issues](https://github.com/zF4ke/ada/issues) tracks acceptance. Linux/mobile clients, remote-machine rollout, encrypted cloud storage and continuous autonomous dreaming are deferred. The current scope is local Windows use.

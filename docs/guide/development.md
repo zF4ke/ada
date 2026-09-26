@@ -68,4 +68,12 @@ Live flags spend the selected subscription allowance. No API fallback is implied
 
 ## Repository workflow
 
+## Rebuild the manual and diagrams
+
+Markdown chapters remain the source for the reading document. Install `Markdown==3.8.2` for Python, then run `python scripts/build-manual.py` to regenerate `docs/manual.html`. The generator creates cross-chapter anchors and links diagrams to their full canvases.
+
+The [atlas rebuild instructions](../architecture/system-map.md#rebuild-and-maintain) cover native draw.io generation and rendering with draw.io Desktop. Update the feature directory, component reference and relevant diagram together when behavior changes. Inspect the generated document in a browser and verify its links; a successful generator exit does not prove a readable layout.
+
+## Repository workflow
+
 Track specs and remaining work in GitHub Issues. Read `docs/agents/issue-tracker.md` before operations. Commit verified increments so changes can be reverted. A source-code revert is different from data restore or reversing an external action.

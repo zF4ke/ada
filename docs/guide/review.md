@@ -12,10 +12,10 @@ One low-priority heuristic finding concerned abbreviated palette names and compr
 
 ## Specification
 
-Two documentation defects were found and corrected:
+The review reported two documentation findings. Subsequent source tracing corrected the second finding itself:
 
 - Three guide links used headings absent from the diagram walkthrough. The corrected paths and heading fragments pass the local link check.
-- The tool appendix omitted the task context-compaction tool. It now documents ordinary execution tools, the separate context-handoff phase and the conversation interpreter's own tool menu.
+- The review incorrectly reported that the tool appendix omitted context compaction. `workTools` already contains `compactContextTool`. Adding a separate section duplicated it. The duplicate has been removed. The appendix now describes the 55 distinct task tools, the restricted menu under context pressure, and the six conversation tools.
 
 The review traced package evaluation, migration qualification, handoff, task admission, indexing and controls. It found no additional implementation defect in that scope. It confirmed that schema evidence establishes retained-value preservation, structural compatibility and startup, rather than arbitrary behavioral compatibility.
 
@@ -23,4 +23,4 @@ The review traced package evaluation, migration qualification, handoff, task adm
 
 GitHub issue #34 remains open. Native hardware/input acceptance, owner visual judgment, frozen performance budgets and remaining provider verification are separate from code review. Their status is recorded in the verification guide. Passing offline tests and finishing documentation do not replace them.
 
-Result: zero documented standards violations, one low-priority readability observation, and two corrected specification/documentation findings.
+Result: zero documented standards violations, one low-priority readability observation, one corrected link finding, and one corrected review error. The later 13-canvas draw.io atlas replaces the presentation diagrams examined in this review.
