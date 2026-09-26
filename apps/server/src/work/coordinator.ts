@@ -260,7 +260,7 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];
-    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => selfChangeToolNames.has(proposal.name) || toolkitToolNames.has(proposal.name) || contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || screenToolNames.has(proposal.name) || ['revise_knowledge', 'consolidate_knowledge', 'import_sources', 'prepare_discord_import', 'import_image', 'import_asset', 'inspect_image', 'create_checkpoint', 'read_task_history', 'compact_task_context', 'browser_upload', 'browser_download', 'browser_handoff'].includes(proposal.name))) {
+    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => selfChangeToolNames.has(proposal.name) || toolkitToolNames.has(proposal.name) || contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || screenToolNames.has(proposal.name) || ['revise_knowledge', 'consolidate_knowledge', 'import_sources', 'prepare_discord_import', 'extract_document', 'render_document_page', 'import_image', 'import_asset', 'inspect_image', 'create_checkpoint', 'read_task_history', 'compact_task_context', 'browser_upload', 'browser_download', 'browser_handoff'].includes(proposal.name))) {
       for (const proposal of state.proposals!) messages.push({ role: 'tool', tool_call_id: proposal.id,
         content: JSON.stringify({ error: 'Use knowledge, image, screen, checkpoint, and coordination tools individually. This entire batch was rejected before dispatch.' }) });
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
@@ -411,6 +411,11 @@ export class WorkCoordinator extends EventEmitter {
               if (signal.aborted) return false;
               await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
             });
+          } else if (proposal.name === 'extract_document' || proposal.name === 'render_document_page') {
+            execution = await this.tools.extractDocument(this.persistence, proposal.arguments, signal, async () => {
+              if (signal.aborted) return false;
+              await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
+            }, proposal.name === 'render_document_page');
           } else if (proposal.name === 'prepare_discord_import') {
             execution = await this.tools.prepareDiscord(this.persistence, task.id, proposal.arguments, signal, async () => {
               if (signal.aborted) return false;

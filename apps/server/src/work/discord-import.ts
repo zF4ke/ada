@@ -13,20 +13,23 @@ const object = (value: unknown): ObjectValue => {
   return value as ObjectValue;
 };
 const known = ['guild', 'channel', 'dateRange', 'exportedAt', 'messageCount'];
-type Summary = { messages: number; attachments: number; missing: number; remote: number; namespace: string };
+type RetainedAttachment = { recordId: string; revisionId: string; hash: string; bytes: number; mediaType: string };
+type Summary = { messages: number; attachments: number; retained: number; missing: number; remote: number; namespace: string };
 function line(id: string, value: unknown, author?: string, occurredAt?: string) {
   const text = JSON.stringify(value);
   if (text.length > 4_000_000) throw new Error('A Discord record exceeds the source size limit.');
   return Buffer.from(JSON.stringify({ id, text, ...(author ? { author } : {}), ...(occurredAt ? { occurredAt } : {}) }) + '\n');
 }
 
-async function* normalize(input: FileHandle, files: WorkspaceFiles, sourcePath: string, original: unknown, signal: AbortSignal, finish: (summary: Summary) => void) {
+async function* normalize(input: FileHandle, files: WorkspaceFiles, sourcePath: string, original: unknown, signal: AbortSignal,
+  retain: (path: string) => Promise<RetainedAttachment>, finish: (summary: Summary) => void) {
   const parser = new JSONParser({ paths: ['$.messages.*', ...known.map(key => `$.${key}`)], keepStack: false });
   const metadata: ObjectValue = {}, keys = new Set<string>(), ids = new Set<string>();
   const pending: ObjectValue[] = [];
   const decoder = new TextDecoder('utf8', { fatal: true, ignoreBOM: true });
   let depth = 0, keyExpected = false, valueExpected = false, rootKey = '', hasMessages = false, total = 0, lastValue = 0;
-  let messages = 0, attachments = 0, missing = 0, remote = 0;
+  let messages = 0, attachments = 0, retained = 0, missing = 0, remote = 0;
+  const retainedFiles = new Map<string, RetainedAttachment>();
   parser.onToken = ({ token, value }) => {
     if (depth === 0 && !keys.size && token !== TokenType.LEFT_BRACE && total <= 32768) throw new Error('Expected one Discord export object.');
     if (depth === 1 && keyExpected && token === TokenType.STRING) {
@@ -83,9 +86,16 @@ async function* normalize(input: FileHandle, files: WorkspaceFiles, sourcePath: 
             if (availability !== 'local') missing++;
           }
           attachments++;
+          let asset: RetainedAttachment | undefined;
+          if (availability === 'local' && path) {
+            asset = retainedFiles.get(path.toLowerCase());
+            if (!asset) { asset = await retain(path); retainedFiles.set(path.toLowerCase(), asset); }
+            retained++;
+          }
           yield line(`attachment/${message.id}/${isForwarded ? 'forwarded' : 'own'}/${index}`, {
             format: 'discord-attachment-reference-v1', messageId: message.id, forwarded: isForwarded, attachment, availability,
-            ...(availability === 'local' ? { workspacePath: path } : {}), retainedBytes: false,
+            ...(availability === 'local' ? { workspacePath: path } : {}), retainedBytes: !!asset,
+            ...(asset ? { asset, extraction: 'pending' } : { extraction: 'unavailable' }),
           });
         }
       }
@@ -96,10 +106,10 @@ async function* normalize(input: FileHandle, files: WorkspaceFiles, sourcePath: 
   if (!hasMessages || metadata.messageCount !== messages) throw new Error('Discord export is incomplete or its message count does not match.');
   const channel = object(metadata.channel);
   if (typeof channel.id !== 'string' || !/^\d+$/.test(channel.id)) throw new Error('The export has no valid channel identity.');
-  const summary = { messages, attachments, missing, remote, namespace: `discord/channel/${channel.id}` };
+  const summary = { messages, attachments, retained, missing, remote, namespace: `discord/channel/${channel.id}` };
   yield line('export-metadata', { format: 'discord-export-metadata-v1', original, ...metadata, ...summary,
     unknownRootFields: [...keys].filter(key => key !== 'messages' && !known.includes(key)),
-    uncertainty: 'Exporter-produced content may contain formatted mentions or synthesized system messages. Forwarded authorship is not established by the outer author. Attachment references are not retained bytes. Unknown root fields remain in the original export.' });
+    uncertainty: 'Exporter-produced content may contain formatted mentions or synthesized system messages. Forwarded authorship is not established by the outer author. Only attachments with retainedBytes=true have retained bytes; retention does not imply extraction or interpretation. Unknown root fields remain in the original export.' });
   finish(summary);
 }
 
@@ -112,8 +122,15 @@ export async function prepareDiscordImport(persistence: Persistence, directory: 
   const input = await new KnowledgeAssets(directory, persistence).openVerified(original.hash, original.bytes, signal);
   let summary: Summary | undefined;
   try {
-    const output = await files.createStream(args.output, normalize(input, files, await files.path(args.path), original, signal, value => { summary = value; }), signal);
+    const retain = async (path: string) => {
+      const result = await retainWorkspaceAsset(persistence, directory, files, taskId,
+        { path, purpose: 'Original Discord attachment.' }, signal, authorize);
+      if (result.outcome !== 'succeeded') throw new Error('Attachment retention stopped. Previously retained originals remain available; retry preparation to resume.');
+      const { recordId, revisionId, hash, bytes, mediaType } = result.value as RetainedAttachment;
+      return { recordId, revisionId, hash, bytes, mediaType };
+    };
+    const output = await files.createStream(args.output, normalize(input, files, await files.path(args.path), original, signal, retain, value => { summary = value; }), signal);
     return { outcome: 'succeeded' as const, released: true, value: { output, original, ...summary,
-      next: 'Import the generated JSONL with import_sources and the returned namespace. Retain available attachment files with import_asset. Missing and remote references require explicit follow-up; preparation does not claim they were imported or read.' } };
+      next: 'Import the generated JSONL with import_sources and the returned namespace. Local attachments have retained asset identities in their records and await extraction or image inspection. Missing and remote references require follow-up; they were not downloaded or read.' } };
   } finally { await input.close(); }
 }

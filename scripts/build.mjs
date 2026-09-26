@@ -16,6 +16,7 @@ const identity = { version: JSON.parse(await readFile('package.json', 'utf8')).v
   commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), sourceHash: source.digest('hex'), node: process.version };
 const common = { bundle: true, platform: 'node', target: 'node24', format: 'cjs', sourcemap: true, logLevel: 'warning', loader: { '.md': 'text' }, define: { __ADA_BUILD__: JSON.stringify(identity) } };
 await mkdir('dist/server', { recursive: true });
+await build({ ...common, format: 'esm', entryPoints: ['apps/server/src/document-worker.ts'], outfile: 'dist/server/document-worker.mjs', external: ['pdfjs-dist/*', '@napi-rs/canvas'] });
 await writeFile('dist/server/runtime.json', JSON.stringify({ protocol: 1, schema: 14, build: identity }));
 await buildNative();
 await mkdir('dist/desktop/renderer', { recursive: true });
@@ -50,6 +51,7 @@ if (tests.length) {
   await build({ ...common, entryPoints: tests.filter(name => name.endsWith('.test.ts')).map(name => `tests/${name}`), outdir: 'dist/tests', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
   await copyFile('dist/server/worker.cjs', 'dist/tests/worker.cjs');
   await copyFile('dist/server/text-worker.cjs', 'dist/tests/text-worker.cjs');
+  await copyFile('dist/server/document-worker.mjs', 'dist/tests/document-worker.mjs');
   await copyFile('dist/server/browser-host.cjs', 'dist/tests/browser-host.cjs');
   await copyFile('dist/server/AdaJob.exe', 'dist/tests/AdaJob.exe');
   await copyFile('dist/server/AdaJob.exe.config', 'dist/tests/AdaJob.exe.config');

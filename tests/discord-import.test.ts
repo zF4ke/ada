@@ -46,7 +46,10 @@ test('Discord preparation streams exact exported message values and order, retai
     assert.equal(sources[0]!.author, 'Owner'); assert.equal(sources[0]!.occurredAt, messages[0]!.timestamp);
     const references = lines.filter(line => line.id.startsWith('attachment/')).map(line => JSON.parse(line.text));
     assert.deepEqual(references.map(item => item.availability), ['local', 'remote', 'missing']);
-    assert.ok(references.every(item => item.retainedBytes === false));
+    assert.deepEqual(references.map(item => item.retainedBytes), [true, false, false]);
+    assert.equal((result.value as { retained: number }).retained, 1);
+    assert.equal(references[0].extraction, 'pending');
+    assert.deepEqual(await new KnowledgeAssets(f.directory, f.persistence).read(references[0].asset.hash, references[0].asset.bytes), Buffer.from('%PDF-1.7\nFixture'));
     assert.equal(references[0].workspacePath.replaceAll('\\', '/'), 'exports/files/paper.pdf');
     assert.deepEqual(JSON.parse(lines.at(-1)!.text).unknownRootFields, ['futureRootField']);
     assert.equal((await readdir(f.files.root)).some(name => name.startsWith('.ada-')), false);
