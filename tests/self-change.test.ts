@@ -29,7 +29,7 @@ test('complete engine staging checks both executable identities, retains exact b
     override async run(request: ProcessRequest) {
       const engine = request.arguments.at(-1)!; this.seen.push(engine);
       return { outcome: 'exited' as const, started: true, released: true, exitCode: 0, stderr: '', outputBytes: 1, truncated: false,
-        stdout: JSON.stringify(engine === 'node' ? { protocol: 1, node: this.wrong ? 'v1.0.0' : 'v26.0.0', nativeStorage: true } : { protocol: 1, electron: '46.0.0' }) };
+        stdout: JSON.stringify(engine === 'node' ? { protocol: 1, node: this.wrong ? 'v1.0.0' : 'v26.0.0', nativeStorage: true, schema: 14 } : { protocol: 1, electron: '46.0.0' }) };
     }
   }
   try {
@@ -39,7 +39,7 @@ test('complete engine staging checks both executable identities, retains exact b
     await f.candidates.evaluate(proposal, randomUUID(), 'candidate', signal, authorize);
     const qualified = await f.candidates.qualify(proposal, signal, authorize), root = join(prepared.candidate, 'release/Ada');
     const build = { version: 'fixture', commit: prepared.proposal.baselineCommit, sourceHash: qualified.buildSourceHash, node: 'v26.0.0' };
-    for (const path of ['Ada.exe', 'resources/app/main.cjs', 'resources/app/desktop-entry.cjs', 'resources/server/node.exe', 'resources/server/main.cjs', 'resources/server/runtime-entry.cjs', 'resources/server/engine-probe.cjs']) {
+    for (const path of ['Ada.exe', 'resources/app/main.cjs', 'resources/app/desktop-entry.cjs', 'resources/server/node.exe', 'resources/server/main.cjs', 'resources/server/runtime-entry.cjs', 'resources/server/engine-probe.cjs', 'resources/server/engine-worker.cjs', 'resources/server/engine-desktop-worker.cjs']) {
       await mkdir(dirname(join(root, path)), { recursive: true }); await writeFile(join(root, path), 'recorded executable fixture');
     }
     await writeFile(join(root, 'resources/server/runtime.json'), JSON.stringify({ protocol: 1, schema: 14, build }));

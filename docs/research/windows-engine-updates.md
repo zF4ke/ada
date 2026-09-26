@@ -1,6 +1,18 @@
 # Windows engine updates
 
-Researched 2026-09-26 against first-party documentation and the current implementation. This is a design proposal. No running owner process was stopped, replaced, or tested.
+Researched 2026-09-26 against first-party documentation. The implementation and evidence below extend the original design proposal. No running owner process was stopped, replaced, or tested.
+
+## Implementation evidence
+
+Complete packages now have a separate staging and activation path in `engine-packages.ts`, `engine-state.ts`, `engine-host.ts`, and `engine-handoff.ts`. The original installed entries route launches to the selected package. A bounded worker switches the standalone Node coordinator after ownership is released. Another worker replaces an open Electron client and restores the installed client if startup fails. The coordinator requires a recent, live desktop report for the exact handoff and package before adoption completes.
+
+Critical selection and handoff records retain hashed recovery copies. Interrupted workers can join an already healthy candidate. Failed candidates restore the previous compatible module selection as well as the engine selection. Both versions retain the current database. Schema-changing packages remain rejected pending evaluated migration support.
+
+`scripts/test-engine-package.ts --desktop` passed with complete isolated packages, actual Node and Electron process replacement, restored package selection, original-shortcut routing, and retained later owner input. The test uses the same verified Node 24.21.0 and Electron 44.4.5 versions at different executable paths. It does not establish compatibility with another engine version. `scripts/test-engine-desktop.mjs` separately passed candidate startup and missing-executable fallback. `tests/engine-handoff.test.ts` covers interrupted-worker reuse, failed startup with a prior module selection, and corrupted primary control records.
+
+The packaged desktop test exposed Electron's virtual ASAR directory behavior. Package hashing now uses `original-fs` inside Electron so the desktop and standalone Node verify identical physical bytes. This follows [Electron's archive checksum guidance](https://www.electronjs.org/docs/latest/tutorial/asar-archives#treating-an-asar-archive-as-a-normal-file). Windows transient rename contention also appeared under concurrent readers; atomic publication now retries those bounded transient failures.
+
+Spec review found no remaining issue in the corrected handoff-readiness check. Standards review found no documented-rule violation; it noted that the generic control-record file API could become harder to maintain as more recovery states are added. Schema migration, broader failure schedules, and cross-version engine validation remain separate work.
 
 ## Verified constraints
 

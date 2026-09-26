@@ -16,18 +16,22 @@ export class RuntimeHost {
   private switching?: Promise<void>;
   private closing = false;
   private failure?: Error;
+  private suspended = false;
   private readonly releases: RuntimeReleases;
   constructor(private readonly directory: string, private readonly initial: Factory, private readonly changed: (server: Server) => Promise<void>,
-    private readonly load: (root: string) => Factory = root => createRequire(__filename)(join(root, 'runtime-entry.cjs')).startServer) {
+    private readonly load: (root: string) => Factory = root => createRequire(__filename)(join(root, 'runtime-entry.cjs')).startServer,
+    private readonly enginePoll?: (server: Server) => Promise<boolean>) {
     this.factory = initial; this.releases = new RuntimeReleases(directory);
   }
-  async start() {
-    const selection = await this.releases.selection();
+  async start(options: { suspended?: boolean; initialOnly?: boolean } = {}) {
+    this.suspended = options.suspended ?? false;
+    const selection = options.initialOnly ? null : await this.releases.selection();
     try {
       if (selection?.current) {
         const interrupted = await this.releases.beginBoot(selection.current);
         if (sameRelease(interrupted, selection.current)) throw new Error('The previous attempt to start this runtime did not finish.');
         const verified = await this.releases.verify(selection.current);
+        if (verified.release.metadata.build.node !== process.version) throw new Error('This code release requires a different Node engine.');
         this.factory = this.load(verified.root); this.active = selection.current;
       }
       this.server = await this.factory(this.directory, { suspended: true });
@@ -38,12 +42,15 @@ export class RuntimeHost {
       this.server = await this.factory(this.directory, { suspended: true });
       await this.releases.select(selection.previous, selection.current, selection.checkpointId, 'Previous version restored because the update could not start.');
     }
-    await this.changed(this.server); await this.releases.finishBoot(); this.server.resumeRuntime();
+    await this.changed(this.server);
+    if (!options.initialOnly) await this.releases.finishBoot();
+    if (!this.suspended) this.server.resumeRuntime();
     this.timer = setInterval(() => void this.poll(), 500); this.timer.unref();
     return this.server;
   }
+  resume() { this.server!.resumeRuntime(); this.suspended = false; }
   private async poll() {
-    if (this.closing || this.switching || this.failure) return;
+    if (this.closing || this.switching || this.failure || this.suspended) return;
     this.switching = this.check().catch(error => {
       this.failure = error instanceof Error ? error : new Error('Runtime switching failed.');
       console.error(this.failure.message);
@@ -51,6 +58,7 @@ export class RuntimeHost {
     await this.switching;
   }
   private async check() {
+    if (await this.enginePoll?.(this.server!)) return;
     for (const { request, result } of await this.releases.switches()) {
       if (result || this.closing) continue;
       const selected = await this.releases.selection();
@@ -69,6 +77,7 @@ export class RuntimeHost {
     try {
       if (!sameRelease(request.expected, previous)) throw new Error('The runtime changed before this request reached its safe point.');
       const target = request.target ? await this.releases.verify(request.target) : null;
+      if (target && target.release.metadata.build.node !== process.version) throw new Error('This code release requires a different Node engine.');
       if (this.closing) throw new Error('The host is shutting down.');
       const checkpoint = await old.prepareRuntimeSwitch(); checkpointId = checkpoint.id;
       if (target && target.release.metadata.schema !== checkpoint.schema) throw new Error('This runtime requires a data migration. Evaluate a compatible migration before switching.');

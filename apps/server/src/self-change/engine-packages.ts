@@ -1,10 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFile, lstat, mkdir, open, readFile, readdir, realpath, rename } from 'node:fs/promises';
+import * as nodeFiles from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { BuildIdentity } from '../../../../packages/protocol/src/recovery.ts';
 import type { ReleaseReference } from '../../../../packages/protocol/src/self-change.ts';
 import { ChangeCandidates, ChangeExecutionError } from './candidates.ts';
 import { WindowsProcess, processEnvironment } from '../work/process.ts';
+
+// Electron's patched fs treats .asar files as directories. Seals always cover physical bytes.
+const { copyFile, lstat, mkdir, open, readFile, readdir, realpath, rename } = process.versions.electron
+  ? createRequire(__filename)('original-fs').promises as typeof nodeFiles : nodeFiles;
 
 type FileEntry = { path: string; hash: string; bytes: number };
 export type EngineManifest = { version: 1; id: string; proposalId: string; evaluationId: string; createdAt: string;
@@ -12,7 +17,7 @@ export type EngineManifest = { version: 1; id: string; proposalId: string; evalu
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const hash = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const required = ['Ada.exe', 'resources/app/main.cjs', 'resources/app/desktop-entry.cjs', 'resources/app/desktop.json',
-  'resources/server/node.exe', 'resources/server/main.cjs', 'resources/server/runtime-entry.cjs', 'resources/server/runtime.json', 'resources/server/engine-probe.cjs'];
+  'resources/server/node.exe', 'resources/server/main.cjs', 'resources/server/runtime-entry.cjs', 'resources/server/runtime.json', 'resources/server/engine-probe.cjs', 'resources/server/engine-worker.cjs', 'resources/server/engine-desktop-worker.cjs'];
 
 async function fingerprint(path: string, signal: AbortSignal) {
   const stat = await lstat(path);
@@ -77,7 +82,7 @@ export class EnginePackages {
       const copied = await fingerprint(target, signal);
       if (copied.bytes !== file.bytes || copied.hash !== file.hash) throw new Error('An engine file changed during staging.');
     }
-    await this.probe(packageRoot, runtime.build.node, desktop.electron, signal, authorize);
+    await this.probe(packageRoot, runtime.build.node, desktop.electron, runtime.schema, signal, authorize);
     // A probe may execute candidate code. Check all bytes again before publication.
     const after = await inventory(packageRoot, signal);
     if (JSON.stringify(files) !== JSON.stringify(after)) throw new Error('The engine package changed during its startup check.');
@@ -103,19 +108,29 @@ export class EnginePackages {
         manifest.protocol !== 1 || !Number.isSafeInteger(manifest.schema) || !Array.isArray(manifest.files) ||
         required.some(path => !manifest.files.some(file => file.path === path))) throw new Error('Invalid engine package manifest.');
     const packageRoot = join(root, 'package'), actual = await inventory(packageRoot, signal);
-    if (JSON.stringify(actual) !== JSON.stringify(manifest.files)) throw new Error('Engine package files differ from the evaluated release.');
+    const expected = new Map(manifest.files.map(file => [file.path, file]));
+    if (actual.length !== manifest.files.length || expected.size !== manifest.files.length) {
+      const names = new Set(actual.map(file => file.path));
+      const extra = actual.filter(file => !expected.has(file.path)).slice(0, 3).map(file => file.path);
+      const missing = manifest.files.filter(file => !names.has(file.path)).slice(0, 3).map(file => file.path);
+      throw new Error(`Engine package files differ from the evaluated release. Expected ${manifest.files.length}, observed ${actual.length}. Added: ${extra.join(', ') || 'none'}. Missing: ${missing.join(', ') || 'none'}.`);
+    }
+    for (const file of actual) {
+      const entry = expected.get(file.path);
+      if (!entry || file.bytes !== entry.bytes || file.hash !== entry.hash) throw new Error(`Engine package files differ from the evaluated release: ${file.path}`);
+    }
     return { root: packageRoot, manifest };
   }
-  async probe(root: string, node: string, electron: string, signal: AbortSignal, authorize: () => Promise<boolean>) {
+  async probe(root: string, node: string, electron: string, schema: number, signal: AbortSignal, authorize: () => Promise<boolean>) {
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
     for (const engine of ['node', 'electron'] as const) {
       const result = await this.processes.run({ attempt: randomUUID(), executable: join(root, engine === 'node' ? 'resources/server/node.exe' : 'Ada.exe'),
         arguments: [join(root, 'resources/server/engine-probe.cjs'), engine], cwd: root,
         environment: { ...processEnvironment(), ...(engine === 'electron' ? { ELECTRON_RUN_AS_NODE: '1' } : {}) } }, timeout, authorize);
       if (result.outcome !== 'exited' || result.exitCode !== 0 || !result.released || result.truncated) throw new ChangeExecutionError(`The ${engine} package could not complete its isolated startup check. ${result.error ?? result.stderr}`, result.released);
-      let observed: { node?: string; electron?: string; nativeStorage?: boolean; protocol?: number };
+      let observed: { node?: string; electron?: string; nativeStorage?: boolean; protocol?: number; schema?: number };
       try { observed = JSON.parse(result.stdout); } catch { throw new Error(`Invalid ${engine} startup evidence.`); }
-      if (observed.protocol !== 1 || engine === 'node' && (observed.node !== node || observed.nativeStorage !== true) || engine === 'electron' && observed.electron !== electron) throw new Error(`The packaged ${engine} executable does not match its build metadata.`);
+      if (observed.protocol !== 1 || engine === 'node' && (observed.node !== node || observed.nativeStorage !== true || observed.schema !== schema) || engine === 'electron' && observed.electron !== electron) throw new Error(`The packaged ${engine} executable does not match its build metadata.`);
     }
   }
 }

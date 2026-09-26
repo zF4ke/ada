@@ -1,15 +1,23 @@
 import { createServer } from 'node:net';
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile, rename, unlink, realpath } from 'node:fs/promises';
+import { mkdir, unlink, realpath } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { startServer } from './http.ts';
 import { RuntimeHost } from './self-change/host.ts';
+import { EngineHost } from './self-change/engine-host.ts';
+import { EngineState, type EngineHandoff } from './self-change/engine-state.ts';
+import { engineDelay, type EngineCommand, type EngineReady } from './self-change/engine-handoff.ts';
+import { routeEngineStartup } from './self-change/engine-startup.ts';
 
 async function main() {
   const directory = process.argv[2];
   if (!directory) throw new Error('A local data directory is required.');
   await mkdir(resolve(directory), { recursive: true });
   const dataDirectory = await realpath(resolve(directory));
+  const engineState = new EngineState(dataDirectory);
+  const handoffId = process.argv[3] === '--engine-handoff' ? process.argv[4] : undefined;
+  let awaitingHandoff = Boolean(handoffId);
+  if (!handoffId && await routeEngineStartup(dataDirectory, __filename)) return;
   // The OS releases this ownership lock on process exit, including forced exit.
   // A stale PID/lock file can never authorize a second coordinator.
   const name = createHash('sha256').update(dataDirectory.toLowerCase()).digest('hex').slice(0, 24);
@@ -19,12 +27,25 @@ async function main() {
     ownership.listen(String.raw`\\.\pipe\ada-${name}`, accept);
   });
   const descriptor = join(dataDirectory, 'connection.json');
-  const host = new RuntimeHost(dataDirectory, startServer, async server => {
-    const temporary = `${descriptor}.${process.pid}.tmp`;
-    await writeFile(temporary, JSON.stringify(server.connection), { mode: 0o600 });
-    await rename(temporary, descriptor);
+  const side = process.argv[5], nonce = process.argv[6];
+  if (handoffId && (side !== 'candidate' && side !== 'previous' || !nonce || !/^[a-f0-9-]{36}$/.test(nonce))) throw new Error('Invalid engine startup command.');
+  let handoff: EngineHandoff | null = null;
+  if (handoffId) {
+    handoff = await engineState.read<EngineHandoff>(engineState.path(handoffId, 'state.json'));
+    if (!handoff || !['starting', 'restoring'].includes(handoff.phase)) throw new Error('The engine handoff is not awaiting a coordinator.');
+  }
+  const publish = async (server: Awaited<ReturnType<typeof startServer>>) => {
+    await engineState.write(descriptor, server.connection);
+  };
+  const engineHost = new EngineHost(dataDirectory, { node: process.execPath, server: __filename, desktop: resolve(__dirname, '../../Ada.exe') }, async server => {
+    await server.close(); await unlink(descriptor).catch(() => undefined);
+    await new Promise<void>(resolve => ownership.close(() => resolve())); process.exit(0);
   });
-  await host.start();
+  const host = new RuntimeHost(dataDirectory, startServer, async server => {
+    if (handoffId && awaitingHandoff) await engineState.write(engineState.path(handoffId, `${side}-ready.json`), { handoffId, side, nonce, connection: server.connection } as EngineReady);
+    else await publish(server);
+  }, undefined, server => engineHost.poll(server));
+  const server = await host.start({ suspended: Boolean(handoffId), initialOnly: Boolean(handoffId) && side === 'candidate' && !handoff?.startup });
   const shutdown = async () => {
     await host.close();
     await unlink(descriptor).catch(() => undefined);
@@ -32,5 +53,21 @@ async function main() {
   };
   process.once('SIGTERM', () => void shutdown());
   process.once('SIGINT', () => void shutdown());
+  if (handoffId) {
+    const until = Date.now() + 120_000;
+    while (Date.now() < until) {
+      const command = await engineState.read<EngineCommand>(engineState.path(handoffId, `${side}-command.json`));
+      if (command && command.nonce === nonce) {
+        if (command.action === 'close') { await shutdown(); return; }
+        if (command.action === 'resume' && awaitingHandoff) { awaitingHandoff = false; host.resume(); await publish(server); }
+      }
+      if (!awaitingHandoff) {
+        const state = await engineState.read<EngineHandoff>(engineState.path(handoffId, 'state.json'));
+        if (state?.phase === 'committed' || state?.phase === 'failed') return;
+      }
+      await engineDelay(100);
+    }
+    if (awaitingHandoff) { await shutdown(); throw new Error('The engine handoff did not confirm activation.'); }
+  }
 }
 main().catch(error => { console.error(error instanceof Error ? error.message : 'Server startup failed.'); process.exit(1); });

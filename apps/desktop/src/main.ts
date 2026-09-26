@@ -48,7 +48,7 @@ async function main() {
   const runtimeDirectory = app.isPackaged ? join(process.resourcesPath, 'server') : join(__dirname, '..', 'server');
   const nodePath = app.isPackaged ? join(runtimeDirectory, 'node.exe') : process.env.ADA_NODE_PATH;
   if (!nodePath) throw new Error('Start development with npm start so the standalone Node runtime is selected.');
-  client = new ConversationClient(local, () => ensureServer(dataDirectory, nodePath, join(runtimeDirectory, 'main.cjs')));
+  client = new ConversationClient(local, signal => ensureServer(dataDirectory, nodePath, join(runtimeDirectory, 'main.cjs'), signal));
   const conversation = client;
   const initialArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   window = new BrowserWindow({
@@ -79,7 +79,7 @@ async function main() {
   ipcMain.handle('ada:toolkit-action', (event, command: unknown) => { guard(event); return conversation.runToolkit(parseToolkitCommand(command)); });
   ipcMain.handle('ada:checkpoints', event => { guard(event); return conversation.checkpointRequest(); });
   ipcMain.handle('ada:runtime-state', event => { guard(event); return conversation.runtimeState(); });
-  ipcMain.handle('ada:runtime-restore', (event, id: string, expected: import('../../../packages/protocol/src/self-change.ts').ReleaseReference | null) => { guard(event); return conversation.restoreRuntime(id, expected); });
+  ipcMain.handle('ada:runtime-restore', (event, id: string, expected: import('../../../packages/protocol/src/self-change.ts').ReleaseReference | null, engine?: boolean) => { guard(event); return conversation.restoreRuntime(id, expected, engine); });
   ipcMain.handle('ada:deletion-preview', (event, roots: string[]) => { guard(event); return conversation.deletionRequest('plan', { roots }); });
   ipcMain.handle('ada:deletion-erase', (event, request: unknown) => { guard(event); return conversation.deletionRequest('erase', request); });
   ipcMain.handle('ada:checkpoint-create', (event, id: string) => { guard(event); return conversation.checkpointRequest('', { id }); });

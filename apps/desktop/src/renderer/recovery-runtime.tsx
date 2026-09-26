@@ -3,7 +3,7 @@ import type { ReleaseReference, RuntimeRecoveryState } from '../../../../package
 import { Disclosure } from './design-system/disclosure.tsx';
 import { Icon, InlineNotice } from './design-system/components.tsx';
 
-export function RuntimeRecovery() {
+export function RuntimeRecovery({ engine = false }: { engine?: boolean }) {
   const [state, setState] = useState<RuntimeRecoveryState>(), [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const pending = useRef<{ id: string; expected: ReleaseReference | null }>(undefined);
@@ -12,25 +12,25 @@ export function RuntimeRecovery() {
     let current = true;
     const read = async () => {
       try {
-        const next = await window.ada.runtimeState(); if (!current) return;
+        const all = await window.ada.runtimeState(), next = engine ? all.engines ?? { selection: null, changes: [] } : all; if (!current) return;
         setState(next); setError(undefined);
         if (pending.current && next.changes.some(change => change.id === pending.current!.id && change.status !== 'pending')) pending.current = undefined;
-      } catch { if (current) setError('Could not check the server version.'); }
+      } catch { if (current) setError('Could not check the installed version.'); }
     };
     void read();
     const timer = waiting || pending.current ? setInterval(() => void read(), 1500) : undefined;
     return () => { current = false; if (timer) clearInterval(timer); };
-  }, [refresh, waiting]);
+  }, [refresh, waiting, engine]);
   async function restore() {
     if (busy || waiting || !state?.selection) return;
     pending.current ??= { id: crypto.randomUUID(), expected: state.selection.current };
     setBusy(true); setError(undefined);
-    try { await window.ada.restoreRuntime(pending.current.id, pending.current.expected); }
+    try { await window.ada.restoreRuntime(pending.current.id, pending.current.expected, engine); }
     catch { setError('Could not confirm restoration. Check the version before retrying.'); }
     finally { setBusy(false); setRefresh(value => value + 1); }
   }
   if (!state?.selection && !state?.changes.length && !state?.desktop?.error && !error) return null;
-  return <section className="runtime-recovery"><Disclosure title="Server version">
+  return <section className="runtime-recovery"><Disclosure title={engine ? 'App version' : 'Server version'}>
     <div className="runtime-recovery-body">
       <p>{waiting ? 'Switching versions…' : state?.selection?.current ? 'Provisional update' : 'Installed version'}</p>
       {state?.selection && <><p className="recovery-description">Restoration keeps your current notes and tasks.</p>

@@ -20,7 +20,7 @@ export class ConversationClient extends EventEmitter {
   private problem?: string;
   private runner?: Promise<void>;
 
-  constructor(readonly local: LocalStateStore, private readonly connect: () => Promise<Connection>) { super(); }
+  constructor(readonly local: LocalStateStore, private readonly connect: (signal?: AbortSignal) => Promise<Connection>) { super(); }
   state(): DesktopState { return { connection: this.connectionState, snapshot: this.snapshot, local: this.local.read(), error: this.problem }; }
   async screenRequest<T>(path: string, payload?: unknown, signal?: AbortSignal): Promise<T> {
     const response = await this.request(`/v1/screen${path}`, { ...(payload === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }),
@@ -125,8 +125,8 @@ export class ConversationClient extends EventEmitter {
     if (!response.ok) throw new Error('Runtime recovery is unavailable.');
     return response.json();
   }
-  async restoreRuntime(id: string, expected: import('../../../packages/protocol/src/self-change.ts').ReleaseReference | null) {
-    const response = await this.request('/v1/runtime/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, expected }) });
+  async restoreRuntime(id: string, expected: import('../../../packages/protocol/src/self-change.ts').ReleaseReference | null, engine = false) {
+    const response = await this.request('/v1/runtime/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, expected, ...(engine ? { scope: 'engine' } : {}) }) });
     if (!response.ok) throw new Error('The runtime changed. Refresh before restoring.');
   }
   async runToolkit(command: import('../../../packages/protocol/src/toolkit.ts').ToolkitCommand) {
@@ -188,7 +188,7 @@ export class ConversationClient extends EventEmitter {
       let healthySince: number | undefined;
       try {
         this.connectionState = 'connecting'; this.publish();
-        this.connection = await this.connect();
+        this.connection = await this.connect(this.lifetime.signal);
         if (this.lifetime.signal.aborted) break;
         const response = await this.request('/v1/conversation');
         if (!response.ok) throw new Error('Snapshot unavailable.');

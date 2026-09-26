@@ -24,6 +24,8 @@ import { ToolkitPrograms } from '../toolkit/programs.ts';
 import { selfChangeTools, selfChangeToolNames } from '../self-change/tools.ts';
 import { ChangeCandidates, ChangeExecutionError } from '../self-change/candidates.ts';
 import { RuntimeReleases, type RuntimeSwitch } from '../self-change/releases.ts';
+import { EnginePackages } from '../self-change/engine-packages.ts';
+import { EngineState } from '../self-change/engine-state.ts';
 import selfChangeContract from '../../../../resources/prompts/self-change.md';
 
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
@@ -69,7 +71,7 @@ export class LocalTools {
     const validate = this.validators.get(name);
     if (!validate || !validate(args)) throw new Error('The tool request does not match an available tool.');
     const files = this.workspace(taskId); await files.initialize();
-    if (selfChangeToolNames.has(name)) return [{ key: 'local', mode: ['prepare_self_change', 'evaluate_self_change', 'reassess_self_change', 'stage_self_change', 'request_runtime_change'].includes(name) ? 'write' : 'read' }];
+    if (selfChangeToolNames.has(name)) return [{ key: 'local', mode: ['prepare_self_change', 'evaluate_self_change', 'reassess_self_change', 'stage_self_change', 'request_runtime_change', 'stage_engine_change', 'request_engine_change'].includes(name) ? 'write' : 'read' }];
     if (toolkitToolNames.has(name)) return ['register_toolkit', 'toolkit_action', 'restore_toolkit'].includes(name)
       ? [{ key: 'local', mode: 'write' }, { key: 'toolkit', mode: 'write' }]
       : [{ key: 'toolkit', mode: 'read' }];
@@ -151,9 +153,15 @@ export class LocalTools {
         if (name === 'prepare_self_change') return { outcome: 'succeeded', released: true, value: await candidates.create(taskId, attemptId, args as Parameters<ChangeCandidates['create']>[2], signal, authorizeResume) };
         if (name === 'inspect_self_change') return { outcome: 'succeeded', released: true, value: await candidates.inspect(args.id as string) };
         if (name === 'stage_self_change') return { outcome: 'succeeded', released: true, value: await new RuntimeReleases(this.directory).stage(args.id as string, attemptId, args.packagePath as string, signal, authorizeResume) };
+        if (name === 'stage_engine_change') return { outcome: 'succeeded', released: true, value: await new EnginePackages(this.directory, this.processes).stage(args.id as string, attemptId, args.packagePath as string, signal, authorizeResume) };
+        if (name === 'request_engine_change') {
+          if (args.target) await new EnginePackages(this.directory).verify(args.target as { id: string; hash: string }, signal);
+          if (!await authorizeResume()) throw new Error('Stopped before requesting the engine change.');
+          return { outcome: 'succeeded', released: true, value: await new EngineState(this.directory).request({ ...args, id: attemptId, taskId, createdAt: new Date().toISOString() } as RuntimeSwitch) };
+        }
         if (name === 'runtime_state') {
           const releases = new RuntimeReleases(this.directory);
-          return { outcome: 'succeeded', released: true, value: { selection: await releases.selection(), desktop: await releases.desktopStatus(), switches: await releases.switches() } };
+          return { outcome: 'succeeded', released: true, value: { selection: await releases.selection(), desktop: await releases.desktopStatus(), switches: await releases.switches(), engines: await new EngineState(this.directory).status() } };
         }
         if (name === 'request_runtime_change') return { outcome: 'succeeded', released: true, value: await new RuntimeReleases(this.directory).request({ ...args, id: attemptId, taskId, createdAt: new Date().toISOString() } as RuntimeSwitch) };
         if (name === 'reassess_self_change') {
@@ -183,6 +191,8 @@ export class LocalTools {
     else if (name === 'finish_task') {
       const pendingSwitch = (await new RuntimeReleases(this.directory).switches()).some(entry => entry.request.taskId === taskId && !entry.result);
       if (pendingSwitch) throw new Error('The runtime switch is still pending. Read runtime_state before reporting completion.');
+      const engines = new EngineState(this.directory), changes = await engines.status();
+      if ((await engines.requests()).some(request => request.taskId === taskId && changes.changes.some(change => change.id === request.id && change.status === 'pending'))) throw new Error('The executable update is still pending. Read runtime_state before reporting completion.');
       const references = args.files as FileReference[];
       for (const reference of references) if (!await files.verify(reference)) throw new Error(`The delivered file changed: ${reference.path}`);
       value = { summary: args.summary, files: references, evidence: args.evidence, filesVerified: true };

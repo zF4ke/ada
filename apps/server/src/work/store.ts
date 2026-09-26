@@ -31,9 +31,9 @@ export class WorkStore {
     if (!row) return undefined;
     return { ...row, continuation: JSON.parse(row.continuation), dependencies: (this.db.prepare('SELECT prerequisite_id AS id FROM task_dependency WHERE task_id=? ORDER BY prerequisite_id').all(id) as { id: string }[]).map(row => row.id) };
   }
-  runtimeSwitchReady(taskId: string, attemptId: string, request?: unknown): 'ready' | 'waiting' | 'rejected' {
+  runtimeSwitchReady(taskId: string, attemptId: string, request?: unknown, adapter = 'request_runtime_change'): 'ready' | 'waiting' | 'rejected' {
     const attempt = this.attempt(attemptId), task = this.task(taskId);
-    if (!task || task.intent !== 'run' || !attempt || attempt.taskId !== taskId || attempt.adapter !== 'request_runtime_change' || request !== undefined && !isDeepStrictEqual(attempt.request, request)) return 'rejected';
+    if (!task || task.intent !== 'run' || !attempt || attempt.taskId !== taskId || !['request_runtime_change', 'request_engine_change'].includes(adapter) || attempt.adapter !== adapter || request !== undefined && !isDeepStrictEqual(attempt.request, request)) return 'rejected';
     try {
       this.rebaseProgress(taskId, attempt.taskRevision);
       const operation = this.db.prepare('SELECT activation_id AS activationId FROM operation WHERE operation_id=?').get(attempt.operationId) as { activationId: string | null };

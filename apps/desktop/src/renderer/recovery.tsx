@@ -46,6 +46,7 @@ export function Recovery() {
   }
   return <div className="recovery-content">
     <RuntimeRecovery />
+    <RuntimeRecovery engine />
     <div className="recovery-heading"><h2>Checkpoints</h2><button className="recovery-create" disabled={busy} onClick={() => void create()}>
       <Icon name={busy ? 'refresh' : 'checkpoint'} className={busy ? 'recovery-working' : ''} />{busy ? 'Working…' : 'Create checkpoint'}
     </button></div>

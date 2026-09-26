@@ -13,8 +13,10 @@ const instanceId = randomUUID(), token = randomBytes(32).toString('hex');
 let modelsAvailable = false, accountingPolls = 0, indexingRetries = 0;
 let checkpointEntries = [];
 let runtimeRestorations = 0;
+let engineRestorations = 0;
 const runtimeReference = { id: randomUUID(), hash: 'a'.repeat(64) };
 const runtimeRecovery = { selection: { version: 1, current: runtimeReference, previous: null, provisional: true, checkpointId: randomUUID(), adoptedAt: new Date().toISOString() }, changes: [] };
+runtimeRecovery.engines = { selection: structuredClone(runtimeRecovery.selection), changes: [] };
 let toolkitRequests = 0;
 let browserOpenRequests = 0;
 let forbiddenRequests = 0;
@@ -51,9 +53,11 @@ const server = createServer((request, response) => {
   else if (path === '/v1/runtime') response.end(JSON.stringify(runtimeRecovery));
   else if (path === '/v1/runtime/restore') {
     let body = ''; request.on('data', chunk => { body += chunk; });
-    request.on('end', () => { const request = JSON.parse(body); assert.deepEqual(request.expected, runtimeReference); runtimeRestorations++;
-      runtimeRecovery.selection.current = null; runtimeRecovery.selection.previous = runtimeReference;
-      runtimeRecovery.changes.push({ id: request.id, mode: 'restore', status: 'adopted', createdAt: new Date().toISOString() }); response.end('{}'); });
+    request.on('end', () => { const request = JSON.parse(body); assert.deepEqual(request.expected, runtimeReference);
+      if (request.scope === 'engine') engineRestorations++; else runtimeRestorations++;
+      const target = request.scope === 'engine' ? runtimeRecovery.engines : runtimeRecovery;
+      target.selection.current = null; target.selection.previous = runtimeReference;
+      target.changes.push({ id: request.id, mode: 'restore', status: 'adopted', createdAt: new Date().toISOString() }); response.end('{}'); });
   }
   else if (path === '/v1/toolkit') response.end(JSON.stringify([toolkitApp]));
   else if (path === '/v1/tasks/browser') { browserOpenRequests++; response.end('{"shown":true}'); }
@@ -447,6 +451,14 @@ try {
   assert.equal(runtimeRestorations, 1);
   await page.screenshot({ path: 'tmp/desktop/runtime-recovery-narrow.png' });
   await page.getByRole('button', { name: 'Server version', exact: true }).click();
+  await page.getByRole('button', { name: 'App version', exact: true }).click();
+  await page.getByText('Provisional update', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Restore previous version', exact: true }).click();
+  await page.getByText('Previous version restored.', { exact: true }).waitFor();
+  assert.equal(engineRestorations, 1);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.screenshot({ path: 'tmp/desktop/engine-recovery-narrow.png' });
+  await page.getByRole('button', { name: 'App version', exact: true }).click();
   await page.getByText('No checkpoints yet.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Create checkpoint', exact: true }).click();
   await page.getByText('Checkpoint saved and verified.', { exact: true }).waitFor();

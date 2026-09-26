@@ -15,6 +15,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { ToolkitPrograms } from './toolkit/programs.ts';
 import type { ToolkitAction } from '../../../packages/protocol/src/toolkit.ts';
 import { RuntimeReleases, sameRelease, type ReleaseReference } from './self-change/releases.ts';
+import { EngineState } from './self-change/engine-state.ts';
 import { SharedScreen } from './work/shared-screen.ts';
 import type { ScreenShare, SharedFrame } from '../../../packages/protocol/src/screen-sharing.ts';
 import { deliveredArtifact } from './work/artifacts.ts';
@@ -131,10 +132,20 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         answer(response, 200, { stopped: true });
       } else if (request.method === 'GET' && url.pathname === '/v1/runtime') {
         const releases = new RuntimeReleases(dataDirectory);
-          answer(response, 200, { selection: await releases.selection(), desktop: await releases.desktopStatus(), changes: (await releases.switches()).map(({ request, result }) => ({ id: request.id, mode: request.mode, createdAt: request.createdAt, status: result?.status ?? 'pending', error: result?.error })) });
+          answer(response, 200, { selection: await releases.selection(), desktop: await releases.desktopStatus(), changes: (await releases.switches()).map(({ request, result }) => ({ id: request.id, mode: request.mode, createdAt: request.createdAt, status: result?.status ?? 'pending', error: result?.error })), engines: await new EngineState(dataDirectory).status() });
       } else if (request.method === 'POST' && url.pathname === '/v1/runtime/restore') {
-        const body = await read() as { id?: string; expected?: ReleaseReference | null };
-        if (!body || typeof body.id !== 'string' || !/^[a-f0-9-]{36}$/.test(body.id) || !('expected' in body) || Object.keys(body).some(key => !['id', 'expected'].includes(key))) throw new ModelError('invalid_request', 'Invalid runtime restoration.');
+        const body = await read() as { id?: string; expected?: ReleaseReference | null; scope?: 'engine' };
+        if (!body || typeof body.id !== 'string' || !/^[a-f0-9-]{36}$/.test(body.id) || !('expected' in body) || Object.keys(body).some(key => !['id', 'expected', 'scope'].includes(key)) || body.scope !== undefined && body.scope !== 'engine') throw new ModelError('invalid_request', 'Invalid runtime restoration.');
+        if (body.scope === 'engine') {
+          const engines = new EngineState(dataDirectory), prior = (await engines.requests()).find(value => value.id === body.id);
+          if (prior) {
+            if (prior.taskId !== null || prior.mode !== 'restore' || !sameRelease(prior.expected, body.expected!)) throw new CommandError('conflict', 'That restoration identity has different content.');
+            answer(response, 200, { id: body.id, requested: true }); return;
+          }
+          const selection = await engines.selection();
+          if (!selection || !sameRelease(selection.current, body.expected!)) throw new CommandError('conflict', 'The app version changed. Refresh before restoring.');
+          answer(response, 200, await engines.request({ id: body.id, taskId: null, expected: selection.current, target: selection.previous, mode: 'restore', reason: 'Owner requested app restoration from Recovery.', createdAt: new Date().toISOString() })); return;
+        }
         const releases = new RuntimeReleases(dataDirectory), prior = (await releases.switches()).find(entry => entry.request.id === body.id);
         if (prior) {
           if (prior.request.taskId !== null || prior.request.mode !== 'restore' || !sameRelease(prior.request.expected, body.expected!)) throw new CommandError('conflict', 'That restoration identity has different content.');
@@ -342,7 +353,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
   return {
     connection,
     runtime,
-    switchReady(taskId: string, attemptId: string, request?: unknown) { return persistence.work('runtimeSwitchReady', taskId, attemptId, request); },
+    switchReady(taskId: string, attemptId: string, request?: unknown, adapter?: string) { return persistence.work('runtimeSwitchReady', taskId, attemptId, request, adapter); },
     async prepareRuntimeSwitch() {
       if (maintenance || closing || runtimeFailed) throw new Error('Runtime maintenance is already in progress.');
       switchingRuntime = true;
