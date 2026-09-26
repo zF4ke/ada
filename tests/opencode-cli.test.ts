@@ -60,30 +60,25 @@ test('CLI data-URL images attach as files alongside the prompt', async () => {
 });
 
 test('CLI remote images download within limits', async () => {
-  const { createServer } = await import('node:http');
   const bytes = Buffer.from(pixel, 'base64');
-  const server = createServer((request, response) => {
-    if (request.url === '/big.png') { response.writeHead(200, { 'Content-Type': 'image/png' }); response.end(Buffer.alloc(9_000_000)); }
-    else if (request.url === '/note.txt') { response.writeHead(200, { 'Content-Type': 'text/plain' }); response.end('nope'); }
-    else if (request.url === '/pic.png') { response.writeHead(200, { 'Content-Type': 'image/png' }); response.end(bytes); }
-    else { response.writeHead(404, { 'Content-Type': 'text/plain' }); response.end('missing'); }
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const port = (server.address() as { port: number }).port;
-  try {
+  const transport = (async (url: string | URL | Request) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/big.png') return new Response(Buffer.alloc(9_000_000), { headers: { 'Content-Type': 'image/png' } });
+    if (path === '/note.txt') return new Response('nope', { headers: { 'Content-Type': 'text/plain' } });
+    if (path === '/pic.png') return new Response(bytes, { headers: { 'Content-Type': 'image/png' } });
+    return new Response('missing', { status: 404 });
+  }) as typeof fetch;
     const h = harness([JSON.stringify({ type: 'text', part: { type: 'text', text: 'seen' } })]);
-    const image = (path: string) => ({ role: 'user', content: [{ type: 'image_url', image_url: { url: `http://127.0.0.1:${port}${path}` } }] });
-    await collect(new OpenCodeCli(h.spawn, h.resolveBinary), [image('/pic.png')]);
+    const image = (path: string) => ({ role: 'user', content: [{ type: 'image_url', image_url: { url: `https://images.example${path}` } }] });
+    await collect(new OpenCodeCli(h.spawn, h.resolveBinary, transport), [image('/pic.png')]);
     const files = h.seen()?.args.filter((_, index, args) => args[index - 1] === '--file') ?? [];
     assert.equal(files.length, 2);
     assert.equal(h.seen()?.image, pixel);
-    const oversized = new OpenCodeCli(h.spawn, h.resolveBinary);
+    const oversized = new OpenCodeCli(h.spawn, h.resolveBinary, transport);
     await assert.rejects(collect(oversized, [image('/big.png')]), /too large/);
     await assert.rejects(collect(oversized, [image('/note.txt')]), /unsupported type/);
     await assert.rejects(collect(oversized, [image('/missing.png')]), /could not be downloaded/);
-  } finally {
-    await new Promise(resolve => server.close(resolve));
-  }
+    await assert.rejects(collect(oversized, [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'http://127.0.0.1/private.png' } }] }]), /must use HTTPS/);
 });
 
 test('CLI foreign forms stay rejected and image counts stay capped', async () => {
@@ -92,6 +87,7 @@ test('CLI foreign forms stay rejected and image counts stay capped', async () =>
   await assert.rejects(collect(adapter, [{ role: 'assistant', content: 'Hi', reasoning: 'hmm' } as never]), /Rebuild context/);
   const many = Array.from({ length: 11 }, () => ({ type: 'image_url', image_url: { url: `data:image/png;base64,${pixel}` } }));
   await assert.rejects(collect(adapter, [{ role: 'user', content: many }]), /at most ten images/);
+  await assert.rejects(collect(adapter, [{ role: 'user', content: [{ type: 'image_url', image_url: { url: `data:image/png;base64,${'A'.repeat(11_000_000)}` } }] }]), /too large/);
   assert.equal(h.children().length, 0);
 });
 
@@ -194,14 +190,26 @@ test('CLI tool blocks become validated Ada tool calls', async () => {
   const result = events.at(-1);
   assert.equal(result?.kind, 'result');
   if (result?.kind !== 'result') throw new Error('Missing CLI result.');
-  assert.deepEqual(result.tools, [
-    { id: 'cli-call-0', name: 'add', arguments: { a: 3, b: 4 } },
-    { id: 'cli-call-1', name: 'add', arguments: { a: 1, b: 2 } },
+  assert.deepEqual(result.tools.map(tool => ({ name: tool.name, arguments: tool.arguments })), [
+    { name: 'add', arguments: { a: 3, b: 4 } },
+    { name: 'add', arguments: { a: 1, b: 2 } },
   ]);
+  assert.notEqual(result.tools[0]?.id, result.tools[1]?.id);
+  assert.deepEqual((result.continuation as { tool_calls?: { id: string }[] }).tool_calls?.map(call => call.id), result.tools.map(tool => tool.id));
+  assert.doesNotMatch(String(result.continuation.content), /<tool_call>|\[tool_call\]/);
   const texts = events.filter(event => event.kind === 'text');
   assert.equal(texts.length, 1);
   assert.doesNotMatch((texts[0] as { text: string }).text, /tool_call/);
   assert.match((texts[0] as { text: string }).text, /Sum:/);
+});
+test('CLI call identity does not repeat on a later model attempt', async () => {
+  const h = harness([JSON.stringify({ type: 'text', part: { type: 'text', text: '<tool_call>{"name":"add","arguments":{"a":1,"b":2}}</tool_call>' } })]);
+  const adapter = new OpenCodeCli(h.spawn, h.resolveBinary);
+  const first = (await collect(adapter, [{ role: 'user', content: 'Add.' }], [adder])).at(-1);
+  const second = (await collect(adapter, [{ role: 'user', content: 'Add again.' }], [adder])).at(-1);
+  assert.equal(first?.kind, 'result'); assert.equal(second?.kind, 'result');
+  if (first?.kind !== 'result' || second?.kind !== 'result') throw new Error('Missing tool result.');
+  assert.notEqual(first.tools[0]?.id, second.tools[0]?.id);
 });
 
 test('CLI tool blocks reject unknown tools and schema violations', async () => {

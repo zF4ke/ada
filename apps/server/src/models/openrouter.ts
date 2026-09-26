@@ -11,6 +11,15 @@ export function parseUsage(value: unknown): ModelUsage {
   const raw = object(value), cost = number(raw.cost);
   return { inputTokens: number(raw.prompt_tokens), outputTokens: number(raw.completion_tokens), cost, accounting: cost === null ? 'unknown' : 'observed' };
 }
+class ShortEmbeddingBatch extends ModelError {
+  constructor(readonly usage: ModelUsage) { super('invalid_embedding', 'The embedding response omitted one or more inputs.'); }
+}
+function sumEmbeddingUsage(usages: ModelUsage[]): ModelUsage {
+  const sum = (field: 'inputTokens' | 'outputTokens' | 'cost') => usages.every(usage => usage[field] !== null)
+    ? usages.reduce((total, usage) => total + usage[field]!, 0) : null;
+  const cost = sum('cost');
+  return { inputTokens: sum('inputTokens'), outputTokens: sum('outputTokens'), cost, accounting: cost === null ? 'unknown' : 'observed' };
+}
 function responseError(status: number, retryAfter: string | null = null): ModelError {
   const seconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : null;
   const date = retryAfter ? Date.parse(retryAfter) : NaN;
@@ -139,7 +148,7 @@ export class OpenRouter {
         }
         vectors[Number(index)] = vector;
       }
-      for (const vector of vectors) if (!vector) throw new ModelError('invalid_embedding', 'The embedding response did not match the request.');
+      for (const vector of vectors) if (!vector) throw new ShortEmbeddingBatch(body.usage ? parseUsage(body.usage) : unknownUsage());
       return { vectors, usage: body.usage ? parseUsage(body.usage) : unknownUsage() };
     };
     try {
@@ -147,19 +156,21 @@ export class OpenRouter {
       return { model: request.model, generation: request.generation, dimensions: request.dimensions, vectors: batch.vectors, usage: batch.usage };
     } catch (error) {
       // A short batch (dropped inputs) retries per item so one bad input cannot sink the rest.
-      if (!(error instanceof ModelError) || error.code !== 'invalid_embedding' || request.input.length < 2) throw error;
+      if (!(error instanceof ShortEmbeddingBatch) || request.input.length < 2) throw error;
       const vectors: number[][] = [];
+      const usages: ModelUsage[] = [error.usage];
       for (const [index, text] of request.input.entries()) {
         signal.throwIfAborted();
         try {
           const single = await send([text]);
           if (!single.vectors[0]) throw new ModelError('invalid_embedding', `Embedding item ${index} returned no vector.`);
           vectors.push(single.vectors[0]);
+          usages.push(single.usage);
         } catch (retry) {
           throw new ModelError('invalid_embedding', `Embedding item ${index} failed${retry instanceof Error ? `: ${retry.message}` : '.'}`);
         }
       }
-      return { model: request.model, generation: request.generation, dimensions: request.dimensions, vectors, usage: unknownUsage() };
+      return { model: request.model, generation: request.generation, dimensions: request.dimensions, vectors, usage: sumEmbeddingUsage(usages) };
     }
   }
 }

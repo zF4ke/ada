@@ -3,25 +3,29 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import Ajv from 'ajv';
 import { ModelError, ToolProposalError, object } from './json.ts';
 import type { ChatMessage, ToolSchema } from './request.ts';
 import { unknownUsage, type ModelStreamEvent } from './stream.ts';
 import type { ModelMetadata } from '../../../../packages/protocol/src/models.ts';
 import { cliChoice } from '../../../../packages/protocol/src/models.ts';
+import cliToolsInstructions from '../../../../resources/prompts/opencode-cli-tools.md';
+import cliEntryInstructions from '../../../../resources/prompts/opencode-cli-entry.md';
 
 export const cliModelId = cliChoice.id;
 // The free tier only answers pristine official requests, so built-ins stay declared.
-// Read-only inspection (image zooming, directory reads) is tolerated: it cannot
-// change anything outside the scratch run. Anything else stops the attempt,
-// because effects outside Ada would bypass intent admission.
+// The event check is diagnostic, not an execution boundary: OpenCode may have
+// already run a built-in by the time its tool_use event reaches this process.
 const readOnlyTools = new Set(['read', 'glob', 'grep', 'list']);
 const foreignForm = () => new ModelError('continuation_mismatch', 'Rebuild context before changing model connectors.');
 const outsideTool = () => new ModelError('capability_unavailable', 'The CLI run reached for a built-in tool instead of the offered client tools.');
 
 function resolveBinary(): string {
   const base = process.env.APPDATA ?? join(process.env.USERPROFILE ?? '', 'AppData', 'Roaming');
-  for (const candidate of [join(base, 'npm', 'node_modules', 'opencode-ai', 'bin', 'opencode.exe')]) {
+  const candidates = [join(base, 'npm', 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
+    ...(process.env.Path ?? process.env.PATH ?? '').split(';').filter(Boolean).map(directory => join(directory, 'opencode.exe'))];
+  for (const candidate of candidates) {
     try { if (candidate && existsSync(candidate)) return candidate; } catch { /* try PATH lookup below */ }
   }
   throw new ModelError('not_configured', 'Install the opencode client to enable this route.');
@@ -38,17 +42,19 @@ const systemSpawn: SpawnFn = (command, args, options) => {
 
 const imageExtensions: Record<string, string> = { png: 'png', jpeg: 'jpg', webp: 'webp', gif: 'gif' };
 
-async function loadImage(url: string, signal: AbortSignal): Promise<{ data: Buffer; ext: string }> {
+async function loadImage(url: string, signal: AbortSignal, transport: typeof fetch): Promise<{ data: Buffer; ext: string }> {
   const direct = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/\s=]+)$/.exec(url);
   if (direct) {
     const ext = imageExtensions[(direct[1] ?? '').toLowerCase()];
+    if ((direct[2] ?? '').length > 10_666_672) throw new ModelError('invalid_request', 'An attached image is too large.');
     const data = Buffer.from((direct[2] ?? '').replace(/\s/g, ''), 'base64');
-    if (!ext || !data.length) throw new ModelError('invalid_request', 'An attached image is empty.');
+    if (!ext || !data.length || data.length > 8_000_000) throw new ModelError('invalid_request', 'An attached image is empty or too large.');
     return { data, ext };
   }
+  if (!/^https:\/\//i.test(url)) throw new ModelError('invalid_request', 'Remote images must use HTTPS.');
   let response: Response;
   try {
-    response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) });
+    response = await transport(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]), redirect: 'error' });
   } catch {
     throw new ModelError('provider_error', 'An attached image could not be downloaded.', true);
   }
@@ -56,12 +62,21 @@ async function loadImage(url: string, signal: AbortSignal): Promise<{ data: Buff
   const kind = ((response.headers.get('content-type') ?? '').split(';')[0] ?? '').trim().toLowerCase();
   const ext = kind === 'image/png' ? 'png' : kind === 'image/jpeg' ? 'jpg' : kind === 'image/webp' ? 'webp' : kind === 'image/gif' ? 'gif' : '';
   if (!ext) throw new ModelError('provider_error', 'An attached image has an unsupported type.', true);
-  const bytes = Buffer.from(await response.arrayBuffer());
+  const chunks: Buffer[] = [];
+  let size = 0;
+  if (!response.body) throw new ModelError('provider_error', 'An attached image is empty.', true);
+  for await (const chunk of response.body) {
+    const bytes = Buffer.from(chunk);
+    size += bytes.length;
+    if (size > 8_000_000) { await response.body.cancel().catch(() => undefined); throw new ModelError('provider_error', 'An attached image is empty or too large.', true); }
+    chunks.push(bytes);
+  }
+  const bytes = Buffer.concat(chunks, size);
   if (!bytes.length || bytes.length > 8_000_000) throw new ModelError('provider_error', 'An attached image is empty or too large.', true);
   return { data: bytes, ext };
 }
 
-async function transcript(messages: ChatMessage[], tools: ToolSchema[], signal: AbortSignal): Promise<{ text: string; images: { data: Buffer; ext: string }[] }> {
+async function transcript(messages: ChatMessage[], tools: ToolSchema[], signal: AbortSignal, transport: typeof fetch): Promise<{ text: string; images: { data: Buffer; ext: string }[] }> {
   const lines: string[] = [], images: { data: Buffer; ext: string }[] = [], names = new Map<string, string>();
   const label = (role: string) => role === 'user' ? 'User' : role === 'system' ? 'System' : 'Assistant';
   for (const message of messages) {
@@ -81,7 +96,7 @@ async function transcript(messages: ChatMessage[], tools: ToolSchema[], signal: 
           if (part.text.trim()) lines.push(`${label(message.role)}: ${part.text}`);
         } else {
           if (images.length >= 10) throw new ModelError('invalid_request', 'Attach at most ten images per request.');
-          images.push(await loadImage(part.image_url.url, signal));
+          images.push(await loadImage(part.image_url.url, signal, transport));
         }
       }
     }
@@ -91,7 +106,7 @@ async function transcript(messages: ChatMessage[], tools: ToolSchema[], signal: 
     }
   }
   if (tools.length) {
-    lines.push('[client tools]\nOnly these tools exist. To call one, emit exactly:\n<tool_call>\n{"name": "tool_name", "arguments": {"key": "value"}}\n</tool_call>\nRules: arguments must be a JSON object matching the schema; one block per call; surrounding text is fine; only listed tools; no fences; answer directly when no tool fits. Results return as [tool result] turns.' +
+    lines.push(cliToolsInstructions.trim() +
       tools.map(tool => `\n- ${tool.function.name}: ${tool.function.description}. parameters: ${JSON.stringify(tool.function.parameters)}`).join(''));
   }
   const text = lines.join('\n\n');
@@ -124,7 +139,7 @@ function parseCalls(text: string, tools: ToolSchema[]): { clean: string; calls: 
       throw new ToolProposalError({ kind: 'schema', tool: value.name,
         issues: (validate.errors ?? []).slice(0, 16).map(error => ({ path: error.instancePath.slice(0, 512), schema: error.schemaPath.slice(0, 512), keyword: error.keyword, message: (error.message ?? 'Schema mismatch.').slice(0, 512) })) });
     }
-    return { id: `cli-call-${n}`, name: value.name, args: value.arguments as Record<string, unknown> };
+    return { id: `cli-call-${randomUUID()}-${n}`, name: value.name, args: value.arguments as Record<string, unknown> };
   });
   let clean = text;
   for (const pattern of blockPatterns) { pattern.lastIndex = 0; clean = clean.replace(pattern, ''); }
@@ -138,14 +153,15 @@ export function cliCatalogEntry(): ModelMetadata {
     intelligence: null };
 }
 
-/** Free inference through the installed genuine client. Text and images only; only read-only inspection runs inside the CLI, never Ada tools or outside effects. */
+/** Free inference through the installed genuine client. Built-in effects are not mediated by Ada. */
 export class OpenCodeCli {
-  constructor(private readonly spawnFn: SpawnFn = systemSpawn, private readonly resolveBinaryFn: () => string = resolveBinary) {}
+  constructor(private readonly spawnFn: SpawnFn = systemSpawn, private readonly resolveBinaryFn: () => string = resolveBinary,
+    private readonly transport: typeof fetch = fetch) {}
   async *chat(request: { model: string; messages: ChatMessage[]; tools?: ToolSchema[] }, key: string, signal: AbortSignal): AsyncGenerator<ModelStreamEvent> {
     if (request.model !== cliModelId) throw new ModelError('invalid_request', 'The CLI route serves its own free model only.');
     if (!key) throw new ModelError('not_configured', 'Connect Zen in model settings. The CLI route uses the same key.');
     const tools = request.tools ?? [];
-    const { text, images } = await transcript(request.messages, tools, signal);
+    const { text, images } = await transcript(request.messages, tools, signal, this.transport);
     signal.throwIfAborted();
     const binary = this.resolveBinaryFn();
     const directory = await mkdtemp(join(tmpdir(), 'Ada cli attempt '));
@@ -158,7 +174,7 @@ export class OpenCodeCli {
     const promptPath = join(directory, 'prompt.md');
     await writeFile(promptPath, `# Request\n\n${text}${names.length ? `\n\nAttached images: ${names.join(', ')}. Look at them whenever the request refers to images.` : ''}\n`);
     const { child, done } = this.spawnFn(binary,
-      ['run', '--model', request.model, '--format', 'json', 'Read the attached prompt.md file and follow it exactly. Reply with the result and nothing else.',
+      ['run', '--model', request.model, '--format', 'json', cliEntryInstructions.trim(),
         '--file', promptPath, ...names.flatMap(name => ['--file', join(directory, name)])],
       { cwd: directory, env: { ...process.env, OPENCODE_API_KEY: key } });
     let stdout = '', stderr = '', finished = false, overflowed = false;
@@ -212,7 +228,9 @@ export class OpenCodeCli {
       finished = true;
       const parsed = parseCalls(out, tools);
       for (const part of parsed.clean ? [{ kind: 'text', text: parsed.clean }] as const : []) yield part;
-      yield { kind: 'result', status: 'complete', finishReason: parsed.calls.length ? 'tool_calls' : 'stop', continuation: { role: 'assistant', content: out || null }, tools: parsed.calls.map(call => ({ id: call.id, name: call.name, arguments: call.args })) };
+      yield { kind: 'result', status: 'complete', finishReason: parsed.calls.length ? 'tool_calls' : 'stop', continuation: { role: 'assistant', content: parsed.clean || null,
+        ...(parsed.calls.length ? { tool_calls: parsed.calls.map(call => ({ id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } })) } : {}) },
+        tools: parsed.calls.map(call => ({ id: call.id, name: call.name, arguments: call.args })) };
     } finally {
       signal.removeEventListener('abort', onAbort);
       stop();

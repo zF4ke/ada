@@ -110,10 +110,11 @@ test('CLI service owns the tool round trip through text blocks with shared Zen p
     await assert.rejects(() => service.invoke(first), /data use/); assert.equal(spawns, 0);
     await service.configure({ ...service.state().configuration, zenPolicy: service.state().zenPolicy!.revision });
     await service.invoke(first); const proposed = await wait(first.id);
-    assert.equal(proposed.status, 'complete'); assert.equal(proposed.tools?.[0]?.id, 'cli-call-0');
+    assert.equal(proposed.status, 'complete'); assert.match(proposed.tools?.[0]?.id ?? '', /^cli-call-[a-f0-9-]+-0$/);
+    assert.equal((proposed.continuation as { tool_calls?: { id: string }[] }).tool_calls?.[0]?.id, proposed.tools?.[0]?.id);
     assert.equal(proposed.usage.cost, 0); assert.equal(proposed.usage.costDecimal, '0'); assert.equal(proposed.accountingPending, false);
     assert.equal(proposed.route?.policy?.revision, service.state().zenPolicy?.revision);
-    const second = { ...first, id: randomUUID(), messages: [...first.messages, proposed.continuation, { role: 'tool', tool_call_id: 'cli-call-0', content: 'Retained note' }] };
+    const second = { ...first, id: randomUUID(), messages: [...first.messages, proposed.continuation, { role: 'tool', tool_call_id: proposed.tools![0]!.id, content: 'Retained note' }] };
     await service.invoke(second); const answer = await wait(second.id);
     assert.equal(answer.status, 'complete'); assert.equal(answer.text, 'I read the note.');
     await service.invoke(second); assert.equal(spawns, 2);

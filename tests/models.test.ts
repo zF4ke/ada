@@ -130,6 +130,23 @@ test('a short embedding batch retries per item and names the failing input', asy
   const failing = new OpenRouter(async () => Response.json({ model: request.model, data: [] }));
   await assert.rejects(() => failing.embed(request, 'fixture-key', new AbortController().signal), /item 0 failed/);
 });
+test('embedding fallback accounts for every request and malformed vectors are not retried', async () => {
+  const request = { model: 'openai/text-embedding-3-small', input: ['a', 'b'], dimensions: 2, generation: 'index-v1', provider: {} };
+  let calls = 0;
+  const short = new OpenRouter(async () => {
+    calls++;
+    return Response.json({ model: request.model, data: calls === 1 ? [{ index: 0, embedding: [1, 2] }] : [{ index: 0, embedding: [3, 4] }],
+      usage: { prompt_tokens: 2, completion_tokens: 0, cost: 0.01 } });
+  });
+  const recovered = await short.embed(request, 'fixture-key', new AbortController().signal);
+  assert.equal(calls, 3);
+  assert.equal(recovered.usage.cost, 0.03);
+  assert.equal(recovered.usage.inputTokens, 6);
+  calls = 0;
+  const malformed = new OpenRouter(async () => { calls++; return Response.json({ model: request.model, data: [{ index: 0, embedding: [1] }, { index: 1, embedding: [3, 4] }] }); });
+  await assert.rejects(() => malformed.embed(request, 'fixture-key', new AbortController().signal), /dimensions or indices/);
+  assert.equal(calls, 1);
+});
 test('free admission pins the exact route and rejects repricing, malformed prices and stale metadata', async () => {
   let price = '0', offline = false;
   const catalog = new ModelCatalog(async url => {
