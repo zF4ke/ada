@@ -1,5 +1,5 @@
 import { _electron as electron } from 'playwright';
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
@@ -9,7 +9,7 @@ const data = await mkdtemp(join(tmpdir(), 'ada-setup-check-'));
 await writeFile(join(data, 'owner-note.txt'), 'keep this');
 await mkdir(join(data, 'app'));
 await writeFile(join(data, 'app', 'old-build.txt'), 'old version');
-const env = { ...process.env, ADA_SETUP_DATA_DIR: data, ADA_SETUP_TEST: '1' };
+const env = { ...process.env, ADA_SETUP_DATA_DIR: data, ADA_DATA_DIR: data, ADA_SETUP_TEST: '1' };
 delete env.ELECTRON_RUN_AS_NODE;
 const desktop = await electron.launch({ executablePath: resolve('release/Ada/Ada.exe'), args: ['--ada-setup'], env, timeout: 30000 });
 try {
@@ -46,7 +46,7 @@ let oldDesktop;
 try {
   const port = server.address().port;
   await writeFile(join(legacyData, 'connection.json'), JSON.stringify({ version: 1, port, token, instanceId, pid: process.pid }));
-  oldDesktop = await electron.launch({ executablePath: resolve('release/Ada/Ada.exe'), args: ['--ada-setup'], env: { ...env, ADA_SETUP_DATA_DIR: legacyData }, timeout: 30000 });
+  oldDesktop = await electron.launch({ executablePath: resolve('release/Ada/Ada.exe'), args: ['--ada-setup'], env: { ...env, ADA_SETUP_DATA_DIR: legacyData, ADA_DATA_DIR: legacyData }, timeout: 30000 });
   const page = await oldDesktop.firstWindow();
   await page.getByRole('button', { name: 'Install Ada' }).click();
   await page.getByRole('heading', { name: 'Ada is installed' }).waitFor({ timeout: 120000 });
@@ -65,7 +65,10 @@ try {
 const busyData = await mkdtemp(join(tmpdir(), 'ada-setup-busy-'));
 await mkdir(join(busyData, 'app'));
 await writeFile(join(busyData, 'app', 'old-build.txt'), 'old version');
-const busyDesktop = await electron.launch({ executablePath: resolve('release/Ada/Ada.exe'), args: ['--ada-setup'], env: { ...env, ADA_SETUP_DATA_DIR: busyData, ADA_SETUP_TEST_BACKUP_BUSY: '1' }, timeout: 30000 });
+await mkdir(join(busyData, 'app.previous-manual'));
+await writeFile(join(busyData, 'app.previous-manual', 'keep.txt'), 'unrelated folder');
+const busyDesktop = await electron.launch({ executablePath: resolve('release/Ada/Ada.exe'), args: ['--ada-setup'], env: { ...env, ADA_SETUP_DATA_DIR: busyData, ADA_DATA_DIR: busyData, ADA_SETUP_TEST_BACKUP_BUSY: '1', ADA_SETUP_TEST_CLEANUP_BUSY_ONCE: '1' }, timeout: 30000 });
+let busyClosed = false;
 try {
   const page = await busyDesktop.firstWindow();
   await page.getByRole('button', { name: 'Install Ada' }).click();
@@ -73,8 +76,18 @@ try {
   assert.equal(await page.getByRole('heading', { name: 'Ada is ready' }).count(), 1, await page.locator('#error').textContent());
   assert.equal(await page.locator('#error').isHidden(), true);
   assert.ok((await stat(join(busyData, 'app', 'Ada.exe'))).size > 0);
-  console.log('Locked backup cleanup does not turn a completed install into a failure.');
-} finally {
   await busyDesktop.close();
+  busyClosed = true;
+  let leftovers = [];
+  for (let attempt = 0; attempt < 40; attempt++) {
+    leftovers = (await readdir(busyData)).filter(name => /^app\.previous-\d+$/.test(name));
+    if (!leftovers.length) break;
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  assert.deepEqual(leftovers, [], 'The follow-up cleanup must remove the previous app backup.');
+  assert.equal(await readFile(join(busyData, 'app.previous-manual', 'keep.txt'), 'utf8'), 'unrelated folder');
+  console.log('Locked backup cleanup reports success and removes the old backup afterward.');
+} finally {
+  if (!busyClosed) await busyDesktop.close();
   await rm(busyData, { recursive: true, force: true });
 }

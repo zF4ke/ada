@@ -67,6 +67,8 @@ Run the newer `Ada-Setup-<version>.exe` and select **Install Ada** in its setup 
 
 An older server may lack the shutdown endpoint. If it runs from another folder, Setup installs Ada and asks you to restart Windows before opening it. If it uses the app folder, restart Windows and run Setup again. Setup never force-stops the server during an update.
 
+If Windows keeps an old application file locked after an update, Setup still completes. A separate cleanup process retries that exact previous-app backup after Setup closes. Opening the installed Ada retries any remaining previous-app backups. The backup is separate from notes, tasks, and settings.
+
 If the installer refuses because the server is not answering, close Ada fully and run the Setup again. A manual portable upgrade follows the same order by hand: close the window, stop the server, replace the folder, reopen:
 
 ```powershell

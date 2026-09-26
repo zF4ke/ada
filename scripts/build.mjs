@@ -101,3 +101,4 @@ await build({ ...common, entryPoints: ['scripts/benchmark-retrieval.ts'], outfil
 
 await build({ ...common, entryPoints: ['scripts/export-tool-reference.ts'], outfile: 'dist/tests/export-tool-reference.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/stop-server.ts'], outfile: 'dist/server/stop-server.cjs' });
+await build({ ...common, entryPoints: ['scripts/cleanup-backups.ts'], outfile: 'dist/server/cleanup-backups.cjs' });

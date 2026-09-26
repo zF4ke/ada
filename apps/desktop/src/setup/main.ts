@@ -4,6 +4,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { promisify } from 'node:util';
 import { installAda } from './install.ts';
+import { startBackupCleanup } from './backup-cleanup.ts';
 
 const run = promisify(execFile);
 
@@ -28,7 +29,7 @@ export async function openSetup() {
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   view.webContents.on('will-navigate', event => event.preventDefault());
   await view.loadFile(join(__dirname, 'setup', 'index.html'), { query: { version } });
-  view.show();
+  if (process.env.ADA_SETUP_TEST !== '1') view.show();
   let working = false;
   let installed = false;
   let target = '';
@@ -69,6 +70,7 @@ export async function openSetup() {
           console.warn('Ada installed; previous app backup remains:', error);
         }
       }
+      await startBackupCleanup(join(target, 'Ada.exe'), data).catch(error => console.warn('Ada backup cleanup could not start:', error));
       view.webContents.send('setup:progress', { percent: 100, label: 'Ada is ready' });
       return { ok: true, restartRequired: result.restartRequired };
     } catch (error) {

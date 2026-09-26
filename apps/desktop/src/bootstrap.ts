@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { DesktopRuntime } from './runtime-selection.ts';
 import { sameRelease } from '../../server/src/self-change/releases.ts';
 import { DesktopEngine } from './engine-selection.ts';
+import { startBackupCleanup } from './setup/backup-cleanup.ts';
 
 const isSetup = process.argv.includes('--ada-setup');
 if (!isSetup) protocol.registerSchemesAsPrivileged([{ scheme: 'ada', privileges: { standard: true, secure: true, supportFetchAPI: true } }, { scheme: 'ada-toolkit', privileges: { standard: true, secure: true } }]);
@@ -48,5 +49,8 @@ async function boot() {
   }
 }
 if (isSetup) void import('./setup/main.ts').then(({ openSetup }) => openSetup());
-else if (ownsInstance) void boot();
+else if (ownsInstance) {
+  void startBackupCleanup(process.execPath, directory).catch(error => console.warn('Ada backup cleanup could not start:', error));
+  void boot();
+}
 else app.quit();
