@@ -4,6 +4,7 @@ export const modelChoices = [
   { id: 'deepseek/deepseek-v4-flash-0731', name: 'DeepSeek V4 Flash 0731', free: false },
   { id: 'inclusionai/ling-3.0-flash-vl', name: 'Ling 3.0 Flash VL', free: false },
   { id: 'xiaomi/mimo-v2.6-pro', name: 'MiMo V2.6 Pro', free: false },
+  { id: 'meta/muse-spark-1.3-contributor', name: 'Muse Spark 1.3 Contributor', free: false },
 ] as const;
 export const zenChoice = { id: 'muse-spark-1.3-contributor-free', name: 'Muse Spark 1.3', free: true } as const;
 export const codexChoice = { id: 'codex/gpt-6-astra', name: 'GPT-6-Astra', free: false } as const;

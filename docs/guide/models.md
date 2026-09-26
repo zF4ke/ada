@@ -6,7 +6,7 @@ Ada owns context and tool execution. A provider adapter transports requests and 
 
 ## A small explicit roster
 
-The OpenRouter roster includes the chosen free default and the owner's affordable paid choices: GLM 5.3 Flash, DeepSeek V4 Flash 0731, Ling 3.0 Flash VL and MiMo V2.6 Pro. Exact IDs are in `packages/protocol/src/models.ts`. Availability and prices can change; the picker uses current metadata rather than this guide as a price list.
+The OpenRouter roster includes the chosen free default and the owner's affordable paid choices: GLM 5.3 Flash, DeepSeek V4 Flash 0731, Ling 3.0 Flash VL, MiMo V2.6 Pro and Muse Spark 1.3 Contributor. Exact IDs are in `packages/protocol/src/models.ts`. Availability and prices can change; the picker uses current metadata rather than this guide as a price list.
 
 The Codex subscription choices are GPT-6-Astra, GPT-6-Sol and GPT-6-Luna. Each choice keeps its own identity, discovered image capability and observed context capacity. Selecting Sol or Luna does not dispatch Astra. An unavailable model stays unavailable even when another model on the same account works.
 
@@ -26,14 +26,14 @@ Opening metadata is not an inference test. **Test selected model** makes a delib
 | --- | --- |
 | OpenRouter | Direct Chat Completions, streaming tools, images, embeddings and accounting implemented; offline conformance passed. Live owner-account verification remains pending in the verification environment. |
 | Codex | Supported app-server with exact Astra/Sol/Luna selection, ephemeral structured proposals and discovered image capability. Astra's live conversation, task, compaction/control and image fixtures passed. Sol and Luna each passed a live structured response check; protocol fixtures cover exact selection and substitution rejection. |
-| OpenCode Zen | Direct Responses adapter with native continuation and separate credentials. Protocol fixtures pass; the tested free Muse Spark route returned HTTP 403 / FreeTierError and remains unavailable. |
+| OpenCode Zen | Direct Responses adapter with native continuation and separate credentials. Protocol fixtures pass; the free Muse Spark route is refused per account (HTTP 403 / FreeTierError) and the paid route reports insufficient funds (HTTP 402) on the tested key. Both remain unavailable. |
 | Claude / other subscriptions | No completed production connector. The architecture permits more adapters; a subscription is not assumed to be API access. |
 
 Codex requires a supported signed-in ChatGPT account with the requested model. Its own instruction composition remains part of the route; it is not described as raw API equivalence. An account listed by discovery may still fail inference. Sign in again when Ada reports authentication rejection, then retry. Ada does not export OAuth credentials into guessed private endpoints.
 
 The [official app-server documentation](https://learn.chatgpt.com/docs/app-server) describes model discovery and thread/turn requests. Account discovery supplies Ada's exact available identities; a public model list is not a substitute for checking the signed-in account.
 
-Zen's published inventory and zero price do not establish third-party client eligibility. A previously working Sophia environment does not prove the current route still permits Ada. The current implementation reports the rejection without automatic retries, disguised client identity or paid substitution.
+Zen's published inventory and zero price do not establish third-party client eligibility. Live probing on 26 September 2026 proved the refusal is enforced server-side per client, not per request shape: identical 403s with Ada, Sophia and CLI-copied headers, keyed, keyless, streaming and non-streaming bodies, and registered session ids, while the genuine CLI on the same key and machine succeeded. The server's own message states the free tier only works from inside OpenCode. Copying the client's fingerprint would be misrepresentation, so Ada does not do it. The legitimate paths are the paid OpenRouter contributor route in the roster above, or running the request through the installed opencode client. The implementation reports the rejection without automatic retries or paid substitution.
 
 ## Costs
 

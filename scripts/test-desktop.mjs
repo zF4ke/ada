@@ -226,7 +226,7 @@ try {
   assert.equal(await selectedModel.getAttribute('aria-checked'), 'true', 'Refreshing metadata preserves selection');
   await page.screenshot({ path: join(screenshotDirectory, 'model-picker.png') });
   const modelRows = page.getByRole('dialog', { name: 'Model settings' }).getByRole('radio');
-    assert.equal(await modelRows.count(), 9, 'The roster includes Astra, Sol and Luna subscription choices');
+    assert.equal(await modelRows.count(), 10, 'The roster includes Astra, Sol and Luna subscription choices');
     for (const name of ['GPT-6-Astra', 'GPT-6-Sol', 'GPT-6-Luna']) assert.equal(await modelRows.filter({ hasText: name }).count(), 1);
   for (const row of await modelRows.all()) {
     assert.equal(await row.locator('.brand-icon img').count(), 1, 'Every model row has its maker logo');

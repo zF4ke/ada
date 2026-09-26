@@ -444,8 +444,8 @@ try {
   modelState.zenPolicy = { revision: 'a'.repeat(64), text: 'Fixture terms: prompts and replies may be used for model training.', source: 'fixture', observedAt: new Date().toISOString() };
   await page.locator('.model-trigger').click();
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
-  await page.getByRole('radio', { name: /Muse Spark/ }).locator('.model-price').filter({ hasText: '$0 / $0' }).waitFor();
-  await page.getByRole('radio', { name: /Muse Spark/ }).click();
+  await page.getByRole('radio', { name: /Muse Spark 1.3 Zen/ }).locator('.model-price').filter({ hasText: '$0 / $0' }).waitFor();
+  await page.getByRole('radio', { name: /Muse Spark 1.3 Zen/ }).click();
   await page.getByRole('button', { name: 'Zen connection', exact: true }).waitFor();
   await page.getByLabel('Zen API key').fill('fixture-zen-key');
   assert.equal(await page.getByRole('button', { name: 'Connect', exact: true }).isDisabled(), true);

@@ -20,48 +20,48 @@
 <a href="#development"><span>13</span>Development</a>
 <a href="#validation"><span>14</span>Verification and limits</a>
 <a href="#review"><span>15</span>Review record</a></nav><a class="atlas" href="architecture/drawio/index.html">Open the diagram explorer →</a></aside><main id="content"><header><p class="eyebrow">Local Windows edition / September 2026</p><h1>Your guide to Ada</h1><p>Start with one input and follow it through memory, work and learning. Then use the feature guides and component reference to understand the controls, retained data and decisions behind each capability.</p><div class="links"><a href="#walkthrough">Read the system walkthrough</a><a href="#features">Find a feature</a><a href="architecture/drawio/index.html">Explore the diagrams</a></div><p class="document-note">This document describes the implementation. The verification chapter names the remaining acceptance work. Diagrams open on unrestricted canvases, with no slide page to crop them.</p></header><article id="walkthrough"><p class="chapter">Chapter 01</p><h2 id="walkthrough--how-ada-works-as-a-whole">How Ada works as a whole</h2>
-<p><a href="manual.html">Manual</a> | <a href="architecture/drawio/index.html#01-system-topology">System overview</a> | <a href="#features">Feature directory</a></p>
+<p><a href="../output/pdf/ada-manual.pdf">Manual (PDF)</a> | <a href="architecture/drawio/01-system-topology.svg">System overview</a> | <a href="#features">Feature directory</a></p>
 <p>Read this chapter once before the individual guides. It follows the same information through the system, so the diagrams have a shared story. The examples describe intended requests and implemented mechanisms. They are not transcripts of a particular successful model run.</p>
 <h3 id="walkthrough--start-with-the-map">Start with the map</h3>
 <p>Ada has a Windows client and a separate local server. The client handles typing, navigation and presentation. The server interprets inputs, coordinates work, assembles model context and records what happened. Closing the window does not close a task.</p>
 <p><img alt="Whole-system map" src="architecture/drawio/01-system-topology.svg" /></p>
-<p><a href="architecture/drawio/index.html#01-system-topology">Explore this map at full size</a>. The large enclosing boxes are process boundaries. The external boxes identify providers, workspace files and effects outside Ada's database. Follow a connection's label to see what crosses that boundary.</p>
+<p><a href="architecture/drawio/01-system-topology.svg">Explore this map at full size</a>. The large enclosing boxes are process boundaries. The external boxes identify providers, workspace files and effects outside Ada's database. Follow a connection's label to see what crosses that boundary.</p>
 <h3 id="walkthrough--a-note-becomes-retained-evidence">A note becomes retained evidence</h3>
 <p>Suppose you type, "I have to submit my thesis outline by Friday. Just noting it for now."</p>
 <p>The desktop saves a command identity in its local outbox and sends the input. The server commits the original source and a receipt. Only then does the saved checkmark appear. If the response is lost, retrying the same command does not create a second input.</p>
 <p>The conversation interpreter reads the source with nearby conversation, relevant knowledge and current tasks. It can retain a deadline as a contextual statement without starting a task or replying. Its interpretation remains linked to the original words. The model can misunderstand, so the source and later corrections remain available.</p>
 <p><img alt="Conversation intake" src="architecture/drawio/02-conversation-intake.svg" /></p>
-<p><a href="architecture/drawio/index.html#02-conversation-intake">Inspect the intake branches</a>. The quiet-note branch ends without a work loop. Retaining the deadline does not schedule a notification. Continuous autonomous reminders are outside the current implementation.</p>
+<p><a href="architecture/drawio/02-conversation-intake.svg">Inspect the intake branches</a>. The quiet-note branch ends without a work loop. Retaining the deadline does not schedule a notification. Continuous autonomous reminders are outside the current implementation.</p>
 <p>Dismissing this input hides it in the client. It does not delete the source, cancel related work or guarantee exclusion from future model context. History reveals hidden inputs without submitting them again. Permanent deletion is a separate operation.</p>
 <h3 id="walkthrough--retention-is-different-from-context">Retention is different from context</h3>
 <p>The whole database is not sent to a model on every turn. Ada retrieves eligible candidates using text, optional embeddings and meaningful relationships. The acting model selects relevant evidence and records its purpose. A task activation identifies the exact records and revisions chosen for that work.</p>
-<p><a href="architecture/drawio/index.html#03-memory-structure">Memory structure, canvas 03</a> explains what is retained. <a href="architecture/drawio/index.html#04-memory-in-action">Memory in action, canvas 04</a> explains what enters a particular task's context. The distinction matters when you ask, "What do I need to finish this week?" The saved deadline can be found later without leaving the original message permanently visible.</p>
+<p><a href="architecture/drawio/03-memory-structure.svg">Memory structure, canvas 03</a> explains what is retained. <a href="architecture/drawio/04-memory-in-action.svg">Memory in action, canvas 04</a> explains what enters a particular task's context. The distinction matters when you ask, "What do I need to finish this week?" The saved deadline can be found later without leaving the original message permanently visible.</p>
 <p>Embeddings are a derived search aid. They do not replace evidence, create instructions, or make retrieval infallible. A changed preference creates a revision and can invalidate selected context before another action. An old statement can remain historical evidence without remaining current guidance.</p>
 <h3 id="walkthrough--a-request-becomes-independent-work">A request becomes independent work</h3>
 <p>Now ask, "Use my notes to draft the thesis outline. Save a document and check that it includes my research questions."</p>
 <p>Interpretation can create a task with its own goal, model, revision and intent. The coordinator claims eligible work, assembles current context and calls the selected model. The response may propose a file operation. That proposal has not yet changed a file.</p>
 <p>Before dispatch, Ada records the operation, checks current intent, validates selected context and claims resources. The adapter performs the admitted action. Its observation returns to the coordinator and is retained for the next step. Completion needs evidence for the requested result, not just a confident final sentence.</p>
 <p><img alt="Execution and concurrent Stop" src="architecture/drawio/05-task-execution.svg" /></p>
-<p><a href="architecture/drawio/index.html#05-task-execution">Follow the sequence at full size</a>. Read downward to follow time, and horizontally to follow a message between participants. The lower section shows Stop arriving while an operation is active.</p>
+<p><a href="architecture/drawio/05-task-execution.svg">Follow the sequence at full size</a>. Read downward to follow time, and horizontally to follow a message between participants. The lower section shows Stop arriving while an operation is active.</p>
 <p>A second conversation can happen while this task continues. A correction or Stop changes the identified task's durable intent. If Ada crashes after an external action but before saving its result, the action may be uncertain. Recovery must inspect the evidence instead of assuming the action never happened and repeating it.</p>
 <p>For long work, context compaction retains a shorter handoff. Earlier operation history stays readable. It does not replace canonical intent or erase source evidence.</p>
 <h3 id="walkthrough--a-missing-ability-becomes-child-work">A missing ability becomes child work</h3>
 <p>Suppose a later request needs a book-notes program Ada does not have. A development child can build and check a program with a manifest, declared actions, schemas and versioned operational state. The parent retains the original outcome and waits for the child result.</p>
 <p>The parent must then use the checked program and verify the outcome. Building a program alone does not complete the original request. Its app data belongs to the program; Ada's knowledge stores relevant references and interpretations. Opening or pinning its view uses the same application identity.</p>
-<p><a href="architecture/drawio/index.html#06-delegation-toolkit">Canvas 06</a> connects parent work, child work, resource claims, release checks, state and owner interaction. <a href="#capabilities--personal-toolkit">The toolkit guide</a> explains how to request and use these programs.</p>
+<p><a href="architecture/drawio/06-delegation-toolkit.svg">Canvas 06</a> connects parent work, child work, resource claims, release checks, state and owner interaction. <a href="#capabilities--personal-toolkit">The toolkit guide</a> explains how to request and use these programs.</p>
 <h3 id="walkthrough--sources-and-observations-enter-through-distinct-paths">Sources and observations enter through distinct paths</h3>
-<p>Bulk imports retain original text, IDs and progress before digestion. Discord preparation preserves message origin and order. PDF extraction produces page evidence; image inspection needs an enabled vision-capable model. A completed import is not proof that Ada understood every record. <a href="architecture/drawio/index.html#07-imports-documents">Canvas 07</a> follows these stages.</p>
-<p>Browser work uses a task-owned session. Screen sharing makes a selected window or screen available for requested frames. Native input acts against a fresh, checked Windows observation. These have separate ownership and cancellation rules. Sharing is not continuous model observation, and it does not itself enable mouse or keyboard control. <a href="architecture/drawio/index.html#09-browser-screen">Canvas 09</a> compares the three paths.</p>
-<p>Model requests across these paths produce accounted attempts. Route selection controls which provider and capability can be used; free-route failure cannot silently enable paid inference. Subscription usage, estimated API prices and observed charges remain distinguishable. <a href="architecture/drawio/index.html#08-models-costs">Canvas 08</a> explains routing and accounting.</p>
+<p>Bulk imports retain original text, IDs and progress before digestion. Discord preparation preserves message origin and order. PDF extraction produces page evidence; image inspection needs an enabled vision-capable model. A completed import is not proof that Ada understood every record. <a href="architecture/drawio/07-imports-documents.svg">Canvas 07</a> follows these stages.</p>
+<p>Browser work uses a task-owned session. Screen sharing makes a selected window or screen available for requested frames. Native input acts against a fresh, checked Windows observation. These have separate ownership and cancellation rules. Sharing is not continuous model observation, and it does not itself enable mouse or keyboard control. <a href="architecture/drawio/09-browser-screen.svg">Canvas 09</a> compares the three paths.</p>
+<p>Model requests across these paths produce accounted attempts. Route selection controls which provider and capability can be used; free-route failure cannot silently enable paid inference. Subscription usage, estimated API prices and observed charges remain distinguishable. <a href="architecture/drawio/08-models-costs.svg">Canvas 08</a> explains routing and accounting.</p>
 <h3 id="walkthrough--feedback-changes-later-behavior">Feedback changes later behavior</h3>
 <p>After reading the outline, you might say, "This structure helped, but next time keep the background section shorter. That advice is for outlines, not the final thesis."</p>
 <p>Ada can connect that delayed feedback to the relevant experience and revise guidance with its scope. The original task, selected evidence and result remain inspectable. Repeating the same structure without feedback is not evidence that you approved it. A useful ability can emerge from connected evidence and experience without copying that material into a permanent authoritative recipe.</p>
-<p><a href="architecture/drawio/index.html#04-memory-in-action">Canvas 04</a> shows this return from outcome to later knowledge. Requested review can examine retained experience; this is not an always-running dreaming loop.</p>
+<p><a href="architecture/drawio/04-memory-in-action.svg">Canvas 04</a> shows this return from outcome to later knowledge. Requested review can examine retained experience; this is not an always-running dreaming loop.</p>
 <h3 id="walkthrough--recovery-and-self-change-preserve-different-things">Recovery and self-change preserve different things</h3>
-<p>A checkpoint retains compatible local data and assets. Restoration reconciles newer inputs, Stops, deletions and known effects. It cannot unsend a message or undo an external website change. Model settings have a separate restoration preview because changing routes can change access and costs. <a href="architecture/drawio/index.html#10-recovery-deletion">Canvas 10</a> separates those operations from permanent deletion.</p>
-<p>A code improvement follows a different path: baseline and candidate workspaces, retained evaluation criteria, exact staged bytes and a safe point. A compatible module change differs from a whole-engine package. A schema change adds forward/reverse qualification on data copies and actual runtime probes. Readiness determines adoption or recovery. <a href="architecture/drawio/index.html#11-self-change">Canvas 11</a> shows the branches and failure path.</p>
+<p>A checkpoint retains compatible local data and assets. Restoration reconciles newer inputs, Stops, deletions and known effects. It cannot unsend a message or undo an external website change. Model settings have a separate restoration preview because changing routes can change access and costs. <a href="architecture/drawio/10-recovery-deletion.svg">Canvas 10</a> separates those operations from permanent deletion.</p>
+<p>A code improvement follows a different path: baseline and candidate workspaces, retained evaluation criteria, exact staged bytes and a safe point. A compatible module change differs from a whole-engine package. A schema change adds forward/reverse qualification on data copies and actual runtime probes. Readiness determines adoption or recovery. <a href="architecture/drawio/11-self-change.svg">Canvas 11</a> shows the branches and failure path.</p>
 <h3 id="walkthrough--connect-the-diagrams-to-the-code">Connect the diagrams to the code</h3>
-<p><a href="architecture/drawio/index.html#12-data-identities">Canvas 12</a> follows the identities connecting command receipts, knowledge revisions, tasks, operation attempts and activations. <a href="architecture/drawio/index.html#13-desktop-continuity">Canvas 13</a> returns to the desktop: mounted input, outbox reconciliation, committed events, native geometry and separate window lifetimes.</p>
+<p><a href="architecture/drawio/12-data-identities.svg">Canvas 12</a> follows the identities connecting command receipts, knowledge revisions, tasks, operation attempts and activations. <a href="architecture/drawio/13-desktop-continuity.svg">Canvas 13</a> returns to the desktop: mounted input, outbox reconciliation, committed events, native geometry and separate window lifetimes.</p>
 <p>Use the <a href="#components">component reference</a> for input/data/action/output detail and source links. Use the <a href="#features">feature directory</a> to find a capability by what you want to do. The individual guides explain its controls, examples and limits. The <a href="#validation">verification report</a> distinguishes working mechanisms from unfinished acceptance work.</p></article>
 <article id="start"><p class="chapter">Chapter 02</p><h2 id="start--start-using-ada">Start using Ada</h2>
 <p><a href="#walkthrough">Guide index</a> | <a href="#atlas">System map</a></p>
@@ -129,11 +129,11 @@ npm run package
 <p>API keys saved through Ada use Windows DPAPI. Do not copy connection descriptors or credential files into Git. The descriptor contains the token for the local authenticated server. The renderer does not receive it.</p>
 <p>An old capture-only server can still occupy a data directory after its desktop closes. Reopening a newer desktop does not make that server newer. If Ada reports an incompatible server, do not delete the database or start competing coordinators. Use a verified update/recovery path. The owner's legacy runtime was not replaced during this verification session.</p></article>
 <article id="server"><p class="chapter">Chapter 03</p><h2 id="server--server-setup-and-endpoints">Server setup and endpoints</h2>
-<p><a href="manual.html">Manual</a> | <a href="#start">Getting started</a> | <a href="architecture/drawio/index.html#01-system-topology">Process diagram</a></p>
+<p><a href="../output/pdf/ada-manual.pdf">Manual (PDF)</a> | <a href="#start">Getting started</a> | <a href="architecture/drawio/01-system-topology.svg">Process diagram</a></p>
 <p>Ada currently runs its desktop and server on the same Windows PC. You can install and start it on another Windows x64 PC as a separate installation. Connecting a desktop on PC A to a server on PC B is not implemented yet. There is no remote server URL field or supported <code>ADA_SERVER_URL</code> setting.</p>
 <h3 id="server--install-on-another-windows-pc">Install on another Windows PC</h3>
-<p>Copy the complete portable Ada folder to the other PC and open <code>Ada.exe</code>. The package includes its Node runtime and server dependencies. Keep <code>resources</code> and the other files next to the executable. It starts a local server automatically and uses that PC's <code>%LOCALAPPDATA%\Ada</code> directory.</p>
-<p>Alternatively, clone the private repository on that PC with an authorized GitHub account, install Node 24.21.0, and run:</p>
+<p>Run <code>npm run installer</code> in the repository, then run the produced <code>release/Ada-Setup-&lt;version&gt;.exe</code> on the other PC. The per-user Setup needs no admin rights. It installs the app under <code>%LOCALAPPDATA%\Ada\app</code>, adds Start Menu and desktop shortcuts, and registers an Apps &amp; Features entry. Owner data stays in <code>%LOCALAPPDATA%\Ada</code> and is never touched by install, upgrade or uninstall.</p>
+<p>Alternatively, copy the complete portable <code>release/Ada</code> folder to the other PC and open <code>Ada.exe</code>. Keep <code>resources</code> and the other files next to the executable. Or clone the private repository on that PC with an authorized GitHub account, install Node 24.21.0, and run:</p>
 <pre><code class="language-powershell">npm ci
 npm run build
 npm start
@@ -165,6 +165,14 @@ Start-Process -FilePath $adaNode -WorkingDirectory $adaPackage `
   -WindowStyle Hidden
 </code></pre>
 <p>This does not install a Windows service or boot-time startup. Usually opening Ada normally is simpler: it starts or joins the detached server itself. The server enforces one coordinator per data directory. Do not try to solve an existing server/version conflict by deleting its database or launching another copy against the same live files.</p>
+<h3 id="server--update-to-a-new-version">Update to a new version</h3>
+<p>Run the newer <code>Ada-Setup-&lt;version&gt;.exe</code>. Close the Ada window when asked. The installer then stops the running server gracefully (a confirmed local shutdown that preserves notes, tasks and checkpoints), replaces the application files, and finishes. Opening Ada afterwards boots the new server against the same data directory. The database is never replaced; a new server migrates it forward with the same qualification used at startup.</p>
+<p>If the installer refuses because the server is not answering, close Ada fully and run the Setup again. A manual portable upgrade follows the same order by hand: close the window, stop the server, replace the folder, reopen:</p>
+<pre><code class="language-powershell">$adaPackage = (Resolve-Path '.').Path
+$adaData = Join-Path $env:LOCALAPPDATA 'Ada'
+&amp; (Join-Path $adaPackage 'resources\server\node.exe') (Join-Path $adaPackage 'resources\server\stop-server.cjs') &quot;$adaData&quot;
+</code></pre>
+<p>The stopper only acts on the server recorded in that data directory's <code>connection.json</code> and exits without changes when nothing is running. It never force-kills: an unresponsive server means close Ada and retry rather than deleting files.</p>
 <h3 id="server--how-the-local-endpoint-is-configured">How the local endpoint is configured</h3>
 <p>The server binds <code>127.0.0.1</code> on an available port chosen by Windows. It writes <code>connection.json</code> in its data directory, containing the port, instance identity, PID and authentication token. The desktop reads that descriptor and verifies <code>/v1/health</code> before connecting. The port and instance may change after restart. You do not manually choose a port or paste an endpoint into the UI.</p>
 <p>To check the endpoint on the same PC without printing its token:</p>
@@ -185,7 +193,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <h3 id="server--moving-data-is-separate-from-starting-another-installation">Moving data is separate from starting another installation</h3>
 <p>Do not run both PCs against a synchronized live SQLite directory. Checkpoints retain local data and referenced assets, but a complete cross-machine migration procedure is not yet verified. Reconnect credentials on the destination and keep the original installation available until the destination data and capabilities have been checked. The current checkpoint and restoration semantics are explained in <a href="#recovery">Recovery</a>.</p></article>
 <article id="features"><p class="chapter">Chapter 04</p><h2 id="features--feature-directory">Feature directory</h2>
-<p><a href="#walkthrough">Start</a> | <a href="architecture/drawio/index.html">Zoomable diagrams</a> | <a href="#components">Component internals</a> | <a href="guide/tool-reference.md">Exact tool contracts</a></p>
+<p><a href="#walkthrough">Start</a> | <a href="#atlas">Diagrams</a> | <a href="#components">Component internals</a> | <a href="guide/tool-reference.md">Exact tool contracts</a></p>
 <p>This directory connects an owner action to its result and explanation. Chat examples express intent, not special commands. Ada still needs a working model and the relevant input or account. A tool being implemented does not establish that every provider or external application works.</p>
 <h3 id="features--conversation-and-continuity">Conversation and continuity</h3>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable reference table"><table>
@@ -698,7 +706,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <p><a href="#walkthrough">Guide index</a> | <a href="#atlas--models-and-tools">Provider diagram</a></p>
 <p>Ada owns context and tool execution. A provider adapter transports requests and responses. Selecting a strong model does not transfer task ownership to that provider.</p>
 <h3 id="models--a-small-explicit-roster">A small explicit roster</h3>
-<p>The OpenRouter roster includes the chosen free default and the owner's affordable paid choices: GLM 5.3 Flash, DeepSeek V4 Flash 0731, Ling 3.0 Flash VL and MiMo V2.6 Pro. Exact IDs are in <code>packages/protocol/src/models.ts</code>. Availability and prices can change; the picker uses current metadata rather than this guide as a price list.</p>
+<p>The OpenRouter roster includes the chosen free default and the owner's affordable paid choices: GLM 5.3 Flash, DeepSeek V4 Flash 0731, Ling 3.0 Flash VL, MiMo V2.6 Pro and Muse Spark 1.3 Contributor. Exact IDs are in <code>packages/protocol/src/models.ts</code>. Availability and prices can change; the picker uses current metadata rather than this guide as a price list.</p>
 <p>The Codex subscription choices are GPT-6-Astra, GPT-6-Sol and GPT-6-Luna. Each choice keeps its own identity, discovered image capability and observed context capacity. Selecting Sol or Luna does not dispatch Astra. An unavailable model stays unavailable even when another model on the same account works.</p>
 <p>Enable the models/providers you want, select the default and deliberately choose overrides where offered. Ada never enables a new route simply because another fails. There is no preset spend cap on owner-triggered work. Autonomous initiation is disabled.</p>
 <h3 id="models--reading-the-picker">Reading the picker</h3>
@@ -724,7 +732,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 </tr>
 <tr>
 <td>OpenCode Zen</td>
-<td>Direct Responses adapter with native continuation and separate credentials. Protocol fixtures pass; the tested free Muse Spark route returned HTTP 403 / FreeTierError and remains unavailable.</td>
+<td>Direct Responses adapter with native continuation and separate credentials. Protocol fixtures pass; the free Muse Spark route is refused per account (HTTP 403 / FreeTierError) and the paid route reports insufficient funds (HTTP 402) on the tested key. Both remain unavailable.</td>
 </tr>
 <tr>
 <td>Claude / other subscriptions</td>
@@ -734,7 +742,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 </table></div>
 <p>Codex requires a supported signed-in ChatGPT account with the requested model. Its own instruction composition remains part of the route; it is not described as raw API equivalence. An account listed by discovery may still fail inference. Sign in again when Ada reports authentication rejection, then retry. Ada does not export OAuth credentials into guessed private endpoints.</p>
 <p>The <a href="https://learn.chatgpt.com/docs/app-server">official app-server documentation</a> describes model discovery and thread/turn requests. Account discovery supplies Ada's exact available identities; a public model list is not a substitute for checking the signed-in account.</p>
-<p>Zen's published inventory and zero price do not establish third-party client eligibility. A previously working Sophia environment does not prove the current route still permits Ada. The current implementation reports the rejection without automatic retries, disguised client identity or paid substitution.</p>
+<p>Zen's published inventory and zero price do not establish third-party client eligibility. Live probing on 26 September 2026 proved the refusal is enforced server-side per client, not per request shape: identical 403s with Ada, Sophia and CLI-copied headers, keyed, keyless, streaming and non-streaming bodies, and registered session ids, while the genuine CLI on the same key and machine succeeded. The server's own message states the free tier only works from inside OpenCode. Copying the client's fingerprint would be misrepresentation, so Ada does not do it. The legitimate paths are the paid OpenRouter contributor route in the roster above, or running the request through the installed opencode client. The implementation reports the rejection without automatic retries or paid substitution.</p>
 <h3 id="models--costs">Costs</h3>
 <p>Open <strong>Costs</strong> for today's and total recorded USD, request counts and a model breakdown. Chat, embeddings, checks and failed/interrupted calls can all contribute observed usage. Late accounting updates the existing request instead of creating another charge.</p>
 <p>Unknown and pending charges are excluded from known totals and remain visible. A known zero is different from unknown. Subscription tokens are not converted into an invented dollar amount. Ada's ledger is not your provider's complete account statement.</p>
@@ -822,11 +830,11 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <p>Reversal must preserve current data, including data created after the upgrade. If a new column contains values the old schema cannot preserve, restoration is refused. Ada retains the current database and reports the recovery problem; it does not silently replace it with an older snapshot.</p>
 <p>These checks verify retained values, structural compatibility and startup. Changed task behavior still requires its own evaluation. Tested fixtures cover an additive schema transition with the same Node/Electron versions; arbitrary future migrations and cross-version binaries need fresh evidence.</p></article>
 <article id="atlas"><p class="chapter">Chapter 11</p><h2 id="atlas--system-atlas">System atlas</h2>
-<p><a href="#walkthrough">Guide index</a> | <a href="architecture/drawio/index.html">Open the zoomable atlas</a> | <a href="architecture/drawio/ada-system.drawio">Editable draw.io document</a> | <a href="#features">Feature directory</a></p>
+<p><a href="#walkthrough">Guide index</a> | <a href="../output/pdf/ada-manual.pdf">PDF manual</a> | <a href="architecture/drawio/ada-system.drawio">Editable draw.io document</a> | <a href="#features">Feature directory</a></p>
 <p>These 13 canvases describe the implemented local system on 26 September 2026. Start with the system overview, then follow the relevant component. Each canvas answers a specific question. The <a href="#components">component reference</a> explains the data, actions, failure behavior and source files behind it.</p>
-<p>Open <code>drawio/index.html</code> locally in a browser for offline pan and zoom. Drag to pan, use the wheel or + and - to zoom, and press F to fit. The original draw.io document has editable nodes, containers, labels and connectors. Open it in draw.io Desktop or diagrams.net. SVG and PNG exports preserve each entire canvas without pagination. GitHub displays the exports; download the HTML to use its interactive viewer.</p>
+<p>Each canvas is exported as SVG and PNG at its own dimensions, without pagination. GitHub displays the exports inline. The original draw.io document has editable nodes, containers, labels and connectors; open it in draw.io Desktop or diagrams.net. All thirteen canvases are also printed with explanations in the <a href="../output/pdf/ada-manual.pdf">PDF manual</a>.</p>
 <h3 id="atlas--whole-system">Whole system</h3>
-<p><a href="architecture/drawio/index.html#01-system-topology">Open canvas 01</a> | <a href="architecture/drawio/01-system-topology.svg">Full-size SVG</a> | <a href="architecture/drawio/01-system-topology.png">PNG</a></p>
+<p><a href="architecture/drawio/01-system-topology.svg">Full-size SVG</a> | <a href="architecture/drawio/01-system-topology.png">PNG</a></p>
 <p><img alt="Ada system topology" src="architecture/drawio/01-system-topology.svg" /></p>
 <p>The nested boundaries show where components run and who owns their state. The Electron client communicates with a separate Node server. The server coordinates interpretation, tasks, memory, models and tools. The persistence worker owns SQLite transactions. Managed assets retain larger files. Models propose actions; the coordinator admits and dispatches them against current intent.</p>
 <p>Blue identifies the client, teal runtime coordination, purple knowledge and model context, amber persisted data, rose controls and recovery, and gray external systems. Labels explain what each connection carries. Colors supplement the labels. The overview summarizes connections; detailed canvases expand them rather than implying that every function call is drawn.</p>
@@ -843,17 +851,17 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <tr>
 <td>02. Conversation intake</td>
 <td>How does one input become a quiet note, reply, clarification or task change?</td>
-<td><a href="architecture/drawio/index.html#02-conversation-intake">Zoom</a>, <a href="architecture/drawio/02-conversation-intake.svg">SVG</a>, <a href="architecture/drawio/02-conversation-intake.png">PNG</a></td>
+<td><a href="architecture/drawio/02-conversation-intake.svg">SVG</a>, <a href="architecture/drawio/02-conversation-intake.png">PNG</a></td>
 </tr>
 <tr>
 <td>05. Task execution</td>
 <td>What happens between a model proposal and an external effect, including a concurrent Stop?</td>
-<td><a href="architecture/drawio/index.html#05-task-execution">Zoom</a>, <a href="architecture/drawio/05-task-execution.svg">SVG</a>, <a href="architecture/drawio/05-task-execution.png">PNG</a></td>
+<td><a href="architecture/drawio/05-task-execution.svg">SVG</a>, <a href="architecture/drawio/05-task-execution.png">PNG</a></td>
 </tr>
 <tr>
 <td>06. Delegation and toolkit</td>
 <td>How do independent tasks share resources, build a program and use it for the original goal?</td>
-<td><a href="architecture/drawio/index.html#06-delegation-toolkit">Zoom</a>, <a href="architecture/drawio/06-delegation-toolkit.svg">SVG</a>, <a href="architecture/drawio/06-delegation-toolkit.png">PNG</a></td>
+<td><a href="architecture/drawio/06-delegation-toolkit.svg">SVG</a>, <a href="architecture/drawio/06-delegation-toolkit.png">PNG</a></td>
 </tr>
 </tbody>
 </table></div>
@@ -871,17 +879,17 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <tr>
 <td>03. Memory structure</td>
 <td>How do sources, statements, relationships, experience and emerging abilities connect?</td>
-<td><a href="architecture/drawio/index.html#03-memory-structure">Zoom</a>, <a href="architecture/drawio/03-memory-structure.svg">SVG</a>, <a href="architecture/drawio/03-memory-structure.png">PNG</a></td>
+<td><a href="architecture/drawio/03-memory-structure.svg">SVG</a>, <a href="architecture/drawio/03-memory-structure.png">PNG</a></td>
 </tr>
 <tr>
 <td>04. Memory in action</td>
 <td>How is evidence retrieved, selected, checked for freshness and revised after feedback?</td>
-<td><a href="architecture/drawio/index.html#04-memory-in-action">Zoom</a>, <a href="architecture/drawio/04-memory-in-action.svg">SVG</a>, <a href="architecture/drawio/04-memory-in-action.png">PNG</a></td>
+<td><a href="architecture/drawio/04-memory-in-action.svg">SVG</a>, <a href="architecture/drawio/04-memory-in-action.png">PNG</a></td>
 </tr>
 <tr>
 <td>07. Imports and documents</td>
 <td>How do bulk notes, Discord, PDFs and images become retained and usable evidence?</td>
-<td><a href="architecture/drawio/index.html#07-imports-documents">Zoom</a>, <a href="architecture/drawio/07-imports-documents.svg">SVG</a>, <a href="architecture/drawio/07-imports-documents.png">PNG</a></td>
+<td><a href="architecture/drawio/07-imports-documents.svg">SVG</a>, <a href="architecture/drawio/07-imports-documents.png">PNG</a></td>
 </tr>
 </tbody>
 </table></div>
@@ -899,12 +907,12 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <tr>
 <td>08. Models and costs</td>
 <td>How do route selection, credentials, capabilities, attempts and spending connect?</td>
-<td><a href="architecture/drawio/index.html#08-models-costs">Zoom</a>, <a href="architecture/drawio/08-models-costs.svg">SVG</a>, <a href="architecture/drawio/08-models-costs.png">PNG</a></td>
+<td><a href="architecture/drawio/08-models-costs.svg">SVG</a>, <a href="architecture/drawio/08-models-costs.png">PNG</a></td>
 </tr>
 <tr>
 <td>09. Browser and screen</td>
 <td>What can Ada observe and control through each of the three different access paths?</td>
-<td><a href="architecture/drawio/index.html#09-browser-screen">Zoom</a>, <a href="architecture/drawio/09-browser-screen.svg">SVG</a>, <a href="architecture/drawio/09-browser-screen.png">PNG</a></td>
+<td><a href="architecture/drawio/09-browser-screen.svg">SVG</a>, <a href="architecture/drawio/09-browser-screen.png">PNG</a></td>
 </tr>
 </tbody>
 </table></div>
@@ -922,12 +930,12 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <tr>
 <td>10. Recovery and deletion</td>
 <td>What can be restored, what must survive restoration, and what does deletion remove?</td>
-<td><a href="architecture/drawio/index.html#10-recovery-deletion">Zoom</a>, <a href="architecture/drawio/10-recovery-deletion.svg">SVG</a>, <a href="architecture/drawio/10-recovery-deletion.png">PNG</a></td>
+<td><a href="architecture/drawio/10-recovery-deletion.svg">SVG</a>, <a href="architecture/drawio/10-recovery-deletion.png">PNG</a></td>
 </tr>
 <tr>
 <td>11. Self-change</td>
 <td>What evidence qualifies new code, how does ownership switch, and how does failure recover?</td>
-<td><a href="architecture/drawio/index.html#11-self-change">Zoom</a>, <a href="architecture/drawio/11-self-change.svg">SVG</a>, <a href="architecture/drawio/11-self-change.png">PNG</a></td>
+<td><a href="architecture/drawio/11-self-change.svg">SVG</a>, <a href="architecture/drawio/11-self-change.png">PNG</a></td>
 </tr>
 </tbody>
 </table></div>
@@ -945,12 +953,12 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <tr>
 <td>12. Data identities</td>
 <td>Which IDs and revisions connect inputs, knowledge, tasks, attempts and selected evidence?</td>
-<td><a href="architecture/drawio/index.html#12-data-identities">Zoom</a>, <a href="architecture/drawio/12-data-identities.svg">SVG</a>, <a href="architecture/drawio/12-data-identities.png">PNG</a></td>
+<td><a href="architecture/drawio/12-data-identities.svg">SVG</a>, <a href="architecture/drawio/12-data-identities.png">PNG</a></td>
 </tr>
 <tr>
 <td>13. Desktop continuity</td>
 <td>How do drafts, navigation, reconnects, floating windows and native motion interact?</td>
-<td><a href="architecture/drawio/index.html#13-desktop-continuity">Zoom</a>, <a href="architecture/drawio/13-desktop-continuity.svg">SVG</a>, <a href="architecture/drawio/13-desktop-continuity.png">PNG</a></td>
+<td><a href="architecture/drawio/13-desktop-continuity.svg">SVG</a>, <a href="architecture/drawio/13-desktop-continuity.png">PNG</a></td>
 </tr>
 </tbody>
 </table></div>
@@ -963,7 +971,7 @@ python scripts/build-atlas-viewer.py
 <p>The Python generator creates native draw.io XML. The export script uses draw.io Desktop itself to render SVG and PNG, with each canvas's own dimensions. The viewer bundles those SVGs locally. No PDF or slide page controls the layout. Inspect every changed export and check that its connections still match the implementation. Generator changes overwrite hand edits, so preserve any manual draw.io layout changes in the source generator before rebuilding.</p>
 <p>The previous seven-sheet atlas and presentation PDFs remain historical artifacts. This atlas replaces them as the current system explanation. <a href="#validation">Validation limits</a> still apply; diagrams are not acceptance evidence.</p></article>
 <article id="components"><p class="chapter">Chapter 12</p><h2 id="components--component-reference">Component reference</h2>
-<p><a href="architecture/drawio/index.html">Diagram navigator</a> | <a href="#features">Feature directory</a> | <a href="guide/tool-reference.md">Exact tool arguments</a> | <a href="architecture/class-inventory.md">Class inventory</a></p>
+<p><a href="#atlas">Diagrams</a> | <a href="#features">Feature directory</a> | <a href="guide/tool-reference.md">Exact tool arguments</a> | <a href="architecture/class-inventory.md">Class inventory</a></p>
 <p>Read the overview for process ownership, then open the named component canvas. Each section below identifies its input, durable data, actions, result and failure behavior. This describes the current local implementation; <a href="#validation">validation limits</a> are separate from implementation presence.</p>
 <h3 id="components--desktop-and-connection">Desktop and connection</h3>
 <p>Canvases 01 and 13. Source: <a href="https://github.com/zF4ke/ada/blob/master/apps/desktop/src/conversation.ts">ConversationClient</a>, <a href="https://github.com/zF4ke/ada/blob/master/apps/desktop/src/local-state.ts">LocalStateStore</a>, <a href="https://github.com/zF4ke/ada/blob/master/apps/desktop/src/connection.ts">connection</a>, <a href="https://github.com/zF4ke/ada/blob/master/apps/desktop/src/preload.ts">preload</a>, <a href="https://github.com/zF4ke/ada/blob/master/apps/desktop/src/presentation.ts">presentation</a>.</p>
@@ -1251,10 +1259,19 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 <p>Live flags spend the selected subscription allowance. No API fallback is implied. Keep each run's initial state, criteria, trace and results, including failures. See <a href="#validation">validation status</a> before generalizing from a passing fixture.</p>
 <h3 id="development--repository-workflow">Repository workflow</h3>
 <h3 id="development--rebuild-the-manual-and-diagrams">Rebuild the manual and diagrams</h3>
-<p>Markdown chapters remain the source for the reading document. Install <code>Markdown==3.8.2</code> for Python, then run <code>python scripts/build-manual.py</code> to regenerate <code>docs/manual.html</code>. The generator creates cross-chapter anchors and links diagrams to their full canvases.</p>
+<p>Markdown chapters remain the source for the reading document. Install <code>Markdown==3.8.2</code> for Python, then run <code>python scripts/build-manual-pdf.py</code> to regenerate <code>output/pdf/ada-manual.pdf</code>. The generator creates a cover, contents, cross-chapter links and full-width diagram canvases.</p>
 <p>The <a href="#atlas--rebuild-and-maintain">atlas rebuild instructions</a> cover native draw.io generation and rendering with draw.io Desktop. Update the feature directory, component reference and relevant diagram together when behavior changes. Inspect the generated document in a browser and verify its links; a successful generator exit does not prove a readable layout.</p>
 <h3 id="development--repository-workflow_1">Repository workflow</h3>
-<p>Track specs and remaining work in GitHub Issues. Read <code>docs/agents/issue-tracker.md</code> before operations. Commit verified increments so changes can be reverted. A source-code revert is different from data restore or reversing an external action.</p></article>
+<p>Track specs and remaining work in GitHub Issues. Read <code>docs/agents/issue-tracker.md</code> before operations. Commit verified increments so changes can be reverted. A source-code revert is different from data restore or reversing an external action.</p>
+<h3 id="development--cut-a-versioned-release">Cut a versioned release</h3>
+<ol>
+<li>Set the version in <code>package.json</code> and record the change in the verification report.</li>
+<li>Run the full gate: <code>npm run typecheck</code>, <code>npm test</code>, <code>npm run test:desktop</code>, <code>npm run test:layout</code>.</li>
+<li>Run <code>npm run installer</code> (requires NSIS 3: <code>winget install NSIS.NSIS</code>). This rebuilds the package and produces unsigned <code>release/Ada-Setup-&lt;version&gt;.exe</code>.</li>
+<li>Test a fresh install and an uninstall on a spare data directory. Never test against owner data.</li>
+<li>Publish: <code>gh release create v&lt;version&gt; --title "Ada &lt;version&gt;" --notes "..." release/Ada-Setup-&lt;version&gt;.exe</code>.</li>
+</ol>
+<p>The Setup stops a running server gracefully before replacing files and refuses when the server is unresponsive, so an upgrade either completes or leaves the previous install untouched. Downgrades are reinstalls of an older Setup; a newer database may need its checkpoint to restore.</p></article>
 <article id="validation"><p class="chapter">Chapter 14</p><h2 id="validation--verification-and-remaining-limits">Verification and remaining limits</h2>
 <p><a href="#walkthrough">Guide index</a> | <a href="https://github.com/zF4ke/ada/issues/34">GitHub acceptance</a></p>
 <p>This is a development build with substantial working capability, not a declaration that every original acceptance condition is complete. Last verification recorded here: 26 September 2026.</p>
@@ -1339,7 +1356,7 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 <p><code>tmp/</code> contains local traces and screenshots and is not source-controlled. Reproducible fixtures and runners are checked in. Important retained runs include:</p>
 <ul>
 <li><code>tmp/final-runtime-tests.txt</code>: 231 passing runtime tests.</li>
-<li><code>tmp/current-runtime-tests.txt</code>: 235 passing tests after adding subscription choices.</li>
+<li><code>tmp/current-runtime-tests.txt</code>: 238 passing tests, including server shutdown, Zen refusal mapping and the contributor roster.</li>
 <li><code>tmp/evaluations/codex-model-choices.json</code>: successful Sol and Luna requests with subscription accounting and exact route identities.</li>
 <li><code>tmp/simulations/cd3ca5a1-55c1-44c9-bde5-8a523d1570e7</code>: ten live cases.</li>
 <li><code>tmp/simulations/8ba6a9e3-b219-431b-ae36-b4fedaecfe1d</code>: ambiguous control across two tasks.</li>

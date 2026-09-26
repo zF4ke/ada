@@ -80,7 +80,8 @@ function usage(raw: unknown): ModelUsage {
 async function httpError(response: Response) {
   let type = '';
   try { const body = object(await response.json()), error = object(body.error); type = String(error.type ?? error.code ?? ''); } catch { /* Do not expose a reflected request or key in provider error text. */ }
-  if (response.status === 403 && type === 'FreeTierError') return new ModelError('eligibility', 'Zen restricts this free model to OpenCode. Direct access from Ada was rejected.');
+  if (response.status === 403 && type === 'FreeTierError') return new ModelError('eligibility', 'Zen refused the free model: the free tier only works from inside OpenCode itself. Replays with copied headers, anonymous access or this key are refused the same way. Use the paid OpenRouter contributor route or run the request through the installed opencode client.');
+  if (response.status === 402) return new ModelError('eligibility', 'Zen reports insufficient account funds for this paid model.');
   const retry = response.headers.get('retry-after');
   const milliseconds = retry && /^\d+$/.test(retry) ? Number(retry) * 1000 : retry ? Math.max(0, Date.parse(retry) - Date.now()) : NaN;
   const delay = Number.isSafeInteger(milliseconds) ? milliseconds : undefined;

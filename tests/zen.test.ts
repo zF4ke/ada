@@ -127,18 +127,28 @@ test('Zen reports structured eligibility and rate errors without reflecting prov
   }
 });
 
-test('Zen explains a free-tier client restriction without retrying or exposing provider text', async () => {
+test('Zen explains the inside-OpenCode free-tier restriction without retrying or exposing provider text', async () => {
   let calls = 0;
   await assert.rejects(() => collect(new Zen(async () => {
     calls++;
     return Response.json({ error: { type: 'FreeTierError', message: 'SECRET reflected request' } }, { status: 403 });
   })), (error: { code?: string; message?: string; retryable?: boolean }) => {
     assert.equal(error.code, 'eligibility');
-    assert.equal(error.message, 'Zen restricts this free model to OpenCode. Direct access from Ada was rejected.');
+    assert.equal(error.message, 'Zen refused the free model: the free tier only works from inside OpenCode itself. Replays with copied headers, anonymous access or this key are refused the same way. Use the paid OpenRouter contributor route or run the request through the installed opencode client.');
     assert.equal(error.retryable, false);
     return true;
   });
   assert.equal(calls, 1);
+});
+
+test('Zen reports insufficient account funds without retrying', async () => {
+  await assert.rejects(() => collect(new Zen(async () =>
+    Response.json({ error: { type: 'server_error', message: 'Upstream request failed: Insufficient account funds' } }, { status: 402 }))), (error: { code?: string; message?: string; retryable?: boolean }) => {
+    assert.equal(error.code, 'eligibility');
+    assert.equal(error.message, 'Zen reports insufficient account funds for this paid model.');
+    assert.equal(error.retryable, false);
+    return true;
+  });
 });
 
 test('owner cancellation during accounting keeps the stream cancelled', async () => {
