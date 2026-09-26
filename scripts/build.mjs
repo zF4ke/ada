@@ -76,6 +76,7 @@ if (tests.length) {
 }
 
 await build({ ...common, entryPoints: ['scripts/evaluate-conversation.ts'], outfile: 'dist/tests/evaluate-conversation.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await build({ ...common, entryPoints: ['scripts/evaluate-context-selection.ts'], outfile: 'dist/tests/evaluate-context-selection.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-images.ts'], outfile: 'dist/tests/evaluate-images.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 
 await build({ ...common, entryPoints: ['scripts/check-codex.ts'], outfile: 'dist/tests/check-codex.cjs' });

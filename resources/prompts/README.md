@@ -15,6 +15,7 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 - `tool-correction.md` gives the conversation interpreter one correction attempt after a rejected tool proposal.
 - `image-inspection.md` directs a recorded image analysis through an enabled vision model.
 - `image-conformance.md` asks the live image fixture's questions without disclosing its expected answers.
+- `context-selection-evaluation.md`, `context-assembler-evaluation.md`, and `context-answer-evaluation.md` compare acting-model selection with a separate structured selector in isolated authored fixtures.
 
 Keep new system prompts and reusable model instructions here. Dynamic source material stays in typed request data. Tool schemas and their short descriptions stay beside the code that implements their contracts.
 
