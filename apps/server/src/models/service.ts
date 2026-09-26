@@ -105,6 +105,18 @@ export class ModelService extends EventEmitter {
     return Math.min(...endpoints.map(endpoint => endpoint.contextLength));
   }
   configure(raw: unknown) { return this.changeConfiguration(() => this.configureNow(raw)); }
+  previewConfigurationRestore(raw: unknown) {
+    const saved = validateConfiguration(raw);
+    const configuration = { ...saved, zenPolicy: this.configuration.zenPolicy, zenCharge: this.configuration.zenCharge };
+    return { configuration, expected: createHash('sha256').update(JSON.stringify(this.configuration)).digest('hex') };
+  }
+  restoreConfiguration(raw: unknown, expected: string) {
+    return this.changeConfiguration(async () => {
+      const preview = this.previewConfigurationRestore(raw);
+      if (preview.expected !== expected) throw new ModelError('configuration_changed', 'Model settings changed. Review the checkpoint again.');
+      return this.configureNow(preview.configuration);
+    });
+  }
   private async configureNow(raw: unknown, reviewedCharge = false) {
     const configuration = validateConfiguration(raw);
     if (!reviewedCharge && JSON.stringify(configuration.zenCharge) !== JSON.stringify(this.configuration.zenCharge)) throw new ModelError('billing_review', 'Review the reported Zen charge before re-enabling this route.');

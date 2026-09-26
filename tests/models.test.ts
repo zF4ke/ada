@@ -168,6 +168,29 @@ function fixtureCatalog() {
     ? Response.json({ data: modelChoices.map(choice => ({ id: choice.id, architecture: { input_modalities: ['text', 'image'] } })) })
     : Response.json({ data: { endpoints: [{ tag: 'modelrun/fp4', pricing: { prompt: '0', completion: '0' }, supported_parameters: ['tools'] }] } }));
 }
+test('settings restoration preserves current billing restrictions and rejects changes since review', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada models ')), persistence = new Persistence(join(directory, 'ada.sqlite'));
+  await persistence.ready;
+  const charge = { attemptId: randomUUID(), cost: '0.25', observedAt: new Date().toISOString() }, policy = 'b'.repeat(64);
+  await persistence.saveModelConfiguration({ ...defaultConfiguration(), zenPolicy: policy, zenCharge: charge });
+  const catalog = fixtureCatalog(), service = new ModelService(persistence, directory, catalog, new OpenRouter(async () => { throw new Error('No inference expected'); }), new ModelCredentials(directory, 'fixture-key'));
+  try {
+    await service.initialize(); await catalog.refresh();
+    const saved = { ...defaultConfiguration(), zenPolicy: 'a'.repeat(64) };
+    const preview = service.previewConfigurationRestore(saved);
+    assert.equal(preview.configuration.zenPolicy, policy); assert.deepEqual(preview.configuration.zenCharge, charge);
+    const changed = { ...service.state().configuration, selected: modelChoices[1].id,
+      routes: [...service.state().configuration.routes, { model: modelChoices[1].id, providers: ['modelrun/fp4'], charging: 'paid' as const }] };
+    await service.configure(changed);
+    await assert.rejects(service.restoreConfiguration(saved, preview.expected), /changed/);
+    assert.equal(service.state().configuration.selected, modelChoices[1].id);
+    const fresh = service.previewConfigurationRestore(saved);
+    const restored = await service.restoreConfiguration(saved, fresh.expected);
+    assert.equal(restored.configuration.selected, saved.selected);
+    assert.deepEqual(restored.configuration.zenCharge, charge); assert.equal(restored.configuration.zenPolicy, policy);
+    assert.deepEqual(await persistence.modelConfiguration(), restored.configuration);
+  } finally { await service.close(); await persistence.close(); await removeTemporary(directory); }
+});
 async function finished(service: ModelService, id: string) {
   for (let count = 0; count < 250; count++) {
     const attempt = await service.attempt(id);

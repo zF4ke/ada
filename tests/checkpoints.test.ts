@@ -9,6 +9,7 @@ import { ConversationStore } from '../apps/server/src/store.ts';
 import { KnowledgeAssets } from '../apps/server/src/knowledge/assets.ts';
 import { Checkpoints } from '../apps/server/src/checkpoints.ts';
 import { startServer } from '../apps/server/src/http.ts';
+import { defaultConfiguration } from '../apps/server/src/models/service.ts';
 
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), 'Ada checkpoint café '));
@@ -81,6 +82,7 @@ test('authenticated checkpoint requests are retry-stable and expose verified pin
     const base = `http://127.0.0.1:${server.connection.port}/v1/checkpoints`;
     assert.equal((await fetch(base)).status, 401);
     const headers = { Authorization: `Bearer ${server.connection.token}`, 'Content-Type': 'application/json' };
+    assert.equal((await fetch(`http://127.0.0.1:${server.connection.port}/v1/models/configuration`, { method: 'POST', headers, body: JSON.stringify(defaultConfiguration()) })).status, 200);
     const id = randomUUID(), create = () => fetch(base, { method: 'POST', headers, body: JSON.stringify({ id }) });
     const first = await create(); assert.equal(first.status, 200); const checkpoint = await first.json() as { build: { sourceHash: string; commit: string; node: string } };
     assert.match(checkpoint.build.sourceHash, /^[a-f0-9]{64}$/);
@@ -91,6 +93,14 @@ test('authenticated checkpoint requests are retry-stable and expose verified pin
     assert.equal(pin.status, 200);
     const points = await (await fetch(base, { headers })).json() as { id: string; pinned: boolean }[];
     assert.equal(points.length, 1); assert.equal(points[0]?.pinned, true);
+    const previewResponse = await fetch(`${base}/models-preview`, { method: 'POST', headers, body: JSON.stringify({ checkpointId: id }) });
+    assert.equal(previewResponse.status, 200);
+    const preview = await previewResponse.json() as { configuration: unknown; expected: string };
+    assert.deepEqual(preview.configuration, defaultConfiguration());
+    assert.equal((await fetch(`${base}/models-restore`, { method: 'POST', headers, body: JSON.stringify({ checkpointId: id, expected: '0'.repeat(64) }) })).status, 400);
+    const settings = await fetch(`${base}/models-restore`, { method: 'POST', headers, body: JSON.stringify({ checkpointId: id, expected: preview.expected }) });
+    assert.equal(settings.status, 200);
+    assert.deepEqual((await settings.json() as { configuration: unknown }).configuration, defaultConfiguration());
     assert.equal((await fetch(base, { method: 'POST', headers, body: JSON.stringify({ id: '../outside' }) })).status, 400);
   } finally {
     await server.close();

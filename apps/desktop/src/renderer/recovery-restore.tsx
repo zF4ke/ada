@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import type { RestoreResult } from '../../../../packages/protocol/src/recovery.ts';
 import { Panel } from './design-system/panel.tsx';
 import { InlineNotice } from './design-system/components.tsx';
+import { RestoreModels } from './recovery-models.tsx';
 
 export function RestoreMemory({ checkpointId, onCancel, onBusy, onRestored }: { checkpointId: string; onCancel(): void; onBusy(busy: boolean): void; onRestored(): void }) {
   const [preview, setPreview] = useState<Omit<RestoreResult, 'id' | 'checkpointId'>>();
   const [result, setResult] = useState<RestoreResult>();
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>();
+  const [settingsBusy, setSettingsBusy] = useState(false);
   const identity = useRef<string>(undefined), heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus(); let alive = true;
@@ -14,7 +16,7 @@ export function RestoreMemory({ checkpointId, onCancel, onBusy, onRestored }: { 
     return () => { alive = false; };
   }, [checkpointId]);
   async function restore() {
-    if (busy) return;
+    if (busy || settingsBusy) return;
     identity.current ??= crypto.randomUUID();
     setBusy(true); onBusy(true); setError(undefined);
     try { setResult(await window.ada.restoreMemory(identity.current, checkpointId)); onRestored(); }
@@ -30,8 +32,9 @@ export function RestoreMemory({ checkpointId, onCancel, onBusy, onRestored }: { 
     </>}
     {result && <p role="status">{result.restored} restored, {result.withdrawn} withdrawn.</p>}
     {error && <InlineNotice tone="danger">{error}</InlineNotice>}
-    <div className="recovery-restore-actions"><button disabled={busy} onClick={onCancel}>{result ? 'Done' : 'Cancel'}</button>
-      {!result && <button disabled={!preview || busy} onClick={() => void restore()}>{busy ? 'Restoring…' : 'Restore memory'}</button>}
+    <div className="recovery-restore-actions"><button disabled={busy || settingsBusy} onClick={onCancel}>{result ? 'Done' : 'Cancel'}</button>
+      {!result && <button disabled={!preview || busy || settingsBusy} onClick={() => void restore()}>{busy ? 'Restoring…' : 'Restore memory'}</button>}
     </div>
+    {!busy && <RestoreModels checkpointId={checkpointId} onBusy={value => { setSettingsBusy(value); onBusy(value); }} />}
   </Panel>;
 }

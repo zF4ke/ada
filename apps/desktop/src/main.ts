@@ -87,6 +87,8 @@ async function main() {
   ipcMain.handle('ada:checkpoint-remove', (event, id: string) => { guard(event); return conversation.checkpointRequest('/remove', { id }); });
   ipcMain.handle('ada:restore-preview', (event, checkpointId: string) => { guard(event); return conversation.checkpointRequest('/restore-preview', { checkpointId }); });
   ipcMain.handle('ada:restore-memory', (event, id: string, checkpointId: string) => { guard(event); return conversation.checkpointRequest('/restore', { id, checkpointId }); });
+  ipcMain.handle('ada:restore-models-preview', (event, checkpointId: string) => { guard(event); return conversation.checkpointRequest('/models-preview', { checkpointId }); });
+  ipcMain.handle('ada:restore-models', (event, checkpointId: string, expected: string) => { guard(event); return conversation.checkpointRequest('/models-restore', { checkpointId, expected }); });
   ipcMain.handle('ada:draft', (event, text: string) => { guard(event); return local.saveDraft(text); });
   ipcMain.handle('ada:submit', (event, text: string, targetTaskId?: string) => { guard(event); return conversation.submit(text, targetTaskId); });
   ipcMain.handle('ada:target-task', (event, id?: string) => { guard(event); return conversation.targetTask(id); });

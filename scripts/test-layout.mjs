@@ -123,6 +123,8 @@ const server = createServer((request, response) => {
     request.on('end', () => { const { id } = JSON.parse(body); checkpointEntries = checkpointEntries.filter(entry => entry.id !== id); response.end('{}'); });
   }
   else if (path === '/v1/checkpoints/restore-preview') response.end(JSON.stringify({ restored: 4, withdrawn: 2, protectedRecords: 3, newerInputs: 1, retainedTasks: 2 }));
+  else if (path === '/v1/checkpoints/models-preview') response.end(JSON.stringify({ configuration: { version: 1, selected: 'xiaomi/mimo-v2.6-pro', routes: [{ model: 'xiaomi/mimo-v2.6-pro', providers: ['xiaomi'], charging: 'paid' }], embedding: null }, expected: 'a'.repeat(64) }));
+  else if (path === '/v1/checkpoints/models-restore') response.end(JSON.stringify({}));
   else if (path === '/v1/checkpoints/restore') {
     let body = ''; request.on('data', chunk => { body += chunk; });
     request.on('end', () => { const request = JSON.parse(body); response.end(JSON.stringify({ ...request, restored: 4, withdrawn: 2, protectedRecords: 3, newerInputs: 1, retainedTasks: 2 })); });
@@ -457,6 +459,14 @@ try {
   await page.screenshot({ path: 'tmp/desktop/recovery-narrow.png' });
   await page.getByRole('button', { name: 'Restore memory from checkpoint', exact: true }).click();
   await page.getByRole('heading', { name: 'Restore memory?', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Model settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Restore model settings', exact: true }).scrollIntoViewIfNeeded();
+  await page.getByText('(paid)', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.screenshot({ path: 'tmp/desktop/restore-model-settings-narrow.png' });
+  await page.getByRole('button', { name: 'Restore model settings', exact: true }).click();
+  await page.getByText('Model settings restored.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Model settings', exact: true }).click();
   await page.getByRole('button', { name: 'Restore memory', exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'tmp/desktop/restore-review-narrow.png' });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

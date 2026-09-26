@@ -61,6 +61,8 @@ export type DesktopBridge = {
   removeCheckpoint(id: string): Promise<void>;
   previewRestore(checkpointId: string): Promise<Omit<RestoreResult, 'id' | 'checkpointId'>>;
   restoreMemory(id: string, checkpointId: string): Promise<RestoreResult>;
+  previewModelRestore(checkpointId: string): Promise<{ configuration: ModelConfiguration; expected: string }>;
+  restoreModels(checkpointId: string, expected: string): Promise<ModelState>;
   navigation(): Promise<NavigationState>;
   navigate(destination: Destination): Promise<void>;
   onNavigation(listener: (state: NavigationState) => void): () => void;

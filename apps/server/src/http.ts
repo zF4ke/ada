@@ -167,6 +167,21 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         if (maintenance || runtimeFailed) throw new ModelError('maintenance', 'Maintenance is already running.');
         maintenance = erase(body.id, body.roots, body.fingerprint);
         try { answer(response, 200, await maintenance); } finally { maintenance = undefined; }
+      } else if (request.method === 'POST' && ['/v1/checkpoints/models-preview', '/v1/checkpoints/models-restore'].includes(url.pathname)) {
+        const body = await read() as { checkpointId?: string; expected?: string };
+        const restoring = url.pathname.endsWith('models-restore');
+        if (!body || typeof body.checkpointId !== 'string' || restoring && (typeof body.expected !== 'string' || !/^[a-f0-9]{64}$/.test(body.expected)) ||
+          Object.keys(body).some(key => !['checkpointId', ...(restoring ? ['expected'] : [])].includes(key))) throw new ModelError('invalid_request', 'Invalid settings restore request.');
+        const saved = await checkpoints.modelConfiguration(body.checkpointId, path => persistence.restorePreview(path));
+        if (!restoring) answer(response, 200, services.models.previewConfigurationRestore(saved));
+        else {
+          const target = (await checkpoints.list()).find(point => point.id === body.checkpointId)!;
+          if (!target.pinned) await checkpoints.pin(target.id, true);
+          try {
+            await checkpoints.create();
+            answer(response, 200, await services.models.restoreConfiguration(saved, body.expected!));
+          } finally { if (!target.pinned) await checkpoints.pin(target.id, false); }
+        }
       } else if (request.method === 'POST' && url.pathname === '/v1/checkpoints/restore-preview') {
         const body = await read() as { checkpointId?: string };
         if (!body || typeof body.checkpointId !== 'string' || Object.keys(body).some(key => key !== 'checkpointId')) throw new ModelError('invalid_request', 'Invalid restore preview.');

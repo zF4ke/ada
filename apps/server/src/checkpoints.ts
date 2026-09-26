@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { Checkpoint, CheckpointEntry, CheckpointFile as FileIdentity } from '../../../packages/protocol/src/recovery.ts';
 import type { BuildIdentity } from '../../../packages/protocol/src/recovery.ts';
 import { buildIdentity } from './build-identity.ts';
+import type { ModelConfiguration } from '../../../packages/protocol/src/models.ts';
 const identity = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const noSignal = new AbortController().signal;
 
@@ -60,6 +61,17 @@ export class Checkpoints {
     if ((await lstat(this.root)).isSymbolicLink()) throw new Error('Checkpoint storage cannot be a link.');
   }
   async whenIdle() { while (this.busy) await delay(10); }
+  async modelConfiguration(id: string, validateHistory: (database: string) => Promise<unknown>) {
+    return this.withVerified(id, async path => {
+      const database = join(path, 'ada.sqlite'); await validateHistory(database);
+      const db = new Database(database, { readonly: true, fileMustExist: true });
+      try {
+        const row = db.prepare('SELECT value FROM model_configuration WHERE singleton=1').get() as { value: string } | undefined;
+        if (!row) throw new Error('This checkpoint has no saved model settings.');
+        return JSON.parse(row.value) as ModelConfiguration;
+      } finally { db.close(); }
+    });
+  }
   async withVerified<T>(id: string, use: (directory: string, checkpoint: Checkpoint) => Promise<T>): Promise<T> {
     if (this.busy) throw new Error('Wait for the current checkpoint operation to finish.');
     this.busy = true;
