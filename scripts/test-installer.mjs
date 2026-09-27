@@ -4,11 +4,25 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { createHash, randomUUID } from 'node:crypto';
 
 const data = await mkdtemp(join(tmpdir(), 'ada-setup-check-'));
 await writeFile(join(data, 'owner-note.txt'), 'keep this');
 await mkdir(join(data, 'app'));
 await writeFile(join(data, 'app', 'old-build.txt'), 'old version');
+const hash = value => createHash('sha256').update(value).digest('hex');
+const releaseId = randomUUID(), releaseRoot = join(data, 'runtime-releases', releaseId);
+await mkdir(releaseRoot, { recursive: true });
+const entry = 'exports.startServer = () => {};';
+await writeFile(join(releaseRoot, 'runtime-entry.cjs'), entry);
+const runtime = JSON.parse(await readFile(resolve('release/Ada/resources/server/runtime.json'), 'utf8'));
+const release = { version: 1, id: releaseId, proposalId: randomUUID(), evaluationId: randomUUID(), createdAt: new Date().toISOString(),
+  sourceHash: 'fixture', metadata: { protocol: 1, schema: runtime.schema, build: runtime.build },
+  files: [{ path: 'runtime-entry.cjs', hash: hash(entry), bytes: Buffer.byteLength(entry) }] };
+const releaseText = JSON.stringify(release), reference = { id: releaseId, hash: hash(releaseText) };
+await writeFile(join(releaseRoot, 'release.json'), releaseText);
+await writeFile(join(data, 'runtime-releases', 'active.json'), JSON.stringify({ version: 1, current: reference, previous: null,
+  provisional: true, checkpointId: randomUUID(), adoptedAt: new Date().toISOString() }));
 const env = { ...process.env, ADA_SETUP_DATA_DIR: data, ADA_DATA_DIR: data, ADA_SETUP_TEST: '1' };
 delete env.ELECTRON_RUN_AS_NODE;
 const desktop = await electron.launch({ executablePath: resolve('release/Ada/Ada.exe'), args: ['--ada-setup'], env, timeout: 30000 });
@@ -23,6 +37,9 @@ try {
   assert.equal(await page.locator('#title').textContent(), 'Ada is ready');
   assert.equal(await readFile(join(data, 'owner-note.txt'), 'utf8'), 'keep this');
   assert.ok((await stat(join(data, 'app', 'Ada.exe'))).size > 0);
+  const installedSelection = JSON.parse(await readFile(join(data, 'runtime-releases', 'active.json'), 'utf8'));
+  assert.equal(installedSelection.current, null, 'Setup activates the merged installed build');
+  assert.deepEqual(installedSelection.previous, reference, 'The earlier self-change release stays available');
   await assert.rejects(stat(join(data, 'app', 'old-build.txt')));
   assert.equal(await page.locator('[role="progressbar"]').getAttribute('aria-valuenow'), '100');
   console.log('Setup copied Ada, replaced the old app, and preserved owner data.');

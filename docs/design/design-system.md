@@ -228,7 +228,7 @@ After selection, the same window moves to a 320 by 400 pixel corner panel above 
 
 Dismissing a conversation turn fades its message and responses together over 180 ms. Keep its height until the exit finishes, then let the native height spring shrink the window. Reduced motion removes the fade and height animation.
 
-Startup uses a muted progress dot and specific loading text. Reserve reconnecting language for a connection that was previously established. Model loading retries automatically and does not display a fallback model as if it were selected.
+Startup uses one muted progress dot and one loading line. While the server connects, the model control stays quiet; after connection, that control can say "Loading models…" until model information arrives. Reserve reconnecting language for a connection that was previously established. Model loading retries automatically and does not display a fallback model as if it were selected.
 
 ## Task questions
 

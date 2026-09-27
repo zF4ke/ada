@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { join, relative, resolve, sep } from 'node:path';
+import { RuntimeReleases } from '../../../server/src/self-change/releases.ts';
 
 const run = promisify(execFile);
 
@@ -61,6 +62,13 @@ export async function installAda(source: string, data: string, report: (percent:
       throw new Error("Ada's background server could not stop. Quit Ada and try again.");
     }
   }
+  const releases = new RuntimeReleases(data);
+  const selected = await releases.selection();
+  if (selected?.current) {
+    const active = await releases.verify(selected.current);
+    const incoming = JSON.parse(await readFile(join(source, 'resources', 'server', 'runtime.json'), 'utf8')) as { schema?: number };
+    if (active.release.metadata.schema !== incoming.schema) throw new Error('The installed app and active update use different data versions. Restore the active update before installing.');
+  }
   await mkdir(data, { recursive: true });
   await rm(staging, { recursive: true, force: true });
   const items = await files(source);
@@ -86,6 +94,7 @@ export async function installAda(source: string, data: string, report: (percent:
       if (previous) await rename(backup, target);
       throw error;
     }
+    if (selected?.current) await releases.select(null, selected.current, selected.checkpointId, 'A newer installed Ada package is active.');
     report(98, 'Updating shortcuts');
     return { target, backup: previous ? backup : null, restartRequired };
   } finally {
