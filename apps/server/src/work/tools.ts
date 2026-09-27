@@ -31,6 +31,7 @@ import { EnginePackages } from '../self-change/engine-packages.ts';
 import { EngineState } from '../self-change/engine-state.ts';
 import selfChangeContract from '../../../../resources/prompts/self-change.md';
 import { sourceCheckout } from '../self-change/source-checkout.ts';
+import { runningSource } from '../self-change/base.ts';
 
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
   type: 'function', function: { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } },
@@ -87,7 +88,7 @@ export class LocalTools {
     const validate = this.validators.get(name);
     if (!validate || !validate(args)) throw new Error('The tool request does not match an available tool.');
     const files = this.workspace(taskId); await files.initialize();
-    if (selfChangeToolNames.has(name)) return [{ key: 'local', mode: ['prepare_self_change', 'evaluate_self_change', 'reassess_self_change', 'stage_self_change', 'request_runtime_change', 'stage_engine_change', 'request_engine_change'].includes(name) ? 'write' : 'read' }];
+    if (selfChangeToolNames.has(name)) return [{ key: 'local', mode: ['prepare_self_change', 'rebase_self_change', 'evaluate_self_change', 'reassess_self_change', 'stage_self_change', 'request_runtime_change', 'stage_engine_change', 'request_engine_change'].includes(name) ? 'write' : 'read' }];
     if (toolkitToolNames.has(name)) return ['register_toolkit', 'toolkit_action', 'restore_toolkit'].includes(name)
       ? [{ key: 'local', mode: 'write' }, { key: 'toolkit', mode: 'write' }]
       : [{ key: 'toolkit', mode: 'read' }];
@@ -168,8 +169,10 @@ export class LocalTools {
         signal.throwIfAborted();
         if (name === 'self_change_contract') return { outcome: 'succeeded', released: true, value: {
           instructions: selfChangeContract, sourceCheckout: await sourceCheckout(this.directory), taskWorkspace: files.root,
+          source: await runningSource(this.directory),
         } };
         if (name === 'prepare_self_change') return { outcome: 'succeeded', released: true, value: await candidates.create(taskId, attemptId, args as Parameters<ChangeCandidates['create']>[2], signal, authorizeResume) };
+        if (name === 'rebase_self_change') return { outcome: 'succeeded', released: true, value: await candidates.rebase(taskId, attemptId, args.id as string, signal, authorizeResume) };
         if (name === 'inspect_self_change') return { outcome: 'succeeded', released: true, value: await candidates.inspect(args.id as string) };
         if (name === 'stage_self_change') return { outcome: 'succeeded', released: true, value: await new RuntimeReleases(this.directory).stage(args.id as string, attemptId, args.packagePath as string, signal, authorizeResume) };
         if (name === 'stage_engine_change') return { outcome: 'succeeded', released: true, value: await new EnginePackages(this.directory, this.processes).stage(args.id as string, attemptId, args.packagePath as string, signal, authorizeResume) };
@@ -180,7 +183,7 @@ export class LocalTools {
         }
         if (name === 'runtime_state') {
           const releases = new RuntimeReleases(this.directory);
-          return { outcome: 'succeeded', released: true, value: { selection: await releases.selection(), desktop: await releases.desktopStatus(), switches: await releases.switches(), engines: await new EngineState(this.directory).status() } };
+          return { outcome: 'succeeded', released: true, value: { selection: await releases.selection(), source: await runningSource(this.directory), desktop: await releases.desktopStatus(), switches: await releases.switches(), engines: await new EngineState(this.directory).status() } };
         }
         if (name === 'request_runtime_change') return { outcome: 'succeeded', released: true, value: await new RuntimeReleases(this.directory).request({ ...args, id: attemptId, taskId, createdAt: new Date().toISOString() } as RuntimeSwitch) };
         if (name === 'reassess_self_change') {

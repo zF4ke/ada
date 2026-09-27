@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,6 +14,7 @@ import { Persistence } from '../apps/server/src/persistence.ts';
 import { startServer } from '../apps/server/src/http.ts';
 import { DesktopRuntime } from '../apps/desktop/src/runtime-selection.ts';
 import { EnginePackages } from '../apps/server/src/self-change/engine-packages.ts';
+import { EngineState } from '../apps/server/src/self-change/engine-state.ts';
 import type { Connection } from '../packages/protocol/src/index.ts';
 import type { KnowledgeRevision } from '../packages/protocol/src/knowledge.ts';
 
@@ -56,6 +57,11 @@ test('complete engine staging checks both executable identities, retains exact b
     const retained = await packages.verify(reference);
     assert.equal(retained.manifest.build.node, 'v26.0.0'); assert.equal(retained.manifest.electron, '46.0.0');
     assert.equal(await new RuntimeReleases(f.directory).selection(), null);
+    const module = await releaseFixture(f);
+    await module.releases.select(module.reference, null, randomUUID());
+    await assert.rejects(new EngineState(f.directory).request({ id: randomUUID(), taskId: f.taskId, createdAt: new Date().toISOString(),
+      target: reference, expected: null, mode: 'adopt', reason: 'An engine update must preserve the newer module too.' }), /rebase_self_change/);
+    await module.releases.select(null, module.reference, randomUUID());
     await writeFile(join(root, 'Ada.exe'), 'new candidate output');
     assert.equal(await readFile(join(retained.root, 'Ada.exe'), 'utf8'), 'recorded executable fixture');
     probe.wrong = true;
@@ -71,10 +77,11 @@ async function fixture(script = evaluator) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada self change ')), repository = join(directory, 'repository'), taskId = randomUUID();
   await mkdir(repository);
   const git = (...args: string[]) => execFileSync('git', args, { cwd: repository, windowsHide: true, stdio: 'pipe', encoding: 'utf8' });
-  git('init'); await writeFile(join(repository, 'value.txt'), '1'); await writeFile(join(repository, '.gitignore'), 'release/\n'); git('add', '.');
+  git('init'); await writeFile(join(repository, 'value.txt'), '1'); await writeFile(join(repository, '.gitignore'), 'release/\n');
+  await writeFile(join(repository, 'whitespace.txt'), 'original\n\n\n'); git('add', '.');
   git('-c', 'user.name=Ada fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Baseline');
   const files = new WorkspaceFiles(join(directory, 'workspaces', taskId)); await files.initialize();
-  const retained = await files.write('evaluate.mjs', script, null, signal), candidates = new ChangeCandidates(directory);
+  const retained = await files.write('evaluate.mjs', script, null, signal), candidates = new ChangeCandidates(directory, undefined, git('rev-parse', 'HEAD').trim());
   const input = { repository, benefit: 'Return the requested value.', affectedBehavior: ['Value calculation'], uncertainty: 'Only this synthetic example has been checked.',
     evaluator: { path: 'evaluate.mjs', hash: retained.hash }, criteria: [{ id: 'correct-value', description: 'The observed value equals two.', required: true }] };
   return { directory, repository, taskId, candidates, input, async close() {
@@ -216,6 +223,109 @@ async function retainedSwitch(persistence: Persistence, target: { id: string; ha
   await persistence.work('advance', claim, 'waiting', null, 'Retained fixture request.');
   return { id, taskId, createdAt: new Date().toISOString(), reason: 'Verify compatible runtime adoption and restoration.' };
 }
+
+test('new changes inherit the active source and stale sibling releases cannot replace it', async () => {
+  const f = await fixture();
+  try {
+    const first = await releaseFixture(f), sibling = await releaseFixture(f);
+    await first.releases.select(first.reference, null, randomUUID());
+    const next = await f.candidates.create(f.taskId, randomUUID(), f.input, signal, authorize);
+    assert.equal(await readFile(join(next.baseline, 'value.txt'), 'utf8'), '2', 'Baseline must include the running feature');
+    assert.equal(await readFile(join(next.candidate, 'value.txt'), 'utf8'), '2');
+    assert.equal(await readFile(join(f.repository, 'value.txt'), 'utf8'), '1', 'Development checkout stays independent');
+    await assert.rejects(sibling.releases.request({ id: randomUUID(), taskId: f.taskId, createdAt: new Date().toISOString(),
+      target: sibling.reference, expected: first.reference, mode: 'adopt', reason: 'Try a stale sibling.' }), /base.*changed|rebase_self_change/i);
+    assert.equal((await first.releases.selection())?.current?.id, first.reference.id);
+  } finally { await f.close(); }
+});
+
+test('the host rejects a stale adoption already queued on disk before replacing the server', async () => {
+  const f = await fixture(); let host: RuntimeHost | undefined;
+  try {
+    const first = await releaseFixture(f), sibling = await releaseFixture(f);
+    await first.releases.select(first.reference, null, randomUUID());
+    let starts = 0;
+    host = new RuntimeHost(f.directory, startServer, async () => { starts++; }, () => startServer);
+    await host.start();
+    const request = { id: randomUUID(), taskId: null, createdAt: new Date().toISOString(), target: sibling.reference,
+      expected: first.reference, mode: 'adopt', reason: 'Stale request from an older runtime.' };
+    const folder = join(f.directory, 'runtime-releases', 'switches'); await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, `${request.id}.json`), JSON.stringify(request));
+    await until(async () => Boolean((await first.releases.switches()).find(value => value.request.id === request.id)?.result));
+    const result = (await first.releases.switches()).find(value => value.request.id === request.id)!.result!;
+    assert.equal(result.status, 'failed'); assert.match(result.error!, /rebase_self_change/);
+    assert.equal(starts, 1, 'Stale code must never start');
+    assert.equal((await first.releases.selection())?.current?.id, first.reference.id);
+  } finally { await host?.close(); await f.close(); }
+});
+
+test('legacy active releases recover their verified committed source rather than development HEAD', async () => {
+  const f = await fixture();
+  try {
+    const first = await releaseFixture(f), verified = await first.releases.verify(first.reference);
+    delete verified.release.sourceCommit; delete verified.release.base;
+    const bytes = JSON.stringify(verified.release);
+    await writeFile(join(verified.root, 'release.json'), bytes);
+    const legacy = { id: first.reference.id, hash: createHash('sha256').update(bytes).digest('hex') };
+    await first.releases.select(legacy, null, randomUUID());
+    const prepared = await f.candidates.create(f.taskId, randomUUID(), f.input, signal, authorize);
+    assert.equal(await readFile(join(prepared.candidate, 'value.txt'), 'utf8'), '2');
+  } finally { await f.close(); }
+});
+
+test('an installed build uses its recorded source commit even when development HEAD moved', async () => {
+  const f = await fixture();
+  try {
+    await writeFile(join(f.repository, 'value.txt'), '999');
+    execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-am', 'Unshipped development'], { cwd: f.repository, windowsHide: true, stdio: 'pipe' });
+    const prepared = await f.candidates.create(f.taskId, randomUUID(), f.input, signal, authorize);
+    assert.equal(await readFile(join(prepared.baseline, 'value.txt'), 'utf8'), '1');
+    assert.equal(await readFile(join(f.repository, 'value.txt'), 'utf8'), '999');
+  } finally { await f.close(); }
+});
+
+test('rebasing carries the task edits onto active features and requires fresh evaluation', async () => {
+  const f = await fixture();
+  try {
+    const first = await releaseFixture(f);
+    const id = randomUUID(), stale = await f.candidates.create(f.taskId, id, f.input, signal, authorize);
+    await f.candidates.evaluate(id, randomUUID(), 'baseline', signal, authorize);
+    await writeFile(join(stale.candidate, 'value.txt'), '2');
+    await writeFile(join(stale.candidate, 'second-feature.txt'), 'Keep this task edit');
+    await writeFile(join(stale.candidate, 'whitespace.txt'), 'updated\n\n\n');
+    await f.candidates.evaluate(id, randomUUID(), 'candidate', signal, authorize);
+    await first.releases.select(first.reference, null, randomUUID());
+    const rebased = await f.candidates.rebase(f.taskId, randomUUID(), id, signal, authorize);
+    assert.deepEqual(rebased.conflicts, []);
+    assert.equal(await readFile(join(rebased.baseline, 'value.txt'), 'utf8'), '2');
+    assert.equal(await readFile(join(rebased.candidate, 'second-feature.txt'), 'utf8'), 'Keep this task edit');
+    assert.equal(await readFile(join(rebased.candidate, 'whitespace.txt'), 'utf8'), 'updated\n\n\n');
+    assert.equal(rebased.proposal.base?.runtime?.id, first.reference.id);
+    await assert.rejects(f.candidates.qualify(rebased.proposal.id, signal, authorize), /Compare the original baseline/);
+    await f.candidates.evaluate(rebased.proposal.id, randomUUID(), 'baseline', signal, authorize);
+    await f.candidates.evaluate(rebased.proposal.id, randomUUID(), 'candidate', signal, authorize);
+    await f.candidates.qualify(rebased.proposal.id, signal, authorize);
+    assert.equal((await f.candidates.inspect(id)).proposal.baselineCommit, stale.proposal.baselineCommit);
+  } finally { await f.close(); }
+});
+
+test('rebasing reports overlapping edits without overwriting the active change', async () => {
+  const f = await fixture(evaluator.replace('observed===2', 'true'));
+  try {
+    const first = await releaseFixture(f);
+    const id = randomUUID(), stale = await f.candidates.create(f.taskId, id, f.input, signal, authorize);
+    await f.candidates.evaluate(id, randomUUID(), 'baseline', signal, authorize);
+    await writeFile(join(stale.candidate, 'value.txt'), '3');
+    await f.candidates.evaluate(id, randomUUID(), 'candidate', signal, authorize);
+    await first.releases.select(first.reference, null, randomUUID());
+    const rebased = await f.candidates.rebase(f.taskId, randomUUID(), id, signal, authorize);
+    assert.deepEqual(rebased.conflicts, ['value.txt']);
+    const conflict = await readFile(join(rebased.candidate, 'value.txt'), 'utf8');
+    assert.match(conflict, /<<<<<<<[\s\S]*2[\s\S]*=======[\s\S]*3[\s\S]*>>>>>>>/);
+    await assert.rejects(f.candidates.evaluate(rebased.proposal.id, randomUUID(), 'candidate', signal, authorize), /Resolve the candidate merge conflicts/);
+    assert.equal((await first.releases.selection())?.current?.id, first.reference.id);
+  } finally { await f.close(); }
+});
 async function until(predicate: () => Promise<boolean>) {
   const end = Date.now() + 15000;
   while (!await predicate()) { if (Date.now() > end) throw new Error('Runtime transition did not settle.'); await new Promise(resolve => setTimeout(resolve, 25)); }

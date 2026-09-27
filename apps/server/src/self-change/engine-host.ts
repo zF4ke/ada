@@ -10,6 +10,7 @@ import { processEnvironment, WindowsProcess } from '../work/process.ts';
 import { randomUUID } from 'node:crypto';
 import { parseSchemaMigration, schemaMigrationIdentity } from './schema-contract.ts';
 import type { EngineMigration } from './engine-state.ts';
+import { requireCurrentBase } from './base.ts';
 
 type Server = Awaited<ReturnType<typeof startServer>>;
 /** Safe-point preparation belongs to the current server, before the external worker takes over. */
@@ -37,6 +38,7 @@ export class EngineHost {
         if (ready === 'rejected') throw new Error('The task no longer authorizes this engine change.');
         if (!sameRelease((await this.state.selection())?.current ?? null, expected)) throw new Error('The selected engine changed before its safe point.');
         const packaged = target ? await new EnginePackages(this.directory).verify(target) : null;
+        if (mode === 'adopt') await requireCurrentBase(this.directory, packaged?.manifest.base);
         const installed = await this.state.installation(this.installation);
         for (const path of [installed.node, installed.server, installed.desktop, join(installed.server, '..', 'engine-worker.cjs'), join(installed.server, '..', 'engine-desktop-worker.cjs')]) {
           const stat = await lstat(path);
@@ -44,6 +46,7 @@ export class EngineHost {
         }
         const metadata = packaged?.manifest ?? JSON.parse(await readFile(join(installed.server, '..', 'runtime.json'), 'utf8'));
         const checkpoint = await server.prepareRuntimeSwitch();
+        if (mode === 'adopt') await requireCurrentBase(this.directory, packaged?.manifest.base);
         let migration: EngineMigration | undefined;
         if (metadata.schema !== checkpoint.schema) {
           const reference = metadata.schema > checkpoint.schema ? target : expected;

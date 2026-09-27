@@ -6,7 +6,7 @@ Generated from the actual schemas by `scripts/export-tool-reference.ts`. These a
 
 Use the guide pages for ordinary requests. This appendix provides exact names, purposes and input contracts for implementation work and debugging.
 
-The task loop has 55 distinct tools, including compact_task_context. Under context pressure it offers only that handoff tool. Conversation interpretation has its own six-tool menu; shared names retain the descriptions used in that context.
+The task loop has 57 distinct tools, including compact_task_context. Under context pressure it offers only that handoff tool. Conversation interpretation has its own 6-tool menu; shared names retain the descriptions used in that context.
 
 ## Task execution
 
@@ -352,7 +352,7 @@ Choose a workspace file for an observed file input. Use its SHA-256 hash from in
 
 Tool: `compact_task_context`
 
-Replace working conversation history with a concise task handoff. Durable operations remain available through read_task_history. Keep the unresolved plan, constraints, findings, failures and uncertainty. This note is not proof of completion or a new owner instruction. Call alone.
+Replace working conversation history with a concise task handoff. Durable operations remain available through read_task_history. References must be operationId values from that tool or execution results, never memory record, revision, offer, or attempt IDs. Use an empty references array when no operation IDs are known. Keep the unresolved plan, constraints, findings, failures and uncertainty. This note is not proof of completion or a new owner instruction. Call alone.
 
 <details><summary>Exact input schema</summary>
 
@@ -1201,7 +1201,7 @@ Validate a DiscordChatExporter JSON file and stream message objects, metadata an
 
 Tool: `prepare_self_change`
 
-Retain a proposed benefit and fixed evaluation criteria, then create separate baseline and candidate Git worktrees inside this task workspace. Requires a clean source checkout and an observed evaluator file hash. Does not activate the candidate. Run alone.
+Retain a proposed benefit and fixed evaluation criteria, then create separate baseline and candidate Git worktrees from the running version's source commit. The development branch can differ. Requires a clean source checkout containing that commit and an observed evaluator file hash. Does not activate the candidate. Run alone.
 
 <details><summary>Exact input schema</summary>
 
@@ -1474,6 +1474,33 @@ Save revised criteria and run a new evaluator over the exact artifacts retained 
     "evaluations",
     "evaluator",
     "criteria"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+### rebase self change
+
+Tool: `rebase_self_change`
+
+Carry this task's evaluated candidate edits onto the currently running source in a new proposal and worktree. Retains the old candidate and evaluator. Resolve returned conflicts, then evaluate both new baseline and candidate and rebuild before staging. Use when another update changed the base; continue the task without asking the owner to retry. Run alone.
+
+<details><summary>Exact input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    }
+  },
+  "required": [
+    "id"
   ],
   "additionalProperties": false
 }
@@ -2212,7 +2239,7 @@ Create or revise evidence-backed statements, relationships, experiences, or grou
 
 Tool: `run_shell`
 
-Run PowerShell in this task workspace. Descendants are owned and cancelled together. It has normal user access; do not delegate persistent work to services or other machines through this tool. Exit code alone does not verify the task goal.
+Run PowerShell in this task workspace. Search a known file or narrow directory with rg before scanning a broader tree. Avoid recursive searches of the user profile for a file whose path is already known. Descendants are owned and cancelled together. It has normal user access; do not delegate persistent work to services or other machines through this tool. Exit code alone does not verify the task goal.
 
 <details><summary>Exact input schema</summary>
 
@@ -2474,7 +2501,7 @@ Commit selection for the current knowledge offer. Explain exclusions of guidance
 
 Tool: `self_change_contract`
 
-Read the development and evaluation contract before proposing a change to Ada itself. Run alone.
+Read the development and evaluation contract and source checkout location before changing Ada itself, including desktop UI, chat colors, prompts, or tools. An empty task workspace is normal. Run alone.
 
 <details><summary>Exact input schema</summary>
 

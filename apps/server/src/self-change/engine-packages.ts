@@ -3,7 +3,8 @@ import * as nodeFiles from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { BuildIdentity } from '../../../../packages/protocol/src/recovery.ts';
-import type { ReleaseReference } from '../../../../packages/protocol/src/self-change.ts';
+import type { ChangeBase, ReleaseReference } from '../../../../packages/protocol/src/self-change.ts';
+import { requireCurrentBase } from './base.ts';
 import { ChangeCandidates, ChangeExecutionError } from './candidates.ts';
 import { WindowsProcess, processEnvironment } from '../work/process.ts';
 
@@ -13,6 +14,7 @@ const { copyFile, lstat, mkdir, open, readFile, readdir, realpath, rename } = pr
 
 type FileEntry = { path: string; hash: string; bytes: number };
 export type EngineManifest = { version: 1; id: string; proposalId: string; evaluationId: string; createdAt: string;
+  sourceCommit?: string; sourceHash?: string; base?: ChangeBase;
   platform: 'win32'; arch: 'x64'; protocol: 1; schema: number; build: BuildIdentity; electron: string; files: FileEntry[] };
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const hash = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
@@ -62,6 +64,7 @@ export class EnginePackages {
   }
   async stage(proposalId: string, id: string, packagePath: string, signal: AbortSignal, authorize: () => Promise<boolean>) {
     const candidates = new ChangeCandidates(this.directory), qualified = await candidates.qualify(proposalId, signal, authorize);
+    await requireCurrentBase(this.directory, qualified.proposal.base);
     const candidate = await realpath(join(qualified.proposal.workspace, 'candidate'));
     const source = await realpath(resolve(candidate, packagePath)), inside = relative(candidate, source);
     if (!inside || inside.startsWith('..') || isAbsolute(inside)) throw new Error('Choose a complete package inside the evaluated candidate.');
@@ -88,7 +91,9 @@ export class EnginePackages {
     if (JSON.stringify(files) !== JSON.stringify(after)) throw new Error('The engine package changed during its startup check.');
     const current = await candidates.qualify(proposalId, signal, authorize);
     if (current.evaluation.id !== qualified.evaluation.id) throw new Error('The evaluation changed during engine staging.');
+    await requireCurrentBase(this.directory, qualified.proposal.base);
     const manifest: EngineManifest = { version: 1, id, proposalId, evaluationId: qualified.evaluation.id, createdAt: new Date().toISOString(),
+      sourceCommit: qualified.sourceCommit, sourceHash: qualified.evaluation.sourceHash, base: qualified.proposal.base,
       platform: 'win32', arch: 'x64', protocol: 1, schema: runtime.schema, build: runtime.build, electron: desktop.electron, files };
     const bytes = JSON.stringify(manifest), handle = await open(join(temporary, 'release.json'), 'wx');
     try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }

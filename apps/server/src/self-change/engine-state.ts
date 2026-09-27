@@ -4,6 +4,7 @@ import { join, resolve, isAbsolute, basename } from 'node:path';
 import type { ReleaseReference, RuntimeSwitch } from '../../../../packages/protocol/src/self-change.ts';
 import { sameRelease } from './releases.ts';
 import { setTimeout as delay } from 'node:timers/promises';
+import { requireCurrentBase, sourceManifest } from './base.ts';
 
 export type EngineInstallation = { node: string; server: string; desktop: string };
 export type EngineMigration = { package: ReleaseReference; direction: 'forward' | 'reverse'; hash: string; fromSchema: string; toSchema: string; lower: ReleaseReference | null };
@@ -119,6 +120,7 @@ export class EngineState {
     if (!sameRelease(selected?.current ?? null, request.expected)) throw new Error('The selected engine changed. Read runtime_state again.');
     if (sameRelease(request.target, request.expected)) throw new Error('That engine is already active.');
     if (request.mode === 'adopt' && !request.target || request.mode === 'restore' && (!selected || !sameRelease(selected.previous, request.target))) throw new Error('Choose an evaluated engine package, or the previous selection for restoration.');
+    if (request.mode === 'adopt') await requireCurrentBase(resolve(this.root, '..'), (await sourceManifest(resolve(this.root, '..'), 'engine-releases', request.target!)).base);
     await this.write(path, request, true);
     return { id: request.id, requested: true, deployed: false };
   }

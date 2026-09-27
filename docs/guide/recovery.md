@@ -27,7 +27,7 @@ Example: "Add an EPUB importer, compare it against the current behavior with ret
 The self-change flow:
 
 1. Record intended benefit, affected behavior, criteria and uncertainty.
-2. Create independent baseline and candidate worktrees from a clean checkout.
+2. Create independent baseline and candidate worktrees from the running version's recorded source commit. The checkout provides the Git objects; its current branch does not choose the starting version.
 3. Build and evaluate both with the same retained evaluator and observable artifacts.
 4. Keep failures and earlier criteria. Reassessing criteria does not qualify different code.
 5. Stage exact packaged bytes tied to the evaluated source.
@@ -35,6 +35,10 @@ The self-change flow:
 7. Inspect actual server and desktop readiness. Restore the prior version if needed.
 
 A request to deploy is not evidence of deployment. The accepted package identity, running server and running desktop are checked separately.
+
+Every new candidate records the runtime and engine it started from. The packaged release retains that base and its final source commit. Staging, request admission and the host's final activation check reject candidates whose base changed. Updating the expected release ID cannot make a stale candidate current. Explicit restoration still selects a previous version.
+
+When two update tasks overlap, `rebase_self_change` copies one task's evaluated edits onto the current source in new worktrees. It retains the original proposal and evaluator, returns conflicts for Ada to resolve, and requires fresh evaluation and packaging. Ada continues that work without asking the owner to resubmit the task. This preserves the active source as the starting point; behavioral tests still need to catch accidental removals made by the edits themselves.
 
 Ada's system instructions are prompt files bundled into the server. A self-change can edit them, but the new text reaches later model calls only after Ada builds and adopts that version. A new direct tool call also needs a schema, validation and dispatch code in the adopted runtime. Verified toolkit programs add actions through `toolkit_action` without changing the core tool list. The task workspace starts empty and holds evaluators and output files. Ada reads the source checkout path from `%LOCALAPPDATA%/Ada/source-checkout.json` when configured, or from `ADA_SOURCE_REPOSITORY`. The file contains `{"path":"C:\\path\\to\\ada"}`. A clean source checkout is still required; an installed package alone does not contain editable source.
 

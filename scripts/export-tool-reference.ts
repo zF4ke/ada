@@ -15,11 +15,12 @@ function section(title: string, tools: ToolSchema[], prefix = '') {
 }
 
 async function main() {
+  const taskTools = [...workTools, ...knowledgeTools, knowledgeWriteTool, consolidationTool, ...delegationTools];
   const lines = ['# Structured tool reference', '', '[Guide index](../../README.md) · [Using capabilities](capabilities.md)', '',
     'Generated from the actual schemas by `scripts/export-tool-reference.ts`. These are internal model tools, not slash commands you must memorize. Their presence does not bypass current task intent, resource admission, provider access or adapter limits.', '',
     'Use the guide pages for ordinary requests. This appendix provides exact names, purposes and input contracts for implementation work and debugging.', '',
-    'The task loop has 55 distinct tools, including compact_task_context. Under context pressure it offers only that handoff tool. Conversation interpretation has its own six-tool menu; shared names retain the descriptions used in that context.', '',
-    ...section('Task execution', [...workTools, ...knowledgeTools, knowledgeWriteTool, consolidationTool, ...delegationTools]),
+    `The task loop has ${new Set(taskTools.map(tool => tool.function.name)).size} distinct tools, including compact_task_context. Under context pressure it offers only that handoff tool. Conversation interpretation has its own ${interpretationTools.length}-tool menu; shared names retain the descriptions used in that context.`, '',
+    ...section('Task execution', taskTools),
     ...section('Conversation interpretation', interpretationTools, 'Conversation: '),
   ];
   await mkdir('docs/guide', { recursive: true });

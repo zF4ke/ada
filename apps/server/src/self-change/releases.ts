@@ -3,11 +3,13 @@ import { copyFile, link, lstat, mkdir, open, readFile, readdir, realpath, rename
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { BuildIdentity } from '../../../../packages/protocol/src/recovery.ts';
 import { ChangeCandidates } from './candidates.ts';
-import type { ReleaseReference, RuntimeSelection, RuntimeSwitch } from '../../../../packages/protocol/src/self-change.ts';
+import type { ChangeBase, ReleaseReference, RuntimeSelection, RuntimeSwitch } from '../../../../packages/protocol/src/self-change.ts';
+import { requireCurrentBase } from './base.ts';
 export type { ReleaseReference, RuntimeSelection, RuntimeSwitch } from '../../../../packages/protocol/src/self-change.ts';
 
 export type RuntimeMetadata = { protocol: 1; schema: number; build: BuildIdentity; desktop?: { electron: string; sourceHash: string } };
 export type RuntimeRelease = { version: 1; id: string; proposalId: string; evaluationId: string; createdAt: string; sourceHash: string;
+  sourceCommit?: string; base?: ChangeBase;
   metadata: RuntimeMetadata; files: { path: string; hash: string; bytes: number }[] };
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
@@ -37,6 +39,7 @@ export class RuntimeReleases {
   private path(id: string) { if (!uuid.test(id)) throw new Error('Invalid runtime release.'); return join(this.root, id); }
   async stage(proposalId: string, releaseId: string, packagePath: string, signal: AbortSignal, authorize: () => Promise<boolean>) {
     const candidates = new ChangeCandidates(this.directory), qualified = await candidates.qualify(proposalId, signal, authorize);
+    await requireCurrentBase(this.directory, qualified.proposal.base);
     const candidateRoot = await realpath(join(qualified.proposal.workspace, 'candidate')), source = await realpath(resolve(candidateRoot, packagePath));
     const within = relative(candidateRoot, source);
     if (!within || within.startsWith('..') || isAbsolute(within)) throw new Error('Stage a packaged server from inside the evaluated candidate.');
@@ -75,7 +78,9 @@ export class RuntimeReleases {
     }
     const current = await candidates.qualify(proposalId, signal, authorize);
     if (current.evaluation.id !== qualified.evaluation.id) throw new Error('The candidate evaluation changed while staging.');
-    const release: RuntimeRelease = { version: 1, id: releaseId, proposalId, evaluationId: qualified.evaluation.id, createdAt: new Date().toISOString(), sourceHash: qualified.evaluation.sourceHash, metadata, files };
+    await requireCurrentBase(this.directory, qualified.proposal.base);
+    const release: RuntimeRelease = { version: 1, id: releaseId, proposalId, evaluationId: qualified.evaluation.id, createdAt: new Date().toISOString(), sourceHash: qualified.evaluation.sourceHash,
+      sourceCommit: qualified.sourceCommit, base: qualified.proposal.base, metadata, files };
     await write(join(staging, 'release.json'), release); signal.throwIfAborted(); await rename(staging, destination);
     return { id: releaseId, hash: digest(JSON.stringify(release)), metadata };
   }
@@ -134,7 +139,10 @@ export class RuntimeReleases {
     if (sameRelease(request.target, request.expected)) throw new Error('That runtime is already active.');
     if (request.mode === 'restore' && (!selection || !sameRelease(request.target, selection.previous))) throw new Error('Choose the previous active runtime for restoration.');
     if (request.mode === 'adopt' && !request.target) throw new Error('Choose a staged release.');
-    if (request.target) await this.verify(request.target);
+    if (request.target) {
+      const target = await this.verify(request.target);
+      if (request.mode === 'adopt') await requireCurrentBase(this.directory, target.release.base);
+    }
     try { await publish(join(folder, `${request.id}.json`), request); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; return this.request(request); }
     return { requested: true, id: request.id, deployed: false };

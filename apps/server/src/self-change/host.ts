@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import type { startServer } from '../http.ts';
 import { RuntimeReleases, sameRelease, type RuntimeSwitch, type ReleaseReference } from './releases.ts';
+import { requireCurrentBase } from './base.ts';
 
 type Server = Awaited<ReturnType<typeof startServer>>;
 type Factory = typeof startServer;
@@ -80,11 +81,13 @@ export class RuntimeHost {
     try {
       if (!sameRelease(request.expected, previous)) throw new Error('The runtime changed before this request reached its safe point.');
       const target = request.target ? await this.releases.verify(request.target) : null;
+      if (request.mode === 'adopt') await requireCurrentBase(this.directory, target?.release.base);
       if (target && target.release.metadata.build.node !== process.version) throw new Error('This code release requires a different Node engine.');
       if (this.closing) throw new Error('The host is shutting down.');
       const checkpoint = await old.prepareRuntimeSwitch(); checkpointId = checkpoint.id;
       if (target && target.release.metadata.schema !== checkpoint.schema) throw new Error('This runtime requires a data migration. Evaluate a compatible migration before switching.');
       if (this.closing || request.taskId && await old.switchReady(request.taskId, request.id, content(request)) !== 'ready') throw new Error('The switch was stopped before activation.');
+      if (request.mode === 'adopt') await requireCurrentBase(this.directory, target?.release.base);
       await old.close(); closed = true;
       const factory = target ? this.load(target.root) : this.initial;
       if (typeof factory !== 'function') throw new Error('The candidate does not implement the runtime contract.');
