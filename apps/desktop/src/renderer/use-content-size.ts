@@ -38,7 +38,7 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
         }, 0);
         const panel = element.querySelector(openPanel === 'memory' ? '.memory-browser' : openPanel === 'toolkit' ? '.toolkit-content' : openPanel === 'recovery' ? '.recovery-content' : openPanel === 'costs' ? '.costs-content' : openPanel === 'tasks' ? '.tasks-view-content' : openPanel === 'knowledge' ? '.knowledge-panel-content' : openPanel === 'history' ? '.dismissed-panel-content' : '.model-panel-content');
         const messages = element.querySelector('.conversation-content');
-        const height = chrome + notices + (openPanel ? Math.min(panel?.scrollHeight ?? 0, 440) + 1 : Math.min(messages?.scrollHeight ?? 0, 420));
+        const height = chrome + notices + (openPanel ? Math.min(panel?.scrollHeight ?? 0, 440) + 1 : messages?.scrollHeight ?? 0);
         void window.ada.fitContent(height, motion.matches, `${contentRevision}/${openPanel ?? 'conversation'}`).catch(() => undefined);
       });
     };

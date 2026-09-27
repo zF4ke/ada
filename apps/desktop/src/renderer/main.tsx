@@ -84,13 +84,24 @@ function App() {
   const dismissed = new Set([...(state?.local.dismissed ?? []), ...messages.slice(0, -30)
     .filter(message => state?.snapshot.handling?.find(item => item.commandId === message.commandId)?.status === 'handled')
     .map(message => message.commandId)]);
-  useContentSize(root, field, draft, `${count}/${dismissed.size}`, modelsOpen ? 'models' : inspected ? 'knowledge' : destination === 'conversation' ? undefined : destination);
+  useContentSize(root, field, draft, `${count}/${dismissed.size}/${state?.snapshot.sequence ?? 0}`, modelsOpen ? 'models' : inspected ? 'knowledge' : destination === 'conversation' ? undefined : destination);
   const target = state?.snapshot.tasks?.find(task => task.id === state.local.draftTargetId);
   async function targetTask(id?: string) {
     try { await window.ada.targetTask(id); navigate('conversation'); field.current?.focus(); }
     catch { setError('Could not select that task. Try again.'); }
   }
   useEffect(() => { if (follow.current) scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); }, [count]);
+  useEffect(() => {
+    const view = scroll.current;
+    const messages = view?.querySelector('.messages');
+    if (!view || !messages) return;
+    const observer = new ResizeObserver(() => {
+      if (follow.current) view.scrollTop = view.scrollHeight;
+    });
+    observer.observe(messages);
+    observer.observe(view);
+    return () => observer.disconnect();
+  }, []);
   async function saveDraft(content: string) {
     setDraft(content); setSaving(true); setError(undefined);
     const revision = ++draftVersion.current;

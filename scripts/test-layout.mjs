@@ -58,6 +58,12 @@ const conversation = { version: 1, sequence: 2,
     { kind: 'input.accepted', commandId: replyId, sequence: 2, handling: 'pending', receivedAt: new Date().toISOString(), content: source }],
   handling: [{ commandId: noteId, revision: 2, status: 'interpreting', taskIds: [], consequences: [] },
     { commandId: replyId, revision: 2, status: 'handled', taskIds: [], consequences: [{ kind: 'reply', text: 'The report compares two approaches. The first is easier to maintain; the second is faster when the collection grows. Your original notes are retained.', span: { start: 0, end: source.length, quote: source } }] }] };
+if (process.argv.includes('--window-growth')) {
+  conversation.handling[0].status = 'handled';
+  conversation.handling[0].consequences = conversation.handling[1].consequences;
+  conversation.handling[1].status = 'interpreting';
+  conversation.handling[1].consequences = [];
+}
 const model = 'qwen/qwen3.8-27b:free';
 const modelState = { configured: true, connections: { openrouter: true, zen: false }, liveVerified: [], embeddingMetadata: null,
   configuration: { version: 1, selected: model, routes: [{ model, providers: ['fixture'], charging: 'free' }], embedding: { model: 'openai/text-embedding-3-small', dimensions: 1536, generation: 'fixture-index', providers: ['openai'] } },
@@ -209,6 +215,71 @@ try {
   page.on("pageerror", error => console.error("Renderer error", error));
   await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
   await page.locator('.model-trigger').waitFor();
+  if (process.argv.includes('--window-growth')) {
+    await page.locator('.thinking-row').waitFor();
+    await page.evaluate(() => {
+      const messages = document.querySelector('.messages');
+      const thinking = messages.querySelector('.thinking-row');
+      for (let index = 0; index < 3; index++) {
+        const row = messages.querySelector('.message').cloneNode(true);
+        row.querySelector('p').textContent = `A short saved message ${index + 1}`;
+        messages.insertBefore(row, thinking);
+      }
+    });
+    await page.waitForTimeout(800);
+    const growth = await page.evaluate(() => {
+      const conversation = document.querySelector('.conversation');
+      const messages = document.querySelector('.messages');
+      return { viewport: innerHeight, content: messages.scrollHeight, visible: conversation.clientHeight,
+        overflow: conversation.scrollHeight - conversation.clientHeight, thinking: Boolean(messages.querySelector('.thinking-row')) };
+    });
+    console.log(JSON.stringify(growth));
+    assert.ok(growth.thinking && growth.overflow <= 1, 'Window grows to show a new thinking row without a scrollbar');
+    await page.evaluate(() => {
+      const messages = document.querySelector('.messages');
+      const thinking = messages.querySelector('.thinking-row');
+      for (let index = 0; index < 6; index++) {
+        const row = messages.querySelector('.message').cloneNode(true);
+        row.querySelector('p').textContent = `Another saved message ${index + 1}`;
+        messages.insertBefore(row, thinking);
+      }
+    });
+    await page.waitForTimeout(800);
+    const capped = await page.evaluate(() => {
+      const conversation = document.querySelector('.conversation');
+      return { viewport: innerHeight, overflow: conversation.scrollHeight - conversation.clientHeight,
+        distanceFromBottom: conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight };
+    });
+    console.log(JSON.stringify(capped));
+    assert.ok(capped.overflow > 0 && capped.distanceFromBottom <= 1, 'Thinking stays visible when the window reaches its height limit');
+    await mkdir('tmp/desktop', { recursive: true });
+    await page.screenshot({ path: 'tmp/desktop/thinking-window-growth.png' });
+    await page.evaluate(() => { document.querySelector('.conversation').scrollTop = 0; });
+    await page.waitForFunction(() => document.querySelector('.conversation').scrollTop === 0);
+    await page.evaluate(() => {
+      const messages = document.querySelector('.messages');
+      const row = messages.querySelector('.message').cloneNode(true);
+      row.querySelector('p').textContent = 'A later saved message';
+      messages.insertBefore(row, messages.querySelector('.thinking-row'));
+    });
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => document.querySelector('.conversation').scrollTop), 0, 'Reading older messages does not jump to the bottom');
+    await page.evaluate(() => { const view = document.querySelector('.conversation'); view.scrollTop = view.scrollHeight; });
+    conversation.handling[1] = { ...conversation.handling[1], revision: 3, status: 'handled' };
+    for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'input.handled', sequence: ++conversation.sequence, handling: conversation.handling[1] })}\n\n`);
+    await page.locator('.thinking-row').waitFor({ state: 'detached' });
+    await desktop.evaluate(({ BrowserWindow }) => {
+      const view = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html');
+      view.emit('will-resize'); view.setSize(680, 532); view.emit('resized');
+    });
+    conversation.handling[1] = { ...conversation.handling[1], revision: 4, status: 'interpreting' };
+    for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'input.handled', sequence: ++conversation.sequence, handling: conversation.handling[1] })}\n\n`);
+    await page.locator('.thinking-row').waitFor();
+    await page.waitForTimeout(300);
+    assert.ok(await page.evaluate(() => innerHeight > 532), 'New thinking activity releases the previous manual window height');
+    assert.ok(await page.evaluate(() => { const view = document.querySelector('.conversation'); return view.scrollHeight - view.scrollTop - view.clientHeight <= 1; }),
+      'Thinking appearing on the latest message keeps the conversation at the bottom');
+  } else {
   const opening = await page.evaluate(async () => {
     document.querySelector('.model-trigger').click();
     const frames = [];
@@ -844,6 +915,7 @@ try {
   assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 2, 'Closing the rail dismisses Ada without destroying navigation');
   assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id} (${rule.nodes.length})`)), [], 'Accessibility violations; see tmp/desktop/accessibility.json');
   console.log('Costs, navigation, picker motion, selection, dropdown keyboard/placement, note gutters, reduced motion, draft continuity and manual resize passed.');
+  }
 } catch (error) {
   if (desktop) await desktop.windows().find(view => view.url() === 'ada://app/index.html')?.screenshot({ path: 'tmp/desktop/layout-failure.png' }).catch(() => {});
   throw error;
