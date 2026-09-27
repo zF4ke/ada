@@ -87,6 +87,7 @@ export type DesktopBridge = {
   browseKnowledge(query: string, kind?: string, after?: number): Promise<{ records: import('./knowledge.ts').KnowledgeSummary[]; nextCursor: number | null }>;
   sourceImports(after?: number): Promise<import('./imports.ts').SourceImports>;
   taskContext(id: string): Promise<import('./activation.ts').KnowledgeActivation | null>;
+  taskProgress(id: string): Promise<import('./work.ts').TaskProgress>;
   indexStatus(): Promise<IndexState | null>;
   retryIndex(): Promise<void>;
   dismissInput(id: string): Promise<void>;

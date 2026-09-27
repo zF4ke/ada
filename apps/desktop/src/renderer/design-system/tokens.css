@@ -19,7 +19,7 @@
   --surface-composer: #ffffff03;
   --surface-row: #090b0c24;
   --surface-row-hover: #e4f0ff07;
-  --surface-ada-message: #ffffff;
+  --surface-ada-message: color-mix(in srgb, var(--surface-row) 97%, white 3%);
   --surface-panel: #090b0cfa;
   --surface-section: #ffffff04;
   --surface-menu: #161b1d;

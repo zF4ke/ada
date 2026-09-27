@@ -12,6 +12,14 @@
 .task-detail { padding: 0 var(--space-6) var(--space-4) 54px; color: var(--text-body); font-size: var(--text-body-size); line-height: var(--line-body); }
 .task-detail p { margin: 0 0 var(--space-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .task-wait { color: var(--text-warning); }
+.task-progress { margin: 0 0 var(--space-4); }
+.task-progress h3 { margin: 0 0 var(--space-2); color: var(--text-muted); font-size: var(--text-status-size); font-weight: 500; }
+.task-progress ol { list-style: none; margin: 0; padding: 0; }
+.task-progress li { display: flex; align-items: baseline; gap: var(--space-3); padding: 5px 0; color: var(--text-muted); font-size: var(--text-status-size); line-height: 1.5; }
+.task-progress li:first-child { color: var(--text-body); }
+.task-progress li[data-state=active] span::after { content: '…'; }
+.task-progress li span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.task-progress time { flex: none; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .task-files { list-style: none; padding: 0; margin: var(--space-3) 0 0; }
 .task-files li { display: flex; align-items: center; gap: var(--space-2); color: var(--text-muted); }
 .task-files span { overflow-wrap: anywhere; }

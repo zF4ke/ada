@@ -123,7 +123,7 @@ Open at 22% of the active display's work-area height. Grow with conversation con
 
 Let the main window and its navigation rail cross a monitor boundary together during a drag. Fit them back into a display on reveal or display changes, not on every move or content-height update. The composer scrollbar uses a subdued thumb and a transparent track.
 
-Ada's reply surface is temporarily pure white for the owner's contrast check. Keep the owner's message surface unchanged. Use dark reply text while that debug tint is active; the final tint is still an owner design decision.
+Ada's reply surface mixes a little white into the owner's message surface. Keep the owner's surface token unchanged. The current tint is an owner experiment and can change after visual review.
 
 ## Writing and disclosure
 
@@ -175,6 +175,8 @@ The app, executable and tray use the original lowercase `a` in `apps/desktop/ass
 The reply icon in task details targets the composer at that task. Show one compact target row below the input with a clear control. Persist the target with the draft, include it in height measurement, and remove it when that draft is submitted. It is a reference, not a chat mode.
 
 Task rows use the existing divided list and glass panel tokens. Show the task's goal and current status together. Stop and Pause stay visible while work runs. Continue is available when work is paused, stopped, or waiting. Details disclose the wait reason, completion summary, and delivered files.
+
+Expanded task details show a short recent progress trail from recorded task operations. Put the newest step first, keep the time quiet, and omit repeated model narration. Include meaningful change milestones without raw commands, prompts, or tool results. Refresh while the task runs and stop polling when the detail closes. Use the existing reading flow without cards around each step.
 
 Owned subtasks appear inside their parent's details, with a small completion count and the same controls. Keep independent tasks at the top level. Cap visual indentation after two levels; deeper ownership still uses nested structure without consuming the text column.
 

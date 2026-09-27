@@ -11,6 +11,8 @@ import { WindowsProcess } from './process.ts';
 import type { ToolSchema } from '../models/request.ts';
 import type { Resource } from '../../../../packages/protocol/src/work.ts';
 import { randomUUID } from 'node:crypto';
+import { stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { BrowserTools, browserTools, browserToolNames } from './browser.ts';
 import { imageTool, imageMediaType } from './images.ts';
 import { retainWorkspaceAsset } from './assets.ts';
@@ -54,7 +56,7 @@ export const workTools = [
   tool('inspect_file', 'Read a regular workspace file up to 20 MB and return its exact SHA-256 hash and byte length without converting binary content to text. Use before uploading a file.', { path: text }),
   tool('list_files', 'List one workspace directory. Empty path means the workspace root.', { path: text }),
   tool('write_file', 'Write a UTF-8 file and read it back to verify its bytes. Use the last observed hash, or null only for a new file.', { path: text, text, expectedHash: { type: ['string', 'null'] } }),
-  tool('run_shell', 'Run PowerShell in this task workspace. Descendants are owned and cancelled together. It has normal user access; do not delegate persistent work to services or other machines through this tool. Exit code alone does not verify the task goal.', { script: text }),
+  tool('run_shell', 'Run PowerShell in this task workspace. Search a known file or narrow directory with rg before scanning a broader tree. Avoid recursive searches of the user profile for a file whose path is already known. Descendants are owned and cancelled together. It has normal user access; do not delegate persistent work to services or other machines through this tool. Exit code alone does not verify the task goal.', { script: text }),
   tool('ask_owner', 'Ask one concise question needed to continue this task. The question appears in chat and the task waits for the owner. Use when missing information or a decision can resolve a blocker. Run alone.', { question: { type: 'string', minLength: 1, maxLength: 2000 }, mode: { enum: ['text', 'single', 'multiple'] }, options: { type: 'array', maxItems: 8, items: { type: 'object', properties: { label: { type: 'string', minLength: 1, maxLength: 120 }, description: { type: 'string', maxLength: 400 } }, required: ['label'], additionalProperties: false } } }, ['question']),
   tool('finish_task', 'Finish with a concise summary. Use ask_owner when an owner answer can resolve a blocker. Otherwise set outcome to blocked if the requested result was not achieved, and explain why. List delivered files with observed hashes and byte lengths. Cite earlier operation IDs for checks supporting completion. Empty files/evidence are allowed for a purely textual answer.', {
     summary: text, files: { type: 'array', items: reference }, evidence: { type: 'array', items: text }, outcome: { enum: ['completed', 'blocked'] },
@@ -71,7 +73,15 @@ export class LocalTools {
   async retainBrowsers(taskIds: Set<string>) { this.screen.retainOnly(taskIds); await this.browsers.retainOnly(taskIds); }
   workspace(taskId: string) { return new WorkspaceFiles(join(this.directory, 'workspaces', taskId)); }
   async developmentContext(taskId: string) {
-    return { taskId, taskWorkspace: this.workspace(taskId).root, sourceCheckout: await sourceCheckout(this.directory) };
+    const home = homedir();
+    const candidates = [...new Set([join(process.env.CODEX_HOME ?? join(home, '.codex'), 'skills'), join(home, '.agents', 'skills')])];
+    const skillRoots = (await Promise.all(candidates.map(async path => await stat(path).then(value => value.isDirectory(), () => false) ? path : null)))
+      .filter((path): path is string => path !== null);
+    const unslopSkill = (await Promise.all(skillRoots.map(async root => {
+      const path = join(root, 'unslop', 'SKILL.md');
+      return await stat(path).then(value => value.isFile(), () => false) ? path : null;
+    }))).find(path => path !== null) ?? null;
+    return { taskId, taskWorkspace: this.workspace(taskId).root, sourceCheckout: await sourceCheckout(this.directory), skillRoots, unslopSkill };
   }
   async prepare(taskId: string, name: string, args: Record<string, unknown>): Promise<Resource[]> {
     const validate = this.validators.get(name);

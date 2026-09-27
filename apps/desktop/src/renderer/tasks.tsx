@@ -6,6 +6,7 @@ import { Icon, IconButton, InlineNotice, TextButton } from './design-system/comp
 import { Disclosure } from './design-system/disclosure.tsx';
 import './tasks.css';
 import { TaskContext } from './task-context.tsx';
+import { TaskProgress } from './task-progress.tsx';
 
 function status(task: Task) {
   if (task.status === 'recovering') return task.intent === 'stop' ? 'Stopping' : 'Checking earlier work';
@@ -13,7 +14,7 @@ function status(task: Task) {
   return { ready: 'Ready', running: 'Working', waiting: 'Waiting', completed: 'Done', failed: 'Failed', stopped: 'Stopped' }[task.status];
 }
 function TaskRow({ task, controls, onTarget, childrenByParent, depth = 0 }: { task: Task; controls: LocalState['controls']; onTarget(id: string): void; childrenByParent: Map<string, Task[]>; depth?: number }) {
-  const [busy, setBusy] = useState(false), [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false), [error, setError] = useState<string>(), [open, setOpen] = useState(false);
   const pending = controls?.find(entry => entry.command.taskId === task.id && !entry.error);
   const rejected = controls?.find(entry => entry.command.taskId === task.id && entry.error);
   const complete = task.status === 'completed', ended = complete || task.status === 'failed';
@@ -29,11 +30,12 @@ function TaskRow({ task, controls, onTarget, childrenByParent, depth = 0 }: { ta
     finally { setBusy(false); }
   }
   return <li className="task-row" data-status={task.status}>
-    <Disclosure title={<><Icon name={complete ? 'check' : task.intent === 'stop' ? 'stop' : 'clock'} />
+    <Disclosure onOpenChange={setOpen} title={<><Icon name={complete ? 'check' : task.intent === 'stop' ? 'stop' : 'clock'} />
         <span className="task-title">{task.goal.split('\n')[0]}</span>
         <span className="task-status">{pending ? `${pending.command.kind === 'stop' ? 'Stop' : pending.command.kind === 'pause' ? 'Pause' : 'Continue'} pending` : status(task)}</span>
       </>}>
       <div className="task-detail">
+        {open && <TaskProgress taskId={task.id} active={task.status === 'running' || task.status === 'recovering'} />}
         {task.goal.includes('\n') && <p>{task.goal}</p>}
         {task.waitReason && <p className="task-wait">{task.waitReason}</p>}
         {taskQuestion(task) && <TextButton icon="reply" onClick={() => onTarget(task.id)}>Answer in chat</TextButton>}

@@ -60,6 +60,7 @@ const bridge: DesktopBridge = {
   browseKnowledge: (query, kind, after) => ipcRenderer.invoke('ada:knowledge-browse', query, kind, after),
   sourceImports: after => ipcRenderer.invoke('ada:source-imports', after),
   taskContext: id => ipcRenderer.invoke('ada:task-context', id),
+  taskProgress: id => ipcRenderer.invoke('ada:task-progress', id),
   indexStatus: () => ipcRenderer.invoke('ada:index-status'),
   retryIndex: () => ipcRenderer.invoke('ada:index-retry'),
   dismissInput: id => ipcRenderer.invoke('ada:dismiss-input', id),

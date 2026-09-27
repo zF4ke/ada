@@ -77,6 +77,11 @@ export class ConversationClient extends EventEmitter {
     if (!response.ok) throw new Error('Could not load task context.');
     return response.json() as Promise<import('../../../packages/protocol/src/activation.ts').KnowledgeActivation | null>;
   }
+  async taskProgress(id: string) {
+    const response = await this.request(`/v1/tasks/progress?id=${encodeURIComponent(id)}`);
+    if (!response.ok) throw new Error('Could not load task progress.');
+    return response.json() as Promise<import('../../../packages/protocol/src/work.ts').TaskProgress>;
+  }
   async artifact(taskId: string, path: string) {
     const response = await this.request(`/v1/tasks/artifact?${new URLSearchParams({ id: taskId, path })}`);
     if (!response.ok) throw new Error('This delivered file is unavailable or has changed.');

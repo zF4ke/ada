@@ -262,6 +262,51 @@ export class WorkStore {
     return (this.db.prepare('SELECT a.attempt_id AS id FROM operation_attempt a JOIN operation o USING(operation_id) WHERE o.task_id=? ORDER BY a.admitted_at,a.attempt_number').all(taskId) as { id: string }[]).map(row => this.attempt(row.id)!);
   }
   history(taskId: string, query: HistoryQuery = {}) { this.requireTask(taskId); return readTaskHistory(this.db, taskId, query, id => this.attempt(id)); }
+  progress(taskId: string): import('../../../../packages/protocol/src/work.ts').TaskProgress {
+    const task = this.requireTask(taskId);
+    const rows = this.db.prepare(`SELECT o.adapter,a.outcome,a.admitted_at AS at,
+        CASE WHEN o.adapter='model' THEN json_extract(a.result,'$.text') ELSE null END AS text
+      FROM operation o JOIN operation_attempt a USING(operation_id)
+      WHERE o.task_id=? AND o.adapter IN ('model','prepare_self_change','evaluate_self_change',
+        'stage_self_change','request_runtime_change','finish_task','ask_owner','delegate_task',
+        'write_file','screen_observe','inspect_image')
+      AND a.attempt_number=(SELECT max(attempt_number) FROM operation_attempt WHERE operation_id=o.operation_id)
+      ORDER BY o.rowid DESC LIMIT 80`).all(taskId) as { adapter: string; outcome: string; at: string; text: string | null }[];
+    const labels: Record<string, string> = {
+      prepare_self_change: 'Prepared an app change', evaluate_self_change: 'Checked the app change',
+      stage_self_change: 'Packaged the app change', request_runtime_change: 'Applied the app change',
+      finish_task: 'Finished the task', ask_owner: 'Asked for your input', delegate_task: 'Started a subtask',
+      write_file: 'Edited a file', screen_observe: 'Inspected the shared screen', inspect_image: 'Inspected an image',
+    };
+    const items: import('../../../../packages/protocol/src/work.ts').TaskProgress = [], narratives: string[] = [];
+    const hasMilestones = rows.some(row => row.outcome === 'succeeded' && Boolean(labels[row.adapter]));
+    let milestones = 0;
+    const words = (value: string) => new Set(value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
+    for (const row of rows) {
+      if (items.length === 6) break;
+      if (row.adapter !== 'model') {
+        if (row.outcome !== 'succeeded' || milestones === 5) continue;
+        const label = labels[row.adapter];
+        if (!label) continue;
+        if (items.some(item => item.text === label)) continue;
+        items.push({ at: row.at, text: label, state: 'done' }); milestones++;
+        continue;
+      }
+      if (row.outcome === 'pending' && items.length === 0) { items.push({ at: row.at, text: 'Thinking', state: 'active' }); continue; }
+      if (row.outcome === 'failed' && items.length === 0) { items.push({ at: row.at, text: 'Retrying after a model error', state: 'retrying' }); continue; }
+      if (row.outcome !== 'succeeded' || task.status === 'completed' || narratives.length === (hasMilestones ? 1 : 4)) continue;
+      const text = row.text?.trim().replace(/\s+/g, ' ');
+      if (!text) continue;
+      const candidate = words(text);
+      if (narratives.some(previous => {
+        const seen = words(previous), shared = [...candidate].filter(word => seen.has(word)).length;
+        return shared / Math.max(1, Math.min(candidate.size, seen.size)) > .65;
+      })) continue;
+      narratives.push(text);
+      items.push({ at: row.at, text: text.slice(0, 280), state: 'done' });
+    }
+    return items;
+  }
   contextUsage(taskId: string) {
     return this.db.prepare(`SELECT length(CAST(o.request AS BLOB)) AS bytes,json_extract(a.result,'$.usage.inputTokens') AS tokens
       FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=? AND o.adapter='model'
