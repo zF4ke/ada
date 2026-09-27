@@ -202,7 +202,13 @@ export class KnowledgeStore {
     })();
   }
   ownerSource(command: InputCommand) {
-    return this.capture({ id: command.commandId, causeId: command.commandId, source: { kind: 'source', origin: 'owner', text: command.content } });
+    const source = this.capture({ id: command.commandId, causeId: command.commandId, source: { kind: 'source', origin: 'owner', text: command.content, ...(command.attachments?.length ? { attachments: command.attachments } : {}) } });
+    if (command.attachments?.length) this.commit({ id: randomUUID(), causeId: command.commandId, changes: command.attachments.map(item => ({
+      recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+      content: { kind: 'asset', name: item.name, mediaType: item.mediaType, hash: item.hash, bytes: item.bytes, purpose: 'Attached to an owner message.' },
+      links: [{ recordId: source.recordId, revisionId: source.revisionId, role: 'derived_from' }],
+    })) });
+    return source;
   }
   capture(request: SourceCapture) {
     const source = request.source;

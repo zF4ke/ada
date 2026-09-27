@@ -1,4 +1,6 @@
 import { knowledgeLabel } from '../../../packages/protocol/src/knowledge.ts';
+import { KnowledgeAssets } from './knowledge/assets.ts';
+import { attachmentMediaType } from '../../../packages/protocol/src/attachment-files.ts';
 import { createServer, type ServerResponse } from 'node:http';
 import { EventEmitter } from 'node:events';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -314,6 +316,14 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
           chunks.push(chunk);
         }
         const command = parseInput(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        for (const attachment of command.attachments ?? []) {
+          const expected = join(dataDirectory, 'assets', attachment.hash.slice(0, 2), attachment.hash);
+          if (attachment.path !== expected) throw new CommandError('invalid_input', 'The attachment is outside managed storage.');
+          const assets = new KnowledgeAssets(dataDirectory, persistence);
+          const bytes = await assets.read(attachment.hash, attachment.bytes);
+          if (attachment.mediaType !== attachmentMediaType(bytes, attachment.name)) throw new CommandError('invalid_input', 'The attachment format does not match its bytes.');
+          await assets.stage(bytes);
+        }
         const receipt = await persistence.accept(command);
         changes.emit('commit');
         services.interpreter.kick();

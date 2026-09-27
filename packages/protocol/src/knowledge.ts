@@ -12,7 +12,7 @@ export type KnowledgeContent =
   { kind: 'experience'; taskId: string; summary: string; attempts: string[]; attribution: 'unassessed' | 'unresolved' | 'supported' | 'challenged' } |
   { kind: 'asset'; name: string; mediaType: string; hash: string; bytes: number; purpose: string } |
   { kind: 'group'; name: string; purpose: string; abilityEvidence: 'unassessed' | 'observed' };
-export type SourceContent = { kind: 'source'; text: string; origin: 'owner' | 'import' | 'observation'; author?: string; occurredAt?: string; external?: { namespace: string; id: string } };
+export type SourceContent = { kind: 'source'; text: string; origin: 'owner' | 'import' | 'observation'; author?: string; occurredAt?: string; external?: { namespace: string; id: string }; attachments?: import('./attachments.ts').Attachment[] };
 export type KnowledgeRevision = {
   recordId: string; revisionId: string; number: number; baseRevisionId: string | null; changeSequence: number;
   kind: KnowledgeKind; current: boolean; origin: 'owner' | 'import' | 'observation' | 'inference';

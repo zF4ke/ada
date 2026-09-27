@@ -1,4 +1,5 @@
 import { lstat, realpath } from 'node:fs/promises';
+import { registerAttachments } from './attachment-bridge.ts';
 import { createNavigationWindow } from './navigation-window.ts';
 import modelCheck from '../../../resources/prompts/model-check.md';
 import { app, BrowserWindow, shell, dialog, globalShortcut, ipcMain, Menu, net, Notification, protocol, session, Tray, screen } from 'electron';
@@ -102,7 +103,8 @@ async function main() {
   ipcMain.handle('ada:restore-models-preview', (event, checkpointId: string) => { guard(event); return conversation.checkpointRequest('/models-preview', { checkpointId }); });
   ipcMain.handle('ada:restore-models', (event, checkpointId: string, expected: string) => { guard(event); return conversation.checkpointRequest('/models-restore', { checkpointId, expected }); });
   ipcMain.handle('ada:draft', (event, text: string) => { guard(event); return local.saveDraft(text); });
-  ipcMain.handle('ada:submit', (event, text: string, targetTaskId?: string) => { guard(event); return conversation.submit(text, targetTaskId); });
+  registerAttachments(ipcMain, guard, local, join(dataDirectory, 'assets'));
+  ipcMain.handle('ada:submit', (event, text: string, targetTaskId?: string, attachments?: import('../../../packages/protocol/src/attachments.ts').Attachment[]) => { guard(event); return conversation.submit(text, targetTaskId, attachments); });
   ipcMain.handle('ada:target-task', (event, id?: string) => { guard(event); return conversation.targetTask(id); });
   ipcMain.handle('ada:retry-input', (event, id: string) => { guard(event); return conversation.retryInput(id); });
   ipcMain.handle('ada:inspect-input', (event, id: string) => { guard(event); return conversation.inspectInput(id); });

@@ -33,9 +33,9 @@ export class ConversationClient extends EventEmitter {
     return body as T;
   }
   private publish() { this.emit('state', this.state()); }
-  async submit(content: string, targetTaskId?: string) {
+  async submit(content: string, targetTaskId?: string, attachments?: import('../../../packages/protocol/src/attachments.ts').Attachment[]) {
     if (targetTaskId && !this.snapshot.tasks?.some(task => task.id === targetTaskId)) throw new Error('Unknown task.');
-    await this.local.submit(content, targetTaskId);
+    await this.local.submit(content, targetTaskId, attachments);
     this.publish();
     this.deliverPending();
   }

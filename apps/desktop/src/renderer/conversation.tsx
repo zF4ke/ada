@@ -1,3 +1,4 @@
+import { AttachmentChips } from './attachments.tsx';
 import { TaskQuestion } from './task-question.tsx';
 import { taskQuestion } from '../../../../packages/protocol/src/questions.ts';
 import { useState } from 'react';
@@ -27,7 +28,7 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
       <MessageRow onDismiss={!history && onDismiss ? () => onDismiss(message.commandId) : undefined} onRestore={history && onRestore ? () => onRestore(message.commandId) : undefined} onInspect={() => onInspect(message.commandId)} metadata={<>
         <span className="sr-only">Saved</span><Icon name="check" />
         <time dateTime={message.receivedAt}>{new Date(message.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
-      </>}>{message.content}</MessageRow>
+      </>}>{message.content}<AttachmentChips items={message.attachments} /></MessageRow>
       <AnimatePresence>{!history && handling?.status === 'interpreting' && <motion.li key="thinking" className="thinking-row"
         initial={{ height: reduced ? 'auto' : 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: reduced ? 'auto' : 0, opacity: 0 }}
         transition={{ duration: reduced ? 0 : .18 }}>

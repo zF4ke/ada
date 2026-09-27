@@ -1,6 +1,7 @@
 import { mkdir, open, readFile, rename } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { parseAttachments, type Attachment } from '../../../packages/protocol/src/attachments.ts';
 import { maxTextLength, parseInput, type LocalState } from '../../../packages/protocol/src/index.ts';
 import { parseTaskAction } from '../../../packages/protocol/src/work.ts';
 import { parseToolkitCommand } from '../../../packages/protocol/src/toolkit.ts';
@@ -22,6 +23,7 @@ export class LocalStateStore {
       throw new Error('The saved draft could not be read. It has been left untouched.');
     }
     for (const entry of value.outbox) parseInput(entry.command);
+    if (value.draftAttachments) parseAttachments(value.draftAttachments);
     if (value.toolkit !== undefined) {
       if (!Array.isArray(value.toolkit)) throw new Error('The saved application actions could not be read.');
       for (const entry of value.toolkit) parseToolkitCommand(entry.command);
@@ -58,9 +60,14 @@ export class LocalStateStore {
     this.latestDraft = content;
     return this.change(state => state);
   }
-  submit(content: string, targetTaskId?: string) {
-    const command = parseInput({ version: 1, commandId: randomUUID(), conversationId: 'main', content, ...(targetTaskId ? { targetTaskId } : {}) });
+  saveAttachments(attachments: Attachment[]) {
+    const parsed = parseAttachments(attachments);
+    return this.change(state => ({ ...state, draftAttachments: parsed }));
+  }
+  submit(content: string, targetTaskId?: string, attachments?: Attachment[]) {
+    const command = parseInput({ version: 1, commandId: randomUUID(), conversationId: 'main', content: content.trim() ? content : attachments?.length ? `Attached: ${attachments.map(item => item.name).join(', ')}` : content, ...(targetTaskId ? { targetTaskId } : {}), ...(attachments?.length ? { attachments } : {}) });
     return this.change(state => ({ ...state, draft: state.draft === content ? '' : state.draft,
+      draftAttachments: state.draftAttachments?.filter(item => !command.attachments?.some(sent => sent.id === item.id)),
       draftTargetId: state.draft === content && state.draftTargetId === targetTaskId ? undefined : state.draftTargetId, outbox: [...state.outbox, { command }] }));
   }
   acknowledge(ids: Set<string>) { return this.change(state => ({ ...state, outbox: state.outbox.filter(entry => !ids.has(entry.command.commandId)) })); }

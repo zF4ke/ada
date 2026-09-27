@@ -1,3 +1,4 @@
+import { AttachmentChips, useAttachments } from './attachments.tsx';
 import { useScreenSharing } from './screen-sharing.tsx';
 import { ShareCompanion } from './share-companion.tsx';
 import { Costs } from './costs.tsx';
@@ -28,6 +29,7 @@ function App() {
   const screenSharing = useScreenSharing(state?.connection === 'connected');
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string>();
+  const attachments = useAttachments(setError);
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [destination, setDestination] = useState<Destination>('conversation');
@@ -74,7 +76,7 @@ function App() {
     const receive = (next: DesktopState) => {
       if (!alive) return;
       setState(next);
-      if (!initialized) { initialized = true; setDraft(next.local.draft); }
+      if (!initialized) { initialized = true; setDraft(next.local.draft); attachments.initialize(next.local.draftAttachments ?? []); }
     };
     const unsubscribe = window.ada.subscribe(next => { receivedEvent = true; receive(next); });
     void window.ada.state().then(initial => { if (!receivedEvent) receive(initial); }).catch(() => setError('Could not load your conversation. Reopen Ada to try again.'));
@@ -111,46 +113,38 @@ function App() {
     finally { if (revision === draftVersion.current) setSaving(false); }
   }
   async function submit() {
-    if (!draft.trim() || submissionInFlight.current) return;
+    if ((!draft.trim() && !attachments.items.length) || attachments.busy || submissionInFlight.current) return;
     submissionInFlight.current = true;
-    const content = draft;
+    const content = draft, sentAttachments = attachments.items;
     setSubmitting(true); setError(undefined);
     try {
-      await window.ada.submit(content, state?.local.draftTargetId);
+      await window.ada.submit(content, state?.local.draftTargetId, sentAttachments);
+      attachments.sent(new Set(sentAttachments.map(item => item.id)));
       setDraft(current => current === content ? '' : current);
       follow.current = true;
       if (destination !== 'conversation') navigate('conversation');
     } catch { setError('Could not save your input. Your text is still here.'); }
     finally { submissionInFlight.current = false; setSubmitting(false); field.current?.focus(); }
   }
-  if (screenSharing.share) return <ShareCompanion share={screenSharing.share} muted={screenSharing.muted} snapshot={state?.snapshot} outbox={state?.local.outbox} draft={draft} submitting={submitting} error={error} onDraft={text => { void saveDraft(text); }} onSubmit={() => { void submit(); }} stop={() => screenSharing.stop()} />;
+  if (screenSharing.share) return <ShareCompanion share={screenSharing.share} muted={screenSharing.muted} snapshot={state?.snapshot} outbox={state?.local.outbox} draft={draft} attachments={attachments} submitting={submitting} error={error} onDraft={text => { void saveDraft(text); }} onSubmit={() => { void submit(); }} stop={() => screenSharing.stop()} />;
   return <main className="workspace" data-models-open={modelsOpen} data-screen-open={screenSharing.open} ref={root}
-    onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
-    onDrop={event => {
-      if (!event.dataTransfer.files.length) return;
-      event.preventDefault();
-      if (event.dataTransfer.files.length > 20) { setError('Drop up to 20 files at a time.'); return; }
-      let paths: string[];
-      try { paths = [...event.dataTransfer.files].map(file => window.ada.filePath(file)).filter(Boolean); }
-      catch { setError('Could not read the dropped file paths.'); return; }
-      if (paths.length !== event.dataTransfer.files.length) { setError('Could not read the dropped file paths.'); return; }
-      const content = [draft.trimEnd(), ...paths.map(path => `File: ${path}`)].filter(Boolean).join('\n');
-      if (content.length > maxTextLength) { setError('The draft is too long for these file paths.'); return; }
-      void saveDraft(content); field.current?.focus();
-    }}>
+    data-file-drag={attachments.dragging} {...attachments.drop}>
     <header className="compose-area">
       <div className="drag-strip" aria-hidden="true" />
       <form className="composer" onSubmit={event => { event.preventDefault(); void submit(); }}>
-        <label className="sr-only" htmlFor="input">Message</label>
+        <div className="composer-field"><label className="sr-only" htmlFor="input">Message</label>
         <textarea id="input" ref={field} value={draft} maxLength={maxTextLength} placeholder="Message Ada…" rows={1} autoFocus
-          disabled={!state} onChange={event => void saveDraft(event.target.value)}
+          disabled={!state} onPaste={attachments.paste} onChange={event => void saveDraft(event.target.value)}
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
             if (event.key === 'Escape' && !modelsOpen) { if (inspected) closeInspection(); else if (destination !== 'conversation') navigate('conversation'); else void window.ada.hide(); }
           }} />
+        <AttachmentChips items={attachments.items} onRemove={attachments.remove} />
+        {attachments.busy && <span className="attachment-saving" role="status">Saving attachments…</span>}
+        </div>
         <div className="composer-actions">
           <span className="sr-only" role="status">{error ? 'Draft not saved' : saving ? 'Saving draft…' : draft ? 'Draft saved' : ''}</span>
-          <IconButton icon="send" label="Save message" variant="primary" type="submit" disabled={!draft.trim() || submitting || !state} />
+          <IconButton icon="send" label="Save message" variant="primary" type="submit" disabled={(!draft.trim() && !attachments.items.length) || attachments.busy || submitting || !state} />
           <span className="control-divider" />
           <IconButton icon="close" label="Hide Ada" onClick={() => void window.ada.hide()} />
         </div>
@@ -184,7 +178,7 @@ function App() {
           void window.ada.dismissInput(id).catch(() => setError('Could not dismiss this input. Try again.'));
         }} />}
         {state?.local.outbox.filter(entry => !state.snapshot.messages.some(message => message.commandId === entry.command.commandId)).map(entry =>
-          <MessageRow pending key={entry.command.commandId} metadata={entry.error ?? 'Waiting to send'}>{entry.command.content}</MessageRow>)}
+          <MessageRow pending key={entry.command.commandId} metadata={entry.error ?? 'Waiting to send'}>{entry.command.content}<AttachmentChips items={entry.command.attachments} /></MessageRow>)}
       </ol>
       </div>
     </div>

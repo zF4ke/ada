@@ -1,4 +1,5 @@
 import Ajv from 'ajv';
+import { parseAttachments } from '../../../../packages/protocol/src/attachments.ts';
 import { randomUUID } from 'node:crypto';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
 import type { KnowledgeChange, KnowledgeContent, KnowledgeLink, SourceContent } from '../../../../packages/protocol/src/knowledge.ts';
@@ -10,12 +11,17 @@ const scope = shape({ mode: { enum: ['global', 'contextual', 'unknown'] }, basis
 }, ['mode', 'basis', 'description', 'entities']);
 const ajv = new Ajv({ strict: true, allErrors: false });
 const validateSourceShape = ajv.compile(shape({ kind: { const: 'source' }, origin: { enum: ['owner', 'import', 'observation'] },
+  attachments: { type: 'array', maxItems: 20 },
   text: { type: 'string', minLength: 1, maxLength: 4_000_000 }, author: text, occurredAt: { type: 'string', maxLength: 64 },
   external: shape({ namespace: { type: 'string', minLength: 1, maxLength: 256 }, id: { type: 'string', minLength: 1, maxLength: 4096 } }),
 }, ['kind', 'origin', 'text']));
 export function validateSource(source: unknown): asserts source is SourceContent {
   if (!validateSourceShape(source) || (source as SourceContent).occurredAt !== undefined && !Number.isFinite(Date.parse((source as SourceContent).occurredAt!))) {
     throw new CommandError('invalid_input', 'Invalid original source.');
+  }
+  if ((source as SourceContent).attachments) {
+    try { parseAttachments((source as SourceContent).attachments); }
+    catch { throw new CommandError('invalid_input', 'Invalid source attachments.'); }
   }
 }
 export const knowledgeContentSchema = { oneOf: [

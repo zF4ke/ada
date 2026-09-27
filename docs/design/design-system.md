@@ -97,6 +97,14 @@ Action icons use the shared outline set. Refresh, connection, test, and stop con
 
 The top input is the entry point. History grows below it, then scrolls within a bounded area. Dismissing the window preserves work. New surfaces must respect that continuity rather than creating separate copies of task or artifact state.
 
+## Composer attachments
+
+Dropped and pasted files appear as compact labels below the draft. Keep the name and a small bare file icon together. Use a separate remove control with an accessible name. Image labels use a dim, blurred thumbnail behind the text. Hover or keyboard focus opens a larger preview below the label row; it must not move neighboring labels sideways. Escape closes the focused preview. Respect reduced motion.
+
+Use the same attachment component in the main composer, screen-sharing composer, pending messages, and saved messages. Preserve attachments through hiding, reloads, and offline delivery. The main window measures the entire composer, including previews. Plain text paste still inserts text at the cursor. Pasted images and copied Explorer files attach as files.
+
+The current limit is 20 files per message, 20 MB each. Files are copied into managed storage and verified before acceptance. Saved messages retain their attachments as linked memory assets. Current-message images reach image-capable models directly, within a combined 20 MB image budget. Text excerpts share a 32,000-character budget; other files remain available to task import tools. Unsupported, deferred, or missing content must be identified rather than described as seen.
+
 ## Motion
 
 Native content expansion uses one retargetable height spring, currently stiffness 420 and damping 38 with unit mass. Retarget from the current position and velocity. Preserve the top input's position unless fitting within the display requires movement. User resizing takes priority. Stop animation work while hidden.

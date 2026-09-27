@@ -1,11 +1,13 @@
+import { AttachmentChips, type useAttachments } from './attachments.tsx';
 import { useEffect, useRef } from 'react';
 import { maxTextLength, type Snapshot, type PendingInput } from '../../../../packages/protocol/src/index.ts';
 import type { ScreenShare } from '../../../../packages/protocol/src/screen-sharing.ts';
 import { IconButton, TextButton } from './design-system/components.tsx';
 import './share-companion.css';
 
-export function ShareCompanion({ share, muted, snapshot, outbox = [], draft, submitting, error, onDraft, onSubmit, stop }: {
+export function ShareCompanion({ share, muted, snapshot, outbox = [], draft, attachments, submitting, error, onDraft, onSubmit, stop }: {
   share: ScreenShare; muted: boolean; snapshot?: Snapshot; outbox?: PendingInput[]; draft: string; submitting: boolean; error?: string;
+  attachments: ReturnType<typeof useAttachments>;
   onDraft(text: string): void; onSubmit(): void; stop(): void;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
@@ -15,7 +17,7 @@ export function ShareCompanion({ share, muted, snapshot, outbox = [], draft, sub
   const result = (task?.continuation as { result?: { summary?: string } } | null)?.result;
   const taskText = task && (result?.summary ?? task.waitReason ?? (task.status === 'completed' ? undefined : task.goal));
   useEffect(() => { scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); }, [snapshot?.sequence, pending.length, task?.revision, taskText]);
-  return <main className="share-companion">
+  return <main className="share-companion" data-file-drag={attachments.dragging} {...attachments.drop}>
     <div className="drag-strip" aria-hidden="true" />
     <header className="share-companion-header">
       <span className="share-companion-title">Ada</span>
@@ -27,23 +29,26 @@ export function ShareCompanion({ share, muted, snapshot, outbox = [], draft, sub
       {recent.map(message => {
         const handling = snapshot?.handling?.find(item => item.commandId === message.commandId);
         return <section className="share-companion-turn" key={message.commandId}>
-          <p className="share-owner-message"><span className="share-message-author">You</span>{message.content}</p>
+          <p className="share-owner-message"><span className="share-message-author">You</span>{message.content}<AttachmentChips items={message.attachments} /></p>
           {handling?.consequences.map((item, index) => item.kind === 'reply' || item.kind === 'clarify' || item.kind === 'hold' ?
             <p className="share-ada-message" key={index}><span className="share-message-author">Ada</span>{item.kind === 'hold' ? item.question : item.text}</p> : null)}
-          {handling?.status === 'interpreting' && <p className="share-thinking" role="status">Thinking�</p>}
+          {handling?.status === 'interpreting' && <p className="share-thinking" role="status">Thinking…</p>}
           {handling?.status === 'failed' && <p className="share-companion-warning" role="alert">{handling.error}</p>}
         </section>;
       })}
-      {pending.map(item => <p className="share-owner-message" key={item.command.commandId}><span className="share-message-author">You</span>{item.command.content}</p>)}
+      {pending.map(item => <p className="share-owner-message" key={item.command.commandId}><span className="share-message-author">You</span>{item.command.content}<AttachmentChips items={item.command.attachments} /></p>)}
     </div>
     {muted && <p className="share-companion-warning" role="status">Shared source unavailable.</p>}
     {error && <p className="share-companion-warning" role="alert">{error}</p>}
     <form className="share-companion-composer" onSubmit={event => { event.preventDefault(); onSubmit(); }}>
-      <label className="sr-only" htmlFor="share-input">Message Ada</label>
-      <textarea id="share-input" rows={2} value={draft} maxLength={maxTextLength} placeholder="Message Ada…" onChange={event => onDraft(event.target.value)} onKeyDown={event => {
+      <div className="composer-field"><label className="sr-only" htmlFor="share-input">Message Ada</label>
+      <textarea id="share-input" rows={2} value={draft} onPaste={attachments.paste} maxLength={maxTextLength} placeholder="Message Ada…" onChange={event => onDraft(event.target.value)} onKeyDown={event => {
         if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); onSubmit(); }
       }} />
-      <IconButton icon="send" variant="primary" label="Send message" type="submit" disabled={!draft.trim() || submitting} />
+      <AttachmentChips items={attachments.items} onRemove={attachments.remove} />
+      {attachments.busy && <span className="attachment-saving" role="status">Saving attachments…</span>}
+      </div>
+      <IconButton icon="send" variant="primary" label="Send message" type="submit" disabled={(!draft.trim() && !attachments.items.length) || attachments.busy || submitting} />
     </form>
   </main>;
 }

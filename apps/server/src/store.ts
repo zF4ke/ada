@@ -20,10 +20,14 @@ import { ToolkitStore } from './toolkit/store.ts';
 
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const eventQuery = `SELECT e.sequence, c.command_id AS commandId, c.received_at AS receivedAt,
-  'pending' AS handling, e.kind, p.inline_text AS content
+  'pending' AS handling, e.kind, p.inline_text AS content, json_extract(r.attributes_json,'$.attachments') AS attachments
   FROM client_event e JOIN input_command c USING(command_id)
   JOIN knowledge_revision r ON r.revision_id=c.source_revision_id
   JOIN payload p ON p.payload_id=r.content_payload_id`;
+function decodeInput(row: InputAcceptedEvent): InputAcceptedEvent {
+  const { attachments, ...rest } = row;
+  return { ...rest, ...(typeof attachments === 'string' ? { attachments: JSON.parse(attachments) } : {}) };
+}
 
 /** Owns short, atomic writes. The server invokes this only on its persistence worker. */
 export class ConversationStore {
@@ -158,7 +162,7 @@ export class ConversationStore {
       this.database.prepare("INSERT INTO input_command(command_id,conversation_id,source_revision_id,fingerprint,received_at,handling,interpretation_revision_id) VALUES (?,?,?,?,?,'pending',NULL)").run(command.commandId, command.conversationId, source.revisionId, fingerprint, now);
       const event = this.database.prepare("INSERT INTO client_event(event_id,conversation_id,command_id,kind,committed_at) VALUES(?,?,?,'input.accepted',?)").run(randomUUID(), command.conversationId, command.commandId, now);
       this.interpretation.enqueue(command.commandId, command.targetTaskId ?? null);
-      return { commandId: command.commandId, sequence: Number(event.lastInsertRowid), receivedAt: now, handling: 'pending', kind: 'input.accepted', content: command.content };
+      return { commandId: command.commandId, sequence: Number(event.lastInsertRowid), receivedAt: now, handling: 'pending', kind: 'input.accepted', content: command.content, ...(command.attachments ? { attachments: command.attachments } : {}) };
     })();
   }
 
@@ -167,7 +171,7 @@ export class ConversationStore {
       const messages = this.database.prepare(`${eventQuery} WHERE e.kind='input.accepted' AND p.deleted_at IS NULL ORDER BY e.sequence`).all() as InputAcceptedEvent[];
       const deletedInputs = (this.database.prepare(`${eventQuery} WHERE e.kind='input.accepted' AND p.deleted_at IS NOT NULL`).all() as InputAcceptedEvent[]).map(row => row.commandId);
       const sequence = (this.database.prepare('SELECT coalesce(max(sequence),0) AS n FROM client_event').get() as { n: number }).n;
-      return { version: 1, sequence, messages, tasks: this.work.snapshot().tasks, handling: this.interpretation.snapshot(), ...(deletedInputs.length ? { deletedInputs } : {}) };
+      return { version: 1, sequence, messages: messages.map(decodeInput), tasks: this.work.snapshot().tasks, handling: this.interpretation.snapshot(), ...(deletedInputs.length ? { deletedInputs } : {}) };
     })();
   }
   events(after: number): ConversationEvent[] {
@@ -179,7 +183,7 @@ export class ConversationStore {
   }
   private acceptedEvent(predicate: 'e.sequence=?' | 'c.command_id=?', value: string | number): InputAcceptedEvent {
     const row = this.database.prepare(`${eventQuery} WHERE ${predicate} AND e.kind='input.accepted'`).get(value) as InputAcceptedEvent;
-    return row.content === null ? { ...row, content: '', deleted: true } : row;
+    return row.content === null ? { ...decodeInput(row), attachments: undefined, content: '', deleted: true } : decodeInput(row);
   }
   acknowledgeEvents(sequence: number) {
     if (!Number.isSafeInteger(sequence) || sequence < 0) throw new CommandError('invalid_input', 'Invalid event cursor.');

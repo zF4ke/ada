@@ -1,4 +1,5 @@
 import type { Destination, NavigationState } from './navigation.ts';
+import { parseAttachments, type Attachment, type AttachmentInput } from './attachments.ts';
 import type { CostSummary } from './costs.ts';
 export const protocolVersion = 1;
 import type { ModelAttempt, ModelConfiguration, ModelState } from './models.ts';
@@ -17,6 +18,7 @@ export type InputCommand = {
   conversationId: 'main';
   content: string;
   targetTaskId?: string;
+  attachments?: Attachment[];
 };
 export type Receipt = {
   commandId: string;
@@ -24,13 +26,13 @@ export type Receipt = {
   receivedAt: string;
   handling: 'pending';
 };
-export type InputAcceptedEvent = Receipt & { kind: 'input.accepted'; content: string; deleted?: true };
+export type InputAcceptedEvent = Receipt & { kind: 'input.accepted'; content: string; attachments?: Attachment[]; deleted?: true };
 export type ConversationEvent = InputAcceptedEvent | HandlingEvent | { sequence: number; kind: 'task.changed'; task: Task };
 export type Snapshot = { version: 1; sequence: number; messages: InputAcceptedEvent[]; tasks?: Task[]; handling?: Handling[]; deletedInputs?: string[] };
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
 export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number };
 export type PendingInput = { command: InputCommand; error?: string };
-export type LocalState = { version: 1; draft: string; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; shortcut?: string; keepOpen?: boolean; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
+export type LocalState = { version: 1; draft: string; draftAttachments?: Attachment[]; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; shortcut?: string; keepOpen?: boolean; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
 export type DesktopState = {
   connection: 'connecting' | 'connected' | 'disconnected';
   snapshot: Snapshot;
@@ -69,7 +71,11 @@ export type DesktopBridge = {
   onNavigation(listener: (state: NavigationState) => void): () => void;
   state(): Promise<DesktopState>;
   saveDraft(content: string): Promise<void>;
-  submit(content: string, targetTaskId?: string): Promise<void>;
+  submit(content: string, targetTaskId?: string, attachments?: Attachment[]): Promise<void>;
+  attach(input: AttachmentInput): Promise<Attachment>;
+  saveAttachments(attachments: Attachment[]): Promise<void>;
+  attachmentPreview(attachment: Attachment): Promise<string | null>;
+  pasteFiles(): Promise<Attachment[]>;
   targetTask(id?: string): Promise<void>;
   retryInput(id: string): Promise<void>;
   inspectInput(id: string): Promise<InputKnowledge>;
@@ -118,10 +124,13 @@ export function parseInput(value: unknown): InputCommand {
       typeof input.commandId !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(input.commandId) ||
       typeof input.content !== 'string' || !input.content.trim() || input.content.length > maxTextLength ||
       input.targetTaskId !== undefined && (typeof input.targetTaskId !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(input.targetTaskId)) ||
-      Object.keys(input).some(key => !['version', 'conversationId', 'commandId', 'content', 'targetTaskId'].includes(key))) {
+      Object.keys(input).some(key => !['version', 'conversationId', 'commandId', 'content', 'targetTaskId', 'attachments'].includes(key))) {
     throw new CommandError('invalid_input', 'The input is empty, too long, or has an invalid identity.');
   }
-  return { version: 1, conversationId: 'main', commandId: input.commandId, content: input.content, ...(input.targetTaskId ? { targetTaskId: input.targetTaskId as string } : {}) };
+  let attachments: Attachment[] | undefined;
+  try { if (input.attachments !== undefined) attachments = parseAttachments(input.attachments); }
+  catch { throw new CommandError('invalid_input', 'Invalid attachments.'); }
+  return { version: 1, conversationId: 'main', commandId: input.commandId, content: input.content, ...(input.targetTaskId ? { targetTaskId: input.targetTaskId as string } : {}), ...(attachments?.length ? { attachments } : {}) };
 }
 
 export function mergeEvent(snapshot: Snapshot, event: ConversationEvent): Snapshot {

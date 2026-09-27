@@ -1,4 +1,5 @@
 import writing from '../../../../resources/prompts/writing.md';
+import { attachmentContext } from './attachments.ts';
 import toolCorrection from '../../../../resources/prompts/tool-correction.md';
 import missingTool from '../../../../resources/prompts/missing-tool.md';
 import instructions from '../../../../resources/prompts/conversation.md';
@@ -79,6 +80,9 @@ export class ConversationInterpreter extends EventEmitter {
           const sharedScreen = this.sharedScreen?.state() ?? null;
           let sharedScreenFrame: Record<string, unknown> | null = null;
           const visual: ChatMessage[] = [];
+          const attachments = await attachmentContext(source?.source.content.kind === 'source' ? source.source.content.attachments ?? [] : [],
+            Boolean(this.models.state().catalog.find(item => item.id === model && !item.error)?.modalities.includes('image')));
+          visual.push(...attachments.messages);
           if (sharedScreen) {
             const metadata = this.models.state().catalog.find(item => item.id === model);
             if (!metadata?.modalities.includes('image') || metadata.error) sharedScreenFrame = { status: 'unsupported', reason: 'The selected model has no available image input.' };
@@ -99,7 +103,7 @@ export class ConversationInterpreter extends EventEmitter {
             }
           }
           job = await this.persistence.interpretation('prepare', job.commandId, { id: randomUUID(), model, sessionId: 'conversation-main', toolChoice: 'required',
-            messages: [{ role: 'system', content: `${instructions}\n${identity}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen, sharedScreenFrame, tasks, holds, history, followUps, knowledge }) }, ...visual], tools: interpretationTools });
+            messages: [{ role: 'system', content: `${instructions}\n${identity}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId, attachments: attachments.files }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen, sharedScreenFrame, tasks, holds, history, followUps, knowledge }) }, ...visual], tools: interpretationTools });
           this.emit('change');
         }
         await this.step(job);
