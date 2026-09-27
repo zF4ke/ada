@@ -50,4 +50,4 @@ Embedding configuration is separate. Meaning indexing can incur its own calls; i
 
 ## Failure handling
 
-Malformed streaming frames, unfinished tool arguments, refusals, limits and post-HTTP-200 errors cannot become executable tool proposals. Transient retries are separate recorded attempts. Authentication, quota and eligibility failures have distinct explanations. An interrupted call may have unknown usage even if no usable reply arrived.
+Malformed streaming frames, unfinished tool arguments, refusals, limits and post-HTTP-200 errors cannot become executable tool proposals. Conversation and task processing retry dropped connections and unusable output with separate recorded attempts and a capped delay. Another attempt can use more tokens or incur another charge. Authentication, quota and eligibility failures have distinct explanations and may need you to change the route. An interrupted call may have unknown usage even if no usable reply arrived.

@@ -234,7 +234,7 @@ test('fresh interpretation supplies the original receipt timestamp and a separat
   } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
 });
 
-for (const corrected of [true, false]) test(`a rejected source span gets one correction with no partial commit: corrected=${corrected}`, async () => {
+for (const corrected of [true, false]) test(`a rejected source span keeps retrying without a partial commit: corrected=${corrected}`, async () => {
   const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
   const source = input('My spare observatory key is in locker 831. Just saving a note.');
   let calls = 0;
@@ -257,14 +257,15 @@ for (const corrected of [true, false]) test(`a rejected source span gets one cor
   const interpreter = new ConversationInterpreter(persistence, models, { refresh: async () => {} });
   try {
     await persistence.accept(source); interpreter.kick();
-    await until(async () => !['pending', 'interpreting'].includes((await persistence.interpretation('get', source.commandId))!.status));
-    assert.equal((await persistence.interpretation('get', source.commandId))?.status, corrected ? 'handled' : 'failed');
-    assert.equal(calls, 2);
+    await until(async () => corrected ? (await persistence.interpretation('get', source.commandId))?.status === 'handled' : calls >= 3);
+    if (!corrected) await interpreter.suspend();
+    assert.equal((await persistence.interpretation('get', source.commandId))?.status, corrected ? 'handled' : 'interpreting');
+    assert.equal(calls, corrected ? 2 : 3);
     assert.equal((await persistence.knowledge('input', source.commandId))?.interpretations.length, corrected ? 1 : 0);
   } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
 });
 
-for (const firstStatus of ['complete', 'failed'] as const) for (const suppliesTool of [true, false]) test(`a missing interpretation tool gets one recorded retry: status=${firstStatus} recovered=${suppliesTool}`, async () => {
+for (const firstStatus of ['complete', 'failed'] as const) for (const suppliesTool of [true, false]) test(`a missing interpretation tool keeps retrying: status=${firstStatus} recovered=${suppliesTool}`, async () => {
   const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
   const source = input('Keep this note.');
   let calls = 0;
@@ -286,10 +287,37 @@ for (const firstStatus of ['complete', 'failed'] as const) for (const suppliesTo
   const interpreter = new ConversationInterpreter(persistence, models, { refresh: async () => {} });
   try {
     await persistence.accept(source); interpreter.kick();
-    await until(async () => !['pending', 'interpreting'].includes((await persistence.interpretation('get', source.commandId))!.status));
-    assert.equal((await persistence.interpretation('get', source.commandId))?.status, suppliesTool ? 'handled' : 'failed');
-    assert.equal(calls, 2);
+    await until(async () => suppliesTool ? (await persistence.interpretation('get', source.commandId))?.status === 'handled' : calls >= 3);
+    if (!suppliesTool) await interpreter.suspend();
+    assert.equal((await persistence.interpretation('get', source.commandId))?.status, suppliesTool ? 'handled' : 'interpreting');
+    assert.equal(calls, suppliesTool ? 2 : 3);
     assert.equal((await persistence.knowledge('input', source.commandId))?.interpretations.length, suppliesTool ? 1 : 0);
+  } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
+});
+
+for (const failure of ['connection', 'empty'] as const) test(`interpretation recovers after four ${failure} responses`, async () => {
+  const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
+  const source = input('Save this note.');
+  let calls = 0;
+  const models = {
+    state: () => ({ configured: true, configuration: defaultConfiguration(), catalog: [], embeddingMetadata: null, liveVerified: [] }),
+    attempt: async () => undefined,
+    invoke: async (raw: unknown): Promise<ModelAttempt> => {
+      const request = parseModelRequest(raw); calls++;
+      const valid = calls === 5;
+      const tool = { id: randomUUID(), name: 'interpret_input', arguments: { consequences: [{ kind: 'note', meaning: source.content, ...evidence(source.content) }] } };
+      return { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: !valid && failure === 'connection' ? 'failed' : 'complete',
+        ...(!valid && failure === 'connection' ? { failure: { code: 'connection_lost', retryable: true } } : {}),
+        text: '', usage: { inputTokens: 1, outputTokens: 1, cost: 0, accounting: 'observed' }, tools: valid ? [tool] : [],
+        continuation: { role: 'assistant', content: valid ? null : '', ...(valid ? { tool_calls: [{ id: tool.id, type: 'function', function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } }] } : {}) } };
+    },
+  };
+  const interpreter = new ConversationInterpreter(persistence, models, { refresh: async () => {} }, undefined, undefined, () => 1);
+  try {
+    await persistence.accept(source); interpreter.kick();
+    await until(async () => (await persistence.interpretation('get', source.commandId))?.status === 'handled');
+    assert.equal(calls, 5);
+    assert.equal((await persistence.knowledge('input', source.commandId))?.interpretations.length, 1);
   } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
 });
 

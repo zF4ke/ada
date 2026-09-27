@@ -160,7 +160,7 @@ function App() {
         void window.ada.dismissAllInputs().catch(() => setError('Could not dismiss messages. Try again.'));
       }} />}</>} />
       {screenSharing.panel}
-      {state?.connection === 'disconnected' && <InlineNotice><span>{state.error}</span><button onClick={() => void window.ada.retry()}>Retry</button></InlineNotice>}
+      {state?.connection === 'disconnected' && <InlineNotice><span>{state.error}</span><button onClick={() => void window.ada.retry()}>Retry now</button></InlineNotice>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     </header>
     {!modelsOpen && <AnimatePresence onExitComplete={finishInspection}>

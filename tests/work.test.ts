@@ -22,6 +22,22 @@ const command = (task: Task, kind: 'stop' | 'pause' | 'resume'): TaskCommand => 
 const operation = (resources: Resource[] = []): OperationRequest => ({ id: randomUUID(), effectKey: randomUUID(), adapter: 'fixture', request: { text: 'work' }, resources });
 const outcome = (attemptId: string, released = true) => ({ id: randomUUID(), attemptId, outcome: 'succeeded' as const, result: { verified: true }, released });
 
+test('model operations can retry beyond three recorded connection failures', async () => {
+  const f = await fixture();
+  try {
+    f.work.apply(start('Keep working after the network returns.'));
+    const claim = f.work.claim()!;
+    let attempt = f.work.admit(claim, { ...operation(), adapter: 'model' }, randomUUID()).attempt;
+    for (let number = 1; number <= 4; number++) {
+      f.work.markSent(claim, attempt.id);
+      f.work.observe({ id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
+        result: { status: 'failed', failure: { code: 'connection_lost', retryable: true } }, retryAt: new Date(Date.now() - 1).toISOString() });
+      attempt = f.work.retry(claim, attempt.id, randomUUID()).attempt;
+      assert.equal(attempt.number, number + 1);
+    }
+  } finally { await f.close(); }
+});
+
 test('runtime switch admission binds the requested target and remains valid only through ordinary progress', async () => {
   const f = await fixture();
   try {

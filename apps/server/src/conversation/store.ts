@@ -9,9 +9,10 @@ import type { KnowledgeStore } from '../knowledge/store.ts';
 import type { KnowledgeChange } from '../../../../packages/protocol/src/knowledge.ts';
 import { interpretKnowledge } from './knowledge.ts';
 
-export type InterpretationJob = { commandId: string; content: string; receivedAt: string; sourceRevisionId: string; targetId: string | null; attemptId: string | null; request: ModelRequest | null };
+export type InterpretationJob = { commandId: string; content: string; receivedAt: string; sourceRevisionId: string; targetId: string | null; attemptId: string | null; attemptNumber: number; request: ModelRequest | null };
 const inputQuery = `SELECT c.command_id AS commandId,c.received_at AS receivedAt,c.source_revision_id AS sourceRevisionId,p.inline_text AS content,
-  h.explicit_task_id AS targetId,h.attempt_id AS attemptId,a.request FROM input_handling h JOIN input_command c USING(command_id)
+  h.explicit_task_id AS targetId,h.attempt_id AS attemptId,a.request,
+  (SELECT count(*) FROM interpretation_attempt ia WHERE ia.command_id=c.command_id) AS attemptNumber FROM input_handling h JOIN input_command c USING(command_id)
   JOIN knowledge_revision r ON r.revision_id=c.source_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
   LEFT JOIN interpretation_attempt a ON a.attempt_id=h.attempt_id`;
 

@@ -54,12 +54,12 @@
 .message:is(:hover, :focus-within) .message-actions { opacity: 1; transform: none; pointer-events: auto; }
 .message:is(:hover, :focus-within) .message-aside:has(.message-actions) .receipt { opacity: 0; }
 @media (hover: none) { .message-actions { grid-row: 2; opacity: 1; transform: none; pointer-events: auto; } .message-aside { row-gap: 4px; } }
-.inline-notice { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; margin: 0 var(--space-6) var(--space-4); border: 1px solid #ddc79624; border-radius: var(--radius-control); background: #dbc0800d; color: var(--text-body); font-size: var(--text-status-size); line-height: 1.5; animation: arrive var(--motion-enter) var(--ease-enter) both; }
+.inline-notice { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin: 0 var(--space-6) var(--space-4); border: 1px solid #ddc79624; border-radius: var(--radius-control); background: #dbc0800d; color: var(--text-body); font-size: var(--text-status-size); line-height: 1.5; animation: arrive var(--motion-enter) var(--ease-enter) both; }
 .inline-notice-danger { border-color: #f4aaa42b; background: #f2aaa410; }
 .notice-symbol { display: grid; flex: 0 0 20px; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: #ddc79622; color: var(--text-warning); }
 .inline-notice-danger .notice-symbol { background: #f4aaa425; color: var(--text-danger); }
-.notice-symbol .ui-icon { width: 13px; height: 13px; }
-.notice-body { display: flex; flex: 1; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 12px; line-height: 20px; overflow-wrap: anywhere; }
+.notice-symbol .ui-icon { width: 13px; height: 13px; transform: translateY(1px); }
+.notice-body { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; line-height: 20px; overflow-wrap: anywhere; }
 .inline-notice button { flex: none; background: #ffffff0d; border: 1px solid #ffffff1b; color: var(--text-primary); padding: 4px 9px; border-radius: 6px; text-decoration: none; }
 .inline-notice button:hover { background: #ffffff1c; }
 @keyframes arrive { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }

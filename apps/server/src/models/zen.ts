@@ -102,7 +102,7 @@ export class Zen {
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'User-Agent': 'Ada/0.1', 'x-opencode-client': 'ada', 'x-opencode-request': request.attemptId, 'x-opencode-session': request.sessionId },
       body: JSON.stringify({ model: request.model, stream: true, store: false, input,
         ...(request.tools?.length ? { tools: request.tools.map(tool => ({ type: 'function', ...tool.function })) } : {}) }),
-    });
+    }).catch(error => { if (signal.aborted) throw error; throw new ModelError('connection_lost', 'Zen could not connect. Ada will retry.', true); });
     if (!response.ok) throw await httpError(response);
     if (!response.body || !response.headers.get('content-type')?.includes('text/event-stream')) { await response.body?.cancel(); throw invalid('Zen did not return an event stream.'); }
     let id: string | undefined, streamed = '', terminal: Item | undefined, terminalType = '', cost: string | undefined, invalidAccounting = false;
@@ -115,7 +115,7 @@ export class Zen {
         let frame: Item;
         try { frame = object(JSON.parse(data)); } catch { throw invalid('Zen returned an invalid event.'); }
         const kind = frame.type;
-        if (kind === 'error' || kind === 'response.failed') throw new ModelError('provider_error', 'Zen interrupted this response. Partial output is retained.');
+        if (kind === 'error' || kind === 'response.failed') throw new ModelError('provider_error', 'Zen interrupted this response. Partial output is retained.', true);
         if (kind === 'ping') {
           if (!terminal) throw invalid('Zen returned accounting before completion.');
           if (typeof frame.cost !== 'string' || !/^\d+(?:\.\d+)?$/.test(frame.cost) || number(frame.cost) === null || cost !== undefined && cost !== frame.cost) invalidAccounting = true;
@@ -169,10 +169,14 @@ export class Zen {
           throw invalid('Zen returned an unsupported event.');
         }
       }
-    } catch (error) { if (!drain.signal.aborted || signal.aborted || error !== drain.signal.reason) throw error; }
+    } catch (error) {
+      if (drain.signal.aborted && !signal.aborted && error === drain.signal.reason) { /* Accounting drain finished. */ }
+      else if (signal.aborted || error instanceof ModelError) throw error;
+      else throw new ModelError('connection_lost', 'Zen disconnected before the response completed. Ada will retry.', true);
+    }
     finally { if (timer) clearTimeout(timer); }
     signal.throwIfAborted();
-    if (!terminal || !id || !validated) throw new ModelError('incomplete_stream', 'Zen ended before completion. Partial output is retained.');
+    if (!terminal || !id || !validated) throw new ModelError('incomplete_stream', 'Zen ended before completion. Partial output is retained.', true);
     const { output, display } = validated;
     const tools: Extract<ModelStreamEvent, { kind: 'result' }>['tools'] = [], callIds = new Set<string>();
     if (terminalType === 'response.completed' && !display.refusal) for (const item of output) if (item.type === 'function_call') {

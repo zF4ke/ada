@@ -8,7 +8,7 @@ Use one chat for notes, questions and work. Ada interprets each source in contex
 
 The checkmark means the server committed the original input. It does not mean a model answered or a task finished. A disconnected input remains in the local outbox until acknowledged. Retries keep the same command identity, preventing a lost response from creating another input.
 
-Thinking is a separate animated row. A failed interpretation exposes a retry action. Tasks have their own status and observed outcomes.
+Thinking is a separate animated row. Ada retries interrupted calls, missing required tools, and invalid tool output until it gets a usable interpretation or you stop the server. Each call has its own usage record and may incur a charge. Other conversation inputs wait behind the one being retried; tasks already running continue separately. Authentication and access failures stay visible for you to resolve. Tasks have their own status and observed outcomes.
 
 ## Examples
 

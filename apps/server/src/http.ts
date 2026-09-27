@@ -329,6 +329,13 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         response.flushHeaders();
         streams.add(response);
         let pumping = false, dirty = false, closed = false;
+        const waitForDrain = () => new Promise<boolean>(resolve => {
+          if (closed || response.destroyed) { resolve(false); return; }
+          const finish = (drained: boolean) => { clearTimeout(timer); response.off('drain', onDrain); response.off('close', onClose); resolve(drained); };
+          const onDrain = () => finish(true), onClose = () => finish(false);
+          const timer = setTimeout(() => finish(false), 30_000);
+          response.once('drain', onDrain); response.once('close', onClose);
+        });
         const pump = async () => {
           dirty = true;
           if (pumping || closed) return;
@@ -340,8 +347,8 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
               for (const event of events) {
                 if (closed) break;
                 if (!response.write(`id: ${event.sequence}\nevent: ${event.kind}\ndata: ${JSON.stringify(event)}\n\n`)) {
-                  // A stalled reader reconnects and replays from committed state.
-                  response.destroy(); break;
+                  // A full buffer is normal during a burst. Reconnect only if it stays full.
+                  if (!await waitForDrain()) { response.destroy(); break; }
                 }
                 cursor = event.sequence;
               }
@@ -350,7 +357,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
           } catch { response.destroy(); }
           finally { pumping = false; }
         };
-        const heartbeat = setInterval(() => { if (!response.write(': alive\n\n')) response.destroy(); }, 15_000);
+        const heartbeat = setInterval(() => { if (!closed && !response.writableNeedDrain) response.write(': alive\n\n'); }, 15_000);
         changes.on('commit', pump);
         response.on('close', () => { closed = true; clearInterval(heartbeat); changes.off('commit', pump); streams.delete(response); });
         void pump();

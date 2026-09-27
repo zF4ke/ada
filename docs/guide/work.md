@@ -19,6 +19,8 @@ Make an explicit request with an outcome and constraints. In **Tasks**, inspect 
 
 A task waiting for a browser handoff or child task does not keep making model calls just to poll. Failed or uncertain actions remain visible. "Completed" means the task reported observed results, not that the owner approved every design choice.
 
+If a model call drops or returns no usable tool proposal, Ada keeps retrying that task step with a capped delay. The attempts survive a server restart and are recorded separately, so another try can use more tokens or incur another charge. Stop and Pause interrupt the retry loop. External actions with uncertain outcomes still require reconciliation; Ada does not repeat them blindly.
+
 ## The execution loop
 
 1. Claim the current task revision and prepare applicable context.

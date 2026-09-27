@@ -176,6 +176,22 @@ test('new offline input is delivered once after a server replacement', async () 
   } finally { await client.dispose(); await server.close(); await removeTemporary(directory); }
 });
 
+test('desktop keeps reconnecting after more than three failed attempts', async () => {
+  const directory = await temporary(), server = await startServer(directory);
+  const local = new LocalStateStore(join(directory, 'desktop', 'input.json')); await local.load();
+  let calls = 0;
+  const client = new ConversationClient(local, async () => {
+    if (++calls <= 4) throw new Error('offline');
+    return server.connection;
+  }, () => 1);
+  try {
+    await client.submit('Saved while offline'); client.start();
+    await until(() => client.state().connection === 'connected' && client.state().local.outbox.length === 0);
+    assert.equal(calls, 5);
+    assert.equal(client.state().snapshot.messages[0]?.content, 'Saved while offline');
+  } finally { await client.dispose(); await server.close(); await removeTemporary(directory); }
+});
+
 test('simultaneous desktop starts share one OS-owned standalone coordinator', async () => {
   const directory = await temporary();
   let serverPid: number | undefined;

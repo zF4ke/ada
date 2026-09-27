@@ -14,7 +14,7 @@ Memory restore previews differences and applies compatible older understanding a
 
 ## A crash is different from Quit or Stop
 
-The coordinator has an OS ownership lock. Two launchers cannot both own the same database runtime. The desktop reconnects to a healthy server or performs bounded recovery. Repeated failure is visible rather than an endless restart loop.
+The coordinator has an OS ownership lock. Two launchers cannot both own the same database runtime. Each desktop connection attempt can perform bounded server startup or recovery. If it fails, the desktop shows the disconnection and tries again with a capped delay until it reconnects or you quit.
 
 Task intent persists independently. Stop is recorded before cancellation and remains in force after restart. An adapter that cannot establish an external outcome leaves an uncertain attempt for reconciliation; recovery does not assume the action never happened.
 

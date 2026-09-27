@@ -39,19 +39,19 @@ export class OpenRouter {
       method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-OpenRouter-Title': 'Ada' },
       body: JSON.stringify({ ...request, toolChoice: undefined, ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}), stream: true, stream_options: { include_usage: true }, plugins: [], service_tier: 'default',
         ...(request.tools?.length ? {} : { tools: undefined }) }), signal, redirect: 'error',
-    });
+    }).catch(error => { if (signal.aborted) throw error; throw new ModelError('connection_lost', 'OpenRouter could not connect. Ada will retry.', true); });
     if (!response.ok) { await response.body?.cancel(); throw responseError(response.status, response.headers.get('retry-after')); }
     if (!response.body || !response.headers.get('content-type')?.includes('text/event-stream')) throw new ModelError('invalid_stream', 'The provider did not return an event stream.');
     let id: string | undefined, text = '', refusal = '', reasoningText = '', finish: string | undefined, nativeFinish: string | undefined, done = false;
     const reasoning: unknown[] = [];
     const calls = new Map<number, { id: string; name: string; arguments: string }>();
-    for await (const data of readSse(response.body)) {
+    try { for await (const data of readSse(response.body)) {
       if (data === '[DONE]') { done = true; break; }
       let frame: Record<string, unknown>;
       try { frame = object(JSON.parse(data)); } catch { throw new ModelError('invalid_stream', 'The provider sent an invalid event.'); }
       if (frame.error) {
         const error = object(frame.error);
-        throw new ModelError('provider_error', `The provider interrupted this response${typeof error.code === 'number' ? ` (${error.code})` : ''}.`);
+        throw new ModelError('provider_error', `The provider interrupted this response${typeof error.code === 'number' ? ` (${error.code})` : ''}.`, error.code === 429 || typeof error.code === 'number' && error.code >= 500);
       }
       if (typeof frame.id === 'string') {
         if (id && id !== frame.id) throw new ModelError('invalid_stream', 'The provider changed response identity.');
@@ -91,8 +91,8 @@ export class OpenRouter {
         }
         if (typeof choice.native_finish_reason === 'string') nativeFinish = choice.native_finish_reason;
       }
-    }
-    if (!done || !id || !finish) throw new ModelError('incomplete_stream', 'The response ended before completion. Partial output is retained.');
+    } } catch (error) { if (signal.aborted || error instanceof ModelError) throw error; throw new ModelError('connection_lost', 'OpenRouter disconnected before the response completed. Ada will retry.', true); }
+    if (!done || !id || !finish) throw new ModelError('incomplete_stream', 'The response ended before completion. Partial output is retained.', true);
     if (!['stop', 'tool_calls', 'length', 'content_filter'].includes(finish)) throw new ModelError('invalid_stream', 'Unsupported response termination.');
     const tools: { id: string; name: string; arguments: Record<string, unknown> }[] = [];
     if (!refusal && finish === 'tool_calls') {

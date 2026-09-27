@@ -14,13 +14,15 @@ export class ConversationClient extends EventEmitter {
   private connection?: Connection;
   private lifetime = new AbortController();
   private requestController?: AbortController;
+  private retryWake?: AbortController;
   private sending = false;
   private delivery: Promise<void> = Promise.resolve();
   private sendAgain = false;
   private problem?: string;
   private runner?: Promise<void>;
 
-  constructor(readonly local: LocalStateStore, private readonly connect: (signal?: AbortSignal) => Promise<Connection>) { super(); }
+  constructor(readonly local: LocalStateStore, private readonly connect: (signal?: AbortSignal) => Promise<Connection>,
+    private readonly reconnectDelay = (failures: number) => Math.min(30_000, 500 * 2 ** Math.min(failures, 6))) { super(); }
   state(): DesktopState { return { connection: this.connectionState, snapshot: this.snapshot, local: this.local.read(), error: this.problem }; }
   async screenRequest<T>(path: string, payload?: unknown, signal?: AbortSignal): Promise<T> {
     const response = await this.request(`/v1/screen${path}`, { ...(payload === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }),
@@ -120,7 +122,7 @@ export class ConversationClient extends EventEmitter {
     if (this.lifetime.signal.aborted) this.lifetime = new AbortController();
     this.runner = this.run().finally(() => { this.runner = undefined; });
   }
-  retry() { this.problem = undefined; this.start(); this.requestController?.abort(); }
+  retry() { this.problem = 'Reconnecting. Your input is kept on this device.'; this.start(); this.requestController?.abort(); this.retryWake?.abort(); }
   async toolkitView(application: string, release: string): Promise<{ html: string; releaseId: string }> {
     const response = await this.request(`/v1/toolkit/view?application=${encodeURIComponent(application)}&release=${encodeURIComponent(release)}`);
     if (!response.ok) throw new Error('This application view is unavailable.');
@@ -199,10 +201,10 @@ export class ConversationClient extends EventEmitter {
   }
   private async run() {
     let failures = 0;
-    while (!this.lifetime.signal.aborted && failures < 3) {
+    while (!this.lifetime.signal.aborted) {
       let healthySince: number | undefined;
       try {
-        this.connectionState = 'connecting'; this.publish();
+        if (this.connectionState !== 'disconnected') { this.connectionState = 'connecting'; this.publish(); }
         this.connection = await this.connect(this.lifetime.signal);
         if (this.lifetime.signal.aborted) break;
         const response = await this.request('/v1/conversation');
@@ -247,9 +249,11 @@ export class ConversationClient extends EventEmitter {
         failures++;
         this.connection = undefined;
         this.connectionState = 'disconnected';
-        this.problem = failures < 3 ? 'Reconnecting. Your input is kept on this device.' : 'Could not reconnect. Your input is kept on this device.';
+        this.problem = 'Reconnecting. Your input is kept on this device.';
         this.publish();
-        if (failures < 3) await delay(500 * 2 ** failures, undefined, { signal: this.lifetime.signal }).catch(() => undefined);
+        this.retryWake = new AbortController();
+        await delay(this.reconnectDelay(failures), undefined, { signal: AbortSignal.any([this.lifetime.signal, this.retryWake.signal]) }).catch(() => undefined);
+        this.retryWake = undefined;
       }
     }
   }

@@ -2,13 +2,13 @@
 
 [Guide index](../../README.md) · [GitHub acceptance](https://github.com/zF4ke/ada/issues/34)
 
-This is a development build with substantial working capability, not a declaration that every original acceptance condition is complete. Last verification recorded here: 26 September 2026.
+This is a development build with substantial working capability, not a declaration that every original acceptance condition is complete. Last verification recorded here: 27 September 2026.
 
 ## Verified in the current implementation
 
 | Area | Evidence |
 | --- | --- |
-| Runtime invariants | TypeScript passes; all 257 runtime tests pass with concurrency 4 after the desktop controls update |
+| Runtime invariants | TypeScript and the build pass. The current full run passed 274 of 275 tests with concurrency 4. The Windows input test could not acquire a safe foreground target on this PC; its isolated rerun reported no capturable foreground window. The 104 focused retry tests passed. |
 | Subscription choices | Live Sol and Luna structured response checks passed; exact selection, model availability and rejection of provider substitution have protocol coverage |
 | OpenCode CLI | The genuine 1.18.32 client completed a live free Muse Spark request at reported $0 and produced one validated Ada tool proposal; an unwanted answer preamble shows exact text is not guaranteed |
 | Conversation and learning | Ten live GPT-6-Astra cases pass with 1,000 retained distractors; a separate two-task ambiguity case also passes |
@@ -17,8 +17,8 @@ This is a development build with substantial working capability, not a declarati
 | Full engine change | Actual package handoff, cold start, later note and reverse schema migration pass with and without an open Electron desktop |
 | Native images | GPT-6-Astra identified the authored PNG label and shape counts through native attachments |
 | Toolkit development | Live child-built reading-list app was used and verified by its parent task |
-| Packaged UI | Desktop smoke passes for drafts, file path drop, focus hiding, pinning, recorded shortcuts, and message dismissal. The broader scripted layout check still has a native resize/dropdown timing failure on this PC. |
-| Final packaged smoke | Native loading, capture, draft reload, dismissal, relaunch, detached server, server crash recovery, task Stop/Continue and renderer isolation pass on the final documentation build |
+| Packaged UI | Earlier desktop smoke covers drafts, file path drop, focus hiding, pinning, recorded shortcuts, and message dismissal. In the current packaged run, both shared warning alignment checks passed. The broader layout script has not completed. |
+| Earlier packaged smoke | Native loading, capture, draft reload, dismissal, relaunch, detached server, server crash recovery, task Stop/Continue and renderer isolation passed on a prior build |
 | Accessibility | 13 axe A/AA state scans report no violations after markup fixes; dropdown background focus checked directly |
 | Repeated UI transitions | 100 model-panel cycles preserve drafts/focus, report no overflow and retain two native windows; DOM count stays 71 |
 | Controlled faults | Commit/dispatch/observation/backup failures, uncertain effects, child-process cleanup, restore after Stop/deletion and lossy schema reversal are tested |
@@ -27,7 +27,7 @@ The UI-cycle run used a 1440x900 logical display at 200% scaling and 120 Hz. Its
 
 The final desktop smoke first exposed an outdated test assertion expecting seven logos in total. The picker has seven model rows plus the provider connection. The test now verifies a loaded maker logo in every row and a loaded provider logo separately; the complete rerun passed. This was a test expectation correction, not a removed assertion or a product rendering change. See the [review record](review.md) for the independently reviewed scope.
 
-The subsequent Sol/Luna update expands the picker to nine model rows. The updated packaged smoke checks all three subscription names and each row's loaded maker logo. The layout rerun exposed a test race at the floating application's pin control: its state changes after native IPC resolves. The assertion now waits for that result and also checks the actual native `isAlwaysOnTop` state. The full packaged layout rerun passed.
+The subsequent Sol/Luna update expands the picker to nine model rows. The updated packaged smoke checks all three subscription names and each row's loaded maker logo. A previous layout rerun exposed a test race at the floating application's pin control: its state changes after native IPC resolves. The assertion now waits for that result and also checks the actual native `isAlwaysOnTop` state. That earlier packaged layout rerun passed.
 
 The documentation has 13 native draw.io canvases and a designed PDF manual. Diagram exports were visually inspected; local links, source references and connector identities were checked. These checks do not substitute for the owner's assessment of usefulness.
 
@@ -47,7 +47,7 @@ These conditions remain visible in [open issues](https://github.com/zF4ke/ada/is
 
 `tmp/` contains local traces and screenshots and is not source-controlled. Reproducible fixtures and runners are checked in. Important retained runs include:
 
-- The latest `node --test --test-concurrency=4 dist/tests/*.test.cjs` run passed 256 tests. Older retained logs in `tmp/` show their own earlier counts and should not be used as the current total.
+- The 27 September `node --test --test-concurrency=4 dist/tests/*.test.cjs` run passed 274 of 275 tests. The failed Windows input test rejected interaction while a button or modifier appeared held. Its isolated rerun rejected interaction because no capturable foreground window was available. The 104 focused retry tests passed separately. Older retained logs in `tmp/` show their own earlier counts.
 - `tmp/evaluations/codex-model-choices.json`: successful Sol and Luna requests with subscription accounting and exact route identities.
 - `tmp/simulations/cd3ca5a1-55c1-44c9-bde5-8a523d1570e7`: ten live cases.
 - `tmp/simulations/8ba6a9e3-b219-431b-ae36-b4fedaecfe1d`: ambiguous control across two tasks.

@@ -24,6 +24,9 @@ function response(request: Invocation, tools: Proposal[]): ModelAttempt {
     usage: { inputTokens: 10, outputTokens: 10, cost: 0, accounting: 'observed' }, tools,
     continuation: { role: 'assistant', content: null, tool_calls: tools.map(tool => ({ id: tool.id, type: 'function', function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } })) } };
 }
+function waitingResponse(request: Invocation): ModelAttempt {
+  return { ...response(request, []), status: 'refused', text: 'Needs owner input.', continuation: { role: 'assistant', content: 'Needs owner input.' } };
+}
 const proposal = (name: string, args: Record<string, unknown>): Proposal => ({ id: randomUUID(), name, arguments: args });
 async function fixture(respond: (request: Invocation, signal?: AbortSignal) => Promise<ModelAttempt>, retryDelay = () => 5, contextWindow?: number, browsers?: BrowserTools) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada coordinator '));
@@ -274,13 +277,13 @@ test('a blocked child wakes its waiting parent without claiming successful compl
   const gate = new Promise<void>(resolve => { releaseChild = resolve; });
   let observedAttention = false;
   const f = await fixture(async request => {
-    if (request.messages[1]?.content !== 'Parent waits') { await gate; return response(request, []); }
+    if (request.messages[1]?.content !== 'Parent waits') { await gate; return waitingResponse(request); }
     const outputs = request.messages.filter(message => message.role === 'tool').map(message => JSON.parse(message.content as string));
     if (!outputs.length) return response(request, [proposal('delegate_task', { goal: 'Blocked child' })]);
     const children = outputs.find(value => value.result?.children)?.result.children;
     if (!children) return response(request, [proposal('await_child_tasks', {})]);
     observedAttention = children[0].needsAttention && children[0].status === 'waiting';
-    return response(request, []);
+    return waitingResponse(request);
   });
   try {
     const command = start('Parent waits'); await f.work.command(command);
@@ -346,19 +349,38 @@ test('a correction after inference replaces the proposed artifact before any wri
   } finally { await f.close(); }
 });
 
-test('transient model failures use separate recorded attempts and stop after the third', { timeout: 15000 }, async () => {
+test('transient model failures keep retrying with separate recorded attempts', { timeout: 15000 }, async () => {
   let calls = 0;
   const f = await fixture(async request => {
-    calls++; return { ...response(request, []), status: 'failed', failure: { code: 'provider_error', retryable: true, retryAfterMs: 1 }, error: 'Fixture 503', continuation: undefined };
+    calls++;
+    if (calls <= 4) return { ...response(request, []), status: 'failed', failure: { code: 'provider_error', retryable: true, retryAfterMs: 1 }, error: 'Fixture 503', continuation: undefined };
+    return response(request, [proposal('finish_task', { summary: 'Recovered.', evidence: [], files: [] })]);
   });
   try {
     const command = start('Retry fixture'); await f.work.command(command);
-    await until(async () => (await f.work.snapshot()).tasks[0]?.status === 'waiting');
-    assert.equal(calls, 3); assert.deepEqual(f.faults, []);
+    await until(async () => (await f.work.snapshot()).tasks[0]?.status === 'completed');
+    assert.equal(calls, 5); assert.deepEqual(f.faults, []);
     const attempts = await f.persistence.work('attempts', command.taskId);
-    assert.deepEqual(attempts.map(attempt => attempt.number), [1, 2, 3]);
-    assert.equal(new Set(attempts.map(attempt => attempt.operationId)).size, 1);
-    assert.equal(new Set(attempts.map(attempt => attempt.id)).size, 3);
+    const modelAttempts = attempts.filter(attempt => attempt.adapter === 'model');
+    assert.deepEqual(modelAttempts.map(attempt => attempt.number), [1, 2, 3, 4, 5]);
+    assert.equal(new Set(modelAttempts.map(attempt => attempt.operationId)).size, 1);
+    assert.equal(new Set(modelAttempts.map(attempt => attempt.id)).size, 5);
+  } finally { await f.close(); }
+});
+
+test('a task retries empty model output until it receives a tool proposal', { timeout: 15000 }, async () => {
+  let calls = 0;
+  const f = await fixture(async request => {
+    calls++;
+    return response(request, calls <= 4 ? [] : [proposal('finish_task', { summary: 'Recovered from empty output.', evidence: [], files: [] })]);
+  });
+  try {
+    const command = start('Finish after a valid proposal.'); await f.work.command(command);
+    await until(async () => (await f.work.snapshot()).tasks[0]?.status === 'completed');
+    assert.equal(calls, 5);
+    assert.deepEqual(f.faults, []);
+    const attempts = (await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'model');
+    assert.deepEqual(attempts.map(attempt => attempt.outcome), ['failed', 'failed', 'failed', 'failed', 'succeeded']);
   } finally { await f.close(); }
 });
 
@@ -377,7 +399,7 @@ test('stop during provider backoff prevents the next model attempt', { timeout: 
   } finally { await f.close(); }
 });
 
-test('a consumed child wait cannot restart an exhausted model when unrelated work finishes', { timeout: 15000 }, async () => {
+test('unrelated work can finish while a parent model waits to retry', { timeout: 15000 }, async () => {
   let failures = 0;
   const f = await fixture(async request => {
     if (request.messages.some(message => message.role === 'user' && message.content === 'Previously waiting parent')) {
@@ -390,7 +412,7 @@ test('a consumed child wait cannot restart an exhausted model when unrelated wor
       reviews: offer.changes.map(item => ({ sequence: item.sequence, disposition: 'irrelevant', reason: 'Unrelated fixture outcome.' })), gaps: [],
     })]);
     return response(request, [proposal('finish_task', { summary: 'Independent task finished.', evidence: [], files: [] })]);
-  });
+  }, () => 10000);
   try {
     const parent = start('Previously waiting parent');
     await f.persistence.work('apply', parent);
@@ -398,14 +420,14 @@ test('a consumed child wait cannot restart an exhausted model when unrelated wor
     await f.persistence.work('advance', claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages: [], children: true }, null);
     // Start scheduling a continuation that has just been woken from a child wait.
     await f.work.command(start('First independent task'));
-    await until(async () => (await f.persistence.work('task', parent.taskId))?.status === 'waiting');
-    assert.equal(failures, 3);
-    const waiting = (await f.persistence.work('task', parent.taskId))!;
+    await until(async () => Boolean((await f.persistence.work('attempts', parent.taskId))[0]?.retryAt));
+    assert.equal(failures, 1);
     const unrelated = start('Second independent task'); await f.work.command(unrelated);
     await until(async () => (await f.persistence.work('task', unrelated.taskId))?.status === 'completed');
     await new Promise(resolve => setTimeout(resolve, 100));
-    assert.equal(failures, 3);
-    assert.equal((await f.persistence.work('task', parent.taskId))?.revision, waiting.revision);
+    assert.equal(failures, 1);
+    const current = (await f.persistence.work('task', parent.taskId))!;
+    await f.work.command({ kind: 'stop', commandId: randomUUID(), taskId: parent.taskId, revision: current.revision });
     assert.deepEqual(f.faults, []);
   } finally { await f.close(); }
 });
@@ -460,7 +482,7 @@ test('mixed context batches answer every proposal and execute none, regardless o
       const results = request.messages.filter(message => message.role === 'tool');
       assert.deepEqual(new Set(results.map(message => message.tool_call_id)), new Set([inspect.id, write.id]));
       assert.ok(results.every(message => String(message.content).includes('entire batch was rejected')));
-      return response(request, []);
+      return waitingResponse(request);
     });
     try {
       const command = start('Mixed batch'); await f.work.command(command);
@@ -474,7 +496,7 @@ test('mixed context batches answer every proposal and execute none, regardless o
 test('resuming a tools stage retains recorded effects while refreshing unexecuted proposals', async () => {
   let observed: ChatMessage[] = [];
   let offeredTools: ToolSchema[] = [];
-  const f = await fixture(async request => { observed = request.messages; offeredTools = request.tools ?? []; return response(request, []); });
+  const f = await fixture(async request => { observed = request.messages; offeredTools = request.tools ?? []; return waitingResponse(request); });
   try {
     const command = start('Remember the completed write'); await f.persistence.work('apply', command);
     const claim = (await f.persistence.work('claim', []))!;
@@ -504,7 +526,7 @@ test('resuming a tools stage retains recorded effects while refreshing unexecute
 
 test('Continue replaces an inaccessible offer instead of repeatedly waiting on it', async () => {
   let calls = 0;
-  const f = await fixture(async request => { calls++; return response(request, []); });
+  const f = await fixture(async request => { calls++; return waitingResponse(request); });
   try {
     const source = await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Delete this report context.' } });
     const command = start('Report context'); await f.persistence.work('apply', command);

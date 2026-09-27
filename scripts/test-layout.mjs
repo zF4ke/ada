@@ -313,19 +313,19 @@ try {
   await page.screenshot({ path: 'tmp/desktop/layout-resize.png' });
   assert.ok(Math.abs(geometry.errorInset) <= 1, 'Error aligns with adjacent settings section');
   assert.ok(Math.abs(geometry.unusedHeight) <= 1, 'Settings content fills a manually enlarged window');
-  const noticeAlignment = await page.evaluate(() => {
+  const noticeAlignment = await page.evaluate(() => [true, false].map(action => {
     const notice = document.createElement('div');
     notice.className = 'inline-notice inline-notice-warning';
     notice.style.cssText = 'position:fixed;top:-200px;width:320px';
-    notice.innerHTML = '<span class="notice-symbol"><svg class="ui-icon" viewBox="0 0 24 24"></svg></span><div class="notice-body"><span>Connection failed. Check the model route and try again.</span><button>Retry</button></div>';
+    notice.innerHTML = `<span class="notice-symbol"><svg class="ui-icon" viewBox="0 0 24 24"></svg></span><div class="notice-body"><span>${action ? 'Connection failed. Check the model route and try again.' : 'Could not load checkpoints.'}</span>${action ? '<button>Retry</button>' : ''}</div>`;
     document.body.append(notice);
     const body = notice.querySelector('.notice-body');
     const symbol = notice.querySelector('.notice-symbol').getBoundingClientRect();
     const label = body.querySelector('span').getBoundingClientRect();
     notice.remove();
-    return { symbolTop: symbol.top, labelTop: label.top };
-  });
-  assert.ok(Math.abs(noticeAlignment.symbolTop - noticeAlignment.labelTop) <= 1, 'Warning icon aligns with the first text line beside an action');
+    return { symbolCenter: symbol.top + symbol.height / 2, labelCenter: label.top + label.height / 2 };
+  }));
+  for (const alignment of noticeAlignment) assert.ok(Math.abs(alignment.symbolCenter - alignment.labelCenter) <= 1, 'Warning icon aligns with text');
   modelsAvailable = true;
   console.log('Refresh available models');
   await page.getByLabel('Message', { exact: true }).focus();

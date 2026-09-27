@@ -35,7 +35,7 @@ Open the model selector beneath the message input. Choose an available route, co
 - **Codex:** sign in through Codex, then check the connection in Ada. Choose GPT-6-Astra, GPT-6-Sol or GPT-6-Luna. Ada discovers each exact model through the app-server and preserves your selection for dispatch. All three passed live requests in the verification account; use Test selected model to check a route on your account.
 - **Zen:** the adapter is implemented, but the tested free Muse Spark route rejects Ada with a client eligibility error. It is not advertised as a working free route. See [model access](models.md).
 
-A saved input remains saved if inference fails. Resolve the connection and retry the failed handling. Do not repeatedly send the same request to compensate for an unavailable model.
+A saved input remains on this PC if the server connection drops. Ada keeps reconnecting and sends queued input with its original identity. The server retries interrupted model calls and unusable output for conversation and tasks, with a delay of up to one minute between attempts. Each model call is recorded separately and may use more tokens or incur another charge. Authentication, quota, and model access errors still need you to fix the route.
 
 ## Find your way around
 

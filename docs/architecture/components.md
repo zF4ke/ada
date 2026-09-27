@@ -12,7 +12,7 @@ Canvases 01 and 13. Source: [ConversationClient](../../apps/desktop/src/conversa
 | --- | --- | --- |
 | React views | Draft, selected task, snapshots and displayed panels | Present status and emit typed bridge commands. They do not hold the server token or own task scheduling. |
 | LocalStateStore | Draft, outbox command identities, queued task controls/app actions, dismissed IDs | Serialize file writes through a temporary file, sync and rename before accepting the saved state. Preserve a concurrently edited draft. |
-| ConversationClient | Local commands, server receipts, snapshots and event sequence | Send pending commands, reconcile acknowledgments, replay committed updates and reconnect without creating duplicate source identities. |
+| ConversationClient | Local commands, server receipts, snapshots and event sequence | Send pending commands, reconcile acknowledgments, replay committed updates and keep reconnecting with a capped delay without creating duplicate source identities. |
 | Connection management | Data-directory descriptor, authenticated server identity and process ownership | Connect or perform bounded startup/recovery. A healthy independent server can outlive the client. |
 | Presentation | Measured height, content revision, reduced-motion preference and native resize events | Retarget the height spring, clamp to the work area and maximum automatic size, and let manual resize win until content changes. |
 | Rail and floating views | Selected view, application/artifact identity and native window lifetime | Navigate or display the same server-backed object in another window. Closing that window does not complete or cancel its task. |
@@ -37,7 +37,7 @@ Input is the exact source text, command identity, receipt time and optional targ
 
 The model may retrieve more conversation or knowledge, then calls `interpret_input` with source spans and consequences. The store validates those spans, referenced task revisions and proposed knowledge. It commits the related changes together. Consequences can be quiet notes, tentative interpretations, replies, clarification, task creation or controls. One input can produce several consequences, but a quoted instruction does not become a new owner command merely because a model saw it.
 
-A failed interpretation leaves the captured source intact and exposes a handling retry. Task execution is independent of serial conversation interpretation. A new conversation topic does not pause already requested work.
+Interrupted model calls and unusable interpretation output produce separate recorded attempts with a capped delay. The captured source stays intact. Authentication and access failures remain visible for correction. Task execution is independent of serial conversation interpretation. A new conversation topic does not pause already requested work.
 
 ## Canonical knowledge
 
@@ -85,6 +85,8 @@ Canvas 05. Source: [WorkCoordinator](../../apps/server/src/work/coordinator.ts),
 | Observation | Identified evidence of an attempt's result; it cannot silently rewrite an unrelated attempt. |
 
 The coordinator claims eligible work, assembles current context, persists model attempts and receives proposals. It validates tool arguments, admits operations and claims resources. Immediately before dispatch, the store checks current task intent/revision and knowledge freshness. The adapter executes only after that committed check. Observation and continuation updates follow.
+
+Interrupted or unusable model proposals retry the same task step without a fixed attempt limit. Each attempt has its own result and usage, and the retry schedule survives a server restart. Stop or Pause cancels the running step. Uncertain external tool effects remain subject to reconciliation.
 
 Stop commits before cancellation. Late results may be retained but cannot resume stopped work. A process ending releases its process lifetime; it does not prove all outside effects were undone. After a crash, a dispatched operation without a known result becomes uncertain and requires reconciliation rather than blind replay.
 

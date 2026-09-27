@@ -294,7 +294,7 @@ export class WorkStore {
         return { attempt: existing, created: false };
       }
       if (previous.taskId !== claim.taskId || previous.generation !== claim.generation || previous.taskRevision !== claim.revision || previous.adapter !== 'model' ||
-        previous.outcome !== 'failed' || !previous.released || previous.number >= 3 || !previous.retryAt || Date.parse(previous.retryAt) > Date.now()) conflict('This attempt is not eligible for an automatic retry.');
+        previous.outcome !== 'failed' || !previous.released || !previous.retryAt || Date.parse(previous.retryAt) > Date.now()) conflict('This attempt is not eligible for an automatic retry.');
       const latest = this.db.prepare('SELECT max(attempt_number) AS n FROM operation_attempt WHERE operation_id=?').get(previous.operationId) as { n: number };
       if (latest.n !== previous.number) conflict('This attempt already has a retry.');
       this.db.prepare("INSERT INTO operation_attempt(attempt_id,operation_id,attempt_number,outcome,admitted_at) VALUES(?,?,?,'pending',?)")

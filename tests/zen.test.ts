@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Zen, zenInput } from '../apps/server/src/models/zen.ts';
 import { OpenRouter } from '../apps/server/src/models/openrouter.ts';
+import { ModelError } from '../apps/server/src/models/json.ts';
 import { parseModelRequest, type ChatMessage } from '../apps/server/src/models/request.ts';
 import type { ModelStreamEvent } from '../apps/server/src/models/stream.ts';
 
@@ -26,6 +27,11 @@ const result = (events: ModelStreamEvent[]) => {
   const event = events.find(event => event.kind === 'result');
   assert.ok(event?.kind === 'result'); return event;
 };
+
+test('Zen connection failures remain retryable after a dropped request', async () => {
+  const adapter = new Zen(async () => { throw new TypeError('fixture disconnect'); });
+  await assert.rejects(() => collect(adapter), error => error instanceof ModelError && error.code === 'connection_lost' && error.retryable);
+});
 
 test('Zen replays native reasoning and interleaved tool calls, retaining exact USD accounting', async () => {
   const reasoning = { id: 'reason-one', type: 'reasoning', summary: [], encrypted_content: 'opaque-native-state' };

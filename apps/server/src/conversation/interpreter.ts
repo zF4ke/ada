@@ -46,8 +46,10 @@ export class ConversationInterpreter extends EventEmitter {
   private running?: Promise<void>;
   private dirty = false;
   private suspended = false;
+  private retryPause?: AbortController;
   constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly work: Pick<WorkCoordinator, 'refresh'>,
-    private readonly retrieval?: Pick<SemanticIndex, 'query'>, private readonly sharedScreen?: { state(): import('../../../../packages/protocol/src/screen-sharing.ts').ScreenShare | null }) { super(); }
+    private readonly retrieval?: Pick<SemanticIndex, 'query'>, private readonly sharedScreen?: { state(): import('../../../../packages/protocol/src/screen-sharing.ts').ScreenShare | null },
+    private readonly retryDelay = (attempt: number) => Math.min(60_000, 500 * 2 ** Math.min(Math.max(attempt - 1, 0), 7))) { super(); }
   kick() {
     if (this.lifetime.signal.aborted || this.suspended) return;
     this.dirty = true;
@@ -89,23 +91,20 @@ export class ConversationInterpreter extends EventEmitter {
         result = await this.models.attempt(job.attemptId!) ?? result;
       }
       this.lifetime.signal.throwIfAborted();
-      if (result.status === 'failed' && result.failure?.toolFailure &&
-        !job.request!.messages.some(message => message.role === 'system' && (message.content === toolCorrection || message.content === missingTool))) {
-        // Persist the correction marker and its request identity before another call.
-        // Restart can resume this request but cannot replenish the correction allowance.
-        await this.correct(job, result.failure.toolFailure);
-        this.emit('change'); return;
+      if (result.status === 'failed' && (result.failure?.toolFailure || result.failure?.code === 'invalid_tool')) {
+        await this.correct(job, result.failure?.toolFailure ?? { kind: 'invalid_tool' }); return;
+      }
+      if (result.status === 'failed' && (result.failure?.retryable ||
+        ['connection_lost', 'incomplete_stream', 'codex_disconnected', 'invalid_stream'].includes(result.failure?.code ?? ''))) {
+        await this.repeat(job); return;
       }
       if (result.status !== 'complete' || !result.tools?.length || !result.continuation) {
-        if ((result.status === 'complete' && !result.tools?.length || result.status === 'failed' && result.failure?.code === 'codex_response') && job.request!.toolChoice === 'required' &&
-          !job.request!.messages.some(message => message.role === 'system' && (message.content === toolCorrection || message.content === missingTool))) {
-          await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(),
-            messages: [...job.request!.messages, { role: 'system', content: missingTool }] });
-          this.emit('change'); return;
+        if ((result.status === 'complete' && !result.tools?.length || result.status === 'failed' && result.failure?.code === 'codex_response') && job.request!.toolChoice === 'required') {
+          await this.repeat(job, missingTool); return;
         }
         console.error(`Interpretation failed: model=${job.request!.model} status=${result.status} failure=${result.failure?.code ?? 'none'} attempt=${job.attemptId ?? 'none'} error=${result.error ?? 'none'}`);
         if (job.request!.model === cliChoice.id) throw new Error('The CLI route cannot call tools, so Ada cannot interpret messages on it. Select an API route for conversation.');
-        if (result.status === 'complete' && !result.tools?.length) throw new Error('This route did not return the required interpretation tool after a retry. Choose another model or provider.');
+        if (result.status === 'complete' && !result.tools?.length) throw new Error('This route did not return the required interpretation tool.');
         throw new Error(`Ada could not finish interpreting this message (model ${job.request!.model}, status ${result.status}${result.failure ? `, ${result.failure.code}` : ''}${result.error ? `: ${result.error}` : ''}).`);
       }
       const commit = result.tools.find(tool => tool.name === 'interpret_input');
@@ -116,7 +115,7 @@ export class ConversationInterpreter extends EventEmitter {
           if (error instanceof Error && error.message === 'invalid_input' && await this.correct(job, {
             kind: 'source-or-knowledge-validation', rejected: commit.arguments, sourceLength: job.content.length,
             spans: spanDiagnostics(job.content, commit.arguments.consequences),
-          })) { this.emit('change'); return; }
+          })) return;
           throw error;
         }
         await this.work.refresh();
@@ -139,20 +138,31 @@ export class ConversationInterpreter extends EventEmitter {
       }
       this.emit('change');
     } catch (error) {
-      if (this.lifetime.signal.aborted) return; // The durable request remains available for recovery.
+      if (this.lifetime.signal.aborted || this.suspended) return; // The durable request remains available for recovery.
       const message = error instanceof Error && error.message === 'conflict' ? 'The task changed while Ada was interpreting this message. Retry with the current task state.' : error instanceof Error ? error.message : 'Interpretation failed.';
       await this.persistence.interpretation('fail', job.commandId, job.attemptId!, message);
       this.emit('change');
     }
   }
   private async correct(job: InterpretationJob, diagnostic: unknown) {
-    if (job.request!.messages.some(message => message.role === 'system' && (message.content === toolCorrection || message.content === missingTool))) return false;
-    await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(),
-      messages: [...job.request!.messages, { role: 'system', content: toolCorrection },
-        { role: 'user', content: JSON.stringify({ toolValidationFailure: diagnostic }) }] });
+    await this.repeat(job, toolCorrection, diagnostic);
     return true;
   }
-  async suspend() { this.suspended = true; await this.running; }
+  private async repeat(job: InterpretationJob, prompt?: string, diagnostic?: unknown) {
+    const prior = job.request!.messages.findIndex(message => message.role === 'system' && (message.content === toolCorrection || message.content === missingTool));
+    const messages = prompt ? job.request!.messages.slice(0, prior < 0 ? undefined : prior) : job.request!.messages;
+    await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(),
+      model: this.models.state().configuration.selected,
+      messages: [...messages, ...(prompt ? [{ role: 'system' as const, content: prompt }] : []),
+        ...(diagnostic === undefined ? [] : [{ role: 'user' as const, content: JSON.stringify({ toolValidationFailure: diagnostic }) }])] });
+    this.emit('change');
+    if (this.suspended) return;
+    this.retryPause = new AbortController();
+    try { await delay(this.retryDelay(job.attemptNumber), undefined,
+      { signal: AbortSignal.any([this.lifetime.signal, this.retryPause.signal]) }); }
+    finally { this.retryPause = undefined; }
+  }
+  async suspend() { this.suspended = true; this.retryPause?.abort(); await this.running; }
   resumeScheduling() { this.suspended = false; this.kick(); }
   async close() { this.lifetime.abort(); await this.running; }
 }

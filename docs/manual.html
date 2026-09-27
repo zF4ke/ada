@@ -86,7 +86,7 @@ npm run package
 <li><strong>Codex:</strong> sign in through Codex, then check the connection in Ada. Choose GPT-6-Astra, GPT-6-Sol or GPT-6-Luna. Ada discovers each exact model through the app-server and preserves your selection for dispatch. All three passed live requests in the verification account; use Test selected model to check a route on your account.</li>
 <li><strong>Zen:</strong> the adapter is implemented, but the tested free Muse Spark route rejects Ada with a client eligibility error. It is not advertised as a working free route. See <a href="#models">model access</a>.</li>
 </ul>
-<p>A saved input remains saved if inference fails. Resolve the connection and retry the failed handling. Do not repeatedly send the same request to compensate for an unavailable model.</p>
+<p>A saved input remains on this PC if the server connection drops. Ada keeps reconnecting and sends queued input with its original identity. The server retries interrupted model calls and unusable output for conversation and tasks, with a delay of up to one minute between attempts. Each model call is recorded separately and may use more tokens or incur another charge. Authentication, quota, and model access errors still need you to fix the route.</p>
 <h3 id="start--find-your-way-around">Find your way around</h3>
 <p>The detached left rail opens Conversation, Tasks, Apps, Memory, Costs and Recovery. Arrow keys, Home and End move through rail controls. Escape returns focus to the main window. The top composer remains available when changing views.</p>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable reference table"><table>
@@ -166,7 +166,9 @@ Start-Process -FilePath $adaNode -WorkingDirectory $adaPackage `
 </code></pre>
 <p>This does not install a Windows service or boot-time startup. Usually opening Ada normally is simpler: it starts or joins the detached server itself. The server enforces one coordinator per data directory. Do not try to solve an existing server/version conflict by deleting its database or launching another copy against the same live files.</p>
 <h3 id="server--update-to-a-new-version">Update to a new version</h3>
-<p>Run the newer <code>Ada-Setup-&lt;version&gt;.exe</code>. Close the Ada window when asked. The installer then stops the running server gracefully (a confirmed local shutdown that preserves notes, tasks and checkpoints), replaces the application files, and finishes. Opening Ada afterwards boots the new server against the same data directory. The database is never replaced; a new server migrates it forward with the same qualification used at startup.</p>
+<p>Run the newer <code>Ada-Setup-&lt;version&gt;.exe</code> and select <strong>Install Ada</strong> in its setup window. If it finds Ada running, choose <strong>Quit desktop</strong> from Ada's tray icon, then select <strong>Try again</strong>. Closing Ada's window only hides it. Setup stops the running server gracefully, copies the new application to a staging folder, and replaces the app directory after copying finishes. It leaves notes, tasks, settings, and checkpoints in the data directory. Select <strong>Open Ada</strong> when setup completes. The new server migrates the existing database at startup.</p>
+<p>An older server may lack the shutdown endpoint. If it runs from another folder, Setup installs Ada and asks you to restart Windows before opening it. If it uses the app folder, restart Windows and run Setup again. Setup never force-stops the server during an update.</p>
+<p>If Windows keeps an old application file locked after an update, Setup still completes. A separate cleanup process retries that exact previous-app backup after Setup closes. Opening the installed Ada retries any remaining previous-app backups. The backup is separate from notes, tasks, and settings.</p>
 <p>If the installer refuses because the server is not answering, close Ada fully and run the Setup again. A manual portable upgrade follows the same order by hand: close the window, stop the server, replace the folder, reopen:</p>
 <pre><code class="language-powershell">$adaPackage = (Resolve-Path '.').Path
 $adaData = Join-Path $env:LOCALAPPDATA 'Ada'
@@ -531,7 +533,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <p>Use one chat for notes, questions and work. Ada interprets each source in context; you do not need a separate notes inbox or command mode.</p>
 <h3 id="conversation--what-the-checkmark-means">What the checkmark means</h3>
 <p>The checkmark means the server committed the original input. It does not mean a model answered or a task finished. A disconnected input remains in the local outbox until acknowledged. Retries keep the same command identity, preventing a lost response from creating another input.</p>
-<p>Thinking is a separate animated row. A failed interpretation exposes a retry action. Tasks have their own status and observed outcomes.</p>
+<p>Thinking is a separate animated row. Ada retries interrupted calls, missing required tools, and invalid tool output until it gets a usable interpretation or you stop the server. Each call has its own usage record and may incur a charge. Other conversation inputs wait behind the one being retried; tasks already running continue separately. Authentication and access failures stay visible for you to resolve. Tasks have their own status and observed outcomes.</p>
 <h3 id="conversation--examples">Examples</h3>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable reference table"><table>
 <thead>
@@ -682,6 +684,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 </tbody>
 </table></div>
 <p>A task waiting for a browser handoff or child task does not keep making model calls just to poll. Failed or uncertain actions remain visible. "Completed" means the task reported observed results, not that the owner approved every design choice.</p>
+<p>If a model call drops or returns no usable tool proposal, Ada keeps retrying that task step with a capped delay. The attempts survive a server restart and are recorded separately, so another try can use more tokens or incur another charge. Stop and Pause interrupt the retry loop. External actions with uncertain outcomes still require reconciliation; Ada does not repeat them blindly.</p>
 <h3 id="work--the-execution-loop">The execution loop</h3>
 <ol>
 <li>Claim the current task revision and prepare applicable context.</li>
@@ -708,6 +711,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <h3 id="models--a-small-explicit-roster">A small explicit roster</h3>
 <p>The OpenRouter roster includes the chosen free default and the owner's affordable paid choices: GLM 5.3 Flash, DeepSeek V4 Flash 0731, Ling 3.0 Flash VL, MiMo V2.6 Pro and Muse Spark 1.3 Contributor. Exact IDs are in <code>packages/protocol/src/models.ts</code>. Availability and prices can change; the picker uses current metadata rather than this guide as a price list.</p>
 <p>The Codex subscription choices are GPT-6-Astra, GPT-6-Sol and GPT-6-Luna. Each choice keeps its own identity, discovered image capability and observed context capacity. Selecting Sol or Luna does not dispatch Astra. An unavailable model stays unavailable even when another model on the same account works.</p>
+<p>The picker stores a reasoning level for each enabled Codex model. Astra and Sol offer Low through Ultra; Luna offers Low through Max. Medium is the default. Ada sends the selected level on each Codex turn. Other model routes keep their provider defaults.</p>
 <p>Enable the models/providers you want, select the default and deliberately choose overrides where offered. Ada never enables a new route simply because another fails. There is no preset spend cap on owner-triggered work. Autonomous initiation is disabled.</p>
 <h3 id="models--reading-the-picker">Reading the picker</h3>
 <p>Rows show maker/provider icons, name, intelligence evidence and input/output prices per million tokens. Prices reflect the configured route, including ranges when necessary. Free, paid, subscription, stale and unknown states are distinct.</p>
@@ -735,8 +739,8 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <td>Direct Responses adapter with native continuation and separate credentials. Protocol fixtures pass; the route left the picker because the free tier only works from inside OpenCode itself and the paid route reports insufficient funds on the tested key. Saved Zen routes migrate to the CLI free route below.</td>
 </tr>
 <tr>
-<td>opencode CLI (not recommended)</td>
-<td>Free Muse Spark through the installed genuine client: Ada writes the prompt and any attached images to a scratch file and runs <code>opencode run</code>, then reads text and usage from its JSON events. Verified live, including image reading. Text and images only: tool calls and native continuation are refused before dispatch, and only read-only inspection (never writes, execution or network) is tolerated inside the run. Requires the opencode client and the Zen key; the free tier only answers pristine official requests, so permission or tool restrictions must not be applied to the sidecar.</td>
+<td>opencode CLI (experimental)</td>
+<td>Free Muse Spark through the installed genuine client. Ada writes a temporary prompt and image files, runs <code>opencode run</code>, then reads JSON output and usage. Text, images and Ada tool proposals work. A live request on 26 September 2026 completed at reported $0, and a second request produced a validated <code>add_numbers</code> proposal with a matching continuation. OpenCode's own built-in tools can run before Ada sees their events, so this route does not provide Ada's usual execution boundary. Requires the installed client, Zen key, and current data-use acceptance.</td>
 </tr>
 <tr>
 <td>Claude / other subscriptions</td>
@@ -747,12 +751,13 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <p>Codex requires a supported signed-in ChatGPT account with the requested model. Its own instruction composition remains part of the route; it is not described as raw API equivalence. An account listed by discovery may still fail inference. Sign in again when Ada reports authentication rejection, then retry. Ada does not export OAuth credentials into guessed private endpoints.</p>
 <p>The <a href="https://learn.chatgpt.com/docs/app-server">official app-server documentation</a> describes model discovery and thread/turn requests. Account discovery supplies Ada's exact available identities; a public model list is not a substitute for checking the signed-in account.</p>
 <p>Zen's published inventory and zero price do not establish third-party client eligibility. Live probing on 26 September 2026 proved the refusal is enforced server-side per client, not per request shape: identical 403s with Ada, Sophia and CLI-copied headers, keyed, keyless, streaming and non-streaming bodies, and registered session ids, while the genuine CLI on the same key and machine succeeded. The server's own message states the free tier only works from inside OpenCode. Copying the client's fingerprint would be misrepresentation, so Ada does not do it. The legitimate paths are the paid OpenRouter contributor route in the roster above, or running the request through the installed opencode client. The implementation reports the rejection without automatic retries or paid substitution.</p>
+<p>The CLI route's post-event built-in check is diagnostic, not a permission gate. A <code>tool_use</code> event arrives after OpenCode has started the action. Use a direct Ada-controlled route for sensitive files or tasks. See <a href="adr/0003-opencode-cli-is-an-experimental-model-route.md">ADR 0003</a> for the trust boundary.</p>
 <h3 id="models--costs">Costs</h3>
 <p>Open <strong>Costs</strong> for today's and total recorded USD, request counts and a model breakdown. Chat, embeddings, checks and failed/interrupted calls can all contribute observed usage. Late accounting updates the existing request instead of creating another charge.</p>
 <p>Unknown and pending charges are excluded from known totals and remain visible. A known zero is different from unknown. Subscription tokens are not converted into an invented dollar amount. Ada's ledger is not your provider's complete account statement.</p>
 <p>Embedding configuration is separate. Meaning indexing can incur its own calls; it is not required for lexical search or basic note retention. Changing embedding configuration creates a new generation rather than mixing incompatible vectors.</p>
 <h3 id="models--failure-handling">Failure handling</h3>
-<p>Malformed streaming frames, unfinished tool arguments, refusals, limits and post-HTTP-200 errors cannot become executable tool proposals. Transient retries are separate recorded attempts. Authentication, quota and eligibility failures have distinct explanations. An interrupted call may have unknown usage even if no usable reply arrived.</p></article>
+<p>Malformed streaming frames, unfinished tool arguments, refusals, limits and post-HTTP-200 errors cannot become executable tool proposals. Conversation and task processing retry dropped connections and unusable output with separate recorded attempts and a capped delay. Another attempt can use more tokens or incur another charge. Authentication, quota and eligibility failures have distinct explanations and may need you to change the route. An interrupted call may have unknown usage even if no usable reply arrived.</p></article>
 <article id="capabilities"><p class="chapter">Chapter 09</p><h2 id="capabilities--tools-screens-and-personal-applications">Tools, screens and personal applications</h2>
 <p><a href="#walkthrough">Guide index</a> | <a href="guide/tool-reference.md">Complete tool reference</a></p>
 <p>Ask for the outcome through chat. Ada chooses structured tools within a task, validates current intent and records their results. Tool availability is not a promise that every website, file format or native application will work.</p>
@@ -809,7 +814,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <p>Retention keeps the configured simple set of recent unpinned points and pinned points. A checkpoint is not encrypted cloud backup. Files outside Ada and provider-held copies are separate.</p>
 <p>Memory restore previews differences and applies compatible older understanding as new revisions. It retains later independent input and current control/deletion markers. Model settings have their own preview and restore operation, so a memory restore does not silently change provider access or charging policy.</p>
 <h3 id="recovery--a-crash-is-different-from-quit-or-stop">A crash is different from Quit or Stop</h3>
-<p>The coordinator has an OS ownership lock. Two launchers cannot both own the same database runtime. The desktop reconnects to a healthy server or performs bounded recovery. Repeated failure is visible rather than an endless restart loop.</p>
+<p>The coordinator has an OS ownership lock. Two launchers cannot both own the same database runtime. Each desktop connection attempt can perform bounded server startup or recovery. If it fails, the desktop shows the disconnection and tries again with a capped delay until it reconnects or you quit.</p>
 <p>Task intent persists independently. Stop is recorded before cancellation and remains in force after restart. An adapter that cannot establish an external outcome leaves an uncertain attempt for reconciliation; recovery does not assume the action never happened.</p>
 <p>The server can outlive the desktop. Closing a pinned panel, hiding the launcher, quitting the client and stopping a task are different operations.</p>
 <h3 id="recovery--ask-ada-to-improve-itself">Ask Ada to improve itself</h3>
@@ -825,6 +830,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <li>Inspect actual server and desktop readiness. Restore the prior version if needed.</li>
 </ol>
 <p>A request to deploy is not evidence of deployment. The accepted package identity, running server and running desktop are checked separately.</p>
+<p>Ada's system instructions are prompt files bundled into the server. A self-change can edit them, but the new text reaches later model calls only after Ada builds and adopts that version. A new direct tool call also needs a schema, validation and dispatch code in the adopted runtime. Verified toolkit programs add actions through <code>toolkit_action</code> without changing the core tool list. These paths need an accessible source checkout; an installed package alone does not contain editable source.</p>
 <h3 id="recovery--two-update-paths">Two update paths</h3>
 <p><strong>Compatible server/desktop modules</strong> switch without changing the database schema. The original launcher loads the selected retained module. Later input and Stops stay in the current database.</p>
 <p><strong>Complete engine packages</strong> include Node, Electron, native dependencies and operational launchers in a separate version directory. Running executables are never overwritten. An external handoff worker waits for the prior coordinator to release ownership, starts the target suspended and validates readiness before work resumes. The open desktop saves its draft before changing executables.</p>
@@ -1001,7 +1007,7 @@ python scripts/build-atlas-viewer.py
 <tr>
 <td>ConversationClient</td>
 <td>Local commands, server receipts, snapshots and event sequence</td>
-<td>Send pending commands, reconcile acknowledgments, replay committed updates and reconnect without creating duplicate source identities.</td>
+<td>Send pending commands, reconcile acknowledgments, replay committed updates and keep reconnecting with a capped delay without creating duplicate source identities.</td>
 </tr>
 <tr>
 <td>Connection management</td>
@@ -1030,7 +1036,7 @@ python scripts/build-atlas-viewer.py
 <p>Canvas 02. Source: <a href="https://github.com/zF4ke/ada/blob/master/apps/server/src/conversation/interpreter.ts">interpreter</a>, <a href="https://github.com/zF4ke/ada/blob/master/apps/server/src/conversation/store.ts">InterpretationStore</a>, <a href="https://github.com/zF4ke/ada/blob/master/packages/protocol/src/interpretation.ts">consequence validation</a>.</p>
 <p>Input is the exact source text, command identity, receipt time and optional targeted task. Preparation adds nearby conversation history, later follow-ups, current task revisions, active holds, retrieved knowledge and current sharing availability. A persisted model request identity allows recovery to inspect the same attempt.</p>
 <p>The model may retrieve more conversation or knowledge, then calls <code>interpret_input</code> with source spans and consequences. The store validates those spans, referenced task revisions and proposed knowledge. It commits the related changes together. Consequences can be quiet notes, tentative interpretations, replies, clarification, task creation or controls. One input can produce several consequences, but a quoted instruction does not become a new owner command merely because a model saw it.</p>
-<p>A failed interpretation leaves the captured source intact and exposes a handling retry. Task execution is independent of serial conversation interpretation. A new conversation topic does not pause already requested work.</p>
+<p>Interrupted model calls and unusable interpretation output produce separate recorded attempts with a capped delay. The captured source stays intact. Authentication and access failures remain visible for correction. Task execution is independent of serial conversation interpretation. A new conversation topic does not pause already requested work.</p>
 <h3 id="components--canonical-knowledge">Canonical knowledge</h3>
 <p>Canvas 03. Source: <a href="https://github.com/zF4ke/ada/blob/master/packages/protocol/src/knowledge.ts">protocol records</a>, <a href="https://github.com/zF4ke/ada/blob/master/apps/server/src/knowledge/store.ts">KnowledgeStore</a>, <a href="https://github.com/zF4ke/ada/blob/master/apps/server/src/knowledge/content.ts">content validation</a>, <a href="https://github.com/zF4ke/ada/blob/master/apps/server/src/knowledge/experience.ts">experience</a>.</p>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable reference table"><table>
@@ -1128,6 +1134,7 @@ python scripts/build-atlas-viewer.py
 </tbody>
 </table></div>
 <p>The coordinator claims eligible work, assembles current context, persists model attempts and receives proposals. It validates tool arguments, admits operations and claims resources. Immediately before dispatch, the store checks current task intent/revision and knowledge freshness. The adapter executes only after that committed check. Observation and continuation updates follow.</p>
+<p>Interrupted or unusable model proposals retry the same task step without a fixed attempt limit. Each attempt has its own result and usage, and the retry schedule survives a server restart. Stop or Pause cancels the running step. Uncertain external tool effects remain subject to reconciliation.</p>
 <p>Stop commits before cancellation. Late results may be retained but cannot resume stopped work. A process ending releases its process lifetime; it does not prove all outside effects were undone. After a crash, a dispatched operation without a known result becomes uncertain and requires reconciliation rather than blind replay.</p>
 <p><code>compact_task_context</code> is available in the normal tool menu. When the request approaches the known context window, the coordinator offers only this tool to obtain a shorter handoff. Earlier operation history remains durable and can be read again. The handoff does not replace canonical task intent, original sources or outcome evidence.</p>
 <h3 id="components--child-tasks-and-toolkit-programs">Child tasks and toolkit programs</h3>
@@ -1160,6 +1167,7 @@ python scripts/build-atlas-viewer.py
 <p>When the schema differs, a fixed forward/reverse plan is evaluated on current checkpoint copies. Retained values, schema identities and both actual packaged runtimes are checked. Live migration occurs under exclusive ownership and commits its receipt with the changes. Reversal refuses data loss, including newer values created after upgrade. Structural preservation/startup checks do not replace evaluation of changed application behavior.</p></article>
 <article id="development"><p class="chapter">Chapter 13</p><h2 id="development--understand-and-change-the-implementation">Understand and change the implementation</h2>
 <p><a href="#walkthrough">Guide index</a> | <a href="#atlas">Architecture atlas</a> | <a href="guide/tool-reference.md">Tool schemas</a></p>
+<p>For a fresh clone or Codex thread on another PC, start with the <a href="guide/desktop-handoff.md">desktop handoff</a>. It identifies the current route boundaries and review findings.</p>
 <h3 id="development--code-ownership">Code ownership</h3>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable reference table"><table>
 <thead>
@@ -1261,11 +1269,10 @@ node dist/tests/evaluate-codex.cjs --live
 node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 </code></pre>
 <p>Live flags spend the selected subscription allowance. No API fallback is implied. Keep each run's initial state, criteria, trace and results, including failures. See <a href="#validation">validation status</a> before generalizing from a passing fixture.</p>
-<h3 id="development--repository-workflow">Repository workflow</h3>
 <h3 id="development--rebuild-the-manual-and-diagrams">Rebuild the manual and diagrams</h3>
 <p>Markdown chapters remain the source for the reading document. Install <code>Markdown==3.8.2</code> for Python, then run <code>python scripts/build-manual-pdf.py</code> to regenerate <code>output/pdf/ada-manual.pdf</code>. The generator creates a cover, contents, cross-chapter links and full-width diagram canvases.</p>
 <p>The <a href="#atlas--rebuild-and-maintain">atlas rebuild instructions</a> cover native draw.io generation and rendering with draw.io Desktop. Update the feature directory, component reference and relevant diagram together when behavior changes. Inspect the generated document in a browser and verify its links; a successful generator exit does not prove a readable layout.</p>
-<h3 id="development--repository-workflow_1">Repository workflow</h3>
+<h3 id="development--repository-workflow">Repository workflow</h3>
 <p>Track specs and remaining work in GitHub Issues. Read <code>docs/agents/issue-tracker.md</code> before operations. Commit verified increments so changes can be reverted. A source-code revert is different from data restore or reversing an external action.</p>
 <h3 id="development--cut-a-versioned-release">Cut a versioned release</h3>
 <ol>
@@ -1278,7 +1285,7 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 <p>The Setup stops a running server gracefully before replacing files and refuses when the server is unresponsive, so an upgrade either completes or leaves the previous install untouched. Downgrades are reinstalls of an older Setup; a newer database may need its checkpoint to restore.</p></article>
 <article id="validation"><p class="chapter">Chapter 14</p><h2 id="validation--verification-and-remaining-limits">Verification and remaining limits</h2>
 <p><a href="#walkthrough">Guide index</a> | <a href="https://github.com/zF4ke/ada/issues/34">GitHub acceptance</a></p>
-<p>This is a development build with substantial working capability, not a declaration that every original acceptance condition is complete. Last verification recorded here: 26 September 2026.</p>
+<p>This is a development build with substantial working capability, not a declaration that every original acceptance condition is complete. Last verification recorded here: 27 September 2026.</p>
 <h3 id="validation--verified-in-the-current-implementation">Verified in the current implementation</h3>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable reference table"><table>
 <thead>
@@ -1290,11 +1297,15 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 <tbody>
 <tr>
 <td>Runtime invariants</td>
-<td>TypeScript passes; all 235 runtime tests pass with concurrency 4</td>
+<td>TypeScript and the build pass. The current full run passed 274 of 275 tests with concurrency 4. The Windows input test could not acquire a safe foreground target on this PC; its isolated rerun reported no capturable foreground window. The 104 focused retry tests passed.</td>
 </tr>
 <tr>
 <td>Subscription choices</td>
 <td>Live Sol and Luna structured response checks passed; exact selection, model availability and rejection of provider substitution have protocol coverage</td>
+</tr>
+<tr>
+<td>OpenCode CLI</td>
+<td>The genuine 1.18.32 client completed a live free Muse Spark request at reported $0 and produced one validated Ada tool proposal; an unwanted answer preamble shows exact text is not guaranteed</td>
 </tr>
 <tr>
 <td>Conversation and learning</td>
@@ -1322,11 +1333,11 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 </tr>
 <tr>
 <td>Packaged UI</td>
-<td>Layout, keyboard navigation, reduced motion, drafts, panel dismissal, source history and processing checks pass</td>
+<td>Earlier desktop smoke covers drafts, file path drop, focus hiding, pinning, recorded shortcuts, and message dismissal. In the current packaged run, both shared warning alignment checks passed. The broader layout script has not completed.</td>
 </tr>
 <tr>
-<td>Final packaged smoke</td>
-<td>Native loading, capture, draft reload, dismissal, relaunch, detached server, server crash recovery, task Stop/Continue and renderer isolation pass on the final documentation build</td>
+<td>Earlier packaged smoke</td>
+<td>Native loading, capture, draft reload, dismissal, relaunch, detached server, server crash recovery, task Stop/Continue and renderer isolation passed on a prior build</td>
 </tr>
 <tr>
 <td>Accessibility</td>
@@ -1344,11 +1355,12 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 </table></div>
 <p>The UI-cycle run used a 1440x900 logical display at 200% scaling and 120 Hz. Its 24.819-second total is an observation, not a compositor benchmark or an accepted latency target. Model runs are stochastic; seeds identify fixture variants, not deterministic provider output.</p>
 <p>The final desktop smoke first exposed an outdated test assertion expecting seven logos in total. The picker has seven model rows plus the provider connection. The test now verifies a loaded maker logo in every row and a loaded provider logo separately; the complete rerun passed. This was a test expectation correction, not a removed assertion or a product rendering change. See the <a href="#review">review record</a> for the independently reviewed scope.</p>
-<p>The subsequent Sol/Luna update expands the picker to nine model rows. The updated packaged smoke checks all three subscription names and each row's loaded maker logo. The layout rerun exposed a test race at the floating application's pin control: its state changes after native IPC resolves. The assertion now waits for that result and also checks the actual native <code>isAlwaysOnTop</code> state. The full packaged layout rerun passed.</p>
-<p>The replacement documentation has 13 native draw.io canvases and a 15-chapter linked HTML manual. Diagram exports were visually inspected; local links, source references, connector identities, manual anchors/images, and the explorer's navigation/zoom/pan controls were checked. These checks do not substitute for the owner's assessment of usefulness.</p>
+<p>The subsequent Sol/Luna update expands the picker to nine model rows. The updated packaged smoke checks all three subscription names and each row's loaded maker logo. A previous layout rerun exposed a test race at the floating application's pin control: its state changes after native IPC resolves. The assertion now waits for that result and also checks the actual native <code>isAlwaysOnTop</code> state. That earlier packaged layout rerun passed.</p>
+<p>The documentation has 13 native draw.io canvases and a designed PDF manual. Diagram exports were visually inspected; local links, source references and connector identities were checked. These checks do not substitute for the owner's assessment of usefulness.</p>
 <h3 id="validation--still-open">Still open</h3>
 <ul>
 <li><strong>Zen eligibility:</strong> the tested free Muse Spark endpoint returns 403 / FreeTierError. A protocol implementation is not proof of permission or working access. The historical Sophia setup has not established a currently working direct Ada route.</li>
+<li><strong>CLI execution boundary:</strong> the free OpenCode CLI route works for inference and Ada tool proposals, but its built-in tools can run before Ada receives their events. The route remains experimental. See <a href="adr/0003-opencode-cli-is-an-experimental-model-route.md">ADR 0003</a>.</li>
 <li><strong>Live OpenRouter account tests:</strong> configuration and protocol fixtures are complete, but live inference/tool continuation/paid embedding verification is not established in the verification environment.</li>
 <li><strong>Windows hardware matrix:</strong> mixed-DPI/multiple monitors, hardware sleep/resume, IME behavior and extended native resource soak are not certified by renderer checks or this single display.</li>
 <li><strong>Motion comparison and budgets:</strong> the current native bounds spring works in the tested cases. A fixed shaped-host alternative has not won a measured A/B comparison; it also loses native rounded corners. Representative performance budgets still need a frozen baseline.</li>
@@ -1359,8 +1371,7 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 <h3 id="validation--reading-evidence">Reading evidence</h3>
 <p><code>tmp/</code> contains local traces and screenshots and is not source-controlled. Reproducible fixtures and runners are checked in. Important retained runs include:</p>
 <ul>
-<li><code>tmp/final-runtime-tests.txt</code>: 231 passing runtime tests.</li>
-<li><code>tmp/current-runtime-tests.txt</code>: 254 passing tests, including server shutdown, Zen refusal mapping, the contributor roster, the CLI text, image and tool-block route, and embedding short-batch recovery.</li>
+<li>The 27 September <code>node --test --test-concurrency=4 dist/tests/*.test.cjs</code> run passed 274 of 275 tests. The failed Windows input test rejected interaction while a button or modifier appeared held. Its isolated rerun rejected interaction because no capturable foreground window was available. The 104 focused retry tests passed separately. Older retained logs in <code>tmp/</code> show their own earlier counts.</li>
 <li><code>tmp/evaluations/codex-model-choices.json</code>: successful Sol and Luna requests with subscription accounting and exact route identities.</li>
 <li><code>tmp/simulations/cd3ca5a1-55c1-44c9-bde5-8a523d1570e7</code>: ten live cases.</li>
 <li><code>tmp/simulations/8ba6a9e3-b219-431b-ae36-b4fedaecfe1d</code>: ambiguous control across two tasks.</li>

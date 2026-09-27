@@ -11,6 +11,7 @@ import type { Persistence } from '../persistence.ts';
 import type { ModelService } from '../models/service.ts';
 import type { ChatMessage } from '../models/request.ts';
 import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
+import { ModelError } from '../models/json.ts';
 import type { Task, TaskCommand, TaskClaim, Resource } from '../../../../packages/protocol/src/work.ts';
 import { LocalTools, workTools } from './tools.ts';
 import { knowledgeTools, knowledgeWriteTool, consolidationTool, contextToolNames } from '../knowledge/tools.ts';
@@ -36,6 +37,12 @@ type Continuation = {
 };
 type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state' | 'contextWindow'>>;
 
+export function retryableModelResult(result: ModelAttempt) {
+  if (result.status === 'complete') return !result.tools?.length;
+  return result.status === 'failed' && (Boolean(result.failure?.retryable) || Boolean(result.failure?.toolFailure) ||
+    ['codex_response', 'connection_lost', 'incomplete_stream', 'codex_disconnected', 'invalid_tool', 'invalid_stream'].includes(result.failure?.code ?? ''));
+}
+
 function continuation(task: Task): Continuation | undefined {
   const state = task.continuation as Partial<Continuation> | null;
   return state?.version === 1 && typeof state.step === 'string' && Array.isArray(state.messages) && (state.stage === 'model' || state.stage === 'tools') ? state as Continuation : undefined;
@@ -50,7 +57,7 @@ export class WorkCoordinator extends EventEmitter {
   private suspended = false;
   private failure?: Error;
   constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly tools: LocalTools,
-    private readonly concurrency = 4, private readonly retryDelay = (number: number) => 500 * 2 ** (number - 1) + Math.floor(Math.random() * 250),
+    private readonly concurrency = 4, private readonly retryDelay = (number: number) => Math.min(60_000, 500 * 2 ** Math.min(number - 1, 7)) + Math.floor(Math.random() * 250),
     private readonly retrieval?: Pick<SemanticIndex, 'query'>, private readonly images?: ImageInspector) { super(); }
 
   async initialize() {
@@ -81,9 +88,13 @@ export class WorkCoordinator extends EventEmitter {
         }
         if (attempt.outcome !== 'uncertain' || attempt.adapter !== 'model') continue;
         const result = await this.models.attempt(attempt.id);
-        if (result && result.status !== 'running') await this.persistence.work('observe', {
-          id: randomUUID(), attemptId: attempt.id, outcome: result.status === 'complete' ? 'succeeded' : 'failed', released: true, result,
-        });
+        if (result && result.status !== 'running') {
+          const retry = retryableModelResult(result);
+          await this.persistence.work('observe', {
+            id: randomUUID(), attemptId: attempt.id, outcome: retry ? 'failed' : result.status === 'complete' ? 'succeeded' : 'failed', released: true, result,
+            ...(retry ? { retryAt: new Date(Date.now() + Math.max(result.failure?.retryAfterMs ?? 0, this.retryDelay(attempt.number))).toISOString() } : {}),
+          });
+        }
         // Missing model records may precede dispatch or follow an unrecorded request. Keep the uncertainty.
       }
     }
@@ -227,7 +238,13 @@ export class WorkCoordinator extends EventEmitter {
     if (!attempt) attempt = (await this.persistence.work('admit', claim, { id: randomUUID(), effectKey: key, adapter: 'model', request, resources: [] }, randomUUID())).attempt;
     const admittedRequest = attempt.request as typeof request;
     let result = attempt.result as ModelAttempt | null;
-    while (attempt.outcome === 'pending') {
+    while (attempt.outcome === 'pending' || attempt.outcome === 'failed' && attempt.retryAt && result && retryableModelResult(result)) {
+      if (attempt.outcome === 'failed') {
+        const eligibleAt = Date.parse(attempt.retryAt!);
+        while (Date.now() < eligibleAt) await delay(Math.min(60_000, eligibleAt - Date.now()), undefined, { signal });
+        attempt = (await this.persistence.work('retry', claim, attempt.id, randomUUID())).attempt;
+        result = null;
+      }
       try {
         await this.persistence.work('markSent', claim, attempt.id); signal.throwIfAborted();
         result = await this.models.invoke({ ...admittedRequest, id: attempt.id }, signal);
@@ -238,16 +255,14 @@ export class WorkCoordinator extends EventEmitter {
       } catch (error) {
         result = { id: attempt.id, model: task.model, startedAt: attempt.admittedAt, endedAt: new Date().toISOString(),
           status: signal.aborted ? 'interrupted' : 'failed', text: '', usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' },
-          error: error instanceof Error ? error.message : 'Model dispatch failed.' };
+          error: error instanceof Error ? error.message : 'Model dispatch failed.',
+          ...(!signal.aborted && error instanceof ModelError ? { failure: { code: error.code, retryable: error.retryable, ...(error.retryAfterMs === undefined ? {} : { retryAfterMs: error.retryAfterMs }) } } : {}) };
       }
-      const retry: boolean = !signal.aborted && result.status === 'failed' && Boolean(result.failure?.retryable) && attempt.number < 3;
+      const retry: boolean = !signal.aborted && retryableModelResult(result);
       const wait: number = retry ? Math.max(result.failure?.retryAfterMs ?? 0, this.retryDelay(attempt.number)) : 0;
-      attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: result.status === 'complete' ? 'succeeded' : signal.aborted ? 'cancelled' : 'failed',
+      attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: retry ? 'failed' : result.status === 'complete' ? 'succeeded' : signal.aborted ? 'cancelled' : 'failed',
         result, released: true, ...(retry ? { retryAt: new Date(Date.now() + wait).toISOString() } : {}) });
       if (!retry) break;
-      const eligibleAt = Date.parse(attempt.retryAt!);
-      while (Date.now() < eligibleAt) await delay(Math.min(60_000, eligibleAt - Date.now()), undefined, { signal });
-      attempt = (await this.persistence.work('retry', claim, attempt.id, randomUUID())).attempt;
     }
     signal.throwIfAborted();
     if (attempt.outcome !== 'succeeded' || !result?.continuation) {

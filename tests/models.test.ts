@@ -384,7 +384,7 @@ test('closing during route admission prevents a new provider request after shutd
   } finally { release(); await service.close(); await persistence.close(); await removeTemporary(directory); }
 });
 
-test('conversation corrects one rejected proposal, retains both costs, and never executes a partial batch', async () => {
+test('conversation keeps correcting rejected proposals with recorded costs and no partial execution', async () => {
   for (const correctionSucceeds of [true, false]) {
     const directory = await mkdtemp(join(tmpdir(), 'Ada models '));
     const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
@@ -415,18 +415,19 @@ test('conversation corrects one rejected proposal, retains both costs, and never
       const deadline = Date.now() + 5000;
       for (;;) {
         const handling = await persistence.interpretation('get', commandId);
-        if (handling?.status === (correctionSucceeds ? 'handled' : 'failed')) break;
+        if (correctionSucceeds ? handling?.status === 'handled' : calls >= 3) break;
         if (Date.now() > deadline) throw new Error('Correction did not reach its terminal state.');
         await new Promise(resolve => setTimeout(resolve, 10));
       }
-      assert.equal(calls, 2); assert.equal(attempts.size, 2);
-      assert.equal([...attempts.values()].reduce((sum, value) => sum + (value.usage.cost ?? 0), 0), .002);
+      if (!correctionSucceeds) await interpreter.suspend();
+      assert.equal(calls, correctionSucceeds ? 2 : 3); assert.equal(attempts.size, calls);
+      assert.equal([...attempts.values()].reduce((sum, value) => sum + (value.usage.cost ?? 0), 0), calls * .001);
       const first = [...attempts.values()][0]!;
       assert.equal(first.status, 'failed'); assert.equal(first.failure?.toolFailure?.kind, 'schema'); assert.equal(first.tools, undefined);
       assert.deepEqual((await persistence.modelAttempt(first.id))?.failure, first.failure);
       assert.equal((await persistence.work('snapshot')).tasks.length, 0);
       interpreter.kick(); await interpreter.close();
-      assert.equal(calls, 2, 'A second validation failure does not start an automatic retry loop.');
+      assert.equal(calls, correctionSucceeds ? 2 : 3);
     } finally { await interpreter.close(); await service.close(); await persistence.close(); await removeTemporary(directory); }
   }
 });
@@ -438,4 +439,9 @@ test('provider retry guidance is exposed without performing a hidden transport r
   assert.equal(calls, 1);
   const quota = new OpenRouter(async () => new Response('', { status: 429 }));
   await assert.rejects(() => collect(quota), error => error instanceof ModelError && !error.retryable);
+});
+
+test('OpenRouter connection failures remain retryable after a dropped request', async () => {
+  const adapter = new OpenRouter(async () => { throw new TypeError('fixture disconnect'); });
+  await assert.rejects(() => collect(adapter), error => error instanceof ModelError && error.code === 'connection_lost' && error.retryable);
 });
