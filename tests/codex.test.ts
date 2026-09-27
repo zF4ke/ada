@@ -275,6 +275,25 @@ if(m.id===8 && m.result) send({method:'turn/completed',params:{threadId:'thread'
   }
 });
 
+test('Codex rejects an empty response when Ada requires a tool', async () => {
+  const f = await fixture(ready + `
+if(m.method==='turn/start') {
+ const request=JSON.parse(m.params.input[0].text);
+ if(request.toolChoice!=='required') process.exit(4);
+ send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}});
+ reply(m,{turn:{id:'turn'}});
+ send({id:7,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'proposal',tool:'ada_response',arguments:{text:'Plain answer',actions:[]}}});
+}
+if(m.id===7) send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});`);
+  try {
+    await f.client.initialize();
+    const adapter = new CodexProposals(f.directory, async () => f.client);
+    const tool = { type: 'function' as const, function: { name: 'interpret_input', description: 'Interpret', parameters: { type: 'object', properties: { consequences: { type: 'array' } }, required: ['consequences'] } } };
+    const run = async () => { for await (const _event of adapter.chat({ messages: [{ role: 'user', content: 'Fixture' }], tools: [tool], toolChoice: 'required' }, new AbortController().signal)) {} };
+    await assert.rejects(run, /valid Ada response/);
+  } finally { await f.close(); }
+});
+
 test('Codex authentication and transient failures remain distinguishable without retaining provider secrets', () => {
   const code = codexErrorCode({ codexErrorInfo: 'other', message: 'unexpected status 401 Unauthorized: Incorrect API key provided: fixture-secret' });
   const error = codexTurnError(code);

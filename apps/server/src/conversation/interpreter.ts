@@ -1,5 +1,6 @@
 import writing from '../../../../resources/prompts/writing.md';
 import toolCorrection from '../../../../resources/prompts/tool-correction.md';
+import missingTool from '../../../../resources/prompts/missing-tool.md';
 import instructions from '../../../../resources/prompts/conversation.md';
 import identity from '../../../../resources/prompts/identity.md';
 import { EventEmitter } from 'node:events';
@@ -89,16 +90,22 @@ export class ConversationInterpreter extends EventEmitter {
       }
       this.lifetime.signal.throwIfAborted();
       if (result.status === 'failed' && result.failure?.toolFailure &&
-        !job.request!.messages.some(message => message.role === 'system' && message.content === toolCorrection)) {
+        !job.request!.messages.some(message => message.role === 'system' && (message.content === toolCorrection || message.content === missingTool))) {
         // Persist the correction marker and its request identity before another call.
         // Restart can resume this request but cannot replenish the correction allowance.
         await this.correct(job, result.failure.toolFailure);
         this.emit('change'); return;
       }
       if (result.status !== 'complete' || !result.tools?.length || !result.continuation) {
+        if ((result.status === 'complete' && !result.tools?.length || result.status === 'failed' && result.failure?.code === 'codex_response') && job.request!.toolChoice === 'required' &&
+          !job.request!.messages.some(message => message.role === 'system' && (message.content === toolCorrection || message.content === missingTool))) {
+          await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(),
+            messages: [...job.request!.messages, { role: 'system', content: missingTool }] });
+          this.emit('change'); return;
+        }
         console.error(`Interpretation failed: model=${job.request!.model} status=${result.status} failure=${result.failure?.code ?? 'none'} attempt=${job.attemptId ?? 'none'} error=${result.error ?? 'none'}`);
         if (job.request!.model === cliChoice.id) throw new Error('The CLI route cannot call tools, so Ada cannot interpret messages on it. Select an API route for conversation.');
-        if (result.status === 'complete' && !result.tools?.length) throw new Error('This model answered without the tool Ada needs to interpret messages. Choose another model or provider.');
+        if (result.status === 'complete' && !result.tools?.length) throw new Error('This route did not return the required interpretation tool after a retry. Choose another model or provider.');
         throw new Error(`Ada could not finish interpreting this message (model ${job.request!.model}, status ${result.status}${result.failure ? `, ${result.failure.code}` : ''}${result.error ? `: ${result.error}` : ''}).`);
       }
       const commit = result.tools.find(tool => tool.name === 'interpret_input');
@@ -139,7 +146,7 @@ export class ConversationInterpreter extends EventEmitter {
     }
   }
   private async correct(job: InterpretationJob, diagnostic: unknown) {
-    if (job.request!.messages.some(message => message.role === 'system' && message.content === toolCorrection)) return false;
+    if (job.request!.messages.some(message => message.role === 'system' && (message.content === toolCorrection || message.content === missingTool))) return false;
     await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(),
       messages: [...job.request!.messages, { role: 'system', content: toolCorrection },
         { role: 'user', content: JSON.stringify({ toolValidationFailure: diagnostic }) }] });

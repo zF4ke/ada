@@ -7,6 +7,7 @@ import { EmbeddingSettings } from './embedding-settings.tsx';
 import { Disclosure, panelSpring } from './design-system/disclosure.tsx';
 import { Panel } from './design-system/panel.tsx';
 import { SelectField } from './design-system/select.tsx';
+import { selectModelRoute } from './model-selection.ts';
 import './models.css';
 
 const price = (value: number | null) => value === null ? 'Unknown' : value === 0 ? '$0' : `$${(value * 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 4 })}`;
@@ -90,14 +91,10 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
   function close() { toggle(false); trigger.current?.focus(); }
   async function select(id: string) {
     if (!state || busy) return;
-    const metadata = state.catalog.find(model => model.id === id);
-    const endpoint = metadata?.endpoints[0];
-    if (!endpoint && !state.configuration.routes.some(route => route.model === id)) { setError(metadata?.error ?? 'Refresh model information before selecting this route.'); return; }
-    const choice = modelChoices.find(model => model.id === id)!;
     await action(async () => {
-      const current = state.configuration;
-      const routes = current.routes.some(route => route.model === id) ? current.routes : [...current.routes, { model: id, providers: [endpoint!.provider], charging: isCodexModel(id) ? 'subscription' as const : choice.free ? 'free' as const : 'paid' as const }];
-      setState(await window.ada.configureModels({ ...current, selected: id, routes }));
+      const result = await selectModelRoute(state, id, () => window.ada.models(true), configuration => window.ada.configureModels(configuration));
+      setState(result.state);
+      if (result.error) setError(result.error);
     });
   }
   function recordShortcut(event: React.KeyboardEvent<HTMLButtonElement>) {

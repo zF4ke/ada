@@ -264,6 +264,35 @@ for (const corrected of [true, false]) test(`a rejected source span gets one cor
   } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
 });
 
+for (const firstStatus of ['complete', 'failed'] as const) for (const suppliesTool of [true, false]) test(`a missing interpretation tool gets one recorded retry: status=${firstStatus} recovered=${suppliesTool}`, async () => {
+  const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
+  const source = input('Keep this note.');
+  let calls = 0;
+  const models = {
+    state: () => ({ configured: true, configuration: defaultConfiguration(), catalog: [], embeddingMetadata: null, liveVerified: [] }),
+    attempt: async () => undefined,
+    invoke: async (raw: unknown): Promise<ModelAttempt> => {
+      const request = parseModelRequest(raw); calls++;
+      assert.equal(request.toolChoice, 'required');
+      if (calls > 1) assert.ok(request.messages.some(message => String(message.content).includes('previous response did not call a tool')));
+      const tool = { id: randomUUID(), name: 'interpret_input', arguments: { consequences: [{ kind: 'note', meaning: source.content, ...evidence(source.content) }] } };
+      const tools = calls === 2 && suppliesTool ? [tool] : [];
+      return { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: calls === 1 ? firstStatus : 'complete',
+        ...(calls === 1 && firstStatus === 'failed' ? { failure: { code: 'codex_response', retryable: false } } : {}), text: tools.length ? '' : 'I will keep this note.',
+        usage: { inputTokens: 1, outputTokens: 1, cost: 0, accounting: 'observed' }, tools,
+        continuation: { role: 'assistant', content: tools.length ? null : 'I will keep this note.', ...(tools.length ? { tool_calls: [{ id: tool.id, type: 'function', function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } }] } : {}) } };
+    },
+  };
+  const interpreter = new ConversationInterpreter(persistence, models, { refresh: async () => {} });
+  try {
+    await persistence.accept(source); interpreter.kick();
+    await until(async () => !['pending', 'interpreting'].includes((await persistence.interpretation('get', source.commandId))!.status));
+    assert.equal((await persistence.interpretation('get', source.commandId))?.status, suppliesTool ? 'handled' : 'failed');
+    assert.equal(calls, 2);
+    assert.equal((await persistence.knowledge('input', source.commandId))?.interpretations.length, suppliesTool ? 1 : 0);
+  } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
+});
+
 test('upgrading source-only history preserves receipts without executing old requests', async () => {
   const dir = await directory(), path = join(dir, 'ada.sqlite');
   const previous = new Database(path);

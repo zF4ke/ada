@@ -12,7 +12,7 @@ import type { ChatMessage, ToolSchema } from '../models/request.ts';
 import type { CodexEffort } from '../../../../packages/protocol/src/models.ts';
 import type { ModelStreamEvent } from '../models/stream.ts';
 
-type Request = { model?: string; effort?: CodexEffort; messages: ChatMessage[]; tools?: ToolSchema[] };
+type Request = { model?: string; effort?: CodexEffort; messages: ChatMessage[]; tools?: ToolSchema[]; toolChoice?: 'required' };
 type Response = { text: string; actions: { name: string; arguments: Record<string, unknown> }[] };
 
 /** Codex only proposes. Ada's existing admission and execution journal owns every effect. */
@@ -37,7 +37,7 @@ export class CodexProposals {
     const images: CodexInput[] = [], temporary: string[] = [];
     const validators = new Map((request.tools ?? []).map(tool => [tool.function.name, new Ajv({ strict: false }).compile(tool.function.parameters)]));
     const bridge: ToolSchema = { type: 'function', function: { name: 'ada_response', description: 'Return the next assistant response and proposed Ada actions. This does not execute them.', parameters: {
-      type: 'object', properties: { text: { type: 'string' }, actions: { type: 'array', items: { type: 'object', properties: {
+      type: 'object', properties: { text: { type: 'string' }, actions: { type: 'array', ...(request.toolChoice === 'required' ? { minItems: 1 } : {}), items: { type: 'object', properties: {
         name: { type: 'string' }, arguments: { type: 'object' },
       }, required: ['name', 'arguments'], additionalProperties: false } } }, required: ['text', 'actions'], additionalProperties: false,
     } } };
@@ -46,7 +46,7 @@ export class CodexProposals {
       const started = await session.start(cwd, instructions, [bridge], async (_name, args) => {
         signal.throwIfAborted();
         const candidate = args as Response;
-        if (response || candidate.actions.some(action => !validators.get(action.name)?.(action.arguments))) {
+        if (response || request.toolChoice === 'required' && !candidate.actions.length || candidate.actions.some(action => !validators.get(action.name)?.(action.arguments))) {
           invalid = true; throw new Error('Invalid or repeated response.');
         }
         response = structuredClone(candidate);
@@ -78,7 +78,7 @@ export class CodexProposals {
         messages.push({ role, content: Array.isArray(content) ? parts : content, ...(tool_calls ? { tool_calls } : {}), ...(tool_call_id ? { tool_call_id } : {}), ...(refusal ? { refusal } : {}) });
       }
       signal.throwIfAborted();
-      const turn = await session.run([{ type: 'text', text: JSON.stringify({ messages, tools: request.tools ?? [] }) }, ...images], request.effort ?? 'medium');
+      const turn = await session.run([{ type: 'text', text: JSON.stringify({ messages, tools: request.tools ?? [], ...(request.toolChoice ? { toolChoice: request.toolChoice } : {}) }) }, ...images], request.effort ?? 'medium');
       if (turn.contextWindow) this.observedCapacity(turn.contextWindow, model);
       yield { kind: 'usage', usage: { inputTokens: turn.usage.inputTokens, outputTokens: turn.usage.outputTokens, cost: null, accounting: 'unknown', billing: 'subscription' } };
       signal.throwIfAborted();
