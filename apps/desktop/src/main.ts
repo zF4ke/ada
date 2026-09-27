@@ -143,6 +143,7 @@ async function main() {
   });
   ipcMain.handle('ada:model-attempt', (event, id: string) => { guard(event); return conversation.modelRequest(`/attempt?id=${encodeURIComponent(id)}`); });
   ipcMain.handle('ada:model-cancel', (event, id: string) => { guard(event); return conversation.modelRequest('/cancel', id, true); });
+  ipcMain.handle('ada:task-answer', (event, id: string, revision: number, questionId: string, answer: import('../../../packages/protocol/src/questions.ts').OwnerAnswer) => { guard(event); return conversation.answerTask(id, revision, questionId, answer); });
   ipcMain.handle('ada:task-control', (event, id: string, revision: number, kind: 'stop' | 'pause' | 'resume') => { guard(event); return conversation.controlTask(id, revision, kind); });
   ipcMain.handle('ada:task-browser', (event, id: string) => { guard(event); return conversation.showTaskBrowser(id); });
   conversation.on('state', state => { if (!view.isDestroyed()) view.webContents.send('ada:state-change', state); });

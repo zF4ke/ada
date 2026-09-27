@@ -217,3 +217,9 @@ Screen sharing uses the same available-height layout as other panels. Opening it
 Dismissing a conversation turn fades its message and responses together over 180 ms. Keep its height until the exit finishes, then let the native height spring shrink the window. Reduced motion removes the fade and height animation.
 
 Startup uses a muted progress dot and specific loading text. Reserve reconnecting language for a connection that was previously established. Model loading retries automatically and does not display a fallback model as if it were selected.
+
+## Task questions
+
+Keep questions inline in the conversation, with a small heading and a readable question. Use native radio buttons for one choice and checkboxes for several. Options have a quiet selected background, with no extra icon containers or nested cards. Nothing is selected initially. Labels and optional descriptions are clickable together.
+
+Always allow a written answer. Require an answer before enabling Send answer. Show saving and queued states beside the button; keep the entered text after a save failure. Use the conversation's height limit and scrolling for long option lists.

@@ -26,6 +26,35 @@ Ask one concise question needed to continue this task. The question appears in c
       "type": "string",
       "minLength": 1,
       "maxLength": 2000
+    },
+    "mode": {
+      "enum": [
+        "text",
+        "single",
+        "multiple"
+      ]
+    },
+    "options": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 400
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [

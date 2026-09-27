@@ -71,6 +71,27 @@ test('an owner question waits without polling and continues after the answer', a
   } finally { await f.close(); }
 });
 
+test('choice answers resume the waiting model directly with the original goal and context', async () => {
+  let calls = 0;
+  const f = await fixture(async request => {
+    calls++;
+    if (calls === 1) return response(request, [proposal('ask_owner', { question: 'Which theme?', mode: 'single', options: [{ label: 'Dark', description: 'Near-black background.' }, { label: 'Light' }] })]);
+    assert.ok(request.messages.some(message => typeof message.content === 'string' && message.content.includes('Keep the original task goal')));
+    assert.ok(request.messages.some(message => typeof message.content === 'string' && message.content.includes('"selections":["Dark"]')));
+    return response(request, [proposal('finish_task', { summary: 'Used Dark.', files: [], evidence: [] })]);
+  });
+  try {
+    const command = start('Keep the original task goal'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting');
+    const task = (await f.persistence.work('task', command.taskId))!;
+    const question = task.continuation as { ownerQuestionId: string; ownerQuestionMode: string };
+    assert.equal(question.ownerQuestionMode, 'single');
+    await f.work.command({ kind: 'answer', commandId: randomUUID(), taskId: task.id, revision: task.revision, questionId: question.ownerQuestionId, answer: { selections: ['Dark'], text: '' } });
+    await until(async () => (await f.persistence.work('task', task.id))?.status === 'completed');
+    assert.equal(calls, 2); assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
 test('a blocked finish keeps the result and leaves the task available to continue', async () => {
   const f = await fixture(async request => response(request, [proposal('finish_task', {
     outcome: 'blocked', summary: 'The Ada source checkout is unavailable. No color changed.', files: [], evidence: [],

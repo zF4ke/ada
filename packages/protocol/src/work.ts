@@ -1,3 +1,4 @@
+import { parseOwnerAnswer, type OwnerAnswer } from './questions.ts';
 export type TaskIntent = 'run' | 'pause' | 'stop';
 export type TaskStatus = 'ready' | 'running' | 'waiting' | 'recovering' | 'completed' | 'failed' | 'stopped';
 export type Task = {
@@ -10,6 +11,7 @@ export type TaskCommand = { commandId: string } & (
   { kind: 'start'; taskId: string; goal: string; model: string; sourceCommandId?: string;
     parent?: { id: string; revision: number }; dependencies?: string[]; directToolkit?: import('./toolkit.ts').ToolkitAction } |
   { kind: 'stop' | 'pause' | 'resume'; taskId: string; revision: number } |
+  { kind: 'answer'; taskId: string; revision: number; questionId: string; answer: OwnerAnswer } |
   { kind: 'steer'; taskId: string; revision: number; goal: string; dependencies?: string[] }
 );
 export type TaskClaim = { taskId: string; revision: number; generation: string };
@@ -40,4 +42,14 @@ export function parseTaskControl(value: unknown): TaskControl {
   const identity = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
   if (!command || !identity(command.commandId) || !identity(command.taskId) || !Number.isSafeInteger(command.revision) || command.revision < 1 || !['stop', 'pause', 'resume'].includes(command.kind)) throw new Error('Invalid task control.');
   return { commandId: command.commandId, taskId: command.taskId, revision: command.revision, kind: command.kind };
+}
+
+export type TaskAnswer = Extract<TaskCommand, { kind: 'answer' }>;
+export type TaskAction = TaskControl | TaskAnswer;
+export function parseTaskAction(value: unknown): TaskAction {
+  const command = value as TaskAction | null;
+  if (command?.kind !== 'answer') return parseTaskControl(value);
+  const control = parseTaskControl({ ...command, kind: 'resume' });
+  if (typeof command.questionId !== 'string' || !command.questionId.length || command.questionId.length > 200) throw new Error('Invalid question identity.');
+  return { ...control, kind: 'answer', questionId: command.questionId, answer: parseOwnerAnswer(command.answer) };
 }

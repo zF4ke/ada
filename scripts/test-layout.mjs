@@ -50,6 +50,7 @@ const assetHash = createHash('sha256').update('fixture').digest('hex');
 const assetRecord = { recordId: randomUUID(), revisionId: randomUUID(), kind: 'asset', number: 1, origin: 'import', links: [], content: { kind: 'asset', name: 'notes.txt', purpose: 'A saved attachment.', mediaType: 'text/plain', bytes: 7, hash: assetHash } };
 await mkdir(join(directory, 'assets', assetHash.slice(0, 2)), { recursive: true });
 await writeFile(join(directory, 'assets', assetHash.slice(0, 2), assetHash), 'fixture');
+const questionAnswers = [];
 const eventClients = new Set();
 const noteId = randomUUID(), replyId = randomUUID();
 const source = 'Summarize the report and keep the original notes.';
@@ -83,6 +84,16 @@ const server = createServer((request, response) => {
   response.setHeader('Content-Type', 'application/json');
   if (path === '/v1/health') response.end(JSON.stringify({ version: 1, instanceId }));
   else if (path === '/v1/conversation') response.end(JSON.stringify(conversation));
+  else if (path === '/v1/tasks/command' && process.argv.includes('--questions')) {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      const answer = JSON.parse(body); questionAnswers.push(answer);
+      const task = conversation.tasks.find(task => task.id === answer.taskId);
+      task.status = 'ready'; task.revision++; task.continuation = null;
+      for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'task.changed', sequence: ++conversation.sequence, task })}\n\n`);
+      response.end('{}');
+    });
+  }
   else if (path === '/v1/runtime') response.end(JSON.stringify(runtimeRecovery));
   else if (path === '/v1/runtime/restore') {
     let body = ''; request.on('data', chunk => { body += chunk; });
@@ -220,7 +231,43 @@ try {
   page.on("pageerror", error => console.error("Renderer error", error));
   await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
   await page.locator('.model-trigger').waitFor();
-  if (process.argv.includes('--ui-sizing')) {
+  if (process.argv.includes('--questions')) {
+    await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
+    await page.getByRole('button', { name: 'Dismiss all messages' }).click();
+    await page.locator('.conversation-turn').first().waitFor({ state: 'detached' });
+    for (const mode of ['text', 'single', 'multiple']) {
+      const task = { id: randomUUID(), parentId: null, sourceCommandId: null, goal: 'Question fixture', model, intent: 'run', status: 'waiting', revision: 1,
+        generation: null, waitReason: 'Answer needed', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), dependencies: [],
+        continuation: { ownerQuestion: mode === 'text' ? 'What should Ada change?' : 'Which parts should Ada change?', ownerQuestionId: randomUUID(), ownerQuestionMode: mode,
+          ownerQuestionOptions: mode === 'text' ? [] : [{ label: 'Chat', description: 'Message spacing and contrast.' }, { label: 'Memory', description: 'Browsing and saved assets.' }] } };
+      const questionId = task.continuation.ownerQuestionId;
+      conversation.tasks = [task];
+      for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'task.changed', sequence: ++conversation.sequence, task })}\n\n`);
+      const form = page.locator('.task-question'); await form.waitFor();
+      assert.equal(await form.getByRole('button', { name: 'Send answer' }).isDisabled(), true);
+      if (mode === 'text') await form.getByRole('textbox').fill('Keep the background near black.');
+      else if (mode === 'single') {
+        const choices = form.getByRole('radio'); assert.equal(await choices.count(), 2);
+        assert.equal(await choices.first().isChecked(), false);
+        await choices.first().focus(); await page.keyboard.press('ArrowDown');
+        assert.equal(await choices.last().isChecked(), true);
+      } else {
+        await form.getByRole('checkbox').first().check(); await form.getByRole('checkbox').last().check();
+        await form.getByRole('textbox').fill('Start with the chat.');
+      }
+      await mkdir('tmp/desktop', { recursive: true });
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: `tmp/desktop/question-${mode}.png` });
+      await form.getByRole('button', { name: 'Send answer' }).click();
+      await form.waitFor({ state: 'detached' });
+      const answer = questionAnswers.at(-1);
+      assert.equal(answer.questionId, questionId);
+      assert.deepEqual(answer.answer.selections, mode === 'text' ? [] : mode === 'single' ? ['Memory'] : ['Chat', 'Memory']);
+      assert.ok(answer.answer.text || answer.answer.selections.length);
+    }
+    assert.equal(questionAnswers.length, 3);
+    console.log('Free text, radio keyboard control, multiple selections and direct task answers passed.');
+  } else if (process.argv.includes('--ui-sizing')) {
     await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
     assert.match(await page.locator('.model-trigger').innerText(), /Loading models/);
     modelsAvailable = true;

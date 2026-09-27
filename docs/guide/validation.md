@@ -64,3 +64,9 @@ Research notes explain [schema recovery](../research/schema-change-recovery.md),
 Typecheck passed. The packaged `test-layout.mjs --ui-sizing` check covered model-load retry, dismissal before window shrink, screen-picker auto-growth, manual resizing to the window bottom, and asset reveal with missing-file rejection. The screenshot is `tmp/desktop/screen-picker-resize.png`.
 
 The 45-test coordinator, continuity, self-change and task-attention run passed. Added checks cover waiting for an owner answer and bounded memory summaries with separate detail reads. Two focused checks then verified candidate Git history and owner-question notifications. These are fixture checks, not a live-model guarantee that every blocker will produce a useful question.
+
+## Task question forms, 0.4.16
+
+Typecheck passed. The packaged `test-layout.mjs --questions` check covered text answers, radio-button keyboard selection, checkboxes, no default selection, disabled empty submission, and direct answer delivery. Screenshots are in `tmp/desktop/question-{text,single,multiple}.png`.
+
+The initial coordinator, work and task-attention run passed all 43 tests. Seven final question checks passed, covering queued-answer reload, direct continuation, choice validation, idempotent answers and paused questions. Question answers preserve the original task goal and working messages. They do not require a conversation interpretation call.

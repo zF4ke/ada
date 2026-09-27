@@ -318,3 +318,38 @@ test('dispatch and observation write failures preserve ownership and recover wit
     assert.equal(db.prepare('SELECT 1 FROM resource_claim WHERE attempt_id=?').get(attempt.id), undefined);
   } finally { reopened?.close(); db.close(); await f.close(); }
 });
+
+test('question answers preserve task context, validate choices, and deduplicate delivery', async () => {
+  const f = await fixture();
+  try {
+    const started = start('Choose a report format'); f.work.apply(started);
+    const claim = f.work.claim()!;
+    const state = { version: 1, step: randomUUID(), stage: 'model', messages: [{ role: 'user', content: 'Earlier task context' }],
+      ownerQuestion: 'Which formats?', ownerQuestionId: randomUUID(), ownerQuestionMode: 'multiple', ownerQuestionOptions: [{ label: 'PDF' }, { label: 'HTML' }] };
+    const task = f.work.advance(claim, 'waiting', state, state.ownerQuestion);
+    const answer: TaskCommand = { kind: 'answer', commandId: randomUUID(), taskId: task.id, revision: task.revision, questionId: state.ownerQuestionId, answer: { selections: ['PDF', 'HTML'], text: 'Use a dark theme.' } };
+    assert.throws(() => f.work.apply({ ...answer, answer: { selections: ['Unknown'], text: '' } }), /answer/);
+    assert.throws(() => f.work.apply({ ...answer, questionId: randomUUID() }), /question/);
+    const resumed = f.work.apply(answer)[0]!;
+    assert.equal(resumed.status, 'ready'); assert.equal(resumed.goal, started.goal);
+    const continued = resumed.continuation as { ownerQuestion?: string; messages: { content: string }[] };
+    assert.equal(continued.ownerQuestion, undefined);
+    assert.equal(continued.messages[0]!.content, 'Earlier task context');
+    assert.deepEqual(JSON.parse(continued.messages[1]!.content).answer, answer.answer);
+    assert.deepEqual(f.work.apply(answer), [resumed]);
+    assert.throws(() => f.work.apply({ ...answer, commandId: randomUUID() }), /changed/);
+  } finally { await f.close(); }
+});
+
+test('resuming a paused question keeps it waiting for an explicit answer', async () => {
+  const f = await fixture();
+  try {
+    f.work.apply(start('Choose the tint'));
+    const claim = f.work.claim()!;
+    const task = f.work.advance(claim, 'waiting', { version: 1, step: randomUUID(), stage: 'model', messages: [], ownerQuestion: 'Which tint?', ownerQuestionId: randomUUID() }, 'Which tint?');
+    const paused = f.work.apply(command(task, 'pause'))[0]!;
+    const resumed = f.work.apply(command(paused, 'resume'))[0]!;
+    assert.equal(resumed.status, 'waiting'); assert.equal(resumed.waitReason, 'Which tint?');
+    assert.equal(f.work.claim(), undefined);
+  } finally { await f.close(); }
+});

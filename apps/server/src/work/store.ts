@@ -1,3 +1,4 @@
+import { parseOwnerAnswer, taskQuestion } from '../../../../packages/protocol/src/questions.ts';
 import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
@@ -83,7 +84,7 @@ export class WorkStore {
   }
   apply(command: TaskCommand): Task[] {
     if (!command || !uuid(command.commandId) || !uuid(command.taskId)) invalid('Invalid task command identity.');
-    if (!['start', 'steer', 'stop', 'pause', 'resume'].includes(command.kind)) invalid('Unknown task command.');
+    if (!['start', 'steer', 'stop', 'pause', 'resume', 'answer'].includes(command.kind)) invalid('Unknown task command.');
     if (command.kind !== 'start' && (!Number.isSafeInteger(command.revision) || command.revision < 1)) invalid('Invalid task revision.');
     if ((command.kind === 'start' || command.kind === 'steer') && (typeof command.goal !== 'string' || !command.goal.trim() || command.goal.length > 64_000)) invalid('Provide a task goal.');
     return this.db.transaction(() => {
@@ -116,7 +117,16 @@ export class WorkStore {
         // Stop targets the explicit task identity, even if a progress update crossed the click.
         if (task.revision !== command.revision && !(command.kind === 'stop' && command.revision < task.revision)) conflict('The task changed. Refresh its revision before applying control.');
         if (task.status === 'completed' && command.kind !== 'stop') conflict('Completed work requires a new task.');
-        if (command.kind === 'steer') {
+        if (command.kind === 'answer') {
+          const question = taskQuestion(task);
+          if (task.intent !== 'run' || !question || question.id !== command.questionId || this.hasUnreleased(task.id)) return conflict('This question is no longer waiting for an answer.');
+          let answer;
+          try { answer = parseOwnerAnswer(command.answer, question); } catch { return invalid('The answer does not match this question.'); }
+          const state = task.continuation as { messages: unknown[]; ownerQuestion?: string; ownerQuestionId?: string; ownerQuestionMode?: string; ownerQuestionOptions?: unknown[]; offerId?: string; [key: string]: unknown };
+          const { ownerQuestion, ownerQuestionId, ownerQuestionMode, ownerQuestionOptions, offerId, ...continued } = state;
+          changed.push(this.change(task, 'task.answered', { status: 'ready', generation: null, waitReason: null,
+            continuation: { ...continued, step: randomUUID(), messages: [...state.messages, { role: 'user', content: JSON.stringify({ question: question.question, answer }) }] } }));
+        } else if (command.kind === 'steer') {
           if (task.model === 'local/toolkit') conflict('Choose a new application action to change its inputs.');
           if (task.intent !== 'run') conflict('Resume the task explicitly before steering it.');
           if (command.dependencies) this.dependencies(task.id, command.dependencies);
@@ -125,8 +135,9 @@ export class WorkStore {
             status: this.hasUnreleased(task.id) ? 'recovering' : 'ready', waitReason: null,
           }));
         } else if (command.kind === 'resume') {
+          const question = taskQuestion(task);
           changed.push(this.change(task, 'task.resumed', { intent: 'run', generation: null,
-            status: this.hasUnreleased(task.id) ? 'recovering' : 'ready', waitReason: null }));
+            status: this.hasUnreleased(task.id) ? 'recovering' : question ? 'waiting' : 'ready', waitReason: question?.question ?? null }));
         } else {
           const descendants = command.kind === 'stop' ? this.db.prepare(`WITH RECURSIVE owned(id) AS (
             SELECT task_id FROM task WHERE parent_task_id=? UNION ALL SELECT t.task_id FROM task t JOIN owned o ON t.parent_task_id=o.id

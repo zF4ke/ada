@@ -1,3 +1,4 @@
+import { taskQuestion } from '../../../../packages/protocol/src/questions.ts';
 import { useState } from 'react';
 import type { Task, TaskControl } from '../../../../packages/protocol/src/work.ts';
 import type { LocalState } from '../../../../packages/protocol/src/index.ts';
@@ -35,6 +36,7 @@ function TaskRow({ task, controls, onTarget, childrenByParent, depth = 0 }: { ta
       <div className="task-detail">
         {task.goal.includes('\n') && <p>{task.goal}</p>}
         {task.waitReason && <p className="task-wait">{task.waitReason}</p>}
+        {taskQuestion(task) && <TextButton icon="reply" onClick={() => onTarget(task.id)}>Answer in chat</TextButton>}
         {browserOwner && <TextButton icon="window" onClick={() => { void window.ada.showTaskBrowser(task.id).catch(error => setError(error instanceof Error ? error.message : 'Could not open the browser.')); }}>Open browser</TextButton>}
         {Boolean(direct?.directToolkit) && direct?.result?.value?.error && <InlineNotice tone="danger">{direct.result.value.error}</InlineNotice>}
         {ended && result?.summary && <p>{result.summary}</p>}

@@ -160,7 +160,7 @@ function App() {
         void window.ada.dismissAllInputs().catch(() => setError('Could not dismiss messages. Try again.'));
       }} />}</>} />
       {screenSharing.panel}
-      {state?.connection !== 'connected' && <div className="connection-progress" role="status"><span className="loading-dot" aria-hidden="true" />{state?.connection === 'disconnected' ? 'Reconnecting… Your messages are saved.' : 'Starting Ada…'}</div>}
+      {state?.connection !== 'connected' && <div className="connection-progress" role="status"><span className="loading-dot" aria-hidden="true" />{state?.connection === 'disconnected' ? 'Reconnectingâ€¦ Your messages are saved.' : 'Starting Adaâ€¦'}</div>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     </header>
     {!screenSharing.open && !modelsOpen && <AnimatePresence onExitComplete={finishInspection}>
@@ -178,7 +178,7 @@ function App() {
     }}>
       <div className="conversation-content">
       <ol className="messages" aria-label="Conversation">
-        {state && <Conversation snapshot={state.snapshot} dismissed={dismissed} onInspect={inspect} onDismiss={id => {
+        {state && <Conversation controls={state.local.controls} snapshot={state.snapshot} dismissed={dismissed} onInspect={inspect} onDismiss={id => {
           void window.ada.dismissInput(id).catch(() => setError('Could not dismiss this input. Try again.'));
         }} />}
         {state?.local.outbox.filter(entry => !state.snapshot.messages.some(message => message.commandId === entry.command.commandId)).map(entry =>

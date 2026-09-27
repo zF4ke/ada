@@ -1,3 +1,4 @@
+import { parseOwnerQuestion, type OwnerQuestion } from '../../../../packages/protocol/src/questions.ts';
 import writing from '../../../../resources/prompts/writing.md';
 import knowledgeInstructions from '../../../../resources/prompts/knowledge.md';
 import instructions from '../../../../resources/prompts/work.md';
@@ -28,7 +29,7 @@ import { selfChangeToolNames } from '../self-change/tools.ts';
 type Continuation = {
   version: 1; step: string; stage: 'model' | 'tools'; messages: ChatMessage[];
   proposals?: NonNullable<ModelAttempt['tools']>; modelAttemptId?: string;
-  ownerQuestion?: string; blocked?: boolean; resources?: boolean; result?: unknown;
+  ownerQuestion?: string; ownerQuestionId?: string; ownerQuestionMode?: OwnerQuestion['mode']; ownerQuestionOptions?: OwnerQuestion['options']; blocked?: boolean; resources?: boolean; result?: unknown;
   children?: boolean;
   joinChildren?: boolean;
   offerId?: string;
@@ -470,8 +471,8 @@ export class WorkCoordinator extends EventEmitter {
         return;
       }
       if (proposal.name === 'ask_owner' && attempt.outcome === 'succeeded') {
-        const question = proposal.arguments.question as string;
-        await this.advance(claim, 'waiting', { version: 1, step: randomUUID(), stage: 'model', messages, ownerQuestion: question }, question);
+        const question = parseOwnerQuestion(proposal.arguments);
+        await this.advance(claim, 'waiting', { version: 1, step: randomUUID(), stage: 'model', messages, ownerQuestion: question.question, ownerQuestionId: attempt.operationId, ownerQuestionMode: question.mode, ownerQuestionOptions: question.options }, question.question);
         return;
       }
       if (proposal.name === 'finish_task' && attempt.outcome === 'succeeded') {

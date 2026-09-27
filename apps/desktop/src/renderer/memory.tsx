@@ -61,5 +61,5 @@ function MemoryDetail({ id, revision }: { id: string; revision: string }) {
     void window.ada.knowledgeRecord(id, revision).then(value => { if (alive) setRecord(value); }, () => { if (alive) setError('Could not load this record.'); });
     return () => { alive = false; };
   }, [id, revision]);
-  return error ? <InlineNotice tone="danger">{error}</InlineNotice> : record ? <RevisionContent record={record} /> : <p role="status">Loading record…</p>;
+  return error ? <InlineNotice tone="danger">{error}</InlineNotice> : record ? <RevisionContent record={record} /> : <p role="status">Loading recordâ€¦</p>;
 }

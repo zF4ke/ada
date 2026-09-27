@@ -58,6 +58,6 @@ The native process adapter owns the launched process tree with a Windows job. A 
 
 ## Questions during work
 
-A task can call `ask_owner` when a missing answer prevents progress. Ada shows the question in chat, sends a notification and keeps the task waiting without polling the model. Reply to task targets the composer at that task. An answer can steer the existing task. A failed task result remains distinct from a question awaiting an answer.
+A task can call `ask_owner` when a missing answer prevents progress. Ada shows the question in chat, sends a notification and keeps the task waiting without polling the model. Questions support free text, one choice or several choices. Choice questions always accept a written answer too. Send answer saves locally and resumes that task directly, preserving its goal and working context. Reconnection retries the same answer identity. Answer in chat opens the form from the task view. A failed task result remains distinct from a question awaiting an answer.
 
 Self-change candidates have an `ada/change-<id>` Git branch based on the recorded source commit. Staging a passing candidate commits the evaluated changes. This history stays in the source repository for later inspection and diffs. Runtime adoption does not merge that branch into development or automatically incorporate future development commits.

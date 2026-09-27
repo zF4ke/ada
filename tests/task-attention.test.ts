@@ -1,3 +1,4 @@
+import { parseOwnerAnswer, parseOwnerQuestion } from '../packages/protocol/src/questions.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openTaskCount, TaskAttention } from '../apps/desktop/src/task-attention.ts';
@@ -27,4 +28,20 @@ test('owner questions notify once when a task starts waiting', () => {
   const waiting = { ...task('active', 'waiting'), continuation: { ownerQuestion: 'Which tint?' } };
   assert.deepEqual(attention.finished([waiting]), [waiting]);
   assert.deepEqual(attention.finished([waiting]), []);
+});
+
+test('question modes allow custom answers and reject ambiguous or invalid choices', () => {
+  const text = parseOwnerQuestion({ question: 'What should change?' });
+  assert.equal(text.mode, 'text');
+  assert.deepEqual(parseOwnerAnswer({ selections: [], text: ' More contrast ' }, text), { selections: [], text: 'More contrast' });
+  const single = parseOwnerQuestion({ question: 'Theme?', mode: 'single', options: [{ label: 'Dark' }, { label: 'Light' }] });
+  assert.throws(() => parseOwnerAnswer({ selections: ['Dark', 'Light'], text: '' }, single));
+  assert.throws(() => parseOwnerAnswer({ selections: ['Unknown'], text: '' }, single));
+  assert.throws(() => parseOwnerAnswer({ selections: [], text: ' ' }, single));
+  assert.equal(parseOwnerAnswer({ selections: [], text: 'Follow Windows' }, single).text, 'Follow Windows');
+  const multiple = { ...single, mode: 'multiple' as const };
+  assert.equal(parseOwnerAnswer({ selections: ['Dark', 'Light'], text: '' }, multiple).selections.length, 2);
+  assert.throws(() => parseOwnerAnswer({ selections: ['Dark', 'Dark'], text: '' }, multiple));
+  assert.throws(() => parseOwnerQuestion({ question: 'Theme?', mode: 'single', options: [{ label: 'Dark' }, { label: ' dark ' }] }));
+  assert.throws(() => parseOwnerQuestion({ question: 'Theme?', mode: 'single', options: [] }));
 });

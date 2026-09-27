@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { mergeEvent, type Connection, type ConversationEvent, type DesktopState, type Snapshot } from '../../../packages/protocol/src/index.ts';
 import { LocalStateStore } from './local-state.ts';
 import { randomUUID } from 'node:crypto';
-import { parseTaskControl, type TaskControl } from '../../../packages/protocol/src/work.ts';
+import { parseTaskAction, parseTaskControl, type TaskControl } from '../../../packages/protocol/src/work.ts';
 import type { InputKnowledge, KnowledgeNeighborhood } from '../../../packages/protocol/src/knowledge.ts';
 import type { IndexState } from '../../../packages/protocol/src/retrieval.ts';
 
@@ -116,6 +116,14 @@ export class ConversationClient extends EventEmitter {
     if (!this.snapshot.messages.some(message => message.commandId === id)) throw new Error('Unknown saved input.');
     await this.local.change(state => ({ ...state, dismissed: (state.dismissed ?? []).filter(value => value !== id) }));
     this.publish();
+  }
+  async answerTask(id: string, revision: number, questionId: string, answer: import('../../../packages/protocol/src/questions.ts').OwnerAnswer) {
+    const command = parseTaskAction({ commandId: randomUUID(), taskId: id, revision, kind: 'answer', questionId, answer });
+    await this.local.change(state => {
+      if (state.controls?.some(entry => !entry.error && entry.command.kind === 'answer' && entry.command.questionId === questionId)) return state;
+      return { ...state, controls: [...(state.controls ?? []).filter(entry => !entry.error || entry.command.taskId !== id), { command }] };
+    });
+    this.publish(); this.deliverPending();
   }
   async controlTask(id: string, revision: number, kind: TaskControl['kind']) {
     const command = parseTaskControl({ commandId: randomUUID(), taskId: id, revision, kind });
@@ -279,7 +287,7 @@ export class ConversationClient extends EventEmitter {
           if (entry.error) continue;
           const response = await this.request('/v1/tasks/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry.command) });
           if (response.status === 400 || response.status === 409) {
-            await this.local.change(state => ({ ...state, controls: state.controls?.map(pending => pending.command.commandId === entry.command.commandId ? { ...pending, error: 'The task changed. Try the control again.' } : pending) }));
+            await this.local.change(state => ({ ...state, controls: state.controls?.map(pending => pending.command.commandId === entry.command.commandId ? { ...pending, error: entry.command.kind === 'answer' ? 'This question changed before the answer arrived.' : 'The task changed. Try the control again.' } : pending) }));
           } else {
             if (!response.ok) throw new Error('Task control could not be delivered.');
             await this.local.change(state => ({ ...state, controls: state.controls?.filter(pending => pending.command.commandId !== entry.command.commandId) }));

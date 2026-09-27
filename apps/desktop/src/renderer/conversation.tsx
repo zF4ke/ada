@@ -1,6 +1,8 @@
+import { TaskQuestion } from './task-question.tsx';
+import { taskQuestion } from '../../../../packages/protocol/src/questions.ts';
 import { useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import type { Snapshot } from '../../../../packages/protocol/src/index.ts';
+import type { Snapshot, LocalState } from '../../../../packages/protocol/src/index.ts';
 import { Icon, MessageRow } from './design-system/components.tsx';
 import './conversation.css';
 
@@ -15,7 +17,7 @@ function HandlingError({ id, message }: { id: string; message?: string }) {
   return <li className="handling-error"><span role="status">{message}{error && <small>{error}</small>}</span><button disabled={retrying} onClick={() => void retry()}>Retry</button></li>;
 }
 
-export function Conversation({ snapshot, dismissed, onDismiss, onInspect, history = false, onRestore }: { snapshot: Snapshot; dismissed: Set<string>; onDismiss?(id: string): void; onInspect(id: string): void; history?: boolean; onRestore?(id: string): void }) {
+export function Conversation({ snapshot, dismissed, onDismiss, onInspect, history = false, onRestore, controls }: { controls?: LocalState['controls']; snapshot: Snapshot; dismissed: Set<string>; onDismiss?(id: string): void; onInspect(id: string): void; history?: boolean; onRestore?(id: string): void }) {
   const reduced = useReducedMotion();
   return <AnimatePresence initial={false}>{snapshot.messages.filter(message => dismissed.has(message.commandId) === history).map(message => {
     const handling = snapshot.handling?.find(item => item.commandId === message.commandId);
@@ -42,7 +44,6 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
       {!history && handling?.status === 'failed' && <HandlingError id={message.commandId} message={handling.error} />}
     </ol></motion.li>;
   })}
-    {!history && snapshot.tasks?.filter(task => !task.parentId && task.status === 'waiting' && (task.continuation as { ownerQuestion?: string } | null)?.ownerQuestion).map(task =>
-        <li className="task-start-response" key={`question-${task.id}`}><Icon name="conversation" /><span><small>Ada needs your answer</small>{(task.continuation as { ownerQuestion: string }).ownerQuestion}<button className="text-button" onClick={() => void window.ada.targetTask(task.id)}>Reply to task</button></span></li>)}
-</AnimatePresence>;
+    {!history && snapshot.tasks?.filter(task => taskQuestion(task)).map(task =>
+      <TaskQuestion key={taskQuestion(task)!.id} task={task} controls={controls} />)}</AnimatePresence>;
 }

@@ -280,3 +280,14 @@ test('memory pages return bounded summaries and load full records separately', a
     assert.ok(detail.content.kind === 'source' && detail.content.text.length > 2000);
   } finally { await client.dispose(); await server.close(); await removeTemporary(directory); }
 });
+
+test('a queued question answer survives reopening local state', async () => {
+  const directory = await temporary(), path = join(directory, 'input.json');
+  try {
+    const local = new LocalStateStore(path); await local.load();
+    const answer = { kind: 'answer' as const, commandId: randomUUID(), taskId: randomUUID(), revision: 3, questionId: randomUUID(), answer: { selections: ['Chat', 'Memory'], text: 'Keep the draft.' } };
+    await local.change(state => ({ ...state, controls: [{ command: answer }] }));
+    const reopened = new LocalStateStore(path); await reopened.load();
+    assert.deepEqual(reopened.read().controls, [{ command: answer }]);
+  } finally { await removeTemporary(directory); }
+});

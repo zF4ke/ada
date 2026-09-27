@@ -75,6 +75,7 @@ const bridge: DesktopBridge = {
   testModel: id => ipcRenderer.invoke('ada:model-test', id),
   modelAttempt: id => ipcRenderer.invoke('ada:model-attempt', id),
   cancelModel: id => ipcRenderer.invoke('ada:model-cancel', id),
+  answerTask: (id, revision, questionId, answer) => ipcRenderer.invoke('ada:task-answer', id, revision, questionId, answer),
   controlTask: (id, revision, kind) => ipcRenderer.invoke('ada:task-control', id, revision, kind),
   showTaskBrowser: id => ipcRenderer.invoke('ada:task-browser', id),
   subscribe: listener => {

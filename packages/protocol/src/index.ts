@@ -2,7 +2,7 @@ import type { Destination, NavigationState } from './navigation.ts';
 import type { CostSummary } from './costs.ts';
 export const protocolVersion = 1;
 import type { ModelAttempt, ModelConfiguration, ModelState } from './models.ts';
-import type { Task, TaskControl } from './work.ts';
+import type { Task, TaskAction } from './work.ts';
 import type { Handling, HandlingEvent } from './interpretation.ts';
 import type { InputKnowledge, KnowledgeNeighborhood } from './knowledge.ts';
 import type { IndexState } from './retrieval.ts';
@@ -30,7 +30,7 @@ export type Snapshot = { version: 1; sequence: number; messages: InputAcceptedEv
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
 export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number };
 export type PendingInput = { command: InputCommand; error?: string };
-export type LocalState = { version: 1; draft: string; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; shortcut?: string; keepOpen?: boolean; controls?: { command: TaskControl; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
+export type LocalState = { version: 1; draft: string; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; shortcut?: string; keepOpen?: boolean; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
 export type DesktopState = {
   connection: 'connecting' | 'connected' | 'disconnected';
   snapshot: Snapshot;
@@ -100,6 +100,7 @@ export type DesktopBridge = {
   testModel(id: string): Promise<ModelAttempt>;
   modelAttempt(id: string): Promise<ModelAttempt | null>;
   cancelModel(id: string): Promise<void>;
+  answerTask(id: string, revision: number, questionId: string, answer: import('./questions.ts').OwnerAnswer): Promise<void>;
   controlTask(id: string, revision: number, kind: 'stop' | 'pause' | 'resume'): Promise<void>;
   showTaskBrowser(id: string): Promise<void>;
   subscribe(listener: (state: DesktopState) => void): () => void;
