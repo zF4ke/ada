@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm, readdir } from 'node:fs/promises';
 import { join, resolve, dirname, basename } from 'node:path';
 import { tmpdir } from 'node:os';
-import { CodexClient, CodexRpcError, record } from '../apps/server/src/codex/client.ts';
+import { CodexClient, CodexRpcError, record, resolveCodexCommand } from '../apps/server/src/codex/client.ts';
 import { discoverCodex } from '../apps/server/src/codex/discovery.ts';
 import { CodexSession } from '../apps/server/src/codex/session.ts';
 import { CodexProposals } from '../apps/server/src/codex/proposal.ts';
@@ -46,6 +46,17 @@ test('Codex subscription discovery refuses an API account without probing or spe
   const result = await discoverCodex({ request: async method => { methods.push(method); return { account: { type: 'apiKey' } }; } });
   assert.equal(result.account, 'unavailable'); assert.equal(result.listed, false);
   assert.deepEqual(methods, ['account/read']);
+});
+
+test('Codex uses an npm CLI installation when no codex.exe is available', async () => {
+  const installed = join('C:', 'Codex', 'codex.exe'), shim = join('C:', 'npm', 'codex.cmd');
+  const entry = join(dirname(shim), 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
+  const exists = async (path: string) => path === entry;
+  assert.deepEqual(await resolveCodexCommand(installed, [], [shim], process.execPath, exists),
+    { executable: process.execPath, arguments: [entry] });
+  assert.deepEqual(await resolveCodexCommand(installed, [join('C:', 'bin', 'codex.exe')], [shim], process.execPath,
+    async path => path === join('C:', 'bin', 'codex.exe') || path === entry),
+    { executable: join('C:', 'bin', 'codex.exe'), arguments: [] });
 });
 
 test('discovery preserves exact model identity, deduplicates pages and keeps missing quota unknown', async () => {

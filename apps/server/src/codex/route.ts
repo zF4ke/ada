@@ -37,7 +37,7 @@ export class CodexRoute {
       const error = available ? undefined : accountError ?? 'The configured Codex models are not available in this account.';
       this.status = { available, usedPercent: result.quota.primaryUsedPercent, ...(error ? { error } : {}) };
     } catch {
-      this.status = { available: false, usedPercent: null, error: 'Install Codex and sign in with your ChatGPT account.' };
+      this.status = { available: false, usedPercent: null, error: 'Ada could not start Codex. Check the Codex CLI installation, then check this connection again.' };
       this.metadata = this.metadata.map(metadata => ({ ...metadata, endpoints: [], error: this.status.error }));
     } finally { await client?.close(); }
   }

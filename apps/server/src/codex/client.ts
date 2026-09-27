@@ -2,7 +2,7 @@ import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child
 import { promisify } from 'node:util';
 import { EventEmitter } from 'node:events';
 import { StringDecoder } from 'node:string_decoder';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { access } from 'node:fs/promises';
 import { OwnedStdio } from '../work/owned-stdio.ts';
 import { buildIdentity } from '../build-identity.ts';
@@ -114,18 +114,30 @@ export class CodexClient extends EventEmitter {
   }
 }
 
-export async function codexExecutable() {
-  const installed = join(process.env.LOCALAPPDATA ?? '', 'Programs/OpenAI/Codex/bin/codex.exe');
-  try { await access(installed); return installed; } catch {
-    const result = await promisify(execFile)(join(process.env.SystemRoot ?? 'C:/Windows', 'System32/where.exe'), ['codex.exe'], { windowsHide: true });
-    const path = result.stdout.trim().split(/\r?\n/)[0];
-    if (!path) throw new Error('Codex is not installed.');
-    return path;
+type CodexCommand = Pick<Launch, 'executable' | 'arguments'>;
+export async function resolveCodexCommand(installed: string, executables: string[], shims: string[], node: string,
+  exists: (path: string) => Promise<boolean> = async path => { try { await access(path); return true; } catch { return false; } }): Promise<CodexCommand> {
+  for (const executable of [installed, ...executables]) if (await exists(executable)) return { executable, arguments: [] };
+  for (const shim of shims) {
+    const entry = join(dirname(shim), 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
+    if (await exists(entry)) return { executable: node, arguments: [entry] };
   }
+  throw new Error('Codex is not installed.');
+}
+async function codexCommand(): Promise<CodexCommand> {
+  const installed = join(process.env.LOCALAPPDATA ?? '', 'Programs/OpenAI/Codex/bin/codex.exe');
+  const find = async (name: string) => {
+    try {
+      const result = await promisify(execFile)(join(process.env.SystemRoot ?? 'C:/Windows', 'System32/where.exe'), [name], { windowsHide: true });
+      return result.stdout.trim().split(/\r?\n/).filter(Boolean);
+    } catch { return []; }
+  };
+  return resolveCodexCommand(installed, await find('codex.exe'), await find('codex.cmd'), process.execPath);
 }
 export async function launchCodex(cwd: string) {
   const env = { ...process.env };
   for (const key of Object.keys(env)) if (key.toUpperCase() === 'OPENAI_API_KEY') delete env[key];
-  const client = new CodexClient({ executable: await codexExecutable(), arguments: ['app-server', '--stdio'], cwd, env, owned: true });
+  const command = await codexCommand();
+  const client = new CodexClient({ executable: command.executable, arguments: [...command.arguments, 'app-server', '--stdio'], cwd, env, owned: true });
   try { await client.initialize(); return client; } catch (error) { await client.close(); throw error; }
 }
