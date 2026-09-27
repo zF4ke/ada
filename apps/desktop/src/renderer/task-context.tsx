@@ -7,8 +7,10 @@ import { KnowledgeNeighborhoodView } from './knowledge-neighborhood.tsx';
 
 export function TaskContext({ taskId, revision }: { taskId: string; revision: number }) {
   const [value, setValue] = useState<KnowledgeActivation | null>(), [error, setError] = useState<string>();
+  const [shownExclusions, setShownExclusions] = useState(5);
   useEffect(() => {
     let current = true;
+    setValue(undefined); setShownExclusions(5);
     void window.ada.taskContext(taskId).then(next => { if (current) { setValue(next); setError(undefined); } })
       .catch(() => { if (current) setError('Could not load selected evidence.'); });
     return () => { current = false; };
@@ -25,7 +27,13 @@ export function TaskContext({ taskId, revision }: { taskId: string; revision: nu
         <KnowledgeNeighborhoodView rootId={record.recordId} rootRevision={record.revisionId} sequence={revision} />
       </Disclosure>)}
       {value.decision.gaps.length > 0 && <Disclosure title="Missing information"><ul>{value.decision.gaps.map((gap, index) => <li key={index}>{gap}</li>)}</ul></Disclosure>}
-      {value.decision.exclusions.length > 0 && <Disclosure title="Excluded evidence"><ul>{value.decision.exclusions.map(item => <li key={item.recordId}>{item.reason}</li>)}</ul></Disclosure>}
+      {value.decision.exclusions.length > 0 && <Disclosure title={`Excluded evidence · ${value.decision.exclusions.length}`}>
+        <p>Reasons for leaving evidence out of this task's current context.</p>
+        <ul>{value.decision.exclusions.slice(0, shownExclusions).map(item => <li key={item.recordId}>{item.reason}</li>)}</ul>
+        {shownExclusions < value.decision.exclusions.length && <button type="button" className="task-context-more" onClick={() => setShownExclusions(count => count + 20)}>
+          Show more reasons
+        </button>}
+      </Disclosure>}
     </>}
   </div>;
 }

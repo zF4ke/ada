@@ -306,6 +306,8 @@ public static class AdaTestKeyboard {
     headers: { Authorization: `Bearer ${taskConnection.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(command) });
   assert.equal(started.status, 200);
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'waiting'));
+  await until(() => rail.locator('.rail-task-count').textContent().then(value => value === '1'));
+  assert.equal(await rail.getByRole('button', { name: 'Tasks', exact: true }).getAttribute('aria-description'), '1 open');
   await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
   const taskRow = page.getByRole('list', { name: 'Tasks', exact: true }).locator('.task-row');
   await taskRow.locator('.disclosure-trigger').click();
@@ -322,6 +324,7 @@ public static class AdaTestKeyboard {
   await page.screenshot({ path: join(screenshotDirectory, 'task-waiting.png') });
   await taskRow.getByRole('button', { name: 'Stop task', exact: true }).click();
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'stopped'));
+  await until(() => rail.locator('.rail-task-count').count().then(count => count === 0));
   await page.reload();
   await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
   await page.getByRole('list', { name: 'Tasks', exact: true }).waitFor();

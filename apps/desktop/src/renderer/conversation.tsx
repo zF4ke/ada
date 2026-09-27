@@ -29,8 +29,10 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
         transition={{ duration: reduced ? 0 : .18 }}>
         <div role="status"><span className="thinking-mark" aria-hidden="true"><Icon name="spark" /></span><span className="thinking-label">Thinking…</span></div>
       </motion.li>}</AnimatePresence>
-      {handling?.consequences.map((item, index) => (item.kind === 'reply' || item.kind === 'clarify' || item.kind === 'hold') &&
-        <li className="ada-response" key={index}><span className="response-author">Ada</span><p>{item.kind === 'hold' ? item.question : item.text}</p></li>)}
+      {handling?.consequences.map((item, index) => item.kind === 'start' ? <li className="task-start-response" key={index}>
+        <Icon name="tasks" /><span><small>Ada started a task</small>{item.goal}</span>
+      </li> : (item.kind === 'reply' || item.kind === 'clarify' || item.kind === 'hold') ?
+        <li className="ada-response" key={index}><span className="response-author">Ada</span><p>{item.kind === 'hold' ? item.question : item.text}</p></li> : null)}
       {!history && handling?.status === 'failed' && <HandlingError id={message.commandId} message={handling.error} />}
     </Fragment>;
   })}</>;

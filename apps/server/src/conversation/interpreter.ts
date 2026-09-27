@@ -63,6 +63,7 @@ export class ConversationInterpreter extends EventEmitter {
   private async run() {
     do {
       this.dirty = false;
+      if (await this.persistence.interpretation('recoverConflicts')) this.emit('change');
       if (!this.models.state().configured) return;
       let job = await this.persistence.interpretation('next');
       while (job && !this.lifetime.signal.aborted && !this.suspended) {
@@ -139,7 +140,14 @@ export class ConversationInterpreter extends EventEmitter {
       this.emit('change');
     } catch (error) {
       if (this.lifetime.signal.aborted || this.suspended) return; // The durable request remains available for recovery.
-      const message = error instanceof Error && error.message === 'conflict' ? 'The task changed while Ada was interpreting this message. Retry with the current task state.' : error instanceof Error ? error.message : 'Interpretation failed.';
+      if (error instanceof Error && ['conflict', 'context_stale'].includes(error.message)) {
+        if (await this.persistence.interpretation('rebase', job.commandId, job.attemptId!)) {
+          this.emit('change');
+          await this.waitBeforeRetry(job.attemptNumber);
+        }
+        return;
+      }
+      const message = error instanceof Error ? error.message : 'Interpretation failed.';
       await this.persistence.interpretation('fail', job.commandId, job.attemptId!, message);
       this.emit('change');
     }
@@ -156,9 +164,12 @@ export class ConversationInterpreter extends EventEmitter {
       messages: [...messages, ...(prompt ? [{ role: 'system' as const, content: prompt }] : []),
         ...(diagnostic === undefined ? [] : [{ role: 'user' as const, content: JSON.stringify({ toolValidationFailure: diagnostic }) }])] });
     this.emit('change');
+    await this.waitBeforeRetry(job.attemptNumber);
+  }
+  private async waitBeforeRetry(attemptNumber: number) {
     if (this.suspended) return;
     this.retryPause = new AbortController();
-    try { await delay(this.retryDelay(job.attemptNumber), undefined,
+    try { await delay(this.retryDelay(attemptNumber), undefined,
       { signal: AbortSignal.any([this.lifetime.signal, this.retryPause.signal]) }); }
     finally { this.retryPause = undefined; }
   }

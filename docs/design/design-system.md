@@ -87,7 +87,7 @@ Teal is the restrained action accent. Warning and danger colors are reserved for
 
 Use a quiet checkmark and timestamp for acknowledged input. Keep pending and failed delivery explicit. Preserve entered text through errors. A saved receipt does not mean the requested work completed.
 
-The thinking row uses an unboxed sparkle and a slow light sweep through its label. Reduced motion keeps both still. Warning symbols align with the first text line even when a recovery button makes the notice taller.
+The thinking row uses an unboxed sparkle and a slow light sweep through its label. Reduced motion keeps both still. Warning symbols align with the text center, including notices with a recovery button.
 
 Saved inputs can be dismissed from the launcher with a row control revealed on hover or keyboard focus. The receipt and action group share one grid slot, both aligned 24px from the row edge. Hover and keyboard focus exchange their opacity without moving or rewrapping the message. Touch input keeps actions visible. Do not reserve invisible buttons after the timestamp or let an action touch the window edge. This is local view state, not deletion, cancellation, or a queue operation. The bulk control dismisses all saved messages; the oldest completed messages leave the view after 30 newer saved messages. Unacknowledged inputs retain their delivery status and cannot be hidden this way.
 
@@ -149,7 +149,11 @@ The Connections disclosure explores a selected record's stored references. Show 
 
 Disclosure springs measure their content with ResizeObserver so asynchronous results and wrapped text can change their height. Do not retain the loading state's height after data arrives. Reduced motion uses intrinsic height without spatial animation.
 
-Replies appear below the source they answer, with a small Ada label and the same text measure as other messages. Quiet capture adds no empty reply or placeholder. Interpretation failures explain the problem beside a Retry action. The saved checkmark always means receipt, independently of handling.
+Replies appear below the source they answer, with a small Ada label and the same text measure as other messages. Quiet capture adds no empty reply or placeholder. Recoverable interpretation failures retry without a button. A task revision conflict refreshes the task context before the next attempt. Failures that need an account or route change remain visible. The saved checkmark always means receipt, independently of handling.
+
+A started task appears under the source as a compact status row with its goal. The navigation rail places a small count at the lower right of the Tasks icon for open top-level tasks, including paused tasks. Completed top-level tasks use a Windows notification; its click opens Tasks. The count and notification come from committed task state, not model prose. Startup history does not trigger old completion notices.
+
+The Excluded evidence disclosure describes one current activation. Show its count in the title and five reasons at first, then reveal twenty more per action. Keep the list collapsed by default and avoid rendering every reason in a long-running task at once.
 
 Ada hides to the tray when focus moves to another app. The pin control keeps the launcher visible and on top while working with another window. Dropping local files adds their paths to the draft for review before sending. Hiding preserves the draft and current view. The model settings panel records a replacement global shortcut from the next supported key combination.
 Windows-key combinations cannot be used for Ada's global shortcut. Explain the conflict beside the recorder when someone tries one, and keep recording so they can press another combination.

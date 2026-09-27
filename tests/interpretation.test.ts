@@ -265,6 +265,50 @@ for (const corrected of [true, false]) test(`a rejected source span keeps retryi
   } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
 });
 
+test('an intervening task control refreshes interpretation without asking for a manual retry', async () => {
+  const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
+  const taskId = randomUUID(), source = input('Change the report to PDF.');
+  await persistence.work('apply', { kind: 'start', taskId, commandId: randomUUID(), goal: 'Original report', model: 'fixture' });
+  await persistence.accept(source);
+  let calls = 0;
+  const models = {
+    state: () => ({ configured: true, configuration: defaultConfiguration(), catalog: [], embeddingMetadata: null, liveVerified: [] }),
+    attempt: async () => undefined,
+    invoke: async (raw: unknown): Promise<ModelAttempt> => {
+      const request = parseModelRequest(raw); calls++;
+      const context = JSON.parse(request.messages.find(message => message.role === 'user')!.content as string) as { tasks: { id: string; revision: number; intent: string }[] };
+      const task = context.tasks.find(item => item.id === taskId)!;
+      if (calls === 1) await persistence.work('apply', { kind: 'pause', taskId, revision: task.revision, commandId: randomUUID() });
+      const consequences = calls === 1 ? [{ kind: 'steer', taskId, revision: task.revision, goal: 'Report in PDF.', ...evidence(source.content) }] :
+        [{ kind: 'reply', text: 'The task is paused. I will wait before changing it.', ...evidence(source.content) }];
+      const tool = { id: randomUUID(), name: 'interpret_input', arguments: { consequences } };
+      return { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: 'complete', text: '',
+        usage: { inputTokens: 1, outputTokens: 1, cost: 0, accounting: 'observed' }, tools: [tool],
+        continuation: { role: 'assistant', content: null, tool_calls: [{ id: tool.id, type: 'function', function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } }] } };
+    },
+  };
+  const interpreter = new ConversationInterpreter(persistence, models, { refresh: async () => {} }, undefined, undefined, () => 1);
+  try {
+    interpreter.kick();
+    await until(async () => (await persistence.interpretation('get', source.commandId))?.status === 'handled');
+    assert.equal(calls, 2);
+    assert.equal((await persistence.work('task', taskId))?.intent, 'pause');
+    assert.equal((await persistence.interpretation('get', source.commandId))?.error, undefined);
+  } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
+});
+
+test('old task-change failures requeue automatically on startup', async () => {
+  const dir = await directory(), store = new ConversationStore(join(dir, 'ada.sqlite'));
+  try {
+    const source = input('Change the report to PDF.'); store.accept(source);
+    const attempt = request(); store.interpretation.prepare(source.commandId, attempt);
+    store.interpretation.fail(source.commandId, attempt.id, 'The task changed while Ada was interpreting this message. Retry with the current task state.');
+    assert.equal(store.interpretation.recoverConflicts(), 1);
+    assert.equal(store.interpretation.next()?.request, null);
+    assert.equal(store.interpretation.get(source.commandId)?.status, 'pending');
+  } finally { store.close(); await cleanup(dir); }
+});
+
 for (const firstStatus of ['complete', 'failed'] as const) for (const suppliesTool of [true, false]) test(`a missing interpretation tool keeps retrying: status=${firstStatus} recovered=${suppliesTool}`, async () => {
   const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
   const source = input('Keep this note.');

@@ -1,6 +1,6 @@
 export const destinations = ['conversation', 'tasks', 'toolkit', 'memory', 'costs', 'recovery'] as const;
 export type Destination = typeof destinations[number];
-export type NavigationState = { destination: Destination; revision: number };
+export type NavigationState = { destination: Destination; revision: number; openTasks: number };
 export type NavigationBridge = {
   state(): Promise<NavigationState>;
   select(destination: Destination): Promise<void>;

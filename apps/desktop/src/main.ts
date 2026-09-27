@@ -1,6 +1,6 @@
 import { createNavigationWindow } from './navigation-window.ts';
 import modelCheck from '../../../resources/prompts/model-check.md';
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, net, protocol, session, Tray, screen } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, net, Notification, protocol, session, Tray, screen } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ConversationClient } from './conversation.ts';
@@ -14,6 +14,7 @@ import { attachScreenSharing } from './screen-sharing.ts';
 import { attachToolkitViews } from './toolkit-views.ts';
 import { attachPinnedWindows } from './pinned-windows.ts';
 import { attachArtifactWindows } from './artifact-windows.ts';
+import { openTaskCount, TaskAttention } from './task-attention.ts';
 import type { ScreenShare } from '../../../packages/protocol/src/screen-sharing.ts';
 
 const dataDirectory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
@@ -138,6 +139,20 @@ async function main() {
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Ada', click: show }, { type: 'separator' }, { label: 'Quit desktop', click: () => app.quit() }]));
   tray.on('click', show);
   const navigation = await createNavigationWindow(view, hide, () => readyToQuit);
+  const attention = new TaskAttention();
+  const notices = new Set<Notification>();
+  conversation.on('state', state => {
+    navigation.setOpenTasks(openTaskCount(state.snapshot.tasks ?? []));
+    if (state.connection !== 'connected') return;
+    for (const task of attention.completed(state.snapshot.tasks ?? [])) {
+      if (!Notification.isSupported()) continue;
+      const notice = new Notification({ title: 'Ada finished a task', body: task.goal.split('\n')[0]!.slice(0, 180), icon: join(__dirname, 'assets', 'ada.ico') });
+      notices.add(notice);
+      notice.on('close', () => notices.delete(notice));
+      notice.on('click', () => { navigation.navigate('tasks'); show(); });
+      notice.show();
+    }
+  });
   pinned = attachPinnedWindows(view, conversation, guard, toolkitViews.attach, () => { navigation.navigate('tasks'); show(); });
   attachArtifactWindows(view, conversation, guard);
   const toggle = () => { if (view.isVisible() && (view.isFocused() || navigation.focused())) void hide(); else show(); };

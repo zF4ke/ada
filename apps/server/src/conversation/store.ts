@@ -69,6 +69,24 @@ export class InterpretationStore {
       return this.change(commandId, { status: 'pending', error: undefined });
     })();
   }
+  recoverConflicts() {
+    return this.db.transaction(() => {
+      const rows = this.db.prepare("SELECT command_id AS id FROM input_handling WHERE status='failed' AND json_extract(value,'$.error')=? AND coalesce(json_extract(value,'$.deleted'),0)=0")
+        .all('The task changed while Ada was interpreting this message. Retry with the current task state.') as { id: string }[];
+      for (const row of rows) this.retry(row.id);
+      return rows.length;
+    })();
+  }
+  rebase(commandId: string, attemptId: string) {
+    return this.db.transaction(() => {
+      const active = this.db.prepare("SELECT 1 FROM input_handling WHERE command_id=? AND attempt_id=? AND status='interpreting'").get(commandId, attemptId);
+      if (!active) return false;
+      this.db.prepare("UPDATE interpretation_attempt SET status='continued' WHERE attempt_id=?").run(attemptId);
+      this.db.prepare('UPDATE input_handling SET attempt_id=NULL WHERE command_id=?').run(commandId);
+      this.change(commandId, { status: 'pending', error: undefined });
+      return true;
+    })();
+  }
   holds() { return this.db.prepare('SELECT command_id AS sourceCommandId,task_id AS taskId FROM control_hold').all() as { sourceCommandId: string; taskId: string }[]; }
   history(commandId: string, query = '', cursor?: number, direction: 'before' | 'after' = 'before') {
     const boundary = cursor ?? (direction === 'before' ? Number.MAX_SAFE_INTEGER : 0);

@@ -18,7 +18,7 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
   rail.on('close', event => { if (!canClose() && !owner.isDestroyed()) { event.preventDefault(); void hide(); } });
   rail.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   rail.webContents.on('will-navigate', event => event.preventDefault());
-  let state: NavigationState = { destination: 'conversation', revision: 0 };
+  let state: NavigationState = { destination: 'conversation', revision: 0, openTasks: 0 };
   let syncing = false, loaded = false;
   const sync = () => {
     if (syncing || owner.isDestroyed() || rail.isDestroyed()) return;
@@ -45,8 +45,13 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
   ipcMain.handle('ada:navigation-state', event => { guard(event); return state; });
   const navigate = (destination: Destination) => {
     if (!destinations.includes(destination)) throw new Error('Unknown view.');
-    state = { destination, revision: state.revision + 1 };
+    state = { ...state, destination, revision: state.revision + 1 };
     for (const view of [owner, rail]) if (!view.isDestroyed()) view.webContents.send('ada:navigation-change', state);
+  };
+  const setOpenTasks = (openTasks: number) => {
+    if (state.openTasks === openTasks) return;
+    state = { ...state, openTasks };
+    if (!rail.isDestroyed()) rail.webContents.send('ada:navigation-change', state);
   };
   ipcMain.handle('ada:navigate', (event, destination: Destination) => { guard(event); navigate(destination); });
   ipcMain.handle('ada:navigation-focus-main', event => { guard(event, true); owner.focus(); });
@@ -64,5 +69,5 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
   await rail.loadURL(railUrl);
   loaded = true;
   sync();
-  return { rail, navigate, focused: () => !rail.isDestroyed() && rail.isFocused() };
+  return { rail, navigate, setOpenTasks, focused: () => !rail.isDestroyed() && rail.isFocused() };
 }

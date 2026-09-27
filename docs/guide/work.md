@@ -19,6 +19,10 @@ Make an explicit request with an outcome and constraints. In **Tasks**, inspect 
 
 A task waiting for a browser handoff or child task does not keep making model calls just to poll. Failed or uncertain actions remain visible. "Completed" means the task reported observed results, not that the owner approved every design choice.
 
+The Tasks icon shows how many top-level tasks remain open, including paused tasks. When one completes, Windows shows a notification. Opening it takes you to Tasks. Completed tasks found during Ada's first startup snapshot do not produce old notifications.
+
+Selected evidence shows the current task activation. Excluded evidence lists reasons for leaving offered records out of that activation, with a count and batches of reasons. It is not a growing list of every exclusion across all past tasks. Retained decisions remain available for review, and a large set of applicable guidance can still make one activation costly to inspect.
+
 If a model call drops or returns no usable tool proposal, Ada keeps retrying that task step with a capped delay. The attempts survive a server restart and are recorded separately, so another try can use more tokens or incur another charge. Stop and Pause interrupt the retry loop. External actions with uncertain outcomes still require reconciliation; Ada does not repeat them blindly.
 
 ## The execution loop

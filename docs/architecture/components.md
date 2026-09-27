@@ -37,7 +37,7 @@ Input is the exact source text, command identity, receipt time and optional targ
 
 The model may retrieve more conversation or knowledge, then calls `interpret_input` with source spans and consequences. The store validates those spans, referenced task revisions and proposed knowledge. It commits the related changes together. Consequences can be quiet notes, tentative interpretations, replies, clarification, task creation or controls. One input can produce several consequences, but a quoted instruction does not become a new owner command merely because a model saw it.
 
-Interrupted model calls and unusable interpretation output produce separate recorded attempts with a capped delay. The captured source stays intact. Authentication and access failures remain visible for correction. Task execution is independent of serial conversation interpretation. A new conversation topic does not pause already requested work.
+Interrupted model calls and unusable interpretation output produce separate recorded attempts with a capped delay. A task revision conflict resets the prepared interpretation so the next attempt reads current task state. The captured source stays intact, and older task-change failures requeue on startup. Authentication and access failures remain visible for correction. Task execution is independent of serial conversation interpretation. A new conversation topic does not pause already requested work.
 
 ## Canonical knowledge
 

@@ -27,4 +27,7 @@
 .memory-imports progress::-webkit-progress-value { background: var(--focus-ring); border-radius: 2px; }
 .task-context p, .task-context li { color: var(--text-muted); line-height: 1.6; overflow-wrap: anywhere; }
 .task-context li + li { margin-top: 8px; }
+.task-context-more { margin-top: 8px; padding: 6px 0; border: 0; background: transparent; color: var(--text-link); font: inherit; font-size: 12px; text-align: left; }
+.task-context-more:hover { color: var(--text-primary); }
+.task-context-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (max-width: 500px) { .memory-filters { grid-template-columns: minmax(0, 1fr) 136px; gap: 12px; } }

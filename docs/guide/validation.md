@@ -8,7 +8,7 @@ This is a development build with substantial working capability, not a declarati
 
 | Area | Evidence |
 | --- | --- |
-| Runtime invariants | TypeScript and the build pass. The current full run passed 274 of 275 tests with concurrency 4. The Windows input test could not acquire a safe foreground target on this PC; its isolated rerun reported no capturable foreground window. The 104 focused retry tests passed. |
+| Runtime invariants | TypeScript and the build pass. The current run passed 278 tests with concurrency 4 and the Windows foreground input test excluded. That test could not acquire a safe foreground target on this PC in the prior run. The task-change retry and task attention tests pass. |
 | Subscription choices | Live Sol and Luna structured response checks passed; exact selection, model availability and rejection of provider substitution have protocol coverage |
 | OpenCode CLI | The genuine 1.18.32 client completed a live free Muse Spark request at reported $0 and produced one validated Ada tool proposal; an unwanted answer preamble shows exact text is not guaranteed |
 | Conversation and learning | Ten live GPT-6-Astra cases pass with 1,000 retained distractors; a separate two-task ambiguity case also passes |
@@ -17,7 +17,7 @@ This is a development build with substantial working capability, not a declarati
 | Full engine change | Actual package handoff, cold start, later note and reverse schema migration pass with and without an open Electron desktop |
 | Native images | GPT-6-Astra identified the authored PNG label and shape counts through native attachments |
 | Toolkit development | Live child-built reading-list app was used and verified by its parent task |
-| Packaged UI | Earlier desktop smoke covers drafts, file path drop, focus hiding, pinning, recorded shortcuts, and message dismissal. In the current packaged run, both shared warning alignment checks passed. The broader layout script has not completed. |
+| Packaged UI | Earlier desktop smoke covers drafts, file path drop, focus hiding, pinning, recorded shortcuts, and message dismissal. The current installer test passed replacement, legacy server, and locked backup cleanup. The current desktop shortcut test stopped before the new task badge checks because the installed Ada session already owned Alt+Space. The task count logic passes directly. Both shared warning alignment checks passed in the prior packaged run. The broader layout script has not completed. |
 | Earlier packaged smoke | Native loading, capture, draft reload, dismissal, relaunch, detached server, server crash recovery, task Stop/Continue and renderer isolation passed on a prior build |
 | Accessibility | 13 axe A/AA state scans report no violations after markup fixes; dropdown background focus checked directly |
 | Repeated UI transitions | 100 model-panel cycles preserve drafts/focus, report no overflow and retain two native windows; DOM count stays 71 |
@@ -48,6 +48,7 @@ These conditions remain visible in [open issues](https://github.com/zF4ke/ada/is
 `tmp/` contains local traces and screenshots and is not source-controlled. Reproducible fixtures and runners are checked in. Important retained runs include:
 
 - The 27 September `node --test --test-concurrency=4 dist/tests/*.test.cjs` run passed 274 of 275 tests. The failed Windows input test rejected interaction while a button or modifier appeared held. Its isolated rerun rejected interaction because no capturable foreground window was available. The 104 focused retry tests passed separately. Older retained logs in `tmp/` show their own earlier counts.
+- The later `node --test --test-concurrency=4 --test-skip-pattern="Windows screen capture, coordinate click" dist/tests/*.test.cjs` run passed 278 tests. It includes automatic re-interpretation after a task revision changes and task completion notification state checks.
 - `tmp/evaluations/codex-model-choices.json`: successful Sol and Luna requests with subscription accounting and exact route identities.
 - `tmp/simulations/cd3ca5a1-55c1-44c9-bde5-8a523d1570e7`: ten live cases.
 - `tmp/simulations/8ba6a9e3-b219-431b-ae36-b4fedaecfe1d`: ambiguous control across two tasks.
