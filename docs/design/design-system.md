@@ -34,6 +34,7 @@ Future model selection, tools, and artifact views should feel related through th
 | Primary control | Muted pale teal glass highlight | Identifies the immediate action |
 
 Use translucency once at the window boundary. Give major settings sections a quiet dark ground, a small bare icon, and a clear title. Separate nested controls with spacing and a single fine rule. Avoid icon boxes, reflective cards, and repeated borders at every level. Keep secondary configuration collapsed, and show a technical value only where it helps a choice. On narrow windows, each model stays one compact row: identity and a small index label at left, price at right.
+Nested setting rows change text and icon color on hover. A filled hover rectangle makes the icon and divider look like separate blocks.
 
 **One owner draws the outside edge.** Windows owns native-window corners, outline, clipping, and shadow. The renderer paints to the client edges and adds no competing outer radius, border, or inset perimeter shadow. A previous 12px CSS frame inside the native rounded frame produced the visible doubled corner and exposed crescents. Native sizing must include the difference between client and outer bounds.
 

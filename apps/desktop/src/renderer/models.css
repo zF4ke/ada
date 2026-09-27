@@ -50,6 +50,9 @@
 .nested-setting-title > .ui-icon { width: 14px; height: 14px; color: var(--text-success); }
 .embedding-settings .disclosure-content > .disclosure { margin: 16px 0 0; padding-top: 8px; border-top: 1px solid var(--border-divider); }
 .embedding-settings .disclosure-content > .disclosure > .disclosure-trigger { padding-inline: 0; }
+.embedding-settings .disclosure-content > .disclosure > .disclosure-trigger:is(:hover, :active) { background: transparent; }
+.embedding-settings .disclosure-content > .disclosure > .disclosure-trigger:hover .nested-setting-title > .ui-icon,
+.embedding-settings .disclosure-content > .disclosure > .disclosure-trigger:hover > .ui-icon { color: var(--text-link); }
 .embedding-settings .disclosure-content > .disclosure > .disclosure-clip > .disclosure-content { padding: 6px 0 4px; }
 .embedding-problems { border-color: #efb5a326 !important; }
 .embedding-problems .nested-setting-title > .ui-icon { color: var(--text-danger); }
