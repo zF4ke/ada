@@ -205,11 +205,13 @@ test('fresh interpretation supplies the original receipt timestamp and a separat
   const source = input('My own list for Friday: call Mira.');
   const receipt = await persistence.accept(source);
   let context: { currentSource: { receivedAt: string }; clock: { now: string; timeZone: string } } | undefined;
+  let system = '';
   const models = {
     state: () => ({ configured: true, configuration: defaultConfiguration(), catalog: [], embeddingMetadata: null, liveVerified: [] }),
     attempt: async () => undefined,
     invoke: async (raw: unknown): Promise<ModelAttempt> => {
       const request = parseModelRequest(raw);
+      system = String(request.messages[0]!.content);
       context = JSON.parse(String(request.messages[1]!.content));
       const tool = { id: randomUUID(), name: 'interpret_input', arguments: { consequences: [{ kind: 'note', meaning: source.content, ...evidence(source.content) }] } };
       return { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: 'complete', text: '',
@@ -224,6 +226,10 @@ test('fresh interpretation supplies the original receipt timestamp and a separat
     assert.equal(context?.currentSource.receivedAt, receipt.receivedAt);
     assert.ok(Date.parse(context!.clock.now) >= Date.parse(receipt.receivedAt));
     assert.equal(context?.clock.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
+    assert.match(system, /owner built Ada/i);
+    assert.match(system, /prompt files in its source/i);
+    assert.match(system, /core tool definitions/i);
+    assert.match(system, /do not invent a secrecy rule/i);
     assert.equal((await persistence.work('snapshot')).tasks.length, 0);
   } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
 });

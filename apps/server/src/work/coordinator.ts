@@ -1,6 +1,7 @@
 import writing from '../../../../resources/prompts/writing.md';
 import knowledgeInstructions from '../../../../resources/prompts/knowledge.md';
 import instructions from '../../../../resources/prompts/work.md';
+import identity from '../../../../resources/prompts/identity.md';
 import handoffInstructions from '../../../../resources/prompts/context-handoff.md';
 import { compactContextTool, contextHandoff, contextPressure } from './context.ts';
 import { EventEmitter } from 'node:events';
@@ -210,7 +211,7 @@ export class WorkCoordinator extends EventEmitter {
     const activation = await this.persistence.context('current', task.id);
     let current = false;
     if (activation) try { await this.persistence.context('assert', task.id, activation.id); current = true; } catch { /* The offer supplies the material to reconsider. */ }
-    const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${knowledgeInstructions}\n${writing}` }, { role: 'user', content: task.goal }, ...state.messages,
+    const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${identity}\n${knowledgeInstructions}\n${writing}` }, { role: 'user', content: task.goal }, ...state.messages,
       { role: 'user', content: JSON.stringify({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, availableVisionModels: this.images?.available(task.model) ?? [], knowledge: current ? { activation } : { knowledgeOffer: offer }, originalRequest: offer.source }) }];
     const tools = [...workTools, ...knowledgeTools, knowledgeWriteTool, consolidationTool, ...delegationTools];
     const window = await this.models.contextWindow?.(task.model);

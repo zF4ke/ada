@@ -36,6 +36,8 @@ The self-change flow:
 
 A request to deploy is not evidence of deployment. The accepted package identity, running server and running desktop are checked separately.
 
+Ada's system instructions are prompt files bundled into the server. A self-change can edit them, but the new text reaches later model calls only after Ada builds and adopts that version. A new direct tool call also needs a schema, validation and dispatch code in the adopted runtime. Verified toolkit programs add actions through `toolkit_action` without changing the core tool list. These paths need an accessible source checkout; an installed package alone does not contain editable source.
+
 ## Two update paths
 
 **Compatible server/desktop modules** switch without changing the database schema. The original launcher loads the selected retained module. Later input and Stops stay in the current database.

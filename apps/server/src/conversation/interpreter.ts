@@ -1,6 +1,7 @@
 import writing from '../../../../resources/prompts/writing.md';
 import toolCorrection from '../../../../resources/prompts/tool-correction.md';
 import instructions from '../../../../resources/prompts/conversation.md';
+import identity from '../../../../resources/prompts/identity.md';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -71,7 +72,7 @@ export class ConversationInterpreter extends EventEmitter {
           const query = { text: job.content, ...(job.targetId ? { taskId: job.targetId } : {}) };
           const knowledge = await this.persistence.search('query', this.retrieval ? await this.retrieval.query(query, this.lifetime.signal) : query);
           job = await this.persistence.interpretation('prepare', job.commandId, { id: randomUUID(), model: this.models.state().configuration.selected, sessionId: 'conversation-main', toolChoice: 'required',
-            messages: [{ role: 'system', content: `${instructions}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen: this.sharedScreen?.state() ?? null, tasks, holds, history, followUps, knowledge }) }], tools: interpretationTools });
+            messages: [{ role: 'system', content: `${instructions}\n${identity}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen: this.sharedScreen?.state() ?? null, tasks, holds, history, followUps, knowledge }) }], tools: interpretationTools });
           this.emit('change');
         }
         await this.step(job);

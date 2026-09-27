@@ -3,6 +3,7 @@
 Model instructions live in Markdown and are imported as text at build time. Rebuild and restart the server after edits. The portable build contains the same bundled text; it does not depend on the repository being present.
 
 - `conversation.md` interprets incoming messages and defines when to reply, retain a note, or change work.
+- `identity.md` states Ada's origin and how prompt, tool, and runtime changes become active. Conversation and work share it.
 - `work.md` directs task execution and verification.
 - `toolkit-development.md` defines how task-built programs expose state, actions, and verification checks.
 - `context-handoff.md` requests a task handoff when working history approaches the selected route's context window.

@@ -473,7 +473,8 @@ test('mixed context batches answer every proposal and execute none, regardless o
 
 test('resuming a tools stage retains recorded effects while refreshing unexecuted proposals', async () => {
   let observed: ChatMessage[] = [];
-  const f = await fixture(async request => { observed = request.messages; return response(request, []); });
+  let offeredTools: ToolSchema[] = [];
+  const f = await fixture(async request => { observed = request.messages; offeredTools = request.tools ?? []; return response(request, []); });
   try {
     const command = start('Remember the completed write'); await f.persistence.work('apply', command);
     const claim = (await f.persistence.work('claim', []))!;
@@ -489,6 +490,9 @@ test('resuming a tools stage retains recorded effects while refreshing unexecute
     await f.work.refresh();
     await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting');
     const results = observed.filter(message => message.role === 'tool');
+    assert.match(String(observed[0]?.content), /owner built Ada/i);
+    assert.ok(offeredTools.some(tool => tool.function.name === 'prepare_self_change'));
+    assert.ok(offeredTools.some(tool => tool.function.name === 'register_toolkit'));
     const retained = JSON.parse(results.find(message => message.tool_call_id === completed.id)!.content as string);
     assert.equal(retained.outcome, 'succeeded'); assert.equal(retained.operationId, attempt.operationId);
     assert.equal(retained.result.hash, 'retained-evidence');
