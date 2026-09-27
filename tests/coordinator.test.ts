@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, access, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, access, mkdir, writeFile, realpath } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import Database from 'better-sqlite3';
@@ -807,6 +807,25 @@ test('Stop cancels a model that remains running while its result is being polled
     assert.equal(calls, 1);
     const attempts = await f.persistence.work('attempts', task.id);
     assert.equal(attempts[0]?.outcome, 'cancelled'); assert.equal(attempts[0]?.released, true);
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
+
+test('tasks receive the actual Ada source location separately from their scratch workspace', async () => {
+  const f = await fixture(async request => {
+    const context = JSON.parse(request.messages.at(-1)!.content as string);
+    assert.equal(context.adaDevelopment.sourceCheckout, await realpath(process.cwd()));
+    assert.ok(context.adaDevelopment.taskWorkspace.endsWith(context.adaDevelopment.taskId));
+    assert.notEqual(context.adaDevelopment.sourceCheckout, context.adaDevelopment.taskWorkspace);
+    assert.match(String(request.messages[0]?.content), /desktop UI.*styling/i);
+    return response(request, [proposal('self_change_contract', {})]);
+  });
+  try {
+    const command = start("Make Ada's chat messages lighter"); await f.work.command(command);
+    await until(async () => (await f.persistence.work('attempts', command.taskId)).some(a => a.adapter === 'self_change_contract' && a.outcome === 'succeeded'));
+    const task = (await f.persistence.work('task', command.taskId))!;
+    await f.work.command({ kind: 'stop', commandId: randomUUID(), taskId: task.id, revision: task.revision });
     assert.deepEqual(f.faults, []);
   } finally { await f.close(); }
 });

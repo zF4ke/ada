@@ -70,6 +70,9 @@ export class LocalTools {
   showBrowserOwner(taskId: string) { return this.browsers.showOwner(taskId); }
   async retainBrowsers(taskIds: Set<string>) { this.screen.retainOnly(taskIds); await this.browsers.retainOnly(taskIds); }
   workspace(taskId: string) { return new WorkspaceFiles(join(this.directory, 'workspaces', taskId)); }
+  async developmentContext(taskId: string) {
+    return { taskId, taskWorkspace: this.workspace(taskId).root, sourceCheckout: await sourceCheckout(this.directory) };
+  }
   async prepare(taskId: string, name: string, args: Record<string, unknown>): Promise<Resource[]> {
     const validate = this.validators.get(name);
     if (!validate || !validate(args)) throw new Error('The tool request does not match an available tool.');

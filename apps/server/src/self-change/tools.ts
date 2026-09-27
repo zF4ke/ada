@@ -5,7 +5,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
   name, description, parameters: { type: 'object', properties, required: Object.keys(properties), additionalProperties: false },
 } });
 export const selfChangeTools = [
-  tool('self_change_contract', 'Read the development and evaluation contract before proposing a change to Ada itself. Run alone.', {}),
+  tool('self_change_contract', 'Read the development and evaluation contract and source checkout location before changing Ada itself, including desktop UI, chat colors, prompts, or tools. An empty task workspace is normal. Run alone.', {}),
   tool('prepare_self_change', 'Retain a proposed benefit and fixed evaluation criteria, then create separate baseline and candidate Git worktrees inside this task workspace. Requires a clean source checkout and an observed evaluator file hash. Does not activate the candidate. Run alone.', {
     repository: text, benefit: text, affectedBehavior: { type: 'array', minItems: 1, items: text }, uncertainty: text,
     evaluator: { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' } }, required: ['path', 'hash'], additionalProperties: false },

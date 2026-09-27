@@ -46,3 +46,10 @@ The follow-up changes cover these shared task paths:
 Regression tests cover the captured token ratio, worker error details, bad compaction references followed by verified completion, stale selection recovery, and stopping during result polling. The existing suite covers context deletion, owner corrections, schema retries, provider backoff, unknown tool outcomes, and completion evidence. These checks run without modifying the live task or owner configuration.
 
 Verification: 294 of 295 full-suite checks passed on the first run. The screen-input check detected a held input and passed when rerun. All 33 context/coordinator checks passed on the final build, including the additional polling-cancellation regression. An isolated live Luna file task completed and verified its result in 61 seconds. This is a recovery check, not a latency benchmark.
+
+
+## Self-change routing
+
+A resumed desktop styling task treated its empty scratch workspace as missing source, guessed a toolkit application identity, and asked the owner to focus the window. The configured Ada checkout was available; the task never called self_change_contract.
+
+Task context now includes the resolved source checkout separately from the scratch workspace. Shared work instructions explicitly route Ada's desktop UI and styling changes through source evaluation and adoption. Toolkit identities must come from discovery. A regression checks the real paths passed to the model. A proposal-only replay of the stalled Luna request selected self_change_contract in 13 seconds with the corrected context. No proposed actions were executed during that replay.
