@@ -27,3 +27,22 @@ node dist/tests/evaluate-codex-task.cjs --live --model codex/gpt-6-luna
 ```
 
 The check uses a temporary database and workspace. It does not change the owner's model configuration or execute the stalled task against their files.
+
+
+## Follow-up: context compaction loop
+
+The next live inspection found seven compaction calls between 15:13 and 15:17 UTC. Their proposals were accepted by the adapter, but execution rejected their references. The references were not operation IDs. The worker returned only `invalid_input`, discarding the explanation. Individual calls mostly took 19–39 seconds, while the repeated compactions consumed almost four minutes.
+
+The task's earlier cumulative usage also inflated the context estimator. A 73 KB request was treated as near the 258,400-token window because a prior multi-pass call billed 346,291 input tokens. Billing is not a measurement of one request's context.
+
+The follow-up changes cover these shared task paths:
+
+- Context calibration accepts only explicitly scoped single-request measurements. Existing unscoped billing totals use the byte estimate instead.
+- Compaction names the required ID type. Unknown references are retained as unverified citations in the working note, never accepted as execution evidence. Real observations remain available through task history.
+- Storage validation retains its deliberate explanation across the worker boundary. Control codes remain unchanged. Unexpected storage errors still hide internal details.
+- Rejected stale selections refresh their offer. Valid activations are reused after checking for new guidance, avoiding repeated retrieval between tools.
+- Polling a running model result respects cancellation, including providers that never settle their result.
+
+Regression tests cover the captured token ratio, worker error details, bad compaction references followed by verified completion, stale selection recovery, and stopping during result polling. The existing suite covers context deletion, owner corrections, schema retries, provider backoff, unknown tool outcomes, and completion evidence. These checks run without modifying the live task or owner configuration.
+
+Verification: 294 of 295 full-suite checks passed on the first run. The screen-input check detected a held input and passed when rerun. All 33 context/coordinator checks passed on the final build, including the additional polling-cancellation regression. An isolated live Luna file task completed and verified its result in 61 seconds. This is a recovery check, not a latency benchmark.

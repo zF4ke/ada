@@ -8,9 +8,9 @@ test('context pressure uses route capacity and measured usage without inventing 
   assert.equal(contextPressure(request, undefined, []), false);
   assert.equal(contextPressure(request, 0, []), false);
   assert.equal(contextPressure(request, 12000, []), true);
-  assert.equal(contextPressure(request, 12000, [{ bytes: 20000, tokens: 5000 }]), false);
-  assert.equal(contextPressure(request, 12000, [{ bytes: 20000, tokens: 14000 }]), true);
-  assert.equal(contextPressure(request, 1000000, [{ bytes: 20000, tokens: 14000 }]), false);
+  assert.equal(contextPressure(request, 12000, [{ bytes: 20000, tokens: 5000, scope: 'request' }]), false);
+  assert.equal(contextPressure(request, 12000, [{ bytes: 20000, tokens: 14000, scope: 'request' }]), true);
+  assert.equal(contextPressure(request, 1000000, [{ bytes: 20000, tokens: 14000, scope: 'request' }]), false);
 });
 
 test('handoffs omit native continuation and reject empty or ineffective reduction', () => {
@@ -20,4 +20,10 @@ test('handoffs omit native continuation and reject empty or ineffective reductio
   assert.ok(!JSON.stringify(result).includes('private-')); assert.ok(String(result.content).includes('read_task_history'));
   assert.throws(() => contextHandoff({ note: ' ', nextSteps: [], references: [] }, previous), /incomplete/);
   assert.throws(() => contextHandoff({ note: 'x'.repeat(12000), nextSteps: [], references: [] }, previous), /did not reduce/);
+});
+
+
+test('cumulative billing tokens cannot force a small request into compaction', () => {
+  const request = { messages: [{ role: 'user' as const, content: 'x'.repeat(73000) }], tools: [] };
+  assert.equal(contextPressure(request, 258400, [{ bytes: 110863, tokens: 346291 }]), false);
 });

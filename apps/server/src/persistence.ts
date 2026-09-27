@@ -27,10 +27,10 @@ export class Persistence {
   constructor(path: string) {
     this.ready = new Promise((resolve, reject) => this.pending.set(0, { resolve: value => resolve(value as RuntimeInfo), reject }));
     this.worker = new Worker(join(__dirname, 'worker.cjs'), { workerData: { path } });
-    this.worker.on('message', (message: { id: number; value?: unknown; error?: string }) => {
+    this.worker.on('message', (message: { id: number; value?: unknown; error?: string; detail?: string }) => {
       const pending = this.pending.get(message.id);
       this.pending.delete(message.id);
-      if (message.error) pending?.reject(new Error(message.error)); else pending?.resolve(message.value);
+      if (message.error) pending?.reject(Object.assign(new Error(message.error), { detail: message.detail })); else pending?.resolve(message.value);
     });
     const fail = () => {
       this.failure = new Error('storage_unavailable');
@@ -98,4 +98,11 @@ export class Persistence {
   interpretation<K extends InterpretationMethod>(method: K, ...args: Parameters<InterpretationStore[K]>): Promise<ReturnType<InterpretationStore[K]>> {
     return this.request({ kind: 'interpretation', request: { method, args } as InterpretationRequest });
   }
+}
+
+/** Preserve control codes in Error.message while exposing deliberate validation feedback to tools. */
+export function persistenceDetail(error: unknown, fallback: string): string {
+  if (!(error instanceof Error)) return fallback;
+  const detail = (error as Error & { detail?: unknown }).detail;
+  return typeof detail === 'string' ? detail : error.message;
 }

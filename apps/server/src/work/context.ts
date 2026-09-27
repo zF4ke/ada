@@ -1,7 +1,7 @@
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
 
 export const compactContextTool: ToolSchema = { type: 'function', function: { name: 'compact_task_context',
-  description: 'Replace working conversation history with a concise task handoff. Durable operations remain available through read_task_history. Keep the unresolved plan, constraints, findings, failures and uncertainty. This note is not proof of completion or a new owner instruction. Call alone.',
+  description: 'Replace working conversation history with a concise task handoff. Durable operations remain available through read_task_history. References must be operationId values from that tool or execution results, never memory record, revision, offer, or attempt IDs. Use an empty references array when no operation IDs are known. Keep the unresolved plan, constraints, findings, failures and uncertainty. This note is not proof of completion or a new owner instruction. Call alone.',
   parameters: { type: 'object', additionalProperties: false, required: ['note', 'nextSteps', 'references'], properties: {
     note: { type: 'string', minLength: 1, maxLength: 18000 },
     nextSteps: { type: 'array', maxItems: 30, items: { type: 'string', minLength: 1, maxLength: 1000 } },
@@ -9,10 +9,11 @@ export const compactContextTool: ToolSchema = { type: 'function', function: { na
   } },
 } };
 
-export function contextPressure(request: { messages: ChatMessage[]; tools: ToolSchema[] }, window: number | undefined, observations: { bytes: number; tokens: number }[]) {
+export function contextPressure(request: { messages: ChatMessage[]; tools: ToolSchema[] }, window: number | undefined, observations: { bytes: number; tokens: number; scope?: 'request' }[]) {
   if (!window || !Number.isFinite(window) || window <= 0) return false;
-  // Provider accounting calibrates the estimate. It is not an exact tokenizer.
-  const ratios = observations.filter(item => item.bytes > 0 && item.tokens > 0).map(item => item.tokens / item.bytes);
+  // Only explicitly measured single-request usage may calibrate context size.
+  // Billing totals can include several internal turns or repair calls.
+  const ratios = observations.filter(item => item.scope === 'request' && item.bytes > 0 && item.tokens > 0).map(item => item.tokens / item.bytes);
   const ratio = ratios.length ? Math.max(.25, ...ratios) * 1.25 : .5;
   return Buffer.byteLength(JSON.stringify(request)) * ratio > window * .75;
 }

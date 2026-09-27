@@ -1,7 +1,7 @@
 import { parseOwnerQuestion } from '../../../../packages/protocol/src/questions.ts';
 import { SourceImporter } from '../knowledge/importer.ts';
 import { KnowledgeAssets } from '../knowledge/assets.ts';
-import type { Persistence } from '../persistence.ts';
+import { persistenceDetail, type Persistence } from '../persistence.ts';
 import type { ImportRequest } from '../knowledge/import-store.ts';
 import type { TaskClaim } from '../../../../packages/protocol/src/work.ts';
 import Ajv from 'ajv';
@@ -178,7 +178,7 @@ export class LocalTools {
         return { outcome: evaluation.outcome === 'passed' ? 'succeeded' : evaluation.outcome, released: evaluation.released, value: evaluation };
       } catch (error) {
         const released = !(error instanceof ChangeExecutionError) || error.released;
-        return { outcome: !released ? 'uncertain' : signal.aborted ? 'cancelled' : 'failed', released, value: { error: error instanceof Error ? error.message : 'Self-change operation failed.' } };
+        return { outcome: !released ? 'uncertain' : signal.aborted ? 'cancelled' : 'failed', released, value: { error: persistenceDetail(error, 'Self-change operation failed.') } };
       }
     }
     if (name === 'run_shell') {

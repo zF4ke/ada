@@ -9,7 +9,7 @@ import { compactContextTool, contextHandoff, contextPressure } from './context.t
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Persistence } from '../persistence.ts';
+import { persistenceDetail, type Persistence } from '../persistence.ts';
 import type { ModelService } from '../models/service.ts';
 import type { ChatMessage } from '../models/request.ts';
 import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
@@ -215,6 +215,15 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async modelStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     if (!state.offerId) {
+      const existing = await this.persistence.context('current', task.id);
+      if (existing) {
+        try {
+          await this.persistence.context('assert', task.id, existing.id);
+          await this.advance(claim, 'ready', { ...state, offerId: existing.decision.offerId }); return;
+        } catch (error) {
+          if (!(error instanceof Error) || !['context_stale', 'conflict'].includes(error.message)) throw error;
+        }
+      }
       const query = this.retrieval ? await this.retrieval.query({ text: task.goal }, signal) : undefined;
       const offer = await this.persistence.context('offer', task.id, task.revision, query);
       if (!offer.candidates.guidance.length && !offer.candidates.candidates.length && !offer.changes.length) {
@@ -225,7 +234,11 @@ export class WorkCoordinator extends EventEmitter {
     const offer = await this.persistence.context('offered', state.offerId);
     const activation = await this.persistence.context('current', task.id);
     let current = false;
-    if (activation) try { await this.persistence.context('assert', task.id, activation.id); current = true; } catch { /* The offer supplies the material to reconsider. */ }
+    if (activation) try { await this.persistence.context('assert', task.id, activation.id); current = true; }
+    catch (error) {
+      if (!(error instanceof Error) || !['context_stale', 'conflict'].includes(error.message)) throw error;
+      // The offer supplies the material to reconsider.
+    }
     const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${identity}\n${knowledgeInstructions}\n${writing}` }, { role: 'user', content: task.goal }, ...state.messages,
       ...(state.modelCorrection ? [{ role: 'system' as const, content: responseCorrection }, { role: 'user' as const, content: JSON.stringify({ modelResponseFailure: state.modelCorrection }) }] : []),
       { role: 'user', content: JSON.stringify({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, availableVisionModels: this.images?.available(task.model) ?? [], knowledge: current ? { activation } : { knowledgeOffer: offer }, originalRequest: offer.source }) }];
@@ -259,13 +272,13 @@ export class WorkCoordinator extends EventEmitter {
         await this.persistence.work('markSent', claim, attempt.id); signal.throwIfAborted();
         result = await this.models.invoke({ ...admittedRequest, id: attempt.id }, signal);
         while (result.status === 'running' || result.accountingPending) {
-          await delay(30); // Poll committed attempt state; no additional model call.
+          await delay(30, undefined, { signal }); // Poll committed attempt state; no additional model call.
           result = await this.models.attempt(attempt.id) ?? result;
         }
       } catch (error) {
         result = { id: attempt.id, model: task.model, startedAt: attempt.admittedAt, endedAt: new Date().toISOString(),
           status: signal.aborted ? 'interrupted' : 'failed', text: '', usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' },
-          error: error instanceof Error ? error.message : 'Model dispatch failed.',
+          error: persistenceDetail(error, 'Model dispatch failed.'),
           ...(!signal.aborted && error instanceof ModelError ? { failure: { code: error.code, retryable: error.retryable, ...(error.retryAfterMs === undefined ? {} : { retryAfterMs: error.retryAfterMs }) } } : {}) };
       }
       const retry: boolean = !signal.aborted && retryableModelResult(result);
@@ -296,10 +309,24 @@ export class WorkCoordinator extends EventEmitter {
       if (proposal.name === 'compact_task_context') {
         try {
           const handoff = contextHandoff(proposal.arguments, state.messages);
-          for (const operationId of proposal.arguments.references as string[]) await this.persistence.work('history', task.id, { operationId });
+          const references: string[] = [], unresolvedReferences: string[] = [];
+          for (const operationId of proposal.arguments.references as string[]) {
+            try { await this.persistence.work('history', task.id, { operationId }); references.push(operationId); }
+            catch (error) {
+              if (!(error instanceof Error) || error.message !== 'invalid_input') throw error;
+              unresolvedReferences.push(operationId);
+            }
+          }
+          // A working note is not execution evidence. Bad citations must not trap compaction.
+          const content = JSON.parse(handoff.content as string);
+          content.workingContext.references = references;
+          if (unresolvedReferences.length) content.workingContext.unresolvedReferences = {
+            ids: unresolvedReferences, status: 'not_verified_operation_ids',
+          };
+          handoff.content = JSON.stringify(content);
           await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages: [handoff] });
         } catch (error) {
-          messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ error: error instanceof Error ? error.message : 'The context handoff could not be saved.' }) });
+          messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ error: persistenceDetail(error, 'The context handoff could not be saved.') }) });
           await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages });
         }
         return;
@@ -307,7 +334,7 @@ export class WorkCoordinator extends EventEmitter {
       if (proposal.name === 'read_task_history') {
         let value;
         try { value = await this.persistence.work('history', task.id, proposal.arguments); }
-        catch (error) { value = { error: error instanceof Error ? error.message : 'History could not be read.' }; }
+        catch (error) { value = { error: persistenceDetail(error, 'History could not be read.') }; }
         messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify(value) });
         await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
       }
@@ -335,7 +362,10 @@ export class WorkCoordinator extends EventEmitter {
           else if (proposal.name === 'inspect_task_experience') value = await this.persistence.experience('inspect', proposal.arguments.taskId as string, proposal.arguments.after as number | undefined);
           else if (proposal.name === 'inspect_knowledge_evidence') value = await this.persistence.experience('evidence', proposal.arguments.recordId as string);
           else value = await this.persistence.knowledge('inspect', proposal.arguments.recordId as string, proposal.arguments.revisionId as string | undefined) ?? { unavailable: true };
-        } catch (error) { value = { error: error instanceof Error ? error.message : 'Knowledge lookup failed.' }; }
+        } catch (error) {
+          value = { error: persistenceDetail(error, 'Knowledge lookup failed.') };
+          if (error instanceof Error && ['context_stale', 'conflict'].includes(error.message)) offerId = undefined;
+        }
         messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify(value) });
         await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages, ...(offerId ? { offerId } : {}) }); return;
       }
@@ -372,7 +402,7 @@ export class WorkCoordinator extends EventEmitter {
           }
           else resources = await this.tools.prepare(task.id, proposal.name, proposal.arguments);
         }
-        catch (error) { messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ error: error instanceof Error ? error.message : 'Tool preparation failed.' }) }); continue; }
+        catch (error) { messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ error: persistenceDetail(error, 'Tool preparation failed.') }) }); continue; }
         while (!attempt) {
           try { attempt = (await this.persistence.work('admit', claim, { id: randomUUID(), effectKey: key, adapter: proposal.name, request: proposal.arguments, resources, activationId: activation!.id }, randomUUID())).attempt; }
           catch (error) {
@@ -393,14 +423,14 @@ export class WorkCoordinator extends EventEmitter {
       if (attempt.outcome === 'pending' && delegationToolNames.has(proposal.name) && proposal.name !== 'read_child_file') {
         try { attempt = await this.persistence.work('coordinate', claim, attempt.id); }
         catch (error) { attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
-          result: { error: error instanceof Error ? error.message : 'Task coordination failed.' } }); }
+          result: { error: persistenceDetail(error, 'Task coordination failed.') } }); }
         await this.refresh();
       }
       if (attempt.outcome === 'pending' && ['revise_knowledge', 'consolidate_knowledge'].includes(proposal.name)) {
         try { attempt = await this.persistence.context(proposal.name === 'revise_knowledge' ? 'revise' : 'consolidate', claim, attempt.id); }
         catch (error) {
           attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
-            result: { error: error instanceof Error ? error.message : 'Knowledge revision failed.' } });
+            result: { error: persistenceDetail(error, 'Knowledge revision failed.') } });
         }
       }
       if (attempt.outcome === 'pending' && toolkitToolNames.has(proposal.name)) {
@@ -467,7 +497,7 @@ export class WorkCoordinator extends EventEmitter {
             if (signal.aborted) return false;
             await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
           });
-        } catch (error) { execution = { outcome: signal.aborted ? 'cancelled' as const : 'failed' as const, released: true, value: { error: error instanceof Error ? error.message : 'Tool execution failed.' } }; }
+        } catch (error) { execution = { outcome: signal.aborted ? 'cancelled' as const : 'failed' as const, released: true, value: { error: persistenceDetail(error, 'Tool execution failed.') } }; }
         attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: execution.outcome, released: execution.released, result: execution.value });
         if (execution.released) await this.wakeResources();
       }

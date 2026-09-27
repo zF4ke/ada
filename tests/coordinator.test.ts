@@ -716,3 +716,97 @@ test('task imports a multi-batch file through one tool call and reviews new sour
     assert.equal((imported[0]?.result as { progress: { ordinal: number } }).progress.ordinal, 75);
   } finally { await f.close(); }
 });
+
+
+test('storage validation preserves actionable details without changing control codes', async () => {
+  const f = await fixture(async request => response(request, []));
+  try {
+    const command = start('History validation');
+    await f.persistence.work('apply', command);
+    await assert.rejects(f.persistence.work('history', command.taskId, { operationId: randomUUID() }), error => {
+      assert.equal((error as Error).message, 'invalid_input');
+      assert.match((error as Error & { detail: string }).detail, /not part of this task/);
+      return true;
+    });
+  } finally { await f.close(); }
+});
+
+test('compaction retains the note with unverified references and recovers real evidence', async () => {
+  let phase = 0, operationId = '';
+  const f = await fixture(async request => {
+    assert.equal(request.messages[1]?.content, 'Keep the original owner goal.');
+    if (phase++ === 0) return response(request, [proposal('read_file', { path: 'evidence.txt' })]);
+    if (phase === 2) {
+      assert.deepEqual(request.tools?.map(tool => tool.function.name), ['compact_task_context']);
+      const previous = lastTool(request)!; operationId = previous.operationId;
+      assert.ok(String(previous.result.text).startsWith('Decisive retained evidence.'));
+      return response(request, [proposal('compact_task_context', { note: 'The original file was read. Reopen its recorded evidence before reporting.', nextSteps: ['Read the retained operation.'], references: [randomUUID(), operationId] })]);
+    }
+    if (phase === 3) {
+      assert.ok(request.messages.some(message => String(message.content).includes('unresolvedReferences')));
+      assert.ok(!JSON.stringify(request.messages).includes('Decisive retained evidence.'));
+      return response(request, [proposal('read_task_history', { operationId })]);
+    }
+    const message = request.messages.filter(message => message.role === 'tool').at(-1)!;
+    const evidence = JSON.parse(message.content as string);
+    assert.equal(evidence.kind, 'evidence'); assert.equal(evidence.operationId, operationId);
+    assert.ok(evidence.content.includes('Decisive retained evidence.'));
+    return response(request, [proposal('finish_task', { summary: 'Read and recovered the original observation.', files: [], evidence: [operationId] })]);
+  }, () => 5, 16000);
+  try {
+    const command = start('Keep the original owner goal.');
+    await mkdir(join(f.directory, 'workspaces', command.taskId), { recursive: true });
+    await writeFile(join(f.directory, 'workspaces', command.taskId, 'evidence.txt'), 'Decisive retained evidence.' + 'x'.repeat(40000));
+    await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.equal(phase, 4); assert.deepEqual(f.faults, []);
+    assert.equal((await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'read_file').length, 1);
+  } finally { await f.close(); }
+});
+
+
+test('invalid knowledge selections get useful feedback and a fresh offer before execution', async () => {
+  let calls = 0, firstOffer = '';
+  const f = await fixture(async request => {
+    calls++;
+    const context = JSON.parse(request.messages.at(-1)!.content as string);
+    const offer = context.knowledge.knowledgeOffer as KnowledgeOffer | undefined;
+    if (calls === 1) {
+      assert.ok(offer); firstOffer = offer.id;
+      return response(request, [proposal('select_knowledge', { offerId: offer.id,
+        selections: [{ recordId: randomUUID(), revisionId: randomUUID(), purpose: 'Invalid fixture selection.' }], exclusions: [], reviews: [], gaps: [] })]);
+    }
+    if (calls === 2) {
+      assert.ok(offer); assert.notEqual(offer.id, firstOffer);
+      assert.match(String(request.messages.filter(m => m.role === 'tool').at(-1)?.content), /Selected knowledge changed or is unavailable/);
+      return response(request, [proposal('select_knowledge', { offerId: offer.id, selections: [],
+        exclusions: [...offer.candidates.guidance, ...offer.candidates.candidates].map(c => ({ recordId: c.record.recordId, reason: 'Unrelated fixture.' })),
+        reviews: offer.changes.map(c => ({ sequence: c.sequence, disposition: 'irrelevant', reason: 'Unrelated fixture.' })), gaps: [] })]);
+    }
+    assert.equal(calls, 3); assert.ok(!offer);
+    return response(request, [proposal('finish_task', { summary: 'Reviewed context.', files: [], evidence: [] })]);
+  });
+  try {
+    await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Review current context. This context note is available for review.' } });
+    const command = start('Review current context'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.equal(calls, 3); assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
+
+test('Stop cancels a model that remains running while its result is being polled', async () => {
+  let calls = 0;
+  const f = await fixture(async request => { calls++; return { ...response(request, []), status: 'running' }; });
+  try {
+    const command = start('Wait for a model result'); await f.work.command(command);
+    await until(async () => calls === 1);
+    const task = (await f.persistence.work('task', command.taskId))!;
+    await f.work.command({ kind: 'stop', commandId: randomUUID(), taskId: task.id, revision: task.revision });
+    await until(async () => (await f.persistence.work('task', task.id))?.status === 'stopped');
+    assert.equal(calls, 1);
+    const attempts = await f.persistence.work('attempts', task.id);
+    assert.equal(attempts[0]?.outcome, 'cancelled'); assert.equal(attempts[0]?.released, true);
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});

@@ -70,7 +70,7 @@ try {
       }
       port.postMessage({ id: request.id, value });
     } catch (error) {
-      port.postMessage({ id: request.id, error: error instanceof CommandError ? error.code : 'storage_failure' });
+      port.postMessage({ id: request.id, error: error instanceof CommandError ? error.code : 'storage_failure', ...(error instanceof CommandError ? { detail: error.message } : {}) });
     }
   });
 } catch { port.postMessage({ id: 0, error: 'Storage could not be opened with the required engine and schema.' }); port.close(); }
