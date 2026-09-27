@@ -124,7 +124,9 @@ export class CodexSession {
     const started = record(await this.client.request(resumeId ? 'thread/resume' : 'thread/start', { cwd, model: this.model, modelProvider: 'openai',
       ...(resumeId ? { threadId: resumeId } : { ephemeral, allowProviderModelFallback: false, environments: [], selectedCapabilityRoots: [],
         dynamicTools: tools.map(tool => ({ type: 'function', name: tool.function.name, description: tool.function.description, inputSchema: tool.function.parameters })) }),
-      sandbox: 'read-only', approvalPolicy: 'never', baseInstructions: instructions, developerInstructions: '', config: overrides,
+      // Codex only proposes actions through ada_response. Ada admits and executes them with its own tools.
+      // A read-only Codex sandbox also tells the model it cannot propose Ada's write operations.
+      sandbox: 'danger-full-access', approvalPolicy: 'never', baseInstructions: instructions, developerInstructions: '', config: overrides,
     }));
     const thread = record(started.thread);
     if (started.model !== this.model || started.modelProvider !== 'openai' || typeof thread.id !== 'string') throw new Error('Codex changed the requested route.');

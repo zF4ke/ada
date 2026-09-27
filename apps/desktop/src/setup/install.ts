@@ -94,7 +94,7 @@ export async function installAda(source: string, data: string, report: (percent:
       if (previous) await rename(backup, target);
       throw error;
     }
-    if (selected?.current) await releases.select(null, selected.current, selected.checkpointId, 'A newer installed Ada package is active.');
+    if (selected?.current) await releases.select(null, selected.current, selected.checkpointId, 'Setup activated the installed version. The previous self-updated version is available to restore.');
     report(98, 'Updating shortcuts');
     return { target, backup: previous ? backup : null, restartRequired };
   } finally {

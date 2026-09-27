@@ -22,6 +22,7 @@ import { EngineState } from './self-change/engine-state.ts';
 import { SharedScreen } from './work/shared-screen.ts';
 import type { ScreenShare, SharedFrame } from '../../../packages/protocol/src/screen-sharing.ts';
 import { deliveredArtifact } from './work/artifacts.ts';
+import { buildIdentity } from './build-identity.ts';
 
 async function readJson(request: import('node:http').IncomingMessage, limit = 400_000) {
   if (request.headers['content-type'] !== 'application/json') throw new ModelError('invalid_request', 'Expected JSON.');
@@ -147,7 +148,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         answer(response, 200, { stopped: true });
       } else if (request.method === 'GET' && url.pathname === '/v1/runtime') {
         const releases = new RuntimeReleases(dataDirectory);
-          answer(response, 200, { selection: await releases.selection(), desktop: await releases.desktopStatus(), changes: (await releases.switches()).map(({ request, result }) => ({ id: request.id, mode: request.mode, createdAt: request.createdAt, status: result?.status ?? 'pending', error: result?.error })), engines: await new EngineState(dataDirectory).status() });
+          answer(response, 200, { selection: await releases.selection(), build: { version: buildIdentity.version, commit: buildIdentity.commit }, desktop: await releases.desktopStatus(), changes: (await releases.switches()).map(({ request, result }) => ({ id: request.id, mode: request.mode, createdAt: request.createdAt, status: result?.status ?? 'pending', error: result?.error })), engines: await new EngineState(dataDirectory).status() });
       } else if (request.method === 'POST' && url.pathname === '/v1/runtime/restore') {
         const body = await read() as { id?: string; expected?: ReleaseReference | null; scope?: 'engine' };
         if (!body || typeof body.id !== 'string' || !/^[a-f0-9-]{36}$/.test(body.id) || !('expected' in body) || Object.keys(body).some(key => !['id', 'expected', 'scope'].includes(key)) || body.scope !== undefined && body.scope !== 'engine') throw new ModelError('invalid_request', 'Invalid runtime restoration.');

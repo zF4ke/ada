@@ -77,8 +77,8 @@ if(m.method==='model/list') reply(m,{data:[{id:'gpt-6-astra'}]});
 if(m.method==='account/rateLimits/read') reply(m,{rateLimits:{},ordinaryUsageAllowed:true});
 if(m.method==='config/read') reply(m,{config:{mcp_servers:{fixture:{command:'unused'}}}});
 if(m.method==='thread/start') {
- if(m.params.config['features.shell_tool']!==false || m.params.config['mcp_servers.fixture.enabled']!==false || m.params.allowProviderModelFallback!==false) process.exit(2);
- reply(m,{thread:{id:'thread'},model:'gpt-6-astra',modelProvider:'openai',sandbox:{type:'readOnly'}});
+ if(m.params.config['features.shell_tool']!==false || m.params.config['mcp_servers.fixture.enabled']!==false || m.params.allowProviderModelFallback!==false || m.params.sandbox!=='danger-full-access' || m.params.approvalPolicy!=='never') process.exit(2);
+ reply(m,{thread:{id:'thread'},model:'gpt-6-astra',modelProvider:'openai',sandbox:{type:'dangerFullAccess'}});
 }
 if(m.method==='turn/start') {
  global.start=m;

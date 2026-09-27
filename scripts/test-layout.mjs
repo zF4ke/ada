@@ -38,7 +38,7 @@ let checkpointEntries = [];
 let runtimeRestorations = 0;
 let engineRestorations = 0;
 const runtimeReference = { id: randomUUID(), hash: 'a'.repeat(64) };
-const runtimeRecovery = { selection: { version: 1, current: runtimeReference, previous: null, provisional: true, checkpointId: randomUUID(), adoptedAt: new Date().toISOString() }, changes: [] };
+const runtimeRecovery = { selection: { version: 1, current: runtimeReference, previous: null, provisional: true, checkpointId: randomUUID(), adoptedAt: new Date().toISOString() }, build: { version: '0.5.8', commit: null }, changes: [] };
 runtimeRecovery.engines = { selection: structuredClone(runtimeRecovery.selection), changes: [] };
 let toolkitRequests = 0;
 let browserOpenRequests = 0;
@@ -661,7 +661,8 @@ try {
   await page.screenshot({ path: 'tmp/desktop/codex-connection-narrow.png' });
   await rail.getByRole('button', { name: 'Recovery', exact: true }).click();
   await page.getByRole('button', { name: 'Server version', exact: true }).click();
-  await page.getByText('Provisional update', { exact: true }).waitFor();
+  await page.getByText('Self-updated version', { exact: true }).waitFor();
+  await page.getByText('v0.5.8', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Restore previous version', exact: true }).click();
   await page.getByText('Previous version restored.', { exact: true }).waitFor();
   assert.equal(runtimeRestorations, 1);
@@ -669,7 +670,7 @@ try {
   await audit(page, 'runtime-recovery-narrow');
   await page.getByRole('button', { name: 'Server version', exact: true }).click();
   await page.getByRole('button', { name: 'App version', exact: true }).click();
-  await page.getByText('Provisional update', { exact: true }).waitFor();
+  await page.getByText('Self-updated version', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Restore previous version', exact: true }).click();
   await page.getByText('Previous version restored.', { exact: true }).waitFor();
   assert.equal(engineRestorations, 1);
