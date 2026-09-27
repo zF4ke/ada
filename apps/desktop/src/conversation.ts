@@ -19,6 +19,7 @@ export class ConversationClient extends EventEmitter {
   private delivery: Promise<void> = Promise.resolve();
   private sendAgain = false;
   private problem?: string;
+  private hasConnected = false;
   private runner?: Promise<void>;
 
   constructor(readonly local: LocalStateStore, private readonly connect: (signal?: AbortSignal) => Promise<Connection>,
@@ -57,9 +58,14 @@ export class ConversationClient extends EventEmitter {
     return await response.json() as IndexState | null;
   }
   async browseKnowledge(query: string, kind = '', after = 0) {
-    const response = await this.request(`/v1/knowledge?${new URLSearchParams({ query, kind, after: String(after) })}`);
+    const response = await this.request(`/v1/knowledge?${new URLSearchParams({ query, kind, after: String(after), summary: 'true' })}`);
     if (!response.ok) throw new Error('Could not load memory.');
-    return response.json() as Promise<{ records: import('../../../packages/protocol/src/knowledge.ts').KnowledgeRevision[]; nextCursor: number | null }>;
+    return response.json() as Promise<{ records: import('../../../packages/protocol/src/knowledge.ts').KnowledgeSummary[]; nextCursor: number | null }>;
+  }
+  async knowledgeRecord(id: string, revision?: string) {
+    const response = await this.request(`/v1/knowledge/record?${new URLSearchParams({ id, ...(revision ? { revision } : {}) })}`);
+    if (!response.ok) throw new Error('This memory record is unavailable.');
+    return response.json() as Promise<import('../../../packages/protocol/src/knowledge.ts').KnowledgeRevision>;
   }
   async sourceImports(after = 0) {
     const response = await this.request(`/v1/knowledge/imports?after=${encodeURIComponent(after)}`);
@@ -211,6 +217,7 @@ export class ConversationClient extends EventEmitter {
         if (!response.ok) throw new Error('Snapshot unavailable.');
         this.snapshot = await response.json() as Snapshot;
         await this.acknowledgeKnown();
+        this.hasConnected = true;
         this.connectionState = 'connected'; this.problem = undefined; this.publish();
         this.requestController = new AbortController();
         const events = await this.request(`/v1/events?after=${this.snapshot.sequence}`, {
@@ -248,7 +255,7 @@ export class ConversationClient extends EventEmitter {
         if (healthySince !== undefined && Date.now() - healthySince >= 30_000) failures = 0;
         failures++;
         this.connection = undefined;
-        this.connectionState = 'disconnected';
+        this.connectionState = this.hasConnected ? 'disconnected' : 'connecting';
         this.problem = 'Reconnecting. Your input is kept on this device.';
         this.publish();
         this.retryWake = new AbortController();

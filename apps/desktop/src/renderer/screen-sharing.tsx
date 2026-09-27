@@ -93,6 +93,7 @@ export function useScreenSharing(connected: boolean) {
     finally { selecting.current = false; setBusy(false); }
   }
   return {
+    open,
     control: <IconButton ref={trigger} icon="screen" label={share ? `Sharing ${share.name}` : 'Share screen or window'} aria-expanded={open} aria-pressed={Boolean(share)} disabled={!connected || busy} onClick={() => { if (open) setOpen(false); else void list(); }} />,
     panel: <>
       {share && <div className="screen-share-status" role="status"><Icon name="screen" /><span>{muted ? 'Unavailable' : 'Sharing'} · {share.name}</span><TextButton icon="stop" onClick={() => stop()}>Stop</TextButton></div>}

@@ -55,3 +55,9 @@ New guidance can require a fresh context review before dispatch. Late model outp
 Some failures prove an action never began. Others leave its external result unknown. Ada does not blindly repeat a potentially completed effect. Adapter evidence, retained observations and resource cleanup determine what can continue. A checkpoint cannot unsend a message or undo another program's action.
 
 The native process adapter owns the launched process tree with a Windows job. A shell parent exiting does not release its still-running children. Cancellation and reconciliation apply to that owned tree, not arbitrary processes found by name.
+
+## Questions during work
+
+A task can call `ask_owner` when a missing answer prevents progress. Ada shows the question in chat, sends a notification and keeps the task waiting without polling the model. Reply to task targets the composer at that task. An answer can steer the existing task. A failed task result remains distinct from a question awaiting an answer.
+
+Self-change candidates have an `ada/change-<id>` Git branch based on the recorded source commit. Staging a passing candidate commits the evaluated changes. This history stays in the source repository for later inspection and diffs. Runtime adoption does not merge that branch into development or automatically incorporate future development commits.

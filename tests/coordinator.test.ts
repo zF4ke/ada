@@ -53,6 +53,24 @@ function lastTool(request: Invocation): { operationId: string; outcome: string; 
   return message ? JSON.parse(message.content as string) : undefined;
 }
 
+test('an owner question waits without polling and continues after the answer', async () => {
+  let calls = 0;
+  const f = await fixture(async request => {
+    calls++;
+    return response(request, [calls === 1 ? proposal('ask_owner', { question: 'Which tint should I use?' }) : proposal('finish_task', { summary: 'Used the requested tint.', files: [], evidence: [] })]);
+  });
+  try {
+    const command = start('Restore the chat tint'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting');
+    const task = (await f.persistence.work('task', command.taskId))!;
+    assert.equal((task.continuation as { ownerQuestion: string }).ownerQuestion, 'Which tint should I use?');
+    await new Promise(resolve => setTimeout(resolve, 100)); assert.equal(calls, 1);
+    await f.work.command({ kind: 'steer', commandId: randomUUID(), taskId: task.id, revision: task.revision, goal: 'Use #151515 for the chat tint.' });
+    await until(async () => (await f.persistence.work('task', task.id))?.status === 'completed');
+    assert.equal(calls, 2); assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
 test('a blocked finish keeps the result and leaves the task available to continue', async () => {
   const f = await fixture(async request => response(request, [proposal('finish_task', {
     outcome: 'blocked', summary: 'The Ada source checkout is unavailable. No color changed.', files: [], evidence: [],

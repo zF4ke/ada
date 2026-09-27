@@ -84,7 +84,7 @@ function App() {
   const dismissed = new Set([...(state?.local.dismissed ?? []), ...messages.slice(0, -30)
     .filter(message => state?.snapshot.handling?.find(item => item.commandId === message.commandId)?.status === 'handled')
     .map(message => message.commandId)]);
-  useContentSize(root, field, draft, `${count}/${dismissed.size}/${state?.snapshot.sequence ?? 0}`, modelsOpen ? 'models' : inspected ? 'knowledge' : destination === 'conversation' ? undefined : destination);
+  useContentSize(root, field, draft, `${count}/${dismissed.size}/${state?.snapshot.sequence ?? 0}`, screenSharing.open ? 'screen' : modelsOpen ? 'models' : inspected ? 'knowledge' : destination === 'conversation' ? undefined : destination);
   const target = state?.snapshot.tasks?.find(task => task.id === state.local.draftTargetId);
   async function targetTask(id?: string) {
     try { await window.ada.targetTask(id); navigate('conversation'); field.current?.focus(); }
@@ -122,7 +122,7 @@ function App() {
     } catch { setError('Could not save your input. Your text is still here.'); }
     finally { submissionInFlight.current = false; setSubmitting(false); field.current?.focus(); }
   }
-  return <main className="workspace" data-models-open={modelsOpen} ref={root}
+  return <main className="workspace" data-models-open={modelsOpen} data-screen-open={screenSharing.open} ref={root}
     onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
     onDrop={event => {
       if (!event.dataTransfer.files.length) return;
@@ -160,20 +160,20 @@ function App() {
         void window.ada.dismissAllInputs().catch(() => setError('Could not dismiss messages. Try again.'));
       }} />}</>} />
       {screenSharing.panel}
-      {state?.connection === 'disconnected' && <InlineNotice><span>{state.error}</span><button onClick={() => void window.ada.retry()}>Retry now</button></InlineNotice>}
+      {state?.connection !== 'connected' && <div className="connection-progress" role="status"><span className="loading-dot" aria-hidden="true" />{state?.connection === 'disconnected' ? 'Reconnecting… Your messages are saved.' : 'Starting Ada…'}</div>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     </header>
-    {!modelsOpen && <AnimatePresence onExitComplete={finishInspection}>
+    {!screenSharing.open && !modelsOpen && <AnimatePresence onExitComplete={finishInspection}>
       {inspected && inspectionOpen && <KnowledgeInspector key={inspected} id={inspected} sequence={state?.snapshot.sequence ?? 0} onClose={closeInspection} />}
     </AnimatePresence>}
     <AnimatePresence mode="wait">
-      {!modelsOpen && !inspected && destination !== 'conversation' && <Panel key={destination} className="destination-panel" role="region" aria-label={destination === 'costs' ? 'Costs' : destination === 'recovery' ? 'Recovery' : destination === 'toolkit' ? 'Apps' : destination === 'memory' ? 'Memory' : 'Tasks'} onKeyDown={event => {
+      {!screenSharing.open && !modelsOpen && !inspected && destination !== 'conversation' && <Panel key={destination} className="destination-panel" role="region" aria-label={destination === 'costs' ? 'Costs' : destination === 'recovery' ? 'Recovery' : destination === 'toolkit' ? 'Apps' : destination === 'memory' ? 'Memory' : 'Tasks'} onKeyDown={event => {
         if (event.key === 'Escape') { event.stopPropagation(); navigate('conversation'); field.current?.focus(); }
       }}>
         {destination === 'costs' ? <Costs /> : destination === 'recovery' ? <Recovery /> : destination === 'toolkit' ? state && <Toolkit state={state} /> : destination === 'memory' ? <Memory sequence={state?.snapshot.sequence ?? 0} /> : <div className="tasks-view-content">{state?.snapshot.tasks?.length ? <Tasks tasks={state.snapshot.tasks} controls={state.local.controls} onTarget={id => void targetTask(id)} /> : <p className="tasks-view-empty">No tasks yet.</p>}</div>}
       </Panel>}
     </AnimatePresence>
-    <div className="conversation" hidden={modelsOpen || Boolean(inspected) || destination !== 'conversation'} ref={scroll} onScroll={() => {
+    <div className="conversation" hidden={screenSharing.open || modelsOpen || Boolean(inspected) || destination !== 'conversation'} ref={scroll} onScroll={() => {
       const view = scroll.current; if (view) follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 50;
     }}>
       <div className="conversation-content">

@@ -1,7 +1,7 @@
 import { _electron as electron } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
 import { createServer } from 'node:http';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -46,6 +46,10 @@ let forbiddenRequests = 0;
 const toolkitHtml = await readFile('tests/fixtures/toolkit-view.html', 'utf8');
 const toolkitApp = { application: 'reading-list', releaseId: randomUUID(), revision: 1, name: 'Reading list', purpose: 'Track books and where you left off.', version: '1', stateSchema: { type: 'object' },
   state: { books: [{ title: 'The Left Hand of Darkness', page: 37 }] }, actions: [{ name: 'update-page', input: { type: 'object', required: ['page'], properties: { page: { type: 'integer', minimum: 0 } }, additionalProperties: false } }] };
+const assetHash = createHash('sha256').update('fixture').digest('hex');
+const assetRecord = { recordId: randomUUID(), revisionId: randomUUID(), kind: 'asset', number: 1, origin: 'import', links: [], content: { kind: 'asset', name: 'notes.txt', purpose: 'A saved attachment.', mediaType: 'text/plain', bytes: 7, hash: assetHash } };
+await mkdir(join(directory, 'assets', assetHash.slice(0, 2)), { recursive: true });
+await writeFile(join(directory, 'assets', assetHash.slice(0, 2), assetHash), 'fixture');
 const eventClients = new Set();
 const noteId = randomUUID(), replyId = randomUUID();
 const source = 'Summarize the report and keep the original notes.';
@@ -103,6 +107,7 @@ const server = createServer((request, response) => {
       .map(node => ({ ...node, content: { kind: node.kind, text: node.label, uncertainty: 'tentative' }, number: 1, origin: 'inference', links: [] }));
     response.end(JSON.stringify({ records, nextCursor: null }));
   }
+  else if (path === '/v1/knowledge/record') response.end(JSON.stringify(assetRecord));
   else if (path === '/v1/knowledge/history-page') {
     const params = new URL(request.url, 'http://localhost').searchParams, older = params.get('before') === '2';
     response.end(JSON.stringify({ revisions: [{ recordId: params.get('id'), revisionId: randomUUID(), number: older ? 1 : 2,
@@ -215,7 +220,41 @@ try {
   page.on("pageerror", error => console.error("Renderer error", error));
   await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
   await page.locator('.model-trigger').waitFor();
-  if (process.argv.includes('--window-growth')) {
+  if (process.argv.includes('--ui-sizing')) {
+    await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
+    assert.match(await page.locator('.model-trigger').innerText(), /Loading models/);
+    modelsAvailable = true;
+    await page.waitForFunction(() => !document.querySelector('.model-trigger').disabled);
+    await page.waitForTimeout(600);
+    const before = await page.evaluate(() => innerHeight);
+    await page.getByRole('button', { name: 'Dismiss all messages', exact: true }).click();
+    assert.ok(await page.locator('.conversation-turn').count() > 0, 'Dismissed turns remain during their exit animation');
+    await page.locator('.conversation-turn').first().waitFor({ state: 'detached' });
+    await page.waitForFunction(height => innerHeight < height - 50, before);
+    await page.waitForTimeout(600);
+    const empty = await page.evaluate(() => innerHeight);
+    assert.ok(empty < 200, `Empty conversation should shrink, got ${empty}`);
+    await page.getByRole('button', { name: 'Share screen or window', exact: true }).click();
+    await page.locator('.screen-source').first().waitFor();
+    await page.waitForFunction(height => innerHeight > height + 100, empty);
+    await desktop.evaluate(({ BrowserWindow }) => {
+      const view = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html');
+      view.emit('will-resize'); view.setSize(680, 690); view.emit('resized');
+    });
+    await page.waitForTimeout(500);
+    const geometry = await page.locator('.screen-share-panel').evaluate(element => ({ bottom: element.getBoundingClientRect().bottom, viewport: innerHeight }));
+    assert.ok(Math.abs(geometry.bottom - geometry.viewport) < 3, JSON.stringify(geometry));
+    await mkdir('tmp/desktop', { recursive: true });
+    await page.screenshot({ path: 'tmp/desktop/screen-picker-resize.png' });
+    await page.getByRole('button', { name: 'Close screen picker' }).click();
+    await page.waitForFunction(() => innerHeight < 200);
+    await desktop.evaluate(({ shell }) => { shell.showItemInFolder = path => { globalThis.revealedAsset = path; }; });
+    await page.evaluate(async record => { await window.ada.revealKnowledgeAsset(record.recordId, record.revisionId); }, assetRecord);
+    assert.equal(await desktop.evaluate(() => globalThis.revealedAsset), join(directory, 'assets', assetHash.slice(0, 2), assetHash));
+    await rm(join(directory, 'assets', assetHash.slice(0, 2), assetHash));
+    assert.equal(await page.evaluate(async record => { try { await window.ada.revealKnowledgeAsset(record.recordId, record.revisionId); return false; } catch { return true; } }, assetRecord), true);
+    console.log('Model retry, dismissal, panel sizing and verified asset reveal passed.');
+  } else if (process.argv.includes('--window-growth')) {
     await page.locator('.thinking-row').waitFor();
     await page.evaluate(() => {
       const messages = document.querySelector('.messages');
@@ -223,7 +262,7 @@ try {
       for (let index = 0; index < 3; index++) {
         const row = messages.querySelector('.message').cloneNode(true);
         row.querySelector('p').textContent = `A short saved message ${index + 1}`;
-        messages.insertBefore(row, thinking);
+        messages.insertBefore(row, thinking.closest('.conversation-turn'));
       }
     });
     await page.waitForTimeout(800);
@@ -241,7 +280,7 @@ try {
       for (let index = 0; index < 6; index++) {
         const row = messages.querySelector('.message').cloneNode(true);
         row.querySelector('p').textContent = `Another saved message ${index + 1}`;
-        messages.insertBefore(row, thinking);
+        messages.insertBefore(row, thinking.closest('.conversation-turn'));
       }
     });
     await page.waitForTimeout(800);
@@ -260,7 +299,7 @@ try {
       const messages = document.querySelector('.messages');
       const row = messages.querySelector('.message').cloneNode(true);
       row.querySelector('p').textContent = 'A later saved message';
-      messages.insertBefore(row, messages.querySelector('.thinking-row'));
+      messages.insertBefore(row, messages.querySelector('.thinking-row').closest('.conversation-turn'));
     });
     await page.waitForTimeout(300);
     assert.equal(await page.evaluate(() => document.querySelector('.conversation').scrollTop), 0, 'Reading older messages does not jump to the bottom');

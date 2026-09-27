@@ -30,3 +30,6 @@
 .dismissed-panel { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border-divider); scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
 .dismissed-panel h2 { margin: 0; padding: var(--space-4) var(--space-6) var(--space-2); color: var(--text-muted); font-size: var(--text-status-size); font-weight: 500; }
 .dismissed-empty { padding: 0 var(--space-6); color: var(--text-muted); font-size: var(--text-status-size); }
+
+.conversation-turn { list-style: none; }
+.turn-messages { list-style: none; padding: 0; margin: 0; }

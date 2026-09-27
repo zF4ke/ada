@@ -53,7 +53,16 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
     try { await work(); } catch (failure) { setError(failure instanceof Error ? failure.message.split('Error: ').at(-1)! : 'Model settings are unavailable.'); }
     finally { setBusy(false); }
   }
-  useEffect(() => { if (connected) void window.ada.models().then(setState).catch(() => undefined); }, [connected]);
+  useEffect(() => {
+    if (!connected) return;
+    let alive = true, timer: ReturnType<typeof setTimeout>;
+    async function load() {
+      try { const next = await window.ada.models(); if (alive) setState(next); }
+      catch { if (alive) timer = setTimeout(() => void load(), 1500); }
+    }
+    void load();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [connected]);
   useEffect(() => { setKey(''); }, [isZen, isCli]);
   useEffect(() => { toggle(false); }, [closeRevision]);
   useEffect(() => {
@@ -112,8 +121,8 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
     });
   }
   return <>
-    <div className="model-bar"><button ref={trigger} className="model-trigger" aria-expanded={open} aria-haspopup="dialog" onClick={() => toggle(!open)}>
-      <ModelBrandIcon model={selected} compact />{modelChoices.find(model => model.id === selected)?.name ?? 'Models'}<Icon name="chevron" />
+    <div className="model-bar"><button ref={trigger} className="model-trigger" disabled={!state} aria-busy={!state} aria-expanded={open} aria-haspopup="dialog" onClick={() => toggle(!open)}>
+      {state ? <><ModelBrandIcon model={selected} compact />{modelChoices.find(model => model.id === selected)?.name ?? 'Models'}<Icon name="chevron" /></> : <><span className="loading-dot" aria-hidden="true" /><span role="status">{connected ? 'Loading models…' : 'Connecting…'}</span></>}
     </button>{trailing && <span className="model-bar-actions" onClick={() => toggle(false)}>{trailing}</span>}</div>
     <AnimatePresence onExitComplete={() => { if (!openRef.current) onOpenChange(false); }}>
     {open && <Panel key="models" className="model-panel" ref={panel} role="dialog" aria-label="Model settings"><div className="model-panel-content">

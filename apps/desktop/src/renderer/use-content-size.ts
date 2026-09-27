@@ -1,7 +1,7 @@
 import { useLayoutEffect, type RefObject } from 'react';
 
 /** Measure intrinsic content, never the animated window, to avoid resize feedback. */
-export function useContentSize(root: RefObject<HTMLElement | null>, field: RefObject<HTMLTextAreaElement | null>, draft: string, contentRevision: string, openPanel?: 'models' | 'knowledge' | 'history' | 'costs' | 'tasks' | 'recovery' | 'toolkit' | 'memory') {
+export function useContentSize(root: RefObject<HTMLElement | null>, field: RefObject<HTMLTextAreaElement | null>, draft: string, contentRevision: string, openPanel?: 'screen' | 'models' | 'knowledge' | 'history' | 'costs' | 'tasks' | 'recovery' | 'toolkit' | 'memory') {
   useLayoutEffect(() => {
     if (!field.current) return;
     field.current.style.height = '0px';
@@ -32,11 +32,11 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
         const bar = element.querySelector('.model-bar')!;
         const barStyle = getComputedStyle(bar);
         const chrome = composer.getBoundingClientRect().height + bar.getBoundingClientRect().height + parseFloat(barStyle.marginTop) + parseFloat(barStyle.marginBottom);
-        const notices = [...element.querySelectorAll('.compose-area > .inline-notice, .task-target, .screen-share-status, .screen-share-panel')].reduce((height, notice) => {
+        const notices = [...element.querySelectorAll('.compose-area > .inline-notice, .task-target, .screen-share-status, .connection-progress')].reduce((height, notice) => {
           const style = getComputedStyle(notice);
           return height + notice.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
         }, 0);
-        const panel = element.querySelector(openPanel === 'memory' ? '.memory-browser' : openPanel === 'toolkit' ? '.toolkit-content' : openPanel === 'recovery' ? '.recovery-content' : openPanel === 'costs' ? '.costs-content' : openPanel === 'tasks' ? '.tasks-view-content' : openPanel === 'knowledge' ? '.knowledge-panel-content' : openPanel === 'history' ? '.dismissed-panel-content' : '.model-panel-content');
+        const panel = element.querySelector(openPanel === 'screen' ? '.screen-share-content' : openPanel === 'memory' ? '.memory-browser' : openPanel === 'toolkit' ? '.toolkit-content' : openPanel === 'recovery' ? '.recovery-content' : openPanel === 'costs' ? '.costs-content' : openPanel === 'tasks' ? '.tasks-view-content' : openPanel === 'knowledge' ? '.knowledge-panel-content' : openPanel === 'history' ? '.dismissed-panel-content' : '.model-panel-content');
         const messages = element.querySelector('.conversation-content');
         const height = chrome + notices + (openPanel ? Math.min(panel?.scrollHeight ?? 0, 440) + 1 : messages?.scrollHeight ?? 0);
         void window.ada.fitContent(height, motion.matches, `${contentRevision}/${openPanel ?? 'conversation'}`).catch(() => undefined);
@@ -45,7 +45,7 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
     const observer = new ResizeObserver(measure);
     const observe = () => {
       observer.disconnect();
-      element.querySelectorAll('.composer, .model-bar, .model-panel-content, .knowledge-panel-content, .dismissed-panel-content, .costs-content, .tasks-view-content, .recovery-content, .toolkit-content, .memory-browser, .conversation-content, .compose-area > .inline-notice, .task-target, .screen-share-status, .screen-share-panel').forEach(child => observer.observe(child));
+      element.querySelectorAll('.composer, .model-bar, .screen-share-content, .model-panel-content, .knowledge-panel-content, .dismissed-panel-content, .costs-content, .tasks-view-content, .recovery-content, .toolkit-content, .memory-browser, .conversation-content, .compose-area > .inline-notice, .task-target, .screen-share-status, .connection-progress').forEach(child => observer.observe(child));
       measure();
     };
     const changes = new MutationObserver(observe);

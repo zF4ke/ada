@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { knowledgeLabel, type KnowledgeRevision } from '../../../../packages/protocol/src/knowledge.ts';
+import { type KnowledgeSummary, type KnowledgeRevision } from '../../../../packages/protocol/src/knowledge.ts';
 import { KnowledgeNeighborhoodView } from './knowledge-neighborhood.tsx';
 import { Icon, IconButton, InlineNotice, TextButton, type IconName } from './design-system/components.tsx';
 import { SelectField } from './design-system/select.tsx';
@@ -18,7 +18,7 @@ const kinds = [
 const icons: Record<string, IconName> = { source: 'document', statement: 'conversation', relationship: 'connections', experience: 'history', group: 'group', asset: 'document' };
 export function Memory({ sequence }: { sequence: number }) {
   const [query, setQuery] = useState(''), [kind, setKind] = useState('all'), [page, setPage] = useState(0), [previous, setPrevious] = useState<number[]>([]);
-  const [value, setValue] = useState<{ records: KnowledgeRevision[]; nextCursor: number | null }>(), [error, setError] = useState<string>();
+  const [value, setValue] = useState<{ records: KnowledgeSummary[]; nextCursor: number | null }>(), [error, setError] = useState<string>();
   const [selected, setSelected] = useState<string>(), [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let current = true;
@@ -26,7 +26,7 @@ export function Memory({ sequence }: { sequence: number }) {
     const timer = setTimeout(() => { void window.ada.browseKnowledge(query, kind === 'all' ? '' : kind, page).then(result => { if (current) setValue(result); })
       .catch(() => { if (current) setError('Could not load memory.'); }); }, 180);
     return () => { current = false; clearTimeout(timer); };
-  }, [query, kind, page, sequence, refresh]);
+  }, [query, kind, page, refresh]);
   function reset() { setPage(0); setPrevious([]); setSelected(undefined); }
   return <section className="memory-browser" aria-label="Memory">
     <header><h2>Memory</h2><IconButton icon="refresh" label="Refresh memory" onClick={() => setRefresh(value => value + 1)} /></header>
@@ -37,10 +37,10 @@ export function Memory({ sequence }: { sequence: number }) {
     {value && !value.records.length && <p className="memory-empty">{query || kind !== 'all' ? 'No matching records.' : 'No memory yet.'}</p>}
     <ul className="memory-results">{value?.records.map(record => <li key={record.recordId}>
       <button className="memory-result" aria-expanded={selected === record.recordId} onClick={() => setSelected(selected === record.recordId ? undefined : record.recordId)}>
-        <Icon name={icons[record.kind]!} /><span><span className="memory-result-label">{knowledgeLabel(record.content)}</span><small>{record.kind === 'group' && record.content.kind === 'group' ? record.content.abilityEvidence === 'observed' ? 'Group with linked experience' : 'Group, not assessed' : kinds.find(item => item.value === record.kind)?.label}{record.status === 'superseded' ? ' / Superseded' : record.needsReview ? ' / Review pending' : ''}</small></span><Icon name="chevron" />
+        <Icon name={icons[record.kind]!} /><span><span className="memory-result-label">{record.label}</span><small>{kinds.find(item => item.value === record.kind)?.label}{record.status === 'superseded' ? ' / Superseded' : record.needsReview ? ' / Review pending' : ''}</small></span><Icon name="chevron" />
       </button>
       <AnimatePresence>{selected === record.recordId && <Panel key={record.recordId} className="memory-record-details">
-        <RevisionContent record={record} />
+        <MemoryDetail id={record.recordId} revision={record.revisionId} />
         <Disclosure title="Revision history"><KnowledgeHistory recordId={record.recordId} sequence={sequence} /></Disclosure>
         <Disclosure title="Processing"><KnowledgeProcessing recordId={record.recordId} /></Disclosure>
         <Disclosure title="Connections"><KnowledgeNeighborhoodView rootId={record.recordId} sequence={sequence} /></Disclosure>
@@ -52,4 +52,14 @@ export function Memory({ sequence }: { sequence: number }) {
     </nav>}
     <Disclosure title="Imports"><Imports /></Disclosure>
   </section>;
+}
+
+function MemoryDetail({ id, revision }: { id: string; revision: string }) {
+  const [record, setRecord] = useState<KnowledgeRevision>(), [error, setError] = useState<string>();
+  useEffect(() => {
+    let alive = true;
+    void window.ada.knowledgeRecord(id, revision).then(value => { if (alive) setRecord(value); }, () => { if (alive) setError('Could not load this record.'); });
+    return () => { alive = false; };
+  }, [id, revision]);
+  return error ? <InlineNotice tone="danger">{error}</InlineNotice> : record ? <RevisionContent record={record} /> : <p role="status">Loading record…</p>;
 }

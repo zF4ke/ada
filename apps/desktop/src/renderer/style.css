@@ -21,8 +21,8 @@ textarea::placeholder { color: var(--text-placeholder); }
 .control-divider { height: var(--icon-size); width: 1px; background: var(--border-divider); }
 .conversation { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
 .conversation[hidden] { display: none; }
-.conversation-content { display: flex; flex: 1; width: 100%; }
-.messages { display: flex; flex: 1; flex-direction: column; list-style: none; margin: 0; padding: 0; }
+.conversation-content { display: flex; flex: none; width: 100%; }
+.messages { display: flex; flex: none; width: 100%; flex-direction: column; list-style: none; margin: 0; padding: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) { .workspace { background: var(--surface-opaque); } }
 
@@ -30,3 +30,9 @@ textarea::placeholder { color: var(--text-placeholder); }
 .workspace { position: relative; isolation: isolate; }
 .workspace::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--surface-panel); opacity: 0; pointer-events: none; transition: opacity 280ms ease; }
 .workspace[data-models-open=true]::before { opacity: .6; }
+
+.workspace[data-screen-open=true] .compose-area { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.connection-progress { display: flex; align-items: center; gap: 8px; margin: 0 var(--space-6) var(--space-3); font-size: var(--text-meta-size); color: var(--text-muted); }
+.loading-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: currentColor; animation: loading-pulse 1.4s ease-in-out infinite; }
+@keyframes loading-pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .loading-dot { animation: none; } }

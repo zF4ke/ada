@@ -38,6 +38,12 @@ test('complete engine staging checks both executable identities, retains exact b
     await writeFile(join(prepared.candidate, 'value.txt'), '2');
     await f.candidates.evaluate(proposal, randomUUID(), 'candidate', signal, authorize);
     const qualified = await f.candidates.qualify(proposal, signal, authorize), root = join(prepared.candidate, 'release/Ada');
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: prepared.candidate, encoding: 'utf8' }).trim();
+    assert.equal(git('branch', '--show-current'), `ada/change-${proposal}`);
+    assert.notEqual(git('rev-parse', 'HEAD'), prepared.proposal.baselineCommit);
+    assert.equal(git('status', '--porcelain'), '');
+    assert.equal(git('show', `${prepared.proposal.baselineCommit}:value.txt`), '1');
+    assert.equal(git('show', 'HEAD:value.txt'), '2');
     const build = { version: 'fixture', commit: prepared.proposal.baselineCommit, sourceHash: qualified.buildSourceHash, node: 'v26.0.0' };
     for (const path of ['Ada.exe', 'resources/app/main.cjs', 'resources/app/desktop-entry.cjs', 'resources/server/node.exe', 'resources/server/main.cjs', 'resources/server/runtime-entry.cjs', 'resources/server/engine-probe.cjs', 'resources/server/engine-worker.cjs', 'resources/server/engine-desktop-worker.cjs']) {
       await mkdir(dirname(join(root, path)), { recursive: true }); await writeFile(join(root, path), 'recorded executable fixture');

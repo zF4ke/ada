@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { Snapshot } from '../../../../packages/protocol/src/index.ts';
 import { Icon, MessageRow } from './design-system/components.tsx';
@@ -17,9 +17,11 @@ function HandlingError({ id, message }: { id: string; message?: string }) {
 
 export function Conversation({ snapshot, dismissed, onDismiss, onInspect, history = false, onRestore }: { snapshot: Snapshot; dismissed: Set<string>; onDismiss?(id: string): void; onInspect(id: string): void; history?: boolean; onRestore?(id: string): void }) {
   const reduced = useReducedMotion();
-  return <>{snapshot.messages.filter(message => dismissed.has(message.commandId) === history).map(message => {
+  return <AnimatePresence initial={false}>{snapshot.messages.filter(message => dismissed.has(message.commandId) === history).map(message => {
     const handling = snapshot.handling?.find(item => item.commandId === message.commandId);
-    return <Fragment key={message.commandId}>
+    return <motion.li key={message.commandId} className="conversation-turn" initial={false}
+      exit={{ opacity: 0, y: reduced ? 0 : -6, transition: { duration: reduced ? 0 : .18 } }}>
+      <ol className="turn-messages">
       <MessageRow onDismiss={!history && onDismiss ? () => onDismiss(message.commandId) : undefined} onRestore={history && onRestore ? () => onRestore(message.commandId) : undefined} onInspect={() => onInspect(message.commandId)} metadata={<>
         <span className="sr-only">Saved</span><Icon name="check" />
         <time dateTime={message.receivedAt}>{new Date(message.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
@@ -38,6 +40,9 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
         return <li className="task-finish-response" data-status={task.status} key={task.id}><Icon name={task.status === 'failed' ? 'alert' : 'check'} /><span><small>{task.status === 'failed' ? 'Task could not finish' : 'Task finished'}</small>{result?.summary ?? task.waitReason ?? task.goal}</span></li>;
       })}
       {!history && handling?.status === 'failed' && <HandlingError id={message.commandId} message={handling.error} />}
-    </Fragment>;
-  })}</>;
+    </ol></motion.li>;
+  })}
+    {!history && snapshot.tasks?.filter(task => !task.parentId && task.status === 'waiting' && (task.continuation as { ownerQuestion?: string } | null)?.ownerQuestion).map(task =>
+        <li className="task-start-response" key={`question-${task.id}`}><Icon name="conversation" /><span><small>Ada needs your answer</small>{(task.continuation as { ownerQuestion: string }).ownerQuestion}<button className="text-button" onClick={() => void window.ada.targetTask(task.id)}>Reply to task</button></span></li>)}
+</AnimatePresence>;
 }

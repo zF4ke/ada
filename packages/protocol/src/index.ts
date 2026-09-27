@@ -75,7 +75,9 @@ export type DesktopBridge = {
   knowledgeNeighborhood(id: string, revision?: string, after?: number): Promise<KnowledgeNeighborhood>;
   knowledgeHistory(id: string, before?: number): Promise<import('./knowledge.ts').KnowledgeHistory>;
   knowledgeProcessing(id: string): Promise<import('./knowledge.ts').KnowledgeProcessing>;
-  browseKnowledge(query: string, kind?: string, after?: number): Promise<{ records: import('./knowledge.ts').KnowledgeRevision[]; nextCursor: number | null }>;
+  knowledgeRecord(id: string, revision?: string): Promise<import('./knowledge.ts').KnowledgeRevision>;
+  revealKnowledgeAsset(id: string, revision: string): Promise<void>;
+  browseKnowledge(query: string, kind?: string, after?: number): Promise<{ records: import('./knowledge.ts').KnowledgeSummary[]; nextCursor: number | null }>;
   sourceImports(after?: number): Promise<import('./imports.ts').SourceImports>;
   taskContext(id: string): Promise<import('./activation.ts').KnowledgeActivation | null>;
   indexStatus(): Promise<IndexState | null>;

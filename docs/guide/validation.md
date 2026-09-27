@@ -58,3 +58,9 @@ These conditions remain visible in [open issues](https://github.com/zF4ke/ada/is
 - `tmp/evaluations/vision-3dca33c6-cb84-4a81-aeb4-8190ca81b31b.json`: native-vision evidence.
 
 Research notes explain [schema recovery](../research/schema-change-recovery.md), [Codex integration](../research/codex-implementation.md), [context selection](../research/context-selection-comparison.md), and [Windows geometry](../research/windows-geometry-comparison.md). Earlier failed runs remain part of the record.
+
+## Desktop follow-up, 0.4.15
+
+Typecheck passed. The packaged `test-layout.mjs --ui-sizing` check covered model-load retry, dismissal before window shrink, screen-picker auto-growth, manual resizing to the window bottom, and asset reveal with missing-file rejection. The screenshot is `tmp/desktop/screen-picker-resize.png`.
+
+The 45-test coordinator, continuity, self-change and task-attention run passed. Added checks cover waiting for an owner answer and bounded memory summaries with separate detail reads. Two focused checks then verified candidate Git history and owner-question notifications. These are fixture checks, not a live-model guarantee that every blocker will produce a useful question.

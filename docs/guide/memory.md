@@ -29,7 +29,7 @@ A separate context assembler was compared with acting-model selection. The latte
 
 ## Inspect without becoming the memory administrator
 
-Open **Memory** to browse or search. Read the record first. Its disclosures show revisions, provenance, processing and optional connections. You do not need to inspect the graph in normal conversation.
+Open **Memory** to browse or search. The list loads 40 short summaries per page. Previous and Next replace the visible page; opening a record fetches its full details. Conversation events do not reload the list. Use Refresh memory to see new records. Asset details include Show in Explorer for the stored local copy. Read the record first. Its disclosures show revisions, provenance, processing and optional connections. You do not need to inspect the graph in normal conversation.
 
 Processing distinguishes original retention, interpretation/review, text-search availability and current-generation meaning indexing. The Imports disclosure reports source and byte progress. Import completion alone does not establish interpretation or embedding completion.
 

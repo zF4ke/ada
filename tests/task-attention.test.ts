@@ -20,3 +20,11 @@ test('task attention counts open roots and announces newly finished or blocked t
   assert.deepEqual(attention.finished([old, task('active', 'completed')]).map(item => item.id), ['active']);
   assert.equal(openTaskCount([old, task('active', 'completed')]), 0);
 });
+
+test('owner questions notify once when a task starts waiting', () => {
+  const attention = new TaskAttention();
+  attention.finished([task('active', 'running')]);
+  const waiting = { ...task('active', 'waiting'), continuation: { ownerQuestion: 'Which tint?' } };
+  assert.deepEqual(attention.finished([waiting]), [waiting]);
+  assert.deepEqual(attention.finished([waiting]), []);
+});

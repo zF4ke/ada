@@ -28,7 +28,7 @@ import { selfChangeToolNames } from '../self-change/tools.ts';
 type Continuation = {
   version: 1; step: string; stage: 'model' | 'tools'; messages: ChatMessage[];
   proposals?: NonNullable<ModelAttempt['tools']>; modelAttemptId?: string;
-  blocked?: boolean; resources?: boolean; result?: unknown;
+  ownerQuestion?: string; blocked?: boolean; resources?: boolean; result?: unknown;
   children?: boolean;
   joinChildren?: boolean;
   offerId?: string;
@@ -400,6 +400,7 @@ export class WorkCoordinator extends EventEmitter {
       if (attempt.outcome === 'pending') {
         let execution;
         try {
+          if (proposal.name === 'ask_owner' && state.proposals!.length !== 1) throw new Error('Ask the owner separately from other operations.');
           if (proposal.name === 'finish_task') {
             if (state.proposals!.length !== 1) throw new Error('Finish separately after all other tools have returned.');
             const evidence = proposal.arguments.evidence as string[];
@@ -466,6 +467,11 @@ export class WorkCoordinator extends EventEmitter {
       if (proposal.name === 'browser_handoff' && attempt.outcome === 'succeeded') {
         const result = attempt.result as { ownerHandoff: string; reason: string };
         await this.advance(claim, 'waiting', { version: 1, step: randomUUID(), stage: 'model', messages, browserOwner: result.ownerHandoff }, `${result.reason} Continue this task when you are done in the browser.`);
+        return;
+      }
+      if (proposal.name === 'ask_owner' && attempt.outcome === 'succeeded') {
+        const question = proposal.arguments.question as string;
+        await this.advance(claim, 'waiting', { version: 1, step: randomUUID(), stage: 'model', messages, ownerQuestion: question }, question);
         return;
       }
       if (proposal.name === 'finish_task' && attempt.outcome === 'succeeded') {

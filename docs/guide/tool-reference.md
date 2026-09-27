@@ -10,6 +10,33 @@ The task loop has 55 distinct tools, including compact_task_context. Under conte
 
 ## Task execution
 
+### ask owner
+
+Tool: `ask_owner`
+
+Ask one concise question needed to continue this task. The question appears in chat and the task waits for the owner. Use when missing information or a decision can resolve a blocker. Run alone.
+
+<details><summary>Exact input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "question": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    }
+  },
+  "required": [
+    "question"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
 ### await child tasks
 
 Tool: `await_child_tasks`
@@ -664,7 +691,7 @@ Extract searchable text from an exact retained PDF revision, in page ranges. Ret
 
 Tool: `finish_task`
 
-Finish with a concise summary. Set outcome to blocked if the requested result was not achieved, and explain the blocker. List delivered files with observed hashes and byte lengths. Cite earlier operation IDs for checks supporting completion. Empty files/evidence are allowed for a purely textual answer.
+Finish with a concise summary. Use ask_owner when an owner answer can resolve a blocker. Otherwise set outcome to blocked if the requested result was not achieved, and explain why. List delivered files with observed hashes and byte lengths. Cite earlier operation IDs for checks supporting completion. Empty files/evidence are allowed for a purely textual answer.
 
 <details><summary>Exact input schema</summary>
 

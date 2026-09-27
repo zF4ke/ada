@@ -1,3 +1,4 @@
+import { knowledgeLabel } from '../../../packages/protocol/src/knowledge.ts';
 import { createServer, type ServerResponse } from 'node:http';
 import { EventEmitter } from 'node:events';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -297,7 +298,8 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/imports') {
         answer(response, 200, await persistence.importing('list', Number(url.searchParams.get('after') ?? 0)));
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge') {
-        answer(response, 200, await persistence.knowledge('browse', Number(url.searchParams.get('after') ?? 0), 40, url.searchParams.get('query') ?? '', url.searchParams.get('kind') ?? ''));
+        const page = await persistence.knowledge('browse', Number(url.searchParams.get('after') ?? 0), 40, url.searchParams.get('query') ?? '', url.searchParams.get('kind') ?? '');
+        answer(response, 200, url.searchParams.get('summary') !== 'true' ? page : { ...page, records: page.records.map(record => ({ recordId: record.recordId, revisionId: record.revisionId, kind: record.kind, status: record.status, needsReview: record.needsReview, label: knowledgeLabel(record.content) })) });
       } else if (request.method === 'POST' && url.pathname === '/v1/input/retry') {
         const commandId = await read();
         if (typeof commandId !== 'string') throw new CommandError('invalid_input', 'Invalid input identity.');

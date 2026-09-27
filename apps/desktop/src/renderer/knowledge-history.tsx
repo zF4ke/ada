@@ -5,6 +5,7 @@ import { Disclosure } from './design-system/disclosure.tsx';
 import './knowledge-history.css';
 
 export function RevisionContent({ record }: { record: KnowledgeRevision }) {
+  const [assetError, setAssetError] = useState<string>();
   const value = record.content;
   const text = value.kind === 'source' || value.kind === 'statement' ? value.text : value.kind === 'relationship' ? value.description : value.kind === 'experience' ? value.summary : value.purpose;
   return <div className="revision-content">
@@ -19,6 +20,8 @@ export function RevisionContent({ record }: { record: KnowledgeRevision }) {
       {'scope' in value && <div><dt>Scope</dt><dd>{value.scope.description || value.scope.mode}{value.scope.basis === 'inferred' ? ' / Inferred' : ''}</dd></div>}
       {value.kind === 'asset' && <div><dt>File</dt><dd>{value.mediaType} / {value.bytes.toLocaleString()} bytes</dd></div>}
     </dl>
+    {value.kind === 'asset' && <TextButton onClick={() => { setAssetError(undefined); void window.ada.revealKnowledgeAsset(record.recordId, record.revisionId).catch(() => setAssetError('Could not find the stored file.')); }}>Show in Explorer</TextButton>}
+    {assetError && <InlineNotice tone="danger">{assetError}</InlineNotice>}
     {record.needsReview && <p className="revision-note">Evidence changed. Review pending.</p>}
     {record.links.some(link => link.span) && <Disclosure title="Source evidence">
       {record.links.filter(link => link.span).map((link, index) => <blockquote key={index}>{link.span!.quote}</blockquote>)}

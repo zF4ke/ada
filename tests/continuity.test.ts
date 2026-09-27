@@ -181,7 +181,7 @@ test('desktop keeps reconnecting after more than three failed attempts', async (
   const local = new LocalStateStore(join(directory, 'desktop', 'input.json')); await local.load();
   let calls = 0;
   const client = new ConversationClient(local, async () => {
-    if (++calls <= 4) throw new Error('offline');
+    if (++calls <= 4) { assert.equal(client.state().connection, 'connecting', 'Cold startup stays in a loading state'); throw new Error('offline'); }
     return server.connection;
   }, () => 1);
   try {
@@ -257,5 +257,26 @@ test('separate outages after healthy sessions each receive a fresh reconnect bud
     }
     await until(() => client.state().connection === 'connected');
     assert.equal(client.state().snapshot.messages.length, 4);
+  } finally { await client.dispose(); await server.close(); await removeTemporary(directory); }
+});
+
+test('memory pages return bounded summaries and load full records separately', async () => {
+  const directory = await temporary();
+  const store = new ConversationStore(join(directory, 'ada.sqlite'));
+  for (let index = 0; index < 45; index++) store.accept(command(`Record ${index}: ${'x'.repeat(2000)}`));
+  store.close();
+  const server = await startServer(directory);
+  const local = new LocalStateStore(join(directory, 'desktop', 'input.json')); await local.load();
+  const client = new ConversationClient(local, async () => server.connection);
+  try {
+    client.start(); await until(() => client.state().connection === 'connected');
+    const first = await client.browseKnowledge('');
+    assert.equal(first.records.length, 40); assert.ok(first.nextCursor);
+    assert.ok(first.records.every(record => record.label.length <= 141 && !('content' in record)));
+    const second = await client.browseKnowledge('', '', first.nextCursor!);
+    assert.equal(second.records.length, 5); assert.equal(second.nextCursor, null);
+    assert.ok(second.records.every(record => !first.records.some(previous => previous.recordId === record.recordId)));
+    const detail = await client.knowledgeRecord(first.records[0]!.recordId, first.records[0]!.revisionId);
+    assert.ok(detail.content.kind === 'source' && detail.content.text.length > 2000);
   } finally { await client.dispose(); await server.close(); await removeTemporary(directory); }
 });

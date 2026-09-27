@@ -1,6 +1,7 @@
+import { lstat, realpath } from 'node:fs/promises';
 import { createNavigationWindow } from './navigation-window.ts';
 import modelCheck from '../../../resources/prompts/model-check.md';
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, net, Notification, protocol, session, Tray, screen } from 'electron';
+import { app, BrowserWindow, shell, dialog, globalShortcut, ipcMain, Menu, net, Notification, protocol, session, Tray, screen } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ConversationClient } from './conversation.ts';
@@ -105,6 +106,18 @@ async function main() {
   ipcMain.handle('ada:knowledge-neighborhood', (event, id: string, revision?: string, after?: number) => { guard(event); return conversation.knowledgeNeighborhood(id, revision, after); });
   ipcMain.handle('ada:knowledge-history', (event, id: string, before?: number) => { guard(event); return conversation.knowledgeHistory(id, before); });
   ipcMain.handle('ada:knowledge-processing', (event, id: string) => { guard(event); return conversation.knowledgeProcessing(id); });
+  ipcMain.handle('ada:knowledge-record', (event, id: string, revision?: string) => { guard(event); return conversation.knowledgeRecord(id, revision); });
+  ipcMain.handle('ada:reveal-knowledge-asset', async (event, id: string, revision: string) => {
+    guard(event);
+    const record = await conversation.knowledgeRecord(id, revision);
+    const asset = record.content;
+    if (asset.kind !== 'asset' || !/^[a-f0-9]{64}$/.test(asset.hash)) throw new Error('This record has no stored file.');
+    const root = join(dataDirectory, 'assets'), folder = join(root, asset.hash.slice(0, 2)), file = join(folder, asset.hash);
+    for (const path of [root, folder, file]) if ((await lstat(path)).isSymbolicLink()) throw new Error('The stored file has moved.');
+    const stat = await lstat(file);
+    if (!stat.isFile() || stat.size !== asset.bytes) throw new Error('The stored file is missing or has changed.');
+    shell.showItemInFolder(await realpath(file));
+  });
   ipcMain.handle('ada:knowledge-browse', (event, query: string, kind?: string, after?: number) => { guard(event); return conversation.browseKnowledge(query, kind, after); });
   ipcMain.handle('ada:source-imports', (event, after?: number) => { guard(event); return conversation.sourceImports(after); });
   ipcMain.handle('ada:task-context', (event, id: string) => { guard(event); return conversation.taskContext(id); });
@@ -147,7 +160,7 @@ async function main() {
     for (const task of attention.finished(state.snapshot.tasks ?? [])) {
       if (!Notification.isSupported()) continue;
       const result = (task.continuation as { result?: { summary?: string } } | null)?.result;
-      const notice = new Notification({ title: task.status === 'failed' ? 'Ada could not finish a task' : 'Ada finished a task', body: (result?.summary ?? task.waitReason ?? task.goal).split('\n')[0]!.slice(0, 180), icon: join(__dirname, 'assets', 'ada.ico') });
+      const notice = new Notification({ title: task.status === 'waiting' ? 'Ada needs your answer' : task.status === 'failed' ? 'Ada could not finish a task' : 'Ada finished a task', body: (result?.summary ?? task.waitReason ?? task.goal).split('\n')[0]!.slice(0, 180), icon: join(__dirname, 'assets', 'ada.ico') });
       notices.add(notice);
       notice.on('close', () => notices.delete(notice));
       notice.on('click', () => { navigation.navigate('tasks'); show(); });

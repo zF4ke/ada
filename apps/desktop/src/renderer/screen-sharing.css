@@ -4,7 +4,7 @@
 .screen-share-status .text-button { flex: none; }
 .screen-source-search { box-sizing: border-box; width: 100%; min-height: 36px; padding: var(--space-2) var(--space-3); margin-bottom: var(--space-3); font: inherit; font-size: 13px; color: var(--text-body); border: 1px solid var(--border-divider); border-radius: var(--radius-control); background: var(--surface-field); }
 .screen-source-search:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.screen-share-panel { max-height: 340px; overflow-y: auto; border-top: 1px solid var(--border-divider); background: var(--surface-panel); }
+.screen-share-panel { flex: 1; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; overflow-y: auto; border-top: 1px solid var(--border-divider); background: var(--surface-panel); }
 .screen-share-content { padding: var(--space-4) var(--space-6) var(--space-6); }
 .screen-share-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .screen-share-heading h2 { margin: 0; font-size: 14px; font-weight: 600; }

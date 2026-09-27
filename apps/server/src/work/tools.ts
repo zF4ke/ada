@@ -54,7 +54,8 @@ export const workTools = [
   tool('list_files', 'List one workspace directory. Empty path means the workspace root.', { path: text }),
   tool('write_file', 'Write a UTF-8 file and read it back to verify its bytes. Use the last observed hash, or null only for a new file.', { path: text, text, expectedHash: { type: ['string', 'null'] } }),
   tool('run_shell', 'Run PowerShell in this task workspace. Descendants are owned and cancelled together. It has normal user access; do not delegate persistent work to services or other machines through this tool. Exit code alone does not verify the task goal.', { script: text }),
-  tool('finish_task', 'Finish with a concise summary. Set outcome to blocked if the requested result was not achieved, and explain the blocker. List delivered files with observed hashes and byte lengths. Cite earlier operation IDs for checks supporting completion. Empty files/evidence are allowed for a purely textual answer.', {
+  tool('ask_owner', 'Ask one concise question needed to continue this task. The question appears in chat and the task waits for the owner. Use when missing information or a decision can resolve a blocker. Run alone.', { question: { type: 'string', minLength: 1, maxLength: 2000 } }),
+  tool('finish_task', 'Finish with a concise summary. Use ask_owner when an owner answer can resolve a blocker. Otherwise set outcome to blocked if the requested result was not achieved, and explain why. List delivered files with observed hashes and byte lengths. Cite earlier operation IDs for checks supporting completion. Empty files/evidence are allowed for a purely textual answer.', {
     summary: text, files: { type: 'array', items: reference }, evidence: { type: 'array', items: text }, outcome: { enum: ['completed', 'blocked'] },
   }),
 ];
@@ -84,6 +85,7 @@ export class LocalTools {
     if (name === 'import_sources') return [await files.resource(args.path as string, 'read'), { key: `knowledge/import/${encodeURIComponent(args.namespace as string)}`, mode: 'write' }];
     if (name === 'prepare_discord_import') return [await files.resource('', 'read'), await files.resource(args.output as string, 'write')];
     if (name === 'run_shell') return [{ key: 'local', mode: 'write' }];
+    if (name === 'ask_owner') return [];
     if (name === 'finish_task') {
       const resources = await Promise.all((args.files as FileReference[]).map(file => files.resource(file.path, 'read')));
       return [...new Map(resources.map(resource => [resource.key, resource])).values()];
@@ -191,6 +193,7 @@ export class LocalTools {
     else if (name === 'inspect_file') value = await files.inspect(args.path as string, signal);
     else if (name === 'list_files') value = await files.list(args.path as string);
     else if (name === 'write_file') value = await files.write(args.path as string, args.text as string, args.expectedHash as string | null, signal);
+    else if (name === 'ask_owner') value = { question: args.question };
     else if (name === 'finish_task') {
       const pendingSwitch = (await new RuntimeReleases(this.directory).switches()).some(entry => entry.request.taskId === taskId && !entry.result);
       if (pendingSwitch) throw new Error('The runtime switch is still pending. Read runtime_state before reporting completion.');

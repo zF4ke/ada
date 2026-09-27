@@ -34,3 +34,5 @@ export function knowledgeLabel(content: KnowledgeContent | SourceContent): strin
   const label = content.kind === 'source' || content.kind === 'statement' ? content.text : content.kind === 'relationship' ? content.relation : content.kind === 'experience' ? content.summary : content.name;
   return label.length > 140 ? `${label.slice(0, 140)}…` : label;
 }
+
+export type KnowledgeSummary = Pick<KnowledgeRevision, 'recordId' | 'revisionId' | 'kind' | 'status' | 'needsReview'> & { label: string };

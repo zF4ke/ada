@@ -209,3 +209,11 @@ Setup stages the new application under `%LOCALAPPDATA%\Ada`, then swaps the app 
 Older servers without a shutdown endpoint get a short recovery instruction. If that server runs outside the app folder, Setup can finish installing and ask for a Windows restart before Ada opens. The Setup executable uses a separate multiresolution icon with a small download mark; the app keeps its original icon.
 
 Removing the previous app folder happens after the new app and Windows shortcuts are ready. A locked old file may leave a backup folder behind, but Setup still shows success because the installed version works. A cleanup process from the installed package retries after Setup exits. Ada starts it again on the next app launch if the backup remains. It accepts only installer-owned `app.previous-<pid>` folders under the local Ada data directory, skips paths used by a running process, and never touches notes or task data.
+
+## Panel sizing and dismissal
+
+Screen sharing uses the same available-height layout as other panels. Opening it grows the window and hides the chat; dragging the window taller gives the picker more room. Scroll the panel only when its content exceeds the available area. Measure inner content, not a container stretched to the current window height.
+
+Dismissing a conversation turn fades its message and responses together over 180 ms. Keep its height until the exit finishes, then let the native height spring shrink the window. Reduced motion removes the fade and height animation.
+
+Startup uses a muted progress dot and specific loading text. Reserve reconnecting language for a connection that was previously established. Model loading retries automatically and does not display a fallback model as if it were selected.

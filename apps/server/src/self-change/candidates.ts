@@ -57,7 +57,8 @@ export class ChangeCandidates {
     await immutable(join(destination, 'evaluator.mjs'), evaluator);
     await immutable(join(destination, 'proposal.json'), JSON.stringify(proposal));
     await mkdir(workspace, { recursive: true });
-    for (const side of ['baseline', 'candidate']) await this.git(repository, ['worktree', 'add', '--detach', join(workspace, side), baselineCommit], signal, authorize);
+    await this.git(repository, ['worktree', 'add', '--detach', join(workspace, 'baseline'), baselineCommit], signal, authorize);
+    await this.git(repository, ['worktree', 'add', '-b', `ada/change-${id}`, join(workspace, 'candidate'), baselineCommit], signal, authorize);
     return { proposal, baseline: join(workspace, 'baseline'), candidate: join(workspace, 'candidate') };
   }
   async inspect(id: string) {
@@ -106,6 +107,11 @@ export class ChangeCandidates {
         !candidate || candidate.outcome !== 'passed' || !candidate.released) throw new Error('Compare the original baseline and a passing candidate before staging a release.');
     const source = await this.source(join(retained.proposal.workspace, 'candidate'), signal, authorize);
     if (source.hash !== candidate.sourceHash) throw new Error('The candidate changed after its evaluation. Evaluate it again before staging.');
+    const workspace = join(retained.proposal.workspace, 'candidate');
+    if (await this.git(workspace, ['status', '--porcelain'], signal, authorize)) {
+      await this.git(workspace, ['add', '--all'], signal, authorize);
+      await this.git(workspace, ['-c', 'user.name=Ada', '-c', 'user.email=ada@localhost', 'commit', '-m', `Ada change ${id}`], signal, authorize);
+    }
     const build = createHash('sha256');
     for (const entry of source.entries.filter(entry => /^(apps\/|packages\/|resources\/|scripts\/|package(?:-lock)?\.json$|tsconfig\.json$)/.test(entry.path))) {
       build.update(entry.path).update('\0');
