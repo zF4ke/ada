@@ -1,3 +1,4 @@
+import historyQuestion from '../resources/prompts/screen-history-conformance.md';
 import question from '../resources/prompts/screen-chat-conformance.md';
 import { createCanvas } from '@napi-rs/canvas';
 import { randomUUID } from 'node:crypto';
@@ -22,28 +23,31 @@ async function main() {
   let producer: Promise<void> | undefined;
   try {
     await models.initialize();
-    const label = randomUUID().slice(0, 8).toUpperCase();
+    const label = randomUUID().slice(0, 8).toUpperCase(), previousLabel = randomUUID().slice(0, 8).toUpperCase();
+    const history = process.argv.includes('--history');
     const canvas = createCanvas(640, 320), context = canvas.getContext('2d');
     context.fillStyle = '#fff'; context.fillRect(0, 0, 640, 320);
-    context.fillStyle = '#000'; context.font = 'bold 56px sans-serif'; context.fillText(label, 60, 170);
+    context.fillStyle = '#000'; context.font = 'bold 56px sans-serif'; context.fillText(previousLabel, 60, 170);
+    const previousJpeg = canvas.toBuffer('image/jpeg').toString('base64');
+    context.fillStyle = '#fff'; context.fillRect(0, 0, 640, 320); context.fillStyle = '#000'; context.fillText(label, 60, 170);
     const jpeg = canvas.toBuffer('image/jpeg').toString('base64');
     const share = screens.start({ id: randomUUID(), name: 'Synthetic screen', kind: 'window', startedAt: new Date().toISOString() });
     producer = (async () => {
       while (!lifetime.signal.aborted) {
         const request = await screens.next(share.id, lifetime.signal);
-        if (request) screens.deliver({ requestId: request.id, shareId: share.id, presentedAt: new Date().toISOString(), encodedAt: new Date().toISOString(), width: 640, height: 320, jpeg });
+        if (request) screens.deliver({ requestId: request.id, shareId: share.id, presentedAt: new Date().toISOString(), encodedAt: new Date().toISOString(), width: 640, height: 320, jpeg, ...(history ? { history: [{ presentedAt: share.startedAt, encodedAt: share.startedAt, width: 640, height: 320, jpeg: previousJpeg }] } : {}) });
       }
     })().catch(error => { if (!lifetime.signal.aborted) throw error; });
     const commandId = randomUUID();
-    await persistence.accept({ version: 1, commandId, conversationId: 'main', content: question });
+    await persistence.accept({ version: 1, commandId, conversationId: 'main', content: history ? historyQuestion : question });
     interpreter.kick();
     while (!lifetime.signal.aborted) {
       const handling = await persistence.interpretation('get', commandId);
       if (handling?.status === 'failed') throw new Error(handling.error);
       if (handling?.status === 'handled') {
         const replies = handling.consequences.flatMap(item => item.kind === 'reply' ? [item.text] : []).join('\n');
-        if (!replies.includes(label)) throw new Error('The reply did not contain the label supplied only in pixels.');
-        console.log(JSON.stringify({ pass: true, model, durationMs: Date.now() - began, directory })); return;
+        if (!replies.includes(label) || history && (!replies.includes(previousLabel) || replies.indexOf(previousLabel) > replies.indexOf(label))) throw new Error('The reply did not contain the label supplied only in pixels.');
+        console.log(JSON.stringify({ pass: true, model, history, durationMs: Date.now() - began, directory })); return;
       }
       await new Promise(resolve => setTimeout(resolve, 100));
     }

@@ -423,7 +423,7 @@ test('interpreter retrieves missing history and recovers a prepared model result
 });
 
 
-for (const mode of ['frame', 'unavailable', 'text-only'] as const) test(`shared-screen chat includes current pixels or an explicit reason: ${mode}`, async () => {
+for (const mode of ['frame', 'history', 'unavailable', 'text-only'] as const) test(`shared-screen chat includes current pixels or an explicit reason: ${mode}`, async () => {
   const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
   const source = input('What is on my screen?'); await persistence.accept(source);
   let captures = 0, seen = false, calls = 0;
@@ -436,9 +436,14 @@ for (const mode of ['frame', 'unavailable', 'text-only'] as const) test(`shared-
       const request = parseModelRequest(raw);
       const images = request.messages.flatMap(m => Array.isArray(m.content) ? m.content.filter(p => p.type === 'image_url') : []);
       const context = JSON.parse(String(request.messages[1]!.content));
-      assert.equal(images.length, mode === 'frame' ? 1 : 0);
+      assert.equal(images.length, mode === 'history' ? 2 : mode === 'frame' ? 1 : 0);
       if (mode === 'frame') assert.equal(images[0]?.type === 'image_url' && images[0].image_url.url, `data:image/jpeg;base64,${jpeg}`);
-      assert.equal(context.sharedScreenFrame.status, mode === 'frame' ? 'attached' : mode === 'text-only' ? 'unsupported' : 'unavailable');
+      assert.equal(context.sharedScreenFrame.status, mode === 'frame' || mode === 'history' ? 'attached' : mode === 'text-only' ? 'unsupported' : 'unavailable');
+      if (mode === 'history') {
+        assert.equal(context.sharedScreenFrame.frames.length, 2);
+        assert.equal(context.sharedScreenFrame.frames[0].latest, false);
+        assert.equal(context.sharedScreenFrame.frames[1].latest, true);
+      }
       seen = true; calls++;
       if (mode === 'frame' && calls === 1) return { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: 'failed', text: '', usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' }, failure: { code: 'connection_lost', retryable: true } };
       const tool = { id: randomUUID(), name: 'interpret_input', arguments: { consequences: [{ kind: 'reply', text: 'Fixture answer.', ...evidence(source.content) }] } };
@@ -447,7 +452,7 @@ for (const mode of ['frame', 'unavailable', 'text-only'] as const) test(`shared-
   };
   const screens = { state: () => share, observe: async () => {
     captures++; if (mode === 'unavailable') throw new Error('Fresh frame unavailable.');
-    return { share, frame: { requestId: randomUUID(), shareId: share.id, presentedAt: new Date().toISOString(), encodedAt: new Date().toISOString(), width: 640, height: 480, jpeg } };
+    return { share, frame: { requestId: randomUUID(), shareId: share.id, presentedAt: new Date().toISOString(), encodedAt: new Date().toISOString(), width: 640, height: 480, jpeg, ...(mode === 'history' ? { history: [{ presentedAt: new Date(Date.now()-1000).toISOString(), encodedAt: new Date(Date.now()-1000).toISOString(), width: 320, height: 240, jpeg }] } : {}) } };
   } };
   const interpreter = new ConversationInterpreter(persistence, models, { refresh: async () => {} }, undefined, screens, () => 1);
   try {

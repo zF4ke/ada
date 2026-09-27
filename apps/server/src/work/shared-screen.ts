@@ -41,11 +41,11 @@ export class SharedScreen {
     if (this.state()?.id !== id) throw new Error('Screen sharing ended.');
     return this.pending.values().next().value?.request ?? null;
   }
-  async observe(signal: AbortSignal): Promise<{ share: ScreenShare; frame: SharedFrame }> {
+  async observe(signal: AbortSignal, includeHistory = false): Promise<{ share: ScreenShare; frame: SharedFrame }> {
     signal.throwIfAborted();
     const share = this.state();
     if (!share) throw new Error('No screen is shared. Ask the owner to choose a screen or window in Ada.');
-    const request = { id: randomUUID(), shareId: share.id, requestedAt: new Date(this.now()).toISOString() };
+    const request = { id: randomUUID(), shareId: share.id, requestedAt: new Date(this.now()).toISOString(), ...(includeHistory ? { includeHistory: true } : {}) };
     const frame = await new Promise<SharedFrame>((resolve, reject) => {
       const cleanup = () => { clearTimeout(timer); signal.removeEventListener('abort', abort); this.pending.delete(request.id); };
       const abort = () => { cleanup(); reject(signal.reason); };
@@ -64,8 +64,21 @@ export class SharedScreen {
     if (!Number.isFinite(presented) || !Number.isFinite(encoded) || presented < requested || encoded < presented || encoded > this.now() + 1000 || this.now() - presented > this.timeout ||
       !Number.isInteger(frame.width) || !Number.isInteger(frame.height) || frame.width < 1 || frame.height < 1 || frame.width > 8192 || frame.height > 8192 ||
       typeof frame.jpeg !== 'string' || frame.jpeg.length > 12_000_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(frame.jpeg)) throw new Error('Invalid or stale screen frame.');
-    const bytes = Buffer.from(frame.jpeg, 'base64');
-    if (bytes[0] !== 255 || bytes[1] !== 216 || bytes.at(-2) !== 255 || bytes.at(-1) !== 217) throw new Error('Invalid screen image.');
+    const history = frame.history ?? [];
+    if (!Array.isArray(history) || history.length > 3 || history.length && !entry.request.includeHistory) throw new Error('Invalid screen history.');
+    let previous = Math.max(Date.parse(this.share!.startedAt), this.now() - 60000) - 1;
+    for (const prior of history) {
+      const at = Date.parse(prior.presentedAt), encodedAt = Date.parse(prior.encodedAt);
+      if (!Number.isFinite(at) || at <= previous || at >= presented || !Number.isFinite(encodedAt) || encodedAt < at || encodedAt > this.now() + 1000 ||
+        !Number.isInteger(prior.width) || !Number.isInteger(prior.height) || prior.width < 1 || prior.height < 1 || prior.width > 8192 || prior.height > 8192) throw new Error('Invalid or stale screen history.');
+      previous = at;
+    }
+    if ([...history, frame].reduce((sum, image) => sum + (typeof image.jpeg === 'string' ? image.jpeg.length : 12_000_001), 0) > 12_000_000) throw new Error('Screen history exceeds the image limit.');
+    for (const image of [...history, frame]) {
+      if (typeof image.jpeg !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.jpeg)) throw new Error('Invalid screen image.');
+      const bytes = Buffer.from(image.jpeg, 'base64');
+      if (bytes[0] !== 255 || bytes[1] !== 216 || bytes.at(-2) !== 255 || bytes.at(-1) !== 217) throw new Error('Invalid screen image.');
+    }
     entry.resolve(frame);
   }
   fail(id: string, requestId: string) {

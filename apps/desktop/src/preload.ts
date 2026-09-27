@@ -7,6 +7,7 @@ const bridge: DesktopBridge = {
   selectScreen: id => ipcRenderer.invoke('ada:screen-select', id),
   screenReady: id => ipcRenderer.invoke('ada:screen-ready', id),
   stopScreen: id => ipcRenderer.invoke('ada:screen-stop', id),
+  captureScreenFrame: request => ipcRenderer.invoke('ada:screen-capture', request),
   sendScreenFrame: frame => ipcRenderer.invoke('ada:screen-frame', frame),
   onScreenFrame: listener => {
     const receive = (_event: Electron.IpcRendererEvent, request: import('../../../packages/protocol/src/screen-sharing.ts').FrameRequest) => listener(request);

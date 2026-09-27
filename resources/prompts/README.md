@@ -18,6 +18,7 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 - `work-response-correction.md` guides task retries after invalid or missing proposals without accumulating repeated correction messages.
 - `missing-tool.md` guides a recorded retry when a provider ignores a required tool call.
 - `image-inspection.md` directs a recorded image analysis through an enabled vision model.
+- `screen-history-conformance.md` checks that chronological shared images both reach the model.
 - `screen-chat-conformance.md` checks the live conversation path against a label supplied only in screen pixels.
 - `image-conformance.md` asks the live image fixture's questions without disclosing its expected answers.
 - `context-selection-evaluation.md`, `context-assembler-evaluation.md`, and `context-answer-evaluation.md` compare acting-model selection with a separate structured selector in isolated authored fixtures.

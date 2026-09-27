@@ -96,6 +96,21 @@ try {
   await new Promise(resolve => setTimeout(resolve, 1200));
   const still = await screens.observe(new AbortController().signal);
   assert.ok(still.frame.jpeg.length > 0, 'An unchanged screen can still provide a current frame');
+  const beforeHistory = frames;
+  for (const color of ['#c82828', '#285ac8', '#ffffff']) {
+    await desktop.evaluate(async ({ BrowserWindow }, color) => { await BrowserWindow.getAllWindows().find(window => window.getTitle() === 'Ada capture fixture').webContents.executeJavaScript(`document.body.style.background=${JSON.stringify(color)}`); }, color);
+    await new Promise(resolve => setTimeout(resolve, 1400));
+  }
+  assert.equal(frames, beforeHistory, 'Local history sampling does not upload idle frames');
+  const sequence = await screens.observe(new AbortController().signal, true);
+  assert.ok(sequence.frame.history?.length >= 2, 'A message receives different unsent scenes before the latest frame');
+  assert.ok(sequence.frame.history.length <= 3);
+  assert.ok(sequence.frame.history.every(frame => Date.parse(frame.presentedAt) < Date.parse(sequence.frame.presentedAt)));
+  await new Promise(resolve => setTimeout(resolve, 200));
+  const unchanged = await screens.observe(new AbortController().signal, true);
+  assert.equal(unchanged.frame.history?.length ?? 0, 0, 'Acknowledged history is not resent');
+  assert.ok(unchanged.frame.jpeg.length > 0, 'The latest static frame is always included');
+
   await page.getByRole('button', { name: 'Stop sharing' }).click();
   await page.locator('.composer').waitFor();
   assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), 'A draft while sharing');

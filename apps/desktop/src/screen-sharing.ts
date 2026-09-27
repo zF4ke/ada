@@ -6,6 +6,7 @@ import type { FrameRequest, ScreenShare, SharedFrame } from '../../../packages/p
 export function attachScreenSharing(view: BrowserWindow, session: Session, client: ConversationClient, guard: (event: Electron.IpcMainInvokeEvent) => void, changed: (share: ScreenShare | null) => void) {
   let sources: DesktopCapturerSource[] = [], listedAt = 0;
   let selected: { source: DesktopCapturerSource; share: ScreenShare; expires: number } | undefined;
+  let activeSourceId: string | undefined;
   let active: ScreenShare | null = null, lifetime: AbortController | undefined;
   let pending: FrameRequest | null = null;
   let received: (() => void) | undefined;
@@ -24,7 +25,7 @@ export function attachScreenSharing(view: BrowserWindow, session: Session, clien
   });
   async function stop(id?: string) {
     if (id && active?.id !== id) return;
-    const prior = active; active = null; selected = undefined; pending = null;
+    const prior = active; active = null; activeSourceId = undefined; selected = undefined; pending = null;
     lifetime?.abort(); lifetime = undefined; received?.(); received = undefined;
     if (!view.isDestroyed()) { view.webContents.setBackgroundThrottling(true); view.webContents.send('ada:screen-ended', prior?.id); }
     changed(null);
@@ -57,7 +58,7 @@ export function attachScreenSharing(view: BrowserWindow, session: Session, clien
     if (!source || Date.now() - listedAt > 60000) throw new Error('Refresh the available screens and windows.');
     await stop();
     const share: ScreenShare = { id: randomUUID(), name: source.name, kind: source.id.startsWith('screen:') ? 'screen' : 'window', startedAt: new Date().toISOString() };
-    active = share; selected = { source, share, expires: Date.now() + 10000 };
+    active = share; activeSourceId = source.id; selected = { source, share, expires: Date.now() + 10000 };
     const timer = setTimeout(() => { if (active?.id === share.id && !lifetime) void stop(share.id); }, 10000); timer.unref();
     return share;
   });
@@ -72,6 +73,16 @@ export function attachScreenSharing(view: BrowserWindow, session: Session, clien
     } catch (error) { await stop(id); throw error; }
   });
   ipcMain.handle('ada:screen-stop', (event, id: string) => { guard(event); return stop(id); });
+  ipcMain.handle('ada:screen-capture', async (event, request: FrameRequest) => {
+    guard(event);
+    if (!request || active?.id !== request.shareId || pending?.id !== request.id || !activeSourceId) throw new Error('Screen observation expired.');
+    const sourceId = activeSourceId, shareId = active.id;
+    const current = await desktopCapturer.getSources({ types: [active.kind], thumbnailSize: { width: 2560, height: 1440 } });
+    const image = current.find(source => source.id === sourceId)?.thumbnail;
+    if (active?.id !== shareId || pending?.id !== request.id || !image || image.isEmpty()) throw new Error('The selected screen is unavailable.');
+    const presentedAt = new Date().toISOString(), size = image.getSize();
+    return { presentedAt, encodedAt: new Date().toISOString(), width: size.width, height: size.height, jpeg: image.toJPEG(88).toString('base64') };
+  });
   ipcMain.handle('ada:screen-frame', async (event, frame: SharedFrame | { shareId: string; requestId: string; unavailable: true }) => {
     guard(event);
     if (!frame || active?.id !== frame.shareId || pending?.id !== frame.requestId) throw new Error('Screen observation expired.');

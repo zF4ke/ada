@@ -42,6 +42,7 @@ export type DesktopBridge = {
   selectScreen(id: string): Promise<import('./screen-sharing.ts').ScreenShare>;
   screenReady(id: string): Promise<void>;
   stopScreen(id: string): Promise<void>;
+  captureScreenFrame(request: import('./screen-sharing.ts').FrameRequest): Promise<import('./screen-sharing.ts').ScreenFrame>;
   sendScreenFrame(frame: import('./screen-sharing.ts').SharedFrame | { shareId: string; requestId: string; unavailable: true }): Promise<void>;
   onScreenFrame(listener: (request: import('./screen-sharing.ts').FrameRequest) => void): () => void;
   onScreenEnded(listener: (id?: string) => void): () => void;

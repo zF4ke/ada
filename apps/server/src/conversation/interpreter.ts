@@ -83,11 +83,16 @@ export class ConversationInterpreter extends EventEmitter {
             const metadata = this.models.state().catalog.find(item => item.id === model);
             if (!metadata?.modalities.includes('image') || metadata.error) sharedScreenFrame = { status: 'unsupported', reason: 'The selected model has no available image input.' };
             else try {
-              const observed = await this.sharedScreen!.observe(this.lifetime.signal);
+              const observed = await this.sharedScreen!.observe(this.lifetime.signal, true);
               if (observed.share.id !== sharedScreen.id) throw new Error('The shared source changed before capture.');
               const { frame } = observed;
               sharedScreenFrame = { status: 'attached', presentedAt: frame.presentedAt, width: frame.width, height: frame.height };
-              visual.push({ role: 'user', content: [{ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${frame.jpeg}`, detail: 'high' } }] });
+              const frames = [...(frame.history ?? []), frame];
+              sharedScreenFrame.frames = frames.map((image, index) => ({ presentedAt: image.presentedAt, latest: index === frames.length - 1 }));
+              visual.push({ role: 'user', content: frames.flatMap((image, index) => [
+                { type: 'text' as const, text: JSON.stringify({ screenFrame: index + 1, presentedAt: image.presentedAt, latest: index === frames.length - 1 }) },
+                { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${image.jpeg}`, detail: 'high' as const } },
+              ]) });
             } catch (error) {
               this.lifetime.signal.throwIfAborted();
               sharedScreenFrame = { status: 'unavailable', reason: error instanceof Error ? error.message : 'A fresh screen frame was unavailable.' };

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
 import type { FrameRequest, ScreenShare, ScreenSource } from '../../../../packages/protocol/src/screen-sharing.ts';
 import { Icon, IconButton, InlineNotice, TextButton } from './design-system/components.tsx';
+import { FrameHistory } from './frame-history.ts';
 import { Panel } from './design-system/panel.tsx';
 import './screen-sharing.css';
 
@@ -10,7 +11,7 @@ export function useScreenSharing(connected: boolean) {
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>();
   const [share, setShare] = useState<ScreenShare | null>(null), [muted, setMuted] = useState(false);
   const [query, setQuery] = useState('');
-  const active = useRef<{ share: ScreenShare; stream: MediaStream; video: HTMLVideoElement; lifetime: AbortController } | null>(null);
+  const active = useRef<{ share: ScreenShare; stream: MediaStream; video: HTMLVideoElement; lifetime: AbortController; history: FrameHistory; sampleCallback?: number } | null>(null);
   const generation = useRef(0), selecting = useRef(false);
   const pendingShare = useRef<string | undefined>(undefined);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -21,7 +22,7 @@ export function useScreenSharing(connected: boolean) {
     active.current = null;
     const stoppedId = current?.share.id ?? pendingShare.current; pendingShare.current = undefined;
     if (current) {
-      current.lifetime.abort(); current.stream.getTracks().forEach(track => track.stop());
+      current.lifetime.abort(); if (current.sampleCallback !== undefined) current.video.cancelVideoFrameCallback(current.sampleCallback); current.stream.getTracks().forEach(track => track.stop());
       current.video.pause(); current.video.srcObject = null; current.video.remove();
     }
     if (stoppedId) void window.ada.stopScreen(stoppedId).catch(() => undefined);
@@ -30,26 +31,19 @@ export function useScreenSharing(connected: boolean) {
   async function capture(request: FrameRequest) {
     const current = active.current;
     if (!current || current.share.id !== request.shareId) return;
-    const { video, stream, lifetime } = current;
+    const { stream, lifetime } = current;
     try {
       const track = stream.getVideoTracks()[0];
       if (!track || track.readyState !== 'live' || track.muted || !track.enabled) throw new Error('Unavailable');
-      const presentedAt = await new Promise<string>((resolve, reject) => {
-        const abort = () => { cleanup(); reject(new Error('Stopped')); };
-        const timer = setTimeout(() => { cleanup(); reject(new Error('No fresh frame')); }, 5000);
-        const callback = video.requestVideoFrameCallback(() => { cleanup(); resolve(new Date().toISOString()); });
-        const cleanup = () => { clearTimeout(timer); video.cancelVideoFrameCallback(callback); lifetime.signal.removeEventListener('abort', abort); };
-        lifetime.signal.addEventListener('abort', abort, { once: true });
-        if (lifetime.signal.aborted) abort();
-      });
-      if (track.muted || track.readyState !== 'live' || !video.videoWidth || !video.videoHeight) throw new Error('Unavailable');
-      const canvas = document.createElement('canvas');
-      const scale = Math.min(1, 2560 / Math.max(video.videoWidth, video.videoHeight));
-      canvas.width = Math.max(1, Math.round(video.videoWidth * scale)); canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-      canvas.getContext('2d')!.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const jpeg = canvas.toDataURL('image/jpeg', .88).split(',')[1]!;
+      const frame = await window.ada.captureScreenFrame(request);
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(frame.jpeg), value => value.charCodeAt(0))], { type: 'image/jpeg' }));
+      let signature: Uint8Array;
+      try { signature = visualSignature(bitmap); } finally { bitmap.close(); }
+      if (track.muted || track.readyState !== 'live') throw new Error('Unavailable');
       if (active.current !== current || lifetime.signal.aborted) return;
-      await window.ada.sendScreenFrame({ requestId: request.id, shareId: request.shareId, presentedAt, encodedAt: new Date().toISOString(), width: canvas.width, height: canvas.height, jpeg });
+      const history = request.includeHistory ? current.history.select(frame, signature) : [];
+      await window.ada.sendScreenFrame({ ...frame, requestId: request.id, shareId: request.shareId, ...(history.length ? { history } : {}) });
+      if (request.includeHistory && active.current === current) current.history.acknowledge(frame.presentedAt);
     } catch {
       if (active.current === current) await window.ada.sendScreenFrame({ shareId: request.shareId, requestId: request.id, unavailable: true }).catch(() => undefined);
     }
@@ -78,15 +72,25 @@ export function useScreenSharing(connected: boolean) {
       if (generation.current !== revision || stream.getAudioTracks().length) { stream.getTracks().forEach(track => track.stop()); await window.ada.stopScreen(selection.id); return; }
       const video = document.createElement('video'); video.muted = true; video.playsInline = true; video.srcObject = stream;
       video.className = 'screen-capture-video'; video.setAttribute('aria-hidden', 'true'); document.body.append(video);
-      active.current = { share: selection, stream, video, lifetime: new AbortController() };
+      active.current = { share: selection, stream, video, lifetime: new AbortController(), history: new FrameHistory() };
       const track = stream.getVideoTracks()[0];
       if (!track) throw new Error('No video');
       track.onended = () => stop(selection!.id);
       track.onmute = () => { if (active.current?.share.id === selection?.id) setMuted(true); };
       track.onunmute = () => { if (active.current?.share.id === selection?.id) setMuted(false); };
       await video.play();
+      const current = active.current;
+      const sample = () => {
+        if (active.current !== current || current.lifetime.signal.aborted) return;
+        if (!track.muted && track.readyState === 'live' && video.videoWidth && video.videoHeight) {
+          const { frame, signature } = snapshot(video, new Date().toISOString(), 1280);
+          current.history.add(frame, signature);
+        }
+        current.sampleCallback = video.requestVideoFrameCallback(sample);
+      };
       await window.ada.screenReady(selection.id);
       if (active.current?.share.id !== selection.id) return;
+      current.sampleCallback = video.requestVideoFrameCallback(sample);
       pendingShare.current = undefined;
       setShare(selection); setOpen(false); trigger.current?.focus();
     } catch (error) { console.error('Screen sharing failed', error); stop(); if (selection) void window.ada.stopScreen(selection.id).catch(() => undefined); setError('Could not share that source. Choose it again.'); }
@@ -115,4 +119,21 @@ export function useScreenSharing(connected: boolean) {
       </Panel>}</AnimatePresence>
     </>,
   };
+}
+
+function snapshot(video: HTMLVideoElement | ImageBitmap, presentedAt: string, edge: number) {
+  const width = video instanceof HTMLVideoElement ? video.videoWidth : video.width, height = video instanceof HTMLVideoElement ? video.videoHeight : video.height;
+  const canvas = document.createElement('canvas'), scale = Math.min(1, edge / Math.max(width, height));
+  canvas.width = Math.max(1, Math.round(width * scale)); canvas.height = Math.max(1, Math.round(height * scale));
+  canvas.getContext('2d')!.drawImage(video, 0, 0, canvas.width, canvas.height);
+  const jpeg = canvas.toDataURL('image/jpeg', edge === 1280 ? .8 : .88).split(',')[1]!;
+  return { signature: visualSignature(video), frame: { presentedAt, encodedAt: new Date().toISOString(), width: canvas.width, height: canvas.height, jpeg } };
+}
+function visualSignature(video: HTMLVideoElement | ImageBitmap) {
+  const small = document.createElement('canvas'); small.width = 64; small.height = 36;
+  const context = small.getContext('2d', { willReadFrequently: true })!;
+  context.drawImage(video, 0, 0, small.width, small.height);
+  const rgba = context.getImageData(0, 0, small.width, small.height).data, signature = new Uint8Array(small.width * small.height);
+  for (let i = 0; i < signature.length; i++) signature[i] = Math.round(.299 * rgba[i * 4]! + .587 * rgba[i * 4 + 1]! + .114 * rgba[i * 4 + 2]!);
+  return signature;
 }
