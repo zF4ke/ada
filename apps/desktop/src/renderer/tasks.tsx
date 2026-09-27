@@ -16,8 +16,8 @@ function status(task: Task) {
 function TaskRow({ task, controls, onTarget, onDismiss, childrenByParent, depth = 0 }: { task: Task; controls: LocalState['controls']; onTarget(id: string): void; onDismiss(id: string): void; childrenByParent: Map<string, Task[]>; depth?: number }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>(), [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
-  const elapsed = Math.max(0, Math.floor(((task.activeMs ?? 0) + (task.activeSince ? Math.max(0, now - Date.parse(task.activeSince)) : 0)) / 1000));
+  useEffect(() => { if (task.status !== 'running' || !task.activeSince) return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [task.status, task.activeSince]);
+  const elapsed = Math.max(0, Math.floor(((task.activeMs ?? 0) + (task.status === 'running' && task.activeSince ? Math.max(0, now - Date.parse(task.activeSince)) : 0)) / 1000));
   const elapsedLabel = [Math.floor(elapsed / 3600), Math.floor(elapsed % 3600 / 60), elapsed % 60].map((part, index) => index === 0 ? String(part) : String(part).padStart(2, '0')).join(':');
   const pending = controls?.find(entry => entry.command.taskId === task.id && !entry.error);
   const rejected = controls?.find(entry => entry.command.taskId === task.id && entry.error);
@@ -66,10 +66,10 @@ function TaskRow({ task, controls, onTarget, onDismiss, childrenByParent, depth 
     {(error || rejected?.error) && <InlineNotice tone="danger">{error ?? rejected?.error}</InlineNotice>}
   </li>;
 }
-export function Tasks({ tasks, controls, onTarget, onDismiss, onRestore, dismissedTasks }: { tasks: Task[]; controls: LocalState['controls']; onTarget(id: string): void; onDismiss(id: string): void; onRestore(id: string): void; dismissedTasks: string[] }) {
+export function Tasks({ tasks, controls, onTarget, onDismiss, dismissedTasks }: { tasks: Task[]; controls: LocalState['controls']; onTarget(id: string): void; onDismiss(id: string): void; dismissedTasks: string[] }) {
   if (!tasks.length) return null;
   const visible = tasks.filter(task => !dismissedTasks.includes(task.id));
   const ids = new Set(visible.map(task => task.id)), childrenByParent = new Map<string, Task[]>();
   for (const task of visible) if (task.parentId && ids.has(task.parentId)) childrenByParent.set(task.parentId, [...childrenByParent.get(task.parentId) ?? [], task]);
-  return <><ul className="tasks" aria-label="Tasks">{visible.filter(task => !task.parentId || !ids.has(task.parentId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map(task => <TaskRow key={task.id} task={task} controls={controls} onTarget={onTarget} onDismiss={onDismiss} childrenByParent={childrenByParent} />)}</ul>{dismissedTasks.length > 0 && <Disclosure title={`Dismissed tasks (${dismissedTasks.length})`}><ul className="tasks" aria-label="Dismissed tasks">{tasks.filter(task => dismissedTasks.includes(task.id)).map(task => <li key={task.id} className="task-dismissed"><span>{task.goal.split('\n')[0]}</span><TextButton onClick={() => onRestore(task.id)}>Restore</TextButton></li>)}</ul></Disclosure>}</>;
+  return <ul className="tasks" aria-label="Tasks">{visible.filter(task => !task.parentId || !ids.has(task.parentId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map(task => <TaskRow key={task.id} task={task} controls={controls} onTarget={onTarget} onDismiss={onDismiss} childrenByParent={childrenByParent} />)}</ul>;
 }
