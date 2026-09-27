@@ -36,7 +36,7 @@ The self-change flow:
 
 A request to deploy is not evidence of deployment. The accepted package identity, running server and running desktop are checked separately.
 
-Ada's system instructions are prompt files bundled into the server. A self-change can edit them, but the new text reaches later model calls only after Ada builds and adopts that version. A new direct tool call also needs a schema, validation and dispatch code in the adopted runtime. Verified toolkit programs add actions through `toolkit_action` without changing the core tool list. These paths need an accessible source checkout; an installed package alone does not contain editable source.
+Ada's system instructions are prompt files bundled into the server. A self-change can edit them, but the new text reaches later model calls only after Ada builds and adopts that version. A new direct tool call also needs a schema, validation and dispatch code in the adopted runtime. Verified toolkit programs add actions through `toolkit_action` without changing the core tool list. The task workspace starts empty and holds evaluators and output files. Ada reads the source checkout path from `%LOCALAPPDATA%/Ada/source-checkout.json` when configured, or from `ADA_SOURCE_REPOSITORY`. The file contains `{"path":"C:\\path\\to\\ada"}`. A clean source checkout is still required; an installed package alone does not contain editable source.
 
 ## Two update paths
 

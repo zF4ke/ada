@@ -7,10 +7,10 @@ export function openTaskCount(tasks: Task[]) {
 /** Compare committed task snapshots so startup history does not trigger old notifications. */
 export class TaskAttention {
   private previous?: Map<string, Task['status']>;
-  completed(tasks: Task[]) {
+  finished(tasks: Task[]) {
     const roots = tasks.filter(task => !task.parentId);
-    const completed = this.previous ? roots.filter(task => task.status === 'completed' && this.previous!.get(task.id) !== 'completed') : [];
+    const finished = this.previous ? roots.filter(task => ['completed', 'failed'].includes(task.status) && this.previous!.get(task.id) !== task.status) : [];
     this.previous = new Map(roots.map(task => [task.id, task.status]));
-    return completed;
+    return finished;
   }
 }

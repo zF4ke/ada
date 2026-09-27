@@ -664,7 +664,7 @@ Extract searchable text from an exact retained PDF revision, in page ranges. Ret
 
 Tool: `finish_task`
 
-Finish with a concise summary after verifying the requested outcome. List every delivered file with its observed hash and byte length. Cite earlier operation IDs for the checks supporting completion. Empty files/evidence are allowed for a purely textual answer.
+Finish with a concise summary. Set outcome to blocked if the requested result was not achieved, and explain the blocker. List delivered files with observed hashes and byte lengths. Cite earlier operation IDs for checks supporting completion. Empty files/evidence are allowed for a purely textual answer.
 
 <details><summary>Exact input schema</summary>
 
@@ -705,12 +705,19 @@ Finish with a concise summary after verifying the requested outcome. List every 
       "items": {
         "type": "string"
       }
+    },
+    "outcome": {
+      "enum": [
+        "completed",
+        "blocked"
+      ]
     }
   },
   "required": [
     "summary",
     "files",
-    "evidence"
+    "evidence",
+    "outcome"
   ],
   "additionalProperties": false
 }

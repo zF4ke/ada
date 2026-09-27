@@ -27,6 +27,7 @@ import { RuntimeReleases, type RuntimeSwitch } from '../self-change/releases.ts'
 import { EnginePackages } from '../self-change/engine-packages.ts';
 import { EngineState } from '../self-change/engine-state.ts';
 import selfChangeContract from '../../../../resources/prompts/self-change.md';
+import { sourceCheckout } from '../self-change/source-checkout.ts';
 
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
   type: 'function', function: { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } },
@@ -53,8 +54,8 @@ export const workTools = [
   tool('list_files', 'List one workspace directory. Empty path means the workspace root.', { path: text }),
   tool('write_file', 'Write a UTF-8 file and read it back to verify its bytes. Use the last observed hash, or null only for a new file.', { path: text, text, expectedHash: { type: ['string', 'null'] } }),
   tool('run_shell', 'Run PowerShell in this task workspace. Descendants are owned and cancelled together. It has normal user access; do not delegate persistent work to services or other machines through this tool. Exit code alone does not verify the task goal.', { script: text }),
-  tool('finish_task', 'Finish with a concise summary after verifying the requested outcome. List every delivered file with its observed hash and byte length. Cite earlier operation IDs for the checks supporting completion. Empty files/evidence are allowed for a purely textual answer.', {
-    summary: text, files: { type: 'array', items: reference }, evidence: { type: 'array', items: text },
+  tool('finish_task', 'Finish with a concise summary. Set outcome to blocked if the requested result was not achieved, and explain the blocker. List delivered files with observed hashes and byte lengths. Cite earlier operation IDs for checks supporting completion. Empty files/evidence are allowed for a purely textual answer.', {
+    summary: text, files: { type: 'array', items: reference }, evidence: { type: 'array', items: text }, outcome: { enum: ['completed', 'blocked'] },
   }),
 ];
 export type ToolExecution = { outcome: 'succeeded' | 'failed' | 'cancelled' | 'uncertain'; released: boolean; value: unknown };
@@ -149,7 +150,9 @@ export class LocalTools {
       try {
         if (!await authorizeResume()) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before self-change work.' } };
         signal.throwIfAborted();
-        if (name === 'self_change_contract') return { outcome: 'succeeded', released: true, value: { instructions: selfChangeContract } };
+        if (name === 'self_change_contract') return { outcome: 'succeeded', released: true, value: {
+          instructions: selfChangeContract, sourceCheckout: await sourceCheckout(this.directory), taskWorkspace: files.root,
+        } };
         if (name === 'prepare_self_change') return { outcome: 'succeeded', released: true, value: await candidates.create(taskId, attemptId, args as Parameters<ChangeCandidates['create']>[2], signal, authorizeResume) };
         if (name === 'inspect_self_change') return { outcome: 'succeeded', released: true, value: await candidates.inspect(args.id as string) };
         if (name === 'stage_self_change') return { outcome: 'succeeded', released: true, value: await new RuntimeReleases(this.directory).stage(args.id as string, attemptId, args.packagePath as string, signal, authorizeResume) };
@@ -195,7 +198,7 @@ export class LocalTools {
       if ((await engines.requests()).some(request => request.taskId === taskId && changes.changes.some(change => change.id === request.id && change.status === 'pending'))) throw new Error('The executable update is still pending. Read runtime_state before reporting completion.');
       const references = args.files as FileReference[];
       for (const reference of references) if (!await files.verify(reference)) throw new Error(`The delivered file changed: ${reference.path}`);
-      value = { summary: args.summary, files: references, evidence: args.evidence, filesVerified: true };
+      value = { summary: args.summary, files: references, evidence: args.evidence, taskOutcome: args.outcome ?? 'completed', filesVerified: true };
     } else throw new Error('Unavailable tool.');
     return { outcome: 'succeeded', released: true, value };
   }

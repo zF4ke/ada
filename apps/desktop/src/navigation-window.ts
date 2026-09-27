@@ -20,22 +20,22 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
   rail.webContents.on('will-navigate', event => event.preventDefault());
   let state: NavigationState = { destination: 'conversation', revision: 0, openTasks: 0 };
   let syncing = false, loaded = false;
-  const sync = () => {
+  const sync = (constrain: boolean) => {
     if (syncing || owner.isDestroyed() || rail.isDestroyed()) return;
     syncing = true;
     try {
       const bounds = owner.getBounds(), area = screen.getDisplayMatching(bounds).workArea;
-      // Reserve room on the left. The launcher remains within the same display.
-      const minimumX = area.x + width + gap;
-      const ownerWidth = Math.min(bounds.width, Math.max(owner.getMinimumSize()[0]!, area.width - width - gap));
-      const x = Math.max(minimumX, Math.min(bounds.x, area.x + area.width - ownerWidth));
+      // While dragging, follow the owner across displays without snapping it back to the old work area.
+      const ownerWidth = constrain ? Math.min(bounds.width, Math.max(owner.getMinimumSize()[0]!, area.width - width - gap)) : bounds.width;
+      const x = constrain ? Math.max(area.x + width + gap, Math.min(bounds.x, area.x + area.width - ownerWidth)) : bounds.x;
       if (x !== bounds.x || ownerWidth !== bounds.width) owner.setBounds({ ...bounds, x, width: ownerWidth });
-      const next = { x: x - width - gap, y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)), width, height };
+      const next = { x: x - width - gap, y: constrain ? Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)) : bounds.y, width, height };
       const current = rail.getBounds();
       if (Object.keys(next).some(key => next[key as keyof typeof next] !== current[key as keyof typeof next])) rail.setBounds(next);
     } finally { syncing = false; }
   };
-  const reveal = () => { sync(); if (loaded && owner.isVisible() && !owner.isMinimized()) rail.showInactive(); };
+  const follow = () => sync(false), fit = () => sync(true);
+  const reveal = () => { fit(); if (loaded && owner.isVisible() && !owner.isMinimized()) rail.showInactive(); };
   const conceal = () => { if (!rail.isDestroyed()) rail.hide(); };
   const guard = (event: Electron.IpcMainInvokeEvent, railOnly = false) => {
     const sender = event.sender;
@@ -55,19 +55,19 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
   };
   ipcMain.handle('ada:navigate', (event, destination: Destination) => { guard(event); navigate(destination); });
   ipcMain.handle('ada:navigation-focus-main', event => { guard(event, true); owner.focus(); });
-  owner.on('move', sync); owner.on('resize', sync);
+  owner.on('move', follow); owner.on('resize', follow);
   owner.on('show', reveal); owner.on('restore', reveal);
   owner.on('hide', conceal); owner.on('minimize', conceal);
-  screen.on('display-metrics-changed', sync);
-  screen.on('display-removed', sync);
+  screen.on('display-metrics-changed', fit);
+  screen.on('display-removed', fit);
   rail.webContents.on('render-process-gone', () => { if (!owner.isDestroyed()) void rail.loadURL(railUrl); });
   rail.on('closed', () => {
-    owner.off('move', sync); owner.off('resize', sync); owner.off('show', reveal); owner.off('restore', reveal); owner.off('hide', conceal); owner.off('minimize', conceal);
-    screen.off('display-metrics-changed', sync); screen.off('display-removed', sync);
+    owner.off('move', follow); owner.off('resize', follow); owner.off('show', reveal); owner.off('restore', reveal); owner.off('hide', conceal); owner.off('minimize', conceal);
+    screen.off('display-metrics-changed', fit); screen.off('display-removed', fit);
     for (const channel of ['ada:navigation-state', 'ada:navigate', 'ada:navigation-focus-main']) ipcMain.removeHandler(channel);
   });
   await rail.loadURL(railUrl);
   loaded = true;
-  sync();
+  fit();
   return { rail, navigate, setOpenTasks, focused: () => !rail.isDestroyed() && rail.isFocused() };
 }

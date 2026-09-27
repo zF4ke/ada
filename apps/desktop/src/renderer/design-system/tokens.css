@@ -19,6 +19,7 @@
   --surface-composer: #ffffff03;
   --surface-row: #090b0c24;
   --surface-row-hover: #e4f0ff07;
+  --surface-ada-message: #ffffff;
   --surface-panel: #090b0cfa;
   --surface-section: #ffffff04;
   --surface-menu: #161b1d;
@@ -30,6 +31,7 @@
   --selection-border: #9ce7dd38;
   --border-divider: #e0ecff17;
   --scroll-thumb: #c8d8ed35;
+  --scroll-thumb-composer: #a2adb526;
   --control-foreground: #aeb7c5;
   --control-hover: #b8e8e91a;
   --control-hover-foreground: #f2f7fc;

@@ -8,14 +8,15 @@ const task = (id: string, status: Task['status'], parentId: string | null = null
   continuation: null, generation: null, waitReason: null, createdAt: '', updatedAt: '', dependencies: [],
 });
 
-test('task attention counts open roots and announces only new completions', () => {
+test('task attention counts open roots and announces newly finished or blocked tasks', () => {
   const attention = new TaskAttention();
   const old = task('old', 'completed'), active = task('active', 'running'), child = task('child', 'running', 'active');
   assert.equal(openTaskCount([old, active, child]), 1);
   assert.equal(openTaskCount([old, active, { ...task('paused', 'waiting'), intent: 'pause' }]), 2);
-  assert.deepEqual(attention.completed([old, active, child]), []);
-  assert.deepEqual(attention.completed([old, active, task('child', 'completed', 'active')]), []);
-  assert.deepEqual(attention.completed([old, task('active', 'completed'), task('child', 'completed', 'active')]).map(item => item.id), ['active']);
-  assert.deepEqual(attention.completed([old, task('active', 'completed')]), []);
+  assert.deepEqual(attention.finished([old, active, child]), []);
+  assert.deepEqual(attention.finished([old, active, task('child', 'completed', 'active')]), []);
+  assert.deepEqual(attention.finished([old, task('active', 'failed'), task('child', 'completed', 'active')]).map(item => item.id), ['active']);
+  assert.deepEqual(attention.finished([old, task('active', 'failed')]), []);
+  assert.deepEqual(attention.finished([old, task('active', 'completed')]).map(item => item.id), ['active']);
   assert.equal(openTaskCount([old, task('active', 'completed')]), 0);
 });

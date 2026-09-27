@@ -113,6 +113,10 @@ Use motion to communicate expansion, arrival, dismissal, or direct manipulation.
 
 Open at 22% of the active display's work-area height. Grow with conversation content using the native height spring, up to 620 logical pixels and the available display height. Scroll content after the limit. A manual resize lasts until new conversation content or a panel change resumes automatic sizing. Keep the top composer anchored while panels expand.
 
+Let the main window and its navigation rail cross a monitor boundary together during a drag. Fit them back into a display on reveal or display changes, not on every move or content-height update. The composer scrollbar uses a subdued thumb and a transparent track.
+
+Ada's reply surface is temporarily pure white for the owner's contrast check. Keep the owner's message surface unchanged. Use dark reply text while that debug tint is active; the final tint is still an owner design decision.
+
 ## Writing and disclosure
 
 Use sentence case, direct labels, and concrete errors. "Message Ada…", "Retry", and "Waiting to send" are appropriate. "A thought, a note, a place to begin…" was rejected.

@@ -10,7 +10,7 @@ The checkmark means the server committed the original input. It does not mean a 
 
 Thinking is a separate animated row. Ada retries interrupted calls, missing required tools, and invalid tool output until it gets a usable interpretation or you stop the server. Each call has its own usage record and may incur a charge. Other conversation inputs wait behind the one being retried; tasks already running continue separately. Authentication and access failures stay visible for you to resolve. Tasks have their own status and observed outcomes.
 
-When a message starts a task, Ada shows that task and its goal below the message. If the task changes during interpretation, Ada reloads the current task state and retries without asking you to resend the message.
+When a message starts a task, Ada shows that task and its goal below the message. When the task finishes or reports a blocker, its saved result appears there too. If the task changes during interpretation, Ada reloads the current task state and retries without asking you to resend the message.
 
 ## Examples
 

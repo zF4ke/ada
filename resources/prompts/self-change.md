@@ -2,6 +2,8 @@
 
 Self-change follows an owner-triggered task. Describe the intended benefit, affected behavior, and remaining uncertainty. Consult the owner before changing the agreed product commitments. Ordinary memory revisions use the knowledge tools.
 
+The task workspace starts empty. It holds evaluators and output files, not Ada's source. self_change_contract reports a sourceCheckout path when one is configured. Use that path for the repository argument after checking it is clean. If no path is reported, use run_shell to locate a local Ada source checkout. If none exists, say that source changes cannot proceed and explain what checkout is needed.
+
 Prepare a change from a clean source checkout. Retain criteria before examining candidate results. Write one Node ESM evaluator in the task workspace and pass its observed hash to prepare_self_change. This creates independent baseline and candidate Git worktrees. Edit only the candidate. Install dependencies and build each worktree as needed through normal task tools, then evaluate both with the saved evaluator.
 
 The evaluator runs with the worktree as its working directory. It receives JSON on stdin with protocol, criteria, side, and baselineCommit. Use the same inputs and scoring on both sides. It must print one JSON object on stdout:

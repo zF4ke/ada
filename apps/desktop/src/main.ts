@@ -144,9 +144,10 @@ async function main() {
   conversation.on('state', state => {
     navigation.setOpenTasks(openTaskCount(state.snapshot.tasks ?? []));
     if (state.connection !== 'connected') return;
-    for (const task of attention.completed(state.snapshot.tasks ?? [])) {
+    for (const task of attention.finished(state.snapshot.tasks ?? [])) {
       if (!Notification.isSupported()) continue;
-      const notice = new Notification({ title: 'Ada finished a task', body: task.goal.split('\n')[0]!.slice(0, 180), icon: join(__dirname, 'assets', 'ada.ico') });
+      const result = (task.continuation as { result?: { summary?: string } } | null)?.result;
+      const notice = new Notification({ title: task.status === 'failed' ? 'Ada could not finish a task' : 'Ada finished a task', body: (result?.summary ?? task.waitReason ?? task.goal).split('\n')[0]!.slice(0, 180), icon: join(__dirname, 'assets', 'ada.ico') });
       notices.add(notice);
       notice.on('close', () => notices.delete(notice));
       notice.on('click', () => { navigation.navigate('tasks'); show(); });

@@ -168,10 +168,10 @@ export class WorkCoordinator extends EventEmitter {
       }
     }
   }
-  private async advance(claim: TaskClaim, status: 'ready' | 'completed' | 'waiting', state: Continuation, reason: string | null = null) {
+  private async advance(claim: TaskClaim, status: 'ready' | 'completed' | 'failed' | 'waiting', state: Continuation, reason: string | null = null) {
     await this.persistence.work('advance', claim, status, state, reason);
     if (status === 'completed') await this.wakeChildren();
-    if (status === 'completed') await this.cleanBrowsers();
+    if (status === 'completed' || status === 'failed') await this.cleanBrowsers();
     this.emit('change');
   }
   private async step(claim: TaskClaim, signal: AbortSignal) {
@@ -469,7 +469,7 @@ export class WorkCoordinator extends EventEmitter {
         return;
       }
       if (proposal.name === 'finish_task' && attempt.outcome === 'succeeded') {
-        try { await this.advance(claim, 'completed', { ...state, messages, result: attempt.result }); }
+        try { await this.advance(claim, proposal.arguments.outcome === 'blocked' ? 'failed' : 'completed', { ...state, messages, result: attempt.result }); }
         catch (error) {
           if (!(error instanceof Error) || error.message !== 'conflict') throw error;
           // A child may have been created while verification ran. Reconsider completion after it finishes.

@@ -27,7 +27,8 @@ function response(request: Invocation, tools: Proposal[]): ModelAttempt {
 function waitingResponse(request: Invocation): ModelAttempt {
   return { ...response(request, []), status: 'refused', text: 'Needs owner input.', continuation: { role: 'assistant', content: 'Needs owner input.' } };
 }
-const proposal = (name: string, args: Record<string, unknown>): Proposal => ({ id: randomUUID(), name, arguments: args });
+const proposal = (name: string, args: Record<string, unknown>): Proposal => ({ id: randomUUID(), name,
+  arguments: name === 'finish_task' ? { outcome: 'completed', ...args } : args });
 async function fixture(respond: (request: Invocation, signal?: AbortSignal) => Promise<ModelAttempt>, retryDelay = () => 5, contextWindow?: number, browsers?: BrowserTools) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada coordinator '));
   const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
@@ -51,6 +52,20 @@ function lastTool(request: Invocation): { operationId: string; outcome: string; 
   const message = request.messages.filter(message => message.role === 'tool').at(-1);
   return message ? JSON.parse(message.content as string) : undefined;
 }
+
+test('a blocked finish keeps the result and leaves the task available to continue', async () => {
+  const f = await fixture(async request => response(request, [proposal('finish_task', {
+    outcome: 'blocked', summary: 'The Ada source checkout is unavailable. No color changed.', files: [], evidence: [],
+  })]));
+  try {
+    const command = start('Change Ada chat color'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'failed');
+    const task = (await f.persistence.work('task', command.taskId))!;
+    assert.match((task.continuation as { result: { summary: string } }).result.summary, /No color changed/);
+    assert.equal(task.intent, 'run');
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
 
 test('browser owner handoff waits without model polling and only resumes with current owner intent', { timeout: 30000 }, async () => {
   const server = createServer((_request, response) => { response.setHeader('Content-Type', 'text/html'); response.end('<title>Owner fixture</title><p>Ready</p>'); });

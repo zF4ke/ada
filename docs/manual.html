@@ -534,7 +534,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <h3 id="conversation--what-the-checkmark-means">What the checkmark means</h3>
 <p>The checkmark means the server committed the original input. It does not mean a model answered or a task finished. A disconnected input remains in the local outbox until acknowledged. Retries keep the same command identity, preventing a lost response from creating another input.</p>
 <p>Thinking is a separate animated row. Ada retries interrupted calls, missing required tools, and invalid tool output until it gets a usable interpretation or you stop the server. Each call has its own usage record and may incur a charge. Other conversation inputs wait behind the one being retried; tasks already running continue separately. Authentication and access failures stay visible for you to resolve. Tasks have their own status and observed outcomes.</p>
-<p>When a message starts a task, Ada shows that task and its goal below the message. If the task changes during interpretation, Ada reloads the current task state and retries without asking you to resend the message.</p>
+<p>When a message starts a task, Ada shows that task and its goal below the message. When the task finishes or reports a blocker, its saved result appears there too. If the task changes during interpretation, Ada reloads the current task state and retries without asking you to resend the message.</p>
 <h3 id="conversation--examples">Examples</h3>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable reference table"><table>
 <thead>
@@ -684,8 +684,8 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 </tr>
 </tbody>
 </table></div>
-<p>A task waiting for a browser handoff or child task does not keep making model calls just to poll. Failed or uncertain actions remain visible. "Completed" means the task reported observed results, not that the owner approved every design choice.</p>
-<p>The Tasks icon shows how many top-level tasks are in progress. When one completes, Windows shows a notification. Opening it takes you to Tasks. Completed tasks found during Ada's first startup snapshot do not produce old notifications.</p>
+<p>A task waiting for a browser handoff or child task does not keep making model calls just to poll. Failed or uncertain actions remain visible. "Completed" means Ada reports the requested result with observed evidence, not that the owner approved every design choice. If the result was not achieved, Ada can finish with a blocked outcome and retain the reason under a failed task status.</p>
+<p>The Tasks icon shows how many top-level tasks remain open, including paused tasks. When one completes or reports a blocker, Ada shows its saved result in chat and Windows shows a notification. Opening the notification takes you to Tasks. Finished tasks found during Ada's first startup snapshot do not produce old notifications.</p>
 <p>Selected evidence shows the current task activation. Excluded evidence lists reasons for leaving offered records out of that activation, with a count and batches of reasons. It is not a growing list of every exclusion across all past tasks. Retained decisions remain available for review, and a large set of applicable guidance can still make one activation costly to inspect.</p>
 <p>If a model call drops or returns no usable tool proposal, Ada keeps retrying that task step with a capped delay. The attempts survive a server restart and are recorded separately, so another try can use more tokens or incur another charge. Stop and Pause interrupt the retry loop. External actions with uncertain outcomes still require reconciliation; Ada does not repeat them blindly.</p>
 <h3 id="work--the-execution-loop">The execution loop</h3>
@@ -833,7 +833,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <li>Inspect actual server and desktop readiness. Restore the prior version if needed.</li>
 </ol>
 <p>A request to deploy is not evidence of deployment. The accepted package identity, running server and running desktop are checked separately.</p>
-<p>Ada's system instructions are prompt files bundled into the server. A self-change can edit them, but the new text reaches later model calls only after Ada builds and adopts that version. A new direct tool call also needs a schema, validation and dispatch code in the adopted runtime. Verified toolkit programs add actions through <code>toolkit_action</code> without changing the core tool list. These paths need an accessible source checkout; an installed package alone does not contain editable source.</p>
+<p>Ada's system instructions are prompt files bundled into the server. A self-change can edit them, but the new text reaches later model calls only after Ada builds and adopts that version. A new direct tool call also needs a schema, validation and dispatch code in the adopted runtime. Verified toolkit programs add actions through <code>toolkit_action</code> without changing the core tool list. The task workspace starts empty and holds evaluators and output files. Ada reads the source checkout path from <code>%LOCALAPPDATA%/Ada/source-checkout.json</code> when configured, or from <code>ADA_SOURCE_REPOSITORY</code>. The file contains <code>{"path":"C:\\path\\to\\ada"}</code>. A clean source checkout is still required; an installed package alone does not contain editable source.</p>
 <h3 id="recovery--two-update-paths">Two update paths</h3>
 <p><strong>Compatible server/desktop modules</strong> switch without changing the database schema. The original launcher loads the selected retained module. Later input and Stops stay in the current database.</p>
 <p><strong>Complete engine packages</strong> include Node, Electron, native dependencies and operational launchers in a separate version directory. Running executables are never overwritten. An external handoff worker waits for the prior coordinator to release ownership, starts the target suspended and validates readiness before work resumes. The open desktop saves its draft before changing executables.</p>
@@ -1300,7 +1300,7 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 <tbody>
 <tr>
 <td>Runtime invariants</td>
-<td>TypeScript and the build pass. The current full run passed 274 of 275 tests with concurrency 4. The Windows input test could not acquire a safe foreground target on this PC; its isolated rerun reported no capturable foreground window. The 104 focused retry tests passed.</td>
+<td>TypeScript and the build pass. The current run passed 280 tests with concurrency 4 and the Windows foreground input test excluded. That test could not acquire a safe foreground target on this PC in the prior run. The task outcome and source checkout changes then passed 25 focused tests.</td>
 </tr>
 <tr>
 <td>Subscription choices</td>
@@ -1336,7 +1336,7 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 </tr>
 <tr>
 <td>Packaged UI</td>
-<td>Earlier desktop smoke covers drafts, file path drop, focus hiding, pinning, recorded shortcuts, and message dismissal. In the current packaged run, both shared warning alignment checks passed. The broader layout script has not completed.</td>
+<td>Earlier desktop smoke covers drafts, file path drop, focus hiding, pinning, recorded shortcuts, and message dismissal. The focused packaged check moved Ada and its rail across two adjacent displays and checked the temporary white reply tint and subdued composer scrollbar. The prior installer test passed replacement, legacy server, and locked backup cleanup. The full desktop shortcut test stopped before the task badge checks because the installed Ada session already owned Alt+Space. The broader layout script has not completed.</td>
 </tr>
 <tr>
 <td>Earlier packaged smoke</td>
@@ -1375,6 +1375,8 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 <p><code>tmp/</code> contains local traces and screenshots and is not source-controlled. Reproducible fixtures and runners are checked in. Important retained runs include:</p>
 <ul>
 <li>The 27 September <code>node --test --test-concurrency=4 dist/tests/*.test.cjs</code> run passed 274 of 275 tests. The failed Windows input test rejected interaction while a button or modifier appeared held. Its isolated rerun rejected interaction because no capturable foreground window was available. The 104 focused retry tests passed separately. Older retained logs in <code>tmp/</code> show their own earlier counts.</li>
+<li>The later <code>node --test --test-concurrency=4 --test-skip-pattern="Windows screen capture, coordinate click" dist/tests/*.test.cjs</code> run passed 278 tests. It includes automatic re-interpretation after a task revision changes and task completion notification state checks.</li>
+<li>The subsequent run with the same foreground input test excluded passed 280 tests. After requiring an explicit task outcome from <code>finish_task</code>, 25 focused coordinator, source checkout, and task attention tests passed.</li>
 <li><code>tmp/evaluations/codex-model-choices.json</code>: successful Sol and Luna requests with subscription accounting and exact route identities.</li>
 <li><code>tmp/simulations/cd3ca5a1-55c1-44c9-bde5-8a523d1570e7</code>: ten live cases.</li>
 <li><code>tmp/simulations/8ba6a9e3-b219-431b-ae36-b4fedaecfe1d</code>: ambiguous control across two tasks.</li>
