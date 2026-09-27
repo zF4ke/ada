@@ -214,6 +214,8 @@ Removing the previous app folder happens after the new app and Windows shortcuts
 
 Screen sharing uses the same available-height layout as other panels. Opening it grows the window and hides the chat; dragging the window taller gives the picker more room. Scroll the panel only when its content exceeds the available area. Measure inner content, not a container stretched to the current window height.
 
+After selection, the same window moves to a 320 by 400 pixel corner panel above other apps. The navigation rail disappears. Show recent Ada replies and task text, a bottom input that keeps the same draft, the shared source, and a quiet Stop sharing control. Do not add a persistent capture status footer. Show a warning only when the source becomes unavailable. Keep the panel visible when focus moves elsewhere, and restore the prior window bounds when sharing stops. The top 16 pixels are the drag area; do not make the composer or model controls draggable.
+
 Dismissing a conversation turn fades its message and responses together over 180 ms. Keep its height until the exit finishes, then let the native height spring shrink the window. Reduced motion removes the fade and height animation.
 
 Startup uses a muted progress dot and specific loading text. Reserve reconnecting language for a connection that was previously established. Model loading retries automatically and does not display a fallback model as if it were selected.

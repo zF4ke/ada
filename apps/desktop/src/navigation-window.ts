@@ -20,8 +20,9 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
   rail.webContents.on('will-navigate', event => event.preventDefault());
   let state: NavigationState = { destination: 'conversation', revision: 0, openTasks: 0 };
   let syncing = false, loaded = false;
+  let compact = false;
   const sync = (constrain: boolean) => {
-    if (syncing || owner.isDestroyed() || rail.isDestroyed()) return;
+    if (compact || syncing || owner.isDestroyed() || rail.isDestroyed()) return;
     syncing = true;
     try {
       const bounds = owner.getBounds(), area = screen.getDisplayMatching(bounds).workArea;
@@ -35,7 +36,7 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
     } finally { syncing = false; }
   };
   const follow = () => sync(false), fit = () => sync(true);
-  const reveal = () => { fit(); if (loaded && owner.isVisible() && !owner.isMinimized()) rail.showInactive(); };
+  const reveal = () => { if (compact) return; fit(); if (loaded && owner.isVisible() && !owner.isMinimized()) rail.showInactive(); };
   const conceal = () => { if (!rail.isDestroyed()) rail.hide(); };
   const guard = (event: Electron.IpcMainInvokeEvent, railOnly = false) => {
     const sender = event.sender;
@@ -69,5 +70,5 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
   await rail.loadURL(railUrl);
   loaded = true;
   fit();
-  return { rail, navigate, setOpenTasks, focused: () => !rail.isDestroyed() && rail.isFocused() };
+  return { rail, navigate, setOpenTasks, setCompact(value: boolean) { compact = value; if (value) conceal(); else reveal(); }, focused: () => !rail.isDestroyed() && rail.isFocused() };
 }

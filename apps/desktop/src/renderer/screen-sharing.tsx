@@ -74,7 +74,7 @@ export function useScreenSharing(connected: boolean) {
       selection = await window.ada.selectScreen(source.id);
       if (generation.current !== revision) { await window.ada.stopScreen(selection.id); return; }
       pendingShare.current = selection.id;
-      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 2 }, audio: false });
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 1 }, audio: false });
       if (generation.current !== revision || stream.getAudioTracks().length) { stream.getTracks().forEach(track => track.stop()); await window.ada.stopScreen(selection.id); return; }
       const video = document.createElement('video'); video.muted = true; video.playsInline = true; video.srcObject = stream;
       video.className = 'screen-capture-video'; video.setAttribute('aria-hidden', 'true'); document.body.append(video);
@@ -94,6 +94,9 @@ export function useScreenSharing(connected: boolean) {
   }
   return {
     open,
+    share,
+    muted,
+    stop,
     close: () => setOpen(false),
     control: <IconButton ref={trigger} icon="screen" label={share ? `Sharing ${share.name}` : 'Share screen or window'} aria-expanded={open} aria-pressed={Boolean(share)} disabled={!connected || busy} onClick={() => { if (open) setOpen(false); else void list(); }} />,
     panel: <>

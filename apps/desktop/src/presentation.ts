@@ -11,6 +11,7 @@ export function attachPresentation(view: BrowserWindow) {
   let directResize = false;
   let manualSize = false;
   let contentRevision: string | undefined;
+  let suspended = false;
   const cancel = () => { clearTimeout(timer); timer = undefined; };
   const frameInterval = () => {
     // Match the display the window is on: a fixed 60 Hz cadence looks laggy on high-refresh monitors.
@@ -25,7 +26,7 @@ export function attachPresentation(view: BrowserWindow) {
   };
   const step = () => {
     // A callback already queued by native resize reentrancy can outlive clearTimeout.
-    if (view.isDestroyed() || directResize || manualSize) { cancel(); return; }
+    if (view.isDestroyed() || directResize || manualSize || suspended) { cancel(); return; }
     const now = performance.now();
     const dt = Math.min((now - lastFrame) / 1000, .032);
     lastFrame = now;
@@ -40,6 +41,7 @@ export function attachPresentation(view: BrowserWindow) {
   const fit = (height: number, reducedMotion: boolean, revision?: string) => {
     if (!Number.isFinite(height) || typeof reducedMotion !== 'boolean') throw new Error('Invalid window measurement.');
     if (revision !== undefined && (typeof revision !== 'string' || revision.length > 100)) throw new Error('Invalid content revision.');
+    if (suspended) return;
     // A manual resize lasts until the conversation or the active panel changes.
     // It must not permanently disable growth for new messages.
     if (revision !== contentRevision) { manualSize = false; contentRevision = revision; }
@@ -55,7 +57,7 @@ export function attachPresentation(view: BrowserWindow) {
   attachMaterial(view);
   view.on('will-resize', () => { directResize = true; manualSize = true; cancel(); velocity = 0; });
   view.on('resized', () => { directResize = false; position = view.getBounds().height; });
-  view.on('hide', () => { cancel(); manualSize = false; position = target; velocity = 0; applyHeight(target); });
+  view.on('hide', () => { cancel(); if (suspended) return; manualSize = false; position = target; velocity = 0; applyHeight(target); });
   view.on('closed', () => { cancel(); });
-  return { fit };
+  return { fit, suspend(value: boolean) { suspended = value; cancel(); if (!value) { position = view.getBounds().height; velocity = 0; manualSize = false; contentRevision = undefined; } } };
 }

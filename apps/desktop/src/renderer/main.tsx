@@ -1,4 +1,5 @@
 import { useScreenSharing } from './screen-sharing.tsx';
+import { ShareCompanion } from './share-companion.tsx';
 import { Costs } from './costs.tsx';
 import { Recovery } from './recovery.tsx';
 import { Toolkit } from './toolkit.tsx';
@@ -84,7 +85,7 @@ function App() {
   const dismissed = new Set([...(state?.local.dismissed ?? []), ...messages.slice(0, -30)
     .filter(message => state?.snapshot.handling?.find(item => item.commandId === message.commandId)?.status === 'handled')
     .map(message => message.commandId)]);
-  useContentSize(root, field, draft, `${count}/${dismissed.size}/${state?.snapshot.sequence ?? 0}`, screenSharing.open ? 'screen' : modelsOpen ? 'models' : inspected ? 'knowledge' : destination === 'conversation' ? undefined : destination);
+  useContentSize(root, field, draft, `${count}/${dismissed.size}/${state?.snapshot.sequence ?? 0}`, screenSharing.open ? 'screen' : modelsOpen ? 'models' : inspected ? 'knowledge' : destination === 'conversation' ? undefined : destination, Boolean(screenSharing.share));
   const target = state?.snapshot.tasks?.find(task => task.id === state.local.draftTargetId);
   async function targetTask(id?: string) {
     try { await window.ada.targetTask(id); navigate('conversation'); field.current?.focus(); }
@@ -122,6 +123,7 @@ function App() {
     } catch { setError('Could not save your input. Your text is still here.'); }
     finally { submissionInFlight.current = false; setSubmitting(false); field.current?.focus(); }
   }
+  if (screenSharing.share) return <ShareCompanion share={screenSharing.share} muted={screenSharing.muted} snapshot={state?.snapshot} draft={draft} submitting={submitting} error={error} onDraft={text => { void saveDraft(text); }} onSubmit={() => { void submit(); }} stop={() => screenSharing.stop()} />;
   return <main className="workspace" data-models-open={modelsOpen} data-screen-open={screenSharing.open} ref={root}
     onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
     onDrop={event => {

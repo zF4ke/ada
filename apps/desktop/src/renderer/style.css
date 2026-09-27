@@ -13,7 +13,7 @@ button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px
 .workspace { height: 100dvh; display: flex; flex-direction: column; overflow: clip; background: var(--surface-reflection), var(--surface-glass); }
 .compose-area { position: relative; flex: none; background: var(--surface-composer); }
 .workspace[data-models-open=true] .compose-area { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.drag-strip { position: absolute; inset: 0 0 auto; height: 10px; -webkit-app-region: drag; }
+.drag-strip { position: absolute; inset: 0 0 auto; height: 16px; -webkit-app-region: drag; }
 .composer { display: flex; flex: none; align-items: flex-start; gap: 18px; padding: var(--space-5) var(--space-4) var(--space-5) var(--space-6); min-height: 76px; }
 textarea { flex: 1; min-width: 0; display: block; resize: none; border: 0; outline: none; background: transparent; padding: var(--space-1) 0; font-size: var(--text-input-size); line-height: var(--line-input); color: var(--text-primary); caret-color: var(--caret); scrollbar-width: thin; scrollbar-color: var(--scroll-thumb-composer) transparent; }
 textarea::placeholder { color: var(--text-placeholder); }

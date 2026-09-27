@@ -1,7 +1,7 @@
 import { useLayoutEffect, type RefObject } from 'react';
 
 /** Measure intrinsic content, never the animated window, to avoid resize feedback. */
-export function useContentSize(root: RefObject<HTMLElement | null>, field: RefObject<HTMLTextAreaElement | null>, draft: string, contentRevision: string, openPanel?: 'screen' | 'models' | 'knowledge' | 'history' | 'costs' | 'tasks' | 'recovery' | 'toolkit' | 'memory') {
+export function useContentSize(root: RefObject<HTMLElement | null>, field: RefObject<HTMLTextAreaElement | null>, draft: string, contentRevision: string, openPanel?: 'screen' | 'models' | 'knowledge' | 'history' | 'costs' | 'tasks' | 'recovery' | 'toolkit' | 'memory', compact = false) {
   useLayoutEffect(() => {
     if (!field.current) return;
     field.current.style.height = '0px';
@@ -21,6 +21,7 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
     return () => observer.disconnect();
   }, [field]);
   useLayoutEffect(() => {
+    if (compact) return;
     const element = root.current;
     if (!element) return;
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -54,5 +55,5 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
     motion.addEventListener('change', measure);
     measure();
     return () => { changes.disconnect(); observer.disconnect(); cancelAnimationFrame(frame); motion.removeEventListener('change', measure); };
-  }, [root, openPanel, contentRevision]);
+  }, [root, openPanel, contentRevision, compact]);
 }

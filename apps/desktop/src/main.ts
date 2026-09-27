@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import type { ModelState } from '../../../packages/protocol/src/models.ts';
 import { parseToolkitCommand } from '../../../packages/protocol/src/toolkit.ts';
 import { attachScreenSharing } from './screen-sharing.ts';
+import { attachShareCompanion } from './share-companion.ts';
 import { attachToolkitViews } from './toolkit-views.ts';
 import { attachPinnedWindows } from './pinned-windows.ts';
 import { attachArtifactWindows } from './artifact-windows.ts';
@@ -76,7 +77,9 @@ async function main() {
   const guard = (event: Electron.IpcMainInvokeEvent) => {
     if (event.sender !== view.webContents || event.senderFrame !== view.webContents.mainFrame || event.senderFrame.url !== 'ada://app/index.html') throw new Error('Invalid desktop sender.');
   };
+  let companion: ReturnType<typeof attachShareCompanion> | undefined;
   const updateTray = (share: ScreenShare | null) => {
+    companion?.setShare(share);
     tray?.setToolTip(share ? `Ada · Sharing ${share.name}` : 'Ada');
     tray?.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Ada', click: show }, ...(share ? [{ label: `Stop sharing ${share.name}`, click: () => { void screenSharing?.stop(); } }] : []), { type: 'separator' }, { label: 'Quit desktop', click: () => app.quit() }]));
   };
@@ -153,6 +156,7 @@ async function main() {
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Ada', click: show }, { type: 'separator' }, { label: 'Quit desktop', click: () => app.quit() }]));
   tray.on('click', show);
   const navigation = await createNavigationWindow(view, hide, () => readyToQuit);
+  companion = attachShareCompanion(view, presentation, navigation, () => Boolean(local.read().keepOpen));
   const attention = new TaskAttention();
   const notices = new Set<Notification>();
   conversation.on('state', state => {
@@ -192,14 +196,14 @@ async function main() {
     guard(event);
     if (typeof value !== 'boolean') throw new Error('Invalid window setting.');
     await local.change(state => ({ ...state, keepOpen: value }));
-    view.setAlwaysOnTop(value);
+    if (!companion?.active()) view.setAlwaysOnTop(value);
     view.webContents.send('ada:state-change', conversation.state());
   });
   let blurTimer: ReturnType<typeof setTimeout> | undefined;
   const scheduleBlur = () => {
     clearTimeout(blurTimer);
     blurTimer = setTimeout(() => {
-      if (!view.isDestroyed() && view.isVisible() && !view.isFocused() && !navigation.focused() && !local.read().keepOpen) void hide();
+      if (!view.isDestroyed() && view.isVisible() && !view.isFocused() && !navigation.focused() && !local.read().keepOpen && !companion?.active()) void hide();
     }, 700);
   };
   view.on('blur', scheduleBlur);
