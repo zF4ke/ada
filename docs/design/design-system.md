@@ -214,7 +214,7 @@ Removing the previous app folder happens after the new app and Windows shortcuts
 
 Screen sharing uses the same available-height layout as other panels. Opening it grows the window and hides the chat; dragging the window taller gives the picker more room. Scroll the panel only when its content exceeds the available area. Measure inner content, not a container stretched to the current window height.
 
-After selection, the same window moves to a 320 by 400 pixel corner panel above other apps. The navigation rail disappears. Show recent Ada replies and task text, a bottom input that keeps the same draft, the shared source, and a quiet Stop sharing control. Do not add a persistent capture status footer. Show a warning only when the source becomes unavailable. Keep the panel visible when focus moves elsewhere, and restore the prior window bounds when sharing stops. The top 16 pixels are the drag area; do not make the composer or model controls draggable.
+After selection, the same window moves to a 320 by 400 pixel corner panel above other apps. The navigation rail disappears. Show recent owner messages and Ada replies and task text, a bottom input that keeps the same draft, the shared source, and a quiet Stop sharing control. Do not add a persistent capture status footer. Show a warning only when the source becomes unavailable. Keep the panel visible when focus moves elsewhere, and restore the prior window bounds when sharing stops. The top 16 pixels are the drag area; do not make the composer or model controls draggable.
 
 Dismissing a conversation turn fades its message and responses together over 180 ms. Keep its height until the exit finishes, then let the native height spring shrink the window. Reduced motion removes the fade and height animation.
 
@@ -225,3 +225,10 @@ Startup uses a muted progress dot and specific loading text. Reserve reconnectin
 Keep questions inline in the conversation, with a small heading and a readable question. Use native radio buttons for one choice and checkboxes for several. Options have a quiet selected background, with no extra icon containers or nested cards. Nothing is selected initially. Labels and optional descriptions are clickable together.
 
 Always allow a written answer. Require an answer before enabling Send answer. Show saving and queued states beside the button; keep the entered text after a save failure. Use the conversation's height limit and scrolling for long option lists.
+
+
+While sharing, retain both sides of each recent conversation turn. Show locally queued messages immediately and reconcile them by command ID when the server accepts them. Use quiet author labels and a lighter text color for Ada. The bottom composer keeps its draft through sharing transitions. Never make sending a message remove its only visible representation.
+
+Chat captures one current frame on demand for each new message while a source is shared. A capable selected model receives the actual image with its capture time. There are no idle inference calls or accumulating historical frame batches. Retries retain the prepared observation, and capture failures remain distinct from successful visual input.
+
+The isolated live check is `node dist/tests/evaluate-shared-chat.cjs --live` after building. It supplies a random label only through a synthetic shared image and checks the resulting chat reply. The desktop sharing test separately checks visible sent messages, static and changing captures, focus, and Stop.

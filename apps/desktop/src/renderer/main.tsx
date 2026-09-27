@@ -123,7 +123,7 @@ function App() {
     } catch { setError('Could not save your input. Your text is still here.'); }
     finally { submissionInFlight.current = false; setSubmitting(false); field.current?.focus(); }
   }
-  if (screenSharing.share) return <ShareCompanion share={screenSharing.share} muted={screenSharing.muted} snapshot={state?.snapshot} draft={draft} submitting={submitting} error={error} onDraft={text => { void saveDraft(text); }} onSubmit={() => { void submit(); }} stop={() => screenSharing.stop()} />;
+  if (screenSharing.share) return <ShareCompanion share={screenSharing.share} muted={screenSharing.muted} snapshot={state?.snapshot} outbox={state?.local.outbox} draft={draft} submitting={submitting} error={error} onDraft={text => { void saveDraft(text); }} onSubmit={() => { void submit(); }} stop={() => screenSharing.stop()} />;
   return <main className="workspace" data-models-open={modelsOpen} data-screen-open={screenSharing.open} ref={root}
     onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
     onDrop={event => {

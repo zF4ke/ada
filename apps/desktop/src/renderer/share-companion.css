@@ -6,7 +6,10 @@
 .share-companion-source { margin: 0; padding: 0 16px 14px; color: var(--text-muted); font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .share-companion-replies { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; border-top: 1px solid var(--border-divider); padding: 4px 16px 16px; }
 .share-companion-replies p { margin: 0; padding: 14px 0; color: var(--text-body); font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
-.share-companion-replies p + p { border-top: 1px solid var(--border-divider); }
+.share-companion-turn + .share-companion-turn { border-top: 1px solid var(--border-divider); }
+.share-message-author { display: block; margin-bottom: 5px; color: var(--text-muted); font-size: 10px; }
+.share-companion-replies .share-ada-message { color: var(--text-primary); }
+.share-companion-replies .share-thinking { padding-top: 0; color: var(--text-muted); font-size: 12px; }
 .share-companion-task { color: var(--text-muted) !important; }
 .share-companion-warning { margin: 0; padding: 8px 16px; color: var(--text-warning); font-size: 11px; }
 .share-companion-composer { display: flex; align-items: flex-end; gap: 10px; padding: 12px 14px 14px 16px; border-top: 1px solid var(--border-divider); }

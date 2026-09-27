@@ -13,13 +13,14 @@ await build({ entryPoints: ['apps/server/src/work/shared-screen.ts'], outfile: j
 const { SharedScreen } = createRequire(import.meta.url)(join(directory, 'screen.cjs'));
 const screens = new SharedScreen(), instanceId = randomUUID(), token = randomBytes(32).toString('hex');
 let frames = 0, starts = 0;
+const messages = [];
 const server = createServer(async (request, response) => {
   if (request.headers.authorization !== `Bearer ${token}`) { response.writeHead(401).end(); return; }
   const url = new URL(request.url, 'http://localhost');
   const answer = value => { if (!response.destroyed) response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(value)); };
   try {
     if (url.pathname === '/v1/health') return answer({ version: 1, instanceId });
-    if (url.pathname === '/v1/conversation') return answer({ version: 1, sequence: 0, messages: [] });
+    if (url.pathname === '/v1/conversation') return answer({ version: 1, sequence: messages.length, messages });
     if (url.pathname === '/v1/events') { response.writeHead(200, { 'Content-Type': 'text/event-stream' }); response.write(': ready\n\n'); return; }
     if (url.pathname === '/v1/screen/next') {
       const controller = new AbortController(); response.once('close', () => controller.abort());
@@ -27,6 +28,10 @@ const server = createServer(async (request, response) => {
     }
     let body = ''; for await (const chunk of request) body += chunk;
     const value = body ? JSON.parse(body) : undefined;
+    if (url.pathname === '/v1/input') {
+      const event = { kind: 'input.accepted', commandId: value.commandId, content: value.content, sequence: messages.length + 1, receivedAt: new Date().toISOString(), handling: 'pending' };
+      messages.push(event); return answer(event);
+    }
     if (url.pathname === '/v1/screen/start') { starts++; return answer(screens.start(value)); }
     if (url.pathname === '/v1/screen/stop') { screens.stop(value.id); return answer({}); }
     if (url.pathname === '/v1/screen/frame') { screens.deliver(value); frames++; return answer({}); }
@@ -49,7 +54,7 @@ try {
   await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
   await desktop.evaluate(async ({ BrowserWindow }) => {
     const fixture = new BrowserWindow({ width: 360, height: 240, x: 20, y: 20, title: 'Ada capture fixture', webPreferences: { backgroundThrottling: false } });
-    await fixture.loadURL('data:text/html,<title>Ada capture fixture</title><body style="background:%23006090;color:white;font:28px Segoe UI">Disposable source <span id="count"></span><script>let n=0;setInterval(()=>document.getElementById("count").textContent=++n,100)</script>');
+    await fixture.loadURL('data:text/html,<title>Ada capture fixture</title><body style="background:%23006090;color:white;font:28px Segoe UI">Disposable source <span id="count"></span><script>let n=0;window.ticker=setInterval(()=>document.getElementById("count").textContent=++n,100)</script>');
     const main = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html');
     main.show(); main.focus();
   });
@@ -75,6 +80,9 @@ try {
   const first = await screens.observe(new AbortController().signal);
   assert.equal(first.share.name, 'Ada capture fixture'); assert.ok(first.frame.width > 0);
   assert.equal(await page.locator('.share-companion-status').count(), 0, 'The panel has no persistent status footer');
+  await page.getByRole('textbox', { name: 'Message Ada' }).fill('Can you see this message?');
+  await page.getByRole('button', { name: 'Send message', exact: true }).click();
+  await page.locator('.share-companion-replies').locator('.share-owner-message').filter({ hasText: 'Can you see this message?' }).waitFor();
   await page.getByRole('textbox', { name: 'Message Ada' }).fill('A draft while sharing');
   assert.equal(await page.getByRole('textbox', { name: 'Message Ada' }).inputValue(), 'A draft while sharing');
   await mkdir('tmp/desktop', { recursive: true });
@@ -84,6 +92,10 @@ try {
   assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html').isVisible()), true, 'Sharing stays visible when another window has focus');
   const hidden = await screens.observe(new AbortController().signal);
   assert.notEqual(first.frame.jpeg, hidden.frame.jpeg, 'The panel receives fresh changing source frames');
+  await desktop.evaluate(async ({ BrowserWindow }) => { await BrowserWindow.getAllWindows().find(window => window.getTitle() === 'Ada capture fixture').webContents.executeJavaScript('clearInterval(window.ticker)'); });
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  const still = await screens.observe(new AbortController().signal);
+  assert.ok(still.frame.jpeg.length > 0, 'An unchanged screen can still provide a current frame');
   await page.getByRole('button', { name: 'Stop sharing' }).click();
   await page.locator('.composer').waitFor();
   assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), 'A draft while sharing');

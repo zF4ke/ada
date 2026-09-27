@@ -48,7 +48,7 @@ export class ConversationInterpreter extends EventEmitter {
   private suspended = false;
   private retryPause?: AbortController;
   constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly work: Pick<WorkCoordinator, 'refresh'>,
-    private readonly retrieval?: Pick<SemanticIndex, 'query'>, private readonly sharedScreen?: { state(): import('../../../../packages/protocol/src/screen-sharing.ts').ScreenShare | null },
+    private readonly retrieval?: Pick<SemanticIndex, 'query'>, private readonly sharedScreen?: Pick<import('../work/shared-screen.ts').SharedScreen, 'state' | 'observe'>,
     private readonly retryDelay = (attempt: number) => Math.min(60_000, 500 * 2 ** Math.min(Math.max(attempt - 1, 0), 7))) { super(); }
   kick() {
     if (this.lifetime.signal.aborted || this.suspended) return;
@@ -75,8 +75,26 @@ export class ConversationInterpreter extends EventEmitter {
           const source = await this.persistence.knowledge('input', job.commandId);
           const query = { text: job.content, ...(job.targetId ? { taskId: job.targetId } : {}) };
           const knowledge = await this.persistence.search('query', this.retrieval ? await this.retrieval.query(query, this.lifetime.signal) : query);
-          job = await this.persistence.interpretation('prepare', job.commandId, { id: randomUUID(), model: this.models.state().configuration.selected, sessionId: 'conversation-main', toolChoice: 'required',
-            messages: [{ role: 'system', content: `${instructions}\n${identity}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen: this.sharedScreen?.state() ?? null, tasks, holds, history, followUps, knowledge }) }], tools: interpretationTools });
+          const model = this.models.state().configuration.selected;
+          const sharedScreen = this.sharedScreen?.state() ?? null;
+          let sharedScreenFrame: Record<string, unknown> | null = null;
+          const visual: ChatMessage[] = [];
+          if (sharedScreen) {
+            const metadata = this.models.state().catalog.find(item => item.id === model);
+            if (!metadata?.modalities.includes('image') || metadata.error) sharedScreenFrame = { status: 'unsupported', reason: 'The selected model has no available image input.' };
+            else try {
+              const observed = await this.sharedScreen!.observe(this.lifetime.signal);
+              if (observed.share.id !== sharedScreen.id) throw new Error('The shared source changed before capture.');
+              const { frame } = observed;
+              sharedScreenFrame = { status: 'attached', presentedAt: frame.presentedAt, width: frame.width, height: frame.height };
+              visual.push({ role: 'user', content: [{ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${frame.jpeg}`, detail: 'high' } }] });
+            } catch (error) {
+              this.lifetime.signal.throwIfAborted();
+              sharedScreenFrame = { status: 'unavailable', reason: error instanceof Error ? error.message : 'A fresh screen frame was unavailable.' };
+            }
+          }
+          job = await this.persistence.interpretation('prepare', job.commandId, { id: randomUUID(), model, sessionId: 'conversation-main', toolChoice: 'required',
+            messages: [{ role: 'system', content: `${instructions}\n${identity}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen, sharedScreenFrame, tasks, holds, history, followUps, knowledge }) }, ...visual], tools: interpretationTools });
           this.emit('change');
         }
         await this.step(job);
