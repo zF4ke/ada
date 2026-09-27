@@ -133,17 +133,17 @@ function App() {
       <div className="drag-strip" aria-hidden="true" />
       <form className="composer" onSubmit={event => { event.preventDefault(); void submit(); }}>
         <div className="composer-field"><label className="sr-only" htmlFor="input">Message</label>
-        <textarea id="input" ref={field} value={draft} maxLength={maxTextLength} placeholder="Message Ada…" rows={1} autoFocus
+        <textarea id="input" ref={field} value={draft} maxLength={maxTextLength} placeholder="Message Adaâ€¦" rows={1} autoFocus
           disabled={!state} onPaste={attachments.paste} onChange={event => void saveDraft(event.target.value)}
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
             if (event.key === 'Escape' && !modelsOpen) { if (inspected) closeInspection(); else if (destination !== 'conversation') navigate('conversation'); else void window.ada.hide(); }
           }} />
         <AttachmentChips items={attachments.items} onRemove={attachments.remove} />
-        {attachments.busy && <span className="attachment-saving" role="status">Saving attachments…</span>}
+        {attachments.busy && <span className="attachment-saving" role="status">Saving attachmentsâ€¦</span>}
         </div>
         <div className="composer-actions">
-          <span className="sr-only" role="status">{error ? 'Draft not saved' : saving ? 'Saving draft…' : draft ? 'Draft saved' : ''}</span>
+          <span className="sr-only" role="status">{error ? 'Draft not saved' : saving ? 'Saving draftâ€¦' : draft ? 'Draft saved' : ''}</span>
           <IconButton icon="send" label="Save message" variant="primary" type="submit" disabled={(!draft.trim() && !attachments.items.length) || attachments.busy || submitting || !state} />
           <span className="control-divider" />
           <IconButton icon="close" label="Hide Ada" onClick={() => void window.ada.hide()} />
@@ -156,7 +156,7 @@ function App() {
         void window.ada.dismissAllInputs().catch(() => setError('Could not dismiss messages. Try again.'));
       }} />}</>} />
       {screenSharing.panel}
-      {state?.connection !== 'connected' && <div className="connection-progress" role="status"><span className="loading-dot" aria-hidden="true" />{state?.connection === 'disconnected' ? 'Reconnecting… Your messages are saved.' : 'Starting Ada…'}</div>}
+      {state?.connection !== 'connected' && <div className="connection-progress" role="status"><span className="loading-dot" aria-hidden="true" />{state?.connection === 'disconnected' ? 'Reconnectingâ€¦ Your messages are saved.' : 'Starting Adaâ€¦'}</div>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     </header>
     {!screenSharing.open && !modelsOpen && <AnimatePresence onExitComplete={finishInspection}>
@@ -166,7 +166,7 @@ function App() {
       {!screenSharing.open && !modelsOpen && !inspected && destination !== 'conversation' && <Panel key={destination} className="destination-panel" role="region" aria-label={destination === 'costs' ? 'Costs' : destination === 'recovery' ? 'Recovery' : destination === 'toolkit' ? 'Apps' : destination === 'memory' ? 'Memory' : 'Tasks'} onKeyDown={event => {
         if (event.key === 'Escape') { event.stopPropagation(); navigate('conversation'); field.current?.focus(); }
       }}>
-        {destination === 'costs' ? <Costs /> : destination === 'recovery' ? <Recovery /> : destination === 'toolkit' ? state && <Toolkit state={state} /> : destination === 'memory' ? <Memory sequence={state?.snapshot.sequence ?? 0} /> : <div className="tasks-view-content">{state?.snapshot.tasks?.length ? <Tasks tasks={state.snapshot.tasks} controls={state.local.controls} onTarget={id => void targetTask(id)} /> : <p className="tasks-view-empty">No tasks yet.</p>}</div>}
+        {destination === 'costs' ? <Costs /> : destination === 'recovery' ? <Recovery /> : destination === 'toolkit' ? state && <Toolkit state={state} /> : destination === 'memory' ? <Memory sequence={state?.snapshot.sequence ?? 0} /> : <div className="tasks-view-content">{state?.snapshot.tasks?.length ? <Tasks tasks={state.snapshot.tasks} controls={state.local.controls} dismissedTasks={state.local.dismissedTasks ?? []} onDismiss={id => { void window.ada.dismissTask(id).catch(() => setError("Could not dismiss this task.")); }} onRestore={id => { void window.ada.restoreTask(id).catch(() => setError("Could not restore this task.")); }} onTarget={id => void targetTask(id)} /> : <p className="tasks-view-empty">No tasks yet.</p>}</div>}
       </Panel>}
     </AnimatePresence>
     <div className="conversation" hidden={screenSharing.open || modelsOpen || Boolean(inspected) || destination !== 'conversation'} ref={scroll} onScroll={() => {

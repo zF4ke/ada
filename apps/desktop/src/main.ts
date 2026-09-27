@@ -81,7 +81,7 @@ async function main() {
   let companion: ReturnType<typeof attachShareCompanion> | undefined;
   const updateTray = (share: ScreenShare | null) => {
     companion?.setShare(share);
-    tray?.setToolTip(share ? `Ada · Sharing ${share.name}` : 'Ada');
+    tray?.setToolTip(share ? `Ada Â· Sharing ${share.name}` : 'Ada');
     tray?.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Ada', click: show }, ...(share ? [{ label: `Stop sharing ${share.name}`, click: () => { void screenSharing?.stop(); } }] : []), { type: 'separator' }, { label: 'Quit desktop', click: () => app.quit() }]));
   };
   screenSharing = attachScreenSharing(view, session.defaultSession, conversation, guard, updateTray);
@@ -130,6 +130,8 @@ async function main() {
   ipcMain.handle('ada:index-status', event => { guard(event); return conversation.indexStatus(); });
   ipcMain.handle('ada:index-retry', event => { guard(event); return conversation.retryIndex(); });
   ipcMain.handle('ada:dismiss-input', (event, id: string) => { guard(event); return conversation.dismissInput(id); });
+  ipcMain.handle('ada:dismiss-task', (event, id: string) => { guard(event); return conversation.dismissTask(id); });
+  ipcMain.handle('ada:restore-task', (event, id: string) => { guard(event); return conversation.restoreTask(id); });
   ipcMain.handle('ada:dismiss-all-inputs', event => { guard(event); return conversation.dismissAllInputs(); });
   ipcMain.handle('ada:restore-input', (event, id: string) => { guard(event); return conversation.restoreInput(id); });
   ipcMain.handle('ada:retry', event => { guard(event); conversation.retry(); });

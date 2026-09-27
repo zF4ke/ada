@@ -30,7 +30,15 @@ export class WorkStore {
   task(id: string): Task | undefined {
     const row = this.db.prepare(`${taskQuery} WHERE task_id=?`).get(id) as Omit<Task, 'continuation' | 'dependencies'> & { continuation: string } | undefined;
     if (!row) return undefined;
-    return { ...row, continuation: JSON.parse(row.continuation), dependencies: (this.db.prepare('SELECT prerequisite_id AS id FROM task_dependency WHERE task_id=? ORDER BY prerequisite_id').all(id) as { id: string }[]).map(row => row.id) };
+    const transitions = this.db.prepare('SELECT value,committed_at AS at FROM task_transition WHERE task_id=? ORDER BY revision').all(id) as { value: string; at: string }[];
+    let activeMs = 0, activeSince: string | null = null;
+    for (const transition of transitions) {
+      const state = JSON.parse(transition.value) as Task;
+      const running = state.status === 'running' && state.intent === 'run';
+      if (activeSince && !running) { activeMs += Math.max(0, Date.parse(transition.at) - Date.parse(activeSince)); activeSince = null; }
+      if (!activeSince && running) activeSince = transition.at;
+    }
+    return { ...row, activeMs, activeSince, continuation: JSON.parse(row.continuation), dependencies: (this.db.prepare('SELECT prerequisite_id AS id FROM task_dependency WHERE task_id=? ORDER BY prerequisite_id').all(id) as { id: string }[]).map(row => row.id) };
   }
   runtimeSwitchReady(taskId: string, attemptId: string, request?: unknown, adapter = 'request_runtime_change'): 'ready' | 'waiting' | 'rejected' {
     const attempt = this.attempt(attemptId), task = this.task(taskId);
@@ -158,12 +166,12 @@ export class WorkStore {
   snapshot(): WorkSnapshot {
     return this.db.transaction(() => ({
       sequence: (this.db.prepare('SELECT coalesce(max(sequence),0) AS n FROM task_transition').get() as { n: number }).n,
-      tasks: (this.db.prepare('SELECT task_id AS id FROM task ORDER BY created_at,task_id').all() as { id: string }[]).map(row => this.requireTask(row.id)),
+      tasks: (this.db.prepare('SELECT task_id AS id FROM task ORDER BY created_at DESC,task_id DESC').all() as { id: string }[]).map(row => this.requireTask(row.id)),
     }))();
   }
   children(taskId: string) {
     this.requireTask(taskId);
-    return (this.db.prepare('SELECT task_id AS id FROM task WHERE parent_task_id=? ORDER BY created_at,task_id').all(taskId) as { id: string }[]).map(({ id }) => {
+    return (this.db.prepare('SELECT task_id AS id FROM task WHERE parent_task_id=? ORDER BY created_at DESC,task_id DESC').all(taskId) as { id: string }[]).map(({ id }) => {
       const task = this.requireTask(id), continuation = task.continuation as { result?: unknown; blocked?: boolean; children?: boolean; resources?: boolean } | null;
       return { id, goal: task.goal, revision: task.revision, intent: task.intent, status: task.status, waitReason: task.waitReason,
         needsAttention: terminal(task) && task.status !== 'completed' || task.intent !== 'run' || task.status === 'waiting' && !continuation?.children && !continuation?.resources,

@@ -40,10 +40,10 @@ test('knowledge browsing fills pages with accessible records instead of null ent
     const retained = [capture(store, 'owner', 'Independent one.'), capture(store, 'owner', 'Independent two.'), capture(store, 'owner', 'Independent three.')];
     observer.prepare('UPDATE knowledge_record SET deleted_at=? WHERE record_id=?').run(new Date().toISOString(), source.recordId);
     const first = store.knowledge.browse(0, 2);
-    assert.deepEqual(first.records.map(record => record.recordId), retained.slice(0, 2).map(record => record.recordId));
+    assert.deepEqual(first.records.map(record => record.recordId), retained.slice(-2).reverse().map(record => record.recordId));
     assert.ok(first.nextCursor);
     const last = store.knowledge.browse(first.nextCursor!, 2);
-    assert.deepEqual(last.records.map(record => record.recordId), [retained[2]!.recordId]); assert.equal(last.nextCursor, null);
+    assert.deepEqual(last.records.map(record => record.recordId), [retained[0]!.recordId]); assert.equal(last.nextCursor, null);
     assert.deepEqual(store.knowledge.browse(0, 40, 'INDEPENDENT TWO', 'source').records.map(record => record.recordId), [retained[1]!.recordId]);
     assert.equal(store.knowledge.browse(0, 40, '', 'statement').records.length, 0, 'Withheld derivatives cannot reappear through a type filter');
     assert.equal(store.knowledge.browse(0, 40, 'tentative').records.length, 0);
