@@ -61,7 +61,12 @@ test('Discord preparation streams exact exported message values and order, retai
       return f.tools.importSources(f.persistence, claim, attemptId, request, new AbortController().signal);
     };
     const imported = await ingest('notes.jsonl'); assert.equal(imported.progress.complete, true); assert.equal(imported.progress.ordinal, 154);
-    const first = (await f.persistence.knowledge('browse', 0, 100)).records.find(record => record.content.kind === 'source' && record.content.external?.id === '500')!;
+    let cursor = 0, first: { number: number; recordId: string; revisionId: string } | undefined;
+    do {
+      const page = await f.persistence.knowledge('browse', cursor, 100);
+      first = page.records.find(record => record.content.kind === 'source' && record.content.external?.id === '500');
+      cursor = page.nextCursor ?? 0;
+    } while (!first && cursor);
     assert.ok(first); assert.equal(first.number, 1);
     await writeFile(await f.files.path('exports/shuffled.json'), Buffer.from(JSON.stringify({ ...document, messages: [...document.messages].reverse() })));
     await f.tools.prepareDiscord(f.persistence, f.taskId, { path: 'exports/shuffled.json', output: 'shuffled.jsonl' }, new AbortController().signal, async () => true);

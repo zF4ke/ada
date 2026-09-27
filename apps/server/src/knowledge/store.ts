@@ -122,12 +122,13 @@ export class KnowledgeStore {
     if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) invalid('Invalid knowledge page.');
     if (typeof query !== 'string' || query.length > 500 || !['', 'source', 'statement', 'relationship', 'experience', 'asset', 'group'].includes(kind)) invalid('Invalid knowledge filter.');
     return this.db.transaction(() => {
-      const rows = this.db.prepare(`SELECT k.rowid AS cursor,k.record_id AS id FROM knowledge_record k
+      const rows = this.db.prepare(`SELECT k.rowid AS cursor,k.record_id AS id,r.recorded_at AS savedAt FROM knowledge_record k
         JOIN knowledge_revision r ON r.revision_id=k.current_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
-        WHERE k.rowid>? AND k.deleted_at IS NULL AND k.current_revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
+        WHERE k.deleted_at IS NULL AND k.current_revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
         AND (?='' OR k.kind=?) AND (?='' OR instr(lower(CASE WHEN k.kind='source' THEN p.inline_text ELSE coalesce(json_extract(p.inline_text,'$.text'),json_extract(p.inline_text,'$.description'),json_extract(p.inline_text,'$.summary'),json_extract(p.inline_text,'$.name') || ' ' || json_extract(p.inline_text,'$.purpose'),'') END),lower(?))>0)
-        ORDER BY k.rowid LIMIT ?`).all(after, kind, kind, query.trim(), query.trim(), limit + 1) as { cursor: number; id: string }[];
-      return { records: rows.slice(0, limit).map(row => this.inspect(row.id)!), nextCursor: rows.length > limit ? rows[limit - 1]!.cursor : null };
+        AND (r.recorded_at < ? OR (r.recorded_at = ? AND k.rowid < ?)) ORDER BY r.recorded_at DESC,k.rowid DESC LIMIT ?`).all(kind, kind, query.trim(), query.trim(), after === 0 ? "9999-12-31T23:59:59.999Z" : (this.db.prepare("SELECT r.recorded_at AS savedAt FROM knowledge_record k JOIN knowledge_revision r ON r.revision_id=k.current_revision_id WHERE k.rowid=?").get(after) as { savedAt: string } | undefined)?.savedAt ?? "", after === 0 ? "9999-12-31T23:59:59.999Z" : (this.db.prepare("SELECT r.recorded_at AS savedAt FROM knowledge_record k JOIN knowledge_revision r ON r.revision_id=k.current_revision_id WHERE k.rowid=?").get(after) as { savedAt: string } | undefined)?.savedAt ?? "", after || Number.MAX_SAFE_INTEGER, limit + 1) as { cursor: number; id: string; savedAt: string }[];
+      const page = rows.slice(0, limit);
+      return { records: page.map(row => this.inspect(row.id)!), nextCursor: rows.length > limit ? page.at(-1)!.cursor : null };
     })();
   }
   private payload(body: string, mediaType = 'application/json') {

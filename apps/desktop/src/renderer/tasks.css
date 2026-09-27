@@ -1,7 +1,7 @@
 .tasks { list-style: none; padding: 0; margin: 0; }
 .task-row { position: relative; border-top: 1px solid var(--border-divider); background: var(--surface-panel); }
-.task-row > .disclosure > .disclosure-trigger { padding: 12px 112px 12px 24px; min-height: 56px; border-radius: 0; }
-.task-row[data-status=completed] > .disclosure > .disclosure-trigger { padding-right: 24px; }
+.task-row > .disclosure > .disclosure-trigger { padding: 12px 152px 12px 24px; min-height: 56px; border-radius: 0; }
+.task-row[data-status=completed] > .disclosure > .disclosure-trigger { padding-right: 64px; }
 .task-row .disclosure-trigger > span { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
 .task-row .disclosure-trigger > span > .ui-icon { flex: none; color: var(--text-muted); }
 .task-row[data-status=completed] .disclosure-trigger > span > .ui-icon { color: var(--text-success); }
@@ -17,7 +17,7 @@
 .task-progress ol { list-style: none; margin: 0; padding: 0; }
 .task-progress li { display: flex; align-items: baseline; gap: var(--space-3); padding: 5px 0; color: var(--text-muted); font-size: var(--text-status-size); line-height: 1.5; }
 .task-progress li:first-child { color: var(--text-body); }
-.task-progress li[data-state=active] span::after { content: '…'; }
+.task-progress li[data-state=active] span::after { content: 'â€¦'; }
 .task-progress li span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .task-progress time { flex: none; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .task-files { list-style: none; padding: 0; margin: var(--space-3) 0 0; }
@@ -31,3 +31,5 @@
 .task-children .task-row { background: transparent; }
 @media (max-width: 520px) { .task-row .disclosure-trigger { gap: var(--space-2); } .task-status { max-width: 92px; overflow: hidden; text-overflow: ellipsis; } }
 @media (prefers-reduced-motion: reduce) { .task-row .disclosure-trigger > .ui-icon:last-child { transition: none; } }
+.task-elapsed { color: var(--text-muted); font-size: var(--text-status-size); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.task-dismissed { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-6); }

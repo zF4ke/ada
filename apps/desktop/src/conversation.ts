@@ -112,6 +112,15 @@ export class ConversationClient extends EventEmitter {
     await this.local.change(state => ({ ...state, dismissed: [...new Set([...(state.dismissed ?? []), id])] }));
     this.publish();
   }
+  async dismissTask(id: string) {
+    if (!this.snapshot.tasks?.some(task => task.id === id)) throw new Error('Unknown task.');
+    await this.local.change(state => ({ ...state, dismissedTasks: [...new Set([...(state.dismissedTasks ?? []), id])] }));
+    this.publish();
+  }
+  async restoreTask(id: string) {
+    await this.local.change(state => ({ ...state, dismissedTasks: (state.dismissedTasks ?? []).filter(value => value !== id) }));
+    this.publish();
+  }
   async dismissAllInputs() {
     const ids = this.snapshot.messages.map(message => message.commandId);
     await this.local.change(state => ({ ...state, dismissed: [...new Set([...(state.dismissed ?? []), ...ids])] }));
@@ -195,7 +204,7 @@ export class ConversationClient extends EventEmitter {
     const response = await this.request(`/v1/models${path}`, { ...(post ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload ?? {}) } : {}),
       signal: AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(45_000)]) });
     const value = await response.json() as { message?: string };
-    if (response.status === 404) throw new Error('Ada’s background server is still running an older version.');
+    if (response.status === 404) throw new Error('Adaâ€™s background server is still running an older version.');
     if (!response.ok) throw new Error(value.message ?? 'Model settings are unavailable.');
     return value as T;
   }
