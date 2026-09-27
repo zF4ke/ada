@@ -25,6 +25,9 @@ export type CodexTurn = {
 };
 type ToolHandler = (name: string, args: RpcObject, identity: { threadId: string; turnId: string; callId: string }) => Promise<unknown>;
 
+/** Safe validation feedback for a proposal that has not executed any action. */
+export class CodexToolRejection extends Error {}
+
 /** Controlled Codex delegation, deliberately separate from Ada's direct model transport. */
 export class CodexSession {
   private threadId?: string;
@@ -113,7 +116,7 @@ export class CodexSession {
       const identity = { threadId: this.threadId!, turnId: params.turnId, callId: params.callId };
       const result = (async () => {
         try { return { contentItems: [{ type: 'inputText', text: JSON.stringify(await handler(params.tool as string, args, identity)) }], success: true }; }
-        catch { return { contentItems: [{ type: 'inputText', text: 'The tool did not complete. Reconcile its observed outcome before repeating an effect.' }], success: false }; }
+        catch (error) { return { contentItems: [{ type: 'inputText', text: error instanceof CodexToolRejection ? error.message : 'The tool did not complete. Reconcile its observed outcome before repeating an effect.' }], success: false }; }
       })();
       this.toolCalls.set(key, { fingerprint, result });
       return result;

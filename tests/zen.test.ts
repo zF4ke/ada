@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Zen, zenInput } from '../apps/server/src/models/zen.ts';
 import { OpenRouter } from '../apps/server/src/models/openrouter.ts';
-import { ModelError } from '../apps/server/src/models/json.ts';
+import { ModelError, ToolProposalError } from '../apps/server/src/models/json.ts';
 import { parseModelRequest, type ChatMessage } from '../apps/server/src/models/request.ts';
 import type { ModelStreamEvent } from '../apps/server/src/models/stream.ts';
 
@@ -93,6 +93,11 @@ test('Zen never proposes tools from incomplete, refused or invalid output', asyn
   for (const output of [[call('one', '{"id":')], [call('one', '{"id":5}')], [call('one'), { ...call('one'), id: 'different' }], [{ ...call('one'), name: 'unlisted_tool' }], [{ id: 'builtin', type: 'web_search_call' }]]) {
     await assert.rejects(() => collect(new Zen(async () => stream([terminal(output)]))));
   }
+});
+
+test('Zen returns schema diagnostics so task retries can correct the rejected proposal', async () => {
+  await assert.rejects(() => collect(new Zen(async () => stream([terminal([call('one', '{"id":5}')])]))),
+    (error: unknown) => error instanceof ToolProposalError && error.toolFailure.tool === 'read_note' && error.toolFailure.issues.some(issue => issue.path === '/id'));
 });
 
 test('Zen rejects EOF, post-terminal errors, identity changes and unfinished output before publishing a result', async () => {

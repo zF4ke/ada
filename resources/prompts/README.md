@@ -15,6 +15,7 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 - `model-check.md` is the desktop connection-test request.
 - `opencode-cli-entry.md` tells the installed client to read Ada's temporary prompt file; `opencode-cli-tools.md` describes Ada's client-side tool proposal format.
 - `tool-correction.md` guides a recorded retry after a rejected tool proposal.
+- `work-response-correction.md` guides task retries after invalid or missing proposals without accumulating repeated correction messages.
 - `missing-tool.md` guides a recorded retry when a provider ignores a required tool call.
 - `image-inspection.md` directs a recorded image analysis through an enabled vision model.
 - `image-conformance.md` asks the live image fixture's questions without disclosing its expected answers.

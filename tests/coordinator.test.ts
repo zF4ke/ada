@@ -17,7 +17,7 @@ import { BrowserTools } from '../apps/server/src/work/browser.ts';
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 
-type Invocation = { id: string; model: string; messages: ChatMessage[]; tools?: ToolSchema[] };
+type Invocation = { id: string; model: string; messages: ChatMessage[]; tools?: ToolSchema[]; toolChoice?: 'required' };
 type Proposal = NonNullable<ModelAttempt['tools']>[number];
 function response(request: Invocation, tools: Proposal[]): ModelAttempt {
   return { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: 'complete', text: '',
@@ -353,6 +353,8 @@ test('task pipeline writes an actual artifact, reads it, and finishes with obser
   let calls = 0;
   const f = await fixture(async request => {
     calls++;
+    assert.ok(request.tools?.some(tool => tool.function.name === 'prepare_self_change'));
+    assert.ok(request.tools?.some(tool => tool.function.name === 'register_toolkit'));
     const previous = lastTool(request);
     if (!previous) return response(request, [proposal('write_file', { path: 'report.txt', text: 'Verified report\n', expectedHash: null })]);
     if (previous.result.text === undefined) return response(request, [proposal('read_file', { path: 'report.txt' })]);
@@ -424,7 +426,9 @@ test('transient model failures keep retrying with separate recorded attempts', {
 
 test('a task retries empty model output until it receives a tool proposal', { timeout: 15000 }, async () => {
   let calls = 0;
+  const requests: Invocation[] = [];
   const f = await fixture(async request => {
+    requests.push(request);
     calls++;
     return response(request, calls <= 4 ? [] : [proposal('finish_task', { summary: 'Recovered from empty output.', evidence: [], files: [] })]);
   });
@@ -432,9 +436,35 @@ test('a task retries empty model output until it receives a tool proposal', { ti
     const command = start('Finish after a valid proposal.'); await f.work.command(command);
     await until(async () => (await f.work.snapshot()).tasks[0]?.status === 'completed');
     assert.equal(calls, 5);
+    assert.ok(requests.every(request => request.toolChoice === 'required'));
+    assert.notDeepEqual(requests[0]!.messages, requests[1]!.messages, 'A rejected output must receive correction guidance');
+    assert.equal(requests[1]!.messages.length, requests[4]!.messages.length, 'Repeated corrections must not grow context');
     assert.deepEqual(f.faults, []);
     const attempts = (await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'model');
     assert.deepEqual(attempts.map(attempt => attempt.outcome), ['failed', 'failed', 'failed', 'failed', 'succeeded']);
+  } finally { await f.close(); }
+});
+
+test('task schema failures supply bounded correction feedback across provider routes', async () => {
+  const requests: Invocation[] = [];
+  const diagnostic = { kind: 'schema' as const, tool: 'read_file', issues: [{ path: '/path', schema: '#/properties/path/type', keyword: 'type', message: 'must be string' }] };
+  const f = await fixture(async request => {
+    requests.push(request);
+    return requests.length <= 2 ? { ...response(request, []), status: 'failed', failure: { code: 'invalid_tool', retryable: false, toolFailure: diagnostic }, continuation: undefined }
+      : response(request, [proposal('finish_task', { summary: 'Recovered.', evidence: [], files: [] })]);
+  });
+  try {
+    const command = start('Correct invalid arguments automatically'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.equal(requests.length, 3);
+    const corrections = requests[1]!.messages.filter(message => typeof message.content === 'string' && message.content.includes('modelResponseFailure'));
+    assert.equal(corrections.length, 1);
+    assert.deepEqual(JSON.parse(corrections[0]!.content as string).modelResponseFailure.diagnostic, diagnostic);
+    assert.equal(requests[1]!.messages.length, requests[2]!.messages.length);
+    const attempts = await f.persistence.work('attempts', command.taskId);
+    assert.equal(attempts.filter(attempt => attempt.adapter === 'model').length, 3);
+    assert.ok(attempts.every(attempt => ['model', 'finish_task'].includes(attempt.adapter)), 'Rejected actions never execute');
+    assert.deepEqual(f.faults, []);
   } finally { await f.close(); }
 });
 
@@ -567,8 +597,10 @@ test('resuming a tools stage retains recorded effects while refreshing unexecute
     await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting');
     const results = observed.filter(message => message.role === 'tool');
     assert.match(String(observed[0]?.content), /owner built Ada/i);
-    assert.ok(offeredTools.some(tool => tool.function.name === 'prepare_self_change'));
-    assert.ok(offeredTools.some(tool => tool.function.name === 'register_toolkit'));
+    assert.ok(offeredTools.some(tool => tool.function.name === 'select_knowledge'));
+    assert.ok(offeredTools.some(tool => tool.function.name === 'read_task_history'));
+    assert.ok(!offeredTools.some(tool => tool.function.name === 'prepare_self_change'), 'Refresh context before offering actions');
+    assert.ok(!offeredTools.some(tool => tool.function.name === 'register_toolkit'));
     const retained = JSON.parse(results.find(message => message.tool_call_id === completed.id)!.content as string);
     assert.equal(retained.outcome, 'succeeded'); assert.equal(retained.operationId, attempt.operationId);
     assert.equal(retained.result.hash, 'retained-evidence');

@@ -6,24 +6,28 @@ import { Persistence } from '../apps/server/src/persistence.ts';
 import { ModelService } from '../apps/server/src/models/service.ts';
 import { WorkCoordinator } from '../apps/server/src/work/coordinator.ts';
 import { LocalTools } from '../apps/server/src/work/tools.ts';
-import { codexChoice } from '../packages/protocol/src/models.ts';
+import { codexChoice, codexChoices } from '../packages/protocol/src/models.ts';
 import fileFixture from '../resources/prompts/task-file-fixture.md';
 import toolkitFixture from '../resources/prompts/task-toolkit-fixture.md';
 import delegatedToolkitFixture from '../resources/prompts/task-delegated-toolkit-fixture.md';
 
 async function main() {
   if (!process.argv.includes('--live')) { console.log('Add --live to run one isolated task through Codex subscription access.'); return; }
+  const modelIndex = process.argv.indexOf('--model');
+  const model = modelIndex < 0 ? codexChoice.id : process.argv[modelIndex + 1];
+  if (!model || !codexChoices.some(choice => choice.id === model)) throw new Error('Choose an available codex/ model identifier.');
   const delegated = process.argv.includes('--delegated-toolkit');
   const toolkit = delegated || process.argv.includes('--toolkit');
   const directory = await mkdtemp(join(tmpdir(), 'Ada Codex task '));
   const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
-  await persistence.saveModelConfiguration({ version: 1, selected: codexChoice.id, routes: [{ model: codexChoice.id, providers: ['codex'], charging: 'subscription' }], embedding: null });
+  await persistence.saveModelConfiguration({ version: 1, selected: model, routes: [{ model, providers: ['codex'], charging: 'subscription' }], embedding: null });
   const models = new ModelService(persistence, directory), work = new WorkCoordinator(persistence, models, new LocalTools(directory));
-  const taskId = randomUUID(), report: Record<string, unknown> = { directory, taskId, at: new Date().toISOString() };
+  const began = performance.now();
+  const taskId = randomUUID(), report: Record<string, unknown> = { directory, taskId, model, at: new Date().toISOString() };
   try {
     await models.initialize(); await work.initialize();
     work.on('fault', error => { report.fault = String(error); });
-    await work.command({ commandId: randomUUID(), taskId, kind: 'start', model: codexChoice.id,
+    await work.command({ commandId: randomUUID(), taskId, kind: 'start', model,
       goal: delegated ? delegatedToolkitFixture : toolkit ? toolkitFixture : fileFixture });
     const deadline = Date.now() + (toolkit ? 600_000 : 180_000);
     while (true) {
@@ -57,12 +61,13 @@ async function main() {
   } catch (error) { report.pass = false; report.error = error instanceof Error ? error.message : String(error); process.exitCode = 1; }
   finally {
     await work.close(); await models.close();
+    report.durationMs = Math.round(performance.now() - began);
     report.operations = await persistence.work('attempts', taskId);
     report.costs = await persistence.costs(new Date(Date.now() - 60 * 60_000).toISOString());
     await persistence.close();
     await mkdir('tmp/evaluations', { recursive: true });
     const path = resolve('tmp/evaluations', `codex-task-${taskId}.json`);
-    await writeFile(path, JSON.stringify(report, null, 2)); console.log(JSON.stringify({ pass: report.pass, error: report.error, path }));
+    await writeFile(path, JSON.stringify(report, null, 2)); console.log(JSON.stringify({ pass: report.pass, error: report.error, durationMs: report.durationMs, path }));
   }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -1,6 +1,6 @@
 import Ajv from 'ajv';
 import type { ModelUsage } from '../../../../packages/protocol/src/models.ts';
-import { ModelError, number, object } from './json.ts';
+import { ModelError, ToolProposalError, number, object } from './json.ts';
 import type { ChatMessage, ToolSchema } from './request.ts';
 import { readSse } from './sse.ts';
 import { unknownUsage, type ModelStreamEvent } from './stream.ts';
@@ -181,9 +181,13 @@ export class Zen {
     const tools: Extract<ModelStreamEvent, { kind: 'result' }>['tools'] = [], callIds = new Set<string>();
     if (terminalType === 'response.completed' && !display.refusal) for (const item of output) if (item.type === 'function_call') {
       let args: Item;
-      try { args = object(JSON.parse(String(item.arguments))); } catch { throw new ModelError('invalid_tool', 'Zen returned incomplete or invalid tool arguments.'); }
+      const tool = String(item.name).slice(0, 64);
+      try { args = object(JSON.parse(String(item.arguments))); } catch { throw new ToolProposalError({ kind: 'json', tool, issues: [] }); }
       const validate = validators.get(String(item.name)), call = String(item.call_id);
-      if (item.status !== 'completed' || callIds.has(call) || !validate || !validate(args)) throw new ModelError('invalid_tool', 'The proposed Zen tool did not match its schema.');
+      if (item.status !== 'completed' || callIds.has(call)) throw new ToolProposalError({ kind: 'identity', tool, issues: [] });
+      if (!validate) throw new ToolProposalError({ kind: 'unknown_tool', tool, issues: [] });
+      if (!validate(args)) throw new ToolProposalError({ kind: 'schema', tool,
+        issues: (validate.errors ?? []).slice(0, 16).map(error => ({ path: error.instancePath.slice(0, 512), schema: error.schemaPath.slice(0, 512), keyword: error.keyword, message: (error.message ?? 'Schema mismatch.').slice(0, 512) })) });
       callIds.add(call); tools.push({ id: call, name: String(item.name), arguments: args });
     }
     const limited = terminalType === 'response.incomplete';

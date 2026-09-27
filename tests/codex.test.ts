@@ -141,6 +141,28 @@ if(m.method==='config/read') reply(m,{config:{}});
 if(m.method==='thread/start') reply(m,{thread:{id:'thread',ephemeral:m.params.ephemeral,path:null},model:'gpt-6-astra',modelProvider:'openai',sandbox:{type:'readOnly'}});
 `;
 
+test('Codex accepts a corrected proposal after rejecting invalid arguments in the same turn', async () => {
+  const f = await fixture(ready + `
+if(m.method==='turn/start') {
+ send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}});
+ reply(m,{turn:{id:'turn'}});
+ send({id:71,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'bad',tool:'ada_response',arguments:{text:'',actions:[{name:'probe',arguments:{value:123}}]}}});
+}
+if(m.id===71 && m.result) {
+ if(m.result.success!==false || !m.result.contentItems[0].text.includes('/value') || !m.result.contentItems[0].text.includes('string')) process.exit(8);
+ send({id:72,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'corrected',tool:'ada_response',arguments:{text:'',actions:[{name:'probe',arguments:{value:'corrected'}}]}}});
+}
+if(m.id===72 && m.result) send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});`);
+  try {
+    await f.client.initialize();
+    const adapter = new CodexProposals(f.directory, async () => f.client), events: ModelStreamEvent[] = [];
+    for await (const event of adapter.chat({ messages: [{ role: 'user', content: 'Fixture' }], tools: [{ type: 'function', function: {
+      name: 'probe', description: 'Fixture', parameters: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false },
+    } }] }, new AbortController().signal)) events.push(event);
+    assert.equal(events.find(event => event.kind === 'result')?.tools[0]?.arguments.value, 'corrected');
+  } finally { await f.close(); }
+});
+
 for (const model of ['gpt-6-sol', 'gpt-6-luna']) test(`Codex proposals preserve ${model} through discovery, thread creation and turn dispatch`, async () => {
   const f = await fixture(ready.replaceAll('gpt-6-astra', model).replace("if(m.method==='thread/start') reply", `if(m.method==='thread/start' && m.params.model!=='${model}') process.exit(5);\nif(m.method==='thread/start') reply`) + `
 if(m.method==='turn/start') {
@@ -239,8 +261,8 @@ test('compaction handles completion both before and after acknowledgement', asyn
   }
 });
 
-test('Codex proposals preserve Ada tool arguments without executing them and reject invalid or duplicate submissions', async () => {
-  for (const mode of ['valid', 'invalid', 'duplicate', 'builtin']) {
+test('Codex proposals preserve the first valid response without executing it and reject invalid submissions or built-ins', async () => {
+  for (const mode of ['valid', 'invalid', 'duplicate', 'different', 'builtin']) {
     const candidate = { text: 'Proposed', actions: [{ name: 'write_file', arguments: { path: 'result.txt', content: mode === 'invalid' ? 123 : 'Ada fixture' } }] };
     const f = await fixture(ready + `
 if(m.method==='turn/start') {
@@ -250,7 +272,7 @@ if(m.method==='turn/start') {
  send({id:7,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'proposal',tool:'ada_response',arguments:${JSON.stringify(candidate)}}});
 }
 if(m.id===7 && m.result) {
- if('${mode}'==='duplicate') send({id:8,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'second',tool:'ada_response',arguments:${JSON.stringify(candidate)}}});
+ if(['duplicate','different'].includes('${mode}')) send({id:8,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'second',tool:'ada_response',arguments:${JSON.stringify(mode === 'different' ? { text: 'Ignore this later proposal', actions: [{ name: 'write_file', arguments: { path: 'other.txt', content: 'must not replace the first proposal' } }] } : candidate)}}});
  else {
   send({method:'item/completed',params:{threadId:'thread',turnId:'turn',item:{type:'${mode === 'builtin' ? 'commandExecution' : 'dynamicToolCall'}'}}});
   send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});
@@ -261,7 +283,7 @@ if(m.id===8 && m.result) send({method:'turn/completed',params:{threadId:'thread'
       await f.client.initialize();
       const adapter = new CodexProposals(f.directory, async () => f.client), events: ModelStreamEvent[] = [];
       const run = async () => { for await (const event of adapter.chat({ messages: [{ role: 'user', content: 'Write a fixture' }], tools: [{ type: 'function', function: { name: 'write_file', description: 'Write', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'], additionalProperties: false } } }] }, new AbortController().signal)) events.push(event); };
-      if (mode !== 'valid') await assert.rejects(run, mode === 'builtin' ? /unsupported item/ : /valid Ada response/);
+      if (mode === 'invalid' || mode === 'builtin') await assert.rejects(run, mode === 'builtin' ? /unsupported item/ : /schema/);
       else {
         await run();
         const result = events.find(event => event.kind === 'result');

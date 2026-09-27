@@ -4,6 +4,7 @@ import knowledgeInstructions from '../../../../resources/prompts/knowledge.md';
 import instructions from '../../../../resources/prompts/work.md';
 import identity from '../../../../resources/prompts/identity.md';
 import handoffInstructions from '../../../../resources/prompts/context-handoff.md';
+import responseCorrection from '../../../../resources/prompts/work-response-correction.md';
 import { compactContextTool, contextHandoff, contextPressure } from './context.ts';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
@@ -35,6 +36,8 @@ type Continuation = {
   offerId?: string;
   directToolkit?: import('../../../../packages/protocol/src/toolkit.ts').ToolkitAction;
   browserOwner?: string;
+  modelFailures?: number;
+  modelCorrection?: { code: string; diagnostic?: NonNullable<ModelAttempt['failure']>['toolFailure'] };
 };
 type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state' | 'contextWindow'>>;
 
@@ -224,12 +227,13 @@ export class WorkCoordinator extends EventEmitter {
     let current = false;
     if (activation) try { await this.persistence.context('assert', task.id, activation.id); current = true; } catch { /* The offer supplies the material to reconsider. */ }
     const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${identity}\n${knowledgeInstructions}\n${writing}` }, { role: 'user', content: task.goal }, ...state.messages,
+      ...(state.modelCorrection ? [{ role: 'system' as const, content: responseCorrection }, { role: 'user' as const, content: JSON.stringify({ modelResponseFailure: state.modelCorrection }) }] : []),
       { role: 'user', content: JSON.stringify({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, availableVisionModels: this.images?.available(task.model) ?? [], knowledge: current ? { activation } : { knowledgeOffer: offer }, originalRequest: offer.source }) }];
-    const tools = [...workTools, ...knowledgeTools, knowledgeWriteTool, consolidationTool, ...delegationTools];
+    const tools = current ? [...workTools, ...knowledgeTools, knowledgeWriteTool, consolidationTool, ...delegationTools] : [...knowledgeTools, ...workTools.filter(tool => tool.function.name === 'read_task_history')];
     const window = await this.models.contextWindow?.(task.model);
     const compact = state.messages.length > 1 && contextPressure({ messages, tools }, window, await this.persistence.work('contextUsage', task.id));
     if (compact) messages[0] = { ...messages[0]!, content: `${messages[0]!.content}\n${handoffInstructions}` };
-    const request = { model: task.model, messages, tools: compact ? [compactContextTool] : tools, sessionId: task.id };
+    const request = { model: task.model, messages, tools: compact ? [compactContextTool] : tools, sessionId: task.id, toolChoice: 'required' as const };
     const key = `model:${state.step}`;
     let attempt = await this.persistence.work('operation', task.id, key);
     if (attempt?.outcome === 'cancelled' && attempt.released) {
@@ -243,6 +247,11 @@ export class WorkCoordinator extends EventEmitter {
       if (attempt.outcome === 'failed') {
         const eligibleAt = Date.parse(attempt.retryAt!);
         while (Date.now() < eligibleAt) await delay(Math.min(60_000, eligibleAt - Date.now()), undefined, { signal });
+        if (result && (result.status === 'complete' || result.failure?.toolFailure || ['codex_response', 'invalid_tool'].includes(result.failure?.code ?? ''))) {
+          await this.advance(claim, 'ready', { ...state, step: randomUUID(), modelFailures: (state.modelFailures ?? 0) + 1,
+            modelCorrection: { code: result.failure?.code ?? 'missing_tool', ...(result.failure?.toolFailure ? { diagnostic: result.failure.toolFailure } : {}) } });
+          return;
+        }
         attempt = (await this.persistence.work('retry', claim, attempt.id, randomUUID())).attempt;
         result = null;
       }
@@ -260,7 +269,7 @@ export class WorkCoordinator extends EventEmitter {
           ...(!signal.aborted && error instanceof ModelError ? { failure: { code: error.code, retryable: error.retryable, ...(error.retryAfterMs === undefined ? {} : { retryAfterMs: error.retryAfterMs }) } } : {}) };
       }
       const retry: boolean = !signal.aborted && retryableModelResult(result);
-      const wait: number = retry ? Math.max(result.failure?.retryAfterMs ?? 0, this.retryDelay(attempt.number)) : 0;
+      const wait: number = retry ? Math.max(result.failure?.retryAfterMs ?? 0, this.retryDelay(attempt.number + (state.modelFailures ?? 0))) : 0;
       attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: retry ? 'failed' : result.status === 'complete' ? 'succeeded' : signal.aborted ? 'cancelled' : 'failed',
         result, released: true, ...(retry ? { retryAt: new Date(Date.now() + wait).toISOString() } : {}) });
       if (!retry) break;
@@ -273,7 +282,7 @@ export class WorkCoordinator extends EventEmitter {
     if (!proposals.length) {
       await this.advance(claim, 'waiting', { ...state, blocked: true, result: result.text }, result.text || 'The model returned no actionable result.'); return;
     }
-    await this.advance(claim, 'ready', { ...state, stage: 'tools', messages: [...state.messages, result.continuation as ChatMessage], proposals, modelAttemptId: result.id });
+    await this.advance(claim, 'ready', { ...state, modelCorrection: undefined, modelFailures: 0, stage: 'tools', messages: [...state.messages, result.continuation as ChatMessage], proposals, modelAttemptId: result.id });
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];
