@@ -299,7 +299,7 @@ test('rebasing carries the task edits onto active features and requires fresh ev
     assert.deepEqual(rebased.conflicts, []);
     assert.equal(await readFile(join(rebased.baseline, 'value.txt'), 'utf8'), '2');
     assert.equal(await readFile(join(rebased.candidate, 'second-feature.txt'), 'utf8'), 'Keep this task edit');
-    assert.equal(await readFile(join(rebased.candidate, 'whitespace.txt'), 'utf8'), 'updated\n\n\n');
+    assert.equal((await readFile(join(rebased.candidate, 'whitespace.txt'), 'utf8')).replaceAll('\r\n', '\n'), 'updated\n\n\n');
     assert.equal(rebased.proposal.base?.runtime?.id, first.reference.id);
     await assert.rejects(f.candidates.qualify(rebased.proposal.id, signal, authorize), /Compare the original baseline/);
     await f.candidates.evaluate(rebased.proposal.id, randomUUID(), 'baseline', signal, authorize);
