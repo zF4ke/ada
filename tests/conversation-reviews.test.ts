@@ -31,6 +31,11 @@ test('an older memory review page cannot replace the visible page task controls'
     responses[0]!.end(JSON.stringify(page(oldId))); await older;
     await client.controlTask(currentId, 1, 'stop');
     await assert.rejects(client.controlTask(oldId, 1, 'stop'), /Unknown task/);
+    const epoch = client.state().connectionEpoch!;
+    assert.ok(epoch > 0);
+    events!.end();
+    await wait(() => client.state().connection === 'connected' && client.state().connectionEpoch! > epoch);
+    assert.equal(client.state().snapshot.sequence, 0, 'Reconnection changes its epoch even when snapshot sequence is unchanged.');
   } finally {
     await client.dispose(); events?.end(); server.closeAllConnections(); await new Promise<void>(done => server.close(() => done()));
     assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada review page race '));

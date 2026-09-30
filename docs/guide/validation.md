@@ -2,7 +2,7 @@
 
 ## Current checks
 
-The final 0.6.0 source run on 30 September 2026 passed all 384 tests, including the native Windows input test. Typecheck and build passed. Standards and specification reviews found no remaining blocking source defects after their corrections. Subsequent live checks exposed a stale-selection review loop; its repair has both activation and coordinator regression coverage.
+The final 0.6.0 source run on 30 September 2026 passed all 389 tests, including the native Windows input test. Typecheck and build passed. Standards and specification reviews found no remaining blocking source defects after their corrections. Subsequent live checks exposed a stale-selection review loop; its repair has both activation and coordinator regression coverage.
 
 | Area | Evidence |
 | --- | --- |
@@ -11,6 +11,7 @@ The final 0.6.0 source run on 30 September 2026 passed all 384 tests, including 
 | Scheduled work | Twelve focused tests cover actual HTTP behavior, durable occurrences, time zones, recurrence, cancellation, source erasure and notification receipts. A 205-reminder backlog does not suppress later notifications. Real Electron checks cover editing, controls and unread pagination. |
 | Knowledge sync | Two isolated servers reconcile revisions and assets, preserve concurrent changes, catch up after interruption and propagate deletion markers. Credentials and executable tasks remain local. |
 | Memory retrieval | Exact Unicode passages, qualifications, evidence expansion and paged connections have regression coverage. A fresh 100-source meaning-search run indexed 116 segments and passed three retrieval cases. |
+| Memory review | Paired live runs at 100, 1,000 and 10,000 records passed all 18 scope probes. Reviews finished autonomously, repaired processing receipts and preserved source hashes. Controls also passed. Reviews added 18, 19 and 22 calls, with unknown subscription cost. See the [measured comparison](../research/2026-09-30-memory-review.md). |
 | Model selection | Fresh GPT-6.1-Sol acting-model and separate-assembler trials passed six long-source cases. Luna exposed invalid-selection output during comparison; failed attempts remain recorded. No assembler change is inferred from these small samples. |
 | Self-change | Candidate evaluation, source identity, stale adoption rejection, rebase and schema reversal have source tests. Full installed-source acceptance has its own [runner](../testing/installed-self-change.md). |
 | Packaging | SQLite, vector search and multi-page PDF extraction passed against the pruned trial package. Final installer roles and runtime adoption are checked against the release package. |
@@ -43,3 +44,4 @@ Native window and input checks run sequentially. Do not rebuild native helpers w
 - Automated accessibility checks and layout assertions do not replace the owner's visual judgment. The owner approved the updated server preview during this pass.
 
 Open acceptance work stays in [GitHub Issues](https://github.com/zF4ke/ada/issues). A provider failure or missing external setup is reported as such.
+

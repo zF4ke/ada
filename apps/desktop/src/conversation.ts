@@ -15,6 +15,7 @@ export class ConversationClient extends EventEmitter {
   private reviewGeneration = 0;
   private snapshot: Snapshot = { version: 1, sequence: 0, messages: [] };
   private connectionState: DesktopState['connection'] = 'connecting';
+  private connectionEpoch = 0;
   private connection?: Connection;
   private lifetime = new AbortController();
   private requestController?: AbortController;
@@ -43,7 +44,7 @@ export class ConversationClient extends EventEmitter {
 
   constructor(readonly local: LocalStateStore, private readonly connect: (signal?: AbortSignal) => Promise<Connection>,
     private readonly reconnectDelay = (failures: number) => Math.min(30_000, 500 * 2 ** Math.min(failures, 6))) { super(); }
-  state(): DesktopState { return { connection: this.connectionState, snapshot: this.snapshot, local: this.local.read(), error: this.problem }; }
+  state(): DesktopState { return { connection: this.connectionState, connectionEpoch: this.connectionEpoch, snapshot: this.snapshot, local: this.local.read(), error: this.problem }; }
   private async conversationPage(before?: number): Promise<Snapshot> {
     for (;;) {
       const capture = { events: new Map<string, ConversationEvent>(), overflow: false };
@@ -364,6 +365,7 @@ export class ConversationClient extends EventEmitter {
         const previous = this.snapshot, previousHost = this.historyHost;
         const connection = await this.connect(this.lifetime.signal);
         this.connection = connection;
+        this.connectionEpoch++;
         if (this.lifetime.signal.aborted) break;
         this.historyGeneration++;
         let restored = await this.conversationPage();

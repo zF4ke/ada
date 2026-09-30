@@ -15,7 +15,7 @@ For a desktop and laptop that can each work offline, install both components on 
 Use Node 24.21.0 and npm. From the repository:
 
 ```powershell
-npm ci
+npm run install:dependencies
 npm run build
 npm start
 ```

@@ -11,7 +11,7 @@ Run `npm run installer` in the repository, then run the produced `release/Ada-Se
 Alternatively, copy the complete portable `release/Ada` folder to the other PC and open `Ada.exe`. Keep `resources` and the other files next to the executable. Or clone the private repository on that PC with an authorized GitHub account, install Node 24.21.0, and run:
 
 ```powershell
-npm ci
+npm run install:dependencies
 npm run build
 npm start
 ```

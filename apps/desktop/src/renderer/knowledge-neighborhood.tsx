@@ -14,18 +14,18 @@ const roles: Record<KnowledgeLink['role'], string> = { derived_from: 'Source evi
   qualifies: 'Qualification', participant: 'Participant', choice: 'Choice', outcome: 'Outcome', feedback: 'Feedback', member: 'Member', related: 'Related' };
 type Focus = { id: string; revision?: string; after: number };
 
-export function KnowledgeNeighborhoodView({ rootId, rootRevision, sequence, selectedRevisions = [] }: { rootId: string; rootRevision?: string; sequence: number; selectedRevisions?: string[] }) {
+export function KnowledgeNeighborhoodView({ rootId, rootRevision, sequence, selectedRevisions = [], ready = true, connectionEpoch = 0 }: { rootId: string; rootRevision?: string; sequence: number; selectedRevisions?: string[]; ready?: boolean; connectionEpoch?: number }) {
   const [focus, setFocus] = useState<Focus>({ id: rootId, revision: rootRevision, after: 0 }), [trail, setTrail] = useState<Focus[]>([]);
   const [value, setValue] = useState<KnowledgeNeighborhood>(), [error, setError] = useState<string>(), [retry, setRetry] = useState(0);
   const reduced = useReducedMotion(), arrow = useId().replaceAll(':', '');
   const region = useRef<HTMLElement>(null);
   useEffect(() => {
     let current = true;
+    setError(undefined); if (!ready) return;
     if (document.activeElement !== region.current && region.current?.contains(document.activeElement)) region.current.focus({ preventScroll: true });
-    setValue(undefined); setError(undefined);
-    void window.ada.knowledgeNeighborhood(focus.id, focus.revision, focus.after).then(result => { if (current) setValue(result); }, () => { if (current) setError('Could not load these connections.'); });
+    void window.ada.knowledgeNeighborhood(focus.id, focus.revision, focus.after).then(result => { if (current) setValue(result); }, () => { if (current) { setValue(undefined); setError('Could not load these connections.'); } });
     return () => { current = false; };
-  }, [focus, sequence, retry]);
+  }, [focus, sequence, retry, ready, connectionEpoch]);
   function navigate(next: Focus) { region.current?.focus({ preventScroll: true }); setTrail(previous => [...previous, focus]); setFocus(next); }
   const neighbors = value?.nodes.filter(node => node.revisionId !== value.focus.revisionId) ?? [];
   const positions = new Map(neighbors.map((node, index) => [node.revisionId, { left: index % 2 === 0, y: 38 + Math.floor(index / 2) * 130 }]));
@@ -38,7 +38,7 @@ export function KnowledgeNeighborhoodView({ rootId, rootRevision, sequence, sele
         {focus.id !== rootId && <IconButton icon="document" label="Back to original source" onClick={() => { region.current?.focus({ preventScroll: true }); setTrail([]); setFocus({ id: rootId, revision: rootRevision, after: 0 }); }} />}</div>
     </header>
     {error && <InlineNotice tone="danger">{error}<IconButton icon="refresh" label="Retry connections" onClick={() => setRetry(value => value + 1)} /></InlineNotice>}
-    {!value && !error && <div className="memory-loading" role="status"><Icon name="connections" />Loading connections…</div>}
+    {ready && !value && !error && <div className="memory-loading" role="status"><Icon name="connections" />Loading connections…</div>}
     {value && <motion.div key={`${value.focus.revisionId}:${focus.after}`} initial={reduced ? false : { opacity: 0, y: 7 }} animate={{ opacity: 1, y: 0 }} transition={reduced ? { duration: 0 } : panelSpring}>
       {neighbors.length > 0 ? <div className="memory-map">
         <svg className="memory-edges" viewBox="0 0 1000 340" preserveAspectRatio="none" aria-hidden="true">

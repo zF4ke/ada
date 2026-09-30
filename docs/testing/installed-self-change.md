@@ -8,7 +8,7 @@ Build and package the same committed source, then run the compiled harness with 
 release/Ada/resources/server/node.exe dist/tests/test-installed-self-change.cjs --package=release/Ada --report=artifacts/installed-self-change.json
 ```
 
-The harness rejects a dirty source bundle or a package whose source differs from its own compiled source identity. Dependency installation uses the managed Node/npm and the lockfile. It needs network access to npm and Electron downloads on first use. The report records bundled source, compressed tools, and expanded tool sizes.
+The harness rejects a dirty source bundle or a package whose source differs from its own compiled source identity. Dependency installation uses the managed Node/npm, the lockfile and `scripts/install-dependencies.mjs`. The bootstrap uses the official locked SQLite prebuild, runs other setup hooks and exercises the native dependencies. Each baseline and candidate validates its own dependencies before building. It needs network access to npm and Electron downloads on first use. The report records bundled source, compressed tools, and expanded tool sizes.
 
 The retained evaluator builds both server and desktop for each baseline and candidate. It observes the authenticated server health response and the composer placeholder in a real Electron window. The baseline must build and fail the requested change criteria. The candidate must pass all criteria. Qualification commits the change, and a second build stamps that commit into the package before sealing it.
 

@@ -5,7 +5,7 @@ Clone the private repository on the desktop with the same GitHub account. Keep t
 ```powershell
 gh repo clone zF4ke/ada
 cd ada
-npm ci
+npm run install:dependencies
 npm run build
 npm start
 ```

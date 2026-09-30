@@ -13,21 +13,22 @@ function missing(total: CostTotal) {
   return [total.pending ? `${total.pending} pending` : '', total.unknown ? `${total.unknown} with unknown cost` : '', total.unsupported ? `${total.unsupported} without provider accounting` : '', total.conflicts ? `${total.conflicts} conflicting reports` : '', total.subscription ? `${total.subscription} via subscription` : ''].filter(Boolean).join(', ');
 }
 
-function AccountingEvidence({ id }: { id: string }) {
+function AccountingEvidence({ id, ready, connectionEpoch }: { id: string; ready: boolean; connectionEpoch: number }) {
   const [history, setHistory] = useState<AccountingHistory>(), [error, setError] = useState(false);
-  useEffect(() => { let alive = true; void window.ada.accountingHistory(id).then(value => { if (alive) setHistory(value); }, () => { if (alive) setError(true); }); return () => { alive = false; }; }, [id]);
-  return <div className="accounting-evidence">{error ? <InlineNotice tone="danger">Could not load accounting reports.</InlineNotice> : !history ? <p>Loading reports…</p> : <>
+  useEffect(() => { let alive = true; setError(false); if (!ready) return; void window.ada.accountingHistory(id).then(value => { if (alive) setHistory(value); }, () => { if (alive) setError(true); }); return () => { alive = false; }; }, [id, ready, connectionEpoch]);
+  return <div className="accounting-evidence">{error ? <InlineNotice tone="danger">Could not load accounting reports.</InlineNotice> : !history ? ready ? <p>Loading reports…</p> : null : <>
     {!history.reports.length && <p>No separate provider report is available.</p>}
     {history.reports.map(report => <p key={report.sequence}><span>{report.origin === 'stream' ? 'Response stream' : 'Provider lookup'}</span><time dateTime={report.observedAt}>{new Date(report.observedAt).toLocaleString()}</time><strong>{report.usage.cost === null ? 'Unknown cost' : money(report.usage.cost)}</strong></p>)}
     {history.olderCursor && <button className="quiet-button" onClick={() => { void window.ada.accountingHistory(id, history.olderCursor!).then(page => setHistory({ reports: [...history.reports, ...page.reports], olderCursor: page.olderCursor }), () => setError(true)); }}>Earlier reports</button>}
   </>}</div>;
 }
 
-export function Costs() {
+export function Costs({ ready = true, connectionEpoch = 0 }: { ready?: boolean; connectionEpoch?: number }) {
   const [summary, setSummary] = useState<CostSummary>();
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
+    setError(false); if (!ready) return;
     let alive = true;
     let inFlight = false;
     const refresh = async () => {
@@ -37,7 +38,7 @@ export function Costs() {
         const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
         const next = await window.ada.costs(midnight.toISOString());
         if (alive) { setSummary(next); setError(false); }
-      } catch { if (alive) setError(true); }
+      } catch { if (alive) { setSummary(undefined); setError(true); } }
       finally { inFlight = false; }
     };
     const onVisible = () => { void refresh(); };
@@ -45,11 +46,11 @@ export function Costs() {
     document.addEventListener('visibilitychange', onVisible);
     void refresh();
     return () => { alive = false; clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
-  }, [revision]);
+  }, [revision, ready, connectionEpoch]);
   return <div className="costs-content">
     <div className="costs-heading"><h2>Costs</h2><span>USD</span></div>
     {error && <InlineNotice tone="danger"><span>Could not update costs.</span><button onClick={() => setRevision(value => value + 1)}>Retry</button></InlineNotice>}
-    {!summary && !error && <p role="status" className="costs-empty">Loading costs…</p>}
+    {ready && !summary && !error && <p role="status" className="costs-empty">Loading costs…</p>}
     {summary && <>
       <dl className="costs-totals">
         <div><dt>Today</dt><dd>{amount(summary.today)}{missing(summary.today) && <small>{missing(summary.today)}</small>}</dd></div>
@@ -68,7 +69,7 @@ export function Costs() {
           <p className="costs-coverage">{new Date(request.startedAt).toLocaleString()} · {request.providers.join(', ') || 'Provider not recorded'}</p>
           {request.pending && <p className="costs-coverage">Ada checks again automatically. This does not repeat the model request.</p>}
           {request.conflict && <InlineNotice tone="warning">Provider reports disagree. This request is excluded from the recorded total.</InlineNotice>}
-          <AccountingEvidence id={request.id} />
+          <AccountingEvidence id={request.id} ready={ready} connectionEpoch={connectionEpoch} />
         </Disclosure>)}</Disclosure>}
       </>}
     </>}

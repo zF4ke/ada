@@ -29,17 +29,17 @@ export function RevisionContent({ record }: { record: KnowledgeRevision }) {
   </div>;
 }
 
-export function KnowledgeHistory({ recordId, sequence }: { recordId: string; sequence: number }) {
+export function KnowledgeHistory({ recordId, sequence, ready = true, connectionEpoch = 0 }: { recordId: string; sequence: number; ready?: boolean; connectionEpoch?: number }) {
   const [page, setPage] = useState(0), [previous, setPrevious] = useState<number[]>([]);
   const [value, setValue] = useState<History>(), [error, setError] = useState<string>(), [retry, setRetry] = useState(0);
   useEffect(() => {
-    let alive = true; setValue(undefined); setError(undefined);
-    void window.ada.knowledgeHistory(recordId, page).then(result => { if (alive) setValue(result); }, () => { if (alive) setError('Could not load revision history.'); });
+    let alive = true; setError(undefined); if (!ready) return;
+    void window.ada.knowledgeHistory(recordId, page).then(result => { if (alive) setValue(result); }, () => { if (alive) { setValue(undefined); setError('Could not load revision history.'); } });
     return () => { alive = false; };
-  }, [recordId, page, sequence, retry]);
+  }, [recordId, page, sequence, retry, ready, connectionEpoch]);
   return <div className="revision-history" role="group" aria-label="Revision history">
     {error && <InlineNotice tone="danger">{error}<TextButton onClick={() => setRetry(value => value + 1)}>Retry</TextButton></InlineNotice>}
-    {!value && !error && <p className="revision-note" role="status">Loading history…</p>}
+    {ready && !value && !error && <p className="revision-note" role="status">Loading history…</p>}
     {value && !value.revisions.length && <p className="revision-note">No accessible revisions.</p>}
     {value?.revisions.map(record => <Disclosure key={record.revisionId} title={<span className="revision-heading">
       <span>Revision {record.number}{record.current ? ' / Current' : ''}{record.status === 'superseded' ? ' / Superseded' : ''}</span>

@@ -21,21 +21,23 @@ function ReviewRow({ job, refresh }: { job: Reviews['jobs'][number]; refresh(): 
     </Disclosure>
   </li>;
 }
-export function MemoryReviews() {
+export function MemoryReviews({ ready = true, connectionEpoch = 0 }: { ready?: boolean; connectionEpoch?: number }) {
   const [value, setValue] = useState<Reviews>(), [error, setError] = useState<string>(), [before, setBefore] = useState<number>(), [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let alive = true, timer: ReturnType<typeof setTimeout>;
+    setError(undefined); if (!ready) return;
     const read = async () => {
       try { const result = await window.ada.memoryReviews(before); if (alive) { setValue(result); setError(undefined); } }
-      catch { if (alive) setError('Could not load memory reviews.'); }
+      catch { if (alive) { setValue(undefined); setError('Could not load memory reviews.'); } }
       finally { if (alive) timer = setTimeout(() => void read(), 5000); }
     };
     void read(); return () => { alive = false; clearTimeout(timer); };
-  }, [before, refresh]);
-  return <section className="memory-review-settings" aria-label="Memory review">
+  }, [before, refresh, ready, connectionEpoch]);
+  return <section className="memory-review-settings" aria-label="Memory review" aria-busy={!ready || !value && !error}>
     <p className="revision-note">Reviews new evidence between your tasks. Each model call uses the selected route and records its usage.</p>
     {value && <TextButton icon={value.enabled ? 'pause' : 'play'} onClick={() => { void window.ada.configureMemoryReviews(!value.enabled).then(setValue).catch(() => setError('Could not change memory review settings.')); }}>{value.enabled ? 'Pause automatic review' : 'Enable automatic review'}</TextButton>}
     {error && <InlineNotice tone="danger">{error}</InlineNotice>}
+    {ready && !value && !error && <p className="revision-note" role="status">Loading reviews…</p>}
     <ul className="memory-review-list">{value?.jobs.map(job => <ReviewRow key={job.id} job={job} refresh={() => setRefresh(value => value + 1)} />)}</ul>
     {value && !value.jobs.length && <p className="revision-note">No reviews yet.</p>}
     {value?.nextCursor && <TextButton onClick={() => setBefore(value.nextCursor!)}>Earlier reviews</TextButton>}

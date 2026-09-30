@@ -3,21 +3,22 @@ import type { KnowledgeProcessing as Processing } from '../../../../packages/pro
 import { InlineNotice } from './design-system/components.tsx';
 
 const inputLabels: Record<string, string> = { pending: 'Pending', interpreting: 'Interpreting', handled: 'Processed', needs_input: 'Needs your input', failed: 'Failed' };
-export function KnowledgeProcessing({ recordId }: { recordId: string }) {
+export function KnowledgeProcessing({ recordId, ready = true, connectionEpoch = 0 }: { recordId: string; ready?: boolean; connectionEpoch?: number }) {
   const [value, setValue] = useState<Processing>(), [error, setError] = useState<string>();
   useEffect(() => {
     let alive = true, timer: ReturnType<typeof setTimeout>;
+    setError(undefined); if (!ready) return;
     const read = async () => {
       try { const result = await window.ada.knowledgeProcessing(recordId); if (alive) { setValue(result); setError(undefined); } }
       catch { if (alive) { setValue(undefined); setError('Could not load processing status.'); } }
       finally { if (alive) timer = setTimeout(() => void read(), 3000); }
     };
     void read(); return () => { alive = false; clearTimeout(timer); };
-  }, [recordId]);
+  }, [recordId, ready, connectionEpoch]);
   const errors = value ? [...new Set([value.input?.error, ...value.reviews.map(item => item.error), ...value.search.errors].filter((item): item is string => Boolean(item)))] : [];
   return <div className="revision-content">
     {error && <InlineNotice tone="danger">{error}</InlineNotice>}
-    {!value && !error && <p className="revision-note" role="status">Loading status…</p>}
+    {ready && !value && !error && <p className="revision-note" role="status">Loading status…</p>}
     {value && <dl className="revision-details">
       {value.input && <div><dt>Message</dt><dd>{inputLabels[value.input.status] ?? value.input.status}</dd></div>}
       <div><dt>Review</dt><dd>{value.reviews.some(item => item.state === 'failed') ? 'Failed' : value.reviews.some(item => item.reason === 'evidence-changed') ? 'Evidence changed' : value.reviews.length ? 'Interpretation pending' : 'No pending review'}</dd></div>

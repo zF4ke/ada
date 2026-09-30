@@ -80,6 +80,7 @@ function App() {
     else view.scrollTop = anchor.scrollTop + view.scrollHeight - anchor.height;
   }, [state?.snapshot.messages, state?.snapshot.history?.olderCursor]);
   const ready = state !== undefined;
+  const serverReady = state?.connection === 'connected';
   useEffect(() => { if (ready) field.current?.focus(); }, [ready]);
   useEffect(() => {
     let alive = true;
@@ -175,7 +176,7 @@ function App() {
       {!screenSharing.open && !modelsOpen && !inspected && destination !== 'conversation' && <Panel key={destination} className="destination-panel" role="region" aria-label={destination === 'devices' ? 'Devices' : destination === 'costs' ? 'Costs' : destination === 'recovery' ? 'Recovery' : destination === 'toolkit' ? 'Apps' : destination === 'memory' ? 'Memory' : 'Tasks'} onKeyDown={event => {
         if (event.key === 'Escape') { event.stopPropagation(); navigate('conversation'); field.current?.focus(); }
       }}>
-        {destination === 'devices' ? <DevicesView compact /> : destination === 'costs' ? <Costs /> : destination === 'recovery' ? <Recovery /> : destination === 'toolkit' ? state && <Toolkit state={state} /> : destination === 'memory' ? <Memory sequence={state?.snapshot.sequence ?? 0} /> : <div className="tasks-view-content"><ScheduledWork api={window.ada} />{state?.snapshot.tasks?.length ? <Tasks tasks={state.snapshot.tasks} controls={state.local.controls} dismissedTasks={state.local.dismissedTasks ?? []} onDismiss={id => { void window.ada.dismissTask(id).catch(() => setError("Could not dismiss this task.")); }} onTarget={id => void targetTask(id)} /> : <p className="tasks-view-empty">No tasks yet.</p>}</div>}
+        {destination === 'devices' ? <DevicesView compact /> : destination === 'costs' ? <Costs ready={serverReady} connectionEpoch={state?.connectionEpoch ?? 0} /> : destination === 'recovery' ? <Recovery /> : destination === 'toolkit' ? state && <Toolkit state={state} /> : destination === 'memory' ? <Memory sequence={state?.snapshot.sequence ?? 0} ready={serverReady} connectionEpoch={state?.connectionEpoch ?? 0} /> : <div className="tasks-view-content"><ScheduledWork api={window.ada} ready={serverReady} connectionEpoch={state?.connectionEpoch ?? 0} />{state?.snapshot.tasks?.length ? <Tasks tasks={state.snapshot.tasks} controls={state.local.controls} dismissedTasks={state.local.dismissedTasks ?? []} onDismiss={id => { void window.ada.dismissTask(id).catch(() => setError("Could not dismiss this task.")); }} onTarget={id => void targetTask(id)} /> : <p className="tasks-view-empty">No tasks yet.</p>}</div>}
       </Panel>}
     </AnimatePresence>
     <div className="conversation" hidden={screenSharing.open || modelsOpen || Boolean(inspected) || destination !== 'conversation'} ref={scroll} onScroll={() => {

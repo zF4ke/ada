@@ -19,6 +19,7 @@ const wait = async read => {
   throw new Error('The isolated native observation did not become ready.');
 };
 try {
+  await execute(process.execPath, [join(cwd, 'scripts/install-dependencies.mjs'), '--reuse'], { cwd, env: process.env, windowsHide: true, maxBuffer: 20 * 1024 * 1024 });
   await execute(process.execPath, [join(cwd, 'scripts/build.mjs')], { cwd, env: process.env, windowsHide: true, maxBuffer: 20 * 1024 * 1024 });
   checks[0] = { id: 'native-build', passed: true, detail: 'Server and desktop built from this exact worktree.' };
   await writeFile(join(fixture, 'devices.json'), JSON.stringify({ version: 1, id: randomUUID(), enabled: false, port: 43127, peers: [] }));

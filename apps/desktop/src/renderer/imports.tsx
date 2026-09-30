@@ -2,22 +2,22 @@ import { useEffect, useState } from 'react';
 import type { SourceImports } from '../../../../packages/protocol/src/imports.ts';
 import { InlineNotice, TextButton } from './design-system/components.tsx';
 
-export function Imports() {
+export function Imports({ ready = true, connectionEpoch = 0 }: { ready?: boolean; connectionEpoch?: number }) {
   const [page, setPage] = useState(0), [previous, setPrevious] = useState<number[]>([]);
   const [value, setValue] = useState<SourceImports>(), [error, setError] = useState<string>();
   useEffect(() => {
     let alive = true, timer: ReturnType<typeof setTimeout>;
-    setValue(undefined); setError(undefined);
+    setError(undefined); if (!ready) return;
     const read = async () => {
       try { const result = await window.ada.sourceImports(page); if (alive) { setValue(result); setError(undefined); } }
-      catch { if (alive) setError('Could not load imports.'); }
+      catch { if (alive) { setValue(undefined); setError('Could not load imports.'); } }
       finally { if (alive) timer = setTimeout(() => void read(), 3000); }
     };
     void read(); return () => { alive = false; clearTimeout(timer); };
-  }, [page]);
+  }, [page, ready, connectionEpoch]);
   return <div className="memory-imports">
     {error && <InlineNotice tone="danger">{error}</InlineNotice>}
-    {!value && !error && <p role="status">Loading imports…</p>}
+    {ready && !value && !error && <p role="status">Loading imports…</p>}
     {value && !value.imports.length && <p>No imports yet. Ask Ada to import a file in chat.</p>}
     {value && value.imports.length > 0 && <><p>Original sources retained. Interpretation and search indexing are separate.</p>
       <ul>{value.imports.map(item => <li key={item.id}>

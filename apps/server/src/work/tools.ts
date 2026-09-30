@@ -186,7 +186,9 @@ export class LocalTools {
           if (!checkout || checkout === join(this.directory, 'development', 'checkout')) checkout = await ensureDevelopment(this.directory, this.processes, signal, authorizeResume);
           return { outcome: 'succeeded', released: true, value: {
             instructions: selfChangeContract, sourceCheckout: checkout, taskWorkspace: files.root,
-            buildEnvironment: { managed: join(this.directory, 'development'), dependencies: 'npm ci in each candidate or baseline downloads lockfile-verified packages on first use. Source and tools are bundled; no developer checkout is required.' },
+            buildEnvironment: { managed: join(this.directory, 'development'),
+              dependencySetup: { command: 'node scripts/install-dependencies.mjs', reuseCommand: 'node scripts/install-dependencies.mjs --reuse', cwd: 'Each baseline or candidate worktree.' },
+              dependencies: 'Run dependencySetup in each worktree before building. It installs locked packages, handles the shipped SQLite prebuild without Python/MSVC, runs normal setup for other dependencies, and validates native SQLite/vec, canvas, Esbuild and Electron. --reuse requires an unchanged setup receipt and validates the native dependencies again. Source and tools are bundled; no developer checkout is required.' },
             source: await runningSource(this.directory),
           } };
         }

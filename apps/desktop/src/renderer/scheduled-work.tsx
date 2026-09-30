@@ -47,23 +47,24 @@ function ScheduleRow({ schedule, api, refresh }: { schedule: Schedule; api: Sche
   </li>;
 }
 
-export function ScheduledWork({ api }: { api: ScheduleBridge }) {
+export function ScheduledWork({ api, ready = true, connectionEpoch = 0 }: { api: ScheduleBridge; ready?: boolean; connectionEpoch?: number }) {
   const [page, setPage] = useState<SchedulePage>(), [error, setError] = useState<string>(), [before, setBefore] = useState<number>(), [finished, setFinished] = useState(false), [revision, setRevision] = useState(0);
   const [reminderAfter, setReminderAfter] = useState<number>(), [reminders, setReminders] = useState<ReminderPage>();
   const refresh = () => setRevision(value => value + 1);
   useEffect(() => {
     let alive = true, timer: ReturnType<typeof setTimeout>;
+    setError(undefined); if (!ready) return;
     const load = async () => {
       try {
         const next = await api.schedules(before, finished);
         const pending = reminderAfter === undefined ? { items: next.reminders, nextCursor: next.nextReminderCursor } : await api.pendingReminders(reminderAfter);
         if (alive) { setPage(next); setReminders(pending); setError(undefined); }
       }
-      catch { if (alive) setError('Could not load schedules.'); }
+      catch { if (alive) { setPage(undefined); setReminders(undefined); setError('Could not load schedules.'); } }
       finally { if (alive) timer = setTimeout(() => void load(), 2000); }
     };
     void load(); return () => { alive = false; clearTimeout(timer); };
-  }, [api, before, finished, revision, reminderAfter]);
+  }, [api, before, finished, revision, reminderAfter, ready, connectionEpoch]);
   return <section className="scheduled-work" aria-label="Scheduled work">
     {reminders?.items.map(reminder => <div className="scheduled-reminder" role="status" key={reminder.id}><Icon name="clock" /><p>{reminder.text}</p><IconButton icon="check" label="Dismiss reminder" onClick={() => { void api.acknowledgeReminder(reminder.id).then(refresh).catch(() => setError('Could not dismiss this reminder.')); }} /></div>)}
     {(reminderAfter !== undefined || reminders?.nextCursor) && <div className="schedule-actions">
@@ -72,6 +73,7 @@ export function ScheduledWork({ api }: { api: ScheduleBridge }) {
     </div>}
     <Disclosure title={<><Icon name="clock" /><span>Scheduled</span>{page?.items.length ? <span className="schedule-count">{page.items.length}</span> : null}</>}>
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
+      {ready && !page && !error && <p className="schedule-context" role="status">Loading schedules…</p>}
       {page && !page.items.length && <p className="schedule-context">Ask Ada to remind you or start a task at a specific time.</p>}
       <ul className="schedule-list">{page?.items.map(schedule => <ScheduleRow key={schedule.id} schedule={schedule} api={api} refresh={refresh} />)}</ul>
       <div className="schedule-actions">

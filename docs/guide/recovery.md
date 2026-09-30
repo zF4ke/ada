@@ -50,7 +50,11 @@ The source and tools remain outside the replaceable app folder. New installed co
 
 The source snapshot currently uses 91 MiB before installer compression. Git and npm occupy 42 MiB compressed in the app. First self-change unpacks and verifies the tools, adding about 193 MiB outside the app folder. It uses the server's existing Node executable. Later tasks verify and reuse that copy. The source includes documentation and Git objects for its commit.
 
-The current project's installed dependencies use another 589 MiB per worktree. `npm ci` downloads packages covered by the lockfile's integrity checks and Electron's verified distribution. A fresh build needs internet access to the package registry and Electron download host. Cached packages reduce subsequent downloads; candidate dependency changes can change these costs. Normal app use needs none of these dependency downloads.
+The current project's installed dependencies use another 589 MiB per worktree. Run `node scripts/install-dependencies.mjs` in each baseline or candidate. It installs the locked packages and runs dependency and project setup scripts. The locked better-sqlite3 13.0.3 package already includes an official Windows binding, so Ada skips its unnecessary implicit source compilation. Ordinary changes do not need Python or Visual Studio build tools.
+
+Setup verifies real SQLite queries, the vector extension, Canvas rendering, Esbuild compilation and the Electron executable. Use `node scripts/install-dependencies.mjs --reuse` to validate an existing installation when the lockfile and setup inputs are unchanged. This does not change global npm settings. New dependencies retain their installation hooks and may have additional build prerequisites.
+
+A fresh build needs internet access to the package registry and Electron download host. Package downloads use the lockfile's integrity checks and Electron's verified distribution. Cached packages reduce later downloads. Normal app use needs none of these dependency downloads.
 
 Bootstrap records progress and failures in `development/bootstrap.json`. Interrupted preparation can retry; changed files fail verification before they replace managed source. Git objects and existing candidates remain available after upgrades. Never delete the development folder while an update task is using it.
 

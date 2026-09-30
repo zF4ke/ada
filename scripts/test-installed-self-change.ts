@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile, stat } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, relative, sep } from 'node:path';
 import { createServer } from 'node:net';
@@ -81,10 +81,8 @@ async function runPhase(root: string, phase: number): Promise<Phase> {
     const result = await runner.run({ attempt: randomUUID(), executable: node, arguments: args, cwd, environment }, signal, authorize, (channel, text) => { if (channel === 'stderr') process.stderr.write(text); });
     assert.equal(result.released, true, result.error); assert.equal(result.exitCode, 0, result.stderr || result.stdout); return result.stdout.trim();
   };
-  if (!await stat(join(checkout, 'node_modules')).then(() => true, () => false)) {
-    console.log(`Phase ${phase}: installing locked dependencies using managed Node/npm.`);
-    await command(checkout, [npm, 'ci', '--no-audit', '--no-fund']);
-  }
+  console.log(`Phase ${phase}: preparing locked dependencies using managed Node/npm.`);
+  await command(checkout, [join(checkout, 'scripts/install-dependencies.mjs'), '--reuse']);
   const task = randomUUID(), files = new WorkspaceFiles(join(data, 'workspaces', task)); await files.initialize();
   const marker = `installed-acceptance-${phase}`, placeholder = `Message Ada acceptance ${phase}…`, port = await freePort();
   const evaluatorTemplate = await readFile(join(checkout, 'scripts/test-installed-self-change-evaluator.mjs'), 'utf8');
@@ -100,6 +98,7 @@ async function runPhase(root: string, phase: number): Promise<Phase> {
     ] }, signal, authorize);
   assert.equal(prepared.proposal.baselineCommit, runtime.build.commit);
   for (const side of [prepared.baseline, prepared.candidate]) await cp(join(checkout, 'node_modules'), join(side, 'node_modules'), { recursive: true, dereference: true });
+  for (const side of [prepared.baseline, prepared.candidate]) await command(side, [join(side, 'scripts/install-dependencies.mjs'), '--reuse']);
   console.log(`Phase ${phase}: comparing fixed native evaluator with baseline and candidate.`);
   const baseline = await candidates.evaluate(proposalId, randomUUID(), 'baseline', signal, authorize);
   assert.equal(baseline.outcome, 'failed', JSON.stringify(baseline));

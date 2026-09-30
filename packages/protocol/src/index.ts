@@ -36,6 +36,7 @@ export type PendingInput = { command: InputCommand; error?: string };
 export type LocalState = { version: 1; draft: string; draftAttachments?: Attachment[]; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; dismissedTasks?: string[]; reminderNotices?: Record<string, string[]>; reminderDeliveryCursors?: Record<string, number>; shortcut?: string; keepOpen?: boolean; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
 export type DesktopState = {
   connection: 'connecting' | 'connected' | 'disconnected';
+  connectionEpoch?: number;
   snapshot: Snapshot;
   local: LocalState;
   error?: string;

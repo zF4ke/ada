@@ -73,7 +73,7 @@
 <p>For a desktop and laptop that can each work offline, install both components on each PC. Pair their servers through Devices. <a href="#devices">Devices and sync</a> covers the connection code, periodic sync, startup, and conflict review.</p>
 <h3 id="start--build-and-open">Build and open</h3>
 <p>Use Node 24.21.0 and npm. From the repository:</p>
-<pre><code class="language-powershell">npm ci
+<pre><code class="language-powershell">npm run install:dependencies
 npm run build
 npm start
 </code></pre>
@@ -139,7 +139,7 @@ npm run package
 <h3 id="server--install-on-another-windows-pc">Install on another Windows PC</h3>
 <p>Run <code>npm run installer</code> in the repository, then run the produced <code>release/Ada-Setup-&lt;version&gt;.exe</code> on the other PC. The per-user Setup needs no admin rights. It installs the app under <code>%LOCALAPPDATA%\Ada\app</code>, adds Start Menu and desktop shortcuts, and registers an Apps &amp; Features entry. Owner data stays in <code>%LOCALAPPDATA%\Ada</code> and is never touched by install, upgrade or uninstall.</p>
 <p>Alternatively, copy the complete portable <code>release/Ada</code> folder to the other PC and open <code>Ada.exe</code>. Keep <code>resources</code> and the other files next to the executable. Or clone the private repository on that PC with an authorized GitHub account, install Node 24.21.0, and run:</p>
-<pre><code class="language-powershell">npm ci
+<pre><code class="language-powershell">npm run install:dependencies
 npm run build
 npm start
 </code></pre>
@@ -889,7 +889,9 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <p>Server installations include a source snapshot with Git history for its exact commit, Node 24.21.0, npm 11.19.0, and compact Git 2.56.0. On first self-change, <code>self_change_contract</code> verifies every bundled file and prepares <code>%LOCALAPPDATA%/Ada/development/checkout</code> and <code>development/toolchain</code>. The server does not need a developer checkout or system installations of Git, Node, or npm. Task shells and evaluators receive the managed tools on PATH.</p>
 <p>The source and tools remain outside the replaceable app folder. New installed commits enter the existing Git repository without resetting its branch or removing candidate worktrees. Each evaluated release ships its qualified source commit. Ada creates changes from the running release's commit, regardless of the checkout's current branch.</p>
 <p>The source snapshot currently uses 91 MiB before installer compression. Git and npm occupy 42 MiB compressed in the app. First self-change unpacks and verifies the tools, adding about 193 MiB outside the app folder. It uses the server's existing Node executable. Later tasks verify and reuse that copy. The source includes documentation and Git objects for its commit.</p>
-<p>The current project's installed dependencies use another 589 MiB per worktree. <code>npm ci</code> downloads packages covered by the lockfile's integrity checks and Electron's verified distribution. A fresh build needs internet access to the package registry and Electron download host. Cached packages reduce subsequent downloads; candidate dependency changes can change these costs. Normal app use needs none of these dependency downloads.</p>
+<p>The current project's installed dependencies use another 589 MiB per worktree. Run <code>node scripts/install-dependencies.mjs</code> in each baseline or candidate. It installs the locked packages and runs dependency and project setup scripts. The locked better-sqlite3 13.0.3 package already includes an official Windows binding, so Ada skips its unnecessary implicit source compilation. Ordinary changes do not need Python or Visual Studio build tools.</p>
+<p>Setup verifies real SQLite queries, the vector extension, Canvas rendering, Esbuild compilation and the Electron executable. Use <code>node scripts/install-dependencies.mjs --reuse</code> to validate an existing installation when the lockfile and setup inputs are unchanged. This does not change global npm settings. New dependencies retain their installation hooks and may have additional build prerequisites.</p>
+<p>A fresh build needs internet access to the package registry and Electron download host. Package downloads use the lockfile's integrity checks and Electron's verified distribution. Cached packages reduce later downloads. Normal app use needs none of these dependency downloads.</p>
 <p>Bootstrap records progress and failures in <code>development/bootstrap.json</code>. Interrupted preparation can retry; changed files fail verification before they replace managed source. Git objects and existing candidates remain available after upgrades. Never delete the development folder while an update task is using it.</p>
 <p>A developer can override the managed location using <code>ADA_SOURCE_REPOSITORY</code> or <code>%LOCALAPPDATA%/Ada/source-checkout.json</code>. The file contains <code>{"path":"C:\\path\\to\\ada"}</code>. Keep that checkout clean and make the running source commit available there.</p>
 <p>With a remote client, self-change runs on its selected server host. Changing that host does not install a new desktop on every connected PC. Each client updates its local app through Setup. A paired client/server PC has its own managed source and can change its own installation.</p>
@@ -1355,7 +1357,7 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 <p>Setup stops a running server gracefully before replacing files and refuses when it cannot stop safely. Updates preserve owner data and candidate history. Setup rejects a downgrade that would replace a newer installation. Use evaluated runtime restoration when returning to an earlier compatible runtime; a checkpoint is a separate recovery operation.</p></article>
 <article id="validation"><p class="chapter">Chapter 16</p><h2 id="validation--verification">Verification</h2>
 <h3 id="validation--current-checks">Current checks</h3>
-<p>The final 0.6.0 source run on 30 September 2026 passed all 384 tests, including the native Windows input test. Typecheck and build passed. Standards and specification reviews found no remaining blocking source defects after their corrections. Subsequent live checks exposed a stale-selection review loop; its repair has both activation and coordinator regression coverage.</p>
+<p>The final 0.6.0 source run on 30 September 2026 passed all 389 tests, including the native Windows input test. Typecheck and build passed. Standards and specification reviews found no remaining blocking source defects after their corrections. Subsequent live checks exposed a stale-selection review loop; its repair has both activation and coordinator regression coverage.</p>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable reference table"><table>
 <thead>
 <tr>
@@ -1383,6 +1385,10 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 <tr>
 <td>Memory retrieval</td>
 <td>Exact Unicode passages, qualifications, evidence expansion and paged connections have regression coverage. A fresh 100-source meaning-search run indexed 116 segments and passed three retrieval cases.</td>
+</tr>
+<tr>
+<td>Memory review</td>
+<td>Paired live runs at 100, 1,000 and 10,000 records passed all 18 scope probes. Reviews finished autonomously, repaired processing receipts and preserved source hashes. Controls also passed. Reviews added 18, 19 and 22 calls, with unknown subscription cost. See the <a href="research/2026-09-30-memory-review.md">measured comparison</a>.</td>
 </tr>
 <tr>
 <td>Model selection</td>

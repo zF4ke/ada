@@ -11,6 +11,7 @@
     "packages/*"
   ],
   "scripts": {
+    "install:dependencies": "node scripts/install-dependencies.mjs",
     "postinstall": "install-electron",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
