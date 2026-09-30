@@ -103,13 +103,54 @@ export class KnowledgeContext {
   offered(id: string): KnowledgeOffer {
     const stored = this.db.prepare('SELECT value FROM knowledge_offer WHERE offer_id=?').get(id) as { value: string } | undefined;
     if (!stored) return conflict('Unknown context offer.');
-    const offer = JSON.parse(stored.value) as KnowledgeOffer;
+    const { inspectionExposure: _exposure, ...offer } = JSON.parse(stored.value) as KnowledgeOffer & { inspectionExposure?: unknown };
     if (!offer.candidates) return conflict('This context offer was erased.');
     for (const record of [...[...offer.candidates.guidance, ...offer.candidates.candidates].map(item => item.record), ...(offer.previous?.records ?? []), ...(offer.previous?.evidence ?? [])]) {
       if (!this.knowledge.inspect(record.recordId, record.revisionId)) return conflict('An offered source is no longer accessible.');
     }
     if (offer.source && !this.knowledge.inspect(offer.source.recordId, offer.source.revisionId)) return conflict('The original request is no longer accessible.');
     return offer;
+  }
+  expose(claim: TaskClaim, value: unknown) {
+    return this.db.transaction(() => {
+      const task = this.work.task(claim.taskId);
+      if (!task || task.intent !== 'run' || task.status !== 'running' || task.generation !== claim.generation || task.revision !== claim.revision) {
+        return conflict('Task intent changed before retaining inspected context.');
+      }
+      const records = new Map<string, { recordId: string; revisionId?: string }>(), tasks = new Set<string>();
+      const record = (recordId: unknown, revisionId?: unknown) => {
+        if (typeof recordId !== 'string' || revisionId !== undefined && typeof revisionId !== 'string') return;
+        const inspected = this.knowledge.inspect(recordId, revisionId);
+        if (inspected) records.set(`${inspected.recordId}:${revisionId ?? ''}`, { recordId: inspected.recordId,
+          ...(typeof revisionId === 'string' ? { revisionId: inspected.revisionId } : {}) });
+      };
+      const relatedTask = (id: unknown) => { if (typeof id === 'string' && id !== task.id && this.work.task(id)) tasks.add(id); };
+      const visit = (item: unknown, field?: string) => {
+        if (Array.isArray(item)) { for (const entry of item) {
+          if (field === 'distinctSourceIds' || field === 'triggerRecordIds') record(entry);
+          else if (field === 'distinctTaskIds') relatedTask(entry);
+          else visit(entry, field);
+        } return; }
+        if (!item || typeof item !== 'object') return;
+        const entry = item as Record<string, unknown>;
+        if (entry.recordId !== undefined) record(entry.recordId, entry.revisionId);
+        relatedTask(entry.taskId); relatedTask(entry.sourceTaskId);
+        if (field === 'task' || field === 'tasks') relatedTask(entry.id);
+        for (const [key, child] of Object.entries(entry)) visit(child, key);
+      };
+      visit(value);
+      if (!records.size && !tasks.size) return;
+      const row = this.db.prepare('SELECT offer_id AS id,value FROM knowledge_offer WHERE task_id=? ORDER BY rowid DESC LIMIT 1').get(task.id) as { id: string; value: string } | undefined;
+      if (!row) return conflict('The task has no retained context offer for inspected evidence.');
+      const offer = JSON.parse(row.value) as KnowledgeOffer & { inspectionExposure?: { records: { recordId: string; revisionId?: string }[]; taskIds: string[] } };
+      if (!offer.candidates) return conflict('The task context was erased.');
+      for (const ref of offer.inspectionExposure?.records ?? []) records.set(`${ref.recordId}:${ref.revisionId ?? ''}`, ref);
+      for (const id of offer.inspectionExposure?.taskIds ?? []) tasks.add(id);
+      offer.inspectionExposure = { records: [...records.values()], taskIds: [...tasks] };
+      this.db.prepare('UPDATE knowledge_offer SET value=? WHERE offer_id=?').run(JSON.stringify(offer), row.id);
+      const remember = this.db.prepare('INSERT OR IGNORE INTO task_context_dependency(task_id,source_task_id) VALUES(?,?)');
+      for (const id of tasks) remember.run(task.id, id);
+    })();
   }
   accept(taskId: string, raw: unknown): KnowledgeActivation {
     if (!validate(raw)) throw new CommandError('invalid_input', 'Invalid knowledge selection or change review.');

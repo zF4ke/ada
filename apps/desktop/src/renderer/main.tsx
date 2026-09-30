@@ -7,6 +7,7 @@ import { Recovery } from './recovery.tsx';
 import { Toolkit } from './toolkit.tsx';
 import { PinnedApplication } from './pinned.tsx';
 import { Memory } from './memory.tsx';
+import { MemoryInsights } from './memory-insights.tsx';
 import { ArtifactWindow } from './artifact.tsx';
 import { NavigationRail } from './navigation.tsx';
 import type { Destination } from '../../../../packages/protocol/src/navigation.ts';
@@ -52,6 +53,7 @@ function App() {
   }, []);
   const [modelsOpen, setModelsOpen] = useState(false);
   const [inspected, setInspected] = useState<string>();
+  const [inspectedRevision, setInspectedRevision] = useState<string>();
   const [inspectionOpen, setInspectionOpen] = useState(false);
   const inspectionTrigger = useRef<HTMLElement | null>(null);
   const submissionInFlight = useRef(false);
@@ -60,7 +62,7 @@ function App() {
   const historyAnchor = useRef<{ id?: string; top?: number; scrollTop: number; height: number; cursor?: number | null } | null>(null);
   const root = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  function inspect(id: string) { inspectionTrigger.current = document.activeElement as HTMLElement | null; setInspected(id); setInspectionOpen(true); }
+  function inspect(id: string) { inspectionTrigger.current = document.activeElement as HTMLElement | null; setInspectedRevision(undefined); setInspected(id); setInspectionOpen(true); }
   function closeInspection() {
     setInspectionOpen(false);
   }
@@ -170,7 +172,7 @@ function App() {
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     </header>
     {!screenSharing.open && !modelsOpen && <AnimatePresence onExitComplete={finishInspection}>
-      {inspected && inspectionOpen && <KnowledgeInspector key={inspected} id={inspected} sequence={state?.snapshot.sequence ?? 0} onClose={closeInspection} />}
+      {inspected && inspectionOpen && <KnowledgeInspector key={`${inspected}/${inspectedRevision ?? ''}`} id={inspected} revisionId={inspectedRevision} sequence={state?.snapshot.sequence ?? 0} onClose={closeInspection} />}
     </AnimatePresence>}
     <AnimatePresence mode="wait">
       {!screenSharing.open && !modelsOpen && !inspected && destination !== 'conversation' && <Panel key={destination} className="destination-panel" role="region" aria-label={destination === 'devices' ? 'Devices' : destination === 'costs' ? 'Costs' : destination === 'recovery' ? 'Recovery' : destination === 'toolkit' ? 'Apps' : destination === 'memory' ? 'Memory' : 'Tasks'} onKeyDown={event => {
@@ -196,6 +198,7 @@ function App() {
       {state?.snapshot.history?.awayFromLatest && <button className="text-button history-load" onClick={() => { historyAnchor.current = null; follow.current = true; void window.ada.latestConversation().catch(() => setError('Could not load recent messages.')); }}><Icon name="chevron" />Latest messages</button>}
       </div>}
       <ol className="messages" aria-label="Conversation">
+        <MemoryInsights ready={serverReady} connectionEpoch={state?.connectionEpoch ?? 0} onInspect={reference => { inspect(reference.recordId); setInspectedRevision(reference.revisionId); }} />
         {state && <Conversation controls={state.local.controls} snapshot={state.snapshot} dismissed={dismissed} onInspect={inspect} onDismiss={id => {
           void window.ada.dismissInput(id).catch(() => setError('Could not dismiss this input. Try again.'));
         }} />}

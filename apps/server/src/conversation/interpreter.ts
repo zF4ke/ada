@@ -17,6 +17,7 @@ import type { InterpretationJob } from './store.ts';
 import { interpretationKnowledgeSchema } from './knowledge.ts';
 import { knowledgeTools } from '../knowledge/tools.ts';
 import type { SemanticIndex } from '../knowledge/indexer.ts';
+import { retryableFailure, modelRetryDelay } from '../models/retry.ts';
 
 const span = { type: 'object', additionalProperties: false, required: ['start', 'end', 'quote'], properties: {
   start: { type: 'integer', minimum: 0 }, end: { type: 'integer', minimum: 1 }, quote: { type: 'string', minLength: 1 },
@@ -81,11 +82,16 @@ export class ConversationInterpreter extends EventEmitter {
       if (!this.models.state().configured) return;
       let job = await this.persistence.interpretation('next');
       while (job && !this.lifetime.signal.aborted && !this.suspended) {
+        if (job.retryAt) {
+          await this.waitUntilRetry(job.retryAt);
+          if (this.suspended) return;
+        }
         if (!job.request) {
           const history = await this.persistence.interpretation('history', job.commandId);
           const followUps = await this.persistence.interpretation('history', job.commandId, '', undefined, 'after');
           const tasks = (await this.persistence.work('snapshot')).tasks.map(({ id, goal, revision, intent, status }) => ({ id, goal, revision, intent, status }));
           const holds = await this.persistence.interpretation('holds');
+          const memoryInsights = await this.persistence.insights('recent');
           const source = await this.persistence.knowledge('input', job.commandId);
           const query = { text: job.content, ...(job.targetId ? { taskId: job.targetId } : {}) };
           const knowledge = await this.persistence.search('query', this.retrieval ? await this.retrieval.query(query, this.lifetime.signal) : query);
@@ -116,7 +122,7 @@ export class ConversationInterpreter extends EventEmitter {
             }
           }
           job = await this.persistence.interpretation('prepare', job.commandId, { id: randomUUID(), model, sessionId: 'conversation-main', toolChoice: 'required',
-            messages: [{ role: 'system', content: `${instructions}\n${identity}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId, attachments: attachments.files }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen, sharedScreenFrame, tasks, holds, history, followUps, knowledge: knowledgeForModel(knowledge) }) }, ...visual], tools: interpretationTools });
+            messages: [{ role: 'system', content: `${instructions}\n${identity}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId, attachments: attachments.files }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen, sharedScreenFrame, memoryInsights, tasks, holds, history, followUps, knowledge: knowledgeForModel(knowledge) }) }, ...visual], tools: interpretationTools });
           this.emit('change');
         }
         await this.step(job);
@@ -135,9 +141,8 @@ export class ConversationInterpreter extends EventEmitter {
       if (result.status === 'failed' && (result.failure?.toolFailure || result.failure?.code === 'invalid_tool')) {
         await this.correct(job, result.failure?.toolFailure ?? { kind: 'invalid_tool' }); return;
       }
-      if (result.status === 'failed' && (result.failure?.retryable ||
-        ['connection_lost', 'incomplete_stream', 'codex_disconnected', 'invalid_stream'].includes(result.failure?.code ?? ''))) {
-        await this.repeat(job); return;
+      if (result.status === 'failed' && retryableFailure(result.failure)) {
+        await this.repeat(job, undefined, undefined, modelRetryDelay(result.failure, this.retryDelay(job.attemptNumber))); return;
       }
       if (result.status !== 'complete' || !result.tools?.length || !result.continuation) {
         if ((result.status === 'complete' && !result.tools?.length || result.status === 'failed' && result.failure?.code === 'codex_response') && job.request!.toolChoice === 'required') {
@@ -150,7 +155,7 @@ export class ConversationInterpreter extends EventEmitter {
       }
       const commit = result.tools.find(tool => tool.name === 'interpret_input');
       if (commit) {
-        if (result.tools.length !== 1) throw new Error('Interpretation and history retrieval must be separate steps.');
+        if (result.tools.length !== 1) { await this.correct(job, { kind: 'mixed-interpretation-and-retrieval', instruction: 'Gather context first, then return interpret_input alone. No consequence was applied.' }); return; }
         try { await this.persistence.interpretation('commit', job.commandId, job.attemptId!, commit.arguments.consequences, commit.arguments.knowledge); }
         catch (error) {
           if (error instanceof Error && error.message === 'invalid_input' && await this.correct(job, {
@@ -203,21 +208,27 @@ export class ConversationInterpreter extends EventEmitter {
     await this.repeat(job, toolCorrection, diagnostic);
     return true;
   }
-  private async repeat(job: InterpretationJob, prompt?: string, diagnostic?: unknown) {
+  private async repeat(job: InterpretationJob, prompt?: string, diagnostic?: unknown, wait?: number) {
     const prior = job.request!.messages.findIndex(message => message.role === 'system' && (message.content === toolCorrection || message.content === missingTool));
     const messages = prompt ? job.request!.messages.slice(0, prior < 0 ? undefined : prior) : job.request!.messages;
     await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(),
       model: this.models.state().configuration.selected,
       messages: [...messages, ...(prompt ? [{ role: 'system' as const, content: prompt }] : []),
-        ...(diagnostic === undefined ? [] : [{ role: 'user' as const, content: JSON.stringify({ toolValidationFailure: diagnostic }) }])] });
+        ...(diagnostic === undefined ? [] : [{ role: 'user' as const, content: JSON.stringify({ toolValidationFailure: diagnostic }) }])] },
+      new Date(Date.now() + (wait ?? this.retryDelay(job.attemptNumber))).toISOString());
     this.emit('change');
-    await this.waitBeforeRetry(job.attemptNumber);
+    // Startup resumes this persisted deadline before issuing another call.
   }
   private async waitBeforeRetry(attemptNumber: number) {
+    await this.waitUntilRetry(new Date(Date.now() + this.retryDelay(attemptNumber)).toISOString());
+  }
+  private async waitUntilRetry(retryAt: string) {
     if (this.suspended) return;
     this.retryPause = new AbortController();
-    try { await delay(this.retryDelay(attemptNumber), undefined,
-      { signal: AbortSignal.any([this.lifetime.signal, this.retryPause.signal]) }); }
+    try {
+      const signal = AbortSignal.any([this.lifetime.signal, this.retryPause.signal]);
+      while (Date.now() < Date.parse(retryAt)) await delay(Math.min(60_000, Date.parse(retryAt) - Date.now()), undefined, { signal });
+    }
     finally { this.retryPause = undefined; }
   }
   async suspend() { this.suspended = true; this.retryPause?.abort(); await this.running; }

@@ -34,7 +34,7 @@ test('complete engine staging checks both executable identities, retains exact b
       }
       const engine = request.arguments.at(-1)!; this.seen.push(engine);
       return { outcome: 'exited' as const, started: true, released: true, exitCode: 0, stderr: '', outputBytes: 1, truncated: false,
-        stdout: JSON.stringify(engine === 'node' ? { protocol: 1, node: this.wrong ? 'v1.0.0' : 'v26.0.0', nativeStorage: true, schema: 18 } : { protocol: 1, electron: '46.0.0' }) };
+        stdout: JSON.stringify(engine === 'node' ? { protocol: 1, node: this.wrong ? 'v1.0.0' : 'v26.0.0', nativeStorage: true, schema: 19 } : { protocol: 1, electron: '46.0.0' }) };
     }
   }
   try {
@@ -49,17 +49,33 @@ test('complete engine staging checks both executable identities, retains exact b
     assert.equal(git('status', '--porcelain'), '');
     assert.equal(git('show', `${prepared.proposal.baselineCommit}:value.txt`), '1');
     assert.equal(git('show', 'HEAD:value.txt'), '2');
-    const build = { version: 'fixture', commit: prepared.proposal.baselineCommit, sourceHash: qualified.buildSourceHash, node: 'v26.0.0' };
+    const build = { version: 'fixture', commit: qualified.sourceCommit, sourceHash: qualified.buildSourceHash, node: 'v26.0.0' };
     for (const path of ['Ada.exe', 'resources/app/main.cjs', 'resources/app/desktop-entry.cjs', 'resources/server/node.exe', 'resources/server/main.cjs', 'resources/server/runtime-entry.cjs', 'resources/server/engine-probe.cjs', 'resources/server/engine-worker.cjs', 'resources/server/engine-desktop-worker.cjs']) {
       await mkdir(dirname(join(root, path)), { recursive: true }); await writeFile(join(root, path), 'recorded executable fixture');
     }
-    await writeFile(join(root, 'resources/server/runtime.json'), JSON.stringify({ protocol: 1, schema: 18, build }));
+    await writeFile(join(root, 'resources/server/runtime.json'), JSON.stringify({ protocol: 1, schema: 19, build }));
     await writeFile(join(root, 'resources/app/desktop.json'), JSON.stringify({ protocol: 1, electron: '46.0.0', build }));
     const probe = new Probe(), packages = new EnginePackages(f.directory, probe);
+    const oldBuild = { ...build, commit: prepared.proposal.baselineCommit };
+    await writeFile(join(root, 'resources/server/runtime.json'), JSON.stringify({ protocol: 1, schema: 19, build: oldBuild }));
+    await writeFile(join(root, 'resources/app/desktop.json'), JSON.stringify({ protocol: 1, electron: '46.0.0', build: oldBuild }));
+    await assert.rejects(packages.stage(proposal, randomUUID(), 'release/Ada', signal, authorize), error => {
+      assert.ok(error instanceof Error); assert.match(error.message, /retry stage_engine_change with this same proposal/);
+      assert.ok(error.message.includes(qualified.sourceCommit)); return true;
+    });
+    assert.deepEqual(probe.seen, [], 'A stale build is rejected before candidate executable probes.');
+    await writeFile(join(root, 'resources/server/runtime.json'), JSON.stringify({ protocol: 1, schema: 19, build }));
+    await assert.rejects(packages.stage(proposal, randomUUID(), 'release/Ada', signal, authorize), /built at another commit/);
+    await writeFile(join(root, 'resources/app/desktop.json'), JSON.stringify({ protocol: 1, electron: '46.0.0', build }));
     const reference = await packages.stage(proposal, randomUUID(), 'release/Ada', signal, authorize);
     assert.deepEqual(probe.seen, ['node', 'electron']);
     assert.ok(probe.git.some(args => args.includes('ls-files')), 'Engine staging must retain its runtime-owned process runner for candidate qualification.');
     const retained = await packages.verify(reference);
+    assert.equal(retained.manifest.sourceCommit, retained.manifest.build.commit, 'An installer must retain the same source commit used by its executable builds.');
+    const installedCandidates = new ChangeCandidates(f.directory, undefined, retained.manifest.build.commit);
+    const next = await installedCandidates.create(f.taskId, randomUUID(), f.input, signal, authorize);
+    assert.equal(next.proposal.baselineCommit, qualified.sourceCommit, 'After upgrade clears active selection, the installed build commit still names the adopted source.');
+    assert.equal(await readFile(join(next.baseline, 'value.txt'), 'utf8'), '2', 'The next installed change must retain the feature instead of starting from the older checkout HEAD.');
     assert.equal(retained.manifest.build.node, 'v26.0.0'); assert.equal(retained.manifest.electron, '46.0.0');
     assert.equal(await new RuntimeReleases(f.directory).selection(), null);
     const module = await releaseFixture(f);
@@ -176,13 +192,23 @@ test('runtime staging binds packaged bytes to the evaluated source and rejects l
     await f.candidates.evaluate(id, randomUUID(), 'candidate', signal, authorize);
     const qualified = await f.candidates.qualify(id, signal, authorize), packaged = join(prepared.candidate, 'release', 'server');
     await mkdir(packaged, { recursive: true });
-    await writeFile(join(packaged, 'runtime.json'), JSON.stringify({ protocol: 1, schema: 18, build: { version: 'fixture', commit: prepared.proposal.baselineCommit, sourceHash: qualified.buildSourceHash, node: process.version } }));
+    await writeFile(join(packaged, 'runtime.json'), JSON.stringify({ protocol: 1, schema: 19, build: { version: 'fixture', commit: qualified.sourceCommit, sourceHash: qualified.buildSourceHash, node: process.version } }));
     await writeFile(join(packaged, 'runtime-entry.cjs'), 'exports.startServer=()=>{};');
     const desktop = join(packaged, '..', 'app'); await mkdir(desktop);
-    await writeFile(join(desktop, 'desktop.json'), JSON.stringify({ protocol: 1, electron: '44.4.5', build: { sourceHash: qualified.buildSourceHash } }));
+    await writeFile(join(desktop, 'desktop.json'), JSON.stringify({ protocol: 1, electron: '44.4.5', build: { commit: qualified.sourceCommit, sourceHash: qualified.buildSourceHash } }));
     await writeFile(join(desktop, 'desktop-entry.cjs'), 'exports.desktopReady=Promise.resolve();');
-    const releases = new RuntimeReleases(f.directory), sealed = await releases.stage(id, randomUUID(), 'release/server', signal, authorize);
+    await writeFile(join(desktop, 'manager-entry.cjs'), 'exports.desktopReady=Promise.resolve();');
+    const releases = new RuntimeReleases(f.directory);
+    const build = { version: 'fixture', commit: qualified.sourceCommit, sourceHash: qualified.buildSourceHash, node: process.version };
+    await writeFile(join(packaged, 'runtime.json'), JSON.stringify({ protocol: 1, schema: 19, build: { ...build, commit: prepared.proposal.baselineCommit } }));
+    await assert.rejects(releases.stage(id, randomUUID(), 'release/server', signal, authorize), /retry stage_self_change with this same proposal/);
+    await writeFile(join(packaged, 'runtime.json'), JSON.stringify({ protocol: 1, schema: 19, build }));
+    await writeFile(join(desktop, 'desktop.json'), JSON.stringify({ protocol: 1, electron: '44.4.5', build: { ...build, commit: prepared.proposal.baselineCommit } }));
+    await assert.rejects(releases.stage(id, randomUUID(), 'release/server', signal, authorize), /desktop package was built before qualified commit/);
+    await writeFile(join(desktop, 'desktop.json'), JSON.stringify({ protocol: 1, electron: '44.4.5', build }));
+    const sealed = await releases.stage(id, randomUUID(), 'release/server', signal, authorize);
     const verified = await releases.verify(sealed); assert.equal(verified.release.sourceHash, qualified.evaluation.sourceHash);
+    assert.equal(verified.release.metadata.build.commit, verified.release.sourceCommit);
     assert.ok(verified.release.files.some(file => file.path === 'desktop/desktop-entry.cjs'));
     assert.equal(verified.release.metadata.desktop?.electron, '44.4.5');
     assert.equal(await releases.selection(), null, 'Staging does not adopt code.');
@@ -192,7 +218,17 @@ test('runtime staging binds packaged bytes to the evaluated source and rejects l
     const selected = await runtime.begin(); assert.equal(selected?.reference.id, sealed.id);
     assert.equal(selected?.entry, join(verified.root, 'desktop', 'desktop-entry.cjs'));
     await runtime.ready();
+    const managerRuntime = new DesktopRuntime(f.directory, '44.4.5', 'manager');
+    const managerSelected = await managerRuntime.begin();
+    assert.equal(managerSelected?.entry, join(verified.root, 'desktop', 'manager-entry.cjs'));
+    await managerRuntime.ready(); await managerRuntime.report(sealed);
+    await runtime.report(null);
+    assert.equal(JSON.parse(await readFile(join(f.directory, 'server-manager/runtime-status.json'), 'utf8')).reference.id, sealed.id);
+    assert.equal(JSON.parse(await readFile(join(f.directory, 'desktop/runtime-status.json'), 'utf8')).reference, null, 'Manager readiness cannot satisfy client readiness.');
+    await managerRuntime.begin();
+    assert.equal(await new DesktopRuntime(f.directory, '44.4.5', 'manager').begin(), null, 'Interrupted manager boot is rejected in its own role.');
     assert.equal((await runtime.selected())?.reference.id, sealed.id);
+    assert.equal((await new DesktopRuntime(f.directory, '44.4.5', 'server-start').selected())?.entry, join(verified.root, 'desktop', 'manager-entry.cjs'), 'Failed manager UI does not disable headless server startup.');
     await assert.rejects(new DesktopRuntime(f.directory, '45.0.0').selected(), /different Electron/);
     await runtime.begin(); // Simulate a process dying before desktopReady.
     assert.equal(await new DesktopRuntime(f.directory, '44.4.5').begin(), null);
@@ -213,7 +249,7 @@ async function releaseFixture(f: Awaited<ReturnType<typeof fixture>>, entry = 'e
   await f.candidates.evaluate(id, randomUUID(), 'candidate', signal, authorize);
   const qualified = await f.candidates.qualify(id, signal, authorize), packaged = join(prepared.candidate, 'release', 'server');
   await mkdir(packaged, { recursive: true });
-  await writeFile(join(packaged, 'runtime.json'), JSON.stringify({ protocol: 1, schema: 18, build: { version: 'fixture', commit: prepared.proposal.baselineCommit, sourceHash: qualified.buildSourceHash, node: process.version } }));
+  await writeFile(join(packaged, 'runtime.json'), JSON.stringify({ protocol: 1, schema: 19, build: { version: 'fixture', commit: qualified.sourceCommit, sourceHash: qualified.buildSourceHash, node: process.version } }));
   await writeFile(join(packaged, 'runtime-entry.cjs'), entry);
   const releases = new RuntimeReleases(f.directory), sealed = await releases.stage(id, randomUUID(), 'release/server', signal, authorize);
   return { releases, reference: { id: sealed.id, hash: sealed.hash } };

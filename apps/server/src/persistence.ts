@@ -19,6 +19,7 @@ import type { ToolkitStore, ToolkitMethod, ToolkitRequest } from './toolkit/stor
 import type { KnowledgeTransfer, TransferMethod, TransferRequest } from './knowledge/transfer.ts';
 import type { MemoryReviewJobs, ReviewMethod, ReviewRequest } from './knowledge/review-jobs.ts';
 import type { ScheduleStore, ScheduleMethod, ScheduleRequest } from './scheduling/store.ts';
+import type { MemoryInsights, InsightMethod, InsightRequest } from './knowledge/insights.ts';
 
 type Request = StoreRequest extends infer R ? R extends StoreRequest ? Omit<R, 'id'> : never : never;
 export class Persistence {
@@ -52,6 +53,9 @@ export class Persistence {
     });
   }
   accept(command: InputCommand) { return this.request<InputAcceptedEvent>({ kind: 'accept', command }); }
+  insights<K extends InsightMethod>(method: K, ...args: Parameters<MemoryInsights[K]>): Promise<ReturnType<MemoryInsights[K]>> {
+    return this.request({ kind: 'insights', request: { method, args } as InsightRequest });
+  }
   schedules<K extends ScheduleMethod>(method: K, ...args: Parameters<ScheduleStore[K]>): Promise<ReturnType<ScheduleStore[K]>> {
     return this.request({ kind: 'schedules', request: { method, args } as ScheduleRequest });
   }
@@ -71,6 +75,8 @@ export class Persistence {
   pendingDeletionFiles() { return this.request<{ id: string; plan: DeletionPlan }[]>({ kind: 'pendingDeletionFiles' }); }
   finishDeletionFiles(deletionId: string, error: string | null) { return this.request<boolean>({ kind: 'finishDeletionFiles', deletionId, error }); }
   snapshot(page?: import('../../../packages/protocol/src/index.ts').ConversationPageRequest) { return this.request<Snapshot>({ kind: 'snapshot', ...(page ? { page } : {}) }); }
+  desktopTasks() { return this.request<import('../../../packages/protocol/src/work.ts').WorkSnapshot>({ kind: 'desktopTasks' }); }
+  eventSequence() { return this.request<number>({ kind: 'eventSequence' }); }
   events(after: number) { return this.request<ConversationEvent[]>({ kind: 'events', after }); }
   acknowledgeEvents(sequence: number) { return this.request<void>({ kind: 'acknowledgeEvents', sequence }); }
   modelConfiguration() { return this.request<ModelConfiguration | undefined>({ kind: 'modelConfiguration' }); }

@@ -7,12 +7,13 @@ import type { TaskClaim } from '../../../../packages/protocol/src/work.ts';
 import Ajv from 'ajv';
 import { join, basename, extname } from 'node:path';
 import { WorkspaceFiles, type FileReference } from './files.ts';
+import { InstalledSkills } from './skills.ts';
 import { WindowsProcess } from './process.ts';
 import type { ToolSchema } from '../models/request.ts';
 import type { Resource } from '../../../../packages/protocol/src/work.ts';
 import { randomUUID } from 'node:crypto';
-import { stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { stat, readFile } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { BrowserTools, browserTools, browserToolNames } from './browser.ts';
 import { imageTool, imageMediaType } from './images.ts';
 import { retainWorkspaceAsset } from './assets.ts';
@@ -42,6 +43,8 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 const text = { type: 'string' };
 const reference = { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' }, bytes: { type: 'integer', minimum: 0 } }, required: ['path', 'hash', 'bytes'], additionalProperties: false };
 export const workTools = [
+  tool('list_skills', 'Discover conventional installed SKILL.md instructions in known project and global skill roots. Returns names, descriptions and exact identities without skill bodies. Use project null for this task workspace and Ada source, or a known absolute project path. Refresh after an install or update. Skills do not grant tools or override the owner.', { project: { type: ['string', 'null'] } }),
+  tool('read_skill', 'Read a discovered skill or its UTF-8 reference file progressively. Use its exact list_skills id and the same project argument. path is relative to that selected skill directory, usually SKILL.md. Follow nextOffset for another chunk. Resolve nested references against the containing file while staying inside this skill.', { project: { type: ['string', 'null'] }, id: { type: 'string', pattern: '^[a-f0-9]{64}$' }, path: text, offset: { type: 'integer', minimum: 0 }, length: { type: 'integer', minimum: 4, maximum: 131072 } }),
   tool('web_search', 'Search the web using the owner-configured Serper account. Returns bounded search leads with provider, URLs, snippets, retrieval time, and reported credits. Open selected pages with browser tools before citing their content. Does not scrape Google or switch providers. Each request may consume provider credits.', { query: { type: 'string', minLength: 1, maxLength: 1000 }, count: { type: 'integer', minimum: 1, maximum: 10 } }),
   historyTool,
   compactContextTool,
@@ -79,20 +82,25 @@ export class LocalTools {
   async retainBrowsers(taskIds: Set<string>) { this.screen.retainOnly(taskIds); await this.browsers.retainOnly(taskIds); }
   workspace(taskId: string) { return new WorkspaceFiles(join(this.directory, 'workspaces', taskId)); }
   async developmentContext(taskId: string) {
-    const home = homedir();
-    const candidates = [...new Set([join(process.env.CODEX_HOME ?? join(home, '.codex'), 'skills'), join(home, '.agents', 'skills')])];
+    const checkout = await sourceCheckout(this.directory), projects = [this.workspace(taskId).root, ...(checkout ? [checkout] : [])];
+    const candidates = (await new InstalledSkills(this.directory).roots(projects)).roots.map(root => root.path);
     const skillRoots = (await Promise.all(candidates.map(async path => await stat(path).then(value => value.isDirectory(), () => false) ? path : null)))
       .filter((path): path is string => path !== null);
     const unslopSkill = (await Promise.all(skillRoots.map(async root => {
       const path = join(root, 'unslop', 'SKILL.md');
       return await stat(path).then(value => value.isFile(), () => false) ? path : null;
     }))).find(path => path !== null) ?? null;
-    return { taskId, taskWorkspace: this.workspace(taskId).root, sourceCheckout: await sourceCheckout(this.directory), skillRoots, unslopSkill };
+    const migration = await readFile(join(this.directory, 'home-migration.json'), 'utf8').then(text => JSON.parse(text) as { direction?: string; phase?: string; sourceDirectory?: string }).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+    return { taskId, taskWorkspace: this.workspace(taskId).root, sourceCheckout: checkout, skillRoots, unslopSkill, skillCatalogTool: 'list_skills',
+      executionHost: { name: hostname(), dataDirectory: this.directory, toolsRunOn: 'server-host' },
+      ...(migration?.direction === 'incoming' && migration.phase === 'complete' ? { homeMigration: { previousDataDirectory: migration.sourceDirectory,
+        currentDataDirectory: this.directory, transferredWorkStartedPaused: true, externalFilesTransferred: false } } : {}) };
   }
   async prepare(taskId: string, name: string, args: Record<string, unknown>): Promise<Resource[]> {
     const validate = this.validators.get(name);
     if (!validate || !validate(args)) throw new Error('The tool request does not match an available tool.');
     const files = this.workspace(taskId); await files.initialize();
+    if (name === 'list_skills' || name === 'read_skill') return [{ key: 'skills', mode: 'read' }];
     if (name === 'web_search') return [{ key: 'web/search', mode: 'read' }];
     if (selfChangeToolNames.has(name)) return [{ key: 'local', mode: ['self_change_contract', 'prepare_self_change', 'rebase_self_change', 'evaluate_self_change', 'reassess_self_change', 'stage_self_change', 'request_runtime_change', 'stage_engine_change', 'request_engine_change'].includes(name) ? 'write' : 'read' }];
     if (toolkitToolNames.has(name)) return ['register_toolkit', 'toolkit_action', 'restore_toolkit'].includes(name)
@@ -168,6 +176,18 @@ export class LocalTools {
   async execute(taskId: string, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorizeResume: () => Promise<boolean>): Promise<ToolExecution> {
     signal.throwIfAborted();
     const files = this.workspace(taskId);
+    if (name === 'list_skills' || name === 'read_skill') {
+      if (!await authorizeResume() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Skill discovery stopped.' } };
+      try {
+        const checkout = args.project === null ? await sourceCheckout(this.directory) : undefined;
+        const projects = args.project === null ? [files.root, ...(checkout ? [checkout] : [])] : [args.project as string];
+        const installed = new InstalledSkills(this.directory);
+        const value = name === 'list_skills' ? await installed.catalog(projects, signal)
+          : await installed.read(projects, args.id as string, args.path as string, args.offset as number, args.length as number, signal);
+        signal.throwIfAborted();
+        return { outcome: 'succeeded', released: true, value };
+      } catch (error) { return { outcome: signal.aborted ? 'cancelled' : 'failed', released: true, value: { error: error instanceof Error ? error.message : 'Installed skills could not be read.' } }; }
+    }
     if (name === 'web_search') {
       if (!await authorizeResume() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Search stopped.' } };
       try { return { outcome: 'succeeded', released: true, value: await this.webSearch.search(args.query as string, args.count as number, signal) }; }

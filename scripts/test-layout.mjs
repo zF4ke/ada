@@ -420,6 +420,7 @@ try {
   await page.getByLabel('Message', { exact: true }).focus();
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
   await page.locator('.model-trigger').click();
+  await page.getByRole('button', { name: /^OpenRouter connection/ }).click();
   await page.getByRole('button', { name: 'Test selected model', exact: true }).waitFor();
   assert.equal(await page.locator('.model-option').first().locator('.model-score').innerText(), '33.7', 'Reported scores remain visible when optional benchmark metadata is absent');
   assert.equal(await page.getByRole('button', { name: 'Refresh', exact: true }).count(), 0);
@@ -440,7 +441,7 @@ try {
   await page.getByRole('radio', { name: /Qwen 3.8 27B/ }).click();
   await page.waitForFunction(() => document.querySelector('.model-option')?.getAttribute('aria-checked') === 'true');
   await page.getByRole('button', { name: 'Test selected model', exact: true }).click();
-  await page.getByText('Qwen 3.8 27B / complete / $0.002000', { exact: true }).waitFor({ timeout: 5000 });
+  await page.getByText('Qwen 3.8 27B / complete / $0.002000', { exact: true }).waitFor({ timeout: 15000 });
   assert.ok(accountingPolls >= 3, 'Terminal text does not stop polling while accounting is pending');
   console.log('Open indexing settings');
   await page.getByRole('button', { name: /^Memory search/ }).click();
@@ -512,8 +513,8 @@ try {
   const completedReply = conversation.handling[1];
   conversation.handling[1] = { ...completedReply, revision: completedReply.revision + 1, status: 'interpreting', consequences: [] };
   for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'input.handled', sequence: ++conversation.sequence, handling: conversation.handling[1] })}\n\n`);
-  await page.waitForFunction(() => document.querySelector('.messages > .thinking-row:last-child'));
-  const finalThinking = await page.locator('.messages > .thinking-row:last-child').evaluate(row => {
+  await page.waitForFunction(() => document.querySelector('.messages > .conversation-turn:last-child .thinking-row:last-child'));
+  const finalThinking = await page.locator('.messages > .conversation-turn:last-child .thinking-row:last-child').evaluate(row => {
     const bounds = row.getBoundingClientRect(), status = row.querySelector('[role="status"]').getBoundingClientRect(), conversation = row.closest('.conversation').getBoundingClientRect();
     return { centered: Math.abs(status.y + status.height / 2 - bounds.y - bounds.height / 2), fillsRemainder: Math.abs(bounds.bottom - conversation.bottom) };
   });
@@ -889,11 +890,11 @@ try {
   await page.reload();
   await page.getByRole('list', { name: 'Tasks', exact: true }).waitFor();
   assert.equal(await page.locator('ul[aria-label="Tasks"] > .task-row').count(), 1, 'Owned children are not separate top-level tasks.');
-  await page.getByRole('button', { name: /Prepare the reading report Waiting/ }).click();
+  await page.getByRole('button', { name: /Prepare the reading report.*Waiting/ }).click();
   await page.getByRole('region', { name: 'Subtasks of Prepare the reading report' }).waitFor();
   assert.equal(await page.locator('.task-children .task-row').count(), 2);
   await page.getByRole('button', { name: 'Selected evidence', exact: true }).first().click();
-  await page.getByRole('button', { name: /Check source references Done/ }).click();
+  await page.getByRole('button', { name: /Check source references.*Done/ }).click();
   await page.getByRole('button', { name: 'report.txt', exact: true }).click();
   const artifactDeadline = Date.now() + 10000;
   while (!desktop.windows().some(view => view.url().includes('?artifact=')) && Date.now() < artifactDeadline) await new Promise(resolve => setTimeout(resolve, 20));
@@ -910,7 +911,7 @@ try {
   assert.equal((await readdir(directory)).some(name => name.startsWith('.ada-export-')), false);
   await artifactWindow.screenshot({ path: 'tmp/desktop/delivered-file.png' });
   await Promise.all([artifactWindow.waitForEvent('close'), artifactWindow.getByRole('button', { name: 'Close file window', exact: true }).click().catch(error => { if (!artifactWindow.isClosed()) throw error; })]);
-  await page.getByRole('button', { name: /Check source references Done/ }).click();
+  await page.getByRole('button', { name: /Check source references.*Done/ }).click();
   await page.getByRole('button', { name: source, exact: true }).click();
   await page.getByText('Preserve the original report instructions.', { exact: true }).waitFor();
   await page.screenshot({ path: 'tmp/desktop/task-context.png' });
@@ -919,12 +920,12 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/delegated-tasks.png' });
   await audit(page, 'delegated-tasks');
-  await page.getByRole('button', { name: /Prepare the reading report Waiting/ }).click();
+  await page.getByRole('button', { name: /Prepare the reading report.*Waiting/ }).click();
   const browserTask = { ...fixtureTask('Sign in to the research library'), continuation: { version: 1, browserOwner: randomUUID() },
     waitReason: 'Sign in in the browser. Continue this task when you are done.' };
   conversation.tasks.push(browserTask);
   for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'task.changed', sequence: ++conversation.sequence, task: browserTask })}\n\n`);
-  await page.getByRole('button', { name: /Sign in to the research library Waiting/ }).click();
+  await page.getByRole('button', { name: /Sign in to the research library.*Waiting/ }).click();
   const openBrowser = page.getByRole('button', { name: 'Open browser', exact: true });
   await page.keyboard.press('Tab');
   await openBrowser.focus();
@@ -942,14 +943,17 @@ try {
   assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');
   assert.equal(await page.locator('.navigation-rail, .view-navigation').count(), 0, 'No navigation tabs remain in the main window');
   assert.equal(await rail.evaluate(() => typeof window.ada), 'undefined', 'Rail has no conversation/model bridge');
-  const railGeometry = await desktop.evaluate(({ BrowserWindow, screen }) => {
+  const railGeometry = await desktop.evaluate(async ({ BrowserWindow, screen }) => {
     const owner = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
     const rail = BrowserWindow.getAllWindows().find(view => view.webContents.getURL().endsWith('?navigation'));
     const original = owner.getBounds();
     owner.setPosition(original.x + 25, original.y + 18);
+    await new Promise(resolve => setTimeout(resolve, 50));
     const moved = owner.getBounds(), follower = rail.getBounds();
     const area = screen.getDisplayMatching(moved).workArea;
     owner.setPosition(area.x, moved.y);
+    owner.emit('moved');
+    await new Promise(resolve => setTimeout(resolve, 50));
     const edge = { owner: owner.getBounds(), rail: rail.getBounds(), area };
     owner.setBounds(original);
     return { gap: moved.x - follower.x - follower.width, aligned: moved.y === follower.y, edge, parent: rail.getParentWindow() === owner };

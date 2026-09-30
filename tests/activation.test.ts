@@ -36,6 +36,30 @@ test('activation selection preserves original evidence, deduplicates its receipt
   } finally { await f.close(); }
 });
 
+test('inspection receipts retain exact recursive identities without selecting them or interpreting prose', async () => {
+  const f = await fixture();
+  try {
+    const original = f.store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import', text: 'Private unrelated datum.' } });
+    const untouched = f.store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import', text: 'An independent datum.' } });
+    const priorId = randomUUID(); f.store.work.apply({ kind: 'start', taskId: priorId, commandId: randomUUID(), goal: 'Record a prior outcome.', model: 'fixture' });
+    const priorClaim = f.store.work.claim()!; f.store.work.advance(priorClaim, 'completed', {}, null);
+    const claim = start(f.store), offer = f.store.context.offer(claim.taskId, claim.revision);
+    const observed = { records: [{ recordId: original.recordId, revisionId: original.revisionId }], nested: { task: { id: priorId } },
+      prose: `Mention ${untouched.recordId}`, serializedProse: JSON.stringify({ recordId: untouched.recordId, revisionId: untouched.revisionId }) };
+    f.store.context.expose(claim, observed); f.store.context.expose(claim, observed);
+    const receipt = JSON.parse((f.observer.prepare('SELECT value FROM knowledge_offer WHERE offer_id=?').get(offer.id) as { value: string }).value).inspectionExposure;
+    assert.deepEqual(receipt, { records: [{ recordId: original.recordId, revisionId: original.revisionId }], taskIds: [priorId] });
+    assert.ok(!('inspectionExposure' in f.store.context.offered(offer.id)));
+    const activation = f.store.context.accept(claim.taskId, select(offer));
+    assert.ok(!activation.records.some(record => record.recordId === original.recordId));
+    f.store.context.offer(claim.taskId, claim.revision);
+    assert.ok(f.store.deletionPlan([original.recordId]).taskIds.includes(claim.taskId));
+    assert.ok(!f.store.deletionPlan([untouched.recordId]).taskIds.includes(claim.taskId));
+    f.store.work.apply({ kind: 'stop', commandId: randomUUID(), taskId: claim.taskId, revision: claim.revision });
+    assert.throws(() => f.store.context.expose(claim, observed), /Task intent changed/);
+  } finally { await f.close(); }
+});
+
 test('unprocessed imports remain usable as sources while stale interpretations still block dispatch', async () => {
   const f = await fixture();
   try {

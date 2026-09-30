@@ -110,19 +110,22 @@ export class ScheduleStore {
       return fired;
     })();
   }
-  eraseSources(recordIds: string[]) {
+  eraseSources(recordIds: string[], scheduleIds: string[] = []) {
     if (!Array.isArray(recordIds) || recordIds.some(id => !uuid(id))) invalid('Invalid schedule source erasure.');
+    if (!Array.isArray(scheduleIds) || scheduleIds.some(id => !uuid(id))) invalid('Invalid schedule erasure.');
     return this.db.transaction(() => {
       const now = this.clock().toISOString(), cancelled: string[] = [];
+      const affected = new Set(scheduleIds);
       for (const recordId of recordIds) {
         const rows = this.db.prepare(`SELECT s.schedule_id AS id FROM schedule s JOIN input_command c ON c.command_id=s.source_command_id
           JOIN knowledge_revision r ON r.revision_id=c.source_revision_id WHERE r.record_id=?`).all(recordId) as { id: string }[];
-        for (const { id } of rows) {
-          this.db.prepare("UPDATE schedule SET spec=json_set(spec,'$.text','Deleted context'),status='cancelled',next_due_at=NULL,revision=revision+1,updated_at=? WHERE schedule_id=?").run(now, id);
-          this.db.prepare("UPDATE schedule_occurrence SET text='Deleted context',acknowledged_at=coalesce(acknowledged_at,?) WHERE schedule_id=?").run(now, id);
-          this.db.prepare("UPDATE schedule_command SET receipt=json_set(receipt,'$.text','Deleted context') WHERE json_extract(receipt,'$.id')=?").run(id);
-          cancelled.push(id);
-        }
+        for (const { id } of rows) affected.add(id);
+      }
+      for (const id of affected) {
+        this.db.prepare("UPDATE schedule SET spec=json_set(spec,'$.text','Deleted context'),status='cancelled',next_due_at=NULL,revision=revision+1,updated_at=? WHERE schedule_id=?").run(now, id);
+        this.db.prepare("UPDATE schedule_occurrence SET text='Deleted context',acknowledged_at=coalesce(acknowledged_at,?) WHERE schedule_id=?").run(now, id);
+        this.db.prepare("UPDATE schedule_command SET receipt=json_set(receipt,'$.text','Deleted context') WHERE json_extract(receipt,'$.id')=?").run(id);
+        cancelled.push(id);
       }
       return cancelled;
     })();

@@ -16,7 +16,7 @@ export type Consequence = Evidence & (
 );
 export type Handling = {
   commandId: string; revision: number; status: 'pending' | 'interpreting' | 'handled' | 'needs_input' | 'failed';
-  consequences: Consequence[]; taskIds: string[]; knowledgeIds?: string[]; error?: string; deleted?: true;
+  consequences: Consequence[]; taskIds: string[]; knowledgeIds?: string[]; error?: string; deleted?: true; retryAt?: string;
 };
 export type HandlingEvent = { kind: 'input.handled'; sequence: number; handling: Handling };
 

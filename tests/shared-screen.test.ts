@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { Persistence } from '../apps/server/src/persistence.ts';
 import { ScreenTools } from '../apps/server/src/work/screen.ts';
 import { KnowledgeAssets } from '../apps/server/src/knowledge/assets.ts';
+import { finishKnowledgeErasure } from '../apps/server/src/knowledge/erasure.ts';
 
 const signal = () => new AbortController().signal;
 const selection = () => ({ id: randomUUID(), name: 'Disposable fixture', kind: 'window' as const, startedAt: new Date().toISOString() });
@@ -68,6 +69,9 @@ test('an admitted shared-screen tool retains source scope and exact image eviden
   const screens = new SharedScreen(), tools = new ScreenTools(undefined, undefined, screens), share = screens.start(selection());
   try {
     const task = randomUUID(), attempt = randomUUID();
+    const owner = randomUUID();
+    await persistence.accept({ version: 1, conversationId: 'main', commandId: owner, content: 'Inspect my shared fixture window.' });
+    await persistence.work('apply', { kind: 'start', commandId: randomUUID(), taskId: task, sourceCommandId: owner, goal: 'Inspect shared fixture.', model: 'fixture' });
     const waiting = screens.next(share.id, signal());
     const result = tools.execute(persistence, directory, task, attempt, 'observe_shared_screen', {}, signal(), async () => true);
     const request = await waiting; assert.ok(request); const supplied = frame(request); screens.deliver(supplied);
@@ -81,5 +85,12 @@ test('an admitted shared-screen tool retains source scope and exact image eviden
     await assert.rejects(tools.execute(persistence, directory, task, randomUUID(), 'screen_act', { observation: request.id, action: 'click', x: 0, y: 0 }, signal(), async () => true), /Observe the screen again/);
     const denied = await tools.execute(persistence, directory, task, randomUUID(), 'observe_shared_screen', {}, signal(), async () => false);
     assert.equal(denied.outcome, 'cancelled');
+    const source = await persistence.knowledge('input', owner); assert.ok(source);
+    const plan = await persistence.deletionPlan([source.source.recordId]), deletion = randomUUID();
+    assert.ok(plan.assetHashes.includes(retained.content.hash));
+    await persistence.eraseKnowledge(deletion, plan.roots, plan.fingerprint);
+    assert.deepEqual(await finishKnowledgeErasure(persistence, directory), [{ id: deletion, complete: true }]);
+    assert.equal(await persistence.knowledge('inspect', value.image.recordId), undefined);
+    await assert.rejects(new KnowledgeAssets(directory, persistence).read(retained.content.hash, retained.content.bytes));
   } finally { screens.close(); await persistence.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); await rm(directory, { recursive: true, force: true }); }
 });

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { join, resolve, relative, isAbsolute } from 'node:path';
-import { mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Persistence } from '../persistence.ts';
 import type { TaskClaim } from '../../../../packages/protocol/src/work.ts';
 import type { ToolkitBundle, ToolkitResponse } from '../../../../packages/protocol/src/toolkit.ts';
@@ -9,6 +8,7 @@ import { WorkspaceFiles } from '../work/files.ts';
 import { WindowsProcess, type ProcessOutcome } from '../work/process.ts';
 import contract from '../../../../resources/prompts/toolkit-development.md';
 import { validateManifest, validateInput, validateResponse, sameToolkitResponse } from './manifest.ts';
+import { createToolkitRun, removeToolkitRun } from './runs.ts';
 
 class ExecutionError extends Error {
   constructor(readonly execution: ProcessOutcome) { super(execution.error ?? 'Toolkit execution did not complete with a verifiable result.'); }
@@ -47,24 +47,27 @@ export class ToolkitPrograms {
     if (bundle.manifest.id !== release!.application || bundle.manifest.version !== release!.version) throw new Error('Toolkit artifact identity does not match its release.');
     return bundle;
   }
-  private async invoke(bundle: ToolkitBundle, input: { action: string; input: unknown; state: unknown; revision: number }, signal: AbortSignal, authorize: () => Promise<boolean>) {
+  private async invoke(taskId: string, attemptId: string, bundle: ToolkitBundle, input: { action: string; input: unknown; state: unknown; revision: number }, signal: AbortSignal, authorize: () => Promise<boolean>) {
     validateInput(bundle.manifest, input.action, input.input, input.state);
-    const root = resolve(this.directory, 'toolkit-runs'), path = join(root, randomUUID()), files = new WorkspaceFiles(path);
-    await mkdir(root, { recursive: true }); await files.initialize();
+    const run = await createToolkitRun(this.directory, taskId, attemptId), path = run.path, files = new WorkspaceFiles(path);
+    await files.initialize();
     let released = true;
     try {
       for (const file of bundle.files) await files.write(file.path, file.text, null, signal);
       const entry = await files.path(bundle.manifest.entry);
-      const result = await this.processes.run({ attempt: randomUUID(), executable: process.execPath, arguments: [entry], cwd: path,
-        input: Buffer.from(JSON.stringify({ protocol: 1, ...input })) }, signal, authorize);
+      released = false;
+      const result = await this.processes.run({ attempt: run.id, executable: process.execPath, arguments: [entry], cwd: path,
+        input: Buffer.from(JSON.stringify({ protocol: 1, ...input })) }, signal, authorize).catch(error => {
+          throw new ExecutionError({ outcome: 'uncertain', started: false, released: false, exitCode: null, stdout: '', stderr: '', outputBytes: 0, truncated: false,
+            error: error instanceof Error ? error.message : 'Toolkit process ownership is unknown.' });
+        });
       released = result.released;
       if (!result.released || result.outcome !== 'exited' || result.exitCode !== 0 || result.truncated) throw new ExecutionError(result);
       let value: unknown;
       try { value = JSON.parse(result.stdout); } catch { throw new Error('The toolkit must return one JSON response on stdout.'); }
       return validateResponse(bundle.manifest, input.action, value);
     } finally {
-      const within = relative(root, resolve(path));
-      if (released && within && !within.startsWith('..') && !isAbsolute(within)) await rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      if (released) await removeToolkitRun(this.directory, taskId, run.id);
     }
   }
   async execute(persistence: Persistence, claim: TaskClaim, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal) {
@@ -86,7 +89,7 @@ export class ToolkitPrograms {
         if (manifest.view && Buffer.byteLength(files.find(file => file.path === manifest.view!.entry)!.text) > 2_000_000) throw new Error('Bundle the application view into an HTML file smaller than 2 MB.');
         const checks: { name: string; actual: ToolkitResponse }[] = [];
         for (const check of manifest.checks) {
-          const actual = await this.invoke(bundle, { action: check.action, input: check.input, state: check.state, revision: 0 }, signal, authorize);
+          const actual = await this.invoke(claim.taskId, attemptId, bundle, { action: check.action, input: check.input, state: check.state, revision: 0 }, signal, authorize);
           if (!sameToolkitResponse(check.expected, actual)) throw new CheckError({ name: check.name, expected: check.expected, actual });
           checks.push({ name: check.name, actual });
         }
@@ -113,7 +116,7 @@ export class ToolkitPrograms {
         const state = await persistence.toolkit('state', args.application as string);
         if (!state || state.releaseId !== args.releaseId || state.revision !== args.expectedRevision) throw new Error('Application state changed. Read it again before issuing an action.');
         const bundle = await this.bundle(persistence, state.releaseId);
-        const response = await this.invoke(bundle, { action: args.action as string, input: args.input, state: state.state, revision: state.revision }, signal, authorize);
+        const response = await this.invoke(claim.taskId, attemptId, bundle, { action: args.action as string, input: args.input, state: state.state, revision: state.revision }, signal, authorize);
         signal.throwIfAborted();
         return await persistence.toolkit('commit', claim, attemptId, bundle.manifest, { releaseId: state.releaseId, revision: state.revision }, args.action as string, response);
       } else if (name === 'restore_toolkit') {

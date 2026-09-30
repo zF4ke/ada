@@ -46,6 +46,24 @@ test('sibling messages preserve ordered provenance, duplicate receipts and paren
   } finally { await f.close(); }
 });
 
+test('startup requeues legacy rate-limited work but preserves authentication blocks and owner Stop', async () => {
+  for (const [code, stop] of [['rate_limited', false], ['authentication', false], ['rate_limited', true]] as const) {
+    const f = await fixture();
+    try {
+      const task = f.work.apply(start('Wait for provider availability.'))[0]!, claim = f.work.claim()!;
+      const attempt = f.work.admit(claim, { ...operation(), adapter: 'model', effectKey: 'model:fixture' }, randomUUID()).attempt;
+      f.work.markSent(claim, attempt.id);
+      f.work.observe({ id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
+        result: { status: 'failed', startedAt: new Date().toISOString(), failure: { code, retryable: false, retryAfterMs: 200 } } });
+      f.work.advance(claim, 'waiting', { stage: 'model', step: 'fixture', blocked: true }, 'Provider unavailable.');
+      if (stop) f.work.apply(command(f.work.task(task.id)!, 'stop'));
+      assert.equal(f.work.recoverRateLimits(), code === 'rate_limited' && !stop ? 1 : 0);
+      assert.equal(f.work.task(task.id)?.status, stop ? 'stopped' : code === 'rate_limited' ? 'ready' : 'waiting');
+      if (code === 'rate_limited' && !stop) assert.ok(f.work.attempt(attempt.id)?.retryAt);
+    } finally { await f.close(); }
+  }
+});
+
 test('model operations can retry beyond three recorded connection failures', async () => {
   const f = await fixture();
   try {

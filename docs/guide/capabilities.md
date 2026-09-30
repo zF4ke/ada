@@ -1,6 +1,6 @@
 # Tools, screens and personal applications
 
-[Guide index](../../README.md) · [Complete tool reference](tool-reference.md)
+[Guide index](../../README.md) | [Complete tool reference](tool-reference.md)
 
 Ask for the outcome through chat. Ada chooses structured tools within a task, validates current intent and records their results. Tool availability is not a promise that every website, file format or native application will work.
 
@@ -9,6 +9,14 @@ Ask for the outcome through chat. Ada chooses structured tools within a task, va
 Ada can list, inspect, read and write task-workspace files, retain imported bytes, run shell commands and verify produced artifacts. Workspace operations check paths and identities. Shell execution is a powerful development capability, not a universal sandbox. Its owned process tree remains tied to task control.
 
 Example: "Create a CSV from these notes, check the row count, and give me the resulting file." A delivered artifact is associated with its task and retained identity. The artifact viewer does not execute arbitrary HTML as application code.
+
+## Installed skills
+
+Ada can use conventional `SKILL.md` packages through `list_skills` and `read_skill`. Discovery returns names, descriptions and exact installed identities. Ada reads the selected instructions and relevant references progressively. Skill bodies are not inserted into every model call.
+
+Packages installed through [skills.sh](https://skills.sh/docs/cli) work with their usual folders and links. You can ask Ada to use a named skill, or to install a specific package with its existing shell and npm tools. Installation runs on the server host. A client on another PC uses that server's library; its own skill folders are not transferred automatically.
+
+A skill can describe a workflow for a tool that is absent from Ada's current run. The skill does not supply that tool or change its permissions. Ada must use an available capability or build and verify the missing one when authorized. Installed instructions also remain subordinate to your request. See [skill installation and configuration](development.md#installed-skills) for folders and commands.
 
 ## Browser work
 
@@ -46,4 +54,4 @@ Open **Apps** for registered applications. Schemas support forms/actions and sta
 
 Restoring an app version preserves compatible newer app data and refuses an incompatible restoration. A successful tool build alone does not satisfy the original task; the parent must use and verify the capability.
 
-The suggested finance, book-reader and thesis apps are possibilities to build when needed, not preinstalled products. Remote machines and Tailscale deployment remain future rollout work.
+The suggested finance, book-reader and thesis apps are possibilities to build when needed, not preinstalled products. Install a client on another PC and pair it with a trusted server over Tailscale. Separate servers can sync knowledge; runnable tasks and personal toolkit applications stay on their host. See [devices and sync](../devices.md).

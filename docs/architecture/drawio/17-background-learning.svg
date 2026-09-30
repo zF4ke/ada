@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600" role="img" aria-labelledby="17-background-learning-title 17-background-learning-desc">
+<title id="17-background-learning-title">Learn from what happened</title>
+<desc id="17-background-learning-desc">Background reviews connect evidence and feedback without noisy routine reports. New evidence or feedback: Changes and outcomes create durable review triggers. Queue a background review: Owner work takes priority; the review has normal task controls. Select bounded evidence: Read current relevant records, not every memory. Check and relate claims: Look for contradictions, useful connections and scoped lessons. Retain supported learning: Preserve uncertainty, experience and exact evidence links. Report a material insight: A useful contradiction, question or connection appears in chat. Routine reviews stay quiet. Dismissing an insight does not erase its knowledge.</desc>
+<defs><marker id="17-background-learning-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M1 1L7 4L1 7" fill="none" stroke="#adb6bf" stroke-width="1.2"/></marker></defs>
+<rect width="960" height="600" fill="#090b0c"/>
+<text x="40" y="64" fill="#e5e9ed" font-family="Segoe UI,Arial,sans-serif" font-size="32" font-weight="600">Learn from what happened</text>
+<text x="40" y="100" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">Background reviews connect evidence and feedback without noisy routine reports.</text>
+<path d="M304 236 L348 236" fill="none" stroke="#adb6bf" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#17-background-learning-arrow)"/>
+<path d="M612 236 L656 236" fill="none" stroke="#adb6bf" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#17-background-learning-arrow)"/>
+<path d="M788 308 L788 384" fill="none" stroke="#adb6bf" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#17-background-learning-arrow)"/>
+<path d="M656 456 L612 456" fill="none" stroke="#adb6bf" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#17-background-learning-arrow)"/>
+<path d="M348 456 L304 456" fill="none" stroke="#adb6bf" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#17-background-learning-arrow)"/>
+<g data-node="0"><rect x="40" y="164" width="264" height="144" rx="10" fill="#111416" stroke="#3e484d"/>
+<text x="60" y="198" fill="#e5e9ed" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600">New evidence or</text>
+<text x="60" y="223" fill="#e5e9ed" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600">feedback</text>
+<text x="60" y="252" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">Changes and outcomes create</text>
+<text x="60" y="273" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">durable review triggers.</text>
+</g>
+<g data-node="1"><rect x="348" y="164" width="264" height="144" rx="10" fill="#111416" stroke="#3e484d"/>
+<text x="368" y="198" fill="#e5e9ed" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600">Queue a background</text>
+<text x="368" y="223" fill="#e5e9ed" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600">review</text>
+<text x="368" y="252" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">Owner work takes priority;</text>
+<text x="368" y="273" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">the review has normal task</text>
+<text x="368" y="294" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">controls.</text>
+</g>
+<g data-node="2"><rect x="656" y="164" width="264" height="144" rx="10" fill="#111416" stroke="#3e484d"/>
+<text x="676" y="198" fill="#e5e9ed" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600">Select bounded evidence</text>
+<text x="676" y="240" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">Read current relevant</text>
+<text x="676" y="261" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">records, not every memory.</text>
+</g>
+<g data-node="3"><rect x="656" y="384" width="264" height="144" rx="10" fill="#14251f" stroke="#9ed6c6"/>
+<text x="676" y="418" fill="#e5e9ed" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600">Check and relate claims</text>
+<text x="676" y="460" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">Look for contradictions,</text>
+<text x="676" y="481" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">useful connections and</text>
+<text x="676" y="502" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">scoped lessons.</text>
+</g>
+<g data-node="4"><rect x="348" y="384" width="264" height="144" rx="10" fill="#101715" stroke="#3e484d"/>
+<text x="368" y="418" fill="#e5e9ed" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600">Retain supported</text>
+<text x="368" y="443" fill="#e5e9ed" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600">learning</text>
+<text x="368" y="472" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">Preserve uncertainty,</text>
+<text x="368" y="493" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">experience and exact</text>
+<text x="368" y="514" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">evidence links.</text>
+</g>
+<g data-node="5"><rect x="40" y="384" width="264" height="144" rx="10" fill="#111416" stroke="#3e484d"/>
+<text x="60" y="418" fill="#e5e9ed" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600">Report a material</text>
+<text x="60" y="443" fill="#e5e9ed" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600">insight</text>
+<text x="60" y="472" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">A useful contradiction,</text>
+<text x="60" y="493" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">question or connection</text>
+<text x="60" y="514" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">appears in chat.</text>
+</g>
+<path d="M40 552H920" stroke="#3e484d"/>
+<text x="40" y="576" fill="#adb6bf" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Routine reviews stay quiet. Dismissing an insight does not erase its knowledge.</text>
+</svg>

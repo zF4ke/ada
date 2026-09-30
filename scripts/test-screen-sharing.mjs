@@ -96,6 +96,19 @@ try {
   await new Promise(resolve => setTimeout(resolve, 1200));
   const still = await screens.observe(new AbortController().signal);
   assert.ok(still.frame.jpeg.length > 0, 'An unchanged screen can still provide a current frame');
+  if (process.argv.includes('--lifecycle')) {
+    await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.getTitle() === 'Ada capture fixture').setSize(560, 360));
+    await page.waitForTimeout(350);
+    const resized = await screens.observe(new AbortController().signal);
+    assert.notEqual(resized.frame.width / resized.frame.height, still.frame.width / still.frame.height, 'A selected source resize produces the updated aspect ratio');
+    await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.getTitle() === 'Ada capture fixture').minimize());
+    await page.waitForTimeout(350);
+    await assert.rejects(screens.observe(new AbortController().signal), /unavailable|No screen|sharing/i, 'A minimized source does not masquerade as a fresh visible capture');
+    await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.getTitle() === 'Ada capture fixture').restore());
+    await page.waitForTimeout(350);
+    const restoredSource = await screens.observe(new AbortController().signal);
+    assert.ok(restoredSource.frame.jpeg.length > 0, 'Restoring the same source makes fresh observation available');
+  }
   const beforeHistory = frames;
   for (const color of ['#c82828', '#285ac8', '#ffffff']) {
     await desktop.evaluate(async ({ BrowserWindow }, color) => { await BrowserWindow.getAllWindows().find(window => window.getTitle() === 'Ada capture fixture').webContents.executeJavaScript(`document.body.style.background=${JSON.stringify(color)}`); }, color);

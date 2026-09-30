@@ -200,6 +200,81 @@ test('history pages both sides of an older request so retry context includes lat
   } finally { store.close(); await cleanup(dir); }
 });
 
+test('rate-limited intake persists Retry-After across restart and retries the same selected route automatically', async () => {
+  const dir = await directory(); let persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
+  const source = input('Keep the audit exception as a separate note.');
+  const calls: { at: number; model: string }[] = [];
+  const models = {
+    state: () => ({ configured: true, configuration: defaultConfiguration(), catalog: [], embeddingMetadata: null, liveVerified: [] }),
+    attempt: async () => undefined,
+    invoke: async (raw: unknown): Promise<ModelAttempt> => {
+      const request = parseModelRequest(raw); calls.push({ at: Date.now(), model: request.model });
+      if (calls.length === 1) return { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: 'failed', text: '',
+        usage: { inputTokens: 0, outputTokens: 0, cost: 0, accounting: 'observed' }, failure: { code: 'rate_limited', retryable: false, retryAfterMs: 650 } };
+      const tool = { id: randomUUID(), name: 'interpret_input', arguments: { consequences: [{ kind: 'note', meaning: source.content, ...evidence(source.content) }] } };
+      return { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: 'complete', text: '',
+        usage: { inputTokens: 1, outputTokens: 1, cost: 0, accounting: 'observed' }, tools: [tool],
+        continuation: { role: 'assistant', content: null, tool_calls: [{ id: tool.id, type: 'function', function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } }] } };
+    },
+  };
+  let interpreter = new ConversationInterpreter(persistence, models, { refresh: async () => {} }, undefined, undefined, () => 5);
+  try {
+    await persistence.accept(source); interpreter.kick();
+    await until(async () => Boolean((await persistence.interpretation('get', source.commandId))?.retryAt));
+    const retryAt = (await persistence.interpretation('get', source.commandId))!.retryAt!;
+    assert.equal(calls.length, 1); assert.equal((await persistence.knowledge('input', source.commandId))?.interpretations.length, 0);
+    await interpreter.close(); await persistence.close();
+    persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
+    interpreter = new ConversationInterpreter(persistence, models, { refresh: async () => {} }, undefined, undefined, () => 5);
+    interpreter.kick(); await until(async () => (await persistence.interpretation('get', source.commandId))?.status === 'handled');
+    assert.equal(calls.length, 2); assert.ok(calls[1]!.at >= Date.parse(retryAt)); assert.equal(calls[1]!.model, calls[0]!.model);
+    assert.equal((await persistence.interpretation('get', source.commandId))?.retryAt, undefined);
+  } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
+});
+
+test('rate limits without guidance wait automatically while permanent authentication remains actionable', async () => {
+  for (const code of ['rate_limited', 'authentication']) {
+    const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
+    const source = input('Retain this input until its route is available.'); let calls = 0;
+    const models = {
+      state: () => ({ configured: true, configuration: defaultConfiguration(), catalog: [], embeddingMetadata: null, liveVerified: [] }), attempt: async () => undefined,
+      invoke: async (raw: unknown): Promise<ModelAttempt> => { const request = parseModelRequest(raw); calls++; return {
+        id: request.id, model: request.model, startedAt: new Date().toISOString(), status: 'failed', text: '', error: code === 'authentication' ? 'Check the account login.' : 'Limited.',
+        usage: { inputTokens: 0, outputTokens: 0, cost: 0, accounting: 'observed' }, failure: { code, retryable: false } }; },
+    };
+    const interpreter = new ConversationInterpreter(persistence, models, { refresh: async () => {} }, undefined, undefined, () => 5);
+    try {
+      await persistence.accept(source); interpreter.kick();
+      await until(async () => code === 'rate_limited' ? Boolean((await persistence.interpretation('get', source.commandId))?.retryAt) : (await persistence.interpretation('get', source.commandId))?.status === 'failed');
+      const value = (await persistence.interpretation('get', source.commandId))!;
+      if (code === 'rate_limited') { assert.equal(value.status, 'interpreting'); assert.ok(Date.parse(value.retryAt!) > Date.now() + 55000); }
+      else { assert.equal(value.retryAt, undefined); assert.match(value.error!, /account login/); }
+      assert.equal(calls, 1);
+    } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
+  }
+});
+
+test('startup recovers old terminal rate limits from model evidence while retaining authentication failures', async () => {
+  const dir = await directory(), path = join(dir, 'ada.sqlite'); let store = new ConversationStore(path);
+  const ids: Record<string, string> = {}, endedAt = new Date().toISOString();
+  try {
+    for (const code of ['rate_limited', 'authentication']) {
+      const source = input(`Retain ${code} fixture.`), prepared = request(); ids[code] = source.commandId;
+      store.accept(source); store.interpretation.prepare(source.commandId, prepared);
+      const result: ModelAttempt = { id: prepared.id, model: prepared.model, startedAt: endedAt, endedAt, status: 'failed', text: '',
+        usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' }, failure: { code, retryable: false, retryAfterMs: 10000 } };
+      store.beginModelAttempt(result, prepared.id); store.interpretation.fail(source.commandId, prepared.id, 'Provider refused this attempt.');
+    }
+    store.close(); store = new ConversationStore(path);
+    assert.equal(store.interpretation.recoverConflicts(), 1);
+    assert.equal(store.interpretation.get(ids.rate_limited!)?.status, 'pending');
+    assert.equal(Date.parse(store.interpretation.get(ids.rate_limited!)!.retryAt!), Date.parse(endedAt) + 10000);
+    assert.equal(store.interpretation.get(ids.authentication!)?.status, 'failed');
+    assert.equal(store.interpretation.recoverConflicts(), 0);
+    assert.equal(store.knowledge.input(ids.rate_limited!)?.interpretations.length, 0);
+  } finally { store.close(); await cleanup(dir); }
+});
+
 test('fresh interpretation supplies the original receipt timestamp and a separate current clock', async () => {
   const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
   const source = input('My own list for Friday: call Mira.');
@@ -230,6 +305,36 @@ test('fresh interpretation supplies the original receipt timestamp and a separat
     assert.match(system, /prompt files in its source/i);
     assert.match(system, /core tool definitions/i);
     assert.match(system, /do not invent a secrecy rule/i);
+    assert.equal((await persistence.work('snapshot')).tasks.length, 0);
+  } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
+});
+
+test('mixed interpretation and retrieval retries automatically without committing either partial consequence', async () => {
+  const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
+  const source = input('I liked compact checklists for my own observatory work. This feedback is only about routine handovers. Just saving it.');
+  let calls = 0;
+  const models = {
+    state: () => ({ configured: true, configuration: defaultConfiguration(), catalog: [], embeddingMetadata: null, liveVerified: [] }),
+    attempt: async () => undefined,
+    invoke: async (raw: unknown): Promise<ModelAttempt> => {
+      const request = parseModelRequest(raw); calls++;
+      if (calls === 2) {
+        assert.equal((await persistence.knowledge('input', source.commandId))?.interpretations.length, 0);
+        assert.ok(request.messages.some(message => String(message.content).includes('mixed-interpretation-and-retrieval')));
+      }
+      const tool = { id: randomUUID(), name: 'interpret_input', arguments: { consequences: [{ kind: 'note', meaning: source.content, ...evidence(source.content) }] } };
+      const tools = calls === 1 ? [tool, { id: randomUUID(), name: 'search_knowledge', arguments: { query: 'observatory', directIds: [] } }] : [tool];
+      return { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: 'complete', text: '',
+        usage: { inputTokens: 1, outputTokens: 1, cost: 0, accounting: 'observed' }, tools,
+        continuation: { role: 'assistant', content: null, tool_calls: tools.map(item => ({ id: item.id, type: 'function', function: { name: item.name, arguments: JSON.stringify(item.arguments) } })) } };
+    },
+  };
+  const interpreter = new ConversationInterpreter(persistence, models, { refresh: async () => {} });
+  try {
+    await persistence.accept(source); interpreter.kick();
+    await until(async () => (await persistence.interpretation('get', source.commandId))?.status === 'handled');
+    assert.equal(calls, 2);
+    assert.equal((await persistence.knowledge('input', source.commandId))?.interpretations.length, 1);
     assert.equal((await persistence.work('snapshot')).tasks.length, 0);
   } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
 });

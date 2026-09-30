@@ -1,0 +1,16 @@
+{
+  "reverse": [
+    "DROP TABLE memory_insight_receipt",
+    "DROP TABLE memory_insight_reference",
+    "DROP TABLE memory_insight"
+  ],
+  "to": 19,
+  "from": 18,
+  "forward": [
+    "CREATE TABLE memory_insight (\n  sequence INTEGER PRIMARY KEY AUTOINCREMENT,\n  insight_id TEXT NOT NULL UNIQUE,\n  task_id TEXT NOT NULL REFERENCES task(task_id),\n  kind TEXT NOT NULL CHECK(kind IN ('contradiction','question','connection')),\n  text TEXT NOT NULL,\n  fingerprint TEXT NOT NULL UNIQUE,\n  created_at TEXT NOT NULL\n)",
+    "CREATE TABLE memory_insight_reference (\n  insight_id TEXT NOT NULL REFERENCES memory_insight(insight_id) ON DELETE CASCADE,\n  role TEXT NOT NULL CHECK(role IN ('evidence','trigger')),\n  record_id TEXT NOT NULL REFERENCES knowledge_record(record_id),\n  revision_id TEXT NOT NULL REFERENCES knowledge_revision(revision_id),\n  PRIMARY KEY(insight_id,role,record_id)\n)",
+    "CREATE INDEX memory_insight_record ON memory_insight_reference(record_id,insight_id)",
+    "CREATE TABLE memory_insight_receipt (\n  insight_id TEXT NOT NULL REFERENCES memory_insight(insight_id) ON DELETE CASCADE,\n  client_id TEXT NOT NULL,\n  kind TEXT NOT NULL CHECK(kind IN ('notified','dismissed')),\n  created_at TEXT NOT NULL,\n  PRIMARY KEY(insight_id,client_id,kind)\n)"
+  ],
+  "version": 1
+}

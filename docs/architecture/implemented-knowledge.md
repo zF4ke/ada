@@ -1,6 +1,6 @@
 # Implemented knowledge records
 
-Ada retains original sources and derived understanding in one revisioned SQLite store. This implements the record and transaction contracts of #24. Conversation and task tools can now propose typed revisions. Retrieval and correction admission are connected; live semantic quality and experience learning remain unfinished.
+Ada retains original sources and derived understanding in one revisioned SQLite store. Conversation, task tools and bounded automatic reviews can propose typed revisions. Retrieval, delayed feedback, reversible consolidation and owner graph inspection are connected. Live semantic quality varies by route; the [critical evaluation report](../research/2026-09-30-critical-memory-evaluation.md) records successes and failures separately.
 
 ## Records and evidence
 

@@ -12,4 +12,4 @@ Imported and observed sources remain usable while intake processing is pending. 
 
 Validation covers atomic completion, partial delayed feedback, unchanged unrelated choices, shared provenance, withholding deleted evidence, and using imported sources while rejecting stale interpretations. These checks establish storage and execution behavior. They do not establish the quality of a model's causal judgments or transfer to a new context.
 
-Consolidation, contextual transfer evaluation, owner-facing graph inspection, and a complete deletion lifecycle remain separate work. No popularity score or automatic competence reward is introduced here.
+Consolidation, contextual transfer evaluation, owner graph inspection and linked deletion are now implemented. See [the original plan status](original-plan-status.md) for their contracts and evidence. No popularity score or automatic competence reward is introduced here.

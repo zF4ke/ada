@@ -9,10 +9,12 @@ import type { KnowledgeStore } from '../knowledge/store.ts';
 import type { KnowledgeChange } from '../../../../packages/protocol/src/knowledge.ts';
 import { interpretKnowledge } from './knowledge.ts';
 import type { ScheduleStore } from '../scheduling/store.ts';
+import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
+import { modelRetryDelay } from '../models/retry.ts';
 
-export type InterpretationJob = { commandId: string; content: string; receivedAt: string; sourceRevisionId: string; targetId: string | null; attemptId: string | null; attemptNumber: number; request: ModelRequest | null };
+export type InterpretationJob = { commandId: string; content: string; receivedAt: string; sourceRevisionId: string; targetId: string | null; attemptId: string | null; attemptNumber: number; request: ModelRequest | null; retryAt?: string | null };
 const inputQuery = `SELECT c.command_id AS commandId,c.received_at AS receivedAt,c.source_revision_id AS sourceRevisionId,p.inline_text AS content,
-  h.explicit_task_id AS targetId,h.attempt_id AS attemptId,a.request,
+  h.explicit_task_id AS targetId,h.attempt_id AS attemptId,a.request,json_extract(h.value,'$.retryAt') AS retryAt,
   (SELECT count(*) FROM interpretation_attempt ia WHERE ia.command_id=c.command_id) AS attemptNumber FROM input_handling h JOIN input_command c USING(command_id)
   JOIN knowledge_revision r ON r.revision_id=c.source_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
   LEFT JOIN interpretation_attempt a ON a.attempt_id=h.attempt_id`;
@@ -38,6 +40,7 @@ export class InterpretationStore {
     if (!prior) throw new CommandError('conflict', 'Unknown interpretation.');
     const next = { ...prior, ...patch, revision: prior.revision + 1 };
     if (next.error === undefined) delete next.error;
+    if (next.retryAt === undefined) delete next.retryAt;
     this.db.prepare('UPDATE input_handling SET revision=?,status=?,value=? WHERE command_id=?').run(next.revision, next.status, JSON.stringify(next), commandId);
     this.db.prepare('UPDATE input_command SET handling=? WHERE command_id=?').run(next.status, commandId);
     this.db.prepare("INSERT INTO client_event(event_id,conversation_id,command_id,kind,value,committed_at) VALUES(?,'main',?,'input.handled',?,?)")
@@ -50,7 +53,7 @@ export class InterpretationStore {
       if (!next || next.commandId !== commandId || next.attemptId) throw new CommandError('conflict', 'Input interpretation changed.');
       this.db.prepare("INSERT INTO interpretation_attempt VALUES(?,?,?,'prepared',NULL,NULL,?)").run(request.id, commandId, JSON.stringify(request), new Date().toISOString());
       this.db.prepare('UPDATE input_handling SET attempt_id=? WHERE command_id=?').run(request.id, commandId);
-      this.change(commandId, { status: 'interpreting', error: undefined });
+      this.change(commandId, { status: 'interpreting', error: undefined, retryAt: undefined });
       return { ...next, attemptId: request.id, request };
     })();
   }
@@ -59,22 +62,29 @@ export class InterpretationStore {
       const active = this.db.prepare("SELECT 1 FROM input_handling WHERE command_id=? AND attempt_id=? AND status='interpreting'").get(commandId, attemptId);
       if (!active) return this.get(commandId);
       this.db.prepare("UPDATE interpretation_attempt SET status='failed',error=? WHERE attempt_id=?").run(error, attemptId);
-      return this.change(commandId, { status: 'failed', error });
+      return this.change(commandId, { status: 'failed', error, retryAt: undefined });
     })();
   }
-  retry(commandId: string) {
+  retry(commandId: string, retryAt?: string) {
     return this.db.transaction(() => {
       const prior = this.get(commandId);
       if (!prior || prior.status !== 'failed' || prior.deleted) throw new CommandError('conflict', 'Only retained failed interpretation can be retried.');
       this.db.prepare('UPDATE input_handling SET attempt_id=NULL WHERE command_id=?').run(commandId);
-      return this.change(commandId, { status: 'pending', error: undefined });
+      return this.change(commandId, { status: 'pending', error: undefined, retryAt });
     })();
   }
   recoverConflicts() {
     return this.db.transaction(() => {
-      const rows = this.db.prepare("SELECT command_id AS id FROM input_handling WHERE status='failed' AND json_extract(value,'$.error')=? AND coalesce(json_extract(value,'$.deleted'),0)=0")
-        .all('The task changed while Ada was interpreting this message. Retry with the current task state.') as { id: string }[];
-      for (const row of rows) this.retry(row.id);
+      const rows = this.db.prepare(`SELECT h.command_id AS id,m.value AS model FROM input_handling h LEFT JOIN model_attempt m ON m.attempt_id=h.attempt_id
+        WHERE h.status='failed' AND coalesce(json_extract(h.value,'$.deleted'),0)=0 AND
+        (json_extract(h.value,'$.error')=? OR json_extract(m.value,'$.failure.code')='rate_limited')`)
+        .all('The task changed while Ada was interpreting this message. Retry with the current task state.') as { id: string; model: string | null }[];
+      for (const row of rows) {
+        const model = row.model ? JSON.parse(row.model) as ModelAttempt : undefined;
+        const retryAt = model?.failure?.code === 'rate_limited' ? new Date(Math.max(Date.now(),
+          Date.parse(model.endedAt ?? model.startedAt) + modelRetryDelay(model.failure, 500))).toISOString() : undefined;
+        this.retry(row.id, retryAt);
+      }
       return rows.length;
     })();
   }
@@ -84,7 +94,7 @@ export class InterpretationStore {
       if (!active) return false;
       this.db.prepare("UPDATE interpretation_attempt SET status='continued' WHERE attempt_id=?").run(attemptId);
       this.db.prepare('UPDATE input_handling SET attempt_id=NULL WHERE command_id=?').run(commandId);
-      this.change(commandId, { status: 'pending', error: undefined });
+      this.change(commandId, { status: 'pending', error: undefined, retryAt: undefined });
       return true;
     })();
   }
@@ -101,14 +111,16 @@ export class InterpretationStore {
     return { items: items.slice(0, 12).map(item => ({ ...item, handling: item.handling ? JSON.parse(item.handling) as Handling : null })),
       direction, nextCursor: items.length > 12 ? items[11]!.sequence : null };
   }
-  continue(commandId: string, attemptId: string, request: ModelRequest) {
+  continue(commandId: string, attemptId: string, request: ModelRequest, retryAt?: string) {
     return this.db.transaction(() => {
       const job = this.next();
       if (!job || job.commandId !== commandId || job.attemptId !== attemptId) throw new CommandError('conflict', 'The interpretation is no longer current.');
       this.db.prepare("UPDATE interpretation_attempt SET status='continued' WHERE attempt_id=?").run(attemptId);
       this.db.prepare("INSERT INTO interpretation_attempt VALUES(?,?,?,'prepared',NULL,NULL,?)").run(request.id, commandId, JSON.stringify(request), new Date().toISOString());
       this.db.prepare('UPDATE input_handling SET attempt_id=? WHERE command_id=?').run(request.id, commandId);
-      return { ...job, attemptId: request.id, request };
+      if (retryAt !== undefined && !Number.isFinite(Date.parse(retryAt))) throw new CommandError('invalid_input', 'Invalid interpretation retry time.');
+      if (retryAt || this.get(commandId)?.retryAt) this.change(commandId, { retryAt });
+      return { ...job, attemptId: request.id, request, retryAt };
     })();
   }
   commit(commandId: string, attemptId: string, raw: unknown, proposedKnowledge?: unknown): Handling {
@@ -167,7 +179,7 @@ export class InterpretationStore {
       }
       this.db.prepare("UPDATE interpretation_attempt SET status='committed',proposal=? WHERE attempt_id=?").run(proposal, attemptId);
       return this.change(commandId, { status: consequences.some(item => item.kind === 'clarify' || item.kind === 'hold') ? 'needs_input' : 'handled', consequences, taskIds: [...new Set(taskIds)],
-        knowledgeIds: changes.map(change => change.recordId), error: undefined });
+        knowledgeIds: changes.map(change => change.recordId), error: undefined, retryAt: undefined });
     })();
   }
 }

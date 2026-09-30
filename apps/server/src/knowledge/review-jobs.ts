@@ -6,7 +6,7 @@ import type { WorkStore } from '../work/store.ts';
 
 export const memoryReviewAdapters = new Set(['model', 'select_knowledge', 'search_knowledge', 'inspect_knowledge',
   'inspect_knowledge_evidence', 'inspect_task_experience', 'inspect_knowledge_processing', 'revise_knowledge',
-  'consolidate_knowledge', 'read_task_history', 'compact_task_context', 'finish_task']);
+  'consolidate_knowledge', 'report_memory_insight', 'read_task_history', 'compact_task_context', 'finish_task']);
 type Seed = { recordId: string; revisionId: string; sequence: number; reason: 'changed-source' | 'import' | 'feedback' | 'outcome'; text: string };
 
 /** Create bounded, durable review work from new evidence, without turning its contents into commands. */

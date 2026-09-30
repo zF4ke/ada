@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { CommandError, parseInput, type InputAcceptedEvent, type ConversationEvent, type InputCommand, type RuntimeInfo, type Snapshot } from '../../../packages/protocol/src/index.ts';
 import type { ModelAttempt, ModelConfiguration } from '../../../packages/protocol/src/models.ts';
 import { WorkStore } from './work/store.ts';
+import { desktopTaskSnapshot, presentTask } from './work/presentation.ts';
 import { InterpretationStore } from './conversation/store.ts';
 import { KnowledgeStore } from './knowledge/store.ts';
 import { KnowledgeSearch } from './knowledge/search.ts';
@@ -21,6 +22,7 @@ import { KnowledgeTransfer } from './knowledge/transfer.ts';
 import { AccountingStore } from './models/accounting-store.ts';
 import { MemoryReviewJobs } from './knowledge/review-jobs.ts';
 import { ScheduleStore } from './scheduling/store.ts';
+import { MemoryInsights } from './knowledge/insights.ts';
 
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const eventQuery = `SELECT e.sequence, c.command_id AS commandId, c.received_at AS receivedAt,
@@ -50,6 +52,7 @@ export class ConversationStore {
   readonly accounting: AccountingStore;
   readonly reviews: MemoryReviewJobs;
   readonly schedules: ScheduleStore;
+  readonly insights: MemoryInsights;
 
   constructor(path: string, migration = readFileSync(join(__dirname, 'migration.sql'), 'utf8')) {
     this.database = new Database(path);
@@ -71,7 +74,7 @@ export class ConversationStore {
         throw new Error('The loaded storage engine does not match the verified runtime.');
       }
       const version = Number(this.database.pragma('user_version', { simple: true }));
-      if (version > 18) throw new Error('This database requires a newer Ada version.');
+      if (version > 19) throw new Error('This database requires a newer Ada version.');
       if (version === 0) this.database.transaction(() => {
         this.database.exec(migration);
         this.database.prepare('INSERT INTO schema_version VALUES (1,?)').run(new Date().toISOString());
@@ -173,6 +176,12 @@ export class ConversationStore {
         this.database.prepare('INSERT INTO schema_version VALUES (18,?)').run(new Date().toISOString());
       })();
       this.schedules = new ScheduleStore(this.database, this.work);
+      if (version < 19) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-19.sql'), 'utf8'));
+        this.database.pragma('user_version = 19');
+        this.database.prepare('INSERT INTO schema_version VALUES (19,?)').run(new Date().toISOString());
+      })();
+      this.insights = new MemoryInsights(this.database, this.knowledge, this.context, this.work);
       this.accounting = new AccountingStore(this.database);
       this.indexing = new KnowledgeIndex(this.database, this.search);
       this.interpretation = new InterpretationStore(this.database, this.work, this.knowledge, this.schedules);
@@ -210,18 +219,18 @@ export class ConversationStore {
         const handling = (this.database.prepare('SELECT value FROM input_handling WHERE command_id IN (SELECT value FROM json_each(?)) ORDER BY rowid')
           .all(JSON.stringify(messages.map(message => message.commandId))) as { value: string }[]).map(row => JSON.parse(row.value));
         const sequence = (this.database.prepare('SELECT coalesce(max(sequence),0) AS n FROM client_event').get() as { n: number }).n;
-        return { version: 1, sequence, messages, handling, ...(page.before === undefined ? { tasks: this.work.snapshot(false).tasks } : {}), history: { olderCursor: more ? messages[0]!.sequence : null, pageSize: page.limit } };
+        return { version: 1, sequence, messages, handling, ...(page.before === undefined ? { tasks: this.desktopTasks().tasks } : {}), history: { olderCursor: more ? messages[0]!.sequence : null, pageSize: page.limit } };
       }
       const messages = this.database.prepare(`${eventQuery} WHERE e.kind='input.accepted' AND p.deleted_at IS NULL ORDER BY e.sequence`).all() as InputAcceptedEvent[];
       const deletedInputs = (this.database.prepare(`${eventQuery} WHERE e.kind='input.accepted' AND p.deleted_at IS NOT NULL`).all() as InputAcceptedEvent[]).map(row => row.commandId);
       const sequence = (this.database.prepare('SELECT coalesce(max(sequence),0) AS n FROM client_event').get() as { n: number }).n;
-      return { version: 1, sequence, messages: messages.map(decodeInput), tasks: this.work.snapshot(false).tasks, handling: this.interpretation.snapshot(), ...(deletedInputs.length ? { deletedInputs } : {}) };
+      return { version: 1, sequence, messages: messages.map(decodeInput), tasks: this.desktopTasks().tasks, handling: this.interpretation.snapshot(), ...(deletedInputs.length ? { deletedInputs } : {}) };
     })();
   }
   events(after: number): ConversationEvent[] {
     const rows = this.database.prepare(`SELECT e.sequence,e.kind,e.command_id AS commandId,coalesce(t.value,e.value) AS value FROM client_event e
       LEFT JOIN task_transition t ON t.sequence=e.task_event_sequence WHERE e.sequence>? ORDER BY e.sequence LIMIT 100`).all(after) as { sequence: number; kind: string; commandId: string | null; value: string | null }[];
-    return rows.map(row => row.kind === 'task.changed' ? { kind: 'task.changed', sequence: row.sequence, task: JSON.parse(row.value!) } :
+    return rows.map(row => row.kind === 'task.changed' ? { kind: 'task.changed', sequence: row.sequence, task: presentTask(JSON.parse(row.value!)) } :
       row.kind === 'input.handled' ? { kind: 'input.handled', sequence: row.sequence, handling: JSON.parse(row.value!) } :
       this.acceptedEvent('e.sequence=?', row.sequence));
   }
@@ -300,10 +309,12 @@ export class ConversationStore {
   eraseKnowledge(id: string, roots: string[], fingerprint: string) {
     return this.database.transaction(() => {
       const plan = new KnowledgeDeletion(this.database).erase(id, roots, fingerprint, this.work);
-      this.schedules.eraseSources(plan.records.map(record => record.recordId));
+      this.schedules.eraseSources(plan.records.map(record => record.recordId), plan.scheduleIds);
       return plan;
     })();
   }
+  desktopTasks() { return desktopTaskSnapshot(this.database); }
+  eventSequence() { return (this.database.prepare('SELECT coalesce(max(sequence),0) AS n FROM client_event').get() as { n: number }).n; }
   pendingDeletionFiles() { return new KnowledgeDeletion(this.database).pendingFiles(); }
   finishDeletionFiles(id: string, error: string | null) { return new KnowledgeDeletion(this.database).finishFiles(id, error); }
   close() { this.database.close(); }

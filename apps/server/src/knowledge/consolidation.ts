@@ -7,13 +7,15 @@ import { knowledgeContentSchema } from './content.ts';
 
 const uuid = { type: 'string', pattern: '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$' };
 const reference = { type: 'object', additionalProperties: false, properties: { recordId: uuid, revisionId: uuid }, required: ['recordId', 'revisionId'] };
+const interpretation = { oneOf: knowledgeContentSchema.oneOf.slice(0, 2) };
 export const consolidationSchema = { type: 'object', oneOf: [
   { type: 'object', additionalProperties: false, properties: { action: { const: 'merge' }, records: { type: 'array', minItems: 2, maxItems: 20, items: reference },
-    content: knowledgeContentSchema.oneOf[0], rationale: { type: 'string', minLength: 1, maxLength: 64000 } }, required: ['action', 'records', 'content', 'rationale'] },
+    content: interpretation, rationale: { type: 'string', minLength: 1, maxLength: 64000 } }, required: ['action', 'records', 'content', 'rationale'] },
   { type: 'object', additionalProperties: false, properties: { action: { const: 'undo' }, recordId: uuid, revisionId: uuid,
     rationale: { type: 'string', minLength: 1, maxLength: 64000 } }, required: ['action', 'recordId', 'revisionId', 'rationale'] },
 ] };
-type Request = { action: 'merge'; records: { recordId: string; revisionId: string }[]; content: Extract<KnowledgeContent, { kind: 'statement' }>; rationale: string }
+type Interpretation = Extract<KnowledgeContent, { kind: 'statement' | 'relationship' }>;
+type Request = { action: 'merge'; records: { recordId: string; revisionId: string }[]; content: Interpretation; rationale: string }
   | { action: 'undo'; recordId: string; revisionId: string; rationale: string };
 const validate = new Ajv({ strict: true }).compile(consolidationSchema);
 export function validateConsolidation(request: unknown): asserts request is Request {
@@ -22,7 +24,7 @@ export function validateConsolidation(request: unknown): asserts request is Requ
 const invalid = (message: string): never => { throw new CommandError('invalid_input', message); };
 const conflict = (message: string): never => { throw new CommandError('conflict', message); };
 function revision(record: KnowledgeRevision, status: 'current' | 'superseded'): KnowledgeChange {
-  if (record.content.kind !== 'statement') return invalid('Only interpretations can be consolidated.');
+  if (record.content.kind !== 'statement' && record.content.kind !== 'relationship') return invalid('Only statement and relationship interpretations can be consolidated.');
   return { recordId: record.recordId, revisionId: randomUUID(), baseRevisionId: record.revisionId, content: record.content,
     links: record.links, status, ...(record.validFrom ? { validFrom: record.validFrom } : {}),
     ...(status === 'superseded' ? { validUntil: new Date(Math.max(Date.now(), record.validFrom ? Date.parse(record.validFrom) : 0)).toISOString() }
@@ -31,6 +33,16 @@ function revision(record: KnowledgeRevision, status: 'current' | 'superseded'): 
 const ordered = (value: unknown): string => JSON.stringify(value, function (_key, item) {
   return item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item;
 });
+const normalizedRelation = (value: string) => value.trim().replace(/\s+/gu, ' ').toLowerCase();
+function meaning(content: Interpretation) {
+  if (content.kind === 'statement') { const { text: _text, ...value } = content; return value; }
+  const { description: _description, relation, ...value } = content;
+  return { ...value, relation: normalizedRelation(relation) };
+}
+function participants(record: KnowledgeRevision) {
+  return record.links.filter(link => link.role === 'participant').map(link => ({ recordId: link.recordId, revisionId: link.revisionId ?? null }))
+    .sort((first, second) => first.recordId.localeCompare(second.recordId) || String(first.revisionId).localeCompare(String(second.revisionId)));
+}
 
 /** Retire duplicate interpretations, never their evidence. Reversal checks every affected head. */
 export function consolidateKnowledge(store: Pick<KnowledgeStore, 'inspect' | 'commit'>, id: string, request: unknown) {
@@ -38,7 +50,7 @@ export function consolidateKnowledge(store: Pick<KnowledgeStore, 'inspect' | 'co
   const current = (ref: { recordId: string; revisionId: string }) => {
     const record = store.inspect(ref.recordId);
     if (!record || record.revisionId !== ref.revisionId) return conflict('Consolidation evidence changed. Inspect the current interpretations.');
-    if (record.content.kind !== 'statement') return invalid('Only statement interpretations can be consolidated.');
+    if (!['statement', 'relationship'].includes(record.content.kind)) return invalid('Only statement and relationship interpretations can be consolidated.');
     return record;
   };
   if (request.action === 'undo') {
@@ -57,12 +69,14 @@ export function consolidateKnowledge(store: Pick<KnowledgeStore, 'inspect' | 'co
   }
   if (new Set(request.records.map(ref => ref.recordId)).size !== request.records.length) return invalid('Consolidation requires distinct interpretations.');
   const originals = request.records.map(current), ids = new Set(originals.map(record => record.recordId));
-  const { text: _text, ...meaning } = request.content;
+  const expected = meaning(request.content);
   for (const record of originals) {
     if (record.needsReview || record.status === 'superseded') return conflict('Review changed evidence before consolidation.');
-    const { text: _originalText, ...originalMeaning } = record.content as Extract<KnowledgeContent, { kind: 'statement' }>;
-    if (ordered(meaning) !== ordered(originalMeaning) || record.validFrom !== originals[0]!.validFrom || record.validUntil !== originals[0]!.validUntil)
+    const originalMeaning = meaning(record.content as Interpretation);
+    if (ordered(expected) !== ordered(originalMeaning) || record.validFrom !== originals[0]!.validFrom || record.validUntil !== originals[0]!.validUntil)
       return invalid('Keep different scopes, authority, uncertainty and validity separate. Revise understanding before combining it.');
+    if (record.content.kind === 'relationship' && ordered(participants(record)) !== ordered(participants(originals[0]!)))
+      return invalid('Keep relationships with different participants or participant revisions separate.');
     if (record.links.some(link => ids.has(link.recordId))) return invalid('Related interpretations with dependencies on one another need individual review.');
   }
   const retired = originals.map(record => revision(record, 'superseded'));

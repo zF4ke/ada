@@ -4,7 +4,7 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 
 - `conversation.md` interprets incoming messages and defines when to reply, retain a note, or change work.
 - `identity.md` states Ada's origin and how prompt, tool, and runtime changes become active. Conversation and work share it.
-- `work.md` directs task execution and verification.
+- `work.md` directs task execution and verification, including progressive reads of installed `SKILL.md` packages through `list_skills` and `read_skill`. Skill bodies are read when needed, rather than inserted into every model request.
 - `toolkit-development.md` defines how task-built programs expose state, actions, and verification checks.
 - `context-handoff.md` requests a task handoff when working history approaches the selected route's context window.
 - `knowledge.md` explains how task context is selected and revised.
@@ -22,6 +22,7 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 - `screen-history-conformance.md` checks that chronological shared images both reach the model.
 - `screen-chat-conformance.md` checks the live conversation path against a label supplied only in screen pixels.
 - `image-conformance.md` asks the live image fixture's questions without disclosing its expected answers.
+- `installed-self-change-evaluation.md` defines the observable desktop and server results for an isolated model-authored adoption check.
 - `context-selection-evaluation.md`, `context-assembler-evaluation.md`, and `context-answer-evaluation.md` compare acting-model selection with a separate structured selector in isolated authored fixtures.
 - `context-selection-correction.md` requests a valid structured selection after a rejected comparison response. Every retry stays in the evaluation's call and usage counts.
 

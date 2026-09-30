@@ -2,6 +2,8 @@ param(
   [string]$Drawio = "$(Join-Path $PSScriptRoot '../tmp/tools/drawio/draw.io.exe')",
   [string]$Canvas = '*'
 )
+# Optional draw.io editor exports. Current publication uses the HTML manifest
+# and scripts/render-system-maps.mjs so typography and geometry stay identical.
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $directory = Join-Path $repo 'docs/architecture/drawio'

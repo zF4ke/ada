@@ -5,6 +5,7 @@
 - [Get started](guide/getting-started.md)
 - [Devices, server management, and knowledge sync](devices.md)
 - [Install, update, and run a server](guide/server-setup.md)
+- [Move a server to another PC](guide/moving-server.md)
 - [Conversation and notes](guide/conversation.md)
 - [Memory and learning](guide/memory.md)
 - [Tasks and coordination](guide/work.md)
@@ -26,4 +27,4 @@
 - [Architecture decisions](adr/)
 - [Domain vocabulary](../CONTEXT.md)
 
-The [offline manual](manual.html) combines the guides. The [PDF](../output/pdf/ada-manual.pdf) is generated from the same Markdown sources.
+The [PDF manual](../output/pdf/ada-manual.pdf) combines the Markdown guides for offline reading. The [diagram directory](architecture/system-map.md) links the supporting images and editable sources.

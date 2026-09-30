@@ -2,6 +2,8 @@
 
 Research date: 2026-09-26. Target: the repository's Electron 44.4.5 Windows build. Research only; no UI or performance experiment was run for this note.
 
+The subsequent [30 September native comparison](../testing/windows-acceptance.md) records frozen budgets and measured results. The original research and experiment protocol below are preserved. The measured region candidate did not meet the replacement threshold.
+
 ## Recommendation
 
 Keep Ada's native bounds spring as the production baseline. Compare a fixed-size window with an animated shape in a disposable fixture before considering a replacement. The shaped approach has real input clipping support, but it changes the ownership of corners and potentially the surrounding material. It is not an equivalent optimization with established visual behavior.

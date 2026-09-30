@@ -1,6 +1,6 @@
 # Understand and change the implementation
 
-[Guide index](../../README.md) · [Architecture atlas](../architecture/system-map.md) · [Tool schemas](tool-reference.md)
+[Guide index](../../README.md) | [Architecture atlas](../architecture/system-map.md) | [Tool schemas](tool-reference.md)
 
 For a fresh clone or Codex thread on another PC, start with the [desktop handoff](desktop-handoff.md). It identifies the current route boundaries and review findings.
 
@@ -41,12 +41,49 @@ Test real content at narrow and wide sizes, keyboard focus, reduced motion, disa
 
 Read `resources/prompts/README.md` before changing reusable instructions. Put them in Markdown and import as text. Keep shared writing guidance in one file. Tool schemas and short tool descriptions remain next to their contracts. Source material passed to a model is task data, not a reusable system prompt.
 
+## Installed skills
+
+The skill library uses conventional `SKILL.md` packages. `list_skills` reads YAML names and descriptions, while `read_skill` reads a selected instruction or reference as UTF-8 text. Each entry has a distinct identity tied to its canonical directory and manifest contents. Two packages with the same name remain distinguishable. Updating a package or retargeting its link requires a fresh catalog identity.
+
+With `project: null`, discovery checks the current task workspace and Ada's known source checkout. An explicit absolute project path checks that project's roots instead. Both modes also check the server account's global roots.
+
+| Scope | Roots |
+| --- | --- |
+| Project | `.agents/skills`, `.codex/skills`, `.claude/skills` under the chosen project |
+| Server account | `~/.agents/skills`, `~/.codex/skills`, `~/.claude/skills`, `~/.config/agents/skills` |
+| Codex override | `CODEX_HOME/skills` when `CODEX_HOME` is set |
+| Additional libraries | Absolute roots in `<Ada data directory>/skills.json` |
+
+Optional configuration uses this shape:
+
+```json
+{"version":1,"roots":["C:/MySkills"]}
+```
+
+Discovery follows installed symlinks and junctions, deduplicates aliases, and searches up to three directory levels beneath each root. A discovered `SKILL.md` owns its subtree. Metadata must appear within its first 64 KiB. Discovery ignores `.git` and `node_modules`; it does not recurse through the user's profile. Malformed packages produce local errors without hiding valid packages. Configuration and installed files reload on the next explicit tool call, so no restart is needed.
+
+`read_skill` accepts the exact catalog identity, a relative file path and a byte range. Start with `SKILL.md`, offset `0` and length `32768`; use the returned `nextOffset` for further chunks. Resolve a nested reference against the directory containing the referring file. Markdown, scripts and other valid UTF-8 resources can be read this way. References and their links must stay inside the selected skill. Binary resources return an error rather than replacement characters. Ada can copy an authorized image or document into its task workspace and inspect it with the corresponding tools. Shell execution retains normal host file access; this reference boundary does not turn the shell into a sandbox.
+
+### Install through skills.sh
+
+Run these commands on the server host, with a package and skill you chose:
+
+```powershell
+npx skills add <owner/repository> --list
+npx skills add <owner/repository> --skill <skill-name> --global --agent codex --yes
+npx skills list --global
+```
+
+The explicit `codex` target puts the package in a conventional directory that Ada already reads. Ada does not need to impersonate Codex or wrap its harness. Omit `--global` for a project installation. Default symlink installs and `--copy` installs both work. An installed Ada prepares its managed tools through `self_change_contract`. Its reported managed directory contains `toolchain/node.exe` and `toolchain/node_modules/npm/bin/npx-cli.js`; use those to run the same CLI when no system npm is available. The [official CLI documentation](https://skills.sh/docs/cli) and [Vercel's skills repository](https://github.com/vercel-labs/skills) describe selection, scope and agent options.
+
+Skills stay on the execution server. Knowledge sync and home-server migration do not copy external skill installations or grant capabilities described in those files. Reinstall the chosen packages on a replacement host, or provide a configured library there.
+
 ## Verification commands
 
 ```powershell
 npm run typecheck
 npm run build
-node --test --test-concurrency=4 dist/tests/*.test.cjs
+node --test --test-concurrency=1 dist/tests/*.test.cjs
 $env:ADA_PACKAGE_DIR = 'release/Ada-verification'
 node scripts/package.mjs
 node scripts/test-desktop.mjs
@@ -56,7 +93,7 @@ node scripts/test-browser-handoff.mjs
 node dist/tests/test-engine-package.cjs --schema --desktop
 ```
 
-Use a separate verification package and disposable data. Do not replace a running owner's package to make a test pass. Native input/window tests run sequentially; otherwise one test can steal another's focus. Full builds must not rewrite native helpers while live tests use them.
+Use a separate verification package and disposable data. Do not replace a running owner's package to make a test pass. Run the full suite serially because toolkit recovery checks the actual native process helpers. Native input/window tests also run sequentially; otherwise one test can steal another's focus. Full builds must not rewrite native helpers while live tests use them.
 
 `node dist/tests/simulate.cjs --long` runs authored deterministic histories. Live subscription examples:
 

@@ -136,6 +136,35 @@ test('erasing owner evidence cancels and scrubs schedules, deliveries and comman
   } finally { await f.close(); }
 });
 
+test('erasing a later schedule edit clears reminder copies and tasks already started from it', async () => {
+  for (const kind of ['reminder', 'task'] as const) {
+    const f = await fixture();
+    try {
+      const interpret = (input: string, consequences: unknown[]) => {
+        const owner = f.source(input), request = parseModelRequest({ id: randomUUID(), model: 'fixture', messages: [{ role: 'user', content: 'Interpret' }], tools: interpretationTools });
+        f.store.interpretation.prepare(owner, request);
+        f.store.interpretation.commit(owner, request.id, consequences);
+        return owner;
+      };
+      const original = 'Schedule the fixture.';
+      interpret(original, [{ kind: 'schedule', spec: spec({ kind, recurrence: { frequency: 'daily', interval: 1 } }), span: { start: 0, end: original.length, quote: original } }]);
+      const schedule = f.store.schedules.page().items[0]!, input = 'Use the private canary text.';
+      const owner = interpret(input, [{ kind: 'schedule-control', scheduleId: schedule.id, revision: schedule.revision, action: 'edit', spec: spec({ kind, text: 'private canary 791', recurrence: { frequency: 'daily', interval: 1 } }), span: { start: 0, end: input.length, quote: input } }]);
+      const [fired] = f.store.schedules.fire('2026-09-30T10:00:00Z'); assert.ok(fired);
+      const record = f.store.knowledge.input(owner)!.source.recordId, plan = f.store.deletionPlan([record]);
+      assert.deepEqual(plan.scheduleIds, [schedule.id]);
+      if (kind === 'task') assert.ok(plan.taskIds.includes(fired.taskId!));
+      f.store.eraseKnowledge(randomUUID(), plan.roots, plan.fingerprint);
+      assert.equal(f.store.schedules.get(schedule.id)?.status, 'cancelled');
+      assert.deepEqual(f.store.schedules.fire('2026-10-03T10:00:00Z'), []);
+      assert.deepEqual(f.store.schedules.reminders(), []);
+      if (kind === 'task') assert.equal(f.store.work.task(fired.taskId!)?.goal, 'Deleted context');
+      const db = new Database(f.path, { readonly: true });
+      try { assert.ok(!JSON.stringify(db.prepare('SELECT spec FROM schedule UNION ALL SELECT receipt FROM schedule_command UNION ALL SELECT text FROM schedule_occurrence').all()).includes('private canary')); } finally { db.close(); }
+    } finally { await f.close(); }
+  }
+});
+
 test('memory restoration preserves schedule cancellation and already fired occurrence receipts', async () => {
   const f = await fixture();
   try {

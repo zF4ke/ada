@@ -128,6 +128,8 @@ async function main() {
   ipcMain.handle('ada:schedule-control', (event, command: import('../../../packages/protocol/src/schedules.ts').ScheduleControl) => { guard(event); return conversation.controlSchedule(command); });
   ipcMain.handle('ada:reminder-acknowledge', (event, id: string) => { guard(event); return conversation.acknowledgeReminder(id); });
   ipcMain.handle('ada:pending-reminders', (event, after?: number) => { guard(event); return conversation.pendingReminders(after); });
+  ipcMain.handle('ada:memory-insights', (event, after?: number) => { guard(event); return conversation.memoryInsights(after); });
+  ipcMain.handle('ada:memory-insight-dismiss', (event, id: string) => { guard(event); return conversation.acknowledgeMemoryInsight(id); });
   ipcMain.handle('ada:knowledge-record', (event, id: string, revision?: string) => { guard(event); return conversation.knowledgeRecord(id, revision); });
   ipcMain.handle('ada:reveal-knowledge-asset', async (event, id: string, revision: string) => {
     guard(event);
@@ -193,12 +195,20 @@ async function main() {
     try {
       if (conversation.state().connection !== 'connected') return;
       const fresh = await nextReminderNotifications(conversation, local);
-      if (remindersClosed) return;
       for (const reminder of fresh) {
         if (remindersClosed || !Notification.isSupported()) break;
         const notice = new Notification({ title: 'Ada reminder', body: reminder.text.slice(0, 180), icon: join(__dirname, 'assets', 'ada.ico') });
         notices.add(notice); notice.on('close', () => notices.delete(notice));
         notice.on('click', () => { navigation.navigate('tasks'); show(); }); notice.show();
+      }
+      if (remindersClosed) return;
+      const insights = await conversation.memoryInsights(0, 'notified');
+      for (const insight of insights.items) {
+        if (remindersClosed || !Notification.isSupported()) break;
+        await conversation.acknowledgeMemoryInsight(insight.id, 'notified');
+        const notice = new Notification({ title: 'Ada', body: insight.text.slice(0, 180), icon: join(__dirname, 'assets', 'ada.ico') });
+        notices.add(notice); notice.on('close', () => notices.delete(notice));
+        notice.on('click', () => { navigation.navigate('conversation'); show(); }); notice.show();
       }
     } catch { /* Retained reminders retry when the selected server reconnects. */ }
     finally { if (!remindersClosed) reminderTimer = setTimeout(() => void pollReminders(), 2000); }

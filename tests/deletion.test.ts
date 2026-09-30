@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { join, resolve, dirname, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -15,6 +15,8 @@ import { KnowledgeAssets } from '../apps/server/src/knowledge/assets.ts';
 import { Checkpoints } from '../apps/server/src/checkpoints.ts';
 import { finishKnowledgeErasure } from '../apps/server/src/knowledge/erasure.ts';
 import { startServer } from '../apps/server/src/http.ts';
+import { WorkspaceFiles } from '../apps/server/src/work/files.ts';
+import { retainWorkspaceAsset } from '../apps/server/src/work/assets.ts';
 
 test('deletion follows derivative chains and exposed task context without deleting unrelated original sources', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada deletion ')), path = join(directory, 'ada.sqlite');
@@ -48,6 +50,33 @@ test('deletion follows derivative chains and exposed task context without deleti
     assert.deepEqual(db.pragma('foreign_key_check'), []);
   } finally {
     db.close(); store.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada deletion '));
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test('deletion recovers pre-receipt compacted model exposure from explicit identities without matching prose', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada deletion ')), path = join(directory, 'ada.sqlite');
+  let store = new ConversationStore(path);
+  try {
+    const secret = store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import', text: 'private old canary 957' } });
+    const create = (goal: string) => store.work.apply({ commandId: randomUUID(), kind: 'start', taskId: randomUUID(), goal, model: 'fixture' })[0]!;
+    const exposed = create('Finish one fixture.'), claim = store.work.claim()!;
+    assert.equal(claim.taskId, exposed.id);
+    const attempt = store.work.admit(claim, { id: randomUUID(), effectKey: 'old-model-call', adapter: 'model', resources: [],
+      request: { messages: [{ role: 'tool', content: JSON.stringify({ recordId: secret.recordId, revisionId: secret.revisionId, text: secret.content.kind === 'source' ? secret.content.text : '' }) }] } }, randomUUID()).attempt;
+    store.work.observe({ id: randomUUID(), attemptId: attempt.id, outcome: 'succeeded', released: true, result: {} });
+    store.work.advance(claim, 'completed', { messages: [], result: { summary: 'Finished.' } }, null);
+    const unrelated = create(`Plain prose mentions ${secret.recordId}.`);
+    store.close(); store = new ConversationStore(path);
+    const plan = store.deletionPlan([secret.recordId]);
+    assert.ok(plan.taskIds.includes(exposed.id)); assert.ok(!plan.taskIds.includes(unrelated.id));
+    store.eraseKnowledge(randomUUID(), [secret.recordId], plan.fingerprint);
+    const db = new Database(path, { readonly: true });
+    try { assert.equal((db.prepare("SELECT count(*) AS n FROM operation WHERE instr(request,'private old canary 957')>0").get() as { n: number }).n, 0); }
+    finally { db.close(); }
+    assert.equal(store.work.task(unrelated.id)?.goal, unrelated.goal);
+  } finally {
+    store.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada deletion '));
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
@@ -107,6 +136,28 @@ test('erasure follows consumed peer evidence after recipient context compaction 
     db.close(); store.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada deletion '));
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
+});
+
+test('task erasure removes workspace copies after restart without removing unrelated workspaces', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada deletion ')), path = join(directory, 'ada.sqlite');
+  let persistence = new Persistence(path); await persistence.ready;
+  try {
+    const owner = randomUUID(), task = randomUUID(), other = randomUUID(), signal = new AbortController().signal;
+    await persistence.accept({ version: 1, conversationId: 'main', commandId: owner, content: 'Retain my private fixture.' });
+    await persistence.work('apply', { kind: 'start', commandId: randomUUID(), taskId: task, sourceCommandId: owner, goal: 'Retain fixture.', model: 'fixture' });
+    const workspace = new WorkspaceFiles(join(directory, 'workspaces', task)), unrelated = new WorkspaceFiles(join(directory, 'workspaces', other));
+    await workspace.initialize(); await unrelated.initialize();
+    await workspace.write('private.txt', 'workspace private canary 812', null, signal);
+    await unrelated.write('keep.txt', 'unrelated retained bytes', null, signal);
+    await retainWorkspaceAsset(persistence, directory, workspace, task, { path: 'private.txt', purpose: 'Private fixture.' }, signal, async () => true);
+    const source = await persistence.knowledge('input', owner); assert.ok(source);
+    const plan = await persistence.deletionPlan([source.source.recordId]), deletion = randomUUID();
+    await persistence.eraseKnowledge(deletion, plan.roots, plan.fingerprint);
+    await persistence.close(); persistence = new Persistence(path); await persistence.ready;
+    assert.deepEqual(await finishKnowledgeErasure(persistence, directory), [{ id: deletion, complete: true }]);
+    await assert.rejects(readFile(join(workspace.root, 'private.txt')));
+    assert.equal(await readFile(join(unrelated.root, 'keep.txt'), 'utf8'), 'unrelated retained bytes');
+  } finally { await persistence.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('managed file deletion resumes after reopening storage and new checkpoints exclude erased assets', async () => {

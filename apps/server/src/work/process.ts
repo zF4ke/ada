@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { join, isAbsolute } from 'node:path';
+import { join, isAbsolute, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { existsSync } from 'node:fs';
 import { delimiter } from 'node:path';
@@ -15,6 +15,7 @@ export function processEnvironment(directory?: string): Record<string, string> {
   const allowed = new Set(['systemroot', 'windir', 'systemdrive', 'comspec', 'path', 'pathext', 'temp', 'tmp', 'userprofile', 'appdata', 'localappdata', 'programfiles', 'programfiles(x86)', 'programdata']);
   const environment = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => allowed.has(entry[0].toLowerCase()) && typeof entry[1] === 'string'));
   if (directory) {
+    environment.ADA_DATA_DIR = resolve(directory);
     const tools = join(directory, 'development', 'toolchain');
     if (existsSync(join(tools, 'node.exe')) && existsSync(join(tools, 'git', 'cmd', 'git.exe'))) {
       const key = Object.keys(environment).find(key => key.toLowerCase() === 'path') ?? 'PATH';

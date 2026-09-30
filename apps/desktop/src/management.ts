@@ -1,20 +1,49 @@
-import { app, ipcMain, shell, type BrowserWindow } from 'electron';
+import { app, dialog, ipcMain, shell, type BrowserWindow } from 'electron';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { readInstallation, writeInstallation } from './installation.ts';
 import { readConnection, ensureServer } from './connection.ts';
 import type { ManagementSettings } from '../../../packages/protocol/src/devices.ts';
+import { assertHomeAvailable } from '../../server/src/home-availability.ts';
 
 const run = promisify(execFile);
 export function launchManager() {
   spawn(process.execPath, [...(app.isPackaged ? [] : [app.getAppPath()]), '--ada-server-manager'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
 }
 export function registerManagement(view: BrowserWindow, directory: string, guard: (event: Electron.IpcMainInvokeEvent) => void) {
-  ipcMain.handle('ada:management', async event => { guard(event); const value = await readInstallation(directory); const running = value.components.server && !value.serverPaused && await readConnection(directory).then(() => true, () => false); return { ...value.startup, components: value.components, dataDirectory: directory, version: app.getVersion(), serverRunning: Boolean(running) }; });
+  ipcMain.handle('ada:management', async event => {
+    guard(event); const value = await readInstallation(directory);
+    const running = value.components.server && !value.serverPaused && await readConnection(directory).then(() => true, () => false);
+    const homeTransfer = await readFile(join(directory, 'home-migration.json'), 'utf8').then(text => { const value = JSON.parse(text) as { direction: string; phase: string }; return { direction: value.direction, phase: value.phase }; }).catch(error => { if (error.code !== 'ENOENT') throw error; return undefined; });
+    return { ...value.startup, components: value.components, dataDirectory: directory, version: app.getVersion(), serverRunning: Boolean(running), ...(homeTransfer ? { homeTransfer } : {}) };
+  });
+  let transferring = false;
+  ipcMain.handle('ada:home-transfer', async (event, action: unknown) => {
+    guard(event);
+    if (!['export', 'import', 'cancel'].includes(action as string)) throw new Error('Choose a home transfer action.');
+    if (transferring) throw new Error('Wait for the current home transfer to finish.');
+    const installation = await readInstallation(directory);
+    if (!installation.components.server || !installation.serverPaused) throw new Error('Stop Ada Server before moving its home.');
+    transferring = true;
+    try {
+      const choice = action === 'cancel' ? undefined : await dialog.showOpenDialog(view, { title: action === 'export' ? 'Save Ada home transfer in this folder' : 'Choose the Ada home transfer folder', properties: ['openDirectory', ...(action === 'export' ? ['createDirectory' as const] : [])] });
+      if (choice?.canceled) return null;
+      const runtime = app.isPackaged ? join(process.resourcesPath, 'server') : join(__dirname, '..', 'server');
+      const node = app.isPackaged ? join(runtime, 'node.exe') : process.env.ADA_NODE_PATH;
+      if (!node) throw new Error('The server runtime is unavailable.');
+      try {
+        const result = await run(node, [join(runtime, 'home-worker.cjs'), directory, action as string, ...(choice ? [choice.filePaths[0]!] : [])], { windowsHide: true, maxBuffer: 64 * 1024 });
+        return JSON.parse(result.stdout) as import('../../../packages/protocol/src/devices.ts').HomeTransferResult;
+      } catch (error) { throw new Error((error as { stderr?: string }).stderr?.trim() || 'The home transfer failed. Existing data was retained; inspect the transfer receipt before retrying.'); }
+    } finally { transferring = false; }
+  });
   ipcMain.handle('ada:server-power', async (event, running: boolean) => {
     guard(event);
     if (typeof running !== 'boolean') throw new Error('Choose whether to start or stop the server.');
+    if (transferring) throw new Error('Wait for the home transfer to finish before starting the server.');
+    if (running) await assertHomeAvailable(directory);
     const value = await readInstallation(directory);
     if (!value.components.server) throw new Error('Ada Server is not installed on this PC.');
     await writeInstallation(directory, { ...value, serverPaused: !running });

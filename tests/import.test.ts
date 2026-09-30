@@ -39,6 +39,7 @@ test('streaming import preserves source order, author, time and exact text witho
   await writeFile(join(f.files.root, request.path), '\uFEFF' + input.map(item => JSON.stringify(item)).join('\r\n') + '\r\n');
   try {
     const attempt = await f.admit(), result = await f.importer.run(f.claim, attempt, request, f.files, new AbortController().signal);
+    await f.persistence.work('observe', { id: randomUUID(), attemptId: attempt, outcome: 'succeeded', released: true, result });
     assert.equal(result.progress.complete, true); assert.equal(result.progress.ordinal, 140);
     const imports = await f.persistence.importing('list');
     assert.equal(imports.imports.length, 1); assert.equal(imports.imports[0]!.sources, 140);
@@ -56,15 +57,22 @@ test('streaming import preserves source order, author, time and exact text witho
       assert.equal((db.prepare('SELECT count(*) AS n FROM task').get() as { n: number }).n, 1);
       assert.deepEqual(db.pragma('foreign_key_check'), []);
     } finally { db.close(); }
-    const again = await f.importer.run(f.claim, await f.admit(), request, f.files, new AbortController().signal);
+    const repeatedAttempt = await f.admit(), again = await f.importer.run(f.claim, repeatedAttempt, request, f.files, new AbortController().signal);
+    await f.persistence.work('observe', { id: randomUUID(), attemptId: repeatedAttempt, outcome: 'succeeded', released: true, result: again });
     assert.equal(again.progress.id, result.progress.id); assert.equal(again.progress.ordinal, 140);
-    await f.persistence.work('recover');
     const tools = new LocalTools(f.directory);
     let originalAsset: { hash: string; recordId: string };
     try {
-      const retained = await tools.importAsset(f.persistence, f.taskId, { path: request.path, purpose: 'Original export retained before normalization.' }, new AbortController().signal, async () => true);
+      const args = { path: request.path, purpose: 'Original export retained before normalization.' }, assetAttempt = randomUUID();
+      await f.persistence.work('admit', f.claim, { id: randomUUID(), effectKey: assetAttempt, adapter: 'import_asset', request: args, resources: [] }, assetAttempt);
+      const retained = await tools.importAsset(f.persistence, f.taskId, args, new AbortController().signal, async () => {
+        await f.persistence.work('markSent', f.claim, assetAttempt); return true;
+      });
+      await f.persistence.work('observe', { id: randomUUID(), attemptId: assetAttempt, outcome: retained.outcome, released: retained.released, result: retained.value });
       originalAsset = retained.value as { hash: string; recordId: string };
     } finally { await tools.close(); }
+    assert.ok((await f.persistence.work('attempts', f.taskId)).every(attempt => attempt.outcome === 'succeeded' && attempt.released));
+    await f.persistence.work('abandon', f.claim);
     const retained = await f.persistence.knowledge('browse', 0, 1);
     const plan = await f.persistence.deletionPlan([retained.records[0]!.recordId]);
     assert.ok(plan.assetHashes.includes(originalAsset.hash), 'Deletion includes original export copies retained by this import task');

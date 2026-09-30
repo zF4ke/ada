@@ -1,6 +1,6 @@
 # Memory and learning
 
-[Guide index](../../README.md) · [Memory diagram](../architecture/system-map.md#memory-and-learning)
+[Guide index](../../README.md) | [Memory diagram](../architecture/system-map.md#memory-and-learning)
 
 Ada stores one connected body of knowledge. The database is not the model's context window, and storage is not model training. Models see selected evidence through prompts and tool results.
 
@@ -47,6 +47,8 @@ Ask, for example: "Review the notes I imported, identify conflicting preferences
 
 Upgrading does not automatically review the entire existing history. Ask for a review of older material when needed. New meaningful events still trigger automatic review after the upgrade.
 
+Useful review findings appear in chat with an **Evidence** action and a desktop notification. Ada can point out a contradiction, ask about a connection, or suggest an idea supported by retained records. Routine review stays quiet. Dismissing a finding hides it without deleting its evidence; changing or deleting that evidence invalidates stale findings.
+
 ## Importing existing material
 
 Ask Ada to import an identified file. Task tools operate in their workspace; Ada may need to copy or fetch the source through an authorized task first. Supported native intake includes exact text and structured JSONL. The Discord preparation tool normalizes exported messages while retaining original export bytes, author/time/order and attachment availability. It does not log in to Discord or scrape your account.
@@ -58,5 +60,7 @@ Retries resume committed batches. Stable external IDs identify a source; identic
 ## Deletion and backups
 
 Permanent deletion follows explicit derivative and task-context references. It clears affected content, cached selections, searchable copies and managed files, and prevents old receipts or late results from restoring the text. Unrelated original sources remain. Ada can form a fresh interpretation from surviving evidence rather than revive an erased combined interpretation.
+
+Cleanup includes affected task workspaces and compiled toolkit copies. Ada waits for an interrupted process to release its files before reporting deletion complete. On restart, it checks retained Windows jobs before cleanup; an unknown external result stays unknown.
 
 Local cleanup may need a retry. Older checkpoints, original files outside Ada and provider retention are separate copies. Recovery identifies checkpoints containing erased records; deleting live memory is not universal remote erasure. Restoring a checkpoint preserves current deletion markers.

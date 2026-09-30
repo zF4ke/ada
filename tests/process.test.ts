@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, readFile, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join, dirname, basename } from 'node:path';
-import { WindowsProcess } from '../apps/server/src/work/process.ts';
+import { WindowsProcess, processEnvironment } from '../apps/server/src/work/process.ts';
 
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), 'Ada process café '));
@@ -16,6 +16,16 @@ async function fixture() {
     } };
 }
 const exists = (path: string) => access(path).then(() => true, () => false);
+test('a task build receives its own installation data directory through the real process boundary', async () => {
+  const f = await fixture();
+  try {
+    const environment = processEnvironment(f.directory);
+    const result = await f.process.run({ ...f.request("process.stdout.write(process.env.ADA_DATA_DIR || 'missing');"), environment }, new AbortController().signal, async () => true);
+    assert.equal(result.outcome, 'exited'); assert.equal(result.exitCode, 0); assert.equal(result.released, true);
+    assert.equal(result.stdout, f.directory, 'Packaging and evaluators must not fall back to the unrelated default owner installation.');
+    assert.equal(processEnvironment().ADA_DATA_DIR, undefined, 'No implicit installation identity is copied from the parent.');
+  } finally { await f.close(); }
+});
 async function until(predicate: () => Promise<boolean>) {
   const deadline = Date.now() + 5000;
   while (!await predicate()) { if (Date.now() >= deadline) throw new Error('Fixture did not start.'); await new Promise(resolve => setTimeout(resolve, 20)); }

@@ -10,6 +10,9 @@ A server's retained copy of shared knowledge. It can receive new knowledge indep
 **Paired device**:
 A PC whose Ada installation has been authorized to connect to another Ada server. A pair can include two independent servers or a client connected to a server.
 
+**Home server migration**:
+A deliberate move of one server's knowledge, task history and source history to a replacement PC. The previous host stays stopped until the move is abandoned.
+
 **Ada's harness**:
 Ada's own runtime for coordinating models, context, tools, and work. Other harnesses are references for learning about mechanisms and tradeoffs, not the foundation Ada wraps or adopts.
 
@@ -25,6 +28,12 @@ Retaining a note received through the shared conversation with a subtle visible 
 
 **Skill**:
 A reusable ability emerging from connected knowledge and experience, applied in context. It is not necessarily a fixed instruction package or a separately maintained copy of knowledge.
+
+**Installed skill**:
+A procedural instruction package with a name, a description and supporting resources. Its instructions can guide authorized work, but do not grant new capabilities or override the owner's request.
+
+**Skill library**:
+The installed skills available on the host carrying out a task. Discovering a package exposes its description; reading it supplies the instructions needed for that task. This library is separate from abilities inferred through knowledge and experience.
 
 **Activation**:
 The task-specific selection of knowledge and relationships used for current work. Ending an activation does not discard its underlying knowledge or relevant experience.

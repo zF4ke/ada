@@ -1,12 +1,12 @@
 # Structured tool reference
 
-[Guide index](../../README.md) · [Using capabilities](capabilities.md)
+[Guide index](../../README.md) | [Using capabilities](capabilities.md)
 
 Generated from the actual schemas by `scripts/export-tool-reference.ts`. These are internal model tools, not slash commands you must memorize. Their presence does not bypass current task intent, resource admission, provider access or adapter limits.
 
 Use the guide pages for ordinary requests. This appendix provides exact names, purposes and input contracts for implementation work and debugging.
 
-The task loop has 61 distinct tools, including compact_task_context. Under context pressure it offers only that handoff tool. Conversation interpretation has its own 7-tool menu; shared names retain the descriptions used in that context.
+The task loop has 63 distinct tools, including compact_task_context. Under context pressure it offers only that handoff tool. Conversation interpretation has its own 7-tool menu; shared names retain the descriptions used in that context.
 
 ## Task execution
 
@@ -399,7 +399,7 @@ Replace working conversation history with a concise task handoff. Durable operat
 
 Tool: `consolidate_knowledge`
 
-Merge redundant statement interpretations with the same scope, authority, uncertainty and validity, or undo a merge. Preserves original evidence, qualifications and revision history. Inspect all records first. Call alone after context selection.
+Merge redundant statement or relationship interpretations with the same scope, authority, uncertainty and validity, or undo a merge. Relationships also need the same relation, evidence state and exact participants. Preserves original evidence, qualifications and revision history. Inspect each meaning and direction first. Call alone after context selection.
 
 <details><summary>Exact input schema</summary>
 
@@ -438,105 +438,207 @@ Merge redundant statement interpretations with the same scope, authority, uncert
           }
         },
         "content": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "mode",
-            "text",
-            "uncertainty",
-            "scope"
-          ],
-          "properties": {
-            "kind": {
-              "const": "statement"
-            },
-            "mode": {
-              "enum": [
-                "assertion",
-                "instruction",
-                "preference",
-                "inference"
-              ]
-            },
-            "text": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200000
-            },
-            "uncertainty": {
-              "enum": [
-                "asserted",
-                "tentative",
-                "unknown"
-              ]
-            },
-            "scope": {
+          "oneOf": [
+            {
               "type": "object",
               "additionalProperties": false,
               "required": [
+                "kind",
                 "mode",
-                "basis",
-                "description",
-                "entities"
+                "text",
+                "uncertainty",
+                "scope"
               ],
               "properties": {
+                "kind": {
+                  "const": "statement"
+                },
                 "mode": {
                   "enum": [
-                    "global",
-                    "contextual",
+                    "assertion",
+                    "instruction",
+                    "preference",
+                    "inference"
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200000
+                },
+                "uncertainty": {
+                  "enum": [
+                    "asserted",
+                    "tentative",
                     "unknown"
                   ]
                 },
-                "basis": {
-                  "enum": [
-                    "explicit",
-                    "inferred"
-                  ]
-                },
-                "description": {
-                  "type": "string",
-                  "maxLength": 64000
-                },
-                "entities": {
-                  "type": "array",
-                  "uniqueItems": true,
-                  "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200000
-                  }
-                },
-                "targets": {
+                "scope": {
                   "type": "object",
                   "additionalProperties": false,
-                  "required": [],
+                  "required": [
+                    "mode",
+                    "basis",
+                    "description",
+                    "entities"
+                  ],
                   "properties": {
-                    "taskIds": {
-                      "type": "array",
-                      "minItems": 1,
-                      "uniqueItems": true,
-                      "items": {
-                        "type": "string",
-                        "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
-                      }
+                    "mode": {
+                      "enum": [
+                        "global",
+                        "contextual",
+                        "unknown"
+                      ]
                     },
-                    "applications": {
+                    "basis": {
+                      "enum": [
+                        "explicit",
+                        "inferred"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 64000
+                    },
+                    "entities": {
                       "type": "array",
-                      "minItems": 1,
                       "uniqueItems": true,
                       "items": {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200000
                       }
+                    },
+                    "targets": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [],
+                      "properties": {
+                        "taskIds": {
+                          "type": "array",
+                          "minItems": 1,
+                          "uniqueItems": true,
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                          }
+                        },
+                        "applications": {
+                          "type": "array",
+                          "minItems": 1,
+                          "uniqueItems": true,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200000
+                          }
+                        }
+                      },
+                      "minProperties": 1
                     }
-                  },
-                  "minProperties": 1
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "relation",
+                "description",
+                "state",
+                "scope"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "relationship"
+                },
+                "relation": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200000
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200000
+                },
+                "state": {
+                  "enum": [
+                    "proposed",
+                    "supported",
+                    "disputed"
+                  ]
+                },
+                "scope": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "mode",
+                    "basis",
+                    "description",
+                    "entities"
+                  ],
+                  "properties": {
+                    "mode": {
+                      "enum": [
+                        "global",
+                        "contextual",
+                        "unknown"
+                      ]
+                    },
+                    "basis": {
+                      "enum": [
+                        "explicit",
+                        "inferred"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 64000
+                    },
+                    "entities": {
+                      "type": "array",
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200000
+                      }
+                    },
+                    "targets": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [],
+                      "properties": {
+                        "taskIds": {
+                          "type": "array",
+                          "minItems": 1,
+                          "uniqueItems": true,
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                          }
+                        },
+                        "applications": {
+                          "type": "array",
+                          "minItems": 1,
+                          "uniqueItems": true,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200000
+                          }
+                        }
+                      },
+                      "minProperties": 1
+                    }
+                  }
                 }
               }
             }
-          }
+          ]
         },
         "rationale": {
           "type": "string",
@@ -1214,6 +1316,34 @@ List one workspace directory. Empty path means the workspace root.
 
 </details>
 
+### list skills
+
+Tool: `list_skills`
+
+Discover conventional installed SKILL.md instructions in known project and global skill roots. Returns names, descriptions and exact identities without skill bodies. Use project null for this task workspace and Ada source, or a known absolute project path. Refresh after an install or update. Skills do not grant tools or override the owner.
+
+<details><summary>Exact input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "project"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
 ### list toolkit
 
 Tool: `list_toolkit`
@@ -1434,6 +1564,54 @@ Read a UTF-8 file from this task workspace. Retains its current hash for later e
   },
   "required": [
     "path"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+### read skill
+
+Tool: `read_skill`
+
+Read a discovered skill or its UTF-8 reference file progressively. Use its exact list_skills id and the same project argument. path is relative to that selected skill directory, usually SKILL.md. Follow nextOffset for another chunk. Resolve nested references against the containing file while staying inside this skill.
+
+<details><summary>Exact input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "path": {
+      "type": "string"
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "length": {
+      "type": "integer",
+      "minimum": 4,
+      "maximum": 131072
+    }
+  },
+  "required": [
+    "project",
+    "id",
+    "path",
+    "offset",
+    "length"
   ],
   "additionalProperties": false
 }

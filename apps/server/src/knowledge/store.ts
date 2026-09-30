@@ -334,6 +334,27 @@ export class KnowledgeStore {
         if (change.validFrom && change.validUntil && Date.parse(change.validFrom) > Date.parse(change.validUntil)) invalid('Invalid knowledge validity interval.');
       }
       const sequence = batch.changes.length ? this.change(batch.causeId) : 0, now = new Date().toISOString();
+      const replaced = new Set(batch.changes.map(change => change.recordId)), signatures = new Set<string>();
+      const relationshipSignature = (record: Pick<KnowledgeRevision, 'content' | 'links'> & { validFrom?: string | null; validUntil?: string | null }) => {
+        if (record.content.kind !== 'relationship') return '';
+        const normalize = (text: string) => text.trim().replace(/\s+/gu, ' ').toLowerCase();
+        return canonical({ content: { ...record.content, relation: normalize(record.content.relation), description: normalize(record.content.description) },
+          participants: record.links.filter(link => ['participant', 'qualifies', 'challenges'].includes(link.role)).map(link => canonical(link)).sort(),
+          validFrom: record.validFrom ? new Date(record.validFrom).toISOString() : null,
+          validUntil: record.validUntil ? new Date(record.validUntil).toISOString() : null });
+      };
+      for (const change of batch.changes) {
+        if (change.content.kind !== 'relationship' || change.status === 'superseded' || change.baseRevisionId !== null) continue;
+        const signature = relationshipSignature(change), participant = change.links.find(link => link.role === 'participant');
+        if (signatures.has(signature)) conflict('This batch repeats the same relationship. Keep one interpretation with its evidence.');
+        signatures.add(signature);
+        const existing = participant ? this.db.prepare(`SELECT DISTINCT k.record_id AS id FROM knowledge_link l
+          JOIN knowledge_record k ON k.current_revision_id=l.owner_revision_id JOIN knowledge_revision r ON r.revision_id=k.current_revision_id
+          WHERE l.target_record_id=? AND l.role='participant' AND k.kind='relationship' AND k.deleted_at IS NULL AND r.status<>'superseded'`)
+          .all(participant.recordId) as { id: string }[] : [];
+        for (const { id } of existing) if (!replaced.has(id) && relationshipSignature(this.inspect(id)!) === signature)
+          conflict(`Relationship ${id} already records this meaning and scope. Inspect and revise it to retain new evidence, or consolidate paraphrases after comparing their meanings.`);
+      }
       for (const change of batch.changes) {
         const previous = this.inspect(change.recordId);
         if (!previous) this.db.prepare('INSERT INTO knowledge_record VALUES(?,?,?,NULL)').run(change.recordId, change.content.kind, change.revisionId);

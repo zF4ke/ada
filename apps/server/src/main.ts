@@ -9,6 +9,9 @@ import { EngineState, type EngineHandoff } from './self-change/engine-state.ts';
 import { engineDelay, type EngineCommand, type EngineReady } from './self-change/engine-handoff.ts';
 import { routeEngineStartup } from './self-change/engine-startup.ts';
 import { readInstallation } from '../../desktop/src/installation.ts';
+import { assertHomeAvailable } from './home-availability.ts';
+import { Persistence } from './persistence.ts';
+import { recoverToolkitRuns } from './toolkit/runs.ts';
 
 async function main() {
   process.env.ADA_ENABLE_DEVICES = '1';
@@ -16,6 +19,7 @@ async function main() {
   if (!directory) throw new Error('A local data directory is required.');
   await mkdir(resolve(directory), { recursive: true });
   const dataDirectory = await realpath(resolve(directory));
+  await assertHomeAvailable(dataDirectory);
   process.env.ADA_SERVER_ROLE = (await readInstallation(dataDirectory)).components.client ? 'client-server' : 'server';
   const engineState = new EngineState(dataDirectory);
   const handoffId = process.argv[3] === '--engine-handoff' ? process.argv[4] : undefined;
@@ -29,6 +33,9 @@ async function main() {
     ownership.once('error', reject);
     ownership.listen(String.raw`\\.\pipe\ada-${name}`, accept);
   });
+  const recovery = new Persistence(join(dataDirectory, 'ada.sqlite'));
+  try { await recovery.ready; await recoverToolkitRuns(dataDirectory, recovery); }
+  finally { await recovery.close(); }
   const descriptor = join(dataDirectory, 'connection.json');
   const side = process.argv[5], nonce = process.argv[6];
   if (handoffId && (side !== 'candidate' && side !== 'previous' || !nonce || !/^[a-f0-9-]{36}$/.test(nonce))) throw new Error('Invalid engine startup command.');

@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import type { Connection } from '../../../packages/protocol/src/index.ts';
 import { EngineState } from '../../server/src/self-change/engine-state.ts';
 import { readInstallation } from './installation.ts';
+import { assertHomeAvailable } from '../../server/src/home-availability.ts';
 
 export async function readConnection(dataDirectory: string, signal?: AbortSignal): Promise<Connection> {
   const value = JSON.parse(await readFile(join(dataDirectory, 'connection.json'), 'utf8')) as Connection;
@@ -16,6 +17,7 @@ export async function readConnection(dataDirectory: string, signal?: AbortSignal
 
 export async function ensureServer(dataDirectory: string, nodePath: string, entryPath: string, signal?: AbortSignal): Promise<Connection> {
   signal?.throwIfAborted();
+  await assertHomeAvailable(dataDirectory);
   const installation = await readInstallation(dataDirectory);
   if (!installation.components.server || installation.serverPaused) throw new Error('Ada Server is stopped. Start it from the server manager.');
   const engines = new EngineState(dataDirectory);

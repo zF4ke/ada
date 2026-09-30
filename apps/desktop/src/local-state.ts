@@ -22,6 +22,7 @@ export class LocalStateStore {
     if (value.version !== 1 || typeof value.draft !== 'string' || value.draft.length > maxTextLength || !Array.isArray(value.outbox)) {
       throw new Error('The saved draft could not be read. It has been left untouched.');
     }
+    if (value.insightClientId !== undefined && !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value.insightClientId)) throw new Error('The saved insight client identity could not be read.');
     for (const entry of value.outbox) parseInput(entry.command);
     if (value.draftAttachments) parseAttachments(value.draftAttachments);
     if (value.toolkit !== undefined) {

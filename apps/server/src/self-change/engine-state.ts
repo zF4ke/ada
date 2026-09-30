@@ -10,7 +10,7 @@ export type EngineInstallation = { node: string; server: string; desktop: string
 export type EngineMigration = { package: ReleaseReference; direction: 'forward' | 'reverse'; hash: string; fromSchema: string; toSchema: string; lower: ReleaseReference | null };
 export type EngineSelection = { version: 1; current: ReleaseReference | null; previous: ReleaseReference | null; checkpointId: string; adoptedAt: string; handoffId?: string; migration?: EngineMigration };
 export type EngineHandoff = { version: 1; request: RuntimeSwitch; checkpointId: string; installed: EngineInstallation;
-  module: ReleaseReference | null; phase: 'prepared' | 'starting' | 'restoring' | 'committed' | 'failed'; startup?: boolean; desktopPid?: number; migration?: EngineMigration; error?: string };
+  module: ReleaseReference | null; phase: 'prepared' | 'starting' | 'restoring' | 'committed' | 'failed'; startup?: boolean; desktopPid?: number; managerPid?: number; migration?: EngineMigration; error?: string };
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const validReference = (value: ReleaseReference | null) => value === null || Boolean(value && uuid.test(value.id) && /^[a-f0-9]{64}$/.test(value.hash));
 const validMigration = (value?: EngineMigration) => value === undefined || Boolean(value && value.package && validReference(value.package) && ['forward', 'reverse'].includes(value.direction) && [value.hash, value.fromSchema, value.toSchema].every(hash => /^[a-f0-9]{64}$/.test(hash)) && validReference(value.lower));

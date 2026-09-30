@@ -132,6 +132,24 @@ export class ConversationClient extends EventEmitter {
     return value;
   }
   scheduleHost() { return this.connection?.host ? `remote/${createHash('sha256').update(this.connection.token).digest('hex')}` : 'local'; }
+  private async insightClient() {
+    if (!this.local.read().insightClientId) await this.local.change(state => ({ ...state, insightClientId: state.insightClientId ?? randomUUID() }));
+    return this.local.read().insightClientId!;
+  }
+  async memoryInsights(after = 0, receipt: 'notified' | 'dismissed' = 'dismissed'): Promise<import('../../../packages/protocol/src/memory-insights.ts').MemoryInsightPage> {
+    const clientId = await this.insightClient(), connection = this.connection;
+    const response = await this.request(`/v1/knowledge/insights?${new URLSearchParams({ clientId, receipt, after: String(after) })}`);
+    if (!response.ok) throw new Error('Memory insights are unavailable.');
+    const value = await response.json() as import('../../../packages/protocol/src/memory-insights.ts').MemoryInsightPage;
+    if (connection !== this.connection) throw new Error('The selected server changed while insights were loading.');
+    return value;
+  }
+  async acknowledgeMemoryInsight(id: string, kind: 'notified' | 'dismissed' = 'dismissed') {
+    const clientId = await this.insightClient(), connection = this.connection;
+    const response = await this.request('/v1/knowledge/insights/ack', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientId, id, kind }) });
+    if (!response.ok) throw new Error('Could not acknowledge this insight.');
+    if (connection !== this.connection) throw new Error('The selected server changed. Check the original server for this insight.');
+  }
   async pendingReminders(after = 0): Promise<import('../../../packages/protocol/src/schedules.ts').ReminderPage> {
     const connection = this.connection, response = await this.request(`/v1/schedules/reminders?after=${after}`);
     if (!response.ok) throw new Error('Reminders are unavailable.');

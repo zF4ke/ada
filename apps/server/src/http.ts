@@ -30,6 +30,7 @@ import { pipeline } from 'node:stream/promises';
 import type { DevicesCommand } from '../../../packages/protocol/src/devices.ts';
 import type { DevicesOptions } from './devices/service.ts';
 import { WebSearch } from './work/web-search.ts';
+import { presentTask } from './work/presentation.ts';
 
 async function readJson(request: import('node:http').IncomingMessage, limit = 400_000) {
   if (request.headers['content-type'] !== 'application/json') throw new ModelError('invalid_request', 'Expected JSON.');
@@ -201,12 +202,12 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       } else if (request.method === 'POST' && url.pathname === '/v1/toolkit/action') {
         const body = await read() as { commandId?: string; action?: ToolkitAction };
         if (!body || typeof body !== 'object' || Object.keys(body).some(key => !['commandId', 'action'].includes(key)) || !body.action || typeof body.commandId !== 'string') throw new ModelError('invalid_request', 'Invalid application action.');
-        answer(response, 200, await services.work.command({ kind: 'start', commandId: body.commandId, taskId: body.commandId, goal: `Run ${body.action.action} in ${body.action.application}.`, model: 'local/toolkit', directToolkit: body.action }));
+        answer(response, 200, (await services.work.command({ kind: 'start', commandId: body.commandId, taskId: body.commandId, goal: `Run ${body.action.action} in ${body.action.application}.`, model: 'local/toolkit', directToolkit: body.action })).map(presentTask));
       } else if (request.method === 'POST' && url.pathname === '/v1/knowledge/deletion/plan') {
         const body = await read() as { roots?: string[] };
         if (!body || typeof body !== 'object' || Object.keys(body).some(key => key !== 'roots')) throw new ModelError('invalid_request', 'Invalid deletion preview.');
         const plan = await persistence.deletionPlan(body.roots!);
-        answer(response, 200, { roots: plan.roots, fingerprint: plan.fingerprint, records: plan.records.length, tasks: plan.taskIds.length, replies: plan.affectedReplyInputIds.length, assets: plan.assetHashes.length, applications: plan.toolkitApplications.length });
+        answer(response, 200, { roots: plan.roots, fingerprint: plan.fingerprint, records: plan.records.length, tasks: plan.taskIds.length, replies: plan.affectedReplyInputIds.length, assets: plan.assetHashes.length, applications: plan.toolkitApplications.length, schedules: plan.scheduleIds?.length ?? 0 });
       } else if (request.method === 'POST' && url.pathname === '/v1/knowledge/deletion/erase') {
         const body = await read() as { id?: string; roots?: string[]; fingerprint?: string };
         if (!body || typeof body !== 'object' || typeof body.id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(body.id) || !Array.isArray(body.roots) || typeof body.fingerprint !== 'string' || Object.keys(body).some(key => !['id', 'roots', 'fingerprint'].includes(key))) throw new ModelError('invalid_request', 'Invalid deletion request.');
@@ -261,7 +262,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         if (!body || typeof body !== 'object' || typeof body.id !== 'string' || Object.keys(body).some(key => key !== 'id')) throw new ModelError('invalid_request', 'Invalid checkpoint removal request.');
         await checkpoints.remove(body.id); answer(response, 200, {});
       } else if (request.method === 'GET' && url.pathname === '/v1/tasks') {
-        answer(response, 200, await persistence.work('snapshot', false));
+        answer(response, 200, await persistence.desktopTasks());
       } else if (request.method === 'GET' && url.pathname === '/v1/tasks/context') {
         answer(response, 200, await persistence.context('current', url.searchParams.get('id') ?? '') ?? null);
       } else if (request.method === 'GET' && url.pathname === '/v1/tasks/progress') {
@@ -272,10 +273,10 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         const command = await read() as TaskCommand;
         if (maintenance || runtimeFailed) {
           if (!['stop', 'pause'].includes(command?.kind)) throw new ModelError('maintenance', 'Task starts and resumes wait for maintenance to finish.');
-          const changed = await persistence.work('apply', command); changes.emit('commit'); answer(response, 200, changed); return;
+          const changed = await persistence.work('apply', command); changes.emit('commit'); answer(response, 200, changed.map(presentTask)); return;
         }
         if (command?.kind === 'start' && !services.models.state().configuration.routes.some(route => route.model === command.model)) throw new ModelError('model_unavailable', 'Enable this model before starting a task.');
-        answer(response, 200, await services.work.command(command));
+        answer(response, 200, (await services.work.command(command)).map(presentTask));
       } else if (request.method === 'GET' && url.pathname === '/v1/schedules') {
         answer(response, 200, await persistence.schedules('page', url.searchParams.has('before') ? Number(url.searchParams.get('before')) : undefined, url.searchParams.get('includeFinished') === 'true'));
       } else if (request.method === 'GET' && url.pathname === '/v1/schedules/reminders') {
@@ -301,11 +302,13 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) || before !== undefined && (!Number.isSafeInteger(before) || before <= 0)) throw new ModelError('invalid_request', 'Invalid accounting history cursor.');
         answer(response, 200, await persistence.accounting({ method: 'history', id, before }));
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/reviews') {
-        answer(response, 200, await persistence.reviews('state', url.searchParams.has('before') ? Number(url.searchParams.get('before')) : undefined));
+        const page = await persistence.reviews('state', url.searchParams.has('before') ? Number(url.searchParams.get('before')) : undefined);
+        answer(response, 200, { ...page, jobs: page.jobs.map(job => ({ ...job, ...(job.task ? { task: presentTask(job.task) } : {}) })) });
       } else if (request.method === 'POST' && url.pathname === '/v1/knowledge/reviews') {
         const value = await read() as { enabled?: unknown };
         if (!value || Object.keys(value).some(key => key !== 'enabled') || typeof value.enabled !== 'boolean') throw new ModelError('invalid_request', 'Choose whether memory review is enabled.');
-        answer(response, 200, await persistence.reviews('setEnabled', value.enabled));
+        const page = await persistence.reviews('setEnabled', value.enabled);
+        answer(response, 200, { ...page, jobs: page.jobs.map(job => ({ ...job, ...(job.task ? { task: presentTask(job.task) } : {}) })) });
         await services.work.refresh(); changes.emit('commit');
       } else if (request.method === 'GET' && url.pathname === '/v1/models/search') {
         answer(response, 200, await webSearch.state());
@@ -369,6 +372,12 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge') {
         const page = await persistence.knowledge('browse', Number(url.searchParams.get('after') ?? 0), 40, url.searchParams.get('query') ?? '', url.searchParams.get('kind') ?? '');
         answer(response, 200, url.searchParams.get('summary') !== 'true' ? page : { ...page, records: page.records.map(record => ({ recordId: record.recordId, revisionId: record.revisionId, kind: record.kind, status: record.status, needsReview: record.needsReview, label: knowledgeLabel(record.content) })) });
+      } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/insights') {
+        answer(response, 200, await persistence.insights('page', url.searchParams.get('clientId') ?? '',
+          (url.searchParams.get('receipt') ?? 'dismissed') as 'notified' | 'dismissed', Number(url.searchParams.get('after') ?? 0)));
+      } else if (request.method === 'POST' && url.pathname === '/v1/knowledge/insights/ack') {
+        const value = await read() as { clientId: string; id: string; kind: 'notified' | 'dismissed' };
+        answer(response, 200, await persistence.insights('acknowledge', value.clientId, value.id, value.kind));
       } else if (request.method === 'POST' && url.pathname === '/v1/input/retry') {
         const commandId = await read();
         if (typeof commandId !== 'string') throw new CommandError('invalid_input', 'Invalid input identity.');
@@ -402,8 +411,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       } else if (request.method === 'GET' && url.pathname === '/v1/events') {
         let cursor = Number(url.searchParams.get('after') ?? 0);
         if (!Number.isSafeInteger(cursor) || cursor < 0) { answer(response, 400, { error: 'invalid_cursor' }); return; }
-        const snapshot = await persistence.snapshot({ limit: 1 });
-        if (cursor > snapshot.sequence) { answer(response, 409, { error: 'snapshot_required' }); return; }
+        if (cursor > await persistence.eventSequence()) { answer(response, 409, { error: 'snapshot_required' }); return; }
         response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'Connection': 'keep-alive' });
         response.flushHeaders();
         streams.add(response);

@@ -4,9 +4,9 @@
 
 # Ada
 
-Your personal AI assistant. Persistent memory, independent tasks, and a desktop window you can bring up anywhere.
+Your personal AI assistant and second brain. Persistent memory, independent tasks, and evaluated self-improvement.
 
-[Download for Windows](https://github.com/zF4ke/ada/releases/latest) · [Get started](docs/guide/getting-started.md) · [Connect your PCs](docs/devices.md) · [Documentation](docs/README.md)
+[Download for Windows](https://github.com/zF4ke/ada/releases/latest) | [Get started](docs/guide/getting-started.md) | [Connect your PCs](docs/devices.md) | [Documentation](docs/README.md)
 
 </div>
 
@@ -20,7 +20,7 @@ Previews use example data.
 
 ## What it does
 
-- Remembers notes, preferences, files, and the relationships between them.
+- Remembers notes, preferences, files, and their relationships. Reviews feedback and brings useful findings back to you.
 - Runs tasks independently, asks questions when needed, and reports progress and results.
 - Uses your models and subscriptions, including OpenRouter and Codex.
 - Reads attached files and shared screens, uses tools, and builds applications.
@@ -29,7 +29,7 @@ Previews use example data.
 
 ## Install
 
-1. Download `Ada-Setup-0.6.0.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest).
+1. Download `Ada-Setup-0.6.1.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest).
 2. Run Setup. Choose **Client + Server** for an independent installation, **Server** for a host, or **Client** to connect to another PC.
 3. Open Ada and connect a model. Open **Ada Server** to manage the server, startup, and paired devices.
 
@@ -38,6 +38,8 @@ Setup includes the runtime, needs no administrator rights, and preserves your da
 To use Ada on both a desktop and a laptop while either can be offline, install both components on each PC. Connect both to Tailscale, create a connection code in **Devices**, and paste it on the other PC. [Setup and sync instructions](docs/devices.md).
 
 Knowledge and attached files sync. Tasks, model credentials, and machine settings stay local. A client-only installation needs its chosen server online.
+
+Replacing a PC? [Move its server home](docs/guide/moving-server.md) to carry task history and source commits too.
 
 ## Develop
 
@@ -57,4 +59,4 @@ npm run installer
 
 The installer goes to `release/`. Data lives in `%LOCALAPPDATA%\Ada`, outside the checkout. Use `ADA_DATA_DIR` for a separate development instance.
 
-[Architecture](docs/architecture/system-map.md) · [Design system](docs/design/design-system.md) · [Development guide](docs/guide/development.md) · [Verification](docs/guide/validation.md) · [Issues](https://github.com/zF4ke/ada/issues)
+[System map](docs/architecture/system-map.md) | [Design system](docs/design/design-system.md) | [Development guide](docs/guide/development.md) | [Verification](docs/guide/validation.md) | [Issues](https://github.com/zF4ke/ada/issues)

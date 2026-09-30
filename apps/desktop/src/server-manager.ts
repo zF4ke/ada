@@ -13,10 +13,10 @@ export async function openServerManager(directory: string, headless = false) {
   if (!(await readInstallation(directory)).components.server) throw new Error('Ada Server is not installed on this PC. Choose Server in Setup.');
   const runtime = app.isPackaged ? join(process.resourcesPath, 'server') : join(__dirname, '..', 'server');
   const node = app.isPackaged ? join(runtime, 'node.exe') : process.env.ADA_NODE_PATH;
-  const ui = app.isPackaged ? join(process.resourcesPath, 'manager') : __dirname;
+  const ui = __dirname;
   if (!node) throw new Error('Use npm start to select the development Node runtime.');
   const connection = () => ensureServer(directory, node, join(runtime, 'main.cjs'));
-  if (headless) { await connection(); app.quit(); return; }
+  if (headless) { await connection(); return; }
   Menu.setApplicationMenu(null);
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   protocol.handle('ada', request => {

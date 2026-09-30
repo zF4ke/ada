@@ -569,6 +569,31 @@ test('transient model failures keep retrying with separate recorded attempts', {
   } finally { await f.close(); }
 });
 
+test('task rate-limit Retry-After survives coordinator restart without changing route or requiring a manual retry', async () => {
+  let calls = 0, resumedAt = 0;
+  const f = await fixture(async request => { calls++; return { ...response(request, []), status: 'failed', error: 'Limited.',
+    failure: { code: 'rate_limited', retryable: false, retryAfterMs: 650 }, continuation: undefined }; });
+  let restored: WorkCoordinator | undefined;
+  try {
+    const command = start('Continue when the selected provider is available.'); await f.work.command(command);
+    await until(async () => Boolean((await f.persistence.work('attempts', command.taskId))[0]?.retryAt));
+    const retryAt = (await f.persistence.work('attempts', command.taskId))[0]!.retryAt!;
+    await f.work.close();
+    const models = { invoke: async (raw: unknown) => { const request = raw as Invocation; calls++; resumedAt = Date.now(); assert.equal(request.model, 'fixture'); return response(request, [proposal('finish_task', { summary: 'Recovered.', evidence: [], files: [] })]); },
+      attempt: async () => undefined, cancel() {} };
+    restored = new WorkCoordinator(f.persistence, models, new LocalTools(f.directory, new WindowsProcess(resolve('dist/server/AdaJob.exe'))), 4, () => 5);
+    restored.on('fault', error => f.faults.push(error));
+    await restored.initialize();
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.equal(calls, 2); assert.ok(resumedAt >= Date.parse(retryAt));
+    const attempts = (await f.persistence.work('attempts', command.taskId)).filter(item => item.adapter === 'model');
+    assert.deepEqual(attempts.map(item => item.outcome), ['failed', 'succeeded']);
+    assert.notEqual(attempts[0]!.operationId, attempts[1]!.operationId);
+    assert.notEqual(attempts[0]!.generation, attempts[1]!.generation);
+    assert.equal(attempts[0]!.retryAt, retryAt); assert.deepEqual(f.faults, []);
+  } finally { await restored?.close(); await f.close(); }
+});
+
 test('a task retries empty model output until it receives a tool proposal', { timeout: 15000 }, async () => {
   let calls = 0;
   const requests: Invocation[] = [];
@@ -909,6 +934,54 @@ test('compaction retains the note with unverified references and recovers real e
   } finally { await f.close(); }
 });
 
+
+for (const lookup of ['inspect_knowledge', 'inspect_knowledge_processing', 'inspect_knowledge_evidence', 'inspect_task_experience'] as const) test(`inspected private evidence survives compaction for erasure: ${lookup}`, async () => {
+  let calls = 0, targetRecord = '', targetTask = '', secretRecord = '', compacted = false;
+  const f = await fixture(async request => {
+    calls++;
+    if (calls === 1) return response(request, [proposal(lookup, lookup === 'inspect_task_experience' ? { taskId: targetTask } : lookup === 'inspect_knowledge_processing' ? {} : { recordId: targetRecord })]);
+    if (calls === 2) {
+      assert.deepEqual(request.tools?.map(tool => tool.function.name), ['compact_task_context']);
+      compacted = true;
+      return response(request, [proposal('compact_task_context', { note: 'The evidence was inspected. Proceed to completion.', nextSteps: ['Finish.'], references: [] })]);
+    }
+    assert.equal(calls, 3);
+    assert.ok(!JSON.stringify(request.messages).includes(secretRecord), 'Compaction removed the inline source identity.');
+    return response(request, [proposal('finish_task', { summary: 'Completed.', files: [], evidence: [] })]);
+  }, undefined, 1000);
+  let db: Database.Database | undefined;
+  try {
+    const secret = await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import', text: 'private canary 957' } });
+    secretRecord = targetRecord = secret.recordId;
+    if (lookup === 'inspect_knowledge_evidence') {
+      const record = (await f.persistence.knowledge('commit', { id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+        content: { kind: 'statement', mode: 'inference', text: 'Directional observation.', uncertainty: 'tentative', scope: { mode: 'unknown', basis: 'inferred', description: '', entities: [] } },
+        links: [{ role: 'derived_from', recordId: secret.recordId, revisionId: secret.revisionId }, { role: 'supports', recordId: secret.recordId, revisionId: secret.revisionId }] }] }))[0]!;
+      targetRecord = record.recordId;
+    }
+    if (lookup === 'inspect_task_experience') {
+      const source = { version: 1 as const, conversationId: 'main' as const, commandId: randomUUID(), content: 'Private outcome origin.' };
+      await f.persistence.accept(source);
+      const original = (await f.persistence.knowledge('input', source.commandId))!.source; secretRecord = original.recordId;
+      const command = start('Observe a separate outcome.'); targetTask = command.taskId;
+      assert.ok(command.kind === 'start');
+      await f.persistence.work('apply', { ...command, sourceCommandId: source.commandId });
+      const claim = (await f.persistence.work('claim'))!;
+      await f.persistence.work('advance', claim, 'completed', { result: { summary: 'Recorded outcome.' } }, null);
+    }
+    const command = start('Finish the inspection fixture.'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.equal(compacted, true); assert.deepEqual(f.faults, []);
+    await f.work.close();
+    const plan = await f.persistence.deletionPlan([secretRecord]);
+    assert.ok(plan.taskIds.includes(command.taskId), 'Durable exposure includes the reader after compaction.');
+    await f.persistence.eraseKnowledge(randomUUID(), [secretRecord], plan.fingerprint);
+    db = new Database(join(f.directory, 'ada.sqlite'), { readonly: true });
+    const row = db.prepare("SELECT count(*) AS n FROM operation WHERE instr(request,'private canary 957')>0").get() as { n: number };
+    assert.equal(row.n, 0); assert.equal(await f.persistence.knowledge('inspect', secretRecord), undefined);
+    assert.equal((await f.persistence.work('task', command.taskId))?.goal, 'Deleted context');
+  } finally { db?.close(); await f.close(); }
+});
 
 test('invalid knowledge selections get useful feedback and a fresh offer before execution', async () => {
   let calls = 0, firstOffer = '';

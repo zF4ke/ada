@@ -36,7 +36,7 @@ function Interpretation({ record, references }: { record: KnowledgeRevision; ref
   </>;
 }
 
-export function KnowledgeInspector({ id, sequence, onClose }: { id: string; sequence: number; onClose(): void }) {
+export function KnowledgeInspector({ id, revisionId, sequence, onClose }: { id: string; revisionId?: string; sequence: number; onClose(): void }) {
   const [value, setValue] = useState<InputKnowledge>(), [error, setError] = useState<string>();
   const [deleting, setDeleting] = useState(false), [deleted, setDeleted] = useState(false);
   const deleteTrigger = useRef<HTMLButtonElement>(null);
@@ -45,9 +45,10 @@ export function KnowledgeInspector({ id, sequence, onClose }: { id: string; sequ
   useEffect(() => {
     if (deleting || deleted) return;
     let current = true;
-    void window.ada.inspectInput(id).then(value => { if (current) { setValue(value); setError(undefined); } }, () => { if (current) setError('Could not load the original source.'); });
+    const reading = revisionId ? window.ada.knowledgeRecord(id, revisionId).then(source => ({ source, interpretations: [], references: [], handling: 'evidence' })) : window.ada.inspectInput(id);
+    void reading.then(value => { if (current) { setValue(value); setError(undefined); } }, () => { if (current) setError('Could not load the original source.'); });
     return () => { current = false; };
-  }, [id, sequence, deleting, deleted]);
+  }, [id, revisionId, sequence, deleting, deleted]);
   return <Panel className="knowledge-panel" aria-label="Source details" role="region" onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>
     <div className="knowledge-panel-content">
       <header className="knowledge-heading"><span>Source details</span><IconButton ref={close} icon="close" label="Close source details" onClick={onClose} /></header>
@@ -55,7 +56,7 @@ export function KnowledgeInspector({ id, sequence, onClose }: { id: string; sequ
       {!value && !error && !deleted && <p className="knowledge-status" role="status">Loading…</p>}
       {value && !deleted && <>
         <article className="knowledge-entry"><div className="knowledge-caption"><span>Original <span className="knowledge-origin">{value.source.origin}</span></span><time>{new Date(value.source.recordedAt).toLocaleString()}</time></div>
-          <p>{value.source.content.kind === 'source' ? value.source.content.text : ''}</p>
+          {value.source.content.kind === 'source' ? <p>{value.source.content.text}</p> : <Interpretation record={value.source} references={value.references ?? []} />}
         </article>
         <Disclosure title={<span className="section-card-title"><Icon name="history" />Revision history<small>Earlier versions of this source</small></span>}
           className="knowledge-history-disclosure"><KnowledgeHistory key={value.source.recordId} recordId={value.source.recordId} sequence={sequence} /></Disclosure>

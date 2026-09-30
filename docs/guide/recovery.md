@@ -1,6 +1,6 @@
 # Recovery, checkpoints and self-change
 
-[Guide index](../../README.md) · [Recovery diagram](../architecture/system-map.md#recovery-and-self-change)
+[Guide index](../../README.md) | [Recovery diagram](../architecture/system-map.md#recovery-and-self-change)
 
 A checkpoint is a verified local snapshot. Restoring it does not mean replacing current life with the past. Newer notes, explicit Stops, deletions and known external effects must survive.
 
@@ -48,7 +48,7 @@ Server installations include a source snapshot with Git history for its exact co
 
 The source and tools remain outside the replaceable app folder. New installed commits enter the existing Git repository without resetting its branch or removing candidate worktrees. Each evaluated release ships its qualified source commit. Ada creates changes from the running release's commit, regardless of the checkout's current branch.
 
-The source snapshot currently uses 91 MiB before installer compression. Git and npm occupy 42 MiB compressed in the app. First self-change unpacks and verifies the tools, adding about 193 MiB outside the app folder. It uses the server's existing Node executable. Later tasks verify and reuse that copy. The source includes documentation and Git objects for its commit.
+The 0.6.0 source snapshot used 91 MiB before installer compression. Git and npm occupied 42 MiB compressed, then about 193 MiB when unpacked outside the app folder. The exact source size varies with each release. First self-change verifies and unpacks the tools; later tasks verify and reuse them. Ada uses the server's existing Node executable. The source includes documentation and Git objects for its exact commit.
 
 The current project's installed dependencies use another 589 MiB per worktree. Run `node scripts/install-dependencies.mjs` in each baseline or candidate. It installs the locked packages and runs dependency and project setup scripts. The locked better-sqlite3 13.0.3 package already includes an official Windows binding, so Ada skips its unnecessary implicit source compilation. Ordinary changes do not need Python or Visual Studio build tools.
 

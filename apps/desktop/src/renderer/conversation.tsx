@@ -4,7 +4,7 @@ import { taskQuestion } from '../../../../packages/protocol/src/questions.ts';
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { Snapshot, LocalState } from '../../../../packages/protocol/src/index.ts';
-import { Icon, MessageRow } from './design-system/components.tsx';
+import { Icon, InlineNotice, MessageRow } from './design-system/components.tsx';
 import './conversation.css';
 
 function HandlingError({ id, message }: { id: string; message?: string }) {
@@ -15,7 +15,7 @@ function HandlingError({ id, message }: { id: string; message?: string }) {
     catch { setError('Could not retry. Check the connection and try again.'); }
     finally { setRetrying(false); }
   }
-  return <li className="handling-error"><span role="status">{message}{error && <small>{error}</small>}</span><button disabled={retrying} onClick={() => void retry()}>Retry</button></li>;
+  return <li className="handling-error"><InlineNotice tone="danger"><span>{message}{error && <small>{error}</small>}</span><button disabled={retrying} onClick={() => void retry()}>Retry</button></InlineNotice></li>;
 }
 
 export function Conversation({ snapshot, dismissed, onDismiss, onInspect, history = false, onRestore, controls }: { controls?: LocalState['controls']; snapshot: Snapshot; dismissed: Set<string>; onDismiss?(id: string): void; onInspect(id: string): void; history?: boolean; onRestore?(id: string): void }) {

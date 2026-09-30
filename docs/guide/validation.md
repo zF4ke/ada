@@ -2,17 +2,23 @@
 
 ## Current checks
 
-The final 0.6.0 source run on 30 September 2026 passed all 390 tests, including the native Windows input test. Typecheck and build passed. Standards and specification reviews found no remaining blocking source defects after their corrections. Subsequent live checks exposed a stale-selection review loop; its repair has both activation and coordinator regression coverage.
+The final 0.6.1 source run on 30 September 2026 passed all 447 tests, including native Windows input and interrupted toolkit recovery. Typecheck and build passed. Independent Standards and Spec reviews covered the entire codebase and found no unresolved blocking source defects after corrections. Their [reports](review.md) record coverage and limits. Source tests and the Windows fixtures below establish specific behavior; physical-PC and live-model acceptance remain separate.
 
 | Area | Evidence |
 | --- | --- |
 | Long histories | 36 simulations passed across 100, 1,000 and 10,000 retained records. A real Electron test with 10,000 messages kept all three earlier-page anchors unchanged, capped rendered messages at 300 and preserved the draft across live arrivals. Packaged server snapshots stayed near 33 KB with startup near 1.1 seconds at all three sizes. See the [measurements](../research/2026-09-30-conversation-history.md). |
-| Server management | Real Electron checks cover navigation, provider configuration, compact 740×540 layout, hover insets, Refresh without transfer, and confirmed Sync with exact server IDs. |
+| Server management | Current-source Electron checks cover navigation, provider configuration, compact 740×540 layout, hover insets, Refresh without transfer, and confirmed Sync with exact server IDs. |
 | Scheduled work | Twelve focused tests cover actual HTTP behavior, durable occurrences, time zones, recurrence, cancellation, source erasure and notification receipts. A 205-reminder backlog does not suppress later notifications. Real Electron checks cover editing, controls and unread pagination. |
 | Knowledge sync | Two isolated servers reconcile revisions and assets, preserve concurrent changes, catch up after interruption and propagate deletion markers. Credentials and executable tasks remain local. |
-| Memory retrieval | Exact Unicode passages, qualifications, evidence expansion and paged connections have regression coverage. A fresh 100-source meaning-search run indexed 116 segments and passed three retrieval cases. |
+| Memory retrieval | Exact Unicode passages, qualifications, evidence expansion and paged connections have regression coverage. A fresh 100-source meaning-search run indexed 116 segments and passed three retrieval cases. Exact inspection receipts survive context compaction; erasure follows both new receipts and historical structured model requests. |
 | Memory review | Paired live runs at 100, 1,000 and 10,000 records passed all 18 scope probes. Reviews finished autonomously, repaired processing receipts and preserved source hashes. Controls also passed. Reviews added 18, 19 and 22 calls, with unknown subscription cost. See the [measured comparison](../research/2026-09-30-memory-review.md). |
 | Model selection | Fresh GPT-6.1-Sol acting-model and separate-assembler trials passed six long-source cases. Luna exposed invalid-selection output during comparison; failed attempts remain recorded. No assembler change is inferred from these small samples. |
+| Critical memory cases | Fresh GPT-6-Sol passed all 26 authored and seeded cases. Luna passed 25; one exact-answer case changed capitalization. The failed sample stays in the [critical evaluation report](../research/2026-09-30-critical-memory-evaluation.md). GPT-6.1-Sol was not enabled for this semantic matrix. |
+| Background findings | Real desktop checks cover chat findings, cited evidence, notification receipts, view-only dismissal and server restart. A separate HTTP 503 test confirms failed insight polling does not suppress explicit reminders. |
+| Home migration | Eight native SQLite cases cover transfer guards, verified inventory, interrupted publication and preserved history. A real manager window exports, holds the old home, imports and starts the replacement home. Both homes ran on one physical PC. |
+| Task transport | Authenticated HTTP and SSE tests retain questions, controls, results and timers without shipping private model histories. A 1,000-task fixture stays below 1 MB. |
+| Installed skills | Thirteen current-source tests cover conventional roots, linked installs, duplicate names, UTF-8 paging, manifest changes during reads and cancellation during discovery. Independent Standards and Spec reviews passed. |
+| Toolkit erasure | Actual child-coordinator exit and next-coordinator startup tests remove interrupted private copies only after confirmed native job release. Uncertain application outcomes remain uncertain. See [ownership and cleanup](../testing/toolkit-erasure.md). |
 | Self-change | Candidate evaluation, source identity, stale adoption rejection, rebase and schema reversal have source tests. Full installed-source acceptance has its own [runner](../testing/installed-self-change.md). |
 | Packaging | SQLite, vector search and multi-page PDF extraction passed against the pruned release package. Final installer roles and runtime adoption are checked against the release package. |
 | OpenCode boundary | Genuine 1.18.33 attempts exercised private read, bash, edit, webfetch and custom browser-tool dispatch. All were denied before effects. Normal responses, image reads, Ada proposals, continuation, cancellation and partial-process failure also passed. |
@@ -25,7 +31,7 @@ Automated examples use disposable data. Screenshots in the README use example de
 ```powershell
 npm run typecheck
 npm run build
-node --test --test-concurrency=4 dist/tests/*.test.cjs
+node --test --test-concurrency=1 dist/tests/*.test.cjs
 node dist/tests/simulate.cjs --long
 node scripts/test-devices-ui.mjs
 node scripts/test-schedules-ui.mjs
@@ -39,8 +45,8 @@ Native window and input checks run sequentially. Do not rebuild native helpers w
 - The laptop needs its own installation and pairing. Two local replicas do not prove that setup happened on another PC.
 - Tailscale discovery lists PCs, including PCs without Ada. Pairing authorizes a specific Ada server.
 - The OpenCode route uses a version-qualified before-execution hook. It remains experimental and is not an operating-system sandbox. See [ADR 0003](../adr/0003-opencode-cli-is-an-experimental-model-route.md).
-- Live meaning-search verification does not establish every OpenRouter inference or late-accounting path. Serper requires a configured account key.
-- Native checks on this Windows session do not certify every mixed-DPI arrangement, hardware sleep cycle, IME, screen reader or compositor.
+- OpenRouter inference, meaning-search and late accounting have separate live evidence. Those requests do not certify every model or account route. Serper requires a configured account key.
+- The owner waived second-display acceptance. Mixed-DPI and monitor transitions are waived, not passed. Hardware sleep/resume, composition IME and screen-reader interaction remain unperformed. See [Windows evidence](../testing/windows-acceptance.md).
 - Automated accessibility checks and layout assertions do not replace the owner's visual judgment. The owner approved the updated server preview during this pass.
 
 Open acceptance work stays in [GitHub Issues](https://github.com/zF4ke/ada/issues). A provider failure or missing external setup is reported as such.

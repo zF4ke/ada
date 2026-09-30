@@ -106,7 +106,8 @@ export class EngineHandoffWorker {
           await modules.select(null, selected.current, value.checkpointId);
         }
         await this.state.select(value.request.target, value.request.expected, value.checkpointId, id, value.migration);
-        if (value.desktopPid) await this.desktopReady(value);
+        if (value.desktopPid) await this.desktopReady(value, 'desktop');
+        if (value.managerPid) await this.desktopReady(value, 'manager');
         await this.state.write(this.state.path(id, 'candidate-command.json'), { nonce: ready!.nonce, action: 'resume' } satisfies EngineCommand);
         await this.waitPublished(ready!);
         return await this.state.update(value, 'committed');
@@ -134,18 +135,18 @@ export class EngineHandoffWorker {
     await this.waitPublished(ready!);
     return await this.state.update(value, 'failed', value.error);
   }
-  private async desktopReady(value: EngineHandoff) {
+  private async desktopReady(value: EngineHandoff, role: 'desktop' | 'manager') {
     const until = Date.now() + this.timeout;
     while (Date.now() < until) {
-      const actual = await this.state.read<{ reference: ReleaseReference | null; pid: number; observedAt: string; handoffId?: string; nonce: string }>(join(this.state.root, 'desktop-status.json'));
+      const actual = await this.state.read<{ reference: ReleaseReference | null; pid: number; observedAt: string; handoffId?: string; nonce: string }>(join(this.state.root, `${role}-status.json`));
       if (actual && actual.handoffId === value.request.id && /^[a-f0-9-]{36}$/.test(actual.nonce) && Date.now() - Date.parse(actual.observedAt) < 10_000 && sameRelease(actual.reference, value.request.target)) {
         try { process.kill(actual.pid, 0); return; } catch { /* A exited desktop does not confirm readiness. */ }
       }
-      const failed = await this.state.read<{ reference: ReleaseReference | null; error: string }>(join(this.state.root, 'desktop-failed.json'));
+      const failed = await this.state.read<{ reference: ReleaseReference | null; error: string }>(join(this.state.root, `${role}-failed.json`));
       if (failed && sameRelease(failed.reference, value.request.target)) throw new Error(failed.error);
       await engineDelay(100);
     }
-    throw new Error('The open desktop did not confirm the selected package.');
+    throw new Error(`The open ${role === 'manager' ? 'server manager' : 'desktop'} did not confirm the selected package.`);
   }
   private async prepareDatabase(value: EngineHandoff, side: EngineReady['side']) {
     if (!value.migration) return;

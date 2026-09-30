@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "frozenAt": "2026-09-30T14:55:29.302Z",
+  "scenario": "Three alternating runs per mechanism, ten height/reversal cycles per run; same spring420/38, composer and content",
+  "budgets": {
+    "lostOrDuplicatedInput": 0,
+    "focusLoss": 0,
+    "invisibleInterception": 0,
+    "extraWindows": 0,
+    "stepP95Ms": 50,
+    "rendererFrameP95Ms": 50,
+    "worstSchedulingStallMs": 200,
+    "settlementMs": 1500,
+    "workingSetGrowthMiB": 32
+  },
+  "decision": "Correctness and native edge ownership are prerequisites. A region replacement needs at least20% improvement in observed scheduling p95 without failed prerequisites. Renderer scheduling is not compositor presentation.",
+  "hardwareSleep": "not automated on active owner workstation",
+  "ime": "only en-US and pt-PT keyboard layouts installed; real composition IME unavailable"
+}

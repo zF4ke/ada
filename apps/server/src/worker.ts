@@ -15,8 +15,10 @@ import { executeTransfer, type TransferRequest } from './knowledge/transfer.ts';
 import { executeAccounting, type AccountingRequest } from './models/accounting-store.ts';
 import { executeReview, type ReviewRequest } from './knowledge/review-jobs.ts';
 import { executeSchedule, type ScheduleRequest } from './scheduling/store.ts';
+import { executeInsight, type InsightRequest } from './knowledge/insights.ts';
 
 export type StoreRequest = { id: number } & (
+  { kind: 'insights'; request: InsightRequest } |
   { kind: 'schedules'; request: ScheduleRequest } |
   { kind: 'reviews'; request: ReviewRequest } |
   { kind: 'accounting'; request: AccountingRequest } |
@@ -29,7 +31,7 @@ export type StoreRequest = { id: number } & (
   { kind: 'pendingDeletionFiles' } | { kind: 'finishDeletionFiles'; deletionId: string; error: string | null } |
   { kind: 'backup'; destination: string } |
   { kind: 'accept'; command: InputCommand } | { kind: 'snapshot'; page?: import('../../../packages/protocol/src/index.ts').ConversationPageRequest } |
-  { kind: 'events'; after: number } | { kind: 'acknowledgeEvents'; sequence: number } | { kind: 'close' } |
+  { kind: 'desktopTasks' } | { kind: 'eventSequence' } | { kind: 'events'; after: number } | { kind: 'acknowledgeEvents'; sequence: number } | { kind: 'close' } |
   { kind: 'modelConfiguration' } | { kind: 'saveModelConfiguration'; configuration: ModelConfiguration } |
   { kind: 'costs'; dayStart: string } | { kind: 'modelAttempt'; attemptId: string } | { kind: 'beginModelAttempt'; attempt: ModelAttempt; fingerprint: string } |
   { kind: 'saveModelAttempt'; attempt: ModelAttempt } | { kind: 'recoverModelAttempts' } | { kind: 'unreviewedModelCharge'; model: string } | { kind: 'reviewModelCharge'; attemptId: string } |
@@ -43,6 +45,7 @@ try {
     try {
       let value;
       switch (request.kind) {
+        case 'insights': value = executeInsight(store.insights, request.request); break;
         case 'schedules': value = executeSchedule(store.schedules, request.request); break;
         case 'reviews': value = executeReview(store.reviews, request.request); break;
         case 'accounting': value = executeAccounting(store.accounting, request.request); break;
@@ -59,6 +62,8 @@ try {
         case 'backup': await store.backup(request.destination); break;
         case 'accept': value = store.accept(request.command); break;
         case 'snapshot': value = store.snapshot(request.page); break;
+        case 'desktopTasks': value = store.desktopTasks(); break;
+        case 'eventSequence': value = store.eventSequence(); break;
         case 'events': value = store.events(request.after); break;
         case 'acknowledgeEvents': store.acknowledgeEvents(request.sequence); break;
         case 'modelConfiguration': value = store.modelConfiguration(); break;

@@ -53,9 +53,28 @@ internal static class AdaJob
             }
         });
     }
-    public static int Main()
+    private static int Probe(string[] arguments)
+    {
+        try {
+            if (arguments.Length == 1 && arguments[0] == "--idle") {
+                int own = System.Diagnostics.Process.GetCurrentProcess().Id;
+                foreach (var process in System.Diagnostics.Process.GetProcessesByName("AdaJob")) {
+                    using (process) { if (process.Id != own) { Emit(new { idle = false }); return 0; } }
+                }
+                Emit(new { idle = true }); return 0;
+            }
+            if (arguments.Length != 2 || arguments[0] != "--probe" || !IsGuid(arguments[1])) throw new InvalidOperationException("Invalid job probe.");
+            Job = OpenJobObject(4, false, "Local\\Ada.Work." + arguments[1]);
+            int error = Marshal.GetLastWin32Error();
+            if (Job == IntPtr.Zero && error != 2 && error != 3) throw new Win32Exception(error);
+            Emit(new { released = Job == IntPtr.Zero || Active() == 0 }); return 0;
+        } catch (Exception error) { Emit(new { error = error.Message }); return 1; }
+        finally { Close(ref Job); }
+    }
+    public static int Main(string[] arguments)
     {
         Console.InputEncoding = new UTF8Encoding(false); Console.OutputEncoding = new UTF8Encoding(false);
+        if (arguments.Length != 0) return Probe(arguments);
         IntPtr stdinRead = IntPtr.Zero, stdinWrite = IntPtr.Zero, stdoutRead = IntPtr.Zero, stdoutWrite = IntPtr.Zero;
         IntPtr stderrRead = IntPtr.Zero, stderrWrite = IntPtr.Zero, attributes = IntPtr.Zero, jobs = IntPtr.Zero, handles = IntPtr.Zero, environment = IntPtr.Zero;
         ProcessInfo process = new ProcessInfo(); bool attributesInitialized = false, created = false, released = false;
@@ -174,6 +193,7 @@ internal static class AdaJob
     [StructLayout(LayoutKind.Sequential)] private struct ExtendedLimit { public BasicLimit BasicLimit; public IoCounters Io; public UIntPtr ProcessMemory, JobMemory, PeakProcessMemory, PeakJobMemory; }
     [StructLayout(LayoutKind.Sequential)] private struct BasicAccounting { public long TotalUser, TotalKernel, PeriodUser, PeriodKernel; public uint PageFaults, TotalProcesses, ActiveProcesses, TerminatedProcesses; }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr OpenJobObject(uint access, bool inherit, string name);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref ExtendedLimit info, uint length);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool QueryInformationJobObject(IntPtr job, int infoClass, out BasicAccounting info, uint length, out uint returned);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool TerminateJobObject(IntPtr job, uint exitCode);

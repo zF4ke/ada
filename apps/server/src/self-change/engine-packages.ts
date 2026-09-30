@@ -74,6 +74,9 @@ export class EnginePackages {
     if (runtime.protocol !== 1 || desktop.protocol !== 1 || !Number.isSafeInteger(runtime.schema) || runtime.schema < 1 ||
         runtime.build?.sourceHash !== qualified.buildSourceHash || desktop.build?.sourceHash !== qualified.buildSourceHash ||
         !/^v\d+\.\d+\.\d+$/.test(runtime.build.node) || !/^\d+\.\d+\.\d+$/.test(desktop.electron)) throw new Error('Package both engines from the evaluated source.');
+    if (runtime.build.commit !== qualified.sourceCommit || desktop.build.commit !== qualified.sourceCommit) {
+      throw new Error(`Qualification committed the evaluated source as ${qualified.sourceCommit}, but the package was built at another commit. Run the candidate's build and package commands again, then retry stage_engine_change with this same proposal. Keep the saved evaluator and evaluations; do not change package metadata by hand.`);
+    }
     await refreshSourcePackage(this.directory, candidate, qualified.sourceCommit, join(source, 'resources/development/source'), this.processes, signal, authorize);
     const files = await inventory(source, signal);
     if (required.some(path => !files.some(file => file.path === path))) throw new Error('The complete engine package is missing a required entry.');

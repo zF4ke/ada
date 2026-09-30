@@ -2,7 +2,7 @@ import { AttachmentChips, type useAttachments } from './attachments.tsx';
 import { useEffect, useRef } from 'react';
 import { maxTextLength, type Snapshot, type PendingInput } from '../../../../packages/protocol/src/index.ts';
 import type { ScreenShare } from '../../../../packages/protocol/src/screen-sharing.ts';
-import { IconButton, TextButton } from './design-system/components.tsx';
+import { IconButton, InlineNotice, TextButton } from './design-system/components.tsx';
 import './share-companion.css';
 
 export function ShareCompanion({ share, muted, snapshot, outbox = [], draft, attachments, submitting, error, onDraft, onSubmit, stop }: {
@@ -33,13 +33,13 @@ export function ShareCompanion({ share, muted, snapshot, outbox = [], draft, att
           {handling?.consequences.map((item, index) => item.kind === 'reply' || item.kind === 'clarify' || item.kind === 'hold' ?
             <p className="share-ada-message" key={index}><span className="share-message-author">Ada</span>{item.kind === 'hold' ? item.question : item.text}</p> : null)}
           {handling?.status === 'interpreting' && <p className="share-thinking" role="status">Thinking…</p>}
-          {handling?.status === 'failed' && <p className="share-companion-warning" role="alert">{handling.error}</p>}
+          {handling?.status === 'failed' && <InlineNotice tone="danger">{handling.error}</InlineNotice>}
         </section>;
       })}
       {pending.map(item => <p className="share-owner-message" key={item.command.commandId}><span className="share-message-author">You</span>{item.command.content}<AttachmentChips items={item.command.attachments} /></p>)}
     </div>
-    {muted && <p className="share-companion-warning" role="status">Shared source unavailable.</p>}
-    {error && <p className="share-companion-warning" role="alert">{error}</p>}
+    {muted && <InlineNotice>Shared source unavailable.</InlineNotice>}
+    {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     <form className="share-companion-composer" onSubmit={event => { event.preventDefault(); onSubmit(); }}>
       <div className="composer-field"><label className="sr-only" htmlFor="share-input">Message Ada</label>
       <textarea id="share-input" rows={2} value={draft} onPaste={attachments.paste} maxLength={maxTextLength} placeholder="Message Ada…" onChange={event => onDraft(event.target.value)} onKeyDown={event => {

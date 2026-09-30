@@ -1,6 +1,6 @@
 # Conversation, notes and history
 
-[Guide index](../../README.md) · [Conversation pipeline](../architecture/system-map.md#conversation-and-work)
+[Guide index](../../README.md) | [Conversation pipeline](../architecture/system-map.md#conversation-and-work)
 
 Use one chat for notes, questions and work. Ada interprets each source in context; you do not need a separate notes inbox or command mode.
 

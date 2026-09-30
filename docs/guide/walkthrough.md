@@ -82,6 +82,6 @@ A code improvement follows a different path: baseline and candidate workspaces, 
 
 ## Connect the diagrams to the code
 
-[Canvas 12](../architecture/drawio/12-data-identities.svg) follows the identities connecting command receipts, knowledge revisions, tasks, operation attempts and activations. [Canvas 13](../architecture/drawio/13-desktop-continuity.svg) returns to the desktop: mounted input, outbox reconciliation, committed events, native geometry and separate window lifetimes.
+[Canvas 12](../architecture/drawio/12-data-identities.svg) connects retained records and attempts. [Canvas 13](../architecture/drawio/13-desktop-continuity.svg) shows how the desktop preserves your place.
 
-Use the [component reference](../architecture/components.md) for input/data/action/output detail and source links. Use the [feature directory](features.md) to find a capability by what you want to do. The individual guides explain its controls, examples and limits. The [verification report](validation.md) distinguishes working mechanisms from unfinished acceptance work.
+Find implementation entry points in the [component reference](../architecture/components.md), controls in the [feature directory](features.md), and tested behavior in [verification](validation.md).

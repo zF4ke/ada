@@ -1,7 +1,5 @@
 # Devices and sync
 
-Status: implemented in 0.6.0.
-
 ## Set up your laptop
 
 1. Run Setup on both PCs. Choose **Client + Server** on the laptop if you want its knowledge available while the desktop is offline.
@@ -35,3 +33,7 @@ Each peer has a sync interval and pause control. Offline failures retry automati
 Pairing uses a one-use code that expires after ten minutes. Requests must originate from the paired Tailscale address and present that peer's secret. Tokens and machine credentials are excluded from UI state and snapshots. The listener rejects browser-origin requests. Tailnet access rules can further restrict which devices reach the listener.
 
 The server manager shares the client's renderer tokens and controls. Closing it leaves the server running. Setup detects installed roles and can install or update the client, server, or both. Unselected installed components are retained. A fresh client-only installation has no local server runtime.
+
+## Replace a server PC
+
+Use **Settings → Move this server** to transfer a home into a new installation. It includes task history, checkpoints and source history, which periodic knowledge sync keeps local. The old server stays stopped, and unfinished work arrives paused. [Move and recovery instructions](guide/moving-server.md).

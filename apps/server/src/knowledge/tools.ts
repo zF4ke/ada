@@ -2,10 +2,14 @@ import type { ToolSchema } from '../models/request.ts';
 import { knowledgeDecisionSchema, knowledgeDecisionReviewSchema, knowledgeDecisionSelectionSchema } from './activation.ts';
 import { knowledgeRevisionSchema } from './content.ts';
 import { consolidationSchema } from './consolidation.ts';
+import { memoryInsightSchema } from './insights.ts';
 import type { KnowledgeOffer } from '../../../../packages/protocol/src/activation.ts';
 
 export const consolidationTool: ToolSchema = { type: 'function', function: {
-  name: 'consolidate_knowledge', description: 'Merge redundant statement interpretations with the same scope, authority, uncertainty and validity, or undo a merge. Preserves original evidence, qualifications and revision history. Inspect all records first. Call alone after context selection.', parameters: consolidationSchema,
+  name: 'consolidate_knowledge', description: 'Merge redundant statement or relationship interpretations with the same scope, authority, uncertainty and validity, or undo a merge. Relationships also need the same relation, evidence state and exact participants. Preserves original evidence, qualifications and revision history. Inspect each meaning and direction first. Call alone after context selection.', parameters: consolidationSchema,
+} };
+export const memoryInsightTool: ToolSchema = { type: 'function', function: {
+  name: 'report_memory_insight', description: 'Tell the owner about a material contradiction, useful connection, or question found during this memory review. Cite exact current selected evidence and actual trigger record IDs. Preserve uncertainty and scope. Routine processing, speculative filler and repeated findings stay silent. Call alone after context selection.', parameters: memoryInsightSchema,
 } };
 
 export const knowledgeTools: ToolSchema[] = [

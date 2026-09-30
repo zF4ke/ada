@@ -87,7 +87,7 @@ async function httpError(response: Response) {
   const delay = Number.isSafeInteger(milliseconds) ? milliseconds : undefined;
   const code = response.status === 429 ? 'rate_limited' : response.status === 403 ? 'eligibility' : response.status === 401 ? 'authentication' : 'provider_error';
   const detail = /^[a-zA-Z0-9_.-]{1,80}$/.test(type) ? ` (${type})` : '';
-  return new ModelError(code, `Zen returned HTTP ${response.status}${detail}.`, response.status >= 500 || response.status === 429 && delay !== undefined, delay);
+  return new ModelError(code, `Zen returned HTTP ${response.status}${detail}.`, response.status >= 500 || response.status === 429, delay);
 }
 
 /** Native Responses transport. It proposes validated tools; Ada alone executes them. */

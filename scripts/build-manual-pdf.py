@@ -6,6 +6,7 @@ Requires: Markdown==3.8.2 (tmp/tools/markdown), reportlab, Pillow.
 """
 from pathlib import Path
 import html as htmlmod
+import json
 import re
 import sys
 from html.parser import HTMLParser
@@ -82,7 +83,7 @@ MONO = 'Consola' if HAS_CONSOLA else 'Courier'
 
 def st(name, **kw):
     base = dict(fontName=BODY_FONT, fontSize=10, leading=15, textColor=INK,
-                alignment=TA_LEFT, spaceBefore=0, spaceAfter=6)
+                alignment=TA_LEFT, spaceBefore=0, spaceAfter=6, allowWidows=0, allowOrphans=0)
     base.update(kw)
     return ParagraphStyle(name, **base)
 
@@ -104,7 +105,7 @@ ST_TABLE_HEAD = st('TableHead', fontName=BODY_BOLD, fontSize=8.8, leading=12.5,
                    textColor=colors.white, spaceAfter=2)
 ST_TOOL = st('Tool', fontSize=9, leading=13.5, spaceAfter=3)
 ST_TOOL_HEAD = st('ToolHead', fontName=BODY_BOLD, fontSize=10.5, leading=14,
-                  spaceBefore=10, spaceAfter=2)
+                  spaceBefore=10, spaceAfter=2, keepWithNext=True)
 ST_KICKER = st('Kicker', fontName=BODY_BOLD, fontSize=9, leading=12,
                textColor=ACCENT, spaceAfter=2)
 ST_COVER_TITLE = ParagraphStyle('CoverTitle', fontName=BODY_FONT, fontSize=88,
@@ -124,6 +125,7 @@ CHAPTERS = [
     ('walkthrough', 'How Ada works', 'docs/guide/walkthrough.md', False),
     ('start', 'Get started', 'docs/guide/getting-started.md', False),
     ('server', 'Server setup and endpoints', 'docs/guide/server-setup.md', False),
+    ('moving', 'Move the server to another PC', 'docs/guide/moving-server.md', False),
     ('devices', 'Devices and knowledge sync', 'docs/devices.md', False),
     ('features', 'Feature directory', 'docs/guide/features.md', False),
     ('conversation', 'Conversation and notes', 'docs/guide/conversation.md', False),
@@ -143,40 +145,16 @@ CHAPTERS = [
 CHAPTER_NO = {key: i + 1 for i, (key, _, _, _) in enumerate(CHAPTERS)}
 GUIDE_TO_CHAPTER = {(ROOT / path).resolve(): key for key, _, path, _ in CHAPTERS}
 
-CANVASES = [
-    ('01-system-topology', 'System topology',
-     'Where components run and who owns their state.'),
-    ('02-conversation-intake', 'Conversation intake',
-     'How does one input become a quiet note, reply, clarification or task change?'),
-    ('03-memory-structure', 'Memory structure',
-     'How do sources, statements, relationships, experience and emerging abilities connect?'),
-    ('04-memory-in-action', 'Memory in action',
-     'How is evidence retrieved, selected, checked for freshness and revised after feedback?'),
-    ('05-task-execution', 'Task execution',
-     'What happens between a model proposal and an external effect, including a concurrent Stop?'),
-    ('06-delegation-toolkit', 'Delegation and toolkit',
-     'How do independent tasks share resources, build a program and use it for the original goal?'),
-    ('07-imports-documents', 'Imports and documents',
-     'How do bulk notes, Discord, PDFs and images become retained and usable evidence?'),
-    ('08-models-costs', 'Models and costs',
-     'How do route selection, credentials, capabilities, attempts and spending connect?'),
-    ('09-browser-screen', 'Browser and screen',
-     'What can Ada observe and control through each of the three different access paths?'),
-    ('10-recovery-deletion', 'Recovery and deletion',
-     'What can be restored, what must survive restoration, and what does deletion remove?'),
-    ('11-self-change', 'Self-change',
-     'What evidence qualifies new code, how does ownership switch, and how does failure recover?'),
-    ('12-data-identities', 'Data identities',
-     'Which IDs and revisions connect inputs, knowledge, tasks, attempts and selected evidence?'),
-    ('13-desktop-continuity', 'Desktop continuity',
-     'How do drafts, navigation, reconnects, floating windows and native motion interact?'),
-]
+CANVASES = [(p['slug'], p['title'], p['lead']) for p in json.loads(
+    (ROOT / 'docs/architecture/atlas-content.json').read_text(encoding='utf-8'))]
 
 # ------------------------------------------------------- markdown -> html ---
 
 
 def md_to_html(path):
     text = (ROOT / path).read_text(encoding='utf-8')
+    if compact_mode[0]:
+        text = re.sub(r'<details>.*?</details>', '', text, flags=re.S)
     return markdown.markdown(text, extensions=['tables', 'fenced_code'])
 
 
@@ -509,7 +487,7 @@ def atlas_figures():
             f'<font color="{ACCENT.hexval()}">Canvas {i:02d}</font>&nbsp;&nbsp;{htmlmod.escape(title)}',
             ST_FIGTITLE)
         out.append(KeepTogether(
-            [title_para] + figure(path, f'Canvas {i:02d} — {question}')))
+            [title_para] + figure(path, f'Canvas {i:02d}: {question}')))
     return out
 
 
@@ -585,7 +563,7 @@ def cover_page(canvas, doc):
     canvas.rect(0, PAGE_H - 7 * mm, PAGE_W, 7 * mm, stroke=0, fill=1)
     canvas.setFillColor(ACCENT)
     canvas.setFont(BODY_FONT if HAS_SEGOE else 'Helvetica', 9)
-    canvas.drawString(MARGIN, 16 * mm, 'ada  ·  personal assistant  ·  local Windows build')
+    canvas.drawString(MARGIN, 16 * mm, 'Ada for Windows')
     canvas.restoreState()
 
 
@@ -596,7 +574,7 @@ def inner_page(canvas, doc):
     canvas.line(MARGIN, 13 * mm, PAGE_W - MARGIN, 13 * mm)
     canvas.setFillColor(MUTED)
     canvas.setFont(BODY_FONT if HAS_SEGOE else 'Helvetica', 8)
-    canvas.drawString(MARGIN, 10 * mm, 'ada — personal assistant')
+    canvas.drawString(MARGIN, 10 * mm, 'Ada user guide')
     canvas.drawRightString(PAGE_W - MARGIN, 10 * mm, str(canvas.getPageNumber()))
     if doc.current_chapter:
         canvas.setFillColor(FAINT)
@@ -608,7 +586,7 @@ def inner_page(canvas, doc):
 
 def build():
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    doc = ManualDoc(str(OUTPUT), title='Ada — personal assistant',
+    doc = ManualDoc(str(OUTPUT), title='Ada user guide',
                     author='Ada')
     story = []
     W = CONTENT_W
@@ -616,19 +594,20 @@ def build():
     # Cover (drawn by template; flowables position the text).
     story.append(NextPageTemplate('Cover'))
     story.append(Spacer(1, 52 * mm))
-    story.append(Paragraph('LOCAL WINDOWS BUILD&nbsp;&nbsp;·&nbsp;&nbsp;SEPTEMBER 2026',
+    version = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['version']
+    story.append(Paragraph(f'ADA {version} FOR WINDOWS',
                            ST_COVER_KICK))
     story.append(Spacer(1, 4 * mm))
     story.append(Paragraph('ada', ST_COVER_TITLE))
     story.append(Spacer(1, 3 * mm))
-    story.append(Paragraph('A personal assistant<br/>and working partner.',
+    story.append(Paragraph('Your personal AI assistant<br/>and second brain.',
                            ST_COVER_SUB))
     story.append(Spacer(1, 6 * mm))
     story.append(HRFlowable(width='22%', thickness=1.6, color=ACCENT,
                             spaceAfter=6, spaceBefore=0, hAlign='LEFT'))
     story.append(Paragraph(
-        'The complete reading document: how Ada works, setup, every capability, '
-        'system internals, the thirteen-canvas atlas, verification and limits.',
+        'Memory, tasks, connected PCs and evaluated self-change. '
+        'Setup instructions, system maps and verification evidence.',
         ParagraphStyle('CoverBlurb', parent=ST_COVER_BODY, textColor=COVER_DIM)))
     story.append(Spacer(1, 38 * mm))
     story.append(Paragraph(
@@ -663,8 +642,8 @@ def build():
         'Diagrams describe the implemented local system. They are explanations, not acceptance '
         'evidence: the verification chapter states exactly what was checked and what remains open. '
         'Unresolved items live in GitHub Issues.',
-        'The thirteen atlas canvases are also available as an offline zoomable viewer '
-        '(docs/architecture/drawio/index.html) with editable draw.io sources.',
+        'The diagram directory links each system map and its editable draw.io source. '
+        'Markdown guides and this PDF are the reading formats.',
     ]:
         story.append(Paragraph(para, ST_BODY))
 
@@ -674,8 +653,9 @@ def build():
         story.extend(chapter_opener(i, title, key))
         if key == 'appendix':
             story.append(Paragraph(
-                'Generated from the actual model schemas. Compact reference; '
-                'use the guide chapters for ordinary requests.', ST_QUOTE))
+                  'This directory lists tool purposes. Exact input schemas remain in the '
+                  '<a href="https://github.com/zF4ke/ada/blob/master/docs/guide/tool-reference.md">'
+                  'Markdown tool reference</a>. Use the guide chapters for ordinary requests.', ST_QUOTE))
         story.extend(chapter_flowables(key, title, relative, is_atlas))
 
     doc.multiBuild(story)

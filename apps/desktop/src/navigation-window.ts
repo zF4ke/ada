@@ -56,14 +56,14 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
   };
   ipcMain.handle('ada:navigate', (event, destination: Destination) => { guard(event); navigate(destination); });
   ipcMain.handle('ada:navigation-focus-main', event => { guard(event, true); owner.focus(); });
-  owner.on('move', follow); owner.on('resize', follow);
+  owner.on('move', follow); owner.on('moved', fit); owner.on('resize', follow);
   owner.on('show', reveal); owner.on('restore', reveal);
   owner.on('hide', conceal); owner.on('minimize', conceal);
   screen.on('display-metrics-changed', fit);
   screen.on('display-removed', fit);
   rail.webContents.on('render-process-gone', () => { if (!owner.isDestroyed()) void rail.loadURL(railUrl); });
   rail.on('closed', () => {
-    owner.off('move', follow); owner.off('resize', follow); owner.off('show', reveal); owner.off('restore', reveal); owner.off('hide', conceal); owner.off('minimize', conceal);
+    owner.off('move', follow); owner.off('moved', fit); owner.off('resize', follow); owner.off('show', reveal); owner.off('restore', reveal); owner.off('hide', conceal); owner.off('minimize', conceal);
     screen.off('display-metrics-changed', fit); screen.off('display-removed', fit);
     for (const channel of ['ada:navigation-state', 'ada:navigate', 'ada:navigation-focus-main']) ipcMain.removeHandler(channel);
   });

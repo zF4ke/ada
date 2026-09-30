@@ -33,7 +33,7 @@ export type ConversationPageRequest = { limit: number; before?: number; excluded
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
 export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number; host?: string };
 export type PendingInput = { command: InputCommand; error?: string };
-export type LocalState = { version: 1; draft: string; draftAttachments?: Attachment[]; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; dismissedTasks?: string[]; reminderNotices?: Record<string, string[]>; reminderDeliveryCursors?: Record<string, number>; shortcut?: string; keepOpen?: boolean; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
+export type LocalState = { version: 1; draft: string; draftAttachments?: Attachment[]; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; dismissedTasks?: string[]; reminderNotices?: Record<string, string[]>; reminderDeliveryCursors?: Record<string, number>; insightClientId?: string; shortcut?: string; keepOpen?: boolean; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
 export type DesktopState = {
   connection: 'connecting' | 'connected' | 'disconnected';
   connectionEpoch?: number;
@@ -50,6 +50,7 @@ export type DesktopBridge = {
   revealData(): Promise<void>;
   minimize(): Promise<void>;
   serverPower(running: boolean): Promise<void>;
+  transferHome(action: import('./devices.ts').HomeTransferAction): Promise<import('./devices.ts').HomeTransferResult | null>;
   screenSources(): Promise<import('./screen-sharing.ts').ScreenSource[]>;
   selectScreen(id: string): Promise<import('./screen-sharing.ts').ScreenShare>;
   screenReady(id: string): Promise<void>;
@@ -94,6 +95,8 @@ export type DesktopBridge = {
   knowledgeAbility(id: string, after?: number): Promise<import('./knowledge.ts').KnowledgeAbility>;
   knowledgeHistory(id: string, before?: number): Promise<import('./knowledge.ts').KnowledgeHistory>;
   knowledgeProcessing(id: string): Promise<import('./knowledge.ts').KnowledgeProcessing>;
+  memoryInsights(after?: number): Promise<import('./memory-insights.ts').MemoryInsightPage>;
+  dismissMemoryInsight(id: string): Promise<void>;
   memoryReviews(before?: number): Promise<import('./memory-reviews.ts').MemoryReviews>;
   configureMemoryReviews(enabled: boolean): Promise<import('./memory-reviews.ts').MemoryReviews>;
   schedules(before?: number, includeFinished?: boolean): Promise<import('./schedules.ts').SchedulePage>;

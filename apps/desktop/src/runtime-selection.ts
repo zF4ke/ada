@@ -3,19 +3,21 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { RuntimeReleases, sameRelease } from '../../server/src/self-change/releases.ts';
 import type { ReleaseReference } from '../../../packages/protocol/src/self-change.ts';
+import type { DesktopLaunchRole } from './launch-role.ts';
 
 /** Desktop code follows the sealed server release while keeping the installed launcher available. */
 export class DesktopRuntime {
   private readonly releases: RuntimeReleases;
   private cached?: { reference: ReleaseReference; selected: { reference: ReleaseReference; entry: string } | null };
-  constructor(private readonly directory: string, private readonly electron: string) { this.releases = new RuntimeReleases(directory); }
-  private path(name: string) { return join(this.directory, 'desktop', `runtime-${name}.json`); }
+  constructor(private readonly directory: string, private readonly electron: string, private readonly role: DesktopLaunchRole = 'client') { this.releases = new RuntimeReleases(directory); }
+  private folder() { return join(this.directory, this.role === 'client' ? 'desktop' : this.role === 'manager' ? 'server-manager' : 'server-start'); }
+  private path(name: string) { return join(this.folder(), `runtime-${name}.json`); }
   private async read(name: string): Promise<ReleaseReference | null> {
     try { return JSON.parse(await readFile(this.path(name), 'utf8')).reference; }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
   }
   private async save(name: string, reference: ReleaseReference) {
-    await mkdir(join(this.directory, 'desktop'), { recursive: true });
+    await mkdir(this.folder(), { recursive: true });
     const temporary = `${this.path(name)}.${randomUUID()}.tmp`;
     await writeFile(temporary, JSON.stringify({ reference, at: new Date().toISOString() })); await rename(temporary, this.path(name));
   }
@@ -26,7 +28,7 @@ export class DesktopRuntime {
     const verified = await this.releases.verify(reference);
     if (!verified.release.metadata.desktop) { this.cached = { reference, selected: null }; return null; }
     if (verified.release.metadata.desktop.electron !== this.electron) throw new Error('This desktop update requires a different Electron executable.');
-    const selected = { reference, entry: join(verified.root, 'desktop', 'desktop-entry.cjs') };
+    const selected = { reference, entry: join(verified.root, 'desktop', this.role === 'client' ? 'desktop-entry.cjs' : 'manager-entry.cjs') };
     this.cached = { reference, selected }; return selected;
   }
   async begin() {
@@ -41,7 +43,7 @@ export class DesktopRuntime {
   async report(reference: ReleaseReference | null, error?: string) {
     const failed = await this.read('failed'), current = (await this.releases.selection())?.current;
     if (!error && !reference && failed && current && sameRelease(failed, current)) error = 'The desktop update failed. The installed interface is running.';
-    await mkdir(join(this.directory, 'desktop'), { recursive: true });
+    await mkdir(this.folder(), { recursive: true });
     const temporary = `${this.path('status')}.${randomUUID()}.tmp`;
     await writeFile(temporary, JSON.stringify({ reference, pid: process.pid, observedAt: new Date().toISOString(), ...(error ? { error } : {}) }));
     await rename(temporary, this.path('status'));

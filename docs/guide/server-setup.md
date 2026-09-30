@@ -6,9 +6,11 @@ Ada can run a client and server together, a server with its management window, o
 
 ## Install on another Windows PC
 
-Run `npm run installer` in the repository, then run the produced `release/Ada-Setup-<version>.exe` on the other PC. The per-user Setup needs no admin rights. It installs the app under `%LOCALAPPDATA%\Ada\app`, adds Start Menu and desktop shortcuts, and registers an Apps & Features entry. Owner data stays in `%LOCALAPPDATA%\Ada` and is never touched by install, upgrade or uninstall.
+Download `Ada-Setup-<version>.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest) and run it on the other PC. Setup needs no admin rights. It installs the app under `%LOCALAPPDATA%\Ada\app`, adds Start Menu shortcuts, and registers an Apps & Features entry. Updates preserve your knowledge and task history. Uninstall removes the application and keeps its data in `%LOCALAPPDATA%\Ada`.
 
-Alternatively, copy the complete portable `release/Ada` folder to the other PC and open `Ada.exe`. Keep `resources` and the other files next to the executable. Or clone the private repository on that PC with an authorized GitHub account, install Node 24.21.0, and run:
+For a portable installation, copy the complete `release/Ada` folder and open `Ada.exe`. Keep `resources` and the other files next to the executable.
+
+Developers can clone the repository, install Node 24.21.0, and run:
 
 ```powershell
 npm run install:dependencies
@@ -108,3 +110,5 @@ Attached files upload to the selected server before message delivery. Tasks and 
 ## Moving data is separate from starting another installation
 
 Do not run both PCs against a synchronized live SQLite directory. Install a separate server on each and pair them. Ada transfers knowledge snapshots and verified files, retains concurrent revisions for review, and propagates deletions. Both servers must overlap online for a transfer. Credentials, executable tasks, checkpoints, and self-change releases remain local. See [Devices and sync](../devices.md) and [Recovery](recovery.md).
+
+To replace a host, use the checked [home server move](moving-server.md). Export keeps the old host stopped. Import verifies the complete transfer, preserves task history and deletions, and pauses unfinished work for resumption on the new host. Sign in to models and pair devices on that PC again.

@@ -40,6 +40,7 @@ await mkdir(managerDirectory, { recursive: true });
 await cp('dist/desktop/renderer', join(managerDirectory, 'renderer'), { recursive: true, filter: runtimeFiles });
 await cp('dist/desktop/assets', join(managerDirectory, 'assets'), { recursive: true });
 await copyFile('dist/desktop/preload.cjs', join(managerDirectory, 'preload.cjs'));
+await copyFile('dist/desktop/manager-entry.cjs', join(managerDirectory, 'manager-entry.cjs'));
 await mkdir(join(appDirectory, 'licenses'), { recursive: true });
 await copyFile('apps/desktop/src/renderer/design-system/brands/LICENSE', join(appDirectory, 'licenses/lobe-icons.txt'));
 await cp('dist/server', join(root, 'resources/server'), { recursive: true, filter: runtimeFiles });

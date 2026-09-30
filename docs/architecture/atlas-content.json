@@ -1,0 +1,833 @@
+[
+  {
+    "slug": "01-system-topology",
+    "title": "What Ada lets you do",
+    "lead": "Keep useful knowledge, finish work and improve the tools you use.",
+    "nodes": [
+      {
+        "title": "Your client",
+        "body": "Talk, attach files and inspect results.",
+        "icon": "chat",
+        "role": "input"
+      },
+      {
+        "title": "Ada Server",
+        "body": "Keeps memory and coordinates independent tasks.",
+        "icon": "server",
+        "role": "focal"
+      },
+      {
+        "title": "Chosen model",
+        "body": "Interprets and proposes using the route you select.",
+        "icon": "spark",
+        "role": "external"
+      },
+      {
+        "title": "Retained knowledge",
+        "body": "Originals, revisions and evidence remain inspectable.",
+        "icon": "database",
+        "role": "store"
+      },
+      {
+        "title": "Durable tasks",
+        "body": "Work continues independently of the current chat.",
+        "icon": "tasks",
+        "role": "step"
+      },
+      {
+        "title": "Tools and apps",
+        "body": "Use files, commands, web pages and your own programs.",
+        "icon": "code",
+        "role": "step"
+      }
+    ],
+    "layout": "overview",
+    "note": "The client may close while its server keeps working.",
+    "sources": [
+      "apps/desktop/src/main.ts",
+      "apps/server/src/main.ts"
+    ]
+  },
+  {
+    "slug": "02-conversation-intake",
+    "title": "Say it once",
+    "lead": "A saved message can be a note, a reply or the start of work.",
+    "nodes": [
+      {
+        "title": "Your message",
+        "body": "Text, an image or a file, with its original context.",
+        "icon": "chat",
+        "role": "input"
+      },
+      {
+        "title": "Save and interpret",
+        "body": "Retain the original before deciding what it means.",
+        "icon": "server",
+        "role": "focal"
+      },
+      {
+        "title": "Remember",
+        "body": "Useful information can be kept quietly.",
+        "icon": "database",
+        "role": "store"
+      },
+      {
+        "title": "Reply or ask",
+        "body": "Discuss, answer, or ask a question when needed.",
+        "icon": "chat",
+        "role": "step"
+      },
+      {
+        "title": "Start or change work",
+        "body": "Create a task, update one, or change its intent.",
+        "icon": "tasks",
+        "role": "step"
+      }
+    ],
+    "layout": "branch",
+    "note": "Saved means the input was retained. It does not mean a task finished.",
+    "sources": [
+      "apps/server/src/conversation/interpreter.ts",
+      "apps/server/src/store.ts"
+    ]
+  },
+  {
+    "slug": "03-memory-structure",
+    "title": "Memory with evidence",
+    "lead": "Ada keeps what you supplied separate from what it infers.",
+    "nodes": [
+      {
+        "title": "Original sources",
+        "body": "Messages, files and observations are retained.",
+        "icon": "file",
+        "role": "input"
+      },
+      {
+        "title": "Claims and links",
+        "body": "Interpretations point back to their exact evidence.",
+        "icon": "connections",
+        "role": "store"
+      },
+      {
+        "title": "Task experience",
+        "body": "Actions, outcomes and later feedback stay connected.",
+        "icon": "history",
+        "role": "step"
+      },
+      {
+        "title": "Scoped abilities",
+        "body": "Useful guidance has context and supporting experience.",
+        "icon": "spark",
+        "role": "focal"
+      },
+      {
+        "title": "Versioned records",
+        "body": "Earlier wording remains inspectable after corrections.",
+        "icon": "history",
+        "role": "store"
+      },
+      {
+        "title": "Current evidence",
+        "body": "A correction can replace guidance without erasing history.",
+        "icon": "search",
+        "role": "step"
+      }
+    ],
+    "layout": "parallel",
+    "note": "A repeated claim is not automatically true, and an ability is not universal.",
+    "sources": [
+      "apps/server/src/knowledge/store.ts",
+      "apps/server/src/knowledge/consolidation.ts"
+    ]
+  },
+  {
+    "slug": "04-memory-in-action",
+    "title": "Use the right memory",
+    "lead": "Find relevant evidence without putting every memory into each call.",
+    "nodes": [
+      {
+        "title": "A question or task",
+        "body": "The current goal defines what information matters.",
+        "icon": "chat",
+        "role": "input"
+      },
+      {
+        "title": "Find candidates",
+        "body": "Search text, meaning and connected records.",
+        "icon": "search",
+        "role": "step"
+      },
+      {
+        "title": "Select exact evidence",
+        "body": "Choose relevant revisions and note missing information.",
+        "icon": "connections",
+        "role": "focal"
+      },
+      {
+        "title": "Check freshness",
+        "body": "Changed guidance can require a new selection.",
+        "icon": "shield",
+        "role": "step"
+      },
+      {
+        "title": "Do the work",
+        "body": "The model uses a bounded context for this step.",
+        "icon": "tasks",
+        "role": "step"
+      },
+      {
+        "title": "Retain the outcome",
+        "body": "Keep observations and feedback for later review.",
+        "icon": "history",
+        "role": "store"
+      }
+    ],
+    "layout": "chain",
+    "note": "Retrieval proposes candidates. Selected evidence is visible and reviewable.",
+    "sources": [
+      "apps/server/src/work/context.ts",
+      "apps/server/src/knowledge/activation.ts"
+    ]
+  },
+  {
+    "slug": "05-task-execution",
+    "title": "Finish work with continuity",
+    "lead": "A task keeps its goal, progress and controls across conversation changes.",
+    "nodes": [
+      {
+        "title": "Define the goal",
+        "body": "Ada records one task identity and durable intent.",
+        "icon": "tasks",
+        "role": "input"
+      },
+      {
+        "title": "Ground the next step",
+        "body": "Select evidence and reconcile earlier effects.",
+        "icon": "search",
+        "role": "step"
+      },
+      {
+        "title": "Propose an action",
+        "body": "The model can plan, call a tool or ask you a question.",
+        "icon": "spark",
+        "role": "step"
+      },
+      {
+        "title": "Run a checked action",
+        "body": "Current intent and resource ownership govern dispatch.",
+        "icon": "shield",
+        "role": "focal"
+      },
+      {
+        "title": "Observe the result",
+        "body": "Tool acceptance alone is not proof of success.",
+        "icon": "search",
+        "role": "step"
+      },
+      {
+        "title": "Continue or finish",
+        "body": "Keep progress, request an answer, or report the outcome.",
+        "icon": "check",
+        "role": "store"
+      }
+    ],
+    "layout": "chain",
+    "note": "Stop is saved before cancellation. Late results cannot restart stopped work.",
+    "sources": [
+      "apps/server/src/work/coordinator.ts",
+      "apps/server/src/work/store.ts"
+    ]
+  },
+  {
+    "slug": "06-delegation-toolkit",
+    "title": "Build tools for the job",
+    "lead": "Ada can develop a missing capability and return to the original task.",
+    "nodes": [
+      {
+        "title": "Your original goal",
+        "body": "The parent task remains responsible for the result.",
+        "icon": "tasks",
+        "role": "input"
+      },
+      {
+        "title": "Check what exists",
+        "body": "Inspect available tools and relevant standard skills.",
+        "icon": "search",
+        "role": "step"
+      },
+      {
+        "title": "Create child work",
+        "body": "A separate task owns the capability development.",
+        "icon": "connections",
+        "role": "step"
+      },
+      {
+        "title": "Build and validate",
+        "body": "Use relevant skills, then build and test in isolation.",
+        "icon": "code",
+        "role": "focal"
+      },
+      {
+        "title": "Use the capability",
+        "body": "A registered tool or app exposes focused actions.",
+        "icon": "app",
+        "role": "step"
+      },
+      {
+        "title": "Return the outcome",
+        "body": "The parent receives evidence and continues its goal.",
+        "icon": "check",
+        "role": "store"
+      }
+    ],
+    "layout": "chain",
+    "note": "Skills supply instructions. Apps expose actions and own their operational data.",
+    "sources": [
+      "apps/server/src/work/skills.ts",
+      "apps/server/src/toolkit/tools.ts",
+      "apps/server/src/work/coordinator.ts"
+    ]
+  },
+  {
+    "slug": "07-imports-documents",
+    "title": "Bring your material",
+    "lead": "Turn files and bulk notes into evidence Ada can actually use.",
+    "nodes": [
+      {
+        "title": "Drop, paste or import",
+        "body": "Images, documents and supported exports enter Ada.",
+        "icon": "file",
+        "role": "input"
+      },
+      {
+        "title": "Keep original bytes",
+        "body": "Managed assets preserve the supplied file.",
+        "icon": "folder",
+        "role": "store"
+      },
+      {
+        "title": "Extract readable text",
+        "body": "Documents retain page and passage provenance.",
+        "icon": "file",
+        "role": "step"
+      },
+      {
+        "title": "Build a search index",
+        "body": "Text and meaning search use derived segments.",
+        "icon": "search",
+        "role": "step"
+      },
+      {
+        "title": "Read relevant parts",
+        "body": "A task selects useful passages instead of every file.",
+        "icon": "tasks",
+        "role": "focal"
+      },
+      {
+        "title": "Inspect the source",
+        "body": "Open the asset or follow an interpretation to its origin.",
+        "icon": "folder",
+        "role": "step"
+      }
+    ],
+    "layout": "chain",
+    "note": "Import, extraction, indexing and interpretation are separate operations.",
+    "sources": [
+      "apps/server/src/work/documents.ts",
+      "apps/server/src/knowledge/import-store.ts"
+    ]
+  },
+  {
+    "slug": "08-models-costs",
+    "title": "Choose how Ada thinks",
+    "lead": "Routes, account access and charges remain separate, visible choices.",
+    "nodes": [
+      {
+        "title": "Choose a route",
+        "body": "Select a subscription, free route or deliberate paid option.",
+        "icon": "spark",
+        "role": "input"
+      },
+      {
+        "title": "Check the connection",
+        "body": "Account access, price and capability must match the route.",
+        "icon": "key",
+        "role": "step"
+      },
+      {
+        "title": "Send selected context",
+        "body": "Relevant evidence and permitted tools enter the call.",
+        "icon": "connections",
+        "role": "step"
+      },
+      {
+        "title": "Record each attempt",
+        "body": "Usage, status and any uncertain result are retained.",
+        "icon": "history",
+        "role": "store"
+      },
+      {
+        "title": "Retry when needed",
+        "body": "Connection or invalid-output failures retry the allowed route.",
+        "icon": "refresh",
+        "role": "step"
+      },
+      {
+        "title": "Settle reported cost",
+        "body": "Late provider accounting can update an earlier attempt.",
+        "icon": "check",
+        "role": "focal"
+      }
+    ],
+    "layout": "chain",
+    "note": "No silent paid fallback. Unknown cost stays unknown until evidence arrives.",
+    "sources": [
+      "apps/server/src/models/service.ts",
+      "apps/server/src/models/accounting.ts"
+    ]
+  },
+  {
+    "slug": "09-browser-screen",
+    "title": "See and act deliberately",
+    "lead": "Three access paths have different scope and authority.",
+    "nodes": [
+      {
+        "title": "Task-owned browser",
+        "body": "A temporary browser context belongs to one task.",
+        "icon": "globe",
+        "role": "input"
+      },
+      {
+        "title": "Pages and actions",
+        "body": "Inspect targets, act, or hand the browser to its owner.",
+        "icon": "globe",
+        "role": "step"
+      },
+      {
+        "title": "Selected screen share",
+        "body": "You choose a screen or window. No audio or idle uploads.",
+        "icon": "screen",
+        "role": "input"
+      },
+      {
+        "title": "Requested images",
+        "body": "Fresh frames and bounded unsent history become evidence.",
+        "icon": "file",
+        "role": "focal"
+      },
+      {
+        "title": "Focused Windows app",
+        "body": "A current observation identifies the window and control.",
+        "icon": "screen",
+        "role": "input"
+      },
+      {
+        "title": "Checked click or type",
+        "body": "Stale focus, geometry or DPI rejects the action.",
+        "icon": "shield",
+        "role": "step"
+      }
+    ],
+    "layout": "parallel",
+    "note": "Sharing images does not grant mouse or keyboard authority.",
+    "sources": [
+      "apps/server/src/work/browser.ts",
+      "apps/desktop/src/screen-sharing.ts",
+      "apps/server/src/work/screen.ts"
+    ]
+  },
+  {
+    "slug": "10-recovery-deletion",
+    "title": "Restore saved state",
+    "lead": "Recover a checkpoint while preserving your later deletions and Stops.",
+    "nodes": [
+      {
+        "title": "A compatible checkpoint",
+        "body": "Retained state provides a recovery starting point.",
+        "icon": "history",
+        "role": "store"
+      },
+      {
+        "title": "Checked restoration",
+        "body": "Newer intent and known effects constrain the restore.",
+        "icon": "shield",
+        "role": "focal"
+      },
+      {
+        "title": "Stop and deletion markers",
+        "body": "Later control decisions remain authoritative.",
+        "icon": "shield",
+        "role": "input"
+      },
+      {
+        "title": "Preserved intent",
+        "body": "Restoration cannot silently resume stopped work.",
+        "icon": "tasks",
+        "role": "step"
+      },
+      {
+        "title": "Permanent deletion",
+        "body": "Erase selected retained material and dependent evidence.",
+        "icon": "trash",
+        "role": "input"
+      },
+      {
+        "title": "Erasure receipts",
+        "body": "Deletion propagates to paired replicas without resurrecting data.",
+        "icon": "check",
+        "role": "store"
+      }
+    ],
+    "layout": "parallel",
+    "note": "An external action does not rewind when Ada restores its own state.",
+    "sources": [
+      "apps/server/src/checkpoints.ts",
+      "apps/server/src/knowledge/deletion.ts"
+    ]
+  },
+  {
+    "slug": "11-self-change",
+    "title": "Improve Ada itself",
+    "lead": "Installed PCs get managed source and build tools when they are needed.",
+    "nodes": [
+      {
+        "title": "Request a change",
+        "body": "Target the server host or local client deliberately.",
+        "icon": "chat",
+        "role": "input"
+      },
+      {
+        "title": "Prepare source and tools",
+        "body": "Verify the running source and bootstrap a managed checkout.",
+        "icon": "folder",
+        "role": "step"
+      },
+      {
+        "title": "Create a candidate",
+        "body": "An isolated branch starts from the current adopted version.",
+        "icon": "code",
+        "role": "step"
+      },
+      {
+        "title": "Build and evaluate",
+        "body": "Check server and client behavior against fixed criteria.",
+        "icon": "shield",
+        "role": "focal"
+      },
+      {
+        "title": "Qualify and adopt",
+        "body": "Switch at a safe point, preserving owner data and history.",
+        "icon": "refresh",
+        "role": "step"
+      },
+      {
+        "title": "Restart and verify",
+        "body": "Observe the running result; keep a compatible recovery path.",
+        "icon": "check",
+        "role": "store"
+      }
+    ],
+    "layout": "chain",
+    "note": "Code changes take effect in the adopted runtime, not in an already-running model call.",
+    "sources": [
+      "apps/server/src/self-change/source-checkout.ts",
+      "apps/server/src/self-change/engine-host.ts"
+    ]
+  },
+  {
+    "slug": "12-data-identities",
+    "title": "Trace a result back",
+    "lead": "Stable identities connect what you said, what Ada used and what happened.",
+    "nodes": [
+      {
+        "title": "An original message",
+        "body": "Its command ID distinguishes delivery from a duplicate.",
+        "icon": "chat",
+        "role": "input"
+      },
+      {
+        "title": "Its interpretation",
+        "body": "Source and revision IDs retain the exact wording.",
+        "icon": "file",
+        "role": "store"
+      },
+      {
+        "title": "Selected evidence",
+        "body": "A context identifies the records used for one step.",
+        "icon": "search",
+        "role": "step"
+      },
+      {
+        "title": "An independent task",
+        "body": "The task keeps its identity while chat continues.",
+        "icon": "tasks",
+        "role": "step"
+      },
+      {
+        "title": "A model or tool attempt",
+        "body": "Each try has its own usage and effect record.",
+        "icon": "spark",
+        "role": "step"
+      },
+      {
+        "title": "An observed result",
+        "body": "Receipts and artifacts link back to the attempt.",
+        "icon": "check",
+        "role": "focal"
+      }
+    ],
+    "layout": "chain",
+    "note": "A newer revision does not silently replace the evidence already selected for a step.",
+    "sources": [
+      "packages/protocol/src/index.ts",
+      "apps/server/src/work/store.ts"
+    ]
+  },
+  {
+    "slug": "13-desktop-continuity",
+    "title": "Keep your place",
+    "lead": "Drafts, panels and tasks survive ordinary view and connection changes.",
+    "nodes": [
+      {
+        "title": "Local draft and outbox",
+        "body": "Your edited text and pending delivery stay on the client.",
+        "icon": "chat",
+        "role": "input"
+      },
+      {
+        "title": "Server receipts",
+        "body": "Acknowledgments reconcile delivery without duplicates.",
+        "icon": "check",
+        "role": "store"
+      },
+      {
+        "title": "Navigation and windows",
+        "body": "Open memory, tasks, apps or a delivered artifact.",
+        "icon": "app",
+        "role": "input"
+      },
+      {
+        "title": "Shared object identity",
+        "body": "Closing a view does not stop or delete its task.",
+        "icon": "connections",
+        "role": "step"
+      },
+      {
+        "title": "A dropped connection",
+        "body": "The client retains context and keeps reconnecting.",
+        "icon": "refresh",
+        "role": "input"
+      },
+      {
+        "title": "Resumed conversation",
+        "body": "Replay committed updates and preserve the current draft.",
+        "icon": "chat",
+        "role": "focal"
+      }
+    ],
+    "layout": "parallel",
+    "note": "Sharing opens a compact companion. Native height follows content and direct resizing.",
+    "sources": [
+      "apps/desktop/src/conversation.ts",
+      "apps/desktop/src/local-state.ts",
+      "apps/desktop/src/presentation.ts"
+    ]
+  },
+  {
+    "slug": "14-devices-sync",
+    "title": "Carry knowledge between PCs",
+    "lead": "Independent servers can change offline and exchange knowledge later.",
+    "nodes": [
+      {
+        "title": "Choose what to install",
+        "body": "Client, server, or both. Updates retain installed roles.",
+        "icon": "screen",
+        "role": "input"
+      },
+      {
+        "title": "Join your Tailscale network",
+        "body": "Discover the PC and choose its Ada server.",
+        "icon": "globe",
+        "role": "step"
+      },
+      {
+        "title": "Authorize pairing",
+        "body": "Trust a specific server identity, not every visible device.",
+        "icon": "key",
+        "role": "step"
+      },
+      {
+        "title": "Work independently",
+        "body": "Each server owns its database and revision history.",
+        "icon": "database",
+        "role": "store"
+      },
+      {
+        "title": "Exchange verified data",
+        "body": "Sync now or periodically; retry a peer that is offline.",
+        "icon": "refresh",
+        "role": "focal"
+      },
+      {
+        "title": "Reconcile the knowledge",
+        "body": "Preserve concurrent revisions and deletion markers.",
+        "icon": "connections",
+        "role": "step"
+      }
+    ],
+    "layout": "chain",
+    "note": "Knowledge sync keeps executable tasks and credentials on their original host.",
+    "sources": [
+      "apps/server/src/devices/service.ts",
+      "apps/server/src/knowledge/transfer.ts",
+      "apps/desktop/src/installation.ts"
+    ]
+  },
+  {
+    "slug": "15-scheduled-work",
+    "title": "Let Ada remember when",
+    "lead": "Reminders and scheduled tasks have durable timing and delivery.",
+    "nodes": [
+      {
+        "title": "Tell Ada when",
+        "body": "Use a time, recurrence and explicit time zone.",
+        "icon": "chat",
+        "role": "input"
+      },
+      {
+        "title": "Save the schedule",
+        "body": "Keep its rule and its next due occurrence.",
+        "icon": "clock",
+        "role": "store"
+      },
+      {
+        "title": "Reach the due time",
+        "body": "Persist one occurrence even if the client is closed.",
+        "icon": "clock",
+        "role": "step"
+      },
+      {
+        "title": "Remind or start work",
+        "body": "The schedule can notify you or create a normal task.",
+        "icon": "tasks",
+        "role": "focal"
+      },
+      {
+        "title": "Deliver the result",
+        "body": "Retain a receipt and show unread reminders.",
+        "icon": "check",
+        "role": "step"
+      },
+      {
+        "title": "Edit or cancel future runs",
+        "body": "Changing future occurrences does not undo past work.",
+        "icon": "calendar",
+        "role": "step"
+      }
+    ],
+    "layout": "chain",
+    "note": "Task timers stop on completion. Dismissing a task only hides its view.",
+    "sources": [
+      "apps/server/src/scheduling/store.ts",
+      "apps/server/src/scheduling/scheduler.ts"
+    ]
+  },
+  {
+    "slug": "16-home-migration",
+    "title": "Move the server home",
+    "lead": "A checked transfer is different from routine knowledge sync.",
+    "nodes": [
+      {
+        "title": "Stop the source server",
+        "body": "Exclusive guards prevent a moving database from changing.",
+        "icon": "shield",
+        "role": "input"
+      },
+      {
+        "title": "Export a verified bundle",
+        "body": "Retain data, assets, history and portable source references.",
+        "icon": "folder",
+        "role": "store"
+      },
+      {
+        "title": "Copy it to the new PC",
+        "body": "The bundle works without both machines staying online.",
+        "icon": "screen",
+        "role": "step"
+      },
+      {
+        "title": "Import into a fresh home",
+        "body": "Verify every file and resume an interrupted import.",
+        "icon": "database",
+        "role": "focal"
+      },
+      {
+        "title": "Reconnect accounts and peers",
+        "body": "Machine-bound credentials and pairing need new authorization.",
+        "icon": "key",
+        "role": "step"
+      },
+      {
+        "title": "Continue deliberately",
+        "body": "Unfinished work and schedules remain paused for review.",
+        "icon": "tasks",
+        "role": "step"
+      }
+    ],
+    "layout": "chain",
+    "note": "Repeated completed imports preserve newer changes. Stops and deletion history survive.",
+    "sources": [
+      "apps/server/src/home-migration.ts",
+      "apps/server/src/home-availability.ts"
+    ]
+  },
+  {
+    "slug": "17-background-learning",
+    "title": "Learn from what happened",
+    "lead": "Background reviews connect evidence and feedback without noisy routine reports.",
+    "nodes": [
+      {
+        "title": "New evidence or feedback",
+        "body": "Changes and outcomes create durable review triggers.",
+        "icon": "file",
+        "role": "input"
+      },
+      {
+        "title": "Queue a background review",
+        "body": "Owner work takes priority; the review has normal task controls.",
+        "icon": "tasks",
+        "role": "step"
+      },
+      {
+        "title": "Select bounded evidence",
+        "body": "Read current relevant records, not every memory.",
+        "icon": "search",
+        "role": "step"
+      },
+      {
+        "title": "Check and relate claims",
+        "body": "Look for contradictions, useful connections and scoped lessons.",
+        "icon": "connections",
+        "role": "focal"
+      },
+      {
+        "title": "Retain supported learning",
+        "body": "Preserve uncertainty, experience and exact evidence links.",
+        "icon": "database",
+        "role": "store"
+      },
+      {
+        "title": "Report a material insight",
+        "body": "A useful contradiction, question or connection appears in chat.",
+        "icon": "chat",
+        "role": "step"
+      }
+    ],
+    "layout": "chain",
+    "note": "Routine reviews stay quiet. Dismissing an insight does not erase its knowledge.",
+    "sources": [
+      "apps/server/src/knowledge/review-jobs.ts",
+      "apps/server/src/knowledge/insights.ts"
+    ]
+  }
+]

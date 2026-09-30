@@ -443,7 +443,7 @@ test('provider retry guidance is exposed without performing a hidden transport r
   await assert.rejects(() => collect(adapter), error => error instanceof ModelError && error.retryable && error.retryAfterMs === 12000);
   assert.equal(calls, 1);
   const quota = new OpenRouter(async () => new Response('', { status: 429 }));
-  await assert.rejects(() => collect(quota), error => error instanceof ModelError && !error.retryable);
+  await assert.rejects(() => collect(quota), error => error instanceof ModelError && error.retryable && error.code === 'rate_limited' && error.retryAfterMs === undefined);
 });
 
 test('OpenRouter connection failures remain retryable after a dropped request', async () => {

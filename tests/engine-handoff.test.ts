@@ -38,9 +38,21 @@ for (const fail of [false, true]) test(`standalone engine handoff ${fail ? 'reco
       module = { id: moduleId, hash: createHash('sha256').update(JSON.stringify(manifest)).digest('hex') };
       await new RuntimeReleases(directory).select(module, null, checkpoint.id);
     }
-    await state.prepare({ version: 1, checkpointId: checkpoint.id, installed, module, phase: 'prepared',
+    await state.prepare({ version: 1, checkpointId: checkpoint.id, installed, module, phase: 'prepared', ...(!fail ? { desktopPid: process.pid, managerPid: process.pid } : {}),
       request: { id, taskId: null, target: null, expected: null, mode: 'restore', reason: 'Isolated executable handoff fixture.', createdAt: new Date().toISOString() } });
+    let clientReadyAt = 0, managerReadyAt = 0;
+    const interfaces = fail ? Promise.resolve() : (async () => {
+      const until = Date.now() + 10_000;
+      while ((await state.selection())?.handoffId !== id) { assert.ok(Date.now() < until, 'Wait for this handoff selection.'); await engineDelay(25); }
+      const status = { reference: null, pid: process.pid, observedAt: new Date().toISOString(), handoffId: id, nonce: randomUUID() };
+      await state.write(join(state.root, 'desktop-status.json'), status); clientReadyAt = Date.now();
+      await state.write(join(state.root, 'manager-status.json'), { ...status, nonce: 'invalid readiness' });
+      await engineDelay(400);
+      await state.write(join(state.root, 'manager-status.json'), { ...status, observedAt: new Date().toISOString(), nonce: randomUUID() }); managerReadyAt = Date.now();
+    })();
     const result = await new EngineHandoffWorker(directory, 10_000).run(id);
+    if (!fail) assert.ok(managerReadyAt > clientReadyAt && Date.now() >= managerReadyAt, 'Client readiness alone cannot admit an open server manager.');
+    await interfaces;
     assert.equal(result.phase, fail ? 'failed' : 'committed');
     assert.equal(await coordinatorPresent(directory), true);
     ready = await state.read<EngineReady>(state.path(id, `${fail ? 'previous' : 'candidate'}-ready.json`));

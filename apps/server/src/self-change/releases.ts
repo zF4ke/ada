@@ -48,6 +48,9 @@ export class RuntimeReleases {
     const metadata = JSON.parse(await readFile(join(source, 'runtime.json'), 'utf8')) as RuntimeMetadata;
     delete metadata.desktop;
     if (metadata.protocol !== 1 || !Number.isSafeInteger(metadata.schema) || metadata.build?.sourceHash !== qualified.buildSourceHash || metadata.build.node !== process.version) throw new Error('Build the evaluated source with the current Node runtime before staging it.');
+    if (metadata.build.commit !== qualified.sourceCommit) {
+      throw new Error(`Qualification committed the evaluated source as ${qualified.sourceCommit}, but the server package was built at another commit. Run the candidate's build and package commands again, then retry stage_self_change with this same proposal. Keep the saved evaluator and evaluations; do not change package metadata by hand.`);
+    }
     await accessEntry(source);
     if (!await authorize()) throw new Error('Stopped before staging the release.'); signal.throwIfAborted();
     const destination = this.path(releaseId), staging = `${destination}.${randomUUID()}.staging`;
@@ -80,6 +83,9 @@ export class RuntimeReleases {
     if (desktopMetadata) {
       const desktopRoot = await realpath(desktop), inside = relative(candidateRoot, desktopRoot);
       if (!inside || inside.startsWith('..') || isAbsolute(inside) || desktopMetadata.protocol !== 1 || desktopMetadata.build.sourceHash !== qualified.buildSourceHash || !/^\d+\.\d+\.\d+$/.test(desktopMetadata.electron)) throw new Error('The desktop must be built from the same evaluated candidate.');
+      if (desktopMetadata.build.commit !== qualified.sourceCommit) {
+        throw new Error(`The desktop package was built before qualified commit ${qualified.sourceCommit}. Build and package both components again, then retry stage_self_change with this same proposal. Do not change package metadata by hand.`);
+      }
       if (!(await lstat(join(desktopRoot, 'desktop-entry.cjs'))).isFile()) throw new Error('The desktop package has no entry.');
       await mkdir(join(staging, 'desktop')); await copy('', desktopRoot, 'desktop');
       metadata.desktop = { electron: desktopMetadata.electron, sourceHash: desktopMetadata.build.sourceHash };

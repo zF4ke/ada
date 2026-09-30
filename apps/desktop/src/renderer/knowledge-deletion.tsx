@@ -33,9 +33,10 @@ export function KnowledgeDeletion({ root, onCancel, onDeleted }: { root: string;
           {preview.replies > 0 && <div><dt>Replies cleared</dt><dd>{preview.replies}</dd></div>}
           {(preview.applications ?? 0) > 0 && <div><dt>Toolkit apps and their data</dt><dd>{preview.applications}</dd></div>}
           {preview.tasks > 0 && <div><dt>Tasks stopped and cleared</dt><dd>{preview.tasks}</dd></div>}
+          {(preview.schedules ?? 0) > 0 && <div><dt>Schedules cancelled and cleared</dt><dd>{preview.schedules}</dd></div>}
           {preview.assets > 0 && <div><dt>Stored files removed</dt><dd>{preview.assets}</dd></div>}
         </dl>
-        <p className="deletion-note">Older checkpoints and files outside Ada remain separate copies.</p>
+        <p className="deletion-note">Affected task workspaces are removed. Older checkpoints and files outside Ada remain separate copies.</p>
       </>}
     </>}
     {result && <>

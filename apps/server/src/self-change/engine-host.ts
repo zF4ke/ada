@@ -73,7 +73,10 @@ export class EngineHost {
         const desktop = await this.state.read<{ pid: number; observedAt: string }>(join(this.state.root, 'desktop-status.json'));
         let desktopPid = desktop && Date.now() - Date.parse(desktop.observedAt) < 10_000 && Number.isSafeInteger(desktop.pid) ? desktop.pid : undefined;
         if (desktopPid) { try { process.kill(desktopPid, 0); } catch { desktopPid = undefined; } }
-        const prepared = await this.state.prepare({ version: 1, request, checkpointId: checkpoint.id, installed, ...(desktopPid ? { desktopPid } : {}), ...(migration ? { migration } : {}),
+        const manager = await this.state.read<{ pid: number; observedAt: string }>(join(this.state.root, 'manager-status.json'));
+        let managerPid = manager && Date.now() - Date.parse(manager.observedAt) < 10_000 && Number.isSafeInteger(manager.pid) ? manager.pid : undefined;
+        if (managerPid) { try { process.kill(managerPid, 0); } catch { managerPid = undefined; } }
+        const prepared = await this.state.prepare({ version: 1, request, checkpointId: checkpoint.id, installed, ...(desktopPid ? { desktopPid } : {}), ...(managerPid ? { managerPid } : {}), ...(migration ? { migration } : {}),
           module: (await new RuntimeReleases(this.directory).selection())?.current ?? null, phase: 'prepared' });
         let childError: Error | undefined;
         const child = spawn(process.execPath, [join(__dirname, 'engine-worker.cjs'), this.directory, request.id], {

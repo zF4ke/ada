@@ -1,6 +1,6 @@
 {
   "name": "ada",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -15,7 +15,7 @@
     "postinstall": "install-electron",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test dist/tests/*.test.cjs",
+    "test": "npm run build && node --test --test-concurrency=1 dist/tests/*.test.cjs",
     "test:desktop": "node scripts/test-desktop.mjs",
     "test:layout": "node scripts/test-layout.mjs",
     "test:sharing": "node scripts/test-screen-sharing.mjs",

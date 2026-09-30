@@ -6,30 +6,34 @@ import { sameRelease } from '../../server/src/self-change/releases.ts';
 import { DesktopEngine } from './engine-selection.ts';
 import { startBackupCleanup } from './setup/backup-cleanup.ts';
 import { readInstallationSync } from './installation.ts';
+import { desktopRole } from './launch-role.ts';
 
 const isSetup = process.argv.includes('--ada-setup');
 const directory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
 const isServerStart = process.argv.includes('--ada-server-start');
-const isManager = process.argv.includes('--ada-server-manager') || !isSetup && !isServerStart && !readInstallationSync(directory).components.client;
+const role = desktopRole(process.argv, readInstallationSync(directory).components.client);
+const isManager = role === 'manager';
 if (!isSetup) protocol.registerSchemesAsPrivileged([{ scheme: 'ada', privileges: { standard: true, secure: true, supportFetchAPI: true } }, { scheme: 'ada-toolkit', privileges: { standard: true, secure: true } }]);
-if (!isSetup) app.setPath('userData', join(directory, isManager || isServerStart ? 'server-manager' : 'desktop'));
+if (!isSetup) app.setPath('userData', join(directory, isServerStart ? 'server-start' : isManager ? 'server-manager' : 'desktop'));
 const ownsInstance = isSetup || app.requestSingleInstanceLock();
 
 async function boot() {
-  const engine = new DesktopEngine(directory), target = await engine.target();
+  const engine = new DesktopEngine(directory, role), target = await engine.target();
   if (target) {
     try { await engine.redirect(target); return; }
     catch (error) { console.error(error instanceof Error ? error.message : 'The desktop engine could not restart.'); }
   }
-  const runtime = new DesktopRuntime(directory, process.versions.electron!);
+  const runtime = new DesktopRuntime(directory, process.versions.electron!, role);
   const require = createRequire(__filename);
   let selected: Awaited<ReturnType<DesktopRuntime['begin']>> = null;
   try { selected = await runtime.begin(); }
   catch (error) { console.error(error instanceof Error ? error.message : 'Desktop update could not be verified.'); }
   try {
-    const entry = require(selected?.entry ?? join(__dirname, 'desktop-entry.cjs')) as { desktopReady: Promise<void>; restartDesktop(): Promise<void> };
+    const installedEntry = role === 'client' ? join(__dirname, 'desktop-entry.cjs') : app.isPackaged ? join(process.resourcesPath, 'manager', 'manager-entry.cjs') : join(__dirname, 'manager-entry.cjs');
+    const entry = require(selected?.entry ?? installedEntry) as { desktopReady: Promise<void>; restartDesktop(): Promise<void> };
     await entry.desktopReady; await runtime.ready(); await runtime.report(selected?.reference ?? null);
     await engine.ready();
+    if (isServerStart) { app.quit(); return; }
     let checking = false;
     const timer = setInterval(async () => {
       if (checking) return; checking = true;
@@ -52,7 +56,6 @@ async function boot() {
   }
 }
 if (isSetup) void import('./setup/main.ts').then(({ openSetup }) => openSetup());
-else if ((isManager || isServerStart) && ownsInstance) void import('./server-manager.ts').then(({ openServerManager }) => openServerManager(directory, isServerStart)).catch(error => { dialog.showErrorBox('Ada Server could not open', error instanceof Error ? error.message : 'Startup failed.'); app.quit(); });
 else if (ownsInstance) {
   void startBackupCleanup(process.execPath, directory).catch(error => console.warn('Ada backup cleanup could not start:', error));
   void boot();

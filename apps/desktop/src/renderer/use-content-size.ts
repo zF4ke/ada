@@ -39,7 +39,10 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
         }, 0);
         const panel = element.querySelector(openPanel === 'screen' ? '.screen-share-content' : openPanel === 'devices' ? '.devices-content' : openPanel === 'memory' ? '.memory-browser' : openPanel === 'toolkit' ? '.toolkit-content' : openPanel === 'recovery' ? '.recovery-content' : openPanel === 'costs' ? '.costs-content' : openPanel === 'tasks' ? '.tasks-view-content' : openPanel === 'knowledge' ? '.knowledge-panel-content' : openPanel === 'history' ? '.dismissed-panel-content' : '.model-panel-content');
         const messages = element.querySelector('.conversation-content');
-        const height = chrome + notices + (openPanel ? Math.min(panel?.scrollHeight ?? 0, 440) + 1 : messages?.scrollHeight ?? 0);
+        const finalThinking = messages?.querySelector('.messages > .conversation-turn:last-child .thinking-row:last-child');
+        // Stretch centers activity in available space, but is not new intrinsic content.
+        const activityStretch = finalThinking ? Math.max(0, finalThinking.getBoundingClientRect().height - 84) : 0;
+        const height = chrome + notices + (openPanel ? Math.min(panel?.scrollHeight ?? 0, 440) + 1 : Math.max(0, (messages?.scrollHeight ?? 0) - activityStretch));
         void window.ada.fitContent(height, motion.matches, `${contentRevision}/${openPanel ?? 'conversation'}`).catch(() => undefined);
       });
     };

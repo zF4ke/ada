@@ -1,6 +1,6 @@
 # Models, costs and access
 
-[Guide index](../../README.md) · [Provider diagram](../architecture/system-map.md#models-and-tools)
+[Guide index](../../README.md) | [Provider diagram](../architecture/system-map.md#models-and-tools)
 
 Ada owns context and tool execution. A provider adapter transports requests and responses. Selecting a strong model does not transfer task ownership to that provider.
 
@@ -26,7 +26,7 @@ Opening metadata is not an inference test. **Test selected model** makes a delib
 
 | Route | Implementation and evidence |
 | --- | --- |
-| OpenRouter | Direct Chat Completions, streaming tools, images, embeddings and accounting implemented; offline conformance passed. Live owner-account verification remains pending in the verification environment. |
+| OpenRouter | Direct Chat Completions, streaming tools, images, embeddings and accounting implemented. Live embedding, inference and delayed-accounting checks passed on tested routes. Some routes failed the strict memory response gate; see the [evaluation report](../research/2026-09-30-critical-memory-evaluation.md). |
 | Codex | Supported app-server with exact Astra/Sol/Luna selection, ephemeral structured proposals and discovered image capability. Astra's live conversation, task, compaction/control and image fixtures passed. Sol and Luna each passed a live structured response check; protocol fixtures cover exact selection and substitution rejection. |
 | OpenCode Zen | Direct Responses adapter with native continuation and separate credentials. Protocol fixtures pass; the route left the picker because the free tier only works from inside OpenCode itself and the paid route reports insufficient funds on the tested key. Saved Zen routes migrate to the CLI free route below. |
 | opencode CLI (experimental) | Free Muse Spark through genuine OpenCode 1.18.33. A supported before-execution plugin permits only reads of the current prompt and images; Ada validates and executes offered tool proposals. Live private-read, webfetch and custom browser-tool attempts reached the hook and had no external effects. Normal text, Ada tool proposal, cancellation and partial-process failure checks passed. The client and its other plugins still have host authority. Requires the verified installed client, Zen key, and current data-use acceptance. |
@@ -38,7 +38,7 @@ The [official app-server documentation](https://learn.chatgpt.com/docs/app-serve
 
 Zen's published inventory and zero price do not establish third-party client eligibility. Live probing on 26 September 2026 proved the refusal is enforced server-side per client, not per request shape: identical 403s with Ada, Sophia and CLI-copied headers, keyed, keyless, streaming and non-streaming bodies, and registered session ids, while the genuine CLI on the same key and machine succeeded. The server's own message states the free tier only works from inside OpenCode. Copying the client's fingerprint would be misrepresentation, so Ada does not do it. The legitimate paths are the paid OpenRouter contributor route in the roster above, or running the request through the installed opencode client. The implementation reports the rejection without automatic retries or paid substitution.
 
-The CLI route now intercepts tools through OpenCode's supported `tool.execute.before` plugin hook. Exact prompt/image reads are allowed; other tools are rejected before their bodies run. The later `tool_use` check is an additional check. Ada uses temporary configuration and home directories, so another agent's global prompts and plugins do not become Ada's instructions. Ada rejects a missing hook, an unqualified client version, or a failed process without accepting a partial reply. This policy controls model-requested tools in the verified client. It does not sandbox the client process. See [ADR 0003](../adr/0003-opencode-cli-is-an-experimental-model-route.md) for the measured checks and remaining limits.
+OpenCode's supported `tool.execute.before` hook permits exact prompt/image reads and rejects other tools before execution. Ada also validates returned proposals. Temporary configuration and home directories exclude another agent's global instructions. A missing hook, unqualified client version or failed process rejects the reply. This controls tools in the verified client; the process is not an OS sandbox. [ADR 0003](../adr/0003-opencode-cli-is-an-experimental-model-route.md) records the checks and limits.
 
 ## Costs
 

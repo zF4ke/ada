@@ -39,6 +39,8 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState<string>();
   const [syncingPeers, setSyncingPeers] = useState<string[]>();
+  const [homeAction, setHomeAction] = useState<'export' | 'import' | 'cancel'>();
+  const [transferMessage, setTransferMessage] = useState<string>();
   const alive = useRef(true);
   const loading = useRef(false);
   const revision = useRef(0);
@@ -83,6 +85,16 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
     catch (error) { setError(error instanceof Error ? error.message : 'Could not change the server state.'); }
     finally { setBusy(false); }
   }
+  async function transferHome() {
+    if (!homeAction || busy) return;
+    setBusy(true); setError(undefined); setTransferMessage(undefined);
+    try {
+      const result = await window.ada.transferHome(homeAction);
+      if (result) setTransferMessage(result.message);
+      setManagement(await window.ada.management()); setHomeAction(undefined);
+    } catch (error) { setError(error instanceof Error ? error.message : 'Could not move this server.'); }
+    finally { setBusy(false); }
+  }
   const showNetwork = compact || section === 'network';
   const showKnowledge = compact || section === 'knowledge';
   const showSettings = compact || section === 'settings';
@@ -111,7 +123,7 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
           <AnimatePresence>{expanded === peer.id && <Panel className="device-peer-details">
             {peer.role !== 'client' && state.local.role !== 'client' && <><div className="device-setting"><div><h3>Automatic sync</h3><p>Changes catch up when both PCs are online.</p></div><Toggle label={`Automatic sync with ${peer.name}`} checked={peer.enabled} disabled={busy} onChange={enabled => peerSettings(peer, enabled, peer.intervalSeconds)} /></div>
               <SelectField label="Sync frequency" icon="clock" value={String(peer.intervalSeconds)} options={[{ value: '30', label: 'Every 30 seconds' }, { value: '60', label: 'Every minute' }, { value: '300', label: 'Every 5 minutes' }, { value: '900', label: 'Every 15 minutes' }, { value: '3600', label: 'Every hour' }]} disabled={busy} onChange={value => peerSettings(peer, peer.enabled, Number(value))} />
-              {peer.error && <p className="device-peer-error"><Icon name="alert" />{peer.error} Ada will try again automatically.</p>}</>}
+              {peer.error && <InlineNotice tone="danger">{peer.error} Ada will try again automatically.</InlineNotice>}</>}
             <div className="device-peer-actions"><small>Version {peer.version}</small>{peer.role !== 'client' && state.local.role !== 'client' && <TextButton icon="connections" disabled={busy || peer.state === 'syncing'} onClick={() => setSyncingPeers([peer.id])}>Sync now</TextButton>}<TextButton icon="close" disabled={busy} onClick={() => void command({ action: 'remove', id: peer.id })}>Disconnect</TextButton></div>
           </Panel>}</AnimatePresence>
         </section>)}</div>
@@ -133,6 +145,13 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
           {!compact && <div className="device-storage"><Icon name="group" /><div><h3>Data location</h3><p>{management.dataDirectory}</p></div><TextButton icon="arrow" onClick={() => void window.ada.revealData()}>Open folder</TextButton></div>}
         </>}
         {!compact && management?.serverRunning && <WebSearchSettings />}
+        {!compact && management?.components.server && <Disclosure title={<><Icon name="server" /> Move this server</>}>
+          <p className="device-help">Move memory, tasks, files, checkpoints, and source history to a new PC. For two independent PCs, use knowledge sync instead.</p>
+          {transferMessage && <p role="status">{transferMessage}</p>}
+          {management.homeTransfer?.direction === 'outgoing' ? <><p>This home was exported. Keep this server stopped after importing it on the other PC.</p><TextButton icon="close" disabled={busy} onClick={() => setHomeAction('cancel')}>Cancel move</TextButton></> :
+            <div className="device-peer-actions"><TextButton icon="arrow" disabled={busy || management.serverRunning} onClick={() => setHomeAction('export')}>Export home</TextButton><TextButton icon="document" disabled={busy || management.serverRunning} onClick={() => setHomeAction('import')}>{management.homeTransfer?.phase === 'publishing' ? 'Finish import' : 'Import home'}</TextButton></div>}
+          {management.serverRunning && <p className="device-help">Stop the background server before moving it.</p>}
+        </Disclosure>}
       </section>}
     </>}
     {syncingPeers && state && <Dialog title="Sync knowledge" onClose={() => setSyncingPeers(undefined)}>
@@ -140,6 +159,11 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
       <ul className="device-sync-targets">{state.peers.filter(peer => syncingPeers.includes(peer.id) && peer.role !== 'client').map(peer => <li key={peer.id}><Icon name="server" /><span>{peer.name}<code>{peer.host}</code></span></li>)}</ul>
       <p>Memories, files, and deletions sync. Tasks and account credentials stay on their own server.</p>
       <footer><TextButton onClick={() => setSyncingPeers(undefined)}>Cancel</TextButton><TextButton icon="connections" className="dialog-primary" disabled={busy || !state.listening || !state.peers.some(peer => syncingPeers.includes(peer.id) && peer.role !== 'client')} onClick={() => { const ids = state.peers.filter(peer => syncingPeers.includes(peer.id) && peer.role !== 'client').map(peer => peer.id); setSyncingPeers(undefined); void command({ action: 'sync', ids }); }}>Sync servers</TextButton></footer>
+    </Dialog>}
+    {homeAction && <Dialog title={homeAction === 'export' ? 'Export this server’s home' : homeAction === 'import' ? 'Import a server’s home' : 'Cancel this move'} onClose={() => { if (!busy) setHomeAction(undefined); }}>
+      <p>{homeAction === 'export' ? 'Choose a folder outside Ada. The verified transfer includes private memory, task history, attached files, checkpoints, and source history. This server will stay stopped.' : homeAction === 'import' ? 'Choose the complete transfer folder on a new Ada server. Existing notes, tasks, or deletion history prevent replacement. Unfinished tasks and schedules arrive paused.' : 'Cancel only if you have not started the imported home elsewhere. Delete any transferred copies before restarting this PC.'}</p>
+      {homeAction !== 'cancel' && <p>Model accounts and device connections need to be connected again on the new PC. Transfer the whole folder through Tailscale or a trusted drive.</p>}
+      <footer><TextButton disabled={busy} onClick={() => setHomeAction(undefined)}>Back</TextButton><TextButton icon={busy ? 'clock' : homeAction === 'export' ? 'arrow' : homeAction === 'import' ? 'document' : 'close'} className="dialog-primary" disabled={busy} onClick={() => void transferHome()}>{busy ? 'Moving home…' : homeAction === 'export' ? 'Choose folder' : homeAction === 'import' ? 'Choose transfer' : 'Cancel move'}</TextButton></footer>
     </Dialog>}
   </div>;
 }

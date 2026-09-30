@@ -5,9 +5,12 @@ import { CommandError } from '../../../../packages/protocol/src/index.ts';
 import { validateDelegation } from './delegation.ts';
 import Ajv from 'ajv';
 import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
+import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
+import { modelRetryDelay } from '../models/retry.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { toolkitTools } from '../toolkit/tools.ts';
 import { readTaskHistory, type HistoryQuery } from './history.ts';
+import { taskActiveTime } from './presentation.ts';
 import type { Task, TaskClaim, TaskCommand, TaskEvent, WorkSnapshot, OperationRequest, WorkAttempt, AttemptObservation, Resource } from '../../../../packages/protocol/src/work.ts';
 
 const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -31,15 +34,8 @@ export class WorkStore {
   task(id: string): Task | undefined {
     const row = this.db.prepare(`${taskQuery} WHERE task_id=?`).get(id) as Omit<Task, 'continuation' | 'dependencies'> & { continuation: string } | undefined;
     if (!row) return undefined;
-    const transitions = this.db.prepare('SELECT value,committed_at AS at FROM task_transition WHERE task_id=? ORDER BY revision').all(id) as { value: string; at: string }[];
-    let activeMs = 0, activeSince: string | null = null;
-    for (const transition of transitions) {
-      const state = JSON.parse(transition.value) as Task;
-      const running = state.status === 'running' && state.intent === 'run';
-      if (activeSince && !running) { activeMs += Math.max(0, Date.parse(transition.at) - Date.parse(activeSince)); activeSince = null; }
-      if (!activeSince && running) activeSince = transition.at;
-    }
-    return { ...row, activeMs, activeSince, continuation: JSON.parse(row.continuation), dependencies: (this.db.prepare('SELECT prerequisite_id AS id FROM task_dependency WHERE task_id=? ORDER BY prerequisite_id').all(id) as { id: string }[]).map(row => row.id) };
+    const transitions = this.db.prepare("SELECT json_extract(value,'$.status') AS status,json_extract(value,'$.intent') AS intent,committed_at AS at FROM task_transition WHERE task_id=? ORDER BY revision").all(id) as { status: Task['status']; intent: Task['intent']; at: string }[];
+    return { ...row, ...taskActiveTime(transitions), continuation: JSON.parse(row.continuation), dependencies: (this.db.prepare('SELECT prerequisite_id AS id FROM task_dependency WHERE task_id=? ORDER BY prerequisite_id').all(id) as { id: string }[]).map(row => row.id) };
   }
   runtimeSwitchReady(taskId: string, attemptId: string, request?: unknown, adapter = 'request_runtime_change'): 'ready' | 'waiting' | 'rejected' {
     const attempt = this.attempt(attemptId), task = this.task(taskId);
@@ -531,6 +527,23 @@ export class WorkStore {
         if (this.hasUnreleased(task.id)) this.change(task, 'task.recovery', { generation: null, status: 'recovering', waitReason: 'Reconciling previous execution.' });
         else if (task.generation) this.change(task, 'task.recovery', { generation: null, status: task.intent === 'run' ? 'ready' : task.intent === 'stop' ? 'stopped' : 'waiting', waitReason: null });
       }
+    })();
+  }
+  recoverRateLimits() {
+    return this.db.transaction(() => {
+      let recovered = 0;
+      for (const task of this.snapshot().tasks) {
+        const state = task.continuation as { stage?: string; step?: string; blocked?: boolean } | null;
+        if (task.intent !== 'run' || task.status !== 'waiting' || task.generation || state?.stage !== 'model' || !state.blocked || !state.step ||
+          this.hasUnreleased(task.id) || this.db.prepare('SELECT 1 FROM control_hold WHERE task_id=?').get(task.id)) continue;
+        const attempt = this.operation(task.id, `model:${state.step}`), result = attempt?.result as ModelAttempt | null;
+        if (!attempt || attempt.adapter !== 'model' || attempt.outcome !== 'failed' || result?.failure?.code !== 'rate_limited') continue;
+        const retryAt = attempt.retryAt ?? new Date(Math.max(Date.now(), Date.parse(result.endedAt ?? result.startedAt) + modelRetryDelay(result.failure, 500))).toISOString();
+        this.db.prepare('UPDATE operation_attempt SET retry_at=? WHERE attempt_id=?').run(retryAt, attempt.id);
+        this.change(task, 'task.availability-recovered', { status: 'ready', waitReason: null, continuation: { ...state, blocked: false } });
+        recovered++;
+      }
+      return recovered;
     })();
   }
 }

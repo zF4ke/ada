@@ -27,7 +27,7 @@ function responseError(status: number, retryAfter: string | null = null): ModelE
   const parsedDelay = seconds !== null ? seconds * 1000 : Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
   const delay = parsedDelay !== undefined && Number.isSafeInteger(parsedDelay) ? parsedDelay : undefined;
   const code = status === 401 || status === 403 ? 'authentication' : status === 402 ? 'credit_exhausted' : status === 429 ? 'rate_limited' : 'provider_error';
-  return new ModelError(code, status === 401 || status === 403 ? 'Check your OpenRouter API key.' : status === 402 ? 'OpenRouter credits are unavailable.' : status === 429 ? 'This route is rate limited. Try again later.' : `The model provider returned HTTP ${status}.`, status >= 500 || status === 429 && delay !== undefined, delay);
+  return new ModelError(code, status === 401 || status === 403 ? 'Check your OpenRouter API key.' : status === 402 ? 'OpenRouter credits are unavailable.' : status === 429 ? 'This route is rate limited. Ada will retry automatically.' : `The model provider returned HTTP ${status}.`, status >= 500 || status === 429, delay);
 }
 
 /** A direct model transport. Produces tool proposals and never executes them. */

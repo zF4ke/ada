@@ -12,4 +12,7 @@ export type DevicesCommand = { action: 'refresh' } | { action: 'enable'; enabled
   { action: 'remove'; id: string } | { action: 'resolve'; recordId: string; revisionId: string };
 
 export type ManagementSettings = { clientAtLogin: boolean; serverAtLogin: boolean };
-export type ManagementState = ManagementSettings & { components: { client: boolean; server: boolean }; dataDirectory: string; version: string; serverRunning: boolean };
+export type HomeTransferAction = 'export' | 'import' | 'cancel';
+export type HomeTransferResult = { message: string; bundle?: string; tasks?: number; records?: number; credentials?: string[] };
+export type ManagementState = ManagementSettings & { components: { client: boolean; server: boolean }; dataDirectory: string; version: string; serverRunning: boolean;
+  homeTransfer?: { direction: 'incoming' | 'outgoing'; phase: string } };

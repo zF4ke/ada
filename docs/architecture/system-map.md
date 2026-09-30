@@ -1,76 +1,53 @@
-# System atlas
+# What Ada can do
 
-[Guide index](../../README.md) | [PDF manual](../../output/pdf/ada-manual.pdf) | [Editable draw.io document](drawio/ada-system.drawio) | [Feature directory](../guide/features.md)
+[PDF manual](../../output/pdf/ada-manual.pdf) | [Editable collection](drawio/ada-system.drawio)
 
-These 13 canvases describe the implemented local system on 26 September 2026. Start with the system overview, then follow the relevant component. Each canvas answers a specific question. The [component reference](components.md) explains the data, actions, failure behavior and source files behind it.
+Tell Ada something worth keeping, ask it to do work, or give it material to learn from. Its server keeps the knowledge and task history, so closing the client does not end the work.
 
-Each canvas is exported as SVG and PNG at its own dimensions, without pagination. GitHub displays the exports inline. The original draw.io document has editable nodes, containers, labels and connectors; open it in draw.io Desktop or diagrams.net. All thirteen canvases are also printed with explanations in the [PDF manual](../../output/pdf/ada-manual.pdf).
+![What Ada lets you do](drawio/01-system-topology.svg)
 
-## Whole system
+## Find the part you need
 
-[Full-size SVG](drawio/01-system-topology.svg) | [PNG](drawio/01-system-topology.png)
+Each diagram fits one page. Choose an SVG below for a full-size image, or read the collection in the PDF manual.
 
-![Ada system topology](drawio/01-system-topology.svg)
+| You want to… | Diagram |
+| --- | --- |
+| Understand the whole system | [What Ada lets you do](drawio/01-system-topology.svg) |
+| Send a note, a question or a task | [Say it once](drawio/02-conversation-intake.svg) |
+| See what a memory is based on | [Memory with evidence](drawio/03-memory-structure.svg) |
+| Use relevant knowledge without reading everything | [Use the right memory](drawio/04-memory-in-action.svg) |
+| Keep a task moving and inspect its outcome | [Finish work with continuity](drawio/05-task-execution.svg) |
+| Let Ada build a missing capability | [Build tools for the job](drawio/06-delegation-toolkit.svg) |
+| Bring images, documents or exported notes | [Bring your material](drawio/07-imports-documents.svg) |
+| Choose a model and understand its charges | [Choose how Ada thinks](drawio/08-models-costs.svg) |
+| Share a screen or let Ada use an app | [See and act deliberately](drawio/09-browser-screen.svg) |
+| Restore a checkpoint or erase material | [Restore saved state](drawio/10-recovery-deletion.svg) |
+| Let Ada improve its own implementation | [Improve Ada itself](drawio/11-self-change.svg) |
+| Trace a result back to an input and attempt | [Trace a result back](drawio/12-data-identities.svg) |
+| Keep your draft and reconnect after an outage | [Keep your place](drawio/13-desktop-continuity.svg) |
+| Exchange knowledge between PCs | [Carry knowledge between PCs](drawio/14-devices-sync.svg) |
+| Get a reminder or run recurring work | [Let Ada remember when](drawio/15-scheduled-work.svg) |
+| Transfer the server to a new PC | [Move the server home](drawio/16-home-migration.svg) |
+| Learn from feedback and useful connections | [Learn from what happened](drawio/17-background-learning.svg) |
 
-The nested boundaries show where components run and who owns their state. The Electron client communicates with a separate Node server. The server coordinates interpretation, tasks, memory, models and tools. The persistence worker owns SQLite transactions. Managed assets retain larger files. Models propose actions; the coordinator admits and dispatches them against current intent.
+## A few distinctions that matter
 
-Blue identifies the client, teal runtime coordination, purple knowledge and model context, amber persisted data, rose controls and recovery, and gray external systems. Labels explain what each connection carries. Colors supplement the labels. The overview summarizes connections; detailed canvases expand them rather than implying that every function call is drawn.
+**Saved** means your original message is retained. Task completion has its own result. Dismissing a task hides it from your view; stopping it changes its durable intent.
 
-## Conversation and work
+Knowledge sync lets independent servers exchange revisions and reconcile concurrent changes. Tasks and credentials stay with their server. A [server-home transfer](../guide/moving-server.md) moves the retained database, assets and history into a fresh home instead. Unfinished work and schedules arrive paused.
 
-| Canvas | Question it answers | Formats |
-| --- | --- | --- |
-| 02. Conversation intake | How does one input become a quiet note, reply, clarification or task change? | [SVG](drawio/02-conversation-intake.svg), [PNG](drawio/02-conversation-intake.png) |
-| 05. Task execution | What happens between a model proposal and an external effect, including a concurrent Stop? | [SVG](drawio/05-task-execution.svg), [PNG](drawio/05-task-execution.png) |
-| 06. Delegation and toolkit | How do independent tasks share resources, build a program and use it for the original goal? | [SVG](drawio/06-delegation-toolkit.svg), [PNG](drawio/06-delegation-toolkit.png) |
+Memory keeps originals, interpretations and supporting evidence separate. Background reviews can connect records, question contradictions and retain lessons with a scope. Routine reviews stay quiet; a material insight can appear in chat with its evidence.
 
-The saved checkmark means the original input committed. It does not mean a task finished. Quiet notes can end without a reply or task. A task has its own identity and intent, independent of the current conversation. Stop changes durable intent before cancellation; a late observation cannot restart the task. See [conversation](../guide/conversation.md) and [tasks](../guide/work.md).
+For setup and day-to-day use, read the [feature directory](../guide/features.md). For code entry points, use the [component reference](components.md). Diagrams explain behavior; [validation](../guide/validation.md) records what was actually tested.
 
-## Memory and learning
+## Edit or rebuild
 
-| Canvas | Question it answers | Formats |
-| --- | --- | --- |
-| 03. Memory structure | How do sources, statements, relationships, experience and emerging abilities connect? | [SVG](drawio/03-memory-structure.svg), [PNG](drawio/03-memory-structure.png) |
-| 04. Memory in action | How is evidence retrieved, selected, checked for freshness and revised after feedback? | [SVG](drawio/04-memory-in-action.svg), [PNG](drawio/04-memory-in-action.png) |
-| 07. Imports and documents | How do bulk notes, Discord, PDFs and images become retained and usable evidence? | [SVG](drawio/07-imports-documents.svg), [PNG](drawio/07-imports-documents.png) |
-
-Memory structure is an illustrated neighborhood, not a claim that every relationship follows one fixed pattern. Retrieval indexes are derived from retained records. An activation selects evidence for current work; ending it does not erase that evidence. Later feedback can change contextual guidance without treating repeated use as approval. Importing bytes, extracting text, indexing and interpreting are separate stages. See [memory and learning](../guide/memory.md).
-
-## Models and tools
-
-| Canvas | Question it answers | Formats |
-| --- | --- | --- |
-| 08. Models and costs | How do route selection, credentials, capabilities, attempts and spending connect? | [SVG](drawio/08-models-costs.svg), [PNG](drawio/08-models-costs.png) |
-| 09. Browser and screen | What can Ada observe and control through each of the three different access paths? | [SVG](drawio/09-browser-screen.svg), [PNG](drawio/09-browser-screen.png) |
-
-Model discovery is not proof of account access. Unknown cost remains unknown. Browser sessions belong to tasks; sharing makes an owner-selected source available for requested frames; native Windows input has separate observation and action checks. See [models and costs](../guide/models.md), [capabilities](../guide/capabilities.md), and the generated [tool contracts](../guide/tool-reference.md).
-
-## Recovery and self-change
-
-| Canvas | Question it answers | Formats |
-| --- | --- | --- |
-| 10. Recovery and deletion | What can be restored, what must survive restoration, and what does deletion remove? | [SVG](drawio/10-recovery-deletion.svg), [PNG](drawio/10-recovery-deletion.png) |
-| 11. Self-change | What evidence qualifies new code, how does ownership switch, and how does failure recover? | [SVG](drawio/11-self-change.svg), [PNG](drawio/11-self-change.png) |
-
-Restoring understanding, restoring model settings and adopting code are distinct operations. Newer input, Stops, deletion markers and known effects constrain recovery. External actions do not rewind. A changed schema needs additional qualification using retained data and both actual runtimes. See [recovery and self-change](../guide/recovery.md).
-
-## Windows client and data identities
-
-| Canvas | Question it answers | Formats |
-| --- | --- | --- |
-| 12. Data identities | Which IDs and revisions connect inputs, knowledge, tasks, attempts and selected evidence? | [SVG](drawio/12-data-identities.svg), [PNG](drawio/12-data-identities.png) |
-| 13. Desktop continuity | How do drafts, navigation, reconnects, floating windows and native motion interact? | [SVG](drawio/13-desktop-continuity.svg), [PNG](drawio/13-desktop-continuity.png) |
-
-Canvas 12 shows key logical record families, not every database column. The [component reference](components.md) and [class inventory](class-inventory.md) provide implementation links. The desktop's dismissed IDs affect presentation; they do not delete retained sources. Its outbox and draft are separate from server task state. See [getting started](../guide/getting-started.md) and [development](../guide/development.md).
-
-## Rebuild and maintain
+The [manifest](atlas-content.json) owns labels, sources and grouping. The generator writes standalone SVG and editable draw.io pages directly. The PNG exporter renders each SVG in memory, checks its geometry, and saves the image. Reading formats are Markdown and PDF; generation creates no HTML documentation.
 
 ```powershell
-python scripts/build-drawio-atlas.py
-powershell -File scripts/export-drawio-atlas.ps1 -Drawio "C:\path\to\draw.io.exe"
-python scripts/build-atlas-viewer.py
+python scripts/build-system-maps.py
+node scripts/render-system-maps.mjs
+python scripts/build-manual-pdf.py
 ```
 
-The Python generator creates native draw.io XML. The export script uses draw.io Desktop itself to render SVG and PNG, with each canvas's own dimensions. The viewer bundles those SVGs locally. No PDF or slide page controls the layout. Inspect every changed export and check that its connections still match the implementation. Generator changes overwrite hand edits, so preserve any manual draw.io layout changes in the source generator before rebuilding.
-
-The previous seven-sheet atlas and presentation PDFs remain historical artifacts. This atlas replaces them as the current system explanation. [Validation limits](../guide/validation.md) still apply; diagrams are not acceptance evidence.
+The PNG renderer uses Playwright with installed Chrome. Each SVG has an accessible title and description and renders without a network connection. The earlier seven-sheet atlas and presentation PDFs are historical artifacts, replaced by these 17 diagrams.

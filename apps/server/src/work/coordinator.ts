@@ -16,7 +16,8 @@ import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
 import { ModelError } from '../models/json.ts';
 import type { Task, TaskCommand, TaskClaim, Resource } from '../../../../packages/protocol/src/work.ts';
 import { LocalTools, workTools } from './tools.ts';
-import { knowledgeToolsForOffer, knowledgeWriteTool, consolidationTool, contextToolNames } from '../knowledge/tools.ts';
+import { knowledgeToolsForOffer, knowledgeWriteTool, consolidationTool, memoryInsightTool, contextToolNames } from '../knowledge/tools.ts';
+import { validateMemoryInsight } from '../knowledge/insights.ts';
 import { validateConsolidation } from '../knowledge/consolidation.ts';
 import { prepareKnowledgeRevision } from '../knowledge/content.ts';
 import type { SemanticIndex } from '../knowledge/indexer.ts';
@@ -29,6 +30,7 @@ import { selfChangeToolNames } from '../self-change/tools.ts';
 import memoryReviewInstructions from '../../../../resources/prompts/memory-review.md';
 import { knowledgeForModel } from '../knowledge/presentation.ts';
 import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
+import { retryableFailure, modelRetryDelay } from '../models/retry.ts';
 
 type Continuation = {
   version: 1; step: string; stage: 'model' | 'tools'; messages: ChatMessage[];
@@ -48,7 +50,7 @@ type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick
 
 export function retryableModelResult(result: ModelAttempt) {
   if (result.status === 'complete') return !result.tools?.length;
-  return result.status === 'failed' && (Boolean(result.failure?.retryable) || Boolean(result.failure?.toolFailure) ||
+  return result.status === 'failed' && (retryableFailure(result.failure) || Boolean(result.failure?.toolFailure) ||
     ['codex_response', 'connection_lost', 'incomplete_stream', 'codex_disconnected', 'invalid_tool', 'invalid_stream'].includes(result.failure?.code ?? ''));
 }
 
@@ -113,12 +115,13 @@ export class WorkCoordinator extends EventEmitter {
           const retry = retryableModelResult(result);
           await this.persistence.work('observe', {
             id: randomUUID(), attemptId: attempt.id, outcome: retry ? 'failed' : result.status === 'complete' ? 'succeeded' : 'failed', released: true, result,
-            ...(retry ? { retryAt: new Date(Date.now() + Math.max(result.failure?.retryAfterMs ?? 0, this.retryDelay(attempt.number))).toISOString() } : {}),
+            ...(retry ? { retryAt: new Date(Date.now() + modelRetryDelay(result.failure, this.retryDelay(attempt.number))).toISOString() } : {}),
           });
         }
         // Missing model records may precede dispatch or follow an unrecorded request. Keep the uncertainty.
       }
     }
+    await this.persistence.work('recoverRateLimits');
     this.kick();
   }
   snapshot() { return this.persistence.work('snapshot'); }
@@ -267,11 +270,13 @@ export class WorkCoordinator extends EventEmitter {
       if (!(error instanceof Error) || !['context_stale', 'conflict'].includes(error.message)) throw error;
       // The offer supplies the material to reconsider.
     }
+    const previousMemoryInsights = task.purpose === 'memory-review' ? await this.persistence.insights('recent', task.id) : undefined;
+    if (previousMemoryInsights) await this.persistence.context('expose', claim, previousMemoryInsights);
     const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${identity}\n${knowledgeInstructions}\n${writing}${task.purpose === 'memory-review' ? `\n${memoryReviewInstructions}` : ''}` }, { role: 'user', content: task.goal }, ...state.messages,
       ...(state.modelCorrection ? [{ role: 'system' as const, content: responseCorrection }, { role: 'user' as const, content: JSON.stringify({ modelResponseFailure: state.modelCorrection }) }] : []),
-      { role: 'user', content: JSON.stringify(knowledgeForModel({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, adaDevelopment: await this.tools.developmentContext(task.id), availableVisionModels: this.images?.available(task.model) ?? [], knowledge: current ? { activation } : { knowledgeOffer: offer }, originalRequest: offer.source })) }];
+      { role: 'user', content: JSON.stringify(knowledgeForModel({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, adaDevelopment: await this.tools.developmentContext(task.id), availableVisionModels: this.images?.available(task.model) ?? [], previousMemoryInsights, knowledge: current ? { activation } : { knowledgeOffer: offer }, originalRequest: offer.source })) }];
     const contextTools = knowledgeToolsForOffer(offer);
-    const offeredTools = current ? [...workTools, ...contextTools, knowledgeWriteTool, consolidationTool, ...delegationTools] : [...contextTools, ...workTools.filter(tool => tool.function.name === 'read_task_history')];
+    const offeredTools = current ? [...workTools, ...contextTools, knowledgeWriteTool, consolidationTool, ...(task.purpose === 'memory-review' ? [memoryInsightTool] : []), ...delegationTools] : [...contextTools, ...workTools.filter(tool => tool.function.name === 'read_task_history')];
     const tools = task.purpose === 'memory-review' ? offeredTools.filter(tool => memoryReviewAdapters.has(tool.function.name)) : offeredTools;
     const window = await this.models.contextWindow?.(task.model);
     const compact = state.messages.length > 1 && contextPressure({ messages, tools }, window, await this.persistence.work('contextUsage', task.id));
@@ -305,6 +310,11 @@ export class WorkCoordinator extends EventEmitter {
             modelCorrection: { code: result.failure?.code ?? 'missing_tool', ...(result.failure?.toolFailure ? { diagnostic: result.failure.toolFailure } : {}) } });
           return;
         }
+        if (attempt.generation !== claim.generation || attempt.taskRevision !== claim.revision) {
+          // Restarted inference needs a current admission. Keep the old failure and its deadline intact.
+          await this.advance(claim, 'ready', { ...state, step: randomUUID(), modelFailures: (state.modelFailures ?? 0) + attempt.number });
+          return;
+        }
         attempt = (await this.persistence.work('retry', claim, attempt.id, randomUUID())).attempt;
         result = null;
       }
@@ -322,7 +332,7 @@ export class WorkCoordinator extends EventEmitter {
           ...(!signal.aborted && error instanceof ModelError ? { failure: { code: error.code, retryable: error.retryable, ...(error.retryAfterMs === undefined ? {} : { retryAfterMs: error.retryAfterMs }) } } : {}) };
       }
       const retry: boolean = !signal.aborted && retryableModelResult(result);
-      const wait: number = retry ? Math.max(result.failure?.retryAfterMs ?? 0, this.retryDelay(attempt.number + (state.modelFailures ?? 0))) : 0;
+      const wait: number = retry ? modelRetryDelay(result.failure, this.retryDelay(attempt.number + (state.modelFailures ?? 0))) : 0;
       attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: retry ? 'failed' : result.status === 'complete' ? 'succeeded' : signal.aborted ? 'cancelled' : 'failed',
         result, released: true, ...(retry ? { retryAt: new Date(Date.now() + wait).toISOString() } : {}) });
       if (!retry) break;
@@ -339,7 +349,7 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];
-    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => selfChangeToolNames.has(proposal.name) || toolkitToolNames.has(proposal.name) || contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || screenToolNames.has(proposal.name) || ['revise_knowledge', 'consolidate_knowledge', 'import_sources', 'prepare_discord_import', 'extract_document', 'render_document_page', 'import_image', 'import_asset', 'inspect_image', 'create_checkpoint', 'read_task_history', 'compact_task_context', 'browser_upload', 'browser_download', 'browser_handoff'].includes(proposal.name))) {
+    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => selfChangeToolNames.has(proposal.name) || toolkitToolNames.has(proposal.name) || contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || screenToolNames.has(proposal.name) || ['revise_knowledge', 'consolidate_knowledge', 'report_memory_insight', 'import_sources', 'prepare_discord_import', 'extract_document', 'render_document_page', 'import_image', 'import_asset', 'inspect_image', 'create_checkpoint', 'read_task_history', 'compact_task_context', 'browser_upload', 'browser_download', 'browser_handoff'].includes(proposal.name))) {
       for (const proposal of state.proposals!) messages.push({ role: 'tool', tool_call_id: proposal.id,
         content: JSON.stringify({ error: 'Use knowledge, image, screen, checkpoint, and coordination tools individually. This entire batch was rejected before dispatch.' }) });
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
@@ -373,7 +383,7 @@ export class WorkCoordinator extends EventEmitter {
       }
       if (proposal.name === 'read_task_history') {
         let value;
-        try { value = await this.persistence.work('history', task.id, proposal.arguments); }
+        try { value = await this.persistence.work('history', task.id, proposal.arguments); await this.persistence.context('expose', claim, value); }
         catch (error) { value = { error: persistenceDetail(error, 'History could not be read.') }; }
         messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify(value) });
         await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
@@ -402,6 +412,7 @@ export class WorkCoordinator extends EventEmitter {
           else if (proposal.name === 'inspect_task_experience') value = await this.persistence.experience('inspect', proposal.arguments.taskId as string, proposal.arguments.after as number | undefined);
           else if (proposal.name === 'inspect_knowledge_evidence') value = await this.persistence.experience('evidence', proposal.arguments.recordId as string);
           else value = await this.persistence.knowledge('inspectPassage', proposal.arguments.recordId as string, proposal.arguments.revisionId as string | undefined, proposal.arguments.start as number | undefined, proposal.arguments.end as number | undefined) ?? { unavailable: true };
+          await this.persistence.context('expose', claim, value);
         } catch (error) {
           value = { error: persistenceDetail(error, 'Knowledge lookup failed.') };
           if (error instanceof Error && ['context_stale', 'conflict'].includes(error.message)) offerId = undefined;
@@ -433,6 +444,7 @@ export class WorkCoordinator extends EventEmitter {
         try {
           if (proposal.name === 'revise_knowledge') { prepareKnowledgeRevision(proposal.arguments); resources = []; }
           else if (proposal.name === 'consolidate_knowledge') { validateConsolidation(proposal.arguments); resources = []; }
+          else if (proposal.name === 'report_memory_insight') { validateMemoryInsight(proposal.arguments); resources = []; }
           else if (delegationToolNames.has(proposal.name)) {
             validateDelegation(proposal.name, proposal.arguments); resources = [];
             if (proposal.name === 'copy_task_artifact') {
@@ -477,6 +489,11 @@ export class WorkCoordinator extends EventEmitter {
           attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
             result: { error: persistenceDetail(error, 'Knowledge revision failed.') } });
         }
+      }
+      if (attempt.outcome === 'pending' && proposal.name === 'report_memory_insight') {
+        try { attempt = await this.persistence.insights('report', claim, attempt.id); }
+        catch (error) { attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
+          result: { error: persistenceDetail(error, 'Memory insight could not be reported.') } }); }
       }
       if (attempt.outcome === 'pending' && toolkitToolNames.has(proposal.name)) {
         attempt = await this.tools.toolkit(this.persistence, claim, attempt.id, proposal.name, proposal.arguments, signal);
@@ -554,6 +571,7 @@ export class WorkCoordinator extends EventEmitter {
       }
       signal.throwIfAborted();
       if (!attempt.released || attempt.outcome === 'uncertain') return;
+      await this.persistence.context('expose', claim, attempt.result);
       messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ operationId: attempt.operationId, outcome: attempt.outcome, result: attempt.result }) });
       if (proposal.name === 'browser_handoff' && attempt.outcome === 'succeeded') {
         const result = attempt.result as { ownerHandoff: string; reason: string };

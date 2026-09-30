@@ -5,12 +5,14 @@ import { EngineState } from './self-change/engine-state.ts';
 import { ownershipName, engineDelay } from './self-change/engine-handoff.ts';
 import { processEnvironment } from './work/process.ts';
 import type { DesktopEngineRequest } from '../../desktop/src/engine-selection.ts';
+import { roleArguments, roleStatus } from '../../desktop/src/launch-role.ts';
 
 async function run(directory: string, id: string) {
   const state = new EngineState(directory), request = await state.read<DesktopEngineRequest>(state.path(id, 'desktop-request.json'));
   if (!request || request.version !== 1 || request.id !== id || !Number.isSafeInteger(request.previousPid) || request.previousPid < 1 ||
-      !isAbsolute(request.target) || !isAbsolute(request.fallback)) throw new Error('Invalid desktop engine request.');
-  const lock = createServer(socket => socket.destroy()), name = `${await ownershipName(directory, 'handoff')}-desktop`;
+      !isAbsolute(request.target) || !isAbsolute(request.fallback) || request.role !== undefined && !['client', 'manager', 'server-start'].includes(request.role)) throw new Error('Invalid desktop engine request.');
+  const role = request.role ?? 'client';
+  const lock = createServer(socket => socket.destroy()), name = `${await ownershipName(directory, 'handoff')}-${roleStatus(role)}`;
   await new Promise<void>((resolve, reject) => { lock.once('error', reject); lock.listen(name, resolve); });
   try {
     await state.write(state.path(id, 'desktop-worker-ready.json'), { pid: process.pid, nonce: request.nonce });
@@ -21,16 +23,16 @@ async function run(directory: string, id: string) {
       await engineDelay(100);
     }
     const start = async (fallback: boolean) => {
-      const child = spawn(fallback ? request.fallback : request.target, ['--ada-engine-desktop', id, request.nonce, ...(fallback ? ['--ada-engine-desktop-fallback'] : [])], {
+      const child = spawn(fallback ? request.fallback : request.target, [...roleArguments(role), '--ada-engine-desktop', id, request.nonce, ...(fallback ? ['--ada-engine-desktop-fallback'] : [])], {
         detached: true, stdio: 'ignore', windowsHide: true, env: { ...processEnvironment(), ADA_DATA_DIR: directory },
       });
       let error: Error | undefined; child.on('error', failure => { error = failure; }); child.unref();
       const deadline = Date.now() + 60_000;
       while (Date.now() < deadline) {
         if (error) throw error;
+        const ready = await state.read<{ nonce: string; pid: number; role?: string }>(state.path(id, 'desktop-ready.json'));
+        if (ready?.nonce === request.nonce && ready.pid === child.pid && (ready.role ?? 'client') === role) return;
         if (child.exitCode !== null) throw new Error('The desktop engine exited before the interface was ready.');
-        const ready = await state.read<{ nonce: string; pid: number }>(state.path(id, 'desktop-ready.json'));
-        if (ready?.nonce === request.nonce && ready.pid === child.pid) return;
         await engineDelay(100);
       }
       // The process identity belongs to this exact launch, not an application-name lookup.
@@ -41,7 +43,7 @@ async function run(directory: string, id: string) {
     try { await start(false); await state.write(state.path(id, 'desktop-result.json'), { status: 'ready', at: new Date().toISOString() }); }
     catch (error) {
       const message = error instanceof Error ? error.message : 'Desktop startup failed.';
-      await state.write(join(state.root, 'desktop-failed.json'), { reference: request.reference, error: message });
+      await state.write(join(state.root, `${roleStatus(role)}-failed.json`), { reference: request.reference, error: message });
       await start(true);
       await state.write(state.path(id, 'desktop-result.json'), { status: 'restored', error: message, at: new Date().toISOString() });
     }
