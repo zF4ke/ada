@@ -4,7 +4,7 @@
 
 # Ada
 
-Your personal AI assistant. Persistent memory, independent tasks, and a desktop window you can bring up anywhere.
+Your personal AI assistant and second brain. Persistent memory, independent tasks, and evaluated self-improvement.
 
 [Download for Windows](https://github.com/zF4ke/ada/releases/latest) · [Get started](docs/guide/getting-started.md) · [Connect your PCs](docs/devices.md) · [Documentation](docs/README.md)
 
