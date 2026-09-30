@@ -85,8 +85,12 @@ try {
     document.querySelector('.workspace').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: transfer }));
     document.querySelector('#drop-fixture').remove();
   });
-  await until(() => page.getByLabel('Message', { exact: true }).inputValue().then(value => value.includes(draggedFile)));
-  await page.getByLabel('Message', { exact: true }).fill('');
+  const removeDroppedFile = page.getByRole('button', { name: 'Remove dragged.txt', exact: true });
+  await removeDroppedFile.waitFor();
+  await until(() => page.evaluate(async () => (await window.ada.state()).local.draftAttachments?.some(item => item.name === 'dragged.txt')));
+  assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), '', 'A file drop creates an attachment without changing the message text.');
+  await removeDroppedFile.click();
+  await until(() => page.locator('.composer .attachment-chip').count().then(count => count === 0));
   await page.screenshot({ path: join(screenshotDirectory, 'empty.png') });
   await page.getByLabel('Message', { exact: true }).fill('A note that survives reopening. Café 日本語.');
   await until(() => page.evaluate(async () => (await window.ada.state()).local.draft === document.querySelector('textarea').value));
