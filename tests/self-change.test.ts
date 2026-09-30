@@ -26,8 +26,12 @@ test('complete engine staging checks both executable identities, retains exact b
   const f = await fixture();
   class Probe extends WindowsProcess {
     readonly seen: string[] = [];
+    readonly git: string[][] = [];
     wrong = false;
     override async run(request: ProcessRequest) {
+      if (!request.arguments.some(value => value.endsWith('engine-probe.cjs'))) {
+        this.git.push(request.arguments); return super.run(request, signal, authorize);
+      }
       const engine = request.arguments.at(-1)!; this.seen.push(engine);
       return { outcome: 'exited' as const, started: true, released: true, exitCode: 0, stderr: '', outputBytes: 1, truncated: false,
         stdout: JSON.stringify(engine === 'node' ? { protocol: 1, node: this.wrong ? 'v1.0.0' : 'v26.0.0', nativeStorage: true, schema: 18 } : { protocol: 1, electron: '46.0.0' }) };
@@ -54,6 +58,7 @@ test('complete engine staging checks both executable identities, retains exact b
     const probe = new Probe(), packages = new EnginePackages(f.directory, probe);
     const reference = await packages.stage(proposal, randomUUID(), 'release/Ada', signal, authorize);
     assert.deepEqual(probe.seen, ['node', 'electron']);
+    assert.ok(probe.git.some(args => args.includes('ls-files')), 'Engine staging must retain its runtime-owned process runner for candidate qualification.');
     const retained = await packages.verify(reference);
     assert.equal(retained.manifest.build.node, 'v26.0.0'); assert.equal(retained.manifest.electron, '46.0.0');
     assert.equal(await new RuntimeReleases(f.directory).selection(), null);

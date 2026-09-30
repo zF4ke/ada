@@ -64,7 +64,7 @@ export class EnginePackages {
     return resolve(this.directory, 'engine-releases', id);
   }
   async stage(proposalId: string, id: string, packagePath: string, signal: AbortSignal, authorize: () => Promise<boolean>) {
-    const candidates = new ChangeCandidates(this.directory), qualified = await candidates.qualify(proposalId, signal, authorize);
+    const candidates = new ChangeCandidates(this.directory, this.processes), qualified = await candidates.qualify(proposalId, signal, authorize);
     await requireCurrentBase(this.directory, qualified.proposal.base);
     const candidate = await realpath(join(qualified.proposal.workspace, 'candidate'));
     const source = await realpath(resolve(candidate, packagePath)), inside = relative(candidate, source);

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { access, lstat, mkdir, open, readFile, readdir, realpath } from 'node:fs/promises';
 import { delimiter, join, resolve } from 'node:path';
 import type { ChangeCriteria, ChangeEvaluation, ChangeObservation, ChangeProposal } from '../../../../packages/protocol/src/self-change.ts';
-import { WindowsProcess, processEnvironment } from '../work/process.ts';
+import { WindowsProcess, processEnvironment, type ProcessOutcome } from '../work/process.ts';
 import { WorkspaceFiles } from '../work/files.ts';
 import { requireCurrentBase, runningSource } from './base.ts';
 import { buildIdentity } from '../build-identity.ts';
@@ -10,7 +10,7 @@ import { buildIdentity } from '../build-identity.ts';
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 export class ChangeExecutionError extends Error {
-  constructor(message: string, readonly released: boolean) { super(message); }
+  constructor(message: string, readonly released: boolean, readonly execution?: Pick<ProcessOutcome, 'outcome' | 'started' | 'exitCode' | 'outputBytes' | 'truncated'>) { super(message); }
 }
 async function immutable(path: string, bytes: string | Buffer) {
   const file = await open(path, 'wx');
@@ -41,7 +41,10 @@ export class ChangeCandidates {
   private async git(cwd: string, args: string[], signal: AbortSignal, authorize: () => Promise<boolean>, input?: Buffer, raw = false) {
     const environment = processEnvironment(this.directory);
     const result = await this.processes.run({ attempt: randomUUID(), executable: await gitExecutable(environment), arguments: ['-c', 'core.longpaths=true', ...args], cwd, environment, ...(input ? { input } : {}) }, signal, authorize);
-    if (result.outcome !== 'exited' || result.exitCode !== 0 || !result.released || result.truncated) throw new ChangeExecutionError(result.released ? result.stderr || 'Git did not complete.' : 'Git execution has not confirmed cleanup.', result.released);
+    if (result.outcome !== 'exited' || result.exitCode !== 0 || !result.released || result.truncated) {
+      const execution = { outcome: result.outcome, started: result.started, exitCode: result.exitCode, outputBytes: result.outputBytes, truncated: result.truncated };
+      throw new ChangeExecutionError(result.error || result.stderr || `Git did not complete. Outcome ${result.outcome}, exit ${result.exitCode}, truncated ${result.truncated}.`, result.released, execution);
+    }
     return raw ? result.stdout : result.stdout.trimEnd();
   }
   async create(taskId: string, id: string, input: { repository: string; benefit: string; affectedBehavior: string[]; uncertainty: string; evaluator: { path: string; hash: string }; criteria: ChangeCriteria[] }, signal: AbortSignal, authorize: () => Promise<boolean>) {
