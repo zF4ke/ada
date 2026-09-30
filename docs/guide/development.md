@@ -80,10 +80,11 @@ Track specs and remaining work in GitHub Issues. Read `docs/agents/issue-tracker
 
 ## Cut a versioned release
 
-1. Set the version in `package.json` and record the change in the verification report.
-2. Run the full gate: `npm run typecheck`, `npm test`, `npm run test:desktop`, `npm run test:layout`.
-3. Run `npm run installer` (requires NSIS 3: `winget install NSIS.NSIS`). This rebuilds the package and produces unsigned `release/Ada-Setup-<version>.exe`.
-4. Test a fresh install and an uninstall on a spare data directory. Never test against owner data.
-5. Publish: `gh release create v<version> --title "Ada <version>" --notes "..." release/Ada-Setup-<version>.exe`.
+1. Set the version in `package.json` and the lockfile. Record the change in the verification report.
+2. Integrate every active adopted source commit into the release branch. The installer gate identifies missing commits and rejects a dirty checkout. See [self-change recovery](recovery.md).
+3. Run `npm run typecheck`, `npm test`, `npm run test:desktop` and `npm run test:layout`. Commit the verified source and documentation.
+4. Run `npm run installer`. Install NSIS 3 with `winget install NSIS.NSIS` first if needed. This rebuilds from the committed source and produces unsigned `release/Ada-Setup-<version>.exe`.
+5. Test a fresh install, component updates and an uninstall on a spare data directory. Run the [installed self-change check](../testing/installed-self-change.md) against the same committed package. Keep acceptance data separate from owner data.
+6. Push the source and publish the installer with `gh release create v<version> --title "Ada <version>" --notes-file <release-notes.md> release/Ada-Setup-<version>.exe`.
 
-The Setup stops a running server gracefully before replacing files and refuses when the server is unresponsive, so an upgrade either completes or leaves the previous install untouched. Downgrades are reinstalls of an older Setup; a newer database may need its checkpoint to restore.
+Setup stops a running server gracefully before replacing files and refuses when it cannot stop safely. Updates preserve owner data and candidate history. Setup rejects a downgrade that would replace a newer installation. Use evaluated runtime restoration when returning to an earlier compatible runtime; a checkpoint is a separate recovery operation.

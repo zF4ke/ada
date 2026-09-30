@@ -51,7 +51,14 @@ export async function bundleSource(repository, commit, destination, { allowDirty
       if (name.startsWith('/') || name.split(/[\\/]/).includes('..')) throw new Error('Invalid tracked source path.');
       await mkdir(join(checkout, name, '..'), { recursive: true }); await copyFile(join(repository, name), join(checkout, name));
     }
-    if (!dirty && (await git('status', '--porcelain')).trim()) throw new Error('The bundled checkout differs from its source commit.');
+    if (!dirty) {
+      // Refresh copied LF/CRLF bytes against the new index without changing them.
+      await git('add', '--renormalize', '--all');
+      const expected = (await git('rev-parse', 'HEAD^{tree}')).trim();
+      if ((await git('write-tree')).trim() !== expected || (await git('status', '--porcelain')).trim()) {
+        throw new Error('The bundled checkout differs from its source commit.');
+      }
+    }
     const files = await inventory(checkout);
     await writeFile(join(temporary, 'source.json'), JSON.stringify({ version: 1, commit, dirty, files, bytes: files.reduce((sum, file) => sum + file.bytes, 0) }));
     await rm(root, { recursive: true, force: true });

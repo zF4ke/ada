@@ -1,9 +1,36 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { sourceCheckout } from '../apps/server/src/self-change/source-checkout.ts';
+
+test('bundled source preserves clean mixed line endings without a false dirty checkout', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'ada-source-bundle-'));
+  const run = promisify(execFile), repository = join(directory, 'repository'), destination = join(directory, 'bundle');
+  await mkdir(repository);
+  const git = async (...args: string[]) => (await run('git', args, { cwd: repository, windowsHide: true })).stdout.trim();
+  try {
+    await git('init'); await git('config', 'user.name', 'Ada fixture'); await git('config', 'user.email', 'ada@example.invalid');
+    await git('config', 'core.autocrlf', 'true');
+    const bytes = 'first\nsecond\r\nthird\n';
+    await writeFile(join(repository, 'mixed.txt'), bytes);
+    await writeFile(join(repository, 'lf.txt'), 'unchanged\n');
+    await git('add', '.'); await git('commit', '-m', 'Fixture mixed endings');
+    assert.equal(await git('status', '--porcelain'), '');
+    const commit = await git('rev-parse', 'HEAD');
+    await run(process.execPath, [resolve('scripts/bundle-source.mjs'), repository, commit, destination], { windowsHide: true });
+    assert.equal(await readFile(join(destination, 'checkout/mixed.txt'), 'utf8'), bytes);
+    const manifest = JSON.parse(await readFile(join(destination, 'source.json'), 'utf8'));
+    assert.equal(manifest.dirty, false); assert.equal(manifest.commit, commit);
+    const status = await run('git', ['status', '--porcelain'], { cwd: join(destination, 'checkout'), windowsHide: true });
+    assert.equal(status.stdout.trim(), '');
+    await writeFile(join(repository, 'mixed.txt'), 'actual change\n');
+    await assert.rejects(run(process.execPath, [resolve('scripts/bundle-source.mjs'), repository, commit, join(directory, 'rejected')], { windowsHide: true }), /Commit the source/);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
 
 test('self-change contract finds a configured source checkout beside an empty task workspace', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'ada-source-checkout-'));
