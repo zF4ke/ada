@@ -35,3 +35,7 @@ No unresolved blocker remains in the reviewed scope. Privacy requirements follow
 Reviewed the changes against `464a925` across candidate qualification, both release paths, tool schemas/dispatch, protocol, prompts and tests. No documented violation or new smell judgment remains.
 
 **P3, resolved:** malformed Unicode in authored messages became replacement characters in Git history. `self-change/candidates.ts:15` now rejects it before staging. The original independent probe confirms rejection in subject/body with unchanged HEAD/index. Six fresh in-memory bundled real-Git tests passed, including literal emoji, shell text, descriptive legacy fallback and retry preservation. Qualification source rechecks remain intact; no native helper or production code was changed by this reviewer.
+
+## Focused follow-up, setup geometry
+
+Reviewed setup HTML/CSS, the native layout fixture and design-system changes against `55b1149`. No documented violation or actionable smell remains. The fixture uses disposable data, preserves the real setup preload/renderer and never activates installation. Retained native evidence shows the prior clipping and 20 passing source-layout states at both supported sizes and 100%/125% zoom. Recorded minima are a 44px action, 24px bottom inset and 56px error area; long errors start at the top. The smallest long-error screenshot was inspected. Native windows were not rerun during the root agent's observation.

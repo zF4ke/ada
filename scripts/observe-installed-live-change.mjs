@@ -15,7 +15,7 @@ const environment = { ...process.env, ADA_DATA_DIR: data, PATH: [join(process.en
 delete environment.ELECTRON_RUN_AS_NODE;
 const wait = async (read, label) => { const until = Date.now() + 60_000; for (;;) { const value = await read().catch(() => null); if (value) return value; assert.ok(Date.now() < until, label); await new Promise(done => setTimeout(done, 100)); } };
 const request = async (path, body) => {
-  const target = JSON.parse(await readFile(join(data, 'connection.json'), 'utf8'));
+  const target = await wait(async () => JSON.parse(await readFile(join(data, 'connection.json'), 'utf8')), 'The fixture server wrote its connection record.');
   const response = await fetch(`http://127.0.0.1:${target.port}${path}`, { headers: { Authorization: `Bearer ${target.token}`, 'Content-Type': 'application/json' },
     ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(10_000) });
   assert.ok(response.ok); return response.json();

@@ -19,27 +19,30 @@ button{font:inherit;cursor:pointer}
 .window-action:hover{background:#ffffff15;color:white}
 #close:hover{background:#b64b4d;color:white}
 .window-action svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round}
-main{position:relative;height:calc(100% - 58px);display:flex;flex-direction:column;align-items:center;text-align:center;padding:55px 60px 0}
-.mark-wrap{width:134px;height:134px;display:grid;place-items:center;margin-bottom:27px;filter:drop-shadow(0 15px 27px #0515118c)}
-.mark{display:block;width:134px;height:134px;object-fit:contain}
+main{position:relative;height:calc(100% - 58px);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px 40px}
+.setup-content{display:flex;flex-direction:column;align-items:center;min-height:0;flex:0 1 auto;width:420px;max-width:100%}
+.setup-content> :not(.error){flex-shrink:0}
+.setup-actions{flex:0 0 44px;margin-top:24px}
+.mark-wrap{width:96px;height:96px;display:grid;place-items:center;margin-bottom:16px;filter:drop-shadow(0 15px 27px #0515118c)}
+.mark{display:block;width:100%;height:100%;object-fit:contain}
+.setup-content:has(.error:not([hidden])) .mark-wrap{width:64px;height:64px}
 h1{margin:0;font-size:34px;line-height:1.12;letter-spacing:-.04em;font-weight:630;color:#f4faf7}
 .version{margin:9px 0 0;font-size:12px;color:#a9c4be;letter-spacing:.025em}
-.description{max-width:410px;min-height:50px;margin:28px 0 0;color:#d2e1dd;font-size:15px;line-height:1.6}
+.description{max-width:410px;min-height:48px;margin:16px 0 20px;color:#d2e1dd;font-size:15px;line-height:1.6}
 .progress-area{width:286px;min-height:37px;margin:20px 0 0}
-.progress-area:not([hidden]){margin-bottom:20px}
-.progress-area[hidden]{display:block;visibility:hidden}
+.progress-area[hidden]{display:none}
 .progress-track{height:5px;border-radius:99px;background:#bdded43b;overflow:hidden}
 .progress-fill{height:100%;width:0;border-radius:inherit;background:#a3e4cc;box-shadow:0 0 12px #a3e4cc8c;transition:width .24s ease-out}
 .status{display:block;margin-top:10px;color:#c4d8d3;font-size:12px}
-.error{max-width:420px;padding:10px 14px;border:1px solid #f5aa9360;border-radius:9px;background:#8a4c4540;color:#ffe5dc;font-size:12px;line-height:1.4;margin:0 0 13px}
+.error{width:100%;max-height:140px;min-height:56px;flex:0 1 auto;overflow:auto;overflow-wrap:anywhere;padding:10px 14px;border:1px solid #f5aa9360;border-radius:9px;background:#8a4c4540;color:#ffe5dc;font-size:12px;line-height:1.4;margin:16px 0 0;text-align:left}
 .error[hidden]{display:none}
-.primary{height:44px;min-width:174px;padding:0 22px;border:1px solid #b5e6d5;border-radius:8px;background:#a7d8c7;color:#0a2824;font-size:14px;font-weight:600;transition:background .16s ease,border-color .16s ease}
+.primary{height:44px;min-height:44px;min-width:174px;padding:0 22px;border:1px solid #b5e6d5;border-radius:8px;background:#a7d8c7;color:#0a2824;font-size:14px;font-weight:600;transition:background .16s ease,border-color .16s ease}
 .primary:hover{background:#b6e4d4;border-color:#d5f2e8}
 .primary:active{background:#94c7b6}
 .primary:disabled{cursor:default;opacity:.65}
 button:focus-visible{outline:2px solid #e7fff3;outline-offset:3px}
 @media(prefers-reduced-motion:reduce){.wave{animation:none;will-change:auto}.primary,.window-action,.progress-fill{transition:none}}
-.setup-components{display:grid;grid-template-columns:1fr 1fr;gap:12px;text-align:left;width:420px;max-width:100%;padding:0;border:0;margin:0 0 22px}
+.setup-components{display:grid;grid-template-columns:1fr 1fr;gap:12px;text-align:left;width:420px;max-width:100%;padding:0;border:0;margin:0}
 .setup-components legend{font-size:11px;color:#a4abb9;margin-bottom:12px}
 .setup-components label{display:flex;align-items:center;gap:12px;padding:14px 12px;border:1px solid #d7e5e214;border-radius:12px;background:#ffffff04;cursor:pointer;transition:background .18s,border-color .18s}
 .setup-components label:has(input:checked){background:#83dfd509;border-color:#9ce7dd38}
@@ -50,5 +53,5 @@ button:focus-visible{outline:2px solid #e7fff3;outline-offset:3px}
 .setup-components strong{font-size:12px;font-weight:500}
 .setup-components small{font-size:10px;color:#a4abb9}
 .setup-components[hidden]{display:none}
-main .mark-wrap{margin-bottom:18px}
-main .description{margin-bottom:22px}
+@media(max-height:560px){.mark-wrap{width:64px;height:64px;margin-bottom:12px}.setup-content:has(.error:not([hidden])) .mark-wrap{width:40px;height:40px}h1{font-size:30px}.description{font-size:14px;line-height:1.5;min-height:42px;margin:12px 0 16px}.setup-components label{padding:10px 12px}.setup-components legend{margin-bottom:8px}.progress-area{min-height:30px;margin-top:12px}}
+@media(max-height:500px){.mark-wrap{width:48px;height:48px}.setup-content:has(.error:not([hidden])) .mark-wrap{display:none}h1{font-size:28px}.description{margin-top:8px;margin-bottom:10px}.progress-area{margin-top:8px}}

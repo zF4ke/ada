@@ -44,6 +44,8 @@ PATH contains Windows system tools and the existing Codex connector binary. It d
 
 The task builds both tested sources, reads the compiled renderer and starts a separate authenticated server for the evaluator. It does not open native windows. Inspect the adopted client afterward through a separately coordinated native check before claiming end-to-end desktop acceptance.
 
+Run `node scripts/observe-installed-live-change.mjs` after the live task passes. It waits for the fixture server's connection record, observes the exact placeholder in the adopted native client, checks retained owner evidence and restarts through the original installed launcher. The 30 September 0.6.1 run passed both stages with GPT-6.1-Sol. Ada authored the edits and evaluator without help, and committed them as `Add installed live acceptance markers`. This used the current Windows PC and an existing subscription, not a separate clean PC.
+
 The runner preserves its disposable installation and report at `artifacts/installed-live-change.json`. `--resume` observes the same retained task after restarting its coordinator; it does not start another task or replace the model's work. There is no task duration limit. Failed proposals and attempts remain available in the fixture.
 
 ## Launch roles
