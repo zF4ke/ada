@@ -23,6 +23,7 @@ CHAPTERS = [
     ('conversation', 'Conversation and notes', 'docs/guide/conversation.md'),
     ('memory', 'Memory and learning', 'docs/guide/memory.md'),
     ('work', 'Tasks and coordination', 'docs/guide/work.md'),
+    ('schedules', 'Reminders and scheduled tasks', 'docs/guide/schedules.md'),
     ('models', 'Models and costs', 'docs/guide/models.md'),
     ('capabilities', 'Tools, screens and apps', 'docs/guide/capabilities.md'),
     ('recovery', 'Recovery and self-change', 'docs/guide/recovery.md'),

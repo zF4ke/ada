@@ -44,7 +44,7 @@ export class KnowledgeDeletion {
       const taskRows = this.db.prepare('SELECT task_id AS id,parent_task_id AS parent,source_command_id AS source,continuation FROM task').all() as { id: string; parent: string | null; source: string | null; continuation: string }[];
       const coordination = this.db.prepare(`SELECT task_id AS task,json_extract(request,'$.taskId') AS source FROM operation WHERE adapter='copy_task_artifact'
         UNION SELECT task_id,source_task_id FROM task_context_dependency`).all() as { task: string; source: string | null }[];
-      const offers = this.db.prepare('SELECT task_id AS task,value FROM knowledge_offer').all() as { task: string; value: string }[];
+      const offers = this.db.prepare('SELECT task_id AS task,value FROM knowledge_offer UNION SELECT task_id,seeds FROM memory_review_job').all() as { task: string; value: string }[];
       const attempts = this.db.prepare('SELECT attempt_id AS id,command_id AS input,request FROM interpretation_attempt').all() as { id: string; input: string; request: string }[];
       const consequences = this.db.prepare('SELECT attempt_id AS attempt,knowledge_record_id AS record,task_id AS task FROM interpretation_consequence').all() as { attempt: string; record: string | null; task: string | null }[];
       const experiences = this.db.prepare('SELECT task_id AS task,record_id AS record,observation_record_id AS observation FROM task_experience').all() as { task: string; record: string; observation: string }[];
@@ -116,6 +116,8 @@ export class KnowledgeDeletion {
       for (const attempt of plan.interpretationIds) this.db.prepare('INSERT INTO erase_interpretations VALUES(?)').run(attempt);
       const records = 'SELECT record_id FROM erase_records', tasks = 'SELECT task_id FROM erase_tasks', inputs = 'SELECT command_id FROM erase_inputs', interpretations = 'SELECT attempt_id FROM erase_interpretations';
       const revisions = `SELECT revision_id FROM knowledge_revision WHERE record_id IN (${records})`;
+      this.db.prepare(`UPDATE memory_review_job SET seeds='[]' WHERE task_id IN (${tasks})`).run();
+      this.db.prepare(`DELETE FROM memory_review_pending WHERE record_id IN (${records})`).run();
       for (const application of plan.toolkitApplications) {
         this.db.prepare('DELETE FROM toolkit_event WHERE application_id=?').run(application);
         this.db.prepare('DELETE FROM toolkit_state WHERE application_id=?').run(application);

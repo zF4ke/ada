@@ -80,6 +80,10 @@ Use semantic roles from `tokens.css`: primary/body/muted text, warning, danger, 
 
 Teal is the restrained action accent. Warning and danger colors are reserved for actual states. Pair state color with text or an accessible icon. Missing data is not zero, and uncertainty is not a failure color by default. Do not add decorative badges or repeated status labels to make an otherwise quiet view look busy.
 
+The server manager starts at 900 by 650 logical pixels, with a 48px title bar, a 156px navigation column, and 24px content insets. Small data sets should fit without scrolling at the 740 by 540 minimum size. Keep the local device compact, with its role and address in separate text slots and a short line of storage figures. Avoid punctuation chains such as a plus sign or middle dot between role and address. Use bare state icons beside readable text, with restrained teal on the icon for an available connection. Do not add dots, pills, or boxes around each status.
+
+Refresh reads device and Tailscale state. It never initiates a transfer. Show its activity on the existing refresh icon until the request finishes. Keep Sync all as a separate named action with a connection icon when paired servers exist. Manual synchronization opens a confirmation dialog listing exactly the servers that will exchange knowledge. Cancel and Escape return focus to the original action. No transfer starts before confirmation. Keep each device's identity, address, status, and sync receipt inside one hover area, with an 8px bottom inset. The highlight must not stop between the address and receipt. API key forms place the field and its save action on one row, preserving the key if saving fails. Connection information belongs in the device row; secondary configuration stays behind disclosure.
+
 ## Components and behavior
 
 | Component | Rule |

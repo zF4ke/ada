@@ -9,6 +9,8 @@ import { KnowledgeHistory, RevisionContent } from './knowledge-history.tsx';
 import { AnimatePresence } from 'motion/react';
 import { Panel } from './design-system/panel.tsx';
 import { KnowledgeProcessing } from './knowledge-processing.tsx';
+import { MemoryReviews } from './memory-reviews.tsx';
+import { KnowledgeExplorer } from './knowledge-explorer.tsx';
 import './memory.css';
 
 const kinds = [
@@ -51,6 +53,8 @@ export function Memory({ sequence }: { sequence: number }) {
       <TextButton disabled={!value?.nextCursor} onClick={() => { setPrevious([...previous, page]); setPage(value!.nextCursor!); setSelected(undefined); }}>Next</TextButton>
     </nav>}
     <Disclosure title="Imports"><Imports /></Disclosure>
+    <Disclosure title={<><Icon name="connections" />Explore connections</>}><KnowledgeExplorer sequence={sequence} /></Disclosure>
+    <Disclosure title={<><Icon name="connections" />Memory review</>}><MemoryReviews /></Disclosure>
   </section>;
 }
 

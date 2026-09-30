@@ -13,8 +13,12 @@ import { executeIndex, type IndexRequest } from './knowledge/index-store.ts';
 import { executeToolkit, type ToolkitRequest } from './toolkit/store.ts';
 import { executeTransfer, type TransferRequest } from './knowledge/transfer.ts';
 import { executeAccounting, type AccountingRequest } from './models/accounting-store.ts';
+import { executeReview, type ReviewRequest } from './knowledge/review-jobs.ts';
+import { executeSchedule, type ScheduleRequest } from './scheduling/store.ts';
 
 export type StoreRequest = { id: number } & (
+  { kind: 'schedules'; request: ScheduleRequest } |
+  { kind: 'reviews'; request: ReviewRequest } |
   { kind: 'accounting'; request: AccountingRequest } |
   { kind: 'transfer'; request: TransferRequest } |
   { kind: 'toolkit'; request: ToolkitRequest } |
@@ -39,6 +43,8 @@ try {
     try {
       let value;
       switch (request.kind) {
+        case 'schedules': value = executeSchedule(store.schedules, request.request); break;
+        case 'reviews': value = executeReview(store.reviews, request.request); break;
         case 'accounting': value = executeAccounting(store.accounting, request.request); break;
         case 'transfer': value = executeTransfer(store.transfer, request.request); break;
         case 'toolkit': value = executeToolkit(store.toolkit, request.request); break;

@@ -1,5 +1,7 @@
 # Implemented conversation continuity
 
+This historical implementation report describes the initial capture slice. Later releases added interpretation, task execution, paged history and paired servers. Use the [conversation guide](../guide/conversation.md) and [device guide](../devices.md) for current behavior and the [verification guide](../guide/validation.md) for current evidence.
+
 This is the first build slice, [durable conversation and desktop continuity](https://github.com/zF4ke/ada/issues/18). It implements capture and receipt, not model interpretation or task completion.
 
 ## Follow an input

@@ -1,6 +1,6 @@
-# Retrieval implementation in progress
+# Knowledge retrieval
 
-`KnowledgeSearch` supplies candidates to the acting model. `KnowledgeContext` commits its selections and review of intervening changes. The work coordinator carries that activation into tool admission and rechecks it immediately before dispatch. #25 remains open for the remaining integration and quality evidence described below.
+`KnowledgeSearch` supplies candidates to the acting model. `KnowledgeContext` commits its selections and review of intervening changes. The work coordinator carries that activation into tool admission and rechecks it immediately before dispatch. [Measured retrieval checks](../research/2026-09-30-memory-retrieval.md) record the fixtures, actual provider calls and remaining limits for issue #38.
 
 ## Search and eligibility
 
@@ -12,13 +12,15 @@ Candidate eligibility checks current revision identity, deletion, inaccessible l
 
 Instructions and directly requested identities have a separate lookup path. Instructions remain subject to applicability review; retrieving one does not promote its interpretation to unquestionable authority. Their connected evidence and qualifications bypass ordinary candidate limits. The response records which instruction or direct reference required each connected record. Provenance follows the evidence direction, so sharing one original source does not make every derived interpretation mandatory.
 
-Other candidates combine lexical and semantic rank with reciprocal rank fusion. Experience candidates have a separate pool, and typed links support another bounded expansion. Configuration and reasons accompany the result. Identity deduplication prevents repeated candidates; distinct source lineage accompanies each candidate so later selection can recognize shared evidence without erasing contradictory interpretations.
+Other candidates combine lexical and semantic rank with reciprocal rank fusion. Lexical and semantic pools first retain distinct source lineages, then fill remaining positions with repeated lineages. This prevents copied summaries from consuming a small pool before independent evidence. Experience candidates have a separate pool, and typed links support another bounded expansion. Connected challenges and qualifications remain required decisions even when their retrieved parent is ordinary evidence. Configuration and reasons accompany the result. Provenance follows evidence links and does not make unrelated sibling interpretations mandatory.
 
-## Coverage and unfinished integration
+## Exact passages and coverage
 
-Results include the memory sequence, lexical projection version, eligible and fully embedded record counts, missing direct references, and whether a pass was limited. No vector result does not mean there is no relevant knowledge. FTS indexes whole typed records. The semantic worker now indexes exact text segments; long-source context assembly still returns whole records and needs further work. Tests inject fixture vectors through the same persistence interface and do not perform paid inference.
+Results include the memory sequence, lexical projection version, eligible and fully embedded record counts, missing direct references, and whether a pass was limited. No vector result does not mean there is no relevant knowledge. FTS indexes whole typed records. The semantic worker indexes exact text segments.
 
-Supersession-aware applicability, lineage-aware pool diversification, long-source assembly and live embedding verification remain unfinished. Conversation and task retrieval use the enabled semantic generation alongside lexical search and connected evidence. A separately invoked assembler for comparative evaluation also remains pending. Continuous intake, contextual irrelevance and live model judgments need simulations before acceptance.
+Long sources carry original UTF-16 passage offsets, total length and a completeness flag. Assembly preserves every required quotation and adds lexical or semantic matches with nearby paragraphs. It does not rewrite source text. Activation retains passages from follow-up searches even when their wording differs from the original task goal. Model presentation omits the full source body only when exact passages accompany it; canonical storage and revision history remain intact. `inspect_knowledge` reads additional exact ranges with `nextOffset`, at most 64,000 UTF-16 units per request. Partial context never claims complete source coverage.
+
+Superseded interpretations remain traversable evidence but cannot silently become current guidance. Conversation and task retrieval use the enabled semantic generation alongside lexical search and connected evidence. Evaluation can compare evidence expansion, ordinary relationship expansion and the dedicated experience pool. Lexical or semantic matches may still retrieve experiences in any mode. The production default retains the experience pool and uses the acting model for selection. Fresh Sol and Luna comparisons found no basis for adding a separate assembler to production.
 
 ## Segmentation and indexing jobs
 
@@ -32,7 +34,7 @@ A prepared batch records its generation, segment identities and hashes before di
 
 Queries use the same generation and tokenizer. Long queries retain all segments; per-record semantic ranks fuse across query segments. Source segments group under their record, so overlap cannot create extra independent evidence. Identical queries share in-flight work and a durable generation-specific cache. Stopping one caller does not cancel other callers; the last departing caller cancels the shared request. Provider failures remain cached until explicit retry. Indexing settings show progress, source/request errors, and a deliberate rebuild action with its cost implication.
 
-A partially embedded source remains searchable, but is not counted as fully embedded. The selected generation may have incomplete coverage while building. Results report that limit rather than silently mixing another generation. Automatic generation switching after measured completeness and live embedding quality remain acceptance work.
+A partially embedded source remains searchable, but is not counted as fully embedded. The selected generation may have incomplete coverage while building. Results report that limit rather than silently mixing another generation. Changing the generation remains an explicit setting. The isolated live embedding fixture verified paraphrase retrieval through actual indexing and query services without changing owner settings.
 
 ## Selection and correction delivery
 
@@ -45,6 +47,8 @@ The task model receives the actual goal and original request separately from ret
 Every coordinator-dispatched local tool operation records its activation identity. Both admission and the final dispatch check verify current task intent, selected revisions, accessible evidence, pending review obligations and intervening memory changes. These checks also detect guidance that becomes applicable with time without a new memory write. If a correction arrives after inference, the old proposed action receives a context error and the next model turn reconsiders it. Recorded tool outcomes remain observations when a saved step resumes. A context refresh cannot label a completed operation as undispatched. Continue replaces an inaccessible offer, and mixed knowledge/execution batches receive a rejection for every call before any dispatch.
 
 Change review advances through bounded batches while retaining unchanged selected revisions. The current implementation deliberately reviews pending changes conservatively. The burst-intake fixture verifies catch-up over multiple batches; it does not establish freedom from starvation under unlimited continuous intake. Readiness checks apply to the coordinator's local tools. Future adapters must supply the same context contract rather than bypass it.
+
+Selection schemas restrict offer identity and review sequences to the actual offered changes. An empty change list requires an empty review list. Correction errors list expected and received sequences so record revision sequences cannot be mistaken for review requests. Persistence still enforces the complete decision, eligibility and intent checks.
 
 ## Current checks
 

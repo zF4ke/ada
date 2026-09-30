@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -72,6 +73,7 @@ test('CLI service owns the tool round trip through text blocks with shared Zen p
   let spawns = 0;
   const calls: string[][] = [];
   const cli = new OpenCodeCli((_command, args, _options) => {
+    writeFileSync(join(_options.cwd, 'ada-boundary-ready.json'), JSON.stringify({ version: 1 }));
     spawns++;
     const stdout = new EventEmitter(), errors = new EventEmitter(), child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; killCount: number; kill: () => void };
     child.stdout = stdout; child.stderr = errors; child.killCount = 0;

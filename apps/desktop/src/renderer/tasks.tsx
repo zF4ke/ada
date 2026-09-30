@@ -68,7 +68,7 @@ function TaskRow({ task, controls, onTarget, onDismiss, childrenByParent, depth 
 }
 export function Tasks({ tasks, controls, onTarget, onDismiss, dismissedTasks }: { tasks: Task[]; controls: LocalState['controls']; onTarget(id: string): void; onDismiss(id: string): void; dismissedTasks: string[] }) {
   if (!tasks.length) return null;
-  const visible = tasks.filter(task => !dismissedTasks.includes(task.id));
+  const visible = tasks.filter(task => task.purpose !== 'memory-review' && !dismissedTasks.includes(task.id));
   const ids = new Set(visible.map(task => task.id)), childrenByParent = new Map<string, Task[]>();
   for (const task of visible) if (task.parentId && ids.has(task.parentId)) childrenByParent.set(task.parentId, [...childrenByParent.get(task.parentId) ?? [], task]);
   return <ul className="tasks" aria-label="Tasks">{visible.filter(task => !task.parentId || !ids.has(task.parentId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map(task => <TaskRow key={task.id} task={task} controls={controls} onTarget={onTarget} onDismiss={onDismiss} childrenByParent={childrenByParent} />)}</ul>;

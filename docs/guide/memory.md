@@ -19,7 +19,7 @@ Stable record identities have revisions. Current understanding can change while 
 
 ## How Ada finds useful context
 
-Ada combines text search, eligible meaning-search results, scoped guidance, relationships and experience. It deduplicates by identity and provenance, retains known qualifications and contrary evidence, then lets the acting model select what applies. The selection records purpose, gaps and unresolved reviews.
+Ada combines text search, eligible meaning-search results, scoped guidance, relationships and experience. Long sources enter prompts as exact UTF-16 passage ranges with their surrounding qualifications. The complete retained source remains available through paged inspection; truncation is explicit. It deduplicates by identity and provenance, retains known qualifications and contrary evidence, then lets the acting model select what applies. The selection records purpose, gaps and unresolved reviews.
 
 **Text search** matches words and indexed source text. It works without paid embeddings. **Meaning search** uses embeddings to find related wording, so "renewal deadline" can lead to a source phrased differently. It is one retrieval method, not the entire memory system. `text-embedding-3-small` is the separately configured embedding model candidate. It does not answer chat and its calls have separate accounting.
 
@@ -33,7 +33,7 @@ Open **Memory** to browse or search. The list loads 40 short summaries per page.
 
 Processing distinguishes original retention, interpretation/review, text-search availability and current-generation meaning indexing. The Imports disclosure reports source and byte progress. Import completion alone does not establish interpretation or embedding completion.
 
-Connections show actual records and evidence links, not proof that nearby nodes form a useful skill. A group may overlap others and share records. Topic density is different from demonstrated ability.
+Connected knowledge search loads twenty summaries per page. An ability inspection lists its cited experiences and evidence in pages of twelve. Overlapping groups show shared members. These connections do not prove competence. A group may overlap others and share records. Topic density is different from demonstrated ability.
 
 ## Learning and emerging skills
 
@@ -43,7 +43,9 @@ An activation is the selection for one task. Ending it does not delete its under
 
 Requested consolidation combines compatible interpretations while retaining shared sources and qualifications. Originals remain inspectable as superseded revisions. Undo creates current revisions from retained originals only when the expected revisions still match. It does not rewind unrelated newer learning.
 
-Ask, for example: "Review the notes I imported, identify conflicting preferences and consolidate only genuine duplicates." Ada can finish review without inventing a new interpretation for every source. Continuous autonomous "dreaming" is not enabled.
+Ask, for example: "Review the notes I imported, identify conflicting preferences and consolidate only genuine duplicates." Ada can finish review without inventing a new interpretation for every source. Automatic review runs on new imports, revised sources, feedback and recorded outcomes. It examines at most twenty triggers per batch, yields to owner tasks, and can revise interpretations, relationships and consolidation while preserving sources. It cannot run shell commands or other external actions. Each batch has an eighty-call allowance, including retries; a stopped batch needs explicit continuation to reset that allowance. Open Memory review to inspect, pause or continue it. Ordinary notes do not start review work.
+
+Upgrading does not automatically review the entire existing history. Ask for a review of older material when needed. New meaningful events still trigger automatic review after the upgrade.
 
 ## Importing existing material
 

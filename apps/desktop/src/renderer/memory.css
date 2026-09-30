@@ -31,3 +31,7 @@
 .task-context-more:hover { color: var(--text-primary); }
 .task-context-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (max-width: 500px) { .memory-filters { grid-template-columns: minmax(0, 1fr) 136px; gap: 12px; } }
+.memory-review-list { list-style: none; padding: 0; margin: 16px 0 0; }
+.memory-review-row { border-top: 1px solid var(--border-subtle, #202323); }
+.memory-review-row .disclosure-trigger > span { display: flex; align-items: center; gap: 10px; }
+.memory-review-row small { margin-left: auto; color: var(--text-muted); }

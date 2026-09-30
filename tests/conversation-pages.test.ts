@@ -83,6 +83,7 @@ test('100, 1000 and 10000 inputs use bounded stable conversation pages with matc
     const page = store.snapshot({ limit: 100 }), before = page.history!.olderCursor!;
     const newInput = store.accept({ version: 1, conversationId: 'main', commandId: randomUUID(), content: 'A new live input during pagination.' });
     const older = store.snapshot({ limit: 100, before });
+    assert.equal(mergeConversationPage(page, older).history?.awayFromLatest, true, 'The first earlier page leaves latest mode before the retained window reaches its limit.');
     assert.equal(older.messages.length, 100); assert.equal(older.tasks, undefined);
     assert.ok(older.messages.every(message => message.sequence < before));
     assert.equal(older.messages.some(message => message.commandId === newInput.commandId), false);

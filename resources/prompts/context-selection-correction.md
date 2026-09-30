@@ -1,0 +1,1 @@
+The comparison cannot continue because the previous response did not return exactly one select_knowledge call. Return that tool call with the supplied offerId and exact offered revisions. Explain exclusions of required guidance and its evidence, and review every offered change. Do not perform the underlying task yet. This retry remains a separate measured model call.

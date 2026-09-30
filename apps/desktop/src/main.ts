@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ConversationClient } from './conversation.ts';
 import { LocalStateStore } from './local-state.ts';
+import { nextReminderNotifications } from './reminder-delivery.ts';
 import { ensureServer } from './connection.ts';
 import { registerManagement } from './management.ts';
 import { readInstallation } from './installation.ts';
@@ -86,7 +87,7 @@ async function main() {
   let companion: ReturnType<typeof attachShareCompanion> | undefined;
   const updateTray = (share: ScreenShare | null) => {
     companion?.setShare(share);
-    tray?.setToolTip(share ? `Ada Â· Sharing ${share.name}` : 'Ada');
+    tray?.setToolTip(share ? `Ada sharing ${share.name}` : 'Ada');
     tray?.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Ada', click: show }, ...(share ? [{ label: `Stop sharing ${share.name}`, click: () => { void screenSharing?.stop(); } }] : []), { type: 'separator' }, { label: 'Quit desktop', click: () => app.quit() }]));
   };
   screenSharing = attachScreenSharing(view, session.defaultSession, conversation, guard, updateTray);
@@ -117,8 +118,16 @@ async function main() {
   ipcMain.handle('ada:retry-input', (event, id: string) => { guard(event); return conversation.retryInput(id); });
   ipcMain.handle('ada:inspect-input', (event, id: string) => { guard(event); return conversation.inspectInput(id); });
   ipcMain.handle('ada:knowledge-neighborhood', (event, id: string, revision?: string, after?: number) => { guard(event); return conversation.knowledgeNeighborhood(id, revision, after); });
+  ipcMain.handle('ada:knowledge-graph-search', (event, query: string, kind?: string, after?: number) => { guard(event); return conversation.knowledgeGraphSearch(query, kind, after); });
+  ipcMain.handle('ada:knowledge-ability', (event, id: string, after?: number) => { guard(event); return conversation.knowledgeAbility(id, after); });
   ipcMain.handle('ada:knowledge-history', (event, id: string, before?: number) => { guard(event); return conversation.knowledgeHistory(id, before); });
   ipcMain.handle('ada:knowledge-processing', (event, id: string) => { guard(event); return conversation.knowledgeProcessing(id); });
+  ipcMain.handle('ada:memory-reviews', (event, before?: number) => { guard(event); return conversation.memoryReviews(before); });
+  ipcMain.handle('ada:memory-review-configure', (event, enabled: boolean) => { guard(event); return conversation.memoryReviews(undefined, enabled); });
+  ipcMain.handle('ada:schedules', (event, before?: number, includeFinished?: boolean) => { guard(event); return conversation.schedules(before, includeFinished); });
+  ipcMain.handle('ada:schedule-control', (event, command: import('../../../packages/protocol/src/schedules.ts').ScheduleControl) => { guard(event); return conversation.controlSchedule(command); });
+  ipcMain.handle('ada:reminder-acknowledge', (event, id: string) => { guard(event); return conversation.acknowledgeReminder(id); });
+  ipcMain.handle('ada:pending-reminders', (event, after?: number) => { guard(event); return conversation.pendingReminders(after); });
   ipcMain.handle('ada:knowledge-record', (event, id: string, revision?: string) => { guard(event); return conversation.knowledgeRecord(id, revision); });
   ipcMain.handle('ada:reveal-knowledge-asset', async (event, id: string, revision: string) => {
     guard(event);
@@ -178,6 +187,24 @@ async function main() {
   companion = attachShareCompanion(view, presentation, navigation, () => Boolean(local.read().keepOpen));
   const attention = new TaskAttention();
   const notices = new Set<Notification>();
+  let reminderTimer: ReturnType<typeof setTimeout> | undefined;
+  let remindersClosed = false;
+  const pollReminders = async () => {
+    try {
+      if (conversation.state().connection !== 'connected') return;
+      const fresh = await nextReminderNotifications(conversation, local);
+      if (remindersClosed) return;
+      for (const reminder of fresh) {
+        if (remindersClosed || !Notification.isSupported()) break;
+        const notice = new Notification({ title: 'Ada reminder', body: reminder.text.slice(0, 180), icon: join(__dirname, 'assets', 'ada.ico') });
+        notices.add(notice); notice.on('close', () => notices.delete(notice));
+        notice.on('click', () => { navigation.navigate('tasks'); show(); }); notice.show();
+      }
+    } catch { /* Retained reminders retry when the selected server reconnects. */ }
+    finally { if (!remindersClosed) reminderTimer = setTimeout(() => void pollReminders(), 2000); }
+  };
+  app.once('will-quit', () => { remindersClosed = true; clearTimeout(reminderTimer); });
+  void pollReminders();
   conversation.on('state', state => {
     navigation.setOpenTasks(openTaskCount(state.snapshot.tasks ?? []));
     if (state.connection !== 'connected') return;

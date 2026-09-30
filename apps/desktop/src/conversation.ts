@@ -11,6 +11,8 @@ import type { IndexState } from '../../../packages/protocol/src/retrieval.ts';
 
 /** Owns connection/replay and outbox delivery. Renderer state is a projection. */
 export class ConversationClient extends EventEmitter {
+  private reviewTasks = new Set<string>();
+  private reviewGeneration = 0;
   private snapshot: Snapshot = { version: 1, sequence: 0, messages: [] };
   private connectionState: DesktopState['connection'] = 'connecting';
   private connection?: Connection;
@@ -120,6 +122,44 @@ export class ConversationClient extends EventEmitter {
     if (!response.ok || 'error' in value && !('local' in value)) throw new Error('error' in value ? value.error : 'Could not update devices.');
     return value as import('../../../packages/protocol/src/devices.ts').DevicesState | { code: string };
   }
+  async schedules(before?: number, includeFinished = false): Promise<import('../../../packages/protocol/src/schedules.ts').SchedulePage> {
+    const connection = this.connection;
+    const response = await this.request(`/v1/schedules?${new URLSearchParams({ includeFinished: String(includeFinished), ...(before !== undefined ? { before: String(before) } : {}) })}`);
+    if (!response.ok) throw new Error('Schedules are unavailable.');
+    const value = await response.json() as import('../../../packages/protocol/src/schedules.ts').SchedulePage;
+    if (connection !== this.connection) throw new Error('The selected server changed while schedules were loading.');
+    return value;
+  }
+  scheduleHost() { return this.connection?.host ? `remote/${createHash('sha256').update(this.connection.token).digest('hex')}` : 'local'; }
+  async pendingReminders(after = 0): Promise<import('../../../packages/protocol/src/schedules.ts').ReminderPage> {
+    const connection = this.connection, response = await this.request(`/v1/schedules/reminders?after=${after}`);
+    if (!response.ok) throw new Error('Reminders are unavailable.');
+    const value = await response.json() as import('../../../packages/protocol/src/schedules.ts').ReminderPage;
+    if (connection !== this.connection) throw new Error('The selected server changed while reminders were loading.');
+    return value;
+  }
+  async reminderDeliveries(after = 0): Promise<import('../../../packages/protocol/src/schedules.ts').ReminderDeliveryPage> {
+    const connection = this.connection, response = await this.request(`/v1/schedules/deliveries?after=${after}`);
+    if (!response.ok) throw new Error('Reminder delivery is unavailable.');
+    const value = await response.json() as import('../../../packages/protocol/src/schedules.ts').ReminderDeliveryPage;
+    if (connection !== this.connection) throw new Error('The selected server changed while reminder delivery was loading.');
+    return value;
+  }
+  async controlSchedule(command: import('../../../packages/protocol/src/schedules.ts').ScheduleControl): Promise<import('../../../packages/protocol/src/schedules.ts').Schedule> {
+    const connection = this.connection;
+    const response = await this.request('/v1/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ commandId: randomUUID(), command }) });
+    const value = await response.json();
+    if (!response.ok) throw new Error(value.message ?? value.error ?? 'Could not update this schedule.');
+    if (connection !== this.connection) throw new Error('The selected server changed. Check the original server for this schedule update.');
+    return value as import('../../../packages/protocol/src/schedules.ts').Schedule;
+  }
+  async acknowledgeReminder(id: string): Promise<import('../../../packages/protocol/src/schedules.ts').ScheduleOccurrence[]> {
+    const connection = this.connection;
+    const response = await this.request('/v1/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acknowledge: id }) });
+    if (!response.ok) throw new Error('Could not dismiss this reminder.');
+    if (connection !== this.connection) throw new Error('The selected server changed. Check the original server for this reminder.');
+    return await response.json() as import('../../../packages/protocol/src/schedules.ts').ScheduleOccurrence[];
+  }
   async indexStatus(): Promise<IndexState | null> {
     const response = await this.request('/v1/knowledge/index');
     if (!response.ok) throw new Error('Indexing progress is unavailable.');
@@ -129,6 +169,16 @@ export class ConversationClient extends EventEmitter {
     const response = await this.request(`/v1/knowledge?${new URLSearchParams({ query, kind, after: String(after), summary: 'true' })}`);
     if (!response.ok) throw new Error('Could not load memory.');
     return response.json() as Promise<{ records: import('../../../packages/protocol/src/knowledge.ts').KnowledgeSummary[]; nextCursor: number | null }>;
+  }
+  async memoryReviews(before?: number, enabled?: boolean) {
+    const generation = ++this.reviewGeneration, connection = this.connection;
+    const response = await this.request(`/v1/knowledge/reviews${before === undefined ? '' : `?before=${before}`}`, enabled === undefined ? {} : {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }),
+    });
+    if (!response.ok) throw new Error('Memory review settings are unavailable.');
+    const value = await response.json() as import('../../../packages/protocol/src/memory-reviews.ts').MemoryReviews;
+    if (generation === this.reviewGeneration && connection === this.connection) this.reviewTasks = new Set(value.jobs.map(job => job.taskId));
+    return value;
   }
   async knowledgeRecord(id: string, revision?: string) {
     const response = await this.request(`/v1/knowledge/record?${new URLSearchParams({ id, ...(revision ? { revision } : {}) })}`);
@@ -160,6 +210,16 @@ export class ConversationClient extends EventEmitter {
     const response = await this.request(`/v1/knowledge/neighborhood?${query}`);
     if (!response.ok) throw new Error('Connections are unavailable.');
     return await response.json() as KnowledgeNeighborhood;
+  }
+  async knowledgeGraphSearch(query: string, kind = '', after = 0) {
+    const response = await this.request(`/v1/knowledge/search-connected?${new URLSearchParams({ query, kind, after: String(after) })}`);
+    if (!response.ok) throw new Error('Could not search connected memory.');
+    return response.json() as Promise<import('../../../packages/protocol/src/knowledge.ts').KnowledgeGraphPage>;
+  }
+  async knowledgeAbility(id: string, after = 0) {
+    const response = await this.request(`/v1/knowledge/ability?${new URLSearchParams({ id, after: String(after) })}`);
+    if (!response.ok) throw new Error('Could not inspect this ability.');
+    return response.json() as Promise<import('../../../packages/protocol/src/knowledge.ts').KnowledgeAbility>;
   }
   async knowledgeHistory(id: string, before = 0) {
     const response = await this.request(`/v1/knowledge/history-page?${new URLSearchParams({ id, before: String(before) })}`);
@@ -209,7 +269,7 @@ export class ConversationClient extends EventEmitter {
   }
   async controlTask(id: string, revision: number, kind: TaskControl['kind']) {
     const command = parseTaskControl({ commandId: randomUUID(), taskId: id, revision, kind });
-    if (!this.snapshot.tasks?.some(task => task.id === id)) throw new Error('Unknown task.');
+    if (!this.snapshot.tasks?.some(task => task.id === id) && !this.reviewTasks.has(id)) throw new Error('Unknown task.');
     await this.local.change(state => ({ ...state, controls: [...(state.controls ?? []).filter(entry => entry.command.taskId !== id || !entry.error), { command }] }));
     this.publish(); this.deliverPending();
   }
@@ -272,7 +332,7 @@ export class ConversationClient extends EventEmitter {
     const response = await this.request(`/v1/models${path}`, { ...(post ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload ?? {}) } : {}),
       signal: AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(45_000)]) });
     const value = await response.json() as { message?: string };
-    if (response.status === 404) throw new Error('Adaâ€™s background server is still running an older version.');
+    if (response.status === 404) throw new Error("Ada's background server is still running an older version.");
     if (!response.ok) throw new Error(value.message ?? 'Model settings are unavailable.');
     return value as T;
   }

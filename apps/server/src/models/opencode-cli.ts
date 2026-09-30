@@ -1,5 +1,5 @@
-import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { spawn, execFile, type ChildProcess } from 'node:child_process';
+import { mkdtemp, rm, writeFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,12 +12,12 @@ import type { ModelMetadata } from '../../../../packages/protocol/src/models.ts'
 import { cliChoice } from '../../../../packages/protocol/src/models.ts';
 import cliToolsInstructions from '../../../../resources/prompts/opencode-cli-tools.md';
 import cliEntryInstructions from '../../../../resources/prompts/opencode-cli-entry.md';
+import { cliEnvironment, prepareCliBoundary } from './opencode-boundary.ts';
 
 export const cliModelId = cliChoice.id;
-// The free tier only answers pristine official requests, so built-ins stay declared.
-// The event check is diagnostic, not an execution boundary: OpenCode may have
-// already run a built-in by the time its tool_use event reaches this process.
-const readOnlyTools = new Set(['read', 'glob', 'grep', 'list']);
+// Keep the genuine request tool catalogue. A before-execution plugin admits only
+// reads of this attempt's prompt/images; offered Ada tools still execute in Ada.
+const readOnlyTools = new Set(['read']);
 const foreignForm = () => new ModelError('continuation_mismatch', 'Rebuild context before changing model connectors.');
 const outsideTool = () => new ModelError('capability_unavailable', 'The CLI run reached for a built-in tool instead of the offered client tools.');
 
@@ -36,9 +36,24 @@ type SpawnFn = (command: string, args: string[], options: { cwd: string; env: Re
 
 const systemSpawn: SpawnFn = (command, args, options) => {
   const child = spawn(command, args, { cwd: options.cwd, env: options.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  const done = new Promise<number | null>(resolve => child.once('close', resolve));
+  const done = new Promise<number | null>((resolve, reject) => {
+    child.once('close', resolve);
+    child.once('error', () => reject(new ModelError('capability_unavailable', 'The installed OpenCode client could not start.')));
+  });
   return { child, done };
 };
+
+let verifiedClient: { path: string; stamp: string } | undefined;
+async function verifyClient(binary: string) {
+  const info = await stat(binary), stamp = `${info.size}:${info.mtimeMs}`;
+  if (verifiedClient?.path === binary && verifiedClient.stamp === stamp) return;
+  const version = await new Promise<string>((resolve, reject) => execFile(binary, ['--version'], { windowsHide: true, timeout: 15000, encoding: 'utf8' }, (error, stdout) => {
+    if (error) reject(new ModelError('capability_unavailable', 'Could not verify the installed OpenCode client.'));
+    else resolve(stdout.trim());
+  }));
+  if (version !== '1.18.33') throw new ModelError('capability_unavailable', `OpenCode ${version} has not passed Ada's tool-boundary check. Use verified version 1.18.33 or another enabled route.`);
+  verifiedClient = { path: binary, stamp };
+}
 
 const imageExtensions: Record<string, string> = { png: 'png', jpeg: 'jpg', webp: 'webp', gif: 'gif' };
 
@@ -153,7 +168,7 @@ export function cliCatalogEntry(): ModelMetadata {
     intelligence: null };
 }
 
-/** Free inference through the installed genuine client. Built-in effects are not mediated by Ada. */
+/** Free inference through the genuine client with built-in actions intercepted before execution. */
 export class OpenCodeCli {
   constructor(private readonly spawnFn: SpawnFn = systemSpawn, private readonly resolveBinaryFn: () => string = resolveBinary,
     private readonly transport: typeof fetch = fetch) {}
@@ -164,6 +179,7 @@ export class OpenCodeCli {
     const { text, images } = await transcript(request.messages, tools, signal, this.transport);
     signal.throwIfAborted();
     const binary = this.resolveBinaryFn();
+    if (this.spawnFn === systemSpawn) await verifyClient(binary);
     const directory = await mkdtemp(join(tmpdir(), 'Ada cli attempt '));
     const names = images.map((image, index) => `image-${index}.${image.ext}`);
     for (const [index, image] of images.entries()) {
@@ -173,10 +189,11 @@ export class OpenCodeCli {
     }
     const promptPath = join(directory, 'prompt.md');
     await writeFile(promptPath, `# Request\n\n${text}${names.length ? `\n\nAttached images: ${names.join(', ')}. Look at them whenever the request refers to images.` : ''}\n`);
+    const boundaryReady = await prepareCliBoundary(directory, [promptPath, ...names.map(name => join(directory, name))]);
     const { child, done } = this.spawnFn(binary,
       ['run', '--model', request.model, '--format', 'json', cliEntryInstructions.trim(),
         '--file', promptPath, ...names.flatMap(name => ['--file', join(directory, name)])],
-      { cwd: directory, env: { ...process.env, OPENCODE_API_KEY: key } });
+      { cwd: directory, env: cliEnvironment(directory, key) });
     let stdout = '', stderr = '', finished = false, overflowed = false;
     const stop = () => { if (!finished) { finished = true; try { child.kill(); } catch { /* already gone */ } } };
     const onAbort = () => stop();
@@ -188,7 +205,7 @@ export class OpenCodeCli {
     child.stderr?.on('data', (bytes: Buffer) => { stderr = `${stderr}${bytes.toString('utf8')}`.slice(-2000); });
     try {
       let out = '', inputTokens: number | null = null, outputTokens: number | null = null, cost = 0, exited = false;
-      void done.then(() => { exited = true; });
+      void done.then(() => { exited = true; }, () => { exited = true; });
       for (;;) {
         if (overflowed) throw new ModelError('provider_error', 'The CLI route returned too much output.');
         const newline = stdout.indexOf('\n');
@@ -207,6 +224,7 @@ export class OpenCodeCli {
           const part = object(event.part);
           if (part.type === 'text' && typeof part.text === 'string') out += part.text;
         } else if (event.type === 'tool_use') {
+          await boundaryReady();
           const tool = String(object(event.part).tool ?? '');
           if (!readOnlyTools.has(tool)) { stop(); throw outsideTool(); }
         } else if (event.type === 'step_finish') {
@@ -225,6 +243,7 @@ export class OpenCodeCli {
       const code = await done;
       signal.throwIfAborted();
       if (code !== 0) throw new ModelError('provider_error', `The CLI route exited (${String(code)})${stderr.trim() ? `: ${stderr.trim().slice(0, 300)}` : '.'}`);
+      await boundaryReady();
       finished = true;
       const parsed = parseCalls(out, tools);
       for (const part of parsed.clean ? [{ kind: 'text', text: parsed.clean }] as const : []) yield part;
@@ -234,6 +253,7 @@ export class OpenCodeCli {
     } finally {
       signal.removeEventListener('abort', onAbort);
       stop();
+      await done.catch(() => undefined);
       await rm(directory, { recursive: true, force: true }).catch(() => undefined);
     }
   }

@@ -5,10 +5,11 @@ import type { KnowledgeRevision } from '../../../../packages/protocol/src/knowle
 import type { KnowledgeCandidate, KnowledgeCandidates, RetrievalPolicy, RetrievalQuery } from '../../../../packages/protocol/src/retrieval.ts';
 import type { KnowledgeStore } from './store.ts';
 import { segmentRepresentation } from './segments.ts';
+import { sourcePassages } from './passages.ts';
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 const invalid = (message: string): never => { throw new CommandError('invalid_input', message); };
-export const retrievalPolicy: RetrievalPolicy = { version: 'hybrid-v1', lexical: 40, semantic: 40, experiences: 20, related: 64, rankOffset: 60 };
+export const retrievalPolicy: RetrievalPolicy = { version: 'hybrid-v2', lexical: 40, semantic: 40, experiences: 20, related: 64, rankOffset: 60, expansion: 'experiences' };
 type Ref = { recordId: string; revisionId: string };
 export const eligibleKnowledge = `SELECT k.record_id AS recordId,r.revision_id AS revisionId,k.kind,CASE WHEN k.kind<>'source' THEN p.inline_text END AS body
   FROM knowledge_record k JOIN knowledge_revision r ON r.revision_id=k.current_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
@@ -95,6 +96,7 @@ export class KnowledgeSearch {
     if (!request || typeof request.text !== 'string' || request.text.length > 64_000 || request.directIds && (!Array.isArray(request.directIds) || request.directIds.some(id => typeof id !== 'string'))) invalid('Invalid knowledge query.');
     const policy = request.policy ?? retrievalPolicy;
     if (!policy.version || [policy.lexical, policy.semantic, policy.experiences, policy.related, policy.rankOffset].some(value => !Number.isSafeInteger(value) || value < 1 || value > 10_000)) invalid('Invalid retrieval policy.');
+    if (policy.expansion !== undefined && !['evidence', 'relationships', 'experiences'].includes(policy.expansion)) invalid('Invalid retrieval expansion.');
     const date = request.at === undefined ? new Date() : new Date(request.at);
     if (!Number.isFinite(date.getTime())) invalid('Invalid retrieval time.');
     return this.db.transaction(() => {
@@ -125,8 +127,27 @@ export class KnowledgeSearch {
       const lexical = expression ? this.db.prepare(`WITH eligible AS (${eligible})
         SELECT e.recordId,e.revisionId FROM knowledge_fts JOIN eligible e ON e.revisionId=knowledge_fts.revision_id
         WHERE knowledge_fts MATCH @expression ORDER BY bm25(knowledge_fts),e.recordId`).all({ ...filters, expression }) as Ref[] : [];
-      lexical.slice(0, policy.lexical).forEach((ref, index) => add(ref, 'lexical', index));
-      lexical.filter(ref => kinds.get(ref.recordId) === 'experience').slice(0, policy.experiences).forEach((ref, index) => add(ref, 'experience', index));
+      const lineageKeys = new Map<string, string>();
+      const lineageKey = (ref: Ref) => {
+        let key = lineageKeys.get(ref.revisionId);
+        if (key === undefined) {
+          const sources = this.db.prepare(`WITH RECURSIVE ancestors(revision_id) AS (
+            SELECT @revision UNION SELECT coalesce(l.target_revision_id,k.current_revision_id) FROM ancestors a
+            JOIN knowledge_link l ON l.owner_revision_id=a.revision_id JOIN knowledge_record k ON k.record_id=l.target_record_id
+            WHERE l.role IN ('derived_from','supports')
+          ) SELECT DISTINCT r.record_id AS id FROM ancestors a JOIN knowledge_revision r USING(revision_id)
+            JOIN knowledge_record k USING(record_id) WHERE k.kind='source' ORDER BY r.record_id`).all({ revision: ref.revisionId }) as { id: string }[];
+          key = sources.map(row => row.id).join(':') || ref.recordId; lineageKeys.set(ref.revisionId, key);
+        }
+        return key;
+      };
+      const diversify = (pool: Ref[], limit: number) => {
+        const unique: { ref: Ref; rank: number }[] = [], repeated: { ref: Ref; rank: number }[] = [], seen = new Set<string>();
+        for (const [rank, ref] of pool.entries()) { const key = lineageKey(ref); (seen.has(key) ? repeated : unique).push({ ref, rank }); seen.add(key); if (unique.length >= limit) break; }
+        return [...unique, ...repeated].slice(0, limit);
+      };
+      diversify(lexical, policy.lexical).forEach(({ ref, rank }) => add(ref, 'lexical', rank));
+      if ((policy.expansion ?? 'experiences') === 'experiences') lexical.filter(ref => kinds.get(ref.recordId) === 'experience').slice(0, policy.experiences).forEach((ref, index) => add(ref, 'experience', index));
       let embedded = 0;
       if (request.embedding) {
         const space = this.generation(request.embedding.generation, true);
@@ -156,15 +177,16 @@ export class KnowledgeSearch {
           JOIN knowledge_segment v ON v.revision_id=p.revision_id AND v.generation=p.generation
           WHERE p.generation=@generation AND p.error IS NULL GROUP BY e.revisionId HAVING count(v.vector)=count(*)
         )`).get({ ...filters, generation: space.generation }) as { complete: number }).complete : semantic.length;
-        semantic.slice(0, policy.semantic).forEach((ref, index) => add(ref, 'semantic', index));
-        semantic.filter(ref => kinds.get(ref.recordId) === 'experience').slice(0, policy.experiences).forEach((ref, index) => add(ref, 'experience', index));
+        diversify(semantic, policy.semantic).forEach(({ ref, rank }) => add(ref, 'semantic', rank));
+        if ((policy.expansion ?? 'experiences') === 'experiences') semantic.filter(ref => kinds.get(ref.recordId) === 'experience').slice(0, policy.experiences).forEach((ref, index) => add(ref, 'experience', index));
       }
       const neighbors = (seed: KnowledgeCandidate) => this.db.prepare(`SELECT k.record_id AS recordId,k.current_revision_id AS revisionId,l.role,l.owner_revision_id=@revision AS outbound FROM knowledge_link l
           JOIN knowledge_record k ON k.record_id=CASE WHEN l.owner_revision_id=@revision THEN l.target_record_id ELSE (SELECT record_id FROM knowledge_revision WHERE revision_id=l.owner_revision_id) END
           WHERE l.owner_revision_id=@revision OR l.target_record_id=@record AND l.owner_revision_id IN (SELECT current_revision_id FROM knowledge_record WHERE deleted_at IS NULL)
           ORDER BY CASE l.role WHEN 'challenges' THEN 0 WHEN 'qualifies' THEN 1 WHEN 'derived_from' THEN 2 WHEN 'supersedes' THEN 3 ELSE 4 END,k.record_id`).all({ revision: seed.record.revisionId, record: seed.record.recordId }) as (Ref & { role: string; outbound: number })[];
       const seeds = [...selected.values()].sort((a, b) => b.rankScore - a.rankScore || a.record.recordId.localeCompare(b.record.recordId));
-      const queue = seeds.filter(seed => seed.reasons.includes('instruction') || seed.reasons.includes('direct') || seed.record.links.some(link => link.role === 'supersedes')).map(seed => ({ seed, root: seed.record.recordId }));
+      // Qualifications and challenges of any offered generalization survive popularity pressure.
+      const queue = seeds.map(seed => ({ seed, root: seed.record.recordId }));
       const visited = new Set<string>();
       for (let index = 0; index < queue.length; index++) {
         const { seed, root } = queue[index]!;
@@ -184,7 +206,7 @@ export class KnowledgeSearch {
         }
       }
       let related = 0;
-      for (const seed of seeds) {
+      for (const seed of policy.expansion === 'evidence' ? [] : seeds) {
         for (const ref of neighbors(seed)) {
           if (selected.has(ref.recordId) || !eligibleIds.has(ref.recordId)) continue;
           if (related >= policy.related) continue;
@@ -192,6 +214,17 @@ export class KnowledgeSearch {
         }
       }
       const guidance = [...selected.values()].filter(item => item.reasons.includes('instruction') || item.reasons.includes('direct'));
+      const citations = [...selected.values()].flatMap(item => item.record.links);
+      for (const candidate of selected.values()) if (candidate.record.kind === 'source') {
+        const semanticSpans: { start: number; end: number; distance: number }[] = [];
+        if (request.embedding && this.generation(request.embedding.generation, true).segmented) {
+          for (const vector of request.embedding.vectors ?? [request.embedding.vector]) semanticSpans.push(...this.db.prepare(`
+            SELECT span_start AS start,span_end AS end,vec_distance_cosine(vector,?) AS distance FROM knowledge_segment
+            WHERE generation=? AND revision_id=? AND vector IS NOT NULL ORDER BY distance,ordinal LIMIT 3`)
+            .all(vectorBytes(vector, this.generation(request.embedding.generation, true).dimensions), request.embedding.generation, candidate.record.revisionId) as typeof semanticSpans);
+        }
+        candidate.passages = sourcePassages(candidate.record, request.text, citations, semanticSpans.sort((a, b) => a.distance - b.distance));
+      }
       const candidates = [...selected.values()].filter(item => !guidance.includes(item)).sort((a, b) => b.rankScore - a.rankScore || a.record.recordId.localeCompare(b.record.recordId));
       const missingDirectIds = [...new Set(request.directIds ?? [])].filter(id => !eligibleIds.has(id));
       return { memorySequence, policy: { ...policy }, guidance, candidates, coverage: { lexicalVersion: 'typed-record-v1', lexicalSequence: memorySequence,

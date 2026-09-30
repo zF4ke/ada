@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
 import { validateDelegation } from './delegation.ts';
 import Ajv from 'ajv';
+import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { toolkitTools } from '../toolkit/tools.ts';
 import { readTaskHistory, type HistoryQuery } from './history.ts';
@@ -17,7 +18,7 @@ const terminal = (task: Task) => ['completed', 'failed', 'stopped'].includes(tas
 const validateDirectToolkit = new Ajv({ strict: false }).compile(toolkitTools.find(tool => tool.function.name === 'toolkit_action')!.function.parameters);
 const taskQuery = `SELECT task_id AS id,parent_task_id AS parentId,source_command_id AS sourceCommandId,
   goal,model,intent,status,revision,continuation,worker_generation AS generation,wait_reason AS waitReason,
-  created_at AS createdAt,updated_at AS updatedAt FROM task`;
+  created_at AS createdAt,updated_at AS updatedAt,purpose FROM task`;
 const attemptQuery = `SELECT a.attempt_id AS id,a.operation_id AS operationId,o.task_id AS taskId,
   o.task_revision AS taskRevision,o.worker_generation AS generation,a.attempt_number AS number,
   o.adapter,o.request,a.outcome,a.admitted_at AS admittedAt,a.sent_at AS sentAt,a.ended_at AS endedAt,
@@ -73,7 +74,7 @@ export class WorkStore {
     if (current.revision <= revision) return revision;
     const observed = this.db.prepare('SELECT 1 FROM task_transition WHERE task_id=? AND revision=?').get(id, revision);
     const changedIntent = this.db.prepare(`SELECT 1 FROM task_transition WHERE task_id=? AND revision>? AND kind NOT IN
-      ('task.claimed','task.advanced','task.worker-ended','task.settled','task.resource-wait','task.child-wait','task.woken') LIMIT 1`).get(id, revision);
+      ('task.claimed','task.advanced','task.worker-ended','task.settled','task.resource-wait','task.child-wait','task.woken','task.recovery') LIMIT 1`).get(id, revision);
     if (!observed || changedIntent) conflict('Task intent changed during interpretation.');
     return current.revision;
   }
@@ -90,7 +91,8 @@ export class WorkStore {
     this.db.prepare('DELETE FROM task_dependency WHERE task_id=?').run(id);
     for (const prerequisite of dependencies) this.db.prepare('INSERT INTO task_dependency VALUES(?,?)').run(id, prerequisite);
   }
-  apply(command: TaskCommand): Task[] {
+  apply(command: TaskCommand, purpose: 'owner' | 'memory-review' = 'owner'): Task[] {
+    if (!['owner', 'memory-review'].includes(purpose)) invalid('Invalid work purpose.');
     if (!command || !uuid(command.commandId) || !uuid(command.taskId)) invalid('Invalid task command identity.');
     if (!['start', 'steer', 'stop', 'pause', 'resume', 'answer'].includes(command.kind)) invalid('Unknown task command.');
     if (command.kind !== 'start' && (!Number.isSafeInteger(command.revision) || command.revision < 1)) invalid('Invalid task revision.');
@@ -115,8 +117,8 @@ export class WorkStore {
           if (parent.revision !== command.parent.revision || parent.intent !== 'run' || terminal(parent)) conflict('The parent task is no longer eligible to create child work.');
         }
         const now = new Date().toISOString();
-        this.db.prepare(`INSERT INTO task(task_id,parent_task_id,source_command_id,goal,model,intent,status,revision,created_at,updated_at)
-          VALUES(?,?,?,?,?,'run','ready',1,?,?)`).run(command.taskId, command.parent?.id ?? null, command.sourceCommandId ?? null, command.goal, command.model, now, now);
+        this.db.prepare(`INSERT INTO task(task_id,parent_task_id,source_command_id,goal,model,intent,status,revision,created_at,updated_at,purpose)
+          VALUES(?,?,?,?,?,'run','ready',1,?,?,?)`).run(command.taskId, command.parent?.id ?? null, command.sourceCommandId ?? null, command.goal, command.model, now, now, purpose);
         this.dependencies(command.taskId, command.dependencies ?? []);
         if (command.directToolkit) this.db.prepare('UPDATE task SET continuation=? WHERE task_id=?').run(JSON.stringify({ version: 1, step: randomUUID(), stage: 'tools', messages: [], directToolkit: command.directToolkit }), command.taskId);
         const task = this.requireTask(command.taskId); this.record(task, 'task.started'); changed.push(task);
@@ -143,6 +145,7 @@ export class WorkStore {
             status: this.hasUnreleased(task.id) ? 'recovering' : 'ready', waitReason: null,
           }));
         } else if (command.kind === 'resume') {
+          if (task.purpose === 'memory-review') this.db.prepare(`UPDATE memory_review_job SET budget_after_row=(SELECT coalesce(max(rowid),0) FROM operation_attempt) WHERE task_id=?`).run(task.id);
           const question = taskQuestion(task);
           changed.push(this.change(task, 'task.resumed', { intent: 'run', generation: null,
             status: this.hasUnreleased(task.id) ? 'recovering' : question ? 'waiting' : 'ready', waitReason: question?.question ?? null }));
@@ -163,10 +166,16 @@ export class WorkStore {
       return changed;
     })();
   }
-  snapshot(): WorkSnapshot {
+  reviewBudget(taskId: string) {
+    if (this.requireTask(taskId).purpose !== 'memory-review') return null;
+    const count = this.db.prepare(`SELECT count(*) AS n FROM operation_attempt a JOIN operation o USING(operation_id)
+      JOIN memory_review_job j ON j.task_id=o.task_id WHERE o.task_id=? AND o.adapter='model' AND a.rowid>j.budget_after_row`).get(taskId) as { n: number };
+    return { used: count.n, limit: 80 };
+  }
+  snapshot(includeReviews = true): WorkSnapshot {
     return this.db.transaction(() => ({
       sequence: (this.db.prepare('SELECT coalesce(max(sequence),0) AS n FROM task_transition').get() as { n: number }).n,
-      tasks: (this.db.prepare('SELECT task_id AS id FROM task ORDER BY created_at DESC,task_id DESC').all() as { id: string }[]).map(row => this.requireTask(row.id)),
+      tasks: (this.db.prepare(`SELECT task_id AS id FROM task ${includeReviews ? '' : "WHERE purpose='owner'"} ORDER BY created_at DESC,task_id DESC`).all() as { id: string }[]).map(row => this.requireTask(row.id)),
     }))();
   }
   children(taskId: string) {
@@ -300,7 +309,8 @@ export class WorkStore {
         AND NOT EXISTS(SELECT 1 FROM control_hold h WHERE h.task_id=t.task_id)
         AND NOT EXISTS(SELECT 1 FROM task_dependency d JOIN task p ON p.task_id=d.prerequisite_id WHERE d.task_id=t.task_id AND p.status<>'completed')
         AND NOT EXISTS(SELECT 1 FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=t.task_id AND (a.released=0 OR a.outcome IN ('pending','uncertain')))
-        ORDER BY t.created_at,t.task_id LIMIT 1`).get(JSON.stringify(excluded)) as { id: string } | undefined;
+        AND (t.purpose='owner' OR NOT EXISTS(SELECT 1 FROM task p WHERE p.purpose='owner' AND p.intent='run' AND p.status IN ('ready','running','recovering')))
+        ORDER BY CASE t.purpose WHEN 'owner' THEN 0 ELSE 1 END,t.created_at,t.task_id LIMIT 1`).get(JSON.stringify(excluded)) as { id: string } | undefined;
       if (!candidate) return undefined;
       const task = this.change(this.requireTask(candidate.id), 'task.claimed', { status: 'running', generation: randomUUID(), waitReason: null });
       return { taskId: task.id, revision: task.revision, generation: task.generation! };
@@ -407,6 +417,8 @@ export class WorkStore {
         if (existing.operationId !== previous.operationId) conflict('That retry identity belongs to different work.');
         return { attempt: existing, created: false };
       }
+      const budget = this.reviewBudget(claim.taskId);
+      if (budget && budget.used >= budget.limit) invalid('This automatic review reached its batch call limit.');
       if (previous.taskId !== claim.taskId || previous.generation !== claim.generation || previous.taskRevision !== claim.revision || previous.adapter !== 'model' ||
         previous.outcome !== 'failed' || !previous.released || !previous.retryAt || Date.parse(previous.retryAt) > Date.now()) conflict('This attempt is not eligible for an automatic retry.');
       const latest = this.db.prepare('SELECT max(attempt_number) AS n FROM operation_attempt WHERE operation_id=?').get(previous.operationId) as { n: number };
@@ -417,6 +429,7 @@ export class WorkStore {
     })();
   }
   admit(claim: TaskClaim, operation: OperationRequest, attemptId: string): { attempt: WorkAttempt; created: boolean } {
+    if (this.requireTask(claim.taskId).purpose === 'memory-review' && !memoryReviewAdapters.has(operation.adapter)) invalid('Automatic memory review cannot perform that action.');
     if (!uuid(operation.id) || !uuid(attemptId) || !operation.effectKey || !operation.adapter || !Array.isArray(operation.resources)) invalid('Invalid operation identity.');
     const resources = [...operation.resources].sort((a, b) => a.key.localeCompare(b.key));
     if (new Set(resources.map(resource => resource.key)).size !== resources.length || resources.some(resource => !resource.key || !['read', 'write'].includes(resource.mode))) invalid('Invalid resource claims.');
@@ -431,6 +444,8 @@ export class WorkStore {
       }
       this.current(claim);
       // Retrying belongs to the coordinator. This admission never invents a replacement attempt.
+      const budget = this.reviewBudget(claim.taskId);
+      if (operation.adapter === 'model' && budget && budget.used >= budget.limit) invalid('This automatic review reached its batch call limit.');
       if (prior) conflict('This operation already has an attempt. Reconcile it before retry admission.');
       if (this.conflictingResources(resources)) throw new CommandError('resource_conflict', 'A worker still owns a conflicting resource.');
       if (operation.activationId) this.checkContext(claim.taskId, operation.activationId);

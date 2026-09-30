@@ -1,0 +1,17 @@
+.knowledge-explorer { padding: var(--space-3) 0; }
+.knowledge-explorer-results, .ability-evidence ul { list-style: none; margin: 0; padding: 0; }
+.knowledge-explorer-detail { padding: var(--space-3) var(--space-2); }
+.knowledge-explorer-selected { padding-top: var(--space-3); }
+.ability-evidence h3, .ability-evidence h4 { font-size: var(--text-body-size); margin: 0 0 var(--space-2); font-weight: 600; }
+.ability-evidence p { color: var(--text-muted); line-height: var(--line-body); overflow-wrap: anywhere; }
+.ability-evidence-link { display: flex; align-items: center; width: 100%; gap: var(--space-3); padding: var(--space-3) var(--space-2); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-body); font: inherit; text-align: left; cursor: pointer; }
+.ability-evidence-link:hover { background: var(--control-hover); }
+.ability-evidence-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.ability-evidence-link > .ui-icon { flex: none; color: var(--text-muted); }
+.ability-evidence-link > span { min-width: 0; flex: 1; }
+.ability-evidence-link > span > span { display: block; overflow-wrap: anywhere; }
+.ability-evidence-link small { display: block; color: var(--text-muted); margin-top: var(--space-1); }
+.ability-outcome { margin: 0 var(--space-2) var(--space-3) 36px; font-size: var(--text-status-size); }
+.ability-overlaps { margin-top: var(--space-4); }
+.ability-overlaps .text-button { margin-right: var(--space-2); }
+.ability-qualification { font-size: var(--text-status-size); margin: var(--space-4) 0; }

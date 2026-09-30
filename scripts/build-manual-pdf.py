@@ -129,6 +129,7 @@ CHAPTERS = [
     ('conversation', 'Conversation and notes', 'docs/guide/conversation.md', False),
     ('memory', 'Memory and learning', 'docs/guide/memory.md', False),
     ('work', 'Tasks and coordination', 'docs/guide/work.md', False),
+    ('schedules', 'Reminders and scheduled tasks', 'docs/guide/schedules.md', False),
     ('models', 'Models and costs', 'docs/guide/models.md', False),
     ('capabilities', 'Tools, screens and apps', 'docs/guide/capabilities.md', False),
     ('recovery', 'Recovery and self-change', 'docs/guide/recovery.md', False),
@@ -631,7 +632,7 @@ def build():
         ParagraphStyle('CoverBlurb', parent=ST_COVER_BODY, textColor=COVER_DIM)))
     story.append(Spacer(1, 38 * mm))
     story.append(Paragraph(
-        'Generated from the repository guides on 26 September 2026.<br/>'
+        'Generated from the repository guides on 30 September 2026.<br/>'
         'Rebuild with <font face="%s">python scripts/build-manual-pdf.py</font>.' % MONO,
         ST_COVER_META))
     story.append(NextPageTemplate('Inner'))

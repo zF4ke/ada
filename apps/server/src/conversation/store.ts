@@ -8,6 +8,7 @@ import type { WorkStore } from '../work/store.ts';
 import type { KnowledgeStore } from '../knowledge/store.ts';
 import type { KnowledgeChange } from '../../../../packages/protocol/src/knowledge.ts';
 import { interpretKnowledge } from './knowledge.ts';
+import type { ScheduleStore } from '../scheduling/store.ts';
 
 export type InterpretationJob = { commandId: string; content: string; receivedAt: string; sourceRevisionId: string; targetId: string | null; attemptId: string | null; attemptNumber: number; request: ModelRequest | null };
 const inputQuery = `SELECT c.command_id AS commandId,c.received_at AS receivedAt,c.source_revision_id AS sourceRevisionId,p.inline_text AS content,
@@ -17,7 +18,7 @@ const inputQuery = `SELECT c.command_id AS commandId,c.received_at AS receivedAt
   LEFT JOIN interpretation_attempt a ON a.attempt_id=h.attempt_id`;
 
 export class InterpretationStore {
-  constructor(private readonly db: Database.Database, private readonly work: WorkStore, private readonly knowledge: KnowledgeStore) {}
+  constructor(private readonly db: Database.Database, private readonly work: WorkStore, private readonly knowledge: KnowledgeStore, private readonly schedules?: ScheduleStore) {}
   enqueue(commandId: string, targetId: string | null = null) {
     if (targetId && !this.work.task(targetId)) throw new CommandError('invalid_input', 'Unknown task target.');
     const value: Handling = { commandId, revision: 1, status: 'pending', consequences: [], taskIds: [] };
@@ -138,10 +139,16 @@ export class InterpretationStore {
       for (const [ordinal, item] of consequences.entries()) {
         let taskId: string | null = 'taskId' in item ? item.taskId : null;
         // Natural controls may span execution progress, but cannot override newer owner intent.
-        const revision = 'revision' in item ? this.work.rebaseProgress(item.taskId, item.revision) : undefined;
+        const revision = 'revision' in item && 'taskId' in item ? this.work.rebaseProgress(item.taskId, item.revision) : undefined;
         if (item.kind === 'start') {
           taskId = randomUUID();
           this.work.apply({ kind: 'start', commandId: randomUUID(), taskId, sourceCommandId: commandId, goal: item.goal, model: job.request.model });
+        } else if (item.kind === 'schedule') {
+          if (!this.schedules) throw new CommandError('invalid_input', 'Scheduling is unavailable in this runtime.');
+          this.schedules.create(randomUUID(), randomUUID(), commandId, job.request.model, item.spec);
+        } else if (item.kind === 'schedule-control') {
+          if (!this.schedules) throw new CommandError('invalid_input', 'Scheduling is unavailable in this runtime.');
+          this.schedules.control(randomUUID(), { id: item.scheduleId, revision: item.revision, action: item.action, ...(item.spec ? { spec: item.spec } : {}) });
         } else if (item.kind === 'hold') {
           this.work.hold(commandId, item.taskId, revision!);
         } else if (['steer', 'stop', 'pause', 'resume'].includes(item.kind)) {

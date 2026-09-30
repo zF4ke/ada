@@ -14,7 +14,7 @@ const roles: Record<KnowledgeLink['role'], string> = { derived_from: 'Source evi
   qualifies: 'Qualification', participant: 'Participant', choice: 'Choice', outcome: 'Outcome', feedback: 'Feedback', member: 'Member', related: 'Related' };
 type Focus = { id: string; revision?: string; after: number };
 
-export function KnowledgeNeighborhoodView({ rootId, rootRevision, sequence }: { rootId: string; rootRevision?: string; sequence: number }) {
+export function KnowledgeNeighborhoodView({ rootId, rootRevision, sequence, selectedRevisions = [] }: { rootId: string; rootRevision?: string; sequence: number; selectedRevisions?: string[] }) {
   const [focus, setFocus] = useState<Focus>({ id: rootId, revision: rootRevision, after: 0 }), [trail, setTrail] = useState<Focus[]>([]);
   const [value, setValue] = useState<KnowledgeNeighborhood>(), [error, setError] = useState<string>(), [retry, setRetry] = useState(0);
   const reduced = useReducedMotion(), arrow = useId().replaceAll(':', '');
@@ -56,8 +56,9 @@ export function KnowledgeNeighborhoodView({ rootId, rootRevision, sequence }: { 
         {neighbors.map(node => {
           const position = positions.get(node.revisionId)!;
           const links = value.edges.filter(edge => edge.from === node.revisionId || edge.to === node.revisionId);
-          const tags = [...new Set(links.map(edge => roles[edge.role]))];
+          const tags = [...new Set(links.map(edge => roles[edge.role])), ...(selectedRevisions.includes(node.revisionId) ? ['Selected for task'] : [])];
           return <button type="button" key={node.revisionId} className="memory-node" data-side={position.left ? 'left' : 'right'} data-review={node.needsReview}
+            data-selected={selectedRevisions.includes(node.revisionId)}
             style={{ top: position.y - 32 }} title={node.label} onClick={() => navigate({ id: node.recordId, revision: node.revisionId, after: 0 })}>
             <Icon name={kinds[node.kind].icon} /><span className="memory-node-content"><span className="memory-node-label">{node.label}</span>
               <small>{tags.join(', ')}{!node.current ? ' / Historical' : node.needsReview ? ' / Review pending' : ''}</small></span>

@@ -7,15 +7,19 @@ import { ConversationStore } from '../apps/server/src/store.ts';
 declare const __ADA_BUILD__: { commit: string; sourceHash: string };
 
 async function main() {
-  const samples: { records: number; inspectMedianMs: number; synchronizationMs: number; queryMs: number }[] = [];
-  for (const records of [100, 1000]) {
+  const samples: { records: number; inspectMedianMs: number; synchronizationMs: number; queryMs: number; connectedPageMs: number; connectedPageBytes: number; returned: number; graphNodes: number; graphLinks: number }[] = [];
+  for (const records of [100, 1000, 10000]) {
     const directory = await mkdtemp(join(tmpdir(), 'Ada retrieval benchmark ')), store = new ConversationStore(join(directory, 'ada.sqlite'));
     try {
-      let first: string | undefined;
+      let first: string | undefined; const members: { recordId: string; revisionId: string }[] = [];
       for (let index = 0; index < records; index++) {
         const record = store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: `Synthetic report ${index}.` } });
         first ??= record.recordId;
+        if (members.length < 100) members.push({ recordId: record.recordId, revisionId: record.revisionId });
       }
+      store.knowledge.commit({ id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+        content: { kind: 'group', name: 'Synthetic report review', purpose: 'A navigational benchmark group.', abilityEvidence: 'unassessed' },
+        links: [{ role: 'derived_from', ...members[0]! }, ...members.map(member => ({ role: 'member' as const, recordId: member.recordId }))] }] });
       const measurements = [];
       for (let batch = 0; batch < 5; batch++) {
         const start = performance.now();
@@ -24,7 +28,9 @@ async function main() {
       }
       let start = performance.now(); store.search.synchronize(); const synchronizationMs = performance.now() - start;
       start = performance.now(); store.search.query({ text: 'report' }); const queryMs = performance.now() - start;
-      const sample = { records, inspectMedianMs: measurements.sort((a, b) => a - b)[2]!, synchronizationMs, queryMs };
+      start = performance.now(); const page = store.knowledge.graphSearch('report'), connectedPageMs = performance.now() - start;
+      const sample = { records, inspectMedianMs: measurements.sort((a, b) => a - b)[2]!, synchronizationMs, queryMs, connectedPageMs,
+        connectedPageBytes: Buffer.byteLength(JSON.stringify(page)), returned: page.records.length, graphNodes: records + 1, graphLinks: members.length + 1 };
       samples.push(sample); console.log(JSON.stringify(sample));
     } finally { store.close(); }
   }

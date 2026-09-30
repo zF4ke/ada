@@ -1,0 +1,84 @@
+import { useEffect, useState } from 'react';
+import type { Schedule, ScheduleControl, ScheduleOccurrence, SchedulePage, ScheduleSpec, ReminderPage } from '../../../../packages/protocol/src/schedules.ts';
+import { Icon, IconButton, InlineNotice, TextButton } from './design-system/components.tsx';
+import { Disclosure } from './design-system/disclosure.tsx';
+import { SelectField } from './design-system/select.tsx';
+import './scheduled-work.css';
+
+export type ScheduleBridge = {
+  schedules(before?: number, includeFinished?: boolean): Promise<SchedulePage>;
+  controlSchedule(command: ScheduleControl): Promise<Schedule>;
+  acknowledgeReminder(id: string): Promise<ScheduleOccurrence[]>;
+  pendingReminders(after?: number): Promise<ReminderPage>;
+};
+const dateLabel = (schedule: Schedule) => schedule.nextDueAt ? new Intl.DateTimeFormat(undefined, {
+  timeZone: schedule.timeZone, dateStyle: 'medium', timeStyle: 'short',
+}).format(new Date(schedule.nextDueAt)) : 'Finished';
+
+function ScheduleRow({ schedule, api, refresh }: { schedule: Schedule; api: ScheduleBridge; refresh(): void }) {
+  const [editing, setEditing] = useState(false), [draft, setDraft] = useState<ScheduleSpec>(schedule), [busy, setBusy] = useState(false), [error, setError] = useState<string>();
+  async function control(action: ScheduleControl['action']) {
+    setBusy(true); setError(undefined);
+    try {
+      const { kind, text, localTime, timeZone, recurrence } = draft;
+      await api.controlSchedule({ id: schedule.id, revision: schedule.revision, action, ...(action === 'edit' ? { spec: { kind, text, localTime: localTime.length === 16 ? `${localTime}:00` : localTime, timeZone, ...(recurrence ? { recurrence } : {}) } } : {}) });
+      setEditing(false); refresh();
+    } catch (error) { setError(error instanceof Error ? error.message : 'Could not update this schedule.'); }
+    finally { setBusy(false); }
+  }
+  return <li className="schedule-row">
+    <Disclosure title={<><Icon name={schedule.kind === 'reminder' ? 'clock' : 'tasks'} /><span className="schedule-title">{schedule.text}</span><span className="schedule-date">{schedule.status === 'paused' ? 'Paused' : schedule.status === 'cancelled' ? 'Cancelled' : dateLabel(schedule)}</span></>}>
+      <p className="schedule-context">{schedule.kind === 'task' ? 'Starts a task' : 'Reminds you'} in {schedule.timeZone}{schedule.recurrence ? `, every ${schedule.recurrence.interval === 1 ? '' : `${schedule.recurrence.interval} `}${({ daily: 'day', weekly: 'week', monthly: 'month' })[schedule.recurrence.frequency]}${schedule.recurrence.interval > 1 ? 's' : ''}` : ''}.</p>
+      {editing ? <form className="schedule-editor" onSubmit={event => { event.preventDefault(); void control('edit'); }}>
+        <label>What to {draft.kind === 'reminder' ? 'remember' : 'do'}<textarea aria-label={draft.kind === 'reminder' ? 'What to remember' : 'What to do'} value={draft.text} required onChange={event => setDraft({ ...draft, text: event.target.value })} /></label>
+        <label>Local date and time<input type="datetime-local" step="1" value={draft.localTime} required onChange={event => setDraft({ ...draft, localTime: event.target.value })} /></label>
+        <label>Time zone<input value={draft.timeZone} required onChange={event => setDraft({ ...draft, timeZone: event.target.value })} /></label>
+        <SelectField label="Repeat" value={draft.recurrence?.frequency ?? 'once'} options={[{ value: 'once', label: 'Once' }, { value: 'daily', label: 'Daily' }, { value: 'weekly', label: 'Weekly' }, { value: 'monthly', label: 'Monthly' }]}
+          onChange={value => setDraft({ ...draft, recurrence: value === 'once' ? undefined : { frequency: value as 'daily' | 'weekly' | 'monthly', interval: draft.recurrence?.interval ?? 1 } })} />
+        {draft.recurrence && <label>Every<input type="number" min="1" max={Number.MAX_SAFE_INTEGER} value={draft.recurrence.interval} required onChange={event => setDraft({ ...draft, recurrence: { ...draft.recurrence!, interval: Number(event.target.value) } })} /></label>}
+        <div className="schedule-actions"><TextButton type="submit" icon="check" disabled={busy}>{busy ? 'Saving...' : 'Save changes'}</TextButton><TextButton disabled={busy} onClick={() => setEditing(false)}>Keep current schedule</TextButton></div>
+      </form> : <div className="schedule-actions">
+        {schedule.status !== 'cancelled' && <TextButton icon="document" disabled={busy} onClick={() => { setDraft(schedule); setEditing(true); }}>Edit</TextButton>}
+        {['active', 'paused'].includes(schedule.status) && <TextButton icon={schedule.status === 'paused' ? 'play' : 'pause'} disabled={busy} onClick={() => void control(schedule.status === 'paused' ? 'resume' : 'pause')}>{schedule.status === 'paused' ? 'Resume' : 'Pause'}</TextButton>}
+        {schedule.status !== 'cancelled' && <TextButton icon="close" disabled={busy} onClick={() => void control('cancel')}>Cancel schedule</TextButton>}
+      </div>}
+      {error && <InlineNotice tone="danger">{error}</InlineNotice>}
+    </Disclosure>
+  </li>;
+}
+
+export function ScheduledWork({ api }: { api: ScheduleBridge }) {
+  const [page, setPage] = useState<SchedulePage>(), [error, setError] = useState<string>(), [before, setBefore] = useState<number>(), [finished, setFinished] = useState(false), [revision, setRevision] = useState(0);
+  const [reminderAfter, setReminderAfter] = useState<number>(), [reminders, setReminders] = useState<ReminderPage>();
+  const refresh = () => setRevision(value => value + 1);
+  useEffect(() => {
+    let alive = true, timer: ReturnType<typeof setTimeout>;
+    const load = async () => {
+      try {
+        const next = await api.schedules(before, finished);
+        const pending = reminderAfter === undefined ? { items: next.reminders, nextCursor: next.nextReminderCursor } : await api.pendingReminders(reminderAfter);
+        if (alive) { setPage(next); setReminders(pending); setError(undefined); }
+      }
+      catch { if (alive) setError('Could not load schedules.'); }
+      finally { if (alive) timer = setTimeout(() => void load(), 2000); }
+    };
+    void load(); return () => { alive = false; clearTimeout(timer); };
+  }, [api, before, finished, revision, reminderAfter]);
+  return <section className="scheduled-work" aria-label="Scheduled work">
+    {reminders?.items.map(reminder => <div className="scheduled-reminder" role="status" key={reminder.id}><Icon name="clock" /><p>{reminder.text}</p><IconButton icon="check" label="Dismiss reminder" onClick={() => { void api.acknowledgeReminder(reminder.id).then(refresh).catch(() => setError('Could not dismiss this reminder.')); }} /></div>)}
+    {(reminderAfter !== undefined || reminders?.nextCursor) && <div className="schedule-actions">
+      {reminders?.nextCursor && <TextButton onClick={() => setReminderAfter(reminders.nextCursor!)}>More reminders</TextButton>}
+      {reminderAfter !== undefined && <TextButton onClick={() => setReminderAfter(undefined)}>First reminders</TextButton>}
+    </div>}
+    <Disclosure title={<><Icon name="clock" /><span>Scheduled</span>{page?.items.length ? <span className="schedule-count">{page.items.length}</span> : null}</>}>
+      {error && <InlineNotice tone="danger">{error}</InlineNotice>}
+      {page && !page.items.length && <p className="schedule-context">Ask Ada to remind you or start a task at a specific time.</p>}
+      <ul className="schedule-list">{page?.items.map(schedule => <ScheduleRow key={schedule.id} schedule={schedule} api={api} refresh={refresh} />)}</ul>
+      <div className="schedule-actions">
+        {page?.nextCursor && <TextButton onClick={() => setBefore(page.nextCursor!)}>Earlier schedules</TextButton>}
+        {before && <TextButton onClick={() => setBefore(undefined)}>Latest schedules</TextButton>}
+        <TextButton icon="history" onClick={() => { setFinished(value => !value); setBefore(undefined); }}>{finished ? 'Upcoming only' : 'Show history'}</TextButton>
+      </div>
+    </Disclosure>
+  </section>;
+}

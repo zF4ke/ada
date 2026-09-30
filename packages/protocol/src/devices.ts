@@ -7,8 +7,8 @@ export type DiscoveredDevice = { name: string; host: string; online: boolean; os
 export type SyncConflict = { recordId: string; label: string; revisions: { revisionId: string; label: string; recordedAt: string }[] };
 export type DevicesState = { local: DeviceIdentity; enabled: boolean; listening: boolean; error?: string; tailscale: boolean;
   knowledge: KnowledgeCounts; peers: SyncPeer[]; discovered: DiscoveredDevice[]; conflicts: SyncConflict[] };
-export type DevicesCommand = { action: 'enable'; enabled: boolean } | { action: 'invite' } | { action: 'pair'; code: string } |
-  { action: 'configure'; id: string; enabled: boolean; intervalSeconds: number } | { action: 'sync'; id?: string } |
+export type DevicesCommand = { action: 'refresh' } | { action: 'enable'; enabled: boolean } | { action: 'invite' } | { action: 'pair'; code: string } |
+  { action: 'configure'; id: string; enabled: boolean; intervalSeconds: number } | { action: 'sync'; id?: string; ids?: string[] } |
   { action: 'remove'; id: string } | { action: 'resolve'; recordId: string; revisionId: string };
 
 export type ManagementSettings = { clientAtLogin: boolean; serverAtLogin: boolean };

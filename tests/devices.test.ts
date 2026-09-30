@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -8,6 +8,27 @@ import { Persistence } from '../apps/server/src/persistence.ts';
 import { Devices } from '../apps/server/src/devices/service.ts';
 import { KnowledgeAssets } from '../apps/server/src/knowledge/assets.ts';
 import { startServer } from '../apps/server/src/http.ts';
+
+test('refresh discovers changed device state without starting knowledge transfers', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada device refresh '));
+  const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
+  let busy = true, discoveries = 0;
+  await writeFile(join(directory, 'devices.json'), JSON.stringify({ version: 1, id: randomUUID(), enabled: true, port: 0,
+    peers: [{ id: randomUUID(), name: 'Paired server', host: '127.0.0.1', port: 1, role: 'server', version: '0.6.0', incoming: 'a'.repeat(64), outgoing: 'b'.repeat(64), enabled: true, intervalSeconds: 60 }] }));
+  const devices = new Devices(directory, persistence, async () => { throw new Error('Refresh must not merge knowledge.'); }, async () => {}, () => busy,
+    { allowLoopback: true, tickMs: 60_000, discover: async () => ({ name: `PC ${++discoveries}`, host: '127.0.0.1', devices: [{ name: 'Laptop', host: '100.64.0.2', online: discoveries > 1, os: 'windows' }] }) });
+  try {
+    await devices.initialize(); busy = false;
+    const initial = await devices.state(); assert.equal(initial.discovered[0]?.online, false);
+    const refreshed = await devices.command({ action: 'refresh' }); assert.ok('local' in refreshed);
+    assert.equal(refreshed.local.name, 'PC 2'); assert.equal(refreshed.discovered[0]?.online, true);
+    assert.equal(refreshed.peers[0]?.state, 'offline'); assert.equal(refreshed.peers[0]?.lastSynced, undefined);
+    await devices.whenIdle(); assert.equal((await devices.state()).peers[0]?.state, 'offline');
+  } finally {
+    await devices.close(); await persistence.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir()));
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
 
 test('paired servers verify files, survive offline periods and restart, and reject unauthenticated access', async () => {
   const root = await mkdtemp(join(tmpdir(), 'Ada devices '));

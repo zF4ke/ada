@@ -16,6 +16,7 @@
 .memory-node[data-side='left'] { left: 2%; }
 .memory-node[data-side='right'] { right: 2%; }
 .memory-node:hover { background: var(--control-hover); border-color: var(--selection-border); transform: translateY(-2px); }
+.memory-node[data-selected='true'] { background: var(--selection-fill); color: var(--text-link); }
 .memory-node:active { transform: translateY(0); }
 .memory-node:focus-visible, .memory-next:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .memory-node > .ui-icon { flex-shrink: 0; width: 16px; height: 16px; margin-top: 2px; color: var(--text-muted); }

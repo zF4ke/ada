@@ -33,7 +33,7 @@ export type ConversationPageRequest = { limit: number; before?: number; excluded
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
 export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number; host?: string };
 export type PendingInput = { command: InputCommand; error?: string };
-export type LocalState = { version: 1; draft: string; draftAttachments?: Attachment[]; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; dismissedTasks?: string[]; shortcut?: string; keepOpen?: boolean; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
+export type LocalState = { version: 1; draft: string; draftAttachments?: Attachment[]; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; dismissedTasks?: string[]; reminderNotices?: Record<string, string[]>; reminderDeliveryCursors?: Record<string, number>; shortcut?: string; keepOpen?: boolean; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
 export type DesktopState = {
   connection: 'connecting' | 'connected' | 'disconnected';
   snapshot: Snapshot;
@@ -89,8 +89,16 @@ export type DesktopBridge = {
   retryInput(id: string): Promise<void>;
   inspectInput(id: string): Promise<InputKnowledge>;
   knowledgeNeighborhood(id: string, revision?: string, after?: number): Promise<KnowledgeNeighborhood>;
+  knowledgeGraphSearch(query: string, kind?: string, after?: number): Promise<import('./knowledge.ts').KnowledgeGraphPage>;
+  knowledgeAbility(id: string, after?: number): Promise<import('./knowledge.ts').KnowledgeAbility>;
   knowledgeHistory(id: string, before?: number): Promise<import('./knowledge.ts').KnowledgeHistory>;
   knowledgeProcessing(id: string): Promise<import('./knowledge.ts').KnowledgeProcessing>;
+  memoryReviews(before?: number): Promise<import('./memory-reviews.ts').MemoryReviews>;
+  configureMemoryReviews(enabled: boolean): Promise<import('./memory-reviews.ts').MemoryReviews>;
+  schedules(before?: number, includeFinished?: boolean): Promise<import('./schedules.ts').SchedulePage>;
+  controlSchedule(command: import('./schedules.ts').ScheduleControl): Promise<import('./schedules.ts').Schedule>;
+  acknowledgeReminder(id: string): Promise<import('./schedules.ts').ScheduleOccurrence[]>;
+  pendingReminders(after?: number): Promise<import('./schedules.ts').ReminderPage>;
   knowledgeRecord(id: string, revision?: string): Promise<import('./knowledge.ts').KnowledgeRevision>;
   revealKnowledgeAsset(id: string, revision: string): Promise<void>;
   browseKnowledge(query: string, kind?: string, after?: number): Promise<{ records: import('./knowledge.ts').KnowledgeSummary[]; nextCursor: number | null }>;
@@ -185,5 +193,5 @@ export function mergeConversationPage(current: Snapshot, page: Snapshot): Snapsh
   const all = [...messages.values()].sort((a, b) => a.sequence - b.sequence), retained = all.slice(0, 300), ids = new Set(retained.map(message => message.commandId));
   const handling = new Map(current.handling?.filter(item => ids.has(item.commandId)).map(item => [item.commandId, item]));
   for (const item of page.handling ?? []) if (ids.has(item.commandId) && !item.deleted && (handling.get(item.commandId)?.revision ?? -1) < item.revision) handling.set(item.commandId, item);
-  return { ...current, messages: retained, handling: [...handling.values()], history: page.history ? { ...page.history, awayFromLatest: current.history?.awayFromLatest || all.length > retained.length } : current.history };
+  return { ...current, messages: retained, handling: [...handling.values()], history: page.history ? { ...page.history, awayFromLatest: true } : current.history };
 }

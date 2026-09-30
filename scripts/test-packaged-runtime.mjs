@@ -18,7 +18,7 @@ require('sqlite-vec').load(db);
 db.exec('CREATE VIRTUAL TABLE fixture USING vec0(value float[3])');
 db.close();
 const bytes = new Uint8Array(await readFile(pdf));
-const worker = new Worker(join(root, 'resources/server/document-worker.mjs'), { workerData: { bytes, firstPage: 1, count: 1, render: true } });
+const worker = new Worker(join(root, 'resources/server/document-worker.mjs'), { execArgv: [], workerData: { bytes, firstPage: 1, count: 1, render: true } });
 const value = await new Promise((resolve, reject) => {
   worker.once('message', resolve); worker.once('error', reject);
   worker.once('exit', code => { if (code) reject(new Error('PDF worker failed: ' + code)); });

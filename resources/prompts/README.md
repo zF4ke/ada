@@ -8,6 +8,7 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 - `toolkit-development.md` defines how task-built programs expose state, actions, and verification checks.
 - `context-handoff.md` requests a task handoff when working history approaches the selected route's context window.
 - `knowledge.md` explains how task context is selected and revised.
+- `memory-review.md` directs bounded automatic review from changed evidence, imports, feedback and recorded outcomes.
 - `writing.md` contains the owner's current writing preferences. Conversation replies and task summaries share it. Later applicable owner guidance can revise the style.
 - `codex-conformance.md` directs the isolated Codex subscription protocol check.
 - `codex-boundary-check.md` directs synthetic built-in-tool and compaction checks in a disposable directory.
@@ -22,6 +23,7 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 - `screen-chat-conformance.md` checks the live conversation path against a label supplied only in screen pixels.
 - `image-conformance.md` asks the live image fixture's questions without disclosing its expected answers.
 - `context-selection-evaluation.md`, `context-assembler-evaluation.md`, and `context-answer-evaluation.md` compare acting-model selection with a separate structured selector in isolated authored fixtures.
+- `context-selection-correction.md` requests a valid structured selection after a rejected comparison response. Every retry stays in the evaluation's call and usage counts.
 
 Keep new system prompts and reusable model instructions here. Dynamic source material stays in typed request data. Tool schemas and their short descriptions stay beside the code that implements their contracts.
 

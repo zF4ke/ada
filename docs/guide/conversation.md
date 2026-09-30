@@ -19,6 +19,7 @@ When a message starts a task, Ada shows that task and its goal below the message
 | "My spare key is in the blue cabinet. Just saving a note." | Retain it quietly |
 | "Maybe I should learn Italian someday." | Retain a tentative thought without starting a task |
 | "Before Friday I need to call Mira and finish chapter three. Save my list." | Retain your to-do list; do not claim to schedule reminders |
+| "Remind me tomorrow at 9 to call Mira." | Create a reminder with an explicit local time and time zone |
 | "Ada, draft the chapter-three outline in outline.md." | Create work with a durable task identity |
 | "I prefer afternoon meetings. Also draft meeting-note.txt." | Retain the preference and start the requested work |
 | "Stop the outline task." | Commit Stop for that task and cancel its active execution |
@@ -50,4 +51,4 @@ Explicit Stops survive desktop dismissal, process restart and restoration. A new
 
 Clear note capture can be quiet. Ada should not add ritual acknowledgments, infer approval from silence or turn every tentative idea into a plan. Shared writing guidance lives in `resources/prompts/writing.md`; reusable prompts are Markdown resources imported at build time.
 
-There is no autonomous background conversation or reminder scheduler in the current product. Retaining a date is not scheduling a notification. Requested digestion and review are available as ordinary tasks.
+Explicit requests can create [reminders and scheduled tasks](schedules.md). Retaining a date or a to-do list does not schedule anything. Automatic memory review revisits new evidence between owner tasks; it does not begin external work or a background conversation.

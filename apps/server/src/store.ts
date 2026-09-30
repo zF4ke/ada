@@ -19,6 +19,8 @@ import { KnowledgeIndex } from './knowledge/index-store.ts';
 import { ToolkitStore } from './toolkit/store.ts';
 import { KnowledgeTransfer } from './knowledge/transfer.ts';
 import { AccountingStore } from './models/accounting-store.ts';
+import { MemoryReviewJobs } from './knowledge/review-jobs.ts';
+import { ScheduleStore } from './scheduling/store.ts';
 
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const eventQuery = `SELECT e.sequence, c.command_id AS commandId, c.received_at AS receivedAt,
@@ -46,6 +48,8 @@ export class ConversationStore {
   readonly toolkit: ToolkitStore;
   readonly transfer: KnowledgeTransfer;
   readonly accounting: AccountingStore;
+  readonly reviews: MemoryReviewJobs;
+  readonly schedules: ScheduleStore;
 
   constructor(path: string, migration = readFileSync(join(__dirname, 'migration.sql'), 'utf8')) {
     this.database = new Database(path);
@@ -67,7 +71,7 @@ export class ConversationStore {
         throw new Error('The loaded storage engine does not match the verified runtime.');
       }
       const version = Number(this.database.pragma('user_version', { simple: true }));
-      if (version > 16) throw new Error('This database requires a newer Ada version.');
+      if (version > 18) throw new Error('This database requires a newer Ada version.');
       if (version === 0) this.database.transaction(() => {
         this.database.exec(migration);
         this.database.prepare('INSERT INTO schema_version VALUES (1,?)').run(new Date().toISOString());
@@ -140,6 +144,7 @@ export class ConversationStore {
         this.database.pragma('user_version = 13');
       })();
       this.experience = new KnowledgeExperience(this.database, this.knowledge);
+      this.reviews = new MemoryReviewJobs(this.database, this.knowledge, this.work);
       if (version < 14) this.database.transaction(() => {
         this.database.exec(readFileSync(join(__dirname, 'migration-14.sql'), 'utf8'));
         this.database.prepare('INSERT INTO schema_version VALUES (14,?)').run(new Date().toISOString());
@@ -157,9 +162,20 @@ export class ConversationStore {
         this.database.prepare('INSERT INTO schema_version VALUES (16,?)').run(new Date().toISOString());
         this.database.pragma('user_version = 16');
       })();
+      if (version < 17) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-17.sql'), 'utf8'));
+        this.database.pragma('user_version = 17');
+        this.database.prepare('INSERT INTO schema_version VALUES (17,?)').run(new Date().toISOString());
+      })();
+      if (version < 18) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-18.sql'), 'utf8'));
+        this.database.pragma('user_version = 18');
+        this.database.prepare('INSERT INTO schema_version VALUES (18,?)').run(new Date().toISOString());
+      })();
+      this.schedules = new ScheduleStore(this.database, this.work);
       this.accounting = new AccountingStore(this.database);
       this.indexing = new KnowledgeIndex(this.database, this.search);
-      this.interpretation = new InterpretationStore(this.database, this.work, this.knowledge);
+      this.interpretation = new InterpretationStore(this.database, this.work, this.knowledge, this.schedules);
       this.database.prepare('INSERT OR IGNORE INTO conversation VALUES (?,?)').run('main', new Date().toISOString());
     } catch (error) { this.database.close(); throw error; }
   }
@@ -194,12 +210,12 @@ export class ConversationStore {
         const handling = (this.database.prepare('SELECT value FROM input_handling WHERE command_id IN (SELECT value FROM json_each(?)) ORDER BY rowid')
           .all(JSON.stringify(messages.map(message => message.commandId))) as { value: string }[]).map(row => JSON.parse(row.value));
         const sequence = (this.database.prepare('SELECT coalesce(max(sequence),0) AS n FROM client_event').get() as { n: number }).n;
-        return { version: 1, sequence, messages, handling, ...(page.before === undefined ? { tasks: this.work.snapshot().tasks } : {}), history: { olderCursor: more ? messages[0]!.sequence : null, pageSize: page.limit } };
+        return { version: 1, sequence, messages, handling, ...(page.before === undefined ? { tasks: this.work.snapshot(false).tasks } : {}), history: { olderCursor: more ? messages[0]!.sequence : null, pageSize: page.limit } };
       }
       const messages = this.database.prepare(`${eventQuery} WHERE e.kind='input.accepted' AND p.deleted_at IS NULL ORDER BY e.sequence`).all() as InputAcceptedEvent[];
       const deletedInputs = (this.database.prepare(`${eventQuery} WHERE e.kind='input.accepted' AND p.deleted_at IS NOT NULL`).all() as InputAcceptedEvent[]).map(row => row.commandId);
       const sequence = (this.database.prepare('SELECT coalesce(max(sequence),0) AS n FROM client_event').get() as { n: number }).n;
-      return { version: 1, sequence, messages: messages.map(decodeInput), tasks: this.work.snapshot().tasks, handling: this.interpretation.snapshot(), ...(deletedInputs.length ? { deletedInputs } : {}) };
+      return { version: 1, sequence, messages: messages.map(decodeInput), tasks: this.work.snapshot(false).tasks, handling: this.interpretation.snapshot(), ...(deletedInputs.length ? { deletedInputs } : {}) };
     })();
   }
   events(after: number): ConversationEvent[] {
@@ -281,7 +297,13 @@ export class ConversationStore {
   restoreReceipt(id: string) { return new CheckpointRestoration(this.database, this.knowledge).receipt(id); }
   restoreCheckpoint(id: string, checkpointId: string, path: string) { return new CheckpointRestoration(this.database, this.knowledge).restore(id, checkpointId, path); }
   deletionReceipt(id: string) { return new KnowledgeDeletion(this.database).receipt(id); }
-  eraseKnowledge(id: string, roots: string[], fingerprint: string) { return new KnowledgeDeletion(this.database).erase(id, roots, fingerprint, this.work); }
+  eraseKnowledge(id: string, roots: string[], fingerprint: string) {
+    return this.database.transaction(() => {
+      const plan = new KnowledgeDeletion(this.database).erase(id, roots, fingerprint, this.work);
+      this.schedules.eraseSources(plan.records.map(record => record.recordId));
+      return plan;
+    })();
+  }
   pendingDeletionFiles() { return new KnowledgeDeletion(this.database).pendingFiles(); }
   finishDeletionFiles(id: string, error: string | null) { return new KnowledgeDeletion(this.database).finishFiles(id, error); }
   close() { this.database.close(); }

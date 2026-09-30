@@ -18,6 +18,10 @@ This directory connects an owner action to its result and explanation. Chat exam
 | Draft/outbox recovery survives disconnection | Keep typing when disconnected; reopen after a client crash | Draft stays a draft; queued submissions retain command identities | [Getting started](getting-started.md), canvas 13 |
 | Floating navigation keeps the composer available | Use the left rail for Conversation, Tasks, Apps, Memory, Costs and Recovery | View changes preserve the composer and current task target | [Getting started](getting-started.md#find-your-way-around), canvas 13 |
 
+## Reminders and scheduled tasks
+
+Ask for a reminder at an explicit time or ask Ada to begin a task later. The Tasks view has schedule editing, pause/resume, cancellation and reminder dismissal. Cancelling a schedule keeps already started tasks. [Schedule guide](schedules.md).
+
 ## Memory, evidence and imports
 
 | Capability and purpose | How to use it | What to look for | Read / diagram |
@@ -72,6 +76,6 @@ This directory connects an owner action to its result and explanation. Chat exam
 
 ## Not current capabilities
 
-Continuous autonomous initiation and reminders, remote Tailscale rollout, cloud hosting/storage, Linux and mobile clients are deferred. A weekly to-do list can be retained without scheduling notifications. Zen's tested free endpoint rejects eligibility. Live OpenRouter account, Windows hardware/performance and owner UI acceptance limits remain in [verification](validation.md).
+Ada implements explicit reminders and scheduled tasks, evidence-triggered memory review, and remote Tailscale connections. Cloud hosting, Linux and mobile clients remain deferred. A retained weekly list does not schedule notifications. Provider and hardware acceptance limits remain in [verification](validation.md).
 
-The 55 task contracts and six conversation contracts are generated from the code in the [tool reference](tool-reference.md). They give exact required arguments and tool-specific constraints. The directory above covers the owner-facing features, including actions that are UI controls rather than model tools.
+The task and conversation contracts are generated from the code in the [tool reference](tool-reference.md). They give exact required arguments and tool-specific constraints. The directory above covers the owner-facing features, including actions that are UI controls rather than model tools.

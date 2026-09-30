@@ -10,7 +10,7 @@ import { Memory } from './memory.tsx';
 import { ArtifactWindow } from './artifact.tsx';
 import { NavigationRail } from './navigation.tsx';
 import type { Destination } from '../../../../packages/protocol/src/navigation.ts';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import { createRoot } from 'react-dom/client';
 import { maxTextLength, type DesktopBridge, type DesktopState } from '../../../../packages/protocol/src/index.ts';
@@ -19,6 +19,7 @@ import { useContentSize } from './use-content-size.ts';
 import { Icon, IconButton, InlineNotice, MessageRow } from './design-system/components.tsx';
 import { ModelPicker } from './models.tsx';
 import { Tasks } from './tasks.tsx';
+import { ScheduledWork } from './scheduled-work.tsx';
 import { Conversation } from './conversation.tsx';
 import { KnowledgeInspector } from './knowledge.tsx';
 import { Panel } from './design-system/panel.tsx';
@@ -56,6 +57,7 @@ function App() {
   const submissionInFlight = useRef(false);
   const scroll = useRef<HTMLDivElement>(null);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const historyAnchor = useRef<{ id?: string; top?: number; scrollTop: number; height: number; cursor?: number | null } | null>(null);
   const root = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   function inspect(id: string) { inspectionTrigger.current = document.activeElement as HTMLElement | null; setInspected(id); setInspectionOpen(true); }
@@ -69,6 +71,14 @@ function App() {
   }
   const draftVersion = useRef(0);
   const follow = useRef(true);
+  useLayoutEffect(() => {
+    const anchor = historyAnchor.current, view = scroll.current;
+    if (!anchor || !view || anchor.cursor === state?.snapshot.history?.olderCursor) return;
+    historyAnchor.current = null;
+    const retained = anchor.id ? view.querySelector<HTMLElement>(`[data-command-id="${CSS.escape(anchor.id)}"]`) : undefined;
+    if (retained && anchor.top !== undefined) view.scrollTop += retained.getBoundingClientRect().top - view.getBoundingClientRect().top - anchor.top;
+    else view.scrollTop = anchor.scrollTop + view.scrollHeight - anchor.height;
+  }, [state?.snapshot.messages, state?.snapshot.history?.olderCursor]);
   const ready = state !== undefined;
   useEffect(() => { if (ready) field.current?.focus(); }, [ready]);
   useEffect(() => {
@@ -165,10 +175,11 @@ function App() {
       {!screenSharing.open && !modelsOpen && !inspected && destination !== 'conversation' && <Panel key={destination} className="destination-panel" role="region" aria-label={destination === 'devices' ? 'Devices' : destination === 'costs' ? 'Costs' : destination === 'recovery' ? 'Recovery' : destination === 'toolkit' ? 'Apps' : destination === 'memory' ? 'Memory' : 'Tasks'} onKeyDown={event => {
         if (event.key === 'Escape') { event.stopPropagation(); navigate('conversation'); field.current?.focus(); }
       }}>
-        {destination === 'devices' ? <DevicesView compact /> : destination === 'costs' ? <Costs /> : destination === 'recovery' ? <Recovery /> : destination === 'toolkit' ? state && <Toolkit state={state} /> : destination === 'memory' ? <Memory sequence={state?.snapshot.sequence ?? 0} /> : <div className="tasks-view-content">{state?.snapshot.tasks?.length ? <Tasks tasks={state.snapshot.tasks} controls={state.local.controls} dismissedTasks={state.local.dismissedTasks ?? []} onDismiss={id => { void window.ada.dismissTask(id).catch(() => setError("Could not dismiss this task.")); }} onTarget={id => void targetTask(id)} /> : <p className="tasks-view-empty">No tasks yet.</p>}</div>}
+        {destination === 'devices' ? <DevicesView compact /> : destination === 'costs' ? <Costs /> : destination === 'recovery' ? <Recovery /> : destination === 'toolkit' ? state && <Toolkit state={state} /> : destination === 'memory' ? <Memory sequence={state?.snapshot.sequence ?? 0} /> : <div className="tasks-view-content"><ScheduledWork api={window.ada} />{state?.snapshot.tasks?.length ? <Tasks tasks={state.snapshot.tasks} controls={state.local.controls} dismissedTasks={state.local.dismissedTasks ?? []} onDismiss={id => { void window.ada.dismissTask(id).catch(() => setError("Could not dismiss this task.")); }} onTarget={id => void targetTask(id)} /> : <p className="tasks-view-empty">No tasks yet.</p>}</div>}
       </Panel>}
     </AnimatePresence>
     <div className="conversation" hidden={screenSharing.open || modelsOpen || Boolean(inspected) || destination !== 'conversation'} ref={scroll} onScroll={() => {
+      if (historyAnchor.current || state?.snapshot.history?.awayFromLatest) { follow.current = false; return; }
       const view = scroll.current; if (view) follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 50;
     }}>
       <div className="conversation-content">
@@ -176,16 +187,12 @@ function App() {
       {state?.snapshot.history?.olderCursor && <button className="text-button history-load" disabled={loadingHistory} onClick={() => {
         const view = scroll.current, top = view?.scrollTop ?? 0, height = view?.scrollHeight ?? 0;
         const anchor = view && [...view.querySelectorAll<HTMLElement>('[data-command-id]')].find(element => element.getBoundingClientRect().bottom > view.getBoundingClientRect().top);
-        const anchorId = anchor?.dataset.commandId, anchorTop = anchor?.getBoundingClientRect().top;
+        historyAnchor.current = { id: anchor?.dataset.commandId, top: anchor && view ? anchor.getBoundingClientRect().top - view.getBoundingClientRect().top : undefined, scrollTop: top, height, cursor: state?.snapshot.history?.olderCursor };
         follow.current = false; setLoadingHistory(true);
-        void window.ada.olderConversation().then(() => requestAnimationFrame(() => {
-          if (!view) return;
-          const retained = anchorId ? view.querySelector<HTMLElement>(`[data-command-id="${CSS.escape(anchorId)}"]`) : undefined;
-          view.scrollTop = retained && anchorTop !== undefined ? top + retained.getBoundingClientRect().top - anchorTop : top + view.scrollHeight - height;
-        }))
-          .catch(() => setError('Could not load earlier messages.')).finally(() => setLoadingHistory(false));
+        void window.ada.olderConversation()
+          .catch(() => { historyAnchor.current = null; setError('Could not load earlier messages.'); }).finally(() => setLoadingHistory(false));
       }}><Icon name="history" />{loadingHistory ? 'Loading earlier messages…' : 'Earlier messages'}</button>}
-      {state?.snapshot.history?.awayFromLatest && <button className="text-button history-load" onClick={() => { follow.current = true; void window.ada.latestConversation().catch(() => setError('Could not load recent messages.')); }}><Icon name="chevron" />Latest messages</button>}
+      {state?.snapshot.history?.awayFromLatest && <button className="text-button history-load" onClick={() => { historyAnchor.current = null; follow.current = true; void window.ada.latestConversation().catch(() => setError('Could not load recent messages.')); }}><Icon name="chevron" />Latest messages</button>}
       </div>}
       <ol className="messages" aria-label="Conversation">
         {state && <Conversation controls={state.local.controls} snapshot={state.snapshot} dismissed={dismissed} onInspect={inspect} onDismiss={id => {
@@ -199,4 +206,5 @@ function App() {
   </main>;
 }
 const parameters = new URLSearchParams(location.search);
+if (parameters.has('server-manager')) document.title = 'Ada Server';
 createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user">{parameters.has('server-manager') ? <ServerManager /> : location.search === '?navigation' ? <NavigationRail /> : parameters.has('application') ? <PinnedApplication /> : parameters.has('artifact') ? <ArtifactWindow /> : <App />}</MotionConfig>);

@@ -261,7 +261,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         if (!body || typeof body !== 'object' || typeof body.id !== 'string' || Object.keys(body).some(key => key !== 'id')) throw new ModelError('invalid_request', 'Invalid checkpoint removal request.');
         await checkpoints.remove(body.id); answer(response, 200, {});
       } else if (request.method === 'GET' && url.pathname === '/v1/tasks') {
-        answer(response, 200, await services.work.snapshot());
+        answer(response, 200, await persistence.work('snapshot', false));
       } else if (request.method === 'GET' && url.pathname === '/v1/tasks/context') {
         answer(response, 200, await persistence.context('current', url.searchParams.get('id') ?? '') ?? null);
       } else if (request.method === 'GET' && url.pathname === '/v1/tasks/progress') {
@@ -276,6 +276,21 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         }
         if (command?.kind === 'start' && !services.models.state().configuration.routes.some(route => route.model === command.model)) throw new ModelError('model_unavailable', 'Enable this model before starting a task.');
         answer(response, 200, await services.work.command(command));
+      } else if (request.method === 'GET' && url.pathname === '/v1/schedules') {
+        answer(response, 200, await persistence.schedules('page', url.searchParams.has('before') ? Number(url.searchParams.get('before')) : undefined, url.searchParams.get('includeFinished') === 'true'));
+      } else if (request.method === 'GET' && url.pathname === '/v1/schedules/reminders') {
+        answer(response, 200, await persistence.schedules('reminderPage', url.searchParams.has('after') ? Number(url.searchParams.get('after')) : undefined));
+      } else if (request.method === 'GET' && url.pathname === '/v1/schedules/deliveries') {
+        answer(response, 200, await persistence.schedules('deliveries', url.searchParams.has('after') ? Number(url.searchParams.get('after')) : undefined));
+      } else if (request.method === 'POST' && url.pathname === '/v1/schedules') {
+        const value = await read() as { commandId?: unknown; command?: unknown; acknowledge?: unknown };
+        if (!value || typeof value !== 'object' || Object.keys(value).some(key => !['commandId', 'command', 'acknowledge'].includes(key))) throw new ModelError('invalid_request', 'Invalid schedule action.');
+        if (typeof value.acknowledge === 'string' && value.commandId === undefined && value.command === undefined) {
+          answer(response, 200, await persistence.schedules('acknowledge', value.acknowledge));
+        } else if (typeof value.commandId === 'string' && value.command && value.acknowledge === undefined) {
+          answer(response, 200, await persistence.schedules('control', value.commandId, value.command as import('../../../packages/protocol/src/schedules.ts').ScheduleControl));
+        } else throw new ModelError('invalid_request', 'Choose a schedule control or a reminder acknowledgment.');
+        changes.emit('commit');
       } else if (request.method === 'GET' && url.pathname === '/v1/models/costs') {
         const dayStart = url.searchParams.get('dayStart') ?? '';
         const timestamp = Date.parse(dayStart);
@@ -285,6 +300,13 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         const id = url.searchParams.get('id') ?? '', before = url.searchParams.has('before') ? Number(url.searchParams.get('before')) : undefined;
         if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) || before !== undefined && (!Number.isSafeInteger(before) || before <= 0)) throw new ModelError('invalid_request', 'Invalid accounting history cursor.');
         answer(response, 200, await persistence.accounting({ method: 'history', id, before }));
+      } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/reviews') {
+        answer(response, 200, await persistence.reviews('state', url.searchParams.has('before') ? Number(url.searchParams.get('before')) : undefined));
+      } else if (request.method === 'POST' && url.pathname === '/v1/knowledge/reviews') {
+        const value = await read() as { enabled?: unknown };
+        if (!value || Object.keys(value).some(key => key !== 'enabled') || typeof value.enabled !== 'boolean') throw new ModelError('invalid_request', 'Choose whether memory review is enabled.');
+        answer(response, 200, await persistence.reviews('setEnabled', value.enabled));
+        await services.work.refresh(); changes.emit('commit');
       } else if (request.method === 'GET' && url.pathname === '/v1/models/search') {
         answer(response, 200, await webSearch.state());
       } else if (request.method === 'POST' && url.pathname === '/v1/models/search') {
@@ -328,6 +350,12 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         answer(response, result ? 200 : 404, result ?? { error: 'knowledge_unavailable' });
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/neighborhood') {
         const result = await persistence.knowledge('neighborhood', url.searchParams.get('id') ?? '', url.searchParams.get('revision') ?? undefined, Number(url.searchParams.get('after') ?? 0));
+        answer(response, result ? 200 : 404, result ?? { error: 'knowledge_unavailable' });
+      } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/search-connected') {
+        await persistence.search('synchronize');
+        answer(response, 200, await persistence.knowledge('graphSearch', url.searchParams.get('query') ?? '', Number(url.searchParams.get('after') ?? 0), url.searchParams.get('kind') ?? ''));
+      } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/ability') {
+        const result = await persistence.knowledge('ability', url.searchParams.get('id') ?? '', Number(url.searchParams.get('after') ?? 0));
         answer(response, result ? 200 : 404, result ?? { error: 'knowledge_unavailable' });
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/history') {
         answer(response, 200, await persistence.knowledge('history', url.searchParams.get('id') ?? ''));
@@ -481,10 +509,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       await devices?.close();
       sharedScreen.close();
       await maintenance?.catch(() => undefined);
-      await services.interpreter.close();
-      await services.work.close();
-      await services.indexing.close();
-      await services.models.close();
+      await services.close();
       for (const stream of streams) stream.destroy();
       await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
       await persistence.close();

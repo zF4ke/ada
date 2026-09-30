@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { OpenCodeCli } from '../apps/server/src/models/opencode-cli.ts';
 import { cliChoice } from '../packages/protocol/src/models.ts';
+import { unlinkSync } from 'node:fs';
 
 type FakeChild = EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; killCount: number; kill: () => void; args: string[] };
 function fakeChild(lines: string[], exitCode: number | null = 0, stderr = '') {
@@ -31,12 +32,13 @@ function harness(lines: string[], exitCode: number | null = 0, stderr = '') {
     const child = fakeChild(lines, exitCode, stderr);
     child.args = args; children.push(child);
     seen = { command, args, cwd: options.cwd, key: String(options.env.OPENCODE_API_KEY ?? '') };
+    writeFileSync(join(options.cwd, 'ada-boundary-ready.json'), JSON.stringify({ version: 1 }));
     try { seen.image = readFileSync(join(options.cwd, 'image-0.png')).toString('base64'); } catch { /* no image */ }
     const done = new Promise<number | null>(resolve => { child.once('close', resolve); });
     return { child: child as unknown as import('node:child_process').ChildProcess, done };
   };
   const resolveBinary = () => 'C:\\fake\\opencode.exe';
-  return { spawn: spawn as never, resolveBinary, seen: () => seen, children: () => children };
+  return { spawn, resolveBinary, seen: () => seen, children: () => children };
 }
 
 async function collect(adapter: OpenCodeCli, messages: { role: string; content: unknown }[], tools?: { function: { name: string; description?: string; parameters: object } }[]) {
@@ -135,6 +137,14 @@ test('CLI tool execution inside the run stops the attempt', async () => {
   const h = harness([JSON.stringify({ type: 'tool_use', part: { type: 'tool', tool: 'bash' } })]);
   await assert.rejects(() => collect(new OpenCodeCli(h.spawn, h.resolveBinary), [{ role: 'user', content: 'Hi' }]), /built-in tool instead/);
   assert.equal(h.children()[0]?.killCount, 1);
+});
+
+test('CLI output is rejected when the before-execution hook failed to initialize', async () => {
+  const h = harness([JSON.stringify({ type: 'text', part: { type: 'text', text: 'Unqualified output' } })]);
+  const spawn = ((command: string, args: string[], options: { cwd: string; env: Record<string, string | undefined> }) => {
+    const child = h.spawn(command, args, options); unlinkSync(join(options.cwd, 'ada-boundary-ready.json')); return child;
+  }) as typeof h.spawn;
+  await assert.rejects(collect(new OpenCodeCli(spawn, h.resolveBinary), [{ role: 'user', content: 'Hi' }]), /boundary did not start/);
 });
 
 test('CLI read-only inspection does not stop the attempt', async () => {

@@ -36,3 +36,7 @@ export function knowledgeLabel(content: KnowledgeContent | SourceContent): strin
 }
 
 export type KnowledgeSummary = Pick<KnowledgeRevision, 'recordId' | 'revisionId' | 'kind' | 'status' | 'needsReview'> & { label: string };
+export type KnowledgeGraphPage = { records: KnowledgeSummary[]; nextCursor: number | null };
+export type KnowledgeAbility = { group: KnowledgeRevision; evidence: { record: KnowledgeSummary; role: KnowledgeLink['role'];
+  attribution: string | null; outcome: { status: string; summary: string; origin: string } | null }[];
+  overlappingGroups: KnowledgeSummary[]; nextCursor: number | null; qualification: string };

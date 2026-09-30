@@ -9,14 +9,16 @@ import type { KnowledgeSearch } from './search.ts';
 import type { WorkStore } from '../work/store.ts';
 import type { TaskClaim } from '../../../../packages/protocol/src/work.ts';
 import { prepareKnowledgeRevision } from './content.ts';
-import { consolidateKnowledge } from './consolidation.ts';
+import { consolidateKnowledge, validateConsolidation } from './consolidation.ts';
+import { sourcePassages } from './passages.ts';
 
 const text = { type: 'string', minLength: 1, maxLength: 64_000 };
 const shape = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
+export const knowledgeDecisionReviewSchema = { type: 'array', items: shape({ sequence: { type: 'integer', minimum: 1 }, disposition: { enum: ['applicable', 'irrelevant', 'uncertain'] }, reason: text }) };
 export const knowledgeDecisionSchema = shape({ offerId: text,
   selections: { type: 'array', items: shape({ recordId: text, revisionId: text, purpose: text }) },
   exclusions: { type: 'array', items: shape({ recordId: text, reason: text }) },
-  reviews: { type: 'array', items: shape({ sequence: { type: 'integer', minimum: 1 }, disposition: { enum: ['applicable', 'irrelevant', 'uncertain'] }, reason: text }) },
+  reviews: knowledgeDecisionReviewSchema,
   gaps: { type: 'array', items: text },
 });
 const validate = new Ajv({ strict: true }).compile(knowledgeDecisionSchema);
@@ -26,11 +28,32 @@ const conflict = (message: string): never => { throw new CommandError('context_s
 export class KnowledgeContext {
   constructor(private readonly db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'inspect' | 'lineage' | 'commit'>,
     private readonly search: Pick<KnowledgeSearch, 'query'>, private readonly work: Pick<WorkStore, 'task' | 'rebaseProgress' | 'attempt' | 'markSent' | 'observe'>) {}
+  private reviewSeedMatcher(taskId: string) {
+    const row = this.db.prepare('SELECT seeds FROM memory_review_job WHERE task_id=?').get(taskId) as { seeds: string } | undefined;
+    const seeds = new Set<string>((row ? JSON.parse(row.seeds) as { recordId: string }[] : []).map(seed => seed.recordId));
+    const derived = this.db.prepare(`WITH RECURSIVE evidence(id) AS (
+      SELECT current_revision_id FROM knowledge_record WHERE record_id=? AND deleted_at IS NULL
+      UNION SELECT l.target_revision_id FROM knowledge_link l JOIN evidence e ON l.owner_revision_id=e.id WHERE l.role='derived_from'
+    ) SELECT r.record_id AS recordId FROM evidence e JOIN knowledge_revision r ON r.revision_id=e.id
+      JOIN knowledge_record k ON k.record_id=r.record_id WHERE k.deleted_at IS NULL`);
+    return (recordId: string) => seeds.has(recordId) || (derived.all(recordId) as { recordId: string }[]).some(ref => seeds.has(ref.recordId));
+  }
+  private reviewEvidence(taskId: string, references: string[]) {
+    if (this.work.task(taskId)?.purpose !== 'memory-review') return;
+    const matches = this.reviewSeedMatcher(taskId);
+    for (const recordId of references) if (!matches(recordId)) {
+      throw new CommandError('invalid_input', 'Automatic review changes must cite this batch of triggering evidence.');
+    }
+  }
   consolidate(claim: TaskClaim, attemptId: string) {
     return this.db.transaction(() => {
       const attempt = this.work.attempt(attemptId);
       if (!attempt || attempt.taskId !== claim.taskId || attempt.adapter !== 'consolidate_knowledge') return conflict('Unknown consolidation operation.');
       if (attempt.outcome !== 'pending') return attempt;
+      validateConsolidation(attempt.request);
+      const request = attempt.request;
+      this.reviewEvidence(claim.taskId, request.action === 'merge' ? request.records.map(ref => ref.recordId) :
+        [request.recordId, ...(this.knowledge.inspect(request.recordId)?.links.filter(link => link.role === 'supersedes').map(link => link.recordId) ?? [])]);
       this.work.markSent(claim, attemptId);
       const records = consolidateKnowledge(this.knowledge, attempt.id, attempt.request);
       return this.work.observe({ id: randomUUID(), attemptId, outcome: 'succeeded', released: true,
@@ -45,6 +68,12 @@ export class KnowledgeContext {
       // Dispatch, knowledge, notifications and outcome are one local transaction.
       this.work.markSent(claim, attemptId);
       const { changes, reviews } = prepareKnowledgeRevision(attempt.request);
+      if (this.work.task(claim.taskId)?.purpose === 'memory-review') {
+        const matches = this.reviewSeedMatcher(claim.taskId);
+        for (const change of changes) if (!matches(change.recordId) && !change.links.some(link => matches(link.recordId))) {
+          throw new CommandError('invalid_input', 'Automatic review changes must cite this batch of triggering evidence.');
+        }
+      }
       const records = this.knowledge.commit({ id: attempt.id, causeId: attempt.id, changes }, reviews);
       return this.work.observe({ id: randomUUID(), attemptId, outcome: 'succeeded', released: true,
         result: { records: records.map(record => ({ recordId: record.recordId, revisionId: record.revisionId })), reviewed: reviews.length } });
@@ -107,10 +136,12 @@ export class KnowledgeContext {
       for (const candidate of available.values()) {
         const id = candidate.record.recordId;
         const required = candidate.reasons.includes('instruction') || candidate.reasons.includes('direct') || candidate.requiredBy.some(root => selected.has(root));
-        if (required && !selected.has(id) && !excluded.has(id)) conflict('Applicable guidance or its evidence was omitted without a reason.');
+        if (required && !selected.has(id) && !excluded.has(id)) conflict(`Applicable guidance or its evidence ${id} was omitted. Select it or explain its exclusion.`);
       }
       const reviewed = new Set(decision.reviews.map(item => item.sequence));
-      if (reviewed.size !== decision.reviews.length || reviewed.size !== offer.changes.length || offer.changes.some(change => !reviewed.has(change.sequence))) conflict('Review every offered change exactly once.');
+      if (reviewed.size !== decision.reviews.length || reviewed.size !== offer.changes.length || offer.changes.some(change => !reviewed.has(change.sequence))) {
+        conflict(`Review every offered change exactly once. Expected sequences ${JSON.stringify(offer.changes.map(change => change.sequence))}; received ${JSON.stringify(decision.reviews.map(review => review.sequence))}. Record changeSequence values are not review requests.`);
+      }
       const id = randomUUID();
       this.db.prepare('INSERT INTO knowledge_activation VALUES(?,?,?,?,?,?,?)').run(id, offer.id, task.id, task.revision, offer.through, JSON.stringify(decision), new Date().toISOString());
       for (const selection of decision.selections) this.db.prepare('INSERT INTO activation_selection VALUES(?,?,?,?)').run(id, selection.recordId, selection.revisionId, selection.purpose);
@@ -128,7 +159,13 @@ export class KnowledgeContext {
     const decision = JSON.parse(row.decision) as KnowledgeDecision;
     const records = decision.selections.map(ref => this.knowledge.inspect(ref.recordId, ref.revisionId)).filter(record => record !== undefined);
     const evidence = [...new Map(records.flatMap(record => this.knowledge.lineage(record.recordId, record.revisionId)).filter(Boolean).map(source => [source.revisionId, source])).values()];
-    return { ...row, id, decision, records, evidence, ready: records.length === decision.selections.length && !decision.reviews.some(review => review.disposition === 'uncertain') };
+    const storedOffer = this.db.prepare('SELECT value FROM knowledge_offer WHERE offer_id=?').get(decision.offerId) as { value: string } | undefined;
+    const offer = storedOffer ? JSON.parse(storedOffer.value) as KnowledgeOffer : undefined;
+    const goal = offer?.goal ?? '', citations = records.flatMap(record => record.links);
+    const offeredPassages = new Map([...(offer?.candidates?.guidance ?? []), ...(offer?.candidates?.candidates ?? [])].map(candidate => [candidate.record.revisionId, candidate.passages ?? []]));
+    const passages = [...new Map([...records, ...evidence].filter(record => record.kind === 'source').map(record => [record.revisionId, record])).values()]
+      .flatMap(record => sourcePassages(record, goal, citations, offeredPassages.get(record.revisionId) ?? []));
+    return { ...row, id, decision, records, evidence, passages, ready: records.length === decision.selections.length && !decision.reviews.some(review => review.disposition === 'uncertain') };
   }
   current(taskId: string) {
     const row = this.db.prepare('SELECT activation_id AS id FROM active_knowledge WHERE task_id=?').get(taskId) as { id: string } | undefined;

@@ -24,10 +24,10 @@ export function TaskContext({ taskId, revision }: { taskId: string; revision: nu
       {!value.records.length && <p>No memory records selected.</p>}
       {value.records.map(record => <Disclosure key={record.revisionId} title={knowledgeLabel(record.content)}>
         <p>{value.decision.selections.find(item => item.recordId === record.recordId)?.purpose}</p>
-        <KnowledgeNeighborhoodView rootId={record.recordId} rootRevision={record.revisionId} sequence={revision} />
+        <KnowledgeNeighborhoodView rootId={record.recordId} rootRevision={record.revisionId} sequence={revision} selectedRevisions={value.records.map(record => record.revisionId)} />
       </Disclosure>)}
       {value.decision.gaps.length > 0 && <Disclosure title="Missing information"><ul>{value.decision.gaps.map((gap, index) => <li key={index}>{gap}</li>)}</ul></Disclosure>}
-      {value.decision.exclusions.length > 0 && <Disclosure title={`Excluded evidence · ${value.decision.exclusions.length}`}>
+      {value.decision.exclusions.length > 0 && <Disclosure title={<span>Excluded evidence <small>{value.decision.exclusions.length}</small></span>}>
         <p>Reasons for leaving evidence out of this task's current context.</p>
         <ul>{value.decision.exclusions.slice(0, shownExclusions).map(item => <li key={item.recordId}>{item.reason}</li>)}</ul>
         {shownExclusions < value.decision.exclusions.length && <button type="button" className="task-context-more" onClick={() => setShownExclusions(count => count + 20)}>

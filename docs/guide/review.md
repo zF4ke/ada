@@ -1,4 +1,12 @@
-# Final implementation and documentation review
+# Review record
+
+## 0.6.0 implementation
+
+Separate standards and specification reviewers inspected the working changes against `1e02143`. They found reminder backlog delivery, stale memory-review page controls, pause recovery across restart, and consolidation through feedback interpretations. Targeted regressions cover each correction. The specification review also requested broader genuine OpenCode qualification and updated boundary documentation.
+
+The standards review found no additional documented coding-rule violation. Review does not establish provider behavior, native installation or remote pairing. Those have separate acceptance checks in [verification](validation.md).
+
+## 26 September review
 
 [Guide index](../../README.md) | [Verification evidence](validation.md)
 

@@ -16,7 +16,7 @@ import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
 import { ModelError } from '../models/json.ts';
 import type { Task, TaskCommand, TaskClaim, Resource } from '../../../../packages/protocol/src/work.ts';
 import { LocalTools, workTools } from './tools.ts';
-import { knowledgeTools, knowledgeWriteTool, consolidationTool, contextToolNames } from '../knowledge/tools.ts';
+import { knowledgeToolsForOffer, knowledgeWriteTool, consolidationTool, contextToolNames } from '../knowledge/tools.ts';
 import { validateConsolidation } from '../knowledge/consolidation.ts';
 import { prepareKnowledgeRevision } from '../knowledge/content.ts';
 import type { SemanticIndex } from '../knowledge/indexer.ts';
@@ -26,6 +26,9 @@ import { ImageInspector, imageResult } from './images.ts';
 import { screenToolNames } from './screen.ts';
 import { toolkitToolNames } from '../toolkit/tools.ts';
 import { selfChangeToolNames } from '../self-change/tools.ts';
+import memoryReviewInstructions from '../../../../resources/prompts/memory-review.md';
+import { knowledgeForModel } from '../knowledge/presentation.ts';
+import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
 
 type Continuation = {
   version: 1; step: string; stage: 'model' | 'tools'; messages: ChatMessage[];
@@ -264,16 +267,27 @@ export class WorkCoordinator extends EventEmitter {
       if (!(error instanceof Error) || !['context_stale', 'conflict'].includes(error.message)) throw error;
       // The offer supplies the material to reconsider.
     }
-    const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${identity}\n${knowledgeInstructions}\n${writing}` }, { role: 'user', content: task.goal }, ...state.messages,
+    const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${identity}\n${knowledgeInstructions}\n${writing}${task.purpose === 'memory-review' ? `\n${memoryReviewInstructions}` : ''}` }, { role: 'user', content: task.goal }, ...state.messages,
       ...(state.modelCorrection ? [{ role: 'system' as const, content: responseCorrection }, { role: 'user' as const, content: JSON.stringify({ modelResponseFailure: state.modelCorrection }) }] : []),
-      { role: 'user', content: JSON.stringify({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, adaDevelopment: await this.tools.developmentContext(task.id), availableVisionModels: this.images?.available(task.model) ?? [], knowledge: current ? { activation } : { knowledgeOffer: offer }, originalRequest: offer.source }) }];
-    const tools = current ? [...workTools, ...knowledgeTools, knowledgeWriteTool, consolidationTool, ...delegationTools] : [...knowledgeTools, ...workTools.filter(tool => tool.function.name === 'read_task_history')];
+      { role: 'user', content: JSON.stringify(knowledgeForModel({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, adaDevelopment: await this.tools.developmentContext(task.id), availableVisionModels: this.images?.available(task.model) ?? [], knowledge: current ? { activation } : { knowledgeOffer: offer }, originalRequest: offer.source })) }];
+    const contextTools = knowledgeToolsForOffer(offer);
+    const offeredTools = current ? [...workTools, ...contextTools, knowledgeWriteTool, consolidationTool, ...delegationTools] : [...contextTools, ...workTools.filter(tool => tool.function.name === 'read_task_history')];
+    const tools = task.purpose === 'memory-review' ? offeredTools.filter(tool => memoryReviewAdapters.has(tool.function.name)) : offeredTools;
     const window = await this.models.contextWindow?.(task.model);
     const compact = state.messages.length > 1 && contextPressure({ messages, tools }, window, await this.persistence.work('contextUsage', task.id));
     if (compact) messages[0] = { ...messages[0]!, content: `${messages[0]!.content}\n${handoffInstructions}` };
     const request = { model: task.model, messages, tools: compact ? [compactContextTool] : tools, sessionId: task.id, toolChoice: 'required' as const };
     const key = `model:${state.step}`;
     let attempt = await this.persistence.work('operation', task.id, key);
+    const checkReviewBudget = async () => {
+      if (task.purpose !== 'memory-review') return false;
+      const budget = await this.persistence.work('reviewBudget', task.id);
+      if (!budget || budget.used < budget.limit) return false;
+      const summary = `This memory review reached its batch limit of ${budget.limit} model calls. Its evidence and progress are retained. No further calls will run unless you continue this review. Later evidence can start another batch.`;
+      await this.advance(claim, 'failed', { ...state, blocked: true, result: { summary } }, summary);
+      return true;
+    };
+    if (!attempt && await checkReviewBudget()) return;
     if (attempt?.outcome === 'cancelled' && attempt.released) {
       // Cancellation retained the old inference. Resuming starts a new logical call from committed context.
       await this.advance(claim, 'ready', { ...state, step: randomUUID(), blocked: false }); return;
@@ -283,6 +297,7 @@ export class WorkCoordinator extends EventEmitter {
     let result = attempt.result as ModelAttempt | null;
     while (attempt.outcome === 'pending' || attempt.outcome === 'failed' && attempt.retryAt && result && retryableModelResult(result)) {
       if (attempt.outcome === 'failed') {
+        if (await checkReviewBudget()) return;
         const eligibleAt = Date.parse(attempt.retryAt!);
         while (Date.now() < eligibleAt) await delay(Math.min(60_000, eligibleAt - Date.now()), undefined, { signal });
         if (result && (result.status === 'complete' || result.failure?.toolFailure || ['codex_response', 'invalid_tool'].includes(result.failure?.code ?? ''))) {
@@ -372,7 +387,7 @@ export class WorkCoordinator extends EventEmitter {
             const activation = await this.persistence.context('accept', task.id, proposal.arguments);
             value = activation;
             if (!activation.ready) {
-              messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify(value) });
+              messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify(knowledgeForModel(value)) });
               await this.advance(claim, 'waiting', { version: 1, step: randomUUID(), stage: 'model', messages, blocked: true },
                 activation.decision.reviews.filter(review => review.disposition === 'uncertain').map(review => review.reason).join('\n') || 'Knowledge requires clarification before continuing.');
               return;
@@ -386,12 +401,12 @@ export class WorkCoordinator extends EventEmitter {
           } else if (proposal.name === 'inspect_knowledge_processing') value = await this.persistence.knowledge('processing', proposal.arguments.after as number | undefined);
           else if (proposal.name === 'inspect_task_experience') value = await this.persistence.experience('inspect', proposal.arguments.taskId as string, proposal.arguments.after as number | undefined);
           else if (proposal.name === 'inspect_knowledge_evidence') value = await this.persistence.experience('evidence', proposal.arguments.recordId as string);
-          else value = await this.persistence.knowledge('inspect', proposal.arguments.recordId as string, proposal.arguments.revisionId as string | undefined) ?? { unavailable: true };
+          else value = await this.persistence.knowledge('inspectPassage', proposal.arguments.recordId as string, proposal.arguments.revisionId as string | undefined, proposal.arguments.start as number | undefined, proposal.arguments.end as number | undefined) ?? { unavailable: true };
         } catch (error) {
           value = { error: persistenceDetail(error, 'Knowledge lookup failed.') };
           if (error instanceof Error && ['context_stale', 'conflict'].includes(error.message)) offerId = undefined;
         }
-        messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify(value) });
+        messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify(knowledgeForModel(value)) });
         await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages, ...(offerId ? { offerId } : {}) }); return;
       }
       const key = `tool:${state.modelAttemptId}:${proposal.id}`;

@@ -1,0 +1,159 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+import Database from 'better-sqlite3';
+import Ajv from 'ajv';
+import { ConversationStore } from '../apps/server/src/store.ts';
+import { retrievalPolicy } from '../apps/server/src/knowledge/search.ts';
+import { sourcePassages } from '../apps/server/src/knowledge/passages.ts';
+import { knowledgeForModel } from '../apps/server/src/knowledge/presentation.ts';
+import { knowledgeToolsForOffer } from '../apps/server/src/knowledge/tools.ts';
+import type { KnowledgeChange, KnowledgeRevision } from '../packages/protocol/src/knowledge.ts';
+
+async function fixture() {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada expanded retrieval ')), path = join(directory, 'ada.sqlite'), store = new ConversationStore(path), db = new Database(path);
+  return { store, db, close: async () => { db.close(); store.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada expanded retrieval ')); await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } };
+}
+const capture = (store: ConversationStore, text: string) => store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text } });
+const batch = (changes: KnowledgeChange[]) => ({ id: randomUUID(), causeId: randomUUID(), changes });
+
+test('selection tools reject invented reviews and stale offer identities before dispatch', async () => {
+  const f = await fixture();
+  try {
+    capture(f.store, 'Retained source before the task.');
+    const taskId = randomUUID(); f.store.work.apply({ kind: 'start', taskId, commandId: randomUUID(), model: 'fixture', goal: 'Inspect retained evidence.' });
+    const claim = f.store.work.claim()!, first = f.store.context.offer(taskId, claim.revision);
+    const validator = (offer: typeof first) => new Ajv({ strict: false }).compile(knowledgeToolsForOffer(offer).find(tool => tool.function.name === 'select_knowledge')!.function.parameters);
+    const decision = { offerId: first.id, selections: [], exclusions: [], reviews: [], gaps: [] };
+    const initial = validator(first); assert.ok(initial(decision));
+    assert.equal(initial({ ...decision, offerId: randomUUID() }), false);
+    assert.equal(initial({ ...decision, reviews: [{ sequence: first.candidates.memorySequence, disposition: 'irrelevant', reason: 'Invented record sequence.' }] }), false);
+    capture(f.store, 'New correction after the initial offer.');
+    const next = f.store.context.offer(taskId, claim.revision), reviewed = validator(next);
+    assert.ok(next.changes.length > 0);
+    assert.equal(reviewed({ ...decision, offerId: next.id }), false);
+    assert.ok(reviewed({ ...decision, offerId: next.id, reviews: next.changes.map(change => ({ sequence: change.sequence, disposition: 'applicable', reason: 'Read the changed evidence.' })) }));
+    assert.equal(reviewed({ ...decision, offerId: next.id, reviews: next.changes.map(change => ({ sequence: change.sequence + 1000, disposition: 'applicable', reason: 'An unoffered sequence.' })) }), false);
+  } finally { await f.close(); }
+});
+function interpretation(original: KnowledgeRevision, text: string): KnowledgeChange {
+  return { recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+    content: { kind: 'statement', text, mode: 'inference', uncertainty: 'tentative', scope: { mode: 'unknown', basis: 'inferred', description: '', entities: [] } },
+    links: [{ recordId: original.recordId, revisionId: original.revisionId, role: 'derived_from' }] };
+}
+
+test('repeated summaries do not fill a small pool before independent contrary evidence', async () => {
+  const f = await fixture();
+  try {
+    const repeated = capture(f.store, 'Transit preference.'), rare = capture(f.store, 'The owner needs accessible transit on weekends.');
+    f.store.knowledge.commit(batch(Array.from({ length: 60 }, (_, index) => interpretation(repeated, `Transit transit transit recommendation ${index}.`))));
+    const result = f.store.search.query({ text: 'transit', policy: { ...retrievalPolicy, lexical: 2, related: 1 } });
+    assert.ok(result.candidates.some(item => item.record.recordId === rare.recordId));
+    assert.ok(result.candidates.some(item => item.lineage.some(source => source.recordId === repeated.recordId)));
+  } finally { await f.close(); }
+});
+
+test('qualifications of a retrieved inference bypass a saturated ordinary relationship pool', async () => {
+  const f = await fixture();
+  try {
+    const original = capture(f.store, 'The observed build was fast on this host.'), contrary = capture(f.store, 'On the laptop the same build exceeded the available memory.'), rule = interpretation(original, 'Build build build performance prediction.');
+    const exception = interpretation(contrary, 'Laptop qualification.'); exception.links.push({ role: 'challenges', recordId: rule.recordId, revisionId: rule.revisionId });
+    f.store.knowledge.commit(batch([rule, exception]));
+    const result = f.store.search.query({ text: 'build', policy: { ...retrievalPolicy, lexical: 1, related: 1 } });
+    const challenge = result.candidates.find(item => item.record.recordId === exception.recordId);
+    assert.ok(challenge?.requiredBy.includes(rule.recordId));
+    assert.ok(result.candidates.some(item => item.record.recordId === contrary.recordId));
+  } finally { await f.close(); }
+});
+
+test('long source passages preserve exact offsets, surrounding exceptions, distant citations and Unicode', async () => {
+  const f = await fixture();
+  try {
+    const padding = Array.from({ length: 90 }, (_, index) => `Background ${index}. ${'Ordinary text. '.repeat(35)}`).join('\n\n');
+    const clause = 'For a verified Aurora report, choose SILVER.\n\nUnless its date is before 2027, then choose INDIGO.\n\n';
+    const quote = 'A distant qualification 🧠 remains required.';
+    const text = `${padding}\n\n${clause}${padding}\n\n${quote}\n\n${padding}`, source = capture(f.store, text), start = text.indexOf(quote);
+    const passages = sourcePassages(source, 'Aurora verified report', [{ role: 'supports', recordId: source.recordId, revisionId: source.revisionId, span: { start, end: start + quote.length, quote } }]);
+    assert.ok(passages.some(passage => passage.text.includes(clause)));
+    assert.ok(passages.some(passage => passage.text.includes(quote)));
+    assert.ok(passages.every(passage => passage.text === text.slice(passage.start, passage.end) && passage.text.isWellFormed() && !passage.complete));
+    assert.ok(passages.reduce((bytes, passage) => bytes + passage.text.length, 0) < text.length / 4);
+    const result = f.store.search.query({ text: 'Aurora verified report', directIds: [source.recordId] });
+    const projected = knowledgeForModel(result) as typeof result;
+    assert.equal(projected.guidance[0]!.record.content.kind === 'source' && projected.guidance[0]!.record.content.text, '');
+    assert.equal(f.store.knowledge.inspect(source.recordId)?.content.kind === 'source' && (f.store.knowledge.inspect(source.recordId)!.content as { text: string }).text, text);
+    const page = f.store.knowledge.inspectPassage(source.recordId, source.revisionId, start, start + quote.length)!;
+    assert.ok('passages' in page && page.passages[0]!.text === quote);
+    assert.throws(() => f.store.knowledge.inspectPassage(source.recordId, source.revisionId, start + quote.indexOf('🧠') + 1, start + quote.length), /offsets/);
+    assert.throws(() => f.store.knowledge.inspectPassage(source.recordId, source.revisionId, 0, 64001), /offsets/);
+  } finally { await f.close(); }
+});
+
+test('semantic segment positions assemble an exact passage when query vocabulary does not occur in the source', async () => {
+  const f = await fixture();
+  try {
+    const text = `${'Unrelated text.\n\n'.repeat(1000)}Rare navigation exception.\n\n${'Another topic.\n\n'.repeat(1000)}`, record = capture(f.store, text), start = text.indexOf('Rare navigation');
+    const passages = sourcePassages(record, 'paraphrased request', [], [{ start, end: start + 26 }]);
+    assert.ok(passages.some(passage => passage.text.includes('Rare navigation exception.')));
+    assert.ok(passages.every(passage => passage.text === text.slice(passage.start, passage.end)));
+  } finally { await f.close(); }
+});
+
+test('activation keeps passages from a follow-up search whose words differ from the task goal', async () => {
+  const f = await fixture();
+  try {
+    const text = `${'Catalog context.\n\n'.repeat(1200)}Hematite navigation must retain its exception.\n\n${'Background notes.\n\n'.repeat(1200)}`, record = capture(f.store, text), taskId = randomUUID();
+    f.store.work.apply({ kind: 'start', taskId, commandId: randomUUID(), model: 'fixture', goal: 'Inspect the required knowledge.' });
+    const task = f.store.work.task(taskId)!, offer = f.store.context.offer(taskId, task.revision, { text: 'Hematite navigation', directIds: [record.recordId] });
+    const activation = f.store.context.accept(taskId, { offerId: offer.id, selections: [{ recordId: record.recordId, revisionId: record.revisionId, purpose: 'Read the navigational exception.' }],
+      exclusions: [], reviews: offer.changes.map(change => ({ sequence: change.sequence, disposition: 'applicable', reason: 'Required original source.' })), gaps: [] });
+    assert.ok(activation.passages?.some(passage => passage.text.includes('Hematite navigation')));
+    assert.ok(activation.passages!.reduce((total, passage) => total + passage.text.length, 0) < text.length / 4);
+  } finally { await f.close(); }
+});
+
+test('a long unbroken paragraph returns an exact bounded matching window rather than its entire body', async () => {
+  const f = await fixture();
+  try {
+    const clause = 'Quartz route is allowed, except when the road is closed.';
+    const text = `${'Background prose. '.repeat(2000)}${clause}${'More prose. '.repeat(2000)}`, record = capture(f.store, text);
+    const passages = sourcePassages(record, 'Quartz route');
+    assert.equal(passages.length, 1); assert.ok(passages[0]!.text.includes(clause));
+    assert.ok(passages[0]!.text.length < 7000); assert.equal(passages[0]!.text, text.slice(passages[0]!.start, passages[0]!.end));
+  } finally { await f.close(); }
+});
+
+test('connected search pages summaries and ability inspection separates outcomes, challenges and overlapping groups', async () => {
+  const f = await fixture();
+  try {
+    const origin = capture(f.store, 'Source for reusable reading practice.'), outcome = f.store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: {
+      kind: 'source', origin: 'observation', external: { namespace: 'ada/task-outcome', id: randomUUID() }, text: JSON.stringify({ recordedStatus: 'failed', goal: 'The scan omitted an important exception.' }) } });
+    const members = f.store.knowledge.commit(batch(Array.from({ length: 18 }, (_, index) => interpretation(origin, `Reading member ${index}.`))));
+    const taskId = randomUUID(); f.store.work.apply({ kind: 'start', taskId, commandId: randomUUID(), model: 'fixture', goal: 'Check the source document.' });
+    const experience: KnowledgeChange = { ...interpretation(origin, ''), content: { kind: 'experience', taskId, summary: 'A recorded reading trial.', attempts: [], attribution: 'challenged' },
+      links: [{ role: 'derived_from', recordId: outcome.recordId, revisionId: outcome.revisionId }, { role: 'outcome', recordId: outcome.recordId, revisionId: outcome.revisionId }, { role: 'choice', recordId: members[0]!.recordId, revisionId: members[0]!.revisionId }] };
+    const observed = f.store.knowledge.commit(batch([experience]))[0]!;
+    const group: KnowledgeChange = { ...interpretation(origin, ''), content: { kind: 'group', name: 'Reading practice', purpose: 'Candidate ability in document review.', abilityEvidence: 'observed' },
+      links: [{ role: 'derived_from', recordId: origin.recordId, revisionId: origin.revisionId }, { role: 'supports', recordId: observed.recordId, revisionId: observed.revisionId }, ...members.map(member => ({ role: 'member' as const, recordId: member.recordId }))] };
+    const overlapping = { ...group, recordId: randomUUID(), revisionId: randomUUID(), content: { ...group.content, name: 'Fact checking' } as KnowledgeChange['content'] };
+    f.store.knowledge.commit(batch([group, overlapping]));
+    const challenge = interpretation(origin, 'A failed trial challenges this candidate ability.'); challenge.links.push({ role: 'challenges', recordId: group.recordId, revisionId: group.revisionId });
+    f.store.knowledge.commit(batch([challenge])); f.store.search.synchronize();
+    const first = f.store.knowledge.graphSearch('reading', 0, '', 3), second = f.store.knowledge.graphSearch('reading', first.nextCursor!, '', 3);
+    assert.equal(first.records.length, 3); assert.ok(first.nextCursor); assert.ok(second.records.every(record => !first.records.some(prior => prior.recordId === record.recordId)));
+    assert.ok(first.records.every(record => !('content' in record)));
+    const evidence = []; let after = 0;
+    do { const page = f.store.knowledge.ability(group.recordId, after, 3)!; assert.ok(page.evidence.length <= 3); evidence.push(...page.evidence);
+      assert.ok(page.overlappingGroups.some(record => record.recordId === overlapping.recordId)); after = page.nextCursor ?? 0;
+    } while (after);
+    const result = evidence.find(item => item.record.recordId === observed.recordId);
+    assert.equal(result?.outcome?.status, 'failed'); assert.equal(result?.attribution, 'challenged');
+    assert.ok(evidence.some(item => item.role === 'challenges' && item.record.recordId === challenge.recordId));
+    f.db.prepare('UPDATE knowledge_record SET deleted_at=? WHERE record_id=?').run(new Date().toISOString(), outcome.recordId);
+    assert.ok(!JSON.stringify(f.store.knowledge.ability(group.recordId) ?? null).includes('The scan omitted'));
+    assert.equal(f.store.knowledge.ability(group.recordId), undefined, 'Deleting required experience evidence withholds its dependent ability');
+  } finally { await f.close(); }
+});

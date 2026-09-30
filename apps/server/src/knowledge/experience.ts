@@ -9,6 +9,7 @@ import { CommandError } from '../../../../packages/protocol/src/index.ts';
 export class KnowledgeExperience {
   constructor(private readonly db: Database.Database, private readonly knowledge: KnowledgeStore) {}
   capture(task: Task) {
+    if (task.purpose === 'memory-review') return undefined;
     const prior = this.db.prepare('SELECT record_id AS id FROM task_experience WHERE task_id=?').get(task.id) as { id: string } | undefined;
     if (prior) return this.knowledge.inspect(prior.id);
     if (!['completed', 'failed'].includes(task.status)) throw new CommandError('invalid_input', 'The task has no terminal observation.');

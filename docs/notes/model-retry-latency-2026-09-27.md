@@ -31,7 +31,7 @@ The check uses a temporary database and workspace. It does not change the owner'
 
 ## Follow-up: context compaction loop
 
-The next live inspection found seven compaction calls between 15:13 and 15:17 UTC. Their proposals were accepted by the adapter, but execution rejected their references. The references were not operation IDs. The worker returned only `invalid_input`, discarding the explanation. Individual calls mostly took 19–39 seconds, while the repeated compactions consumed almost four minutes.
+The next live inspection found seven compaction calls between 15:13 and 15:17 UTC. Their proposals were accepted by the adapter, but execution rejected their references. The references were not operation IDs. The worker returned only `invalid_input`, discarding the explanation. Individual calls mostly took 19â€“39 seconds, while the repeated compactions consumed almost four minutes.
 
 The task's earlier cumulative usage also inflated the context estimator. A 73 KB request was treated as near the 258,400-token window because a prior multi-pass call billed 346,291 input tokens. Billing is not a measurement of one request's context.
 

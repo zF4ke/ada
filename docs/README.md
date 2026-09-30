@@ -8,6 +8,7 @@
 - [Conversation and notes](guide/conversation.md)
 - [Memory and learning](guide/memory.md)
 - [Tasks and coordination](guide/work.md)
+- [Reminders and scheduled tasks](guide/schedules.md)
 - [Models and costs](guide/models.md)
 - [Files, screens, and tools](guide/capabilities.md)
 - [Web search](web-search.md)

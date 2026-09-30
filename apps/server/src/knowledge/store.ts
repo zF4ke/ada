@@ -161,6 +161,68 @@ export class KnowledgeStore {
       SELECT ?,k.record_id,k.current_revision_id,'evidence-changed' FROM knowledge_record k JOIN affected a ON a.revision_id=k.current_revision_id
       WHERE k.deleted_at IS NULL`).run(recordId, revisionId, sequence, revisionId, revisionId, sequence);
   }
+  graphSearch(query = '', after = 0, kind = '', limit = 20): import('../../../../packages/protocol/src/knowledge.ts').KnowledgeGraphPage {
+    if (typeof query !== 'string' || query.length > 500 || !Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 40 ||
+      !['', 'source', 'statement', 'relationship', 'experience', 'asset', 'group'].includes(kind)) invalid('Invalid connected memory search.');
+    const tokens = [...new Set(query.match(/[\p{L}\p{N}\p{M}_]+/gu) ?? [])], expression = tokens.map(token => `"${token.replaceAll('"', '""')}"`).join(' AND ');
+    return this.db.transaction(() => {
+      const rows = this.db.prepare(`SELECT k.rowid AS cursor,k.record_id AS id FROM knowledge_record k WHERE k.deleted_at IS NULL
+        AND (@kind='' OR k.kind=@kind) AND (@after=0 OR k.rowid<@after) AND k.current_revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
+        AND EXISTS(SELECT 1 FROM knowledge_link l JOIN knowledge_record owner ON owner.current_revision_id=l.owner_revision_id
+          JOIN knowledge_record target ON target.record_id=l.target_record_id WHERE owner.deleted_at IS NULL AND target.deleted_at IS NULL
+          AND (l.owner_revision_id=k.current_revision_id OR l.target_record_id=k.record_id))
+        ${expression ? 'AND k.current_revision_id IN (SELECT revision_id FROM knowledge_fts WHERE knowledge_fts MATCH @expression)' : ''}
+        ORDER BY k.rowid DESC LIMIT @limit`).all({ kind, after, ...(expression ? { expression } : {}), limit: limit + 1 }) as { cursor: number; id: string }[];
+      const page = rows.slice(0, limit);
+      return { records: page.map(row => this.inspect(row.id)).filter((record): record is KnowledgeRevision => Boolean(record))
+        .map(record => ({ recordId: record.recordId, revisionId: record.revisionId, kind: record.kind, status: record.status, needsReview: record.needsReview, label: knowledgeLabel(record.content) })),
+        nextCursor: rows.length > limit ? page.at(-1)!.cursor : null };
+    })();
+  }
+  ability(recordId: string, after = 0, limit = 12): import('../../../../packages/protocol/src/knowledge.ts').KnowledgeAbility | undefined {
+    if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 40) invalid('Invalid ability evidence page.');
+    return this.db.transaction(() => {
+      const group = this.inspect(recordId); if (!group || group.kind !== 'group') return undefined;
+      const rows = this.db.prepare(`SELECT l.rowid AS cursor,
+        CASE WHEN l.owner_revision_id=@focus THEN l.target_record_id ELSE owner.record_id END AS id,
+        CASE WHEN l.owner_revision_id=@focus THEN coalesce(l.target_revision_id,k.current_revision_id) ELSE l.owner_revision_id END AS revision,l.role
+        FROM knowledge_link l JOIN knowledge_record k ON k.record_id=l.target_record_id JOIN knowledge_record owner ON owner.current_revision_id=l.owner_revision_id
+        WHERE (l.owner_revision_id=@focus OR l.target_record_id=@recordId AND coalesce(l.target_revision_id,k.current_revision_id)=@focus)
+        AND l.rowid>@after AND k.deleted_at IS NULL AND owner.deleted_at IS NULL
+        AND coalesce(l.target_revision_id,k.current_revision_id) NOT IN (SELECT revision_id FROM knowledge_inaccessible)
+        AND l.owner_revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
+        ORDER BY l.rowid LIMIT @limit`).all({ focus: group.revisionId, recordId, after, limit: limit + 1 }) as { cursor: number; id: string; revision: string | null; role: KnowledgeLink['role'] }[];
+      const summarize = (record: KnowledgeRevision) => ({ recordId: record.recordId, revisionId: record.revisionId, kind: record.kind, status: record.status, needsReview: record.needsReview, label: knowledgeLabel(record.content) });
+      const evidence = rows.slice(0, limit).flatMap(row => {
+        const record = this.inspect(row.id, row.revision ?? undefined); if (!record) return [];
+        // An immutable recorded outcome remains distinct from a task's later state or a model's success label.
+        const outcomeSources = record.content.kind === 'experience' ? record.links.filter(link => link.role === 'outcome').map(link => this.inspect(link.recordId, link.revisionId)) : [];
+        const observed = outcomeSources.find(source => source?.content.kind === 'source' && source.content.origin === 'observation' && source.content.external?.namespace === 'ada/task-outcome');
+        let outcome: { status: string; summary: string; origin: string } | null = null;
+        if (observed?.content.kind === 'source') { try { const value = JSON.parse(observed.content.text) as { recordedStatus?: unknown; goal?: unknown };
+          if (typeof value.recordedStatus === 'string') outcome = { status: value.recordedStatus, summary: typeof value.goal === 'string' ? value.goal.slice(0, 1000) : '', origin: 'Recorded task outcome' };
+        } catch { /* Plain outcome evidence remains available through its record. */ } }
+        return [{ record: summarize(record), role: row.role, attribution: record.content.kind === 'experience' ? record.content.attribution : null, outcome }];
+      });
+      const overlaps = this.db.prepare(`SELECT DISTINCT k.record_id AS id FROM knowledge_link own JOIN knowledge_link shared ON shared.target_record_id=own.target_record_id
+        JOIN knowledge_record k ON k.current_revision_id=shared.owner_revision_id WHERE own.owner_revision_id=? AND own.role='member'
+        AND shared.role='member' AND k.kind='group' AND k.record_id<>? AND k.deleted_at IS NULL
+        AND k.current_revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible) ORDER BY k.record_id LIMIT 12`).all(group.revisionId, recordId) as { id: string }[];
+      return { group, evidence, overlappingGroups: overlaps.map(row => this.inspect(row.id)).filter((record): record is KnowledgeRevision => Boolean(record)).map(summarize),
+        nextCursor: rows.length > limit ? rows[limit - 1]!.cursor : null,
+        qualification: 'Linked outcomes and feedback describe experience in their recorded context. Shared members and repeated summaries do not establish competence or transfer to another task.' };
+    })();
+  }
+  inspectPassage(recordId: string, revisionId?: string, start = 0, end?: number) {
+    const record = this.inspect(recordId, revisionId); if (!record) return undefined;
+    if (record.content.kind !== 'source') return record;
+    const text = record.content.text, through = end ?? Math.min(text.length, start + 12_000);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(through) || start < 0 || through < start || through > text.length || through - start > 64_000 ||
+      [start, through].some(position => position > 0 && position < text.length && /[\uDC00-\uDFFF]/.test(text[position]!) && /[\uD800-\uDBFF]/.test(text[position - 1]!))) invalid('Invalid source passage offsets.');
+    return { ...record, content: { ...record.content, text: '' }, sourceTextOmitted: true,
+      passages: [{ recordId, revisionId: record.revisionId, start, end: through, text: text.slice(start, through), totalLength: text.length,
+        complete: start === 0 && through === text.length, offsetUnit: 'utf16' as const }], nextOffset: through < text.length ? through : null };
+  }
   publishTransfer(sequence: number, recordId: string, revisionId: string) { this.publish(sequence, recordId, revisionId, false); }
   importLinks(revisionId: string, content: KnowledgeRevision['content'], links: KnowledgeLink[]) {
     this.links(revisionId, links);

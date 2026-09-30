@@ -1,5 +1,7 @@
 # Recorded memory processing
 
+This report describes the original task-driven processing mechanism. Version 0.6.0 also schedules bounded internal reviews after meaningful new evidence, with recorded attempts and controls in Memory. See the [memory guide](../guide/memory.md) and [verification guide](../guide/validation.md) for current behavior and comparison results.
+
 `inspect_knowledge_processing` pages pending intake and changed-evidence obligations by a stable cursor. It returns current accessible revisions. Historical obligations stay in the database for audit, but do not appear as current work. Deleted supporting material is withheld.
 
 During a requested task, `revise_knowledge` can submit processing decisions with exact source revision and cause identities. Each decision records a rationale. Intake can finish without creating another statement when the original is sufficient. Changed-evidence review must revise the affected interpretation in the same transaction, using evidence that no longer needs review. Acknowledgment cannot certify stale evidence.

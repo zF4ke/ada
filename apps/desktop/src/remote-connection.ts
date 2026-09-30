@@ -58,7 +58,7 @@ export class RemoteConnection {
       await this.save({ ...profile, server: value.device, token: value.token, enabled: true });
     } else if (command.action === 'remove') await this.save({ version: 1, id: profile.id, enabled: true });
     else if (command.action === 'enable') { if (typeof command.enabled !== 'boolean') throw new Error('Invalid connection setting.'); await this.save({ ...profile, enabled: command.enabled }); }
-    else if (command.action !== 'sync') throw new Error('Manage synchronization on an Ada server.');
+    else if (!['sync', 'refresh'].includes(command.action)) throw new Error('Manage synchronization on an Ada server.');
     return this.state();
   }
 }

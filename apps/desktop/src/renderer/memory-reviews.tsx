@@ -1,0 +1,44 @@
+import { useEffect, useState } from 'react';
+import type { MemoryReviews as Reviews } from '../../../../packages/protocol/src/memory-reviews.ts';
+import { Icon, IconButton, InlineNotice, TextButton } from './design-system/components.tsx';
+import { Disclosure } from './design-system/disclosure.tsx';
+import { TaskProgress } from './task-progress.tsx';
+
+function ReviewRow({ job, refresh }: { job: Reviews['jobs'][number]; refresh(): void }) {
+  const [error, setError] = useState<string>();
+  const task = job.task;
+  if (!task || task.goal === 'Deleted context') return null;
+  const active = !['completed', 'failed', 'stopped'].includes(task.status);
+  const result = (task.continuation as { result?: { summary?: string } } | null)?.result;
+  return <li className="memory-review-row">
+    <Disclosure title={<><Icon name="connections" /><span>{job.seeds.length} {job.seeds.length === 1 ? 'record' : 'records'}</span><small>{task.intent === 'pause' ? 'Paused' : task.status === 'completed' ? 'Reviewed' : task.status === 'running' ? 'Reviewing' : task.status === 'failed' ? 'Needs review' : task.status === 'stopped' ? 'Stopped' : 'Queued'}</small></>}>
+      <p className="revision-note">{[...new Set(job.seeds.map(seed => ({ import: 'Imported material', feedback: 'Later feedback', outcome: 'Recorded outcome', 'changed-source': 'Changed source' })[seed.reason]))].join(', ')}</p>
+      {result?.summary && <p>{result.summary}</p>}
+      <TaskProgress taskId={task.id} active={task.status === 'running'} />
+      {active && <IconButton icon="stop" label="Stop this memory review" onClick={() => { void window.ada.controlTask(task.id, task.revision, 'stop').then(refresh).catch(() => setError('Could not stop this review.')); }} />}
+      {(task.intent === 'pause' || task.status === 'failed') && <TextButton icon="play" onClick={() => { void window.ada.controlTask(task.id, task.revision, 'resume').then(refresh).catch(() => setError('Could not resume this review.')); }}>Continue review</TextButton>}
+      {error && <InlineNotice tone="danger">{error}</InlineNotice>}
+    </Disclosure>
+  </li>;
+}
+export function MemoryReviews() {
+  const [value, setValue] = useState<Reviews>(), [error, setError] = useState<string>(), [before, setBefore] = useState<number>(), [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let alive = true, timer: ReturnType<typeof setTimeout>;
+    const read = async () => {
+      try { const result = await window.ada.memoryReviews(before); if (alive) { setValue(result); setError(undefined); } }
+      catch { if (alive) setError('Could not load memory reviews.'); }
+      finally { if (alive) timer = setTimeout(() => void read(), 5000); }
+    };
+    void read(); return () => { alive = false; clearTimeout(timer); };
+  }, [before, refresh]);
+  return <section className="memory-review-settings" aria-label="Memory review">
+    <p className="revision-note">Reviews new evidence between your tasks. Each model call uses the selected route and records its usage.</p>
+    {value && <TextButton icon={value.enabled ? 'pause' : 'play'} onClick={() => { void window.ada.configureMemoryReviews(!value.enabled).then(setValue).catch(() => setError('Could not change memory review settings.')); }}>{value.enabled ? 'Pause automatic review' : 'Enable automatic review'}</TextButton>}
+    {error && <InlineNotice tone="danger">{error}</InlineNotice>}
+    <ul className="memory-review-list">{value?.jobs.map(job => <ReviewRow key={job.id} job={job} refresh={() => setRefresh(value => value + 1)} />)}</ul>
+    {value && !value.jobs.length && <p className="revision-note">No reviews yet.</p>}
+    {value?.nextCursor && <TextButton onClick={() => setBefore(value.nextCursor!)}>Earlier reviews</TextButton>}
+    {before && <TextButton onClick={() => setBefore(undefined)}>Latest reviews</TextButton>}
+  </section>;
+}

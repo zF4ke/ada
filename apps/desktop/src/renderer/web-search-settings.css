@@ -1,0 +1,12 @@
+.search-settings .search-help { margin: 0 0 12px; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+.search-settings .provider-connect { display: grid; gap: 6px; margin: 0; }
+.search-settings .provider-connect > label { color: var(--text-muted); font-size: 12px; }
+.search-settings .provider-connect > div { display: flex; align-items: center; gap: 8px; }
+.search-settings .provider-connect input { flex: 1; min-width: 0; width: 100%; height: 36px; padding: 0 12px; background: var(--surface-field); border: 1px solid var(--border-divider); border-radius: var(--radius-control); color: var(--text-body); font: inherit; font-size: 12px; }
+.search-settings .provider-connect input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.search-settings .provider-connect .text-button { flex: none; min-height: 36px; }
+.search-settings .provider-connect .text-button[aria-busy=true] .ui-icon { animation: search-saving-turn 1s linear infinite; }
+.search-settings .inline-notice { margin: 12px 0 0; }
+.device-settings > .search-settings { margin: 20px 0 0; }
+@keyframes search-saving-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .search-settings .provider-connect .text-button .ui-icon { animation: none !important; } }

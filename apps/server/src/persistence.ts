@@ -17,6 +17,8 @@ import type { KnowledgeContext, ContextMethod, ContextRequest } from './knowledg
 import type { KnowledgeIndex, IndexMethod, IndexRequest } from './knowledge/index-store.ts';
 import type { ToolkitStore, ToolkitMethod, ToolkitRequest } from './toolkit/store.ts';
 import type { KnowledgeTransfer, TransferMethod, TransferRequest } from './knowledge/transfer.ts';
+import type { MemoryReviewJobs, ReviewMethod, ReviewRequest } from './knowledge/review-jobs.ts';
+import type { ScheduleStore, ScheduleMethod, ScheduleRequest } from './scheduling/store.ts';
 
 type Request = StoreRequest extends infer R ? R extends StoreRequest ? Omit<R, 'id'> : never : never;
 export class Persistence {
@@ -50,6 +52,12 @@ export class Persistence {
     });
   }
   accept(command: InputCommand) { return this.request<InputAcceptedEvent>({ kind: 'accept', command }); }
+  schedules<K extends ScheduleMethod>(method: K, ...args: Parameters<ScheduleStore[K]>): Promise<ReturnType<ScheduleStore[K]>> {
+    return this.request({ kind: 'schedules', request: { method, args } as ScheduleRequest });
+  }
+  reviews<K extends ReviewMethod>(method: K, ...args: Parameters<MemoryReviewJobs[K]>): Promise<ReturnType<MemoryReviewJobs[K]>> {
+    return this.request({ kind: 'reviews', request: { method, args } as ReviewRequest });
+  }
   transfer<K extends TransferMethod>(method: K, ...args: Parameters<KnowledgeTransfer[K]>): Promise<ReturnType<KnowledgeTransfer[K]>> {
     return this.request({ kind: 'transfer', request: { method, args } as TransferRequest });
   }

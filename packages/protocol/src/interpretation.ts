@@ -1,4 +1,5 @@
 import { CommandError } from './index.ts';
+import { parseScheduleSpec, type ScheduleSpec } from './schedules.ts';
 
 export type SourceSpan = { start: number; end: number; quote: string };
 type Evidence = { span: SourceSpan };
@@ -6,6 +7,8 @@ export type Consequence = Evidence & (
   { kind: 'note' | 'tentative'; meaning: string } |
   { kind: 'reply' | 'clarify'; text: string } |
   { kind: 'start'; goal: string } |
+  { kind: 'schedule'; spec: ScheduleSpec } |
+  { kind: 'schedule-control'; scheduleId: string; revision: number; action: 'pause' | 'resume' | 'cancel' | 'edit'; spec?: ScheduleSpec } |
   { kind: 'steer'; taskId: string; revision: number; goal: string } |
   { kind: 'stop' | 'pause' | 'resume'; taskId: string; revision: number } |
   { kind: 'hold'; taskId: string; revision: number; question: string } |
@@ -30,17 +33,24 @@ export function parseConsequences(raw: unknown, source: string): Consequence[] {
     const base = ['kind', 'span'];
     const fields: Record<string, string[]> = {
       note: ['meaning'], tentative: ['meaning'], reply: ['text'], clarify: ['text'], start: ['goal'],
+      schedule: ['spec'], 'schedule-control': ['scheduleId', 'revision', 'action', 'spec'],
       steer: ['taskId', 'revision', 'goal'], stop: ['taskId', 'revision'], pause: ['taskId', 'revision'], resume: ['taskId', 'revision'],
       hold: ['taskId', 'revision', 'question'], resolve: ['taskId', 'sourceCommandId', 'resolution'],
     };
     const allowed = typeof value.kind === 'string' && Object.hasOwn(fields, value.kind) ? fields[value.kind] : undefined;
     if (!allowed || Object.keys(value).some(key => ![...base, ...allowed].includes(key)) || Object.keys(span).some(key => !['start', 'end', 'quote'].includes(key))) return invalid();
     for (const key of allowed) {
+      if (key === 'spec') {
+        if (value.kind === 'schedule-control' && value.action !== 'edit') { if (value.spec !== undefined) return invalid(); }
+        else parseScheduleSpec(value.spec);
+        continue;
+      }
       if (key === 'revision') { if (!Number.isSafeInteger(value[key]) || value[key] < 1) return invalid(); }
-      else if (key === 'taskId' || key === 'sourceCommandId') { if (!uuid(value[key])) return invalid(); }
+      else if (key === 'taskId' || key === 'sourceCommandId' || key === 'scheduleId') { if (!uuid(value[key])) return invalid(); }
       else if (typeof value[key] !== 'string' || !value[key].trim() || value[key].length > 64_000) return invalid();
     }
     if (value.kind === 'resolve' && !['applied', 'withdrawn'].includes(value.resolution)) return invalid();
+    if (value.kind === 'schedule-control' && !['pause', 'resume', 'cancel', 'edit'].includes(value.action)) return invalid();
     if (value.taskId && value.kind !== 'resolve') {
       if (targets.has(value.taskId)) return invalid();
       targets.add(value.taskId);

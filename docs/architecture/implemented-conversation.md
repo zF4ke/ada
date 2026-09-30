@@ -1,5 +1,7 @@
 # Implemented conversation handling
 
+This historical implementation report records the initial conversation interpreter. Its retry and acceptance notes describe that slice. Current automatic retry, model routing and history behavior are documented in the [conversation guide](../guide/conversation.md), [model guide](../guide/models.md) and [verification guide](../guide/validation.md).
+
 The server interprets newly accepted chat input and connects it to task execution. This implements the persistence and routing mechanisms for #23. Live model evaluation, full knowledge integration, and long-history acceptance remain open.
 
 ## Receipt, interpretation, and effects

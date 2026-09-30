@@ -6,6 +6,7 @@ export type Task = {
   goal: string; model: string; intent: TaskIntent; status: TaskStatus; revision: number;
   continuation: unknown; generation: string | null; waitReason: string | null;
   createdAt: string; updatedAt: string; dependencies: string[]; activeMs?: number; activeSince?: string | null;
+  purpose?: 'owner' | 'memory-review';
 };
 export type TaskCommand = { commandId: string } & (
   { kind: 'start'; taskId: string; goal: string; model: string; sourceCommandId?: string;

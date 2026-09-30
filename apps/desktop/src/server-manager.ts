@@ -24,16 +24,17 @@ export async function openServerManager(directory: string, headless = false) {
     if (url.host !== 'app' || !['/index.html', '/renderer.js', '/renderer.css'].includes(url.pathname)) return new Response(null, { status: 404 });
     return net.fetch(pathToFileURL(join(ui, 'renderer', url.pathname.slice(1))).toString());
   });
-  const view = new BrowserWindow({ width: 1040, height: 760, minWidth: 740, minHeight: 540, show: false, frame: false, title: 'Ada Server', backgroundColor: '#08090a', icon: join(ui, 'assets', 'ada.ico'), webPreferences: { preload: join(ui, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  const view = new BrowserWindow({ width: 900, height: 650, minWidth: 740, minHeight: 540, show: false, frame: false, title: 'Ada Server', backgroundColor: '#08090a', icon: join(ui, 'assets', 'ada.ico'), webPreferences: { preload: join(ui, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
   const url = 'ada://app/index.html?server-manager';
   const guard = (event: Electron.IpcMainInvokeEvent) => { if (event.sender !== view.webContents || event.senderFrame !== view.webContents.mainFrame || event.senderFrame.url !== url) throw new Error('Invalid management sender.'); };
   let remembered: DevicesState | undefined;
   const request = async (command?: unknown) => {
     const installation = await readInstallation(directory);
     if (installation.serverPaused) {
-      if (command) throw new Error('Start the server before changing device connections.');
-      if (remembered) return { ...remembered, listening: false, error: 'The server is stopped.', peers: remembered.peers.map(peer => ({ ...peer, state: 'offline' as const })) };
-      const network = await discoverTailscale();
+      if (command && (command as { action?: unknown }).action !== 'refresh') throw new Error('Start the server before changing device connections.');
+      const network = !remembered || command ? await discoverTailscale() : undefined;
+      if (remembered) return { ...remembered, ...(network ? { local: { ...remembered.local, name: network.name, host: network.host ?? '' }, tailscale: Boolean(network.host), discovered: network.devices.filter(device => !remembered!.peers.some(peer => peer.host === device.host)) } : {}), listening: false, error: 'The server is stopped.', peers: remembered.peers.map(peer => ({ ...peer, state: 'offline' as const })) };
+      if (!network) throw new Error('Device discovery is unavailable.');
       return { local: { id: 'stopped', name: network.name, host: network.host ?? '', port: 43127, role: installation.components.client ? 'client-server' : 'server', version: buildIdentity.version }, enabled: true, listening: false, tailscale: Boolean(network.host), knowledge: { records: 0, revisions: 0, assets: 0, assetBytes: 0, sequence: 0 }, peers: [], discovered: network.devices, conflicts: [], error: 'The server is stopped.' } satisfies DevicesState;
     }
     const target = await connection();

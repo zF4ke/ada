@@ -16,4 +16,5 @@ export type KnowledgeDecision = {
 export type KnowledgeActivation = {
   id: string; taskId: string; taskRevision: number; reviewedSequence: number; decision: KnowledgeDecision;
   records: KnowledgeRevision[]; evidence: KnowledgeRevision[]; ready: boolean;
+  passages?: import('./retrieval.ts').KnowledgePassage[];
 };

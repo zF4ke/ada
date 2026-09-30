@@ -117,7 +117,9 @@ export class Devices {
   }
   async command(command: DevicesCommand) {
     if (!command || typeof command !== 'object') throw new Error('Invalid device command.');
-    if (command.action === 'enable') {
+    if (command.action === 'refresh') {
+      this.network = await (this.options.discover ?? discoverTailscale)();
+    } else if (command.action === 'enable') {
       if (typeof command.enabled !== 'boolean') throw new Error('Choose whether device connections are enabled.');
       this.config.enabled = command.enabled; await this.save(); await this.tick();
       if (!command.enabled) for (const controller of this.cancellations.values()) controller.abort();
@@ -145,7 +147,8 @@ export class Devices {
       this.requirePeer(command.id); this.cancellations.get(command.id)?.abort(); this.config.peers = this.config.peers.filter(peer => peer.id !== command.id); await this.save();
     } else if (command.action === 'sync') {
       if (!this.server) throw new Error('Device connections are disabled or Tailscale is unavailable.');
-      const peers = command.id ? [this.requirePeer(command.id)] : this.config.peers;
+      if (command.ids !== undefined && (!Array.isArray(command.ids) || !command.ids.length || command.ids.length > this.config.peers.length || command.id !== undefined || command.ids.some(id => typeof id !== 'string') || new Set(command.ids).size !== command.ids.length)) throw new Error('Choose the paired servers to sync.');
+      const peers = command.ids ? command.ids.map(id => this.requirePeer(id)) : command.id ? [this.requirePeer(command.id)] : this.config.peers;
       for (const peer of peers.filter(peer => peer.role !== 'client')) this.startSync(peer, true);
     } else if (command.action === 'resolve') { await this.persistence.transfer('resolve', command.recordId, command.revisionId); }
     else throw new Error('Unknown device command.');

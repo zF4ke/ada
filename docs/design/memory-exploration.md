@@ -1,13 +1,13 @@
 # Memory, reinforcement, and emergent abilities
 
-Status: behavioral direction agreed; architecture and implementation remain to be designed. This records the argument and its qualifications from the discussion, rather than a verbatim transcript. The [memory decision](https://github.com/zF4ke/ada/issues/6) holds the canonical resolution. Historical proposals below retain their original context; the closure section records the owner's latest clarification. Definitions remain working distinctions unless also recorded in `CONTEXT.md`.
+This is the historical design discussion. Current retrieval, experiences, connected inspection and evidence-triggered review are implemented in the [memory guide](../guide/memory.md). The [verification record](../guide/validation.md) distinguishes behavior checks from remaining semantic evaluation. This records the argument and its qualifications from the discussion, rather than a verbatim transcript. The [memory decision](https://github.com/zF4ke/ada/issues/6) holds the canonical resolution. Historical proposals below retain their original context; the closure section records the owner's latest clarification. Definitions remain working distinctions unless also recorded in `CONTEXT.md`.
 
 ## Sources and reading context
 
 - [Original owner brief](../notes/brain.txt).
 - [Verbatim memory and evaluation notes](../notes/memory-and-evaluation.txt).
 - [Connected-memory research](https://github.com/zF4ke/ada/blob/fc6deaeacc02e4cb0371cbf086548fb161f7e48e/docs/research/memory-context.md).
-- [Delayed-feedback and association research](https://github.com/zF4ke/ada/blob/155bbe2c60112ce49f3963e592bf836299d38079/docs/research/memory-associations.md). This distinguishes primary evidence, software hypotheses, and proposed experiments. No experiments on Ada have been run.
+- [Delayed-feedback and association research](https://github.com/zF4ke/ada/blob/155bbe2c60112ce49f3963e592bf836299d38079/docs/research/memory-associations.md). This distinguishes primary evidence, software hypotheses, and proposed experiments. The linked research predates the implementation tests; see the current verification record for later runs.
 
 The owner wants Ada's own harness and a connected body of knowledge. Other systems provide ideas and evidence, not a runtime to adopt. Simplicity means an understandable system that preserves necessary behavior; it does not authorize removing the distinctions discussed below.
 

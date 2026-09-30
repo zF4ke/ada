@@ -53,6 +53,38 @@ function lastTool(request: Invocation): { operationId: string; outcome: string; 
   return message ? JSON.parse(message.content as string) : undefined;
 }
 
+test('an automatic review that keeps inspecting stops its batch while later evidence can continue', { timeout: 25000 }, async () => {
+  let calls = 0;
+  const f = await fixture(async request => {
+    calls++;
+    const block = JSON.parse(request.messages.at(-1)!.content as string) as { knowledge: { knowledgeOffer?: KnowledgeOffer } };
+    const offer = block.knowledge.knowledgeOffer;
+    if (offer) return response(request, [proposal('select_knowledge', { offerId: offer.id,
+      selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Review the trigger evidence.' })),
+      exclusions: [], reviews: offer.changes.map(item => ({ sequence: item.sequence, disposition: 'applicable', reason: 'Inspect this batch.' })), gaps: [] })]);
+    return response(request, [proposal('read_task_history', {})]);
+  });
+  try {
+    await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import', text: 'New automatic review evidence.' } });
+    const review = (await f.persistence.reviews('schedule', 'fixture'))!;
+    const claim = (await f.persistence.work('claim'))!;
+    // Resume near the persisted limit. Storage coverage verifies all eighty admissions;
+    // this test checks the coordinator's last calls and terminal transition.
+    for (let index = 0; index < 77; index++) {
+      const { attempt } = await f.persistence.work('admit', claim, { id: randomUUID(), effectKey: randomUUID(), adapter: 'model', request: {}, resources: [] }, randomUUID());
+      await f.persistence.work('markSent', claim, attempt.id);
+      await f.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true, result: {}, retryAt: new Date(0).toISOString() });
+    }
+    await f.persistence.work('abandon', claim); await f.work.refresh();
+    await until(async () => (await f.persistence.work('task', review.id))?.status === 'failed');
+    assert.equal(calls, 3); assert.deepEqual(await f.persistence.work('reviewBudget', review.id), { used: 80, limit: 80 });
+    assert.equal((await f.persistence.work('task', review.id))?.waitReason?.includes('batch limit'), true);
+    assert.deepEqual(f.faults, []);
+    await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import', text: 'Later independent evidence.' } });
+    assert.ok(await f.persistence.reviews('schedule', 'fixture'));
+  } finally { await f.close(); }
+});
+
 test('siblings exchange an observation and verified binary result through the actual task loop', { timeout: 20_000 }, async () => {
   let producerId = '', consumerId = '', peerSeen = false;
   const f = await fixture(async request => {

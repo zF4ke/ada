@@ -1,5 +1,7 @@
 # Task-owned browser tools
 
+This historical report records the browser implementation before Windows input and shared-screen routing were added. Current behavior is documented in the [capabilities guide](../guide/capabilities.md), [conversation guide](../guide/conversation.md) and [verification guide](../guide/validation.md).
+
 Issue [#30](https://github.com/zF4ke/ada/issues/30) remains open. Browser interaction now runs through the task coordinator. Windows input and verified vision routing are still separate unfinished work.
 
 `BrowserTools` owns a temporary Edge process and isolated browser context per task. It uses the installed Edge channel through Playwright Core 1.63.0. It neither attaches to existing windows nor copies an owner's profile. Missing Edge produces a tool error. The packaged server includes Playwright Core; no browser download runs at task startup.

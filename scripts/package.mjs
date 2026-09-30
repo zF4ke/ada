@@ -1,5 +1,5 @@
-import { cp, mkdir, writeFile, copyFile, readFile, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { cp, mkdir, writeFile, copyFile, readFile, rm, mkdtemp, rename, lstat, realpath } from 'node:fs/promises';
+import { join, resolve, relative, dirname, basename } from 'node:path';
 import { createRequire } from 'node:module';
 import { rcedit } from 'rcedit';
 import { bundleDevelopment } from './bundle-development.mjs';
@@ -7,12 +7,27 @@ import { bundleDevelopment } from './bundle-development.mjs';
 if (process.platform !== 'win32' || process.arch !== 'x64' || process.version !== 'v24.21.0') {
   throw new Error('Package with the verified Windows x64 Node 24.21.0 runtime.');
 }
-const root = process.env.ADA_PACKAGE_DIR ?? 'release/Ada';
+const output = resolve(process.env.ADA_PACKAGE_DIR ?? 'release/Ada');
+const workspace = await realpath(process.cwd());
+const inside = path => { const value = relative(workspace, path); return value && value !== '..' && !value.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) && !value.includes(':'); };
+if (!inside(output)) throw new Error('Package into a named folder inside this checkout.');
 const runtimeFiles = (path) => !path.endsWith('.map');
 const { requireIntegratedSource } = createRequire(import.meta.url)('../dist/server/release-source.cjs');
 const adopted = await requireIntegratedSource(process.cwd(), process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA, 'Ada'), 'git', process.argv.includes('--installer'));
 if (adopted.length) console.log(`Integrated adopted source: ${adopted.map(item => item.commit).join(', ')}`);
-await mkdir(root, { recursive: true });
+await mkdir(dirname(output), { recursive: true });
+if (!inside(await realpath(dirname(output)))) throw new Error('The package parent resolves outside this checkout.');
+let previous = false;
+const entry = await lstat(output).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+if (entry) {
+  if (!entry.isDirectory() || entry.isSymbolicLink()) throw new Error('The package destination must be a normal folder.');
+  const metadata = JSON.parse(await readFile(join(output, 'resources/app/package.json'), 'utf8'));
+  if (metadata.name !== 'ada') throw new Error('The destination is not a generated Ada package.');
+  previous = true;
+}
+// A fresh staging folder prevents removed modules and source maps surviving a rebuild.
+const root = await mkdtemp(join(dirname(output), '.ada-package-'));
+try {
 await cp('node_modules/electron/dist', root, { recursive: true });
 await rm(join(root, 'resources/default_app.asar'), { force: true });
 const appDirectory = join(root, 'resources/app');
@@ -54,4 +69,16 @@ await bundleDevelopment(root);
 await copyFile(join(root, 'electron.exe'), join(root, 'Ada.exe'));
 await rm(join(root, 'electron.exe'), { force: true });
 await rcedit(join(root, 'Ada.exe'), { icon: 'apps/desktop/assets/ada.ico', 'version-string': { ProductName: 'Ada', FileDescription: 'Ada', CompanyName: 'Ada', OriginalFilename: 'Ada.exe' } });
-console.log(`Portable Windows build: ${root}/Ada.exe`);
+const backup = `${root}.previous`;
+if (previous) await rename(output, backup);
+try { await rename(root, output); }
+catch (error) { if (previous) await rename(backup, output); throw error; }
+if (previous) {
+  if (!inside(resolve(backup)) || !basename(backup).startsWith('.ada-package-')) throw new Error('Unexpected package backup path.');
+  await rm(backup, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}
+console.log(`Portable Windows build: ${output}/Ada.exe`);
+} finally {
+  if (!inside(resolve(root)) || !basename(root).startsWith('.ada-package-')) throw new Error('Unexpected package staging path.');
+  await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}

@@ -18,7 +18,7 @@ export class CheckpointRestoration {
     const checkpoint = new Database(path, { readonly: true, fileMustExist: true });
     try {
       const version = Number(checkpoint.pragma('user_version', { simple: true }));
-      if (version < 11 || version > 16) throw new CommandError('conflict', 'This checkpoint needs a compatible runtime.');
+      if (version < 11 || version > 18) throw new CommandError('conflict', 'This checkpoint needs a compatible runtime.');
       const changes = checkpoint.prepare('SELECT sequence,change_id AS id FROM memory_change ORDER BY sequence').all() as { sequence: number; id: string }[];
       const current = this.db.prepare('SELECT change_id AS id FROM memory_change WHERE sequence=?');
       for (const change of changes) if ((current.get(change.sequence) as { id: string } | undefined)?.id !== change.id) throw new CommandError('conflict', 'This checkpoint belongs to a different memory history.');

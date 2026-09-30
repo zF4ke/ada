@@ -27,12 +27,12 @@ async function main() {
       // Simulate a future runtime that understands this additive schema. Qualification of authored source is tested separately.
       for (const file of ['worker.cjs', 'runtime-entry.cjs', 'main.cjs']) {
         const path = join(root, 'resources/server', file), code = await readFile(path, 'utf8');
-        assert.ok(code.includes(file === 'worker.cjs' ? 'version > 16' : 'schema > 16'));
-        await writeFile(path, code.replaceAll('version > 16', 'version > 17').replaceAll('schema > 16', 'schema > 17'));
+        assert.ok(code.includes(file === 'worker.cjs' ? 'version > 18' : 'schema > 18'));
+        await writeFile(path, code.replaceAll('version > 18', 'version > 19').replaceAll('schema > 18', 'schema > 19'));
       }
       const metadataPath = join(root, 'resources/server/runtime.json'), metadata = JSON.parse(await readFile(metadataPath, 'utf8'));
-      metadata.schema = 17; await writeFile(metadataPath, JSON.stringify(metadata));
-      await writeFile(join(root, 'resources/server/schema-change.json'), JSON.stringify({ version: 1, from: 16, to: 17,
+      metadata.schema = 19; await writeFile(metadataPath, JSON.stringify(metadata));
+      await writeFile(join(root, 'resources/server/schema-change.json'), JSON.stringify({ version: 1, from: 18, to: 19,
         forward: ['ALTER TABLE input_command ADD COLUMN migration_note TEXT'], reverse: ['ALTER TABLE input_command DROP COLUMN migration_note'] }));
     }
     const files: EngineManifest['files'] = [];
