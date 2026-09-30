@@ -29,8 +29,17 @@ SectionEnd
 Section "Uninstall"
   ; Only this version's application folder goes. Owner data in %LOCALAPPDATA%\Ada stays.
   Call un.CloseRunningAda
+  IfFileExists "$INSTDIR\resources\server\node.exe" 0 serverStopped
+  GetFullPathName $1 "$INSTDIR\.."
+  ExecWait '"$INSTDIR\resources\server\node.exe" "$INSTDIR\resources\server\stop-server.cjs" "$1"' $0
+  ${If} $0 != 0
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Ada's server could not stop safely. Reopen Ada Server, stop it, then retry uninstalling. No files were removed."
+    Abort "Ada's server is still running."
+  ${EndIf}
+  serverStopped:
   RMDir /r "$INSTDIR"
   Delete "$SMPROGRAMS\Ada\Ada.lnk"
+  Delete "$SMPROGRAMS\Ada\Ada Server.lnk"
   Delete "$SMPROGRAMS\Ada\Uninstall Ada.lnk"
   RMDir "$SMPROGRAMS\Ada"
   Delete "$DESKTOP\Ada.lnk"

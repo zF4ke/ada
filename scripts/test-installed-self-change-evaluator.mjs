@@ -37,7 +37,9 @@ try {
   const { _electron } = createRequire(join(cwd, 'package.json'))('playwright');
   const env = { ...process.env, ADA_DATA_DIR: fixture, ADA_NODE_PATH: process.execPath }; delete env.ELECTRON_RUN_AS_NODE;
   desktop = await _electron.launch({ executablePath: join(cwd, 'node_modules/electron/dist/electron.exe'), args: [join(cwd, 'dist/desktop/main.cjs')], env });
-  const page = await desktop.firstWindow(); await page.locator('#input').waitFor({ state: 'attached', timeout: 30_000 });
+  await desktop.firstWindow();
+  const page = await wait(async () => desktop.windows().find(value => value.url() === 'ada://app/index.html') ?? null);
+  await page.locator('#input').waitFor({ state: 'attached', timeout: 30_000 });
   const placeholder = await page.locator('#input').getAttribute('placeholder');
   checks[1] = { id: 'desktop-change', passed: placeholder === expected.placeholder, detail: `Observed native input placeholder ${JSON.stringify(placeholder)}.` };
   artifacts.push({ name: 'native-observation', value: { health: { selfChangeAcceptance: health.selfChangeAcceptance ?? null }, placeholder,

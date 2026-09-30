@@ -103,6 +103,7 @@ async function runPhase(root: string, phase: number): Promise<Phase> {
   const baseline = await candidates.evaluate(proposalId, randomUUID(), 'baseline', signal, authorize);
   assert.equal(baseline.outcome, 'failed', JSON.stringify(baseline));
   assert.equal(baseline.checks.find(check => check.id === 'native-build')?.passed, true, JSON.stringify(baseline));
+  assert.ok(baseline.artifacts.some(artifact => artifact.name === 'native-observation'), 'The baseline must observe the native desktop, not fail because observation was unavailable.');
   const renderer = join(prepared.candidate, 'apps/desktop/src/renderer/main.tsx');
   const oldRenderer = await readFile(renderer, 'utf8'); assert.match(oldRenderer, /placeholder="Message Ada[^"\r\n]*"/);
   await writeFile(renderer, oldRenderer.replace(/placeholder="Message Ada[^"\r\n]*"/, `placeholder="${placeholder}"`));
@@ -131,7 +132,9 @@ async function runPhase(root: string, phase: number): Promise<Phase> {
   const { _electron, chromium } = createRequire(join(checkout, 'package.json'))('playwright') as typeof import('playwright');
   const desktop = await _electron.launch({ executablePath: join(app, 'Ada.exe'), env: { ...processEnvironment(data), ADA_DATA_DIR: data } });
   try {
-    const page = await desktop.firstWindow(); await page.locator('#input').waitFor({ state: 'attached', timeout: 30_000 });
+    await desktop.firstWindow();
+    const page = await wait(async () => desktop.windows().find(value => value.url() === 'ada://app/index.html') ?? null, 'Initial installed composer document.');
+    await page.locator('#input').waitFor({ state: 'attached', timeout: 30_000 });
     const originalPid = desktop.process().pid;
     const expected = (await state.selection())?.current ?? null, requestId = randomUUID();
     console.log(`Phase ${phase}: adopting through the real coordinator and open desktop handoff.`);
@@ -148,7 +151,7 @@ async function runPhase(root: string, phase: number): Promise<Phase> {
     await wait(async () => fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1000) }).then(value => value.ok, () => false), 'Isolated adopted Electron observation.');
     const observed = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
     try {
-      const nativePage = await wait(async () => observed.contexts().flatMap(context => context.pages()).find(value => value.url().includes('ada://app/index.html')) ?? null, 'Adopted renderer document.');
+      const nativePage = await wait(async () => observed.contexts().flatMap(context => context.pages()).find(value => value.url() === 'ada://app/index.html') ?? null, 'Adopted renderer document.');
       assert.equal(await nativePage.locator('#input').getAttribute('placeholder'), placeholder);
       const health = await request(data, '/v1/health'); assert.equal(health.selfChangeAcceptance, marker);
       await mkdir(join(root, 'screenshots'), { recursive: true }); await nativePage.screenshot({ path: join(root, 'screenshots', `adopted-${phase}.png`) });
@@ -202,7 +205,7 @@ async function main() {
     const { chromium } = createRequire(join(data, 'development/checkout/package.json'))('playwright') as typeof import('playwright');
     const browser = await chromium.connectOverCDP(`http://127.0.0.1:${first.port}`);
     try {
-      const page = await wait(async () => browser.contexts().flatMap(context => context.pages()).find(value => value.url().includes('ada://app/index.html')) ?? null, 'Cold restarted desktop document.');
+      const page = await wait(async () => browser.contexts().flatMap(context => context.pages()).find(value => value.url() === 'ada://app/index.html') ?? null, 'Cold restarted desktop document.');
       assert.equal(await page.locator('#input').getAttribute('placeholder'), 'Message Ada acceptance 1…');
     } finally { await browser.close(); }
     await stopRuntime(root, data); launch.kill();
