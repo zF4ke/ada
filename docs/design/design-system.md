@@ -232,6 +232,8 @@ Center the complete setup group below the title bar with at least 24px at its to
 
 Setup stages the new application under `%LOCALAPPDATA%\Ada`, then swaps the app directory. It keeps owner data outside the app directory, checks for a running installed Ada, and requests a graceful server shutdown. Progress follows actual copied bytes. Success offers to open Ada.
 
+Register setup's handlers before loading its renderer. Keep role controls and installation disabled until existing component choices are read. A failed lookup offers to retry that lookup, without installing assumed choices. The completion action must name the application it opens.
+
 Older servers without a shutdown endpoint get a short recovery instruction. If that server runs outside the app folder, Setup can finish installing and ask for a Windows restart before Ada opens. The Setup executable uses a separate multiresolution icon with a small download mark; the app keeps its original icon.
 
 Removing the previous app folder happens after the new app and Windows shortcuts are ready. A locked old file may leave a backup folder behind, but Setup still shows success because the installed version works. A cleanup process from the installed package retries after Setup exits. Ada starts it again on the next app launch if the backup remains. It accepts only installer-owned `app.previous-<pid>` folders under the local Ada data directory, skips paths used by a running process, and never touches notes or task data.

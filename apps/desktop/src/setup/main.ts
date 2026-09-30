@@ -29,8 +29,6 @@ export async function openSetup() {
   view.setMenu(null);
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   view.webContents.on('will-navigate', event => event.preventDefault());
-  await view.loadFile(join(__dirname, 'setup', 'index.html'), { query: { version } });
-  if (process.env.ADA_SETUP_TEST !== '1') view.show();
   let working = false;
   let installed = false;
   let target = '';
@@ -83,7 +81,7 @@ export async function openSetup() {
       }
       await startBackupCleanup(join(target, 'Ada.exe'), data).catch(error => console.warn('Ada backup cleanup could not start:', error));
       view.webContents.send('setup:progress', { percent: 100, label: 'Ada is ready' });
-      return { ok: true, restartRequired: result.restartRequired };
+      return { ok: true, restartRequired: result.restartRequired, components: result.components };
     } catch (error) {
       console.error('Ada setup:', error);
       const message = error instanceof Error ? error.message : 'Installation failed.';
@@ -91,6 +89,8 @@ export async function openSetup() {
       return { ok: false, error: copyError ? "Ada's files could not be copied. Download Setup again and retry." : message };
     } finally { working = false; }
   });
+  await view.loadFile(join(__dirname, 'setup', 'index.html'), { query: { version } });
+  if (process.env.ADA_SETUP_TEST !== '1') view.show();
   app.on('window-all-closed', () => app.quit());
   app.once('will-quit', () => { void rm(setupData, { recursive: true, force: true }).catch(() => {}); });
 }
