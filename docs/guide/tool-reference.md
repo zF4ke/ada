@@ -2826,7 +2826,7 @@ Send a short observation to your parent, direct child, or sibling through the pa
 
 Tool: `stage_engine_change`
 
-Stage an evaluated complete Windows package including Node, Electron and launchers. packagePath is the portable package root relative to the candidate. Checks exact files and both executable identities using disposable storage. Does not deploy. Run alone.
+Stage an evaluated complete Windows package including Node, Electron and launchers. packagePath is the portable package root relative to the candidate. Supply commitMessage with a concise subject and useful body describing the actual evaluated edits. Qualification records changed files, checks and proposal/evaluation traceability. Older callers can omit it for a descriptive fallback. Checks exact files and both executable identities using disposable storage. Does not deploy. Run alone.
 
 <details><summary>Exact input schema</summary>
 
@@ -2843,6 +2843,28 @@ Stage an evaluated complete Windows package including Node, Electron and launche
       "type": "string",
       "minLength": 1,
       "maxLength": 4000
+    },
+    "commitMessage": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 16000
+        }
+      },
+      "required": [
+        "subject",
+        "body"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [
@@ -2859,7 +2881,7 @@ Stage an evaluated complete Windows package including Node, Electron and launche
 
 Tool: `stage_self_change`
 
-Verify that the current candidate still matches its passing evaluation and packaged build, then retain an immutable runtime release. packagePath is the packaged resources/server folder relative to the candidate worktree. Does not activate it. Run alone.
+Verify the passing candidate and packaged build, then retain an immutable runtime release. packagePath is the packaged resources/server folder relative to the candidate. Supply commitMessage with a concise subject and a useful body describing the actual evaluated edits. Qualification records changed files, checks and proposal/evaluation traceability. Older callers can omit it for a descriptive fallback. Does not activate it. Run alone.
 
 <details><summary>Exact input schema</summary>
 
@@ -2876,6 +2898,28 @@ Verify that the current candidate still matches its passing evaluation and packa
       "type": "string",
       "minLength": 1,
       "maxLength": 4000
+    },
+    "commitMessage": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 16000
+        }
+      },
+      "required": [
+        "subject",
+        "body"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

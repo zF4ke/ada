@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { access, lstat, mkdir, open, readFile, readdir, realpath } from 'node:fs/promises';
-import { delimiter, join, resolve } from 'node:path';
-import type { ChangeCriteria, ChangeEvaluation, ChangeObservation, ChangeProposal } from '../../../../packages/protocol/src/self-change.ts';
+import { basename, delimiter, join, resolve } from 'node:path';
+import type { ChangeCommitMessage, ChangeCriteria, ChangeEvaluation, ChangeObservation, ChangeProposal } from '../../../../packages/protocol/src/self-change.ts';
 import { WindowsProcess, processEnvironment, type ProcessOutcome } from '../work/process.ts';
 import { WorkspaceFiles } from '../work/files.ts';
 import { requireCurrentBase, runningSource } from './base.ts';
@@ -9,6 +9,25 @@ import { buildIdentity } from '../build-identity.ts';
 
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+function authoredCommit(value?: ChangeCommitMessage | null): ChangeCommitMessage | null {
+  if (value === undefined || value === null) return null;
+  if (!value || typeof value.subject !== 'string' || typeof value.body !== 'string') throw new Error('Supply a commit subject and body describing the evaluated edits.');
+  if (!value.subject.isWellFormed() || !value.body.isWellFormed()) throw new Error('The commit subject and body must contain well-formed Unicode text.');
+  const subject = value.subject.trim().replace(/[ \t]+/g, ' '), body = value.body.replace(/\r\n?/g, '\n').split('\n').map(line => line.trimEnd()).join('\n').trim();
+  if (!subject || /[\r\n\u2028\u2029\u0000-\u001f\u007f]/.test(subject) || Array.from(subject).length > 120 || uuid.test(subject) || /^Ada change\s+[a-f0-9-]{36}$/i.test(subject)) throw new Error('Write a concise, single-line commit subject describing the change, rather than a change UUID.');
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(body) || Array.from(body).length > 16000) throw new Error('The commit body must be ordinary text of at most 16000 characters.');
+  return { subject, body };
+}
+function commitText(authored: ChangeCommitMessage | null, proposal: ChangeProposal, evaluation: ChangeEvaluation, paths: string[]) {
+  const shorten = (value: string, length: number) => Array.from(value).length > length ? Array.from(value).slice(0, length - 3).join('') + '...' : value;
+  const behavior = proposal.affectedBehavior[0]?.replace(/\s+/g, ' ').trim().toLowerCase();
+  const file = shorten(basename(paths[0]!), 45), others = paths.length > 1 ? ` and ${paths.length - 1} other file${paths.length === 2 ? '' : 's'}` : '';
+  const fallback = behavior ? `Update ${shorten(behavior, 120 - Array.from(file + others).length - 11)} in ${file}${others}` : `Update ${file}${others}`;
+  const subject = authored?.subject ?? fallback;
+  const body = authored?.body || proposal.benefit.trim();
+  const checks = evaluation.checks.map(check => `- ${check.id}: ${check.passed ? 'passed' : 'failed'}. ${check.detail}`).join('\n');
+  return `${subject}\n\n${body}\n\nChanged files:\n${paths.map(path => '- ' + path).join('\n')}\n\nEvaluation:\n${checks}\n\nAda-Change: ${proposal.id}\nAda-Task: ${proposal.taskId}\nAda-Evaluation: ${evaluation.id}\nAda-Evaluator: ${evaluation.evaluatorHash}\nAda-Source: ${evaluation.sourceHash}\nAda-Baseline: ${proposal.baselineCommit}\n`;
+}
 export class ChangeExecutionError extends Error {
   constructor(message: string, readonly released: boolean, readonly execution?: Pick<ProcessOutcome, 'outcome' | 'started' | 'exitCode' | 'outputBytes' | 'truncated'>) { super(message); }
 }
@@ -128,7 +147,8 @@ export class ChangeCandidates {
     }
     return { entries, hash: hash(JSON.stringify(entries)) };
   }
-  async qualify(id: string, signal: AbortSignal, authorize: () => Promise<boolean>) {
+  async qualify(id: string, signal: AbortSignal, authorize: () => Promise<boolean>, commitMessage?: ChangeCommitMessage | null) {
+    const authored = authoredCommit(commitMessage);
     const retained = await this.inspect(id), candidate = retained.evaluations.filter(item => item.side === 'candidate').at(-1);
     if (!retained.evaluations.some(item => item.side === 'baseline' && item.checks.length === retained.proposal.criteria.length) ||
         !candidate || candidate.outcome !== 'passed' || !candidate.released) throw new Error('Compare the original baseline and a passing candidate before staging a release.');
@@ -137,7 +157,10 @@ export class ChangeCandidates {
     const workspace = join(retained.proposal.workspace, 'candidate');
     if (await this.git(workspace, ['status', '--porcelain'], signal, authorize)) {
       await this.git(workspace, ['add', '--all'], signal, authorize);
-      await this.git(workspace, ['-c', 'user.name=Ada', '-c', 'user.email=ada@localhost', 'commit', '-m', `Ada change ${id}`], signal, authorize);
+      const paths = (await this.git(workspace, ['diff', '--cached', '--name-only', '-z'], signal, authorize, undefined, true)).split('\0').filter(Boolean);
+      if (!paths.length) throw new Error('The candidate changed while preparing its commit. Evaluate it again.');
+      await this.git(workspace, ['-c', 'user.name=Ada', '-c', 'user.email=ada@localhost', 'commit', '--cleanup=verbatim', '--file=-'], signal, authorize,
+        Buffer.from(commitText(authored, retained.proposal, candidate, paths), 'utf8'));
     }
     const build = createHash('sha256');
     for (const entry of source.entries.filter(entry => /^(apps\/|packages\/|resources\/|scripts\/|package(?:-lock)?\.json$|tsconfig\.json$)/.test(entry.path))) {

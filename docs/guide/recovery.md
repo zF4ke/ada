@@ -2,7 +2,7 @@
 
 [Guide index](../../README.md) | [Recovery diagram](../architecture/system-map.md#recovery-and-self-change)
 
-A checkpoint is a verified local snapshot. Restoring it does not mean replacing current life with the past. Newer notes, explicit Stops, deletions and known external effects must survive.
+A checkpoint is a verified local snapshot. Restoration preserves newer notes, explicit Stops, deletions and observed external effects.
 
 ## Recovery view
 
@@ -38,7 +38,9 @@ A request to deploy is not evidence of deployment. The accepted package identity
 
 Every new candidate records the runtime and engine it started from. The packaged release retains that base and its final source commit. Staging, request admission and the host's final activation check reject candidates whose base changed. Updating the expected release ID cannot make a stale candidate current. Explicit restoration still selects a previous version.
 
-When two update tasks overlap, `rebase_self_change` copies one task's evaluated edits onto the current source in new worktrees. It retains the original proposal and evaluator, returns conflicts for Ada to resolve, and requires fresh evaluation and packaging. Ada continues that work without asking the owner to resubmit the task. This preserves the active source as the starting point; behavioral tests still need to catch accidental removals made by the edits themselves.
+Ada supplies commit subjects and bodies describing its evaluated edits. Git history retains changed paths, checks and proposal, task, evaluator, evaluation, source and baseline IDs. Older callers get a behavior and file based description. Staging retries preserve existing commits. Older history is unchanged.
+
+When updates overlap, `rebase_self_change` copies evaluated edits onto the current source in new worktrees. It retains the proposal and evaluator, returns conflicts to Ada, and requires fresh evaluation and packaging. Ada continues without asking you to resubmit. Tests must still catch accidental removals in the edits.
 
 Ada's system instructions are prompt files bundled into the server. A self-change can edit them, but the new text reaches later model calls only after Ada builds and adopts that version. A new direct tool call also needs a schema, validation and dispatch code in the adopted runtime. Verified toolkit programs add actions through `toolkit_action` without changing the core tool list. The task workspace starts empty and holds evaluators and output files.
 
@@ -48,7 +50,7 @@ Server installations include a source snapshot with Git history for its exact co
 
 The source and tools remain outside the replaceable app folder. New installed commits enter the existing Git repository without resetting its branch or removing candidate worktrees. Each evaluated release ships its qualified source commit. Ada creates changes from the running release's commit, regardless of the checkout's current branch.
 
-The 0.6.0 source snapshot used 91 MiB before installer compression. Git and npm occupied 42 MiB compressed, then about 193 MiB when unpacked outside the app folder. The exact source size varies with each release. First self-change verifies and unpacks the tools; later tasks verify and reuse them. Ada uses the server's existing Node executable. The source includes documentation and Git objects for its exact commit.
+The 0.6.1 installer is about 201 MB. Removing generated documentation reduced the source payload from 91 MiB to about 15 MiB. It includes Markdown guides and Git objects for its exact commit. Git and npm occupy 42 MiB compressed, then 193 MiB unpacked. First self-change verifies and unpacks them; later tasks verify and reuse them with the server's existing Node. Sizes vary with each release.
 
 The current project's installed dependencies use another 589 MiB per worktree. Run `node scripts/install-dependencies.mjs` in each baseline or candidate. It installs the locked packages and runs dependency and project setup scripts. The locked better-sqlite3 13.0.3 package already includes an official Windows binding, so Ada skips its unnecessary implicit source compilation. Ordinary changes do not need Python or Visual Studio build tools.
 

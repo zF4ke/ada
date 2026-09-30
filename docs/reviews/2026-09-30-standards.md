@@ -29,3 +29,9 @@ No unresolved blocker remains in the reviewed scope. Privacy requirements follow
 - **P3, design requirement:** legacy errors now use `InlineNotice` (`renderer/conversation.tsx:18`, `share-companion.tsx:36`, `devices.tsx:126`), satisfying design-system § Errors.
 
 **Judgment call:** task-source ownership and exposure conventions are scattered among producers, coordinator branches and erasure lists. A shared explicit ownership contract would reduce the same privacy omissions; this is possible Shotgun Surgery, not a separate hard violation.
+
+## Focused follow-up, readable self-change commits
+
+Reviewed the changes against `464a925` across candidate qualification, both release paths, tool schemas/dispatch, protocol, prompts and tests. No documented violation or new smell judgment remains.
+
+**P3, resolved:** malformed Unicode in authored messages became replacement characters in Git history. `self-change/candidates.ts:15` now rejects it before staging. The original independent probe confirms rejection in subject/body with unchanged HEAD/index. Six fresh in-memory bundled real-Git tests passed, including literal emoji, shell text, descriptive legacy fallback and retry preservation. Qualification source rechecks remain intact; no native helper or production code was changed by this reviewer.

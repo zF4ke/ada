@@ -4,6 +4,7 @@ import { KnowledgeAssets } from '../knowledge/assets.ts';
 import { persistenceDetail, type Persistence } from '../persistence.ts';
 import type { ImportRequest } from '../knowledge/import-store.ts';
 import type { TaskClaim } from '../../../../packages/protocol/src/work.ts';
+import type { ChangeCommitMessage } from '../../../../packages/protocol/src/self-change.ts';
 import Ajv from 'ajv';
 import { join, basename, extname } from 'node:path';
 import { WorkspaceFiles, type FileReference } from './files.ts';
@@ -215,8 +216,8 @@ export class LocalTools {
         if (name === 'prepare_self_change') return { outcome: 'succeeded', released: true, value: await candidates.create(taskId, attemptId, args as Parameters<ChangeCandidates['create']>[2], signal, authorizeResume) };
         if (name === 'rebase_self_change') return { outcome: 'succeeded', released: true, value: await candidates.rebase(taskId, attemptId, args.id as string, signal, authorizeResume) };
         if (name === 'inspect_self_change') return { outcome: 'succeeded', released: true, value: await candidates.inspect(args.id as string) };
-        if (name === 'stage_self_change') return { outcome: 'succeeded', released: true, value: await new RuntimeReleases(this.directory).stage(args.id as string, attemptId, args.packagePath as string, signal, authorizeResume) };
-        if (name === 'stage_engine_change') return { outcome: 'succeeded', released: true, value: await new EnginePackages(this.directory, this.processes).stage(args.id as string, attemptId, args.packagePath as string, signal, authorizeResume) };
+        if (name === 'stage_self_change') return { outcome: 'succeeded', released: true, value: await new RuntimeReleases(this.directory).stage(args.id as string, attemptId, args.packagePath as string, signal, authorizeResume, args.commitMessage as ChangeCommitMessage | null | undefined) };
+        if (name === 'stage_engine_change') return { outcome: 'succeeded', released: true, value: await new EnginePackages(this.directory, this.processes).stage(args.id as string, attemptId, args.packagePath as string, signal, authorizeResume, args.commitMessage as ChangeCommitMessage | null | undefined) };
         if (name === 'request_engine_change') {
           if (args.target) await new EnginePackages(this.directory).verify(args.target as { id: string; hash: string }, signal);
           if (!await authorizeResume()) throw new Error('Stopped before requesting the engine change.');

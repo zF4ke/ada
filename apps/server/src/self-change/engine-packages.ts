@@ -3,7 +3,7 @@ import * as nodeFiles from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { BuildIdentity } from '../../../../packages/protocol/src/recovery.ts';
-import type { ChangeBase, ReleaseReference } from '../../../../packages/protocol/src/self-change.ts';
+import type { ChangeBase, ChangeCommitMessage, ReleaseReference } from '../../../../packages/protocol/src/self-change.ts';
 import { requireCurrentBase } from './base.ts';
 import { ChangeCandidates, ChangeExecutionError } from './candidates.ts';
 import { WindowsProcess, processEnvironment } from '../work/process.ts';
@@ -63,8 +63,8 @@ export class EnginePackages {
     if (!uuid.test(id)) throw new Error('Invalid engine release identity.');
     return resolve(this.directory, 'engine-releases', id);
   }
-  async stage(proposalId: string, id: string, packagePath: string, signal: AbortSignal, authorize: () => Promise<boolean>) {
-    const candidates = new ChangeCandidates(this.directory, this.processes), qualified = await candidates.qualify(proposalId, signal, authorize);
+  async stage(proposalId: string, id: string, packagePath: string, signal: AbortSignal, authorize: () => Promise<boolean>, commitMessage?: ChangeCommitMessage | null) {
+    const candidates = new ChangeCandidates(this.directory, this.processes), qualified = await candidates.qualify(proposalId, signal, authorize, commitMessage);
     await requireCurrentBase(this.directory, qualified.proposal.base);
     const candidate = await realpath(join(qualified.proposal.workspace, 'candidate'));
     const source = await realpath(resolve(candidate, packagePath)), inside = relative(candidate, source);

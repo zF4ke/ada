@@ -2,7 +2,7 @@
 
 ## Current checks
 
-The final 0.6.1 source run on 30 September 2026 passed all 447 tests, including native Windows input and interrupted toolkit recovery. Typecheck and build passed. Independent Standards and Spec reviews covered the entire codebase and found no unresolved blocking source defects after corrections. Their [reports](review.md) record coverage and limits. Source tests and the Windows fixtures below establish specific behavior; physical-PC and live-model acceptance remain separate.
+The integrated 0.6.1 source run on 30 September 2026 passed all 452 tests, including native Windows input and interrupted toolkit recovery. After a Unicode validation correction, all six commit-history regressions passed against fresh real Git repositories. Typecheck and build passed. Independent Standards and Spec reviews covered the entire codebase and found no unresolved blocking source defects after corrections. Their [reports](review.md) record coverage and limits. Source tests and the Windows fixtures below establish specific behavior; physical-PC and live-model acceptance remain separate.
 
 | Area | Evidence |
 | --- | --- |
@@ -19,7 +19,7 @@ The final 0.6.1 source run on 30 September 2026 passed all 447 tests, including 
 | Task transport | Authenticated HTTP and SSE tests retain questions, controls, results and timers without shipping private model histories. A 1,000-task fixture stays below 1 MB. |
 | Installed skills | Thirteen current-source tests cover conventional roots, linked installs, duplicate names, UTF-8 paging, manifest changes during reads and cancellation during discovery. Independent Standards and Spec reviews passed. |
 | Toolkit erasure | Actual child-coordinator exit and next-coordinator startup tests remove interrupted private copies only after confirmed native job release. Uncertain application outcomes remain uncertain. See [ownership and cleanup](../testing/toolkit-erasure.md). |
-| Self-change | Candidate evaluation, source identity, stale adoption rejection, rebase and schema reversal have source tests. Full installed-source acceptance has its own [runner](../testing/installed-self-change.md). |
+| Self-change | Candidate evaluation, source identity, stale adoption rejection, rebase and schema reversal have source tests. Actual installed-source acceptance passed two successive changes, a cold restart, an installer upgrade and retained owner data on this Windows PC with no system Git or npm. Six real-Git regressions cover readable commit messages, literal UTF-8 text, malformed text rejection and older callers. See the [runner and scope](../testing/installed-self-change.md). |
 | Packaging | SQLite, vector search and multi-page PDF extraction passed against the pruned release package. Final installer roles and runtime adoption are checked against the release package. |
 | OpenCode boundary | Genuine 1.18.33 attempts exercised private read, bash, edit, webfetch and custom browser-tool dispatch. All were denied before effects. Normal responses, image reads, Ada proposals, continuation, cancellation and partial-process failure also passed. |
 | Provider accounting | One live OpenRouter request cost $0.0000022. Generation metadata returned 404, then two confirming 200 reports across persisted retry delays and database reopen. Accounting settled without another inference request. The crash window was simulated; the provider responses were real. |

@@ -1,4 +1,5 @@
 export type ChangeCriteria = { id: string; description: string; required: boolean };
+export type ChangeCommitMessage = { subject: string; body: string };
 export type ReleaseReference = { id: string; hash: string };
 export type ChangeBase = { runtime: ReleaseReference | null; engine: ReleaseReference | null; sourceHash: string };
 export type RuntimeSelection = { version: 1; current: ReleaseReference | null; previous: ReleaseReference | null; provisional: boolean; checkpointId: string; adoptedAt: string; recoveryReason?: string };

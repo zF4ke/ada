@@ -3,7 +3,7 @@ import { copyFile, link, lstat, mkdir, open, readFile, readdir, realpath, rename
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { BuildIdentity } from '../../../../packages/protocol/src/recovery.ts';
 import { ChangeCandidates } from './candidates.ts';
-import type { ChangeBase, ReleaseReference, RuntimeSelection, RuntimeSwitch } from '../../../../packages/protocol/src/self-change.ts';
+import type { ChangeBase, ChangeCommitMessage, ReleaseReference, RuntimeSelection, RuntimeSwitch } from '../../../../packages/protocol/src/self-change.ts';
 import { requireCurrentBase } from './base.ts';
 import { refreshSourcePackage } from './source-package.ts';
 import { WindowsProcess } from '../work/process.ts';
@@ -39,8 +39,8 @@ export class RuntimeReleases {
   private readonly root: string;
   constructor(private readonly directory: string) { this.root = resolve(directory, 'runtime-releases'); }
   private path(id: string) { if (!uuid.test(id)) throw new Error('Invalid runtime release.'); return join(this.root, id); }
-  async stage(proposalId: string, releaseId: string, packagePath: string, signal: AbortSignal, authorize: () => Promise<boolean>) {
-    const candidates = new ChangeCandidates(this.directory), qualified = await candidates.qualify(proposalId, signal, authorize);
+  async stage(proposalId: string, releaseId: string, packagePath: string, signal: AbortSignal, authorize: () => Promise<boolean>, commitMessage?: ChangeCommitMessage | null) {
+    const candidates = new ChangeCandidates(this.directory), qualified = await candidates.qualify(proposalId, signal, authorize, commitMessage);
     await requireCurrentBase(this.directory, qualified.proposal.base);
     const candidateRoot = await realpath(join(qualified.proposal.workspace, 'candidate')), source = await realpath(resolve(candidateRoot, packagePath));
     const within = relative(candidateRoot, source);

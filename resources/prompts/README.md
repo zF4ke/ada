@@ -5,6 +5,7 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 - `conversation.md` interprets incoming messages and defines when to reply, retain a note, or change work.
 - `identity.md` states Ada's origin and how prompt, tool, and runtime changes become active. Conversation and work share it.
 - `work.md` directs task execution and verification, including progressive reads of installed `SKILL.md` packages through `list_skills` and `read_skill`. Skill bodies are read when needed, rather than inserted into every model request.
+- `self-change.md` defines evaluated source changes, readable commit messages and verified runtime adoption.
 - `toolkit-development.md` defines how task-built programs expose state, actions, and verification checks.
 - `context-handoff.md` requests a task handoff when working history approaches the selected route's context window.
 - `knowledge.md` explains how task context is selected and revised.
