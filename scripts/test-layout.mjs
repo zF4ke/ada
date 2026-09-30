@@ -83,7 +83,7 @@ const server = createServer((request, response) => {
   if (path === '/v1/events') { response.writeHead(200, { 'Content-Type': 'text/event-stream' }); response.write(': ready\n\n'); eventClients.add(response); response.on('close', () => eventClients.delete(response)); return; }
   response.setHeader('Content-Type', 'application/json');
   if (path === '/v1/health') response.end(JSON.stringify({ version: 1, instanceId }));
-  else if (path === '/v1/conversation') response.end(JSON.stringify(conversation));
+  else if (path === '/v1/conversation' || path === '/v1/conversation/page') response.end(JSON.stringify(conversation));
   else if (path === '/v1/tasks/command' && process.argv.includes('--questions')) {
     let body = ''; request.on('data', chunk => { body += chunk; });
     request.on('end', () => {
@@ -191,7 +191,8 @@ const server = createServer((request, response) => {
     models: [{ model: 'z-ai/glm-5.3-flash', kind: 'chat', total: { usd: 1.26, requests: 25, known: 23, unknown: 1, pending: 1 } },
       { model: 'openai/text-embedding-3-small', kind: 'embedding', total: { usd: .00423, requests: 8, known: 8, unknown: 0, pending: 0 } },
       { model, kind: 'chat', total: { usd: 0, requests: 2, known: 2, unknown: 0, pending: 0 } }] }));
-  else if (modelsAvailable && (path === '/v1/models' || path === '/v1/models/refresh')) response.end(JSON.stringify(modelState));
+  else if (path === '/v1/models') response.end(JSON.stringify(modelState));
+  else if (modelsAvailable && path === '/v1/models/refresh') response.end(JSON.stringify(modelState));
   else if (modelsAvailable && path === '/v1/models/configuration') {
     let body = ''; request.on('data', chunk => { body += chunk; });
     request.on('end', () => { modelState.configuration = JSON.parse(body); response.end(JSON.stringify(modelState)); });
@@ -366,6 +367,8 @@ try {
     assert.ok(await page.evaluate(() => { const view = document.querySelector('.conversation'); return view.scrollHeight - view.scrollTop - view.clientHeight <= 1; }),
       'Thinking appearing on the latest message keeps the conversation at the bottom');
   } else {
+  await page.waitForFunction(() => !document.querySelector('.model-trigger')?.disabled);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   const opening = await page.evaluate(async () => {
     document.querySelector('.model-trigger').click();
     const frames = [];

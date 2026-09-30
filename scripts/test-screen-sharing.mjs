@@ -20,7 +20,7 @@ const server = createServer(async (request, response) => {
   const answer = value => { if (!response.destroyed) response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(value)); };
   try {
     if (url.pathname === '/v1/health') return answer({ version: 1, instanceId });
-    if (url.pathname === '/v1/conversation') return answer({ version: 1, sequence: messages.length, messages });
+    if (url.pathname === '/v1/conversation' || url.pathname === '/v1/conversation/page') return answer({ version: 1, sequence: messages.length, messages });
     if (url.pathname === '/v1/events') { response.writeHead(200, { 'Content-Type': 'text/event-stream' }); response.write(': ready\n\n'); return; }
     if (url.pathname === '/v1/screen/next') {
       const controller = new AbortController(); response.once('close', () => controller.abort());
