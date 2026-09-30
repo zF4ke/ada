@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile, readFile, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, dirname } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { sourceCheckout } from '../apps/server/src/self-change/source-checkout.ts';
@@ -27,6 +27,16 @@ test('bundled source preserves clean mixed line endings without a false dirty ch
     assert.equal(manifest.dirty, false); assert.equal(manifest.commit, commit);
     const status = await run('git', ['status', '--porcelain'], { cwd: join(destination, 'checkout'), windowsHide: true });
     assert.equal(status.stdout.trim(), '');
+    const installed = join(directory, 'installed');
+    for (const file of manifest.files) {
+      const target = join(installed, file.path);
+      await mkdir(dirname(target), { recursive: true });
+      await copyFile(join(destination, 'checkout', file.path), target);
+    }
+    const installedCommit = await run('git', ['rev-parse', 'HEAD'], { cwd: installed, windowsHide: true });
+    assert.equal(installedCommit.stdout.trim(), commit, 'The installed file inventory must retain a usable Git checkout.');
+    const installedStatus = await run('git', ['status', '--porcelain'], { cwd: installed, windowsHide: true });
+    assert.equal(installedStatus.stdout.trim(), '');
     await writeFile(join(repository, 'mixed.txt'), 'actual change\n');
     await assert.rejects(run(process.execPath, [resolve('scripts/bundle-source.mjs'), repository, commit, join(directory, 'rejected')], { windowsHide: true }), /Commit the source/);
   } finally { await rm(directory, { recursive: true, force: true }); }

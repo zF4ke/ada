@@ -43,6 +43,9 @@ export async function bundleSource(repository, commit, destination, { allowDirty
     await git('init'); await git('config', 'core.autocrlf', autocrlf); await git('config', 'core.eol', eol);
     await git('fetch', '--depth=1', '--no-tags', resolve(repository), commit);
     await git('checkout', '--detach', 'FETCH_HEAD');
+    // File-based installation omits empty directories. Keep refs present so the
+    // detached checkout remains a valid Git repository after installation.
+    await git('update-ref', 'refs/ada/bundled-source', commit);
     await rm(join(checkout, '.git', 'FETCH_HEAD'), { force: true });
     await rm(join(checkout, '.git', 'logs'), { recursive: true, force: true });
     // Retain the evaluated working bytes, including their original line endings.
