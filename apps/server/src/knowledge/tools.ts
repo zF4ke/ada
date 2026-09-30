@@ -1,5 +1,5 @@
 import type { ToolSchema } from '../models/request.ts';
-import { knowledgeDecisionSchema, knowledgeDecisionReviewSchema } from './activation.ts';
+import { knowledgeDecisionSchema, knowledgeDecisionReviewSchema, knowledgeDecisionSelectionSchema } from './activation.ts';
 import { knowledgeRevisionSchema } from './content.ts';
 import { consolidationSchema } from './consolidation.ts';
 import type { KnowledgeOffer } from '../../../../packages/protocol/src/activation.ts';
@@ -24,8 +24,13 @@ export const contextToolNames = new Set(knowledgeTools.map(tool => tool.function
 export function knowledgeToolsForOffer(offer: KnowledgeOffer | undefined): ToolSchema[] {
   if (!offer) return knowledgeTools;
   const sequences = offer.changes.map(change => change.sequence), reviews = knowledgeDecisionReviewSchema;
+  const unavailable = [...new Set([...offer.candidates.guidance, ...offer.candidates.candidates].filter(candidate => candidate.record.needsReview).map(candidate => candidate.record.recordId))];
   return knowledgeTools.map(tool => tool.function.name !== 'select_knowledge' ? tool : { ...tool, function: { ...tool.function, parameters: {
-    ...knowledgeDecisionSchema, properties: { ...knowledgeDecisionSchema.properties, offerId: { type: 'string', const: offer.id }, reviews: {
+    ...knowledgeDecisionSchema, properties: { ...knowledgeDecisionSchema.properties, offerId: { type: 'string', const: offer.id }, selections: {
+      ...knowledgeDecisionSelectionSchema,
+      description: 'Select current records that do not need processing review. Stale interpretations remain inspectable: exclude them, select their original sources, inspect_knowledge_processing, then revise_knowledge with processing receipts. Inspection does not require selecting stale material.',
+      ...(unavailable.length ? { items: { ...knowledgeDecisionSelectionSchema.items, not: { properties: { recordId: { enum: unavailable } } } } } : {}),
+    }, reviews: {
       ...reviews, minItems: sequences.length, maxItems: sequences.length,
       ...(sequences.length ? { items: { ...reviews.items, properties: { ...reviews.items.properties, sequence: { type: 'integer', enum: sequences } } } } : {}),
     } },

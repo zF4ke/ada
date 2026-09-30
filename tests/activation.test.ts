@@ -52,8 +52,9 @@ test('unprocessed imports remain usable as sources while stale interpretations s
       links: [{ role: 'derived_from', recordId: original.recordId, revisionId: original.revisionId }] }] })[0]!;
     f.store.knowledge.capture({ ...request, id: randomUUID(), baseRevisionId: original.revisionId, source: { ...request.source, text: 'The report now uses annual totals.' } });
     const changed = f.store.context.offer(claim.taskId, claim.revision, { text: 'report', directIds: [derived.recordId] });
-    const reviewed = f.store.context.accept(claim.taskId, select(changed));
-    assert.throws(() => f.store.context.assert(claim.taskId, reviewed.id), /evidence changed/);
+    assert.throws(() => f.store.context.accept(claim.taskId, select(changed)), /needs processing review/);
+    const inspected = f.store.knowledge.inspect(derived.recordId)!;
+    assert.equal(inspected.needsReview, true);
     assert.equal(f.store.knowledge.inspect(derived.recordId)?.needsReview, true, 'Task relevance review cannot certify a stale interpretation.');
   } finally { await f.close(); }
 });

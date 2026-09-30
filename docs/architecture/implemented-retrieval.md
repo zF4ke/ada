@@ -50,6 +50,8 @@ Change review advances through bounded batches while retaining unchanged selecte
 
 Selection schemas restrict offer identity and review sequences to the actual offered changes. An empty change list requires an empty review list. Correction errors list expected and received sequences so record revision sequences cannot be mistaken for review requests. Persistence still enforces the complete decision, eligibility and intent checks.
 
+Pending interpretation reviews also restrict actionable selection. Stale records remain available to inspection tools, but the selection schema and persistence reject using them as current guidance. The model can inspect pending processing before selecting context, exclude the stale interpretation, select current original evidence and repair the interpretation with its processing receipts. This avoids committing a nominally ready activation that fails every subsequent dispatch check. External effects still require current selected evidence at admission and dispatch.
+
 ## Current checks
 
 Tests exercise rare instructions outside lexical candidate limits, qualifications, shared evidence, obsolete FTS rows, validity windows, inaccessible evidence, incompatible generations, vector magnitudes, input hashes, and explicit versus inferred scope. Activation tests cover atomic review, unresolved relevance, task ownership, newer controls, duplicate decisions, inaccessible cached offers, and bounded catch-up. A real task fixture injects an owner correction after inference and verifies that the old file write never dispatches and the final artifact uses the corrected value. These checks do not establish live relevance judgments or long-history instruction recall.

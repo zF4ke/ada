@@ -15,8 +15,9 @@ import { sourcePassages } from './passages.ts';
 const text = { type: 'string', minLength: 1, maxLength: 64_000 };
 const shape = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
 export const knowledgeDecisionReviewSchema = { type: 'array', items: shape({ sequence: { type: 'integer', minimum: 1 }, disposition: { enum: ['applicable', 'irrelevant', 'uncertain'] }, reason: text }) };
+export const knowledgeDecisionSelectionSchema = { type: 'array', items: shape({ recordId: text, revisionId: text, purpose: text }) };
 export const knowledgeDecisionSchema = shape({ offerId: text,
-  selections: { type: 'array', items: shape({ recordId: text, revisionId: text, purpose: text }) },
+  selections: knowledgeDecisionSelectionSchema,
   exclusions: { type: 'array', items: shape({ recordId: text, reason: text }) },
   reviews: knowledgeDecisionReviewSchema,
   gaps: { type: 'array', items: text },
@@ -131,6 +132,7 @@ export class KnowledgeContext {
       for (const item of decision.selections) {
         const candidate = available.get(item.recordId), current = this.knowledge.inspect(item.recordId);
         if (!candidate || candidate.record.revisionId !== item.revisionId || current?.revisionId !== item.revisionId || !eligible.has(item.recordId)) conflict('Selected knowledge changed or is unavailable.');
+        if (current?.needsReview) conflict(`Record ${item.recordId} needs processing review and cannot be actionable context yet. Use inspect_knowledge_processing and inspect its original evidence. Exclude this stale interpretation, select its current original sources, then use revise_knowledge with the exact processing reviews to repair it.`);
       }
       if (decision.exclusions.some(item => !available.has(item.recordId))) conflict('An exclusion refers to knowledge outside this offer.');
       for (const candidate of available.values()) {
@@ -165,7 +167,7 @@ export class KnowledgeContext {
     const offeredPassages = new Map([...(offer?.candidates?.guidance ?? []), ...(offer?.candidates?.candidates ?? [])].map(candidate => [candidate.record.revisionId, candidate.passages ?? []]));
     const passages = [...new Map([...records, ...evidence].filter(record => record.kind === 'source').map(record => [record.revisionId, record])).values()]
       .flatMap(record => sourcePassages(record, goal, citations, offeredPassages.get(record.revisionId) ?? []));
-    return { ...row, id, decision, records, evidence, passages, ready: records.length === decision.selections.length && !decision.reviews.some(review => review.disposition === 'uncertain') };
+    return { ...row, id, decision, records, evidence, passages, ready: records.length === decision.selections.length && !records.some(record => record.needsReview) && !decision.reviews.some(review => review.disposition === 'uncertain') };
   }
   current(taskId: string) {
     const row = this.db.prepare('SELECT activation_id AS id FROM active_knowledge WHERE task_id=?').get(taskId) as { id: string } | undefined;

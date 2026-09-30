@@ -1345,16 +1345,17 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 <p>Track specs and remaining work in GitHub Issues. Read <code>docs/agents/issue-tracker.md</code> before operations. Commit verified increments so changes can be reverted. A source-code revert is different from data restore or reversing an external action.</p>
 <h3 id="development--cut-a-versioned-release">Cut a versioned release</h3>
 <ol>
-<li>Set the version in <code>package.json</code> and record the change in the verification report.</li>
-<li>Run the full gate: <code>npm run typecheck</code>, <code>npm test</code>, <code>npm run test:desktop</code>, <code>npm run test:layout</code>.</li>
-<li>Run <code>npm run installer</code> (requires NSIS 3: <code>winget install NSIS.NSIS</code>). This rebuilds the package and produces unsigned <code>release/Ada-Setup-&lt;version&gt;.exe</code>.</li>
-<li>Test a fresh install and an uninstall on a spare data directory. Never test against owner data.</li>
-<li>Publish: <code>gh release create v&lt;version&gt; --title "Ada &lt;version&gt;" --notes "..." release/Ada-Setup-&lt;version&gt;.exe</code>.</li>
+<li>Set the version in <code>package.json</code> and the lockfile. Record the change in the verification report.</li>
+<li>Integrate every active adopted source commit into the release branch. The installer gate identifies missing commits and rejects a dirty checkout. See <a href="#recovery">self-change recovery</a>.</li>
+<li>Run <code>npm run typecheck</code>, <code>npm test</code>, <code>npm run test:desktop</code> and <code>npm run test:layout</code>. Commit the verified source and documentation.</li>
+<li>Run <code>npm run installer</code>. Install NSIS 3 with <code>winget install NSIS.NSIS</code> first if needed. This rebuilds from the committed source and produces unsigned <code>release/Ada-Setup-&lt;version&gt;.exe</code>.</li>
+<li>Test a fresh install, component updates and an uninstall on a spare data directory. Run the <a href="testing/installed-self-change.md">installed self-change check</a> against the same committed package. Keep acceptance data separate from owner data.</li>
+<li>Push the source and publish the installer with <code>gh release create v&lt;version&gt; --title "Ada &lt;version&gt;" --notes-file &lt;release-notes.md&gt; release/Ada-Setup-&lt;version&gt;.exe</code>.</li>
 </ol>
-<p>The Setup stops a running server gracefully before replacing files and refuses when the server is unresponsive, so an upgrade either completes or leaves the previous install untouched. Downgrades are reinstalls of an older Setup; a newer database may need its checkpoint to restore.</p></article>
+<p>Setup stops a running server gracefully before replacing files and refuses when it cannot stop safely. Updates preserve owner data and candidate history. Setup rejects a downgrade that would replace a newer installation. Use evaluated runtime restoration when returning to an earlier compatible runtime; a checkpoint is a separate recovery operation.</p></article>
 <article id="validation"><p class="chapter">Chapter 16</p><h2 id="validation--verification">Verification</h2>
 <h3 id="validation--current-checks">Current checks</h3>
-<p>The final 0.6.0 source run on 30 September 2026 passed all 382 tests, including the native Windows input test. Typecheck and build passed. Standards and specification reviews found no remaining blocking source defects after their corrections.</p>
+<p>The final 0.6.0 source run on 30 September 2026 passed all 384 tests, including the native Windows input test. Typecheck and build passed. Standards and specification reviews found no remaining blocking source defects after their corrections. Subsequent live checks exposed a stale-selection review loop; its repair has both activation and coordinator regression coverage.</p>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable reference table"><table>
 <thead>
 <tr>
@@ -1394,6 +1395,14 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 <tr>
 <td>Packaging</td>
 <td>SQLite, vector search and multi-page PDF extraction passed against the pruned trial package. Final installer roles and runtime adoption are checked against the release package.</td>
+</tr>
+<tr>
+<td>OpenCode boundary</td>
+<td>Genuine 1.18.33 attempts exercised private read, bash, edit, webfetch and custom browser-tool dispatch. All were denied before effects. Normal responses, image reads, Ada proposals, continuation, cancellation and partial-process failure also passed.</td>
+</tr>
+<tr>
+<td>Provider accounting</td>
+<td>One live OpenRouter request cost $0.0000022. Generation metadata returned 404, then two confirming 200 reports across persisted retry delays and database reopen. Accounting settled without another inference request. The crash window was simulated; the provider responses were real.</td>
 </tr>
 </tbody>
 </table></div>

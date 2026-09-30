@@ -2,7 +2,7 @@
 
 ## Current checks
 
-The final 0.6.0 source run on 30 September 2026 passed all 382 tests, including the native Windows input test. Typecheck and build passed. Standards and specification reviews found no remaining blocking source defects after their corrections.
+The final 0.6.0 source run on 30 September 2026 passed all 384 tests, including the native Windows input test. Typecheck and build passed. Standards and specification reviews found no remaining blocking source defects after their corrections. Subsequent live checks exposed a stale-selection review loop; its repair has both activation and coordinator regression coverage.
 
 | Area | Evidence |
 | --- | --- |
@@ -14,6 +14,8 @@ The final 0.6.0 source run on 30 September 2026 passed all 382 tests, including 
 | Model selection | Fresh GPT-6.1-Sol acting-model and separate-assembler trials passed six long-source cases. Luna exposed invalid-selection output during comparison; failed attempts remain recorded. No assembler change is inferred from these small samples. |
 | Self-change | Candidate evaluation, source identity, stale adoption rejection, rebase and schema reversal have source tests. Full installed-source acceptance has its own [runner](../testing/installed-self-change.md). |
 | Packaging | SQLite, vector search and multi-page PDF extraction passed against the pruned trial package. Final installer roles and runtime adoption are checked against the release package. |
+| OpenCode boundary | Genuine 1.18.33 attempts exercised private read, bash, edit, webfetch and custom browser-tool dispatch. All were denied before effects. Normal responses, image reads, Ada proposals, continuation, cancellation and partial-process failure also passed. |
+| Provider accounting | One live OpenRouter request cost $0.0000022. Generation metadata returned 404, then two confirming 200 reports across persisted retry delays and database reopen. Accounting settled without another inference request. The crash window was simulated; the provider responses were real. |
 
 Automated examples use disposable data. Screenshots in the README use example devices and records. Model outputs vary between runs; reported timings and token usage describe those runs.
 

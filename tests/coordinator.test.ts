@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, access, mkdir, writeFile, realpath } from 'node:
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import Database from 'better-sqlite3';
+import Ajv from 'ajv';
 import type { ModelAttempt } from '../packages/protocol/src/models.ts';
 import type { TaskCommand } from '../packages/protocol/src/work.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
@@ -44,6 +45,64 @@ async function fixture(respond: (request: Invocation, signal?: AbortSignal) => P
   } };
 }
 const start = (goal: string): TaskCommand => ({ commandId: randomUUID(), kind: 'start', taskId: randomUUID(), goal, model: 'fixture' });
+
+test('automatic review inspects processing before readiness and repairs stale context without external effects', async () => {
+  let attemptedStale = false, inspectedBeforeReady = false, staleId = '';
+  const f = await fixture(async request => {
+    const block = JSON.parse(request.messages.at(-1)!.content as string) as { knowledge: { knowledgeOffer?: KnowledgeOffer; activation?: { records: import('../packages/protocol/src/knowledge.ts').KnowledgeRevision[] } } };
+    const offer = block.knowledge.knowledgeOffer;
+    const outputs = request.messages.filter(message => message.role === 'tool').map(message => JSON.parse(message.content as string));
+    if (offer && !attemptedStale) {
+      attemptedStale = true;
+      const decision = { offerId: offer.id, selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Try stale context.' })), exclusions: [], reviews: [], gaps: [] };
+      assert.equal(new Ajv({ strict: false }).compile(request.tools!.find(tool => tool.function.name === 'select_knowledge')!.function.parameters)(decision), false);
+      // The fixture bypasses provider validation to verify persistence also rejects the stale decision.
+      return response(request, [proposal('select_knowledge', decision)]);
+    }
+    if (offer && !inspectedBeforeReady) {
+      assert.ok(outputs.some(value => value.error?.includes('needs processing review')));
+      assert.ok(request.tools?.some(tool => tool.function.name === 'inspect_knowledge_processing'));
+      inspectedBeforeReady = true; return response(request, [proposal('inspect_knowledge_processing', {})]);
+    }
+    if (offer) {
+      const candidates = [...offer.candidates.guidance, ...offer.candidates.candidates];
+      return response(request, [proposal('select_knowledge', { offerId: offer.id,
+        selections: candidates.filter(item => !item.record.needsReview).map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Use current original evidence.' })),
+        exclusions: candidates.filter(item => item.record.needsReview).map(item => ({ recordId: item.record.recordId, reason: 'Inspect this stale interpretation as repair material, not actionable guidance.' })),
+        reviews: offer.changes.map(change => ({ sequence: change.sequence, disposition: 'applicable', reason: 'Use the corrected original source.' })), gaps: [] })]);
+    }
+    const saved = outputs.find(value => value.result?.reviewed === 1);
+    if (saved) return response(request, [proposal('finish_task', { summary: 'Repaired the stale scoped report instruction.', files: [], evidence: [saved.operationId] })]);
+    const queue = outputs.find(Array.isArray) as { recordId: string; revisionId: string; causeSequence: number; reason: string }[];
+    const original = block.knowledge.activation!.records.find(record => record.content.kind === 'source' && record.content.text === 'Use annual totals for this report.')!;
+    assert.equal(original.content.kind, 'source');
+    if (original.content.kind !== 'source') throw new Error('The current source is required.');
+    const pending = queue.filter(record => record.recordId === staleId && record.reason === 'evidence-changed');
+    assert.equal(pending.length, 1);
+    return response(request, [proposal('revise_knowledge', { changes: [{ recordId: staleId, baseRevisionId: pending[0]!.revisionId,
+      content: { kind: 'statement', mode: 'instruction', text: original.content.text, uncertainty: 'asserted', scope: { mode: 'contextual', basis: 'explicit', description: 'This report.', entities: [] } },
+      links: [{ role: 'derived_from', recordId: original.recordId, revisionId: original.revisionId, span: { start: 0, end: original.content.text!.length, quote: original.content.text } }] }],
+      reviews: pending.map(({ causeSequence, recordId, revisionId, reason }) => ({ causeSequence, recordId, revisionId, reason, rationale: 'The corrected owner source now requires annual totals only for this report.' })) })]);
+  });
+  try {
+    const capture = { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source' as const, origin: 'owner' as const, text: 'Use quarterly totals for this report.', external: { namespace: 'ada/review-progress-fixture', id: randomUUID() } } };
+    const original = await f.persistence.knowledge('capture', capture); staleId = randomUUID();
+    assert.equal(original.content.kind, 'source');
+    if (original.content.kind !== 'source') throw new Error('The original source is required.');
+    await f.persistence.knowledge('commit', { id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: staleId, revisionId: randomUUID(), baseRevisionId: null,
+      content: { kind: 'statement', mode: 'instruction', text: original.content.text, uncertainty: 'asserted', scope: { mode: 'contextual', basis: 'explicit', description: 'This report.', entities: [] } },
+      links: [{ role: 'derived_from', recordId: original.recordId, revisionId: original.revisionId, span: { start: 0, end: original.content.text.length, quote: original.content.text } }] }] });
+    await f.persistence.knowledge('capture', { ...capture, id: randomUUID(), baseRevisionId: original.revisionId, source: { ...capture.source, text: 'Use annual totals for this report.' } });
+    const task = (await f.persistence.reviews('schedule', 'fixture'))!; assert.ok(task); await f.work.refresh();
+    await until(async () => (await f.persistence.work('task', task.id))?.status === 'completed').catch(async error => {
+      const state = await f.persistence.work('task', task.id), continuation = state?.continuation as { messages?: ChatMessage[] } | null;
+      throw new Error(`${error.message}: ${JSON.stringify({ status: state?.status, waitReason: state?.waitReason, faults: f.faults.map(String), last: continuation?.messages?.slice(-2) })}`);
+    });
+    assert.ok(inspectedBeforeReady); assert.equal((await f.persistence.knowledge('inspect', staleId))!.needsReview, false);
+    assert.deepEqual(f.faults, []);
+    assert.ok((await f.persistence.work('attempts', task.id)).every(attempt => ['model', 'revise_knowledge', 'finish_task'].includes(attempt.adapter)));
+  } finally { await f.close(); }
+});
 async function until(predicate: () => Promise<boolean>, timeout = 7000) {
   const end = Date.now() + timeout;
   while (!await predicate()) { if (Date.now() >= end) throw new Error('Expected task state did not arrive.'); await new Promise(resolve => setTimeout(resolve, 10)); }
