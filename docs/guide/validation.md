@@ -2,9 +2,20 @@
 
 [Guide index](../../README.md) · [GitHub acceptance](https://github.com/zF4ke/ada/issues/34)
 
-This is a development build with substantial working capability, not a declaration that every original acceptance condition is complete. Last verification recorded here: 27 September 2026.
+This is a development build. Implementation and test coverage do not establish every original acceptance condition. Last verification recorded here: 30 September 2026.
 
-## Verified in the current implementation
+## Version 0.6.0
+
+- Typecheck and build pass. The complete runtime suite passed 325 tests before the additional HTTP sync test; that test also passed.
+- Paired independent server fixtures verify attachment transfer, offline catch-up, restart, pause, authentication, and duplicate replay. Revision tests cover concurrent edits, resolution, retained history, and deletion markers.
+- The HTTP integration check pairs two running server runtimes, proxies an authenticated client health request, and propagates source erasure and file removal to the other replica.
+- Native Electron checks verify the manager's real server connection, navigation, settings controls, knowledge view, and layout at 740 pixels wide. README captures use example data.
+- Setup checks verify replacement, retained owner data, active self-change release preservation, older server shutdown errors, and eventual cleanup of locked backup files.
+- GPT-6.1-Sol has exact model routing coverage. Its availability still comes from the user's subscription catalog.
+
+Cross-PC laptop installation and pairing still require running Setup on that PC. Loopback fixtures exercise the sync protocol; they do not replace testing the final pair on the user's network. Knowledge snapshots currently transfer in full after a change, and both servers must overlap online. Tasks, credentials, checkpoints, and self-change releases stay local.
+
+## Earlier verification
 
 | Area | Evidence |
 | --- | --- |

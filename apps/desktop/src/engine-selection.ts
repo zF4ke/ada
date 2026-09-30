@@ -19,7 +19,8 @@ export class DesktopEngine {
   async target() {
     const selected = await this.state.selection(), reference = selected?.current ?? null;
     const failed = await this.state.read<{ reference: ReleaseReference | null }>(join(this.state.root, 'desktop-failed.json'));
-    let fallback = Boolean(reference && failed && sameRelease(failed.reference, reference));
+    const installedClient = await this.state.read<{ reference: ReleaseReference | null }>(join(this.directory, 'desktop', 'engine-installed.json'));
+    let fallback = Boolean(reference && (failed && sameRelease(failed.reference, reference) || installedClient && sameRelease(installedClient.reference, reference)));
     if (!selected) return null;
     const installed = await this.state.installation();
     let executable = installed.desktop;

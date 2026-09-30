@@ -3,6 +3,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { mergeEvent, type Connection, type ConversationEvent, type DesktopState, type Snapshot } from '../../../packages/protocol/src/index.ts';
 import { LocalStateStore } from './local-state.ts';
 import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { readAttachment } from '../../../packages/protocol/src/attachment-files.ts';
 import { parseTaskAction, parseTaskControl, type TaskControl } from '../../../packages/protocol/src/work.ts';
 import type { InputKnowledge, KnowledgeNeighborhood } from '../../../packages/protocol/src/knowledge.ts';
 import type { IndexState } from '../../../packages/protocol/src/retrieval.ts';
@@ -51,6 +53,12 @@ export class ConversationClient extends EventEmitter {
     const response = await this.request(`/v1/knowledge/input?id=${encodeURIComponent(id)}`);
     if (!response.ok) throw new Error('The original source could not be loaded.');
     return await response.json() as InputKnowledge;
+  }
+  async deviceRequest(command?: import('../../../packages/protocol/src/devices.ts').DevicesCommand) {
+    const response = await this.request('/v1/devices', command ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command) } : {});
+    const value = await response.json() as import('../../../packages/protocol/src/devices.ts').DevicesState | { code: string } | { error: string };
+    if (!response.ok || 'error' in value && !('local' in value)) throw new Error('error' in value ? value.error : 'Could not update devices.');
+    return value as import('../../../packages/protocol/src/devices.ts').DevicesState | { code: string };
   }
   async indexStatus(): Promise<IndexState | null> {
     const response = await this.request('/v1/knowledge/index');
@@ -217,7 +225,7 @@ export class ConversationClient extends EventEmitter {
   }
   private request(path: string, options: RequestInit = {}) {
     if (!this.connection) throw new Error('Not connected.');
-    return fetch(`http://127.0.0.1:${this.connection.port}${path}`, {
+    return fetch(`http://${this.connection.host ?? '127.0.0.1'}:${this.connection.port}${path}`, {
       ...options,
       headers: { Authorization: `Bearer ${this.connection.token}`, ...options.headers },
       signal: options.signal ?? AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(10_000)]),
@@ -323,8 +331,20 @@ export class ConversationClient extends EventEmitter {
         for (const entry of this.local.read().outbox) {
           if (this.local.read().controls?.some(control => !control.error)) { this.sendAgain = true; break; }
           if (entry.error) continue;
+          let command = entry.command;
+          if (this.connection?.host && command.attachments?.length) {
+            const attachments = [];
+            for (const item of command.attachments) {
+              const bytes = await readAttachment(item.path);
+              if (bytes.length !== item.bytes || createHash('sha256').update(bytes).digest('hex') !== item.hash) throw new Error('The attachment changed before delivery.');
+              const uploaded = await this.request('/v1/attachments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attachment: item, data: bytes.toString('base64') }) });
+              if (!uploaded.ok) throw new Error('The attachment could not reach the server. Reconnecting automatically.');
+              attachments.push(await uploaded.json() as import('../../../packages/protocol/src/attachments.ts').Attachment);
+            }
+            command = { ...command, attachments };
+          }
           const response = await this.request('/v1/input', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry.command),
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command),
           });
           if (response.status === 409 || response.status === 400) { await this.local.reject(entry.command.commandId); this.publish(); continue; }
           if (!response.ok) throw new Error('Input could not be delivered.');

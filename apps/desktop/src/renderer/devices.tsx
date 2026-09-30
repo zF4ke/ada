@@ -1,0 +1,134 @@
+import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import type { DevicesState, DevicesCommand, SyncPeer, ManagementState } from '../../../../packages/protocol/src/devices.ts';
+import { Icon, IconButton, InlineNotice, TextButton } from './design-system/components.tsx';
+import { SelectField } from './design-system/select.tsx';
+import { Panel } from './design-system/panel.tsx';
+import { Disclosure } from './design-system/disclosure.tsx';
+import './devices.css';
+import adaLogo from '../../assets/ada.svg';
+
+const roles = { 'client-server': 'Client + server', server: 'Server', client: 'Client' };
+const statuses = { ready: 'Connected', syncing: 'Syncing', paused: 'Paused', offline: 'Offline', error: 'Waiting to reconnect' };
+const count = (value: number) => new Intl.NumberFormat().format(value);
+function bytes(value: number) { return value < 1024 * 1024 ? `${Math.round(value / 1024)} KB` : value < 1024 ** 3 ? `${(value / 1024 ** 2).toFixed(1)} MB` : `${(value / 1024 ** 3).toFixed(1)} GB`; }
+function ago(value?: string) {
+  if (!value) return 'Not synced yet';
+  const seconds = Math.max(0, (Date.now() - Date.parse(value)) / 1000);
+  return seconds < 60 ? 'Just now' : seconds < 3600 ? `${Math.floor(seconds / 60)} min ago` : seconds < 86400 ? `${Math.floor(seconds / 3600)} hr ago` : new Date(value).toLocaleDateString();
+}
+function Toggle({ checked, label, disabled, onChange }: { checked: boolean; label: string; disabled?: boolean; onChange(value: boolean): void }) {
+  return <button type="button" className="device-toggle" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)}><span /></button>;
+}
+
+export function DevicesView({ compact = false, section = 'network' }: { compact?: boolean; section?: 'network' | 'knowledge' | 'settings' }) {
+  const [state, setState] = useState<DevicesState>();
+  const [management, setManagement] = useState<ManagementState>();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [pairing, setPairing] = useState(false);
+  const [code, setCode] = useState('');
+  const [invitation, setInvitation] = useState<string>();
+  const [copied, setCopied] = useState(false);
+  const [expanded, setExpanded] = useState<string>();
+  const alive = useRef(true);
+  const loading = useRef(false);
+  const revision = useRef(0);
+  async function refresh() {
+    if (loading.current) return;
+    loading.current = true;
+    const current = revision.current;
+    try { const next = await window.ada.devices(); if (alive.current && current === revision.current) { setState(next); setError(undefined); } }
+    catch (error) { if (alive.current && !state) setError(error instanceof Error ? error.message : 'Could not load devices.'); }
+    finally { loading.current = false; }
+  }
+  useEffect(() => {
+    alive.current = true; void refresh();
+    void window.ada.management().then(value => { if (alive.current) setManagement(value); }).catch(() => {});
+    const timer = setInterval(() => { void refresh(); void window.ada.management().then(value => { if (alive.current) setManagement(value); }).catch(() => {}); }, 3000);
+    return () => { alive.current = false; clearInterval(timer); };
+  }, []);
+  async function command(value: DevicesCommand) {
+    if (busy) return;
+    setBusy(true); setError(undefined); revision.current++;
+    try {
+      const next = await window.ada.deviceCommand(value);
+      if (!alive.current) return;
+      if ('code' in next) { setInvitation(next.code); setCopied(false); }
+      else { setState(next); if (value.action === 'pair') { setPairing(false); setCode(''); setInvitation(undefined); } }
+    } catch (error) { if (alive.current) setError(error instanceof Error ? error.message : 'Could not update devices.'); }
+    finally { if (alive.current) setBusy(false); }
+  }
+  async function settings(key: 'clientAtLogin' | 'serverAtLogin', value: boolean) {
+    if (!management) return;
+    setBusy(true);
+    try { const next = { clientAtLogin: management.clientAtLogin, serverAtLogin: management.serverAtLogin, [key]: value }; await window.ada.configureManagement(next); setManagement({ ...management, ...next }); }
+    catch (error) { setError(error instanceof Error ? error.message : 'Could not save startup settings.'); }
+    finally { setBusy(false); }
+  }
+  function peerSettings(peer: SyncPeer, enabled: boolean, intervalSeconds: number) { void command({ action: 'configure', id: peer.id, enabled, intervalSeconds }); }
+  async function power(running: boolean) {
+    setBusy(true); setError(undefined);
+    try { await window.ada.serverPower(running); setManagement(await window.ada.management()); await refresh(); }
+    catch (error) { setError(error instanceof Error ? error.message : 'Could not change the server state.'); }
+    finally { setBusy(false); }
+  }
+  const showNetwork = compact || section === 'network';
+  const showKnowledge = compact || section === 'knowledge';
+  const showSettings = compact || section === 'settings';
+  return <div className={`devices-content ${compact ? 'devices-compact' : ''}`}>
+    {compact && <header className="devices-compact-heading"><div><h2>Devices</h2><p>Knowledge across your PCs.</p></div>{state?.local.role !== 'client' && <IconButton icon="window" label="Open server manager" onClick={() => void window.ada.openServerManager()} />}</header>}
+    {!state && !error && <div className="device-loading" role="status"><Icon name="devices" /><span>Finding your devices…</span></div>}
+    {error && <InlineNotice tone="danger">{error}</InlineNotice>}
+    {state && <>
+      {showNetwork && <>
+        {!compact && <header className="devices-page-heading"><div><h1>Your network</h1><p>Your PCs, connected through Tailscale.</p></div><TextButton icon="plus" disabled={busy || (state.local.role === 'client' ? !state.tailscale : !state.listening)} onClick={() => setPairing(!pairing)}>Connect a device</TextButton></header>}
+        <section className="device-local" aria-label="This device">
+          <div className="device-identity"><Icon name={state.local.role === 'client' ? 'laptop' : 'server'} /><div><span className="device-eyebrow">This PC</span><h2>{state.local.name}</h2><p>{roles[state.local.role]} <span>·</span> {state.local.host || 'Tailscale not connected'}</p></div></div>
+          <span className={`device-status ${state.local.role === 'client' ? state.tailscale ? 'ready' : 'offline' : 'ready'}`}><i />{state.local.role === 'client' ? state.tailscale ? 'Online' : 'Offline' : state.listening ? 'Online' : 'Local only'}</span>
+          {!(management?.components.server && !management.serverRunning) && <div className="device-stats"><div><strong>{count(state.knowledge.records)}</strong><span>Memories</span></div><div><strong>{count(state.knowledge.assets)}</strong><span>Files</span></div><div><strong>{bytes(state.knowledge.assetBytes)}</strong><span>Stored</span></div><div><strong>{state.local.version}</strong><span>Server version</span></div></div>}
+        </section>
+        {state.error && <InlineNotice>{state.error}</InlineNotice>}
+        {!state.tailscale && <InlineNotice>Connect Tailscale on this PC to link your other devices.</InlineNotice>}
+        <div className="devices-section-heading"><h2>Connected devices <span>{state.peers.length}</span></h2><div>{compact && <IconButton icon="plus" label="Connect a device" disabled={busy || (state.local.role === 'client' ? !state.tailscale : !state.listening)} onClick={() => setPairing(!pairing)} />}<IconButton icon="refresh" label="Sync all servers now" disabled={busy || !state.listening || !state.peers.some(peer => peer.role !== 'client')} onClick={() => void command({ action: 'sync' })} /></div></div>
+        <AnimatePresence>{pairing && <Panel className="device-pairing"><div className="device-pairing-heading"><h3>Connect another PC</h3><IconButton icon="close" label="Close connection form" onClick={() => { setPairing(false); setInvitation(undefined); }} /></div><p>Open Ada’s Devices view on the other PC. Create a code there and paste it here.</p>
+          <form onSubmit={event => { event.preventDefault(); void command({ action: 'pair', code: code.trim() }); }}><label className="sr-only" htmlFor="device-code">Connection code</label><input id="device-code" value={code} onChange={event => setCode(event.target.value)} autoComplete="off" spellCheck={false} placeholder="Paste connection code" /><TextButton icon="connections" disabled={busy || !code.trim()} type="submit">Connect</TextButton></form>
+          {state.local.role !== 'client' && <div className="device-invitation"><span>Or create a code for this PC</span><TextButton icon={invitation ? copied ? 'check' : 'copy' : 'key'} disabled={busy} onClick={() => { if (invitation) void navigator.clipboard.writeText(invitation).then(() => setCopied(true)).catch(() => setError('Could not copy the code. Select it below and copy it.')); else void command({ action: 'invite' }); }}>{invitation ? copied ? 'Copied' : 'Copy code' : 'Create code'}</TextButton></div>}
+          {invitation && <><label className="sr-only" htmlFor="invite-code">This PC’s connection code</label><input id="invite-code" className="invitation-code" readOnly value={invitation} onFocus={event => event.target.select()} /><small>Expires in 10 minutes. Connects one device.</small></>}
+        </Panel>}</AnimatePresence>
+        <div className="device-list">{state.peers.map(peer => <section key={peer.id} className="device-peer" data-open={expanded === peer.id}>
+          <button className="device-peer-summary" onClick={() => setExpanded(expanded === peer.id ? undefined : peer.id)} aria-expanded={expanded === peer.id}><Icon name={peer.role === 'client' ? 'laptop' : 'server'} /><span className="device-peer-name"><strong>{peer.name}</strong><small>{roles[peer.role]} <span>·</span> {peer.host}</small></span><span className={`device-status ${peer.state}`}><i />{statuses[peer.state]}</span><Icon name="chevron" /></button>
+          <div className="device-peer-receipt"><span>{peer.role === 'client' ? `Seen ${ago(peer.lastSeen).toLowerCase()}` : `Last sync · ${ago(peer.lastSynced)}`}</span>{peer.role !== 'client' && <span>{peer.knowledge ? `${count(peer.knowledge.records)} memories` : 'Awaiting first sync'}</span>}</div>
+          <AnimatePresence>{expanded === peer.id && <Panel className="device-peer-details">
+            {peer.role !== 'client' && state.local.role !== 'client' && <><div className="device-setting"><div><h3>Automatic sync</h3><p>Changes catch up when both PCs are online.</p></div><Toggle label={`Automatic sync with ${peer.name}`} checked={peer.enabled} disabled={busy} onChange={enabled => peerSettings(peer, enabled, peer.intervalSeconds)} /></div>
+              <SelectField label="Sync frequency" icon="clock" value={String(peer.intervalSeconds)} options={[{ value: '30', label: 'Every 30 seconds' }, { value: '60', label: 'Every minute' }, { value: '300', label: 'Every 5 minutes' }, { value: '900', label: 'Every 15 minutes' }, { value: '3600', label: 'Every hour' }]} disabled={busy} onChange={value => peerSettings(peer, peer.enabled, Number(value))} />
+              {peer.error && <p className="device-peer-error"><Icon name="alert" />{peer.error} Ada will try again automatically.</p>}</>}
+            <div className="device-peer-actions"><small>Version {peer.version}</small>{peer.role !== 'client' && state.local.role !== 'client' && <TextButton icon="refresh" disabled={busy || peer.state === 'syncing'} onClick={() => void command({ action: 'sync', id: peer.id })}>Sync now</TextButton>}<TextButton icon="close" disabled={busy} onClick={() => void command({ action: 'remove', id: peer.id })}>Disconnect</TextButton></div>
+          </Panel>}</AnimatePresence>
+        </section>)}</div>
+        {!state.peers.length && <div className="devices-empty"><Icon name="connections" /><h3>Add your first device</h3><p>Link your laptop to keep knowledge available on both PCs.</p><TextButton icon="plus" disabled={state.local.role === 'client' ? !state.tailscale : !state.listening} onClick={() => setPairing(true)}>Connect a device</TextButton></div>}
+        {state.discovered.length > 0 && <Disclosure title={<><Icon name="devices" /> Other devices on Tailscale</>}><div className="discovered-devices">{state.discovered.map(device => <div key={device.host}><Icon name="laptop" /><span><strong>{device.name}</strong><small>{device.host}</small></span><span className={`device-status ${device.online ? 'ready' : 'offline'}`}><i />{device.online ? 'Online' : 'Offline'}</span></div>)}</div><p className="device-help">Connect a device using its Ada code. Tailscale devices may not have Ada installed.</p></Disclosure>}
+      </>}
+      {showKnowledge && <section className="device-knowledge">
+        {!compact && <header className="devices-page-heading"><div><h1>Shared knowledge</h1><p>Keep what Ada learns available on every paired server.</p></div></header>}
+        {!compact && <div className="knowledge-overview"><Icon name="connections" /><strong>{count(state.knowledge.records)}</strong><span>memories on this server</span><div><span>{count(state.knowledge.revisions)} revisions</span><span>{count(state.knowledge.assets)} files · {bytes(state.knowledge.assetBytes)}</span></div></div>}
+        {state.conflicts.length > 0 && <><div className="devices-section-heading"><h2>Changes to review <span>{state.conflicts.length}</span></h2></div><p className="device-help">Both PCs edited these memories. Choose the version Ada should use; their history stays available.</p>{state.conflicts.map(conflict => <section className="device-conflict" key={conflict.recordId}><h3>{conflict.label}</h3>{conflict.revisions.map(value => <div key={value.revisionId}><span>{value.label}<small>{new Date(value.recordedAt).toLocaleString()}</small></span><TextButton icon="check" disabled={busy} onClick={() => void command({ action: 'resolve', recordId: conflict.recordId, revisionId: value.revisionId })}>Use this version</TextButton></div>)}</section>)}</>}
+        {!compact && !state.conflicts.length && <p className="knowledge-current"><Icon name="check" />No conflicting changes.</p>}
+        {!compact && <div className="knowledge-inclusions"><h2>What moves between PCs</h2><div><Icon name="connections" /><span><strong>Memory and relationships</strong><p>Sources, notes, experiences, links, and revision history.</p></span></div><div><Icon name="document" /><span><strong>Files and images</strong><p>Files move once and are checked before being added.</p></span></div><div><Icon name="checkpoint" /><span><strong>Deletions</strong><p>Deleted knowledge stays deleted when an offline PC reconnects.</p></span></div><p className="device-help">Tasks, model credentials, and machine settings stay on their own server.</p></div>}
+      </section>}
+      {showSettings && <section className="device-settings">
+        {!compact && <header className="devices-page-heading"><div><h1>Settings</h1><p>Choose how Ada runs on this PC.</p></div></header>}
+        <div className="device-setting"><div><h3>Device connections</h3><p>Allow paired PCs to connect over Tailscale.</p></div><Toggle label="Device connections" checked={state.enabled} disabled={busy} onChange={enabled => void command({ action: 'enable', enabled })} /></div>
+        {management?.components.server && <div className="device-setting"><div><h3>Background server</h3><p>{management.serverRunning ? 'Running. Closing this window keeps tasks and sync active.' : 'Stopped. Tasks and sync will continue when you start it.'}</p></div><TextButton icon={management.serverRunning ? 'stop' : 'play'} disabled={busy} onClick={() => void power(!management.serverRunning)}>{management.serverRunning ? 'Stop server' : 'Start server'}</TextButton></div>}
+        {management && <>{management.components.server && <div className="device-setting"><div><h3>Start server at login</h3><p>Keep tasks and sync running when the client is closed.</p></div><Toggle label="Start server at login" checked={management.serverAtLogin} disabled={busy} onChange={value => void settings('serverAtLogin', value)} /></div>}{management.components.client && <div className="device-setting"><div><h3>Start client at login</h3><p>Make Ada available from the tray.</p></div><Toggle label="Start client at login" checked={management.clientAtLogin} disabled={busy} onChange={value => void settings('clientAtLogin', value)} /></div>}
+          {!compact && <div className="device-storage"><Icon name="group" /><div><h3>Data location</h3><p>{management.dataDirectory}</p></div><TextButton icon="arrow" onClick={() => void window.ada.revealData()}>Open folder</TextButton></div>}
+        </>}
+      </section>}
+    </>}
+  </div>;
+}
+
+export function ServerManager() {
+  const [section, setSection] = useState<'network' | 'knowledge' | 'settings'>('network');
+  return <main className="server-manager"><header className="manager-titlebar"><span className="manager-brand"><img src={adaLogo} alt="" /><span>Ada Server</span></span><div><IconButton icon="minimize" label="Minimize" onClick={() => void window.ada.minimize()} /><IconButton icon="close" label="Close server manager" onClick={() => void window.ada.hide()} /></div></header><div className="manager-layout"><aside className="manager-sidebar"><nav aria-label="Server management">{([{ id: 'network', title: 'Devices', icon: 'devices' }, { id: 'knowledge', title: 'Knowledge', icon: 'connections' }, { id: 'settings', title: 'Settings', icon: 'settings' }] as const).map(item => <button key={item.id} aria-current={section === item.id ? 'page' : undefined} onClick={() => setSection(item.id)}><Icon name={item.icon} />{item.title}{section === item.id && <motion.span className="manager-nav-indicator" layoutId="manager-navigation" />}</button>)}</nav></aside><div className="manager-main"><AnimatePresence mode="wait"><Panel key={section}><DevicesView section={section} /></Panel></AnimatePresence></div></div></main>;
+}

@@ -8,7 +8,7 @@ Ada owns context and tool execution. A provider adapter transports requests and 
 
 The OpenRouter roster includes the chosen free default and the owner's affordable paid choices: GLM 5.3 Flash, DeepSeek V4 Flash 0731, Ling 3.0 Flash VL, MiMo V2.6 Pro and Muse Spark 1.3 Contributor. Exact IDs are in `packages/protocol/src/models.ts`. Availability and prices can change; the picker uses current metadata rather than this guide as a price list.
 
-The Codex subscription choices are GPT-6-Astra, GPT-6-Sol and GPT-6-Luna. Each choice keeps its own identity, discovered image capability and observed context capacity. Selecting Sol or Luna does not dispatch Astra. An unavailable model stays unavailable even when another model on the same account works.
+The Codex subscription choices are GPT-6.1-Sol, GPT-6-Astra, GPT-6-Sol, and GPT-6-Luna. Each choice keeps its own identity, discovered image capability, and observed context capacity. An unavailable model stays unavailable even when another model on the account works.
 
 The picker stores a reasoning level for each enabled Codex model. Astra and Sol offer Low through Ultra; Luna offers Low through Max. Medium is the default. Ada sends the selected level on each Codex turn. Other model routes keep their provider defaults.
 

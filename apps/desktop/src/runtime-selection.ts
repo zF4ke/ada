@@ -21,7 +21,7 @@ export class DesktopRuntime {
   }
   async selected() {
     const reference = (await this.releases.selection())?.current;
-    if (!reference || sameRelease(reference, await this.read('failed'))) return null;
+    if (!reference || sameRelease(reference, await this.read('failed')) || sameRelease(reference, await this.read('installed'))) return null;
     if (this.cached && sameRelease(reference, this.cached.reference)) return this.cached.selected;
     const verified = await this.releases.verify(reference);
     if (!verified.release.metadata.desktop) { this.cached = { reference, selected: null }; return null; }

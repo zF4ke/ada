@@ -19,7 +19,7 @@ await mkdir('dist/server', { recursive: true });
 try { await copyFile('resources/schema-change.json', 'dist/server/schema-change.json'); }
 catch (error) { if (error.code !== 'ENOENT') throw error; await rm('dist/server/schema-change.json', { force: true }); }
 await build({ ...common, format: 'esm', entryPoints: ['apps/server/src/document-worker.ts'], outfile: 'dist/server/document-worker.mjs', external: ['pdfjs-dist/*', '@napi-rs/canvas'] });
-await writeFile('dist/server/runtime.json', JSON.stringify({ protocol: 1, schema: 14, build: identity }));
+await writeFile('dist/server/runtime.json', JSON.stringify({ protocol: 1, schema: 15, build: identity }));
 await buildNative();
 await mkdir('dist/desktop/renderer', { recursive: true });
 await writeFile('dist/desktop/desktop.json', JSON.stringify({ protocol: 1, electron: JSON.parse(await readFile('node_modules/electron/package.json', 'utf8')).version, build: identity }));
@@ -54,6 +54,7 @@ await copyFile('apps/server/src/migration-11.sql', 'dist/server/migration-11.sql
 await copyFile('apps/server/src/migration-12.sql', 'dist/server/migration-12.sql');
 await copyFile('apps/server/src/migration-13.sql', 'dist/server/migration-13.sql');
 await copyFile('apps/server/src/migration-14.sql', 'dist/server/migration-14.sql');
+await copyFile('apps/server/src/migration-15.sql', 'dist/server/migration-15.sql');
 await copyFile('apps/desktop/src/renderer/index.html', 'dist/desktop/renderer/index.html');
 await mkdir('dist/desktop/assets', { recursive: true });
 for (const name of ['ada.png', 'ada.ico', 'tray.png']) await copyFile(`apps/desktop/assets/${name}`, `dist/desktop/assets/${name}`);
@@ -84,6 +85,7 @@ if (tests.length) {
   await copyFile('apps/server/src/migration-12.sql', 'dist/tests/migration-12.sql');
   await copyFile('apps/server/src/migration-13.sql', 'dist/tests/migration-13.sql');
   await copyFile('apps/server/src/migration-14.sql', 'dist/tests/migration-14.sql');
+  await copyFile('apps/server/src/migration-15.sql', 'dist/tests/migration-15.sql');
 }
 
 await build({ ...common, entryPoints: ['scripts/evaluate-conversation.ts'], outfile: 'dist/tests/evaluate-conversation.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });

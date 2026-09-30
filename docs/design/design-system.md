@@ -1,5 +1,15 @@
 # Ada design system
 
+## Server management
+
+The server manager and compact Devices view use the client tokens and shared icons, buttons, selects, notices, and disclosure motion. Keep the canvas near black. Use teal for selected navigation, connection state, and the main action. Icons sit directly beside labels.
+
+Use one outlined surface for this PC's identity and knowledge totals. List peers as rows separated by hairlines; expand a row to reveal its schedule and actions. Avoid nesting another card inside it. Distinguish client, server, and client + server roles with labels and icons. Offline devices stay in the list.
+
+The larger window uses a quiet sidebar and a scrollable content area. Its title bar is draggable; controls are excluded from dragging. Window resizing must expand the content viewport. Use the existing 8px control and 12px panel radii. Respect reduced motion for page changes, disclosures, switches, and sync indicators.
+
+Keep status text tied to an actual state or problem. Startup settings explain that closing a management window leaves the server running. Stop and start are explicit actions; stopping the server must suppress automatic restarts until the owner starts it again.
+
 This is the working guide for designing Ada. The owner accepted the compact dark-glass direction on 2026-09-24, then reported that later configuration views felt cluttered and too glassy. Keep the compact launcher shape while reducing material effects inside it.
 
 ## Character

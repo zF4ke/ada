@@ -1,0 +1,56 @@
+import { app, BrowserWindow, ipcMain, Menu, net, protocol, session } from 'electron';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { ensureServer } from './connection.ts';
+import { readInstallation } from './installation.ts';
+import { registerManagement } from './management.ts';
+import { discoverTailscale } from '../../server/src/devices/tailscale.ts';
+import { buildIdentity } from '../../server/src/build-identity.ts';
+import type { DevicesState } from '../../../packages/protocol/src/devices.ts';
+
+export async function openServerManager(directory: string, headless = false) {
+  await app.whenReady();
+  if (!(await readInstallation(directory)).components.server) throw new Error('Ada Server is not installed on this PC. Choose Server in Setup.');
+  const runtime = app.isPackaged ? join(process.resourcesPath, 'server') : join(__dirname, '..', 'server');
+  const node = app.isPackaged ? join(runtime, 'node.exe') : process.env.ADA_NODE_PATH;
+  const ui = app.isPackaged ? join(process.resourcesPath, 'manager') : __dirname;
+  if (!node) throw new Error('Use npm start to select the development Node runtime.');
+  const connection = () => ensureServer(directory, node, join(runtime, 'main.cjs'));
+  if (headless) { await connection(); app.quit(); return; }
+  Menu.setApplicationMenu(null);
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  protocol.handle('ada', request => {
+    const url = new URL(request.url);
+    if (url.host !== 'app' || !['/index.html', '/renderer.js', '/renderer.css'].includes(url.pathname)) return new Response(null, { status: 404 });
+    return net.fetch(pathToFileURL(join(ui, 'renderer', url.pathname.slice(1))).toString());
+  });
+  const view = new BrowserWindow({ width: 1040, height: 760, minWidth: 740, minHeight: 540, show: false, frame: false, title: 'Ada Server', backgroundColor: '#08090a', icon: join(ui, 'assets', 'ada.ico'), webPreferences: { preload: join(ui, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  const url = 'ada://app/index.html?server-manager';
+  const guard = (event: Electron.IpcMainInvokeEvent) => { if (event.sender !== view.webContents || event.senderFrame !== view.webContents.mainFrame || event.senderFrame.url !== url) throw new Error('Invalid management sender.'); };
+  let remembered: DevicesState | undefined;
+  const request = async (command?: unknown) => {
+    const installation = await readInstallation(directory);
+    if (installation.serverPaused) {
+      if (command) throw new Error('Start the server before changing device connections.');
+      if (remembered) return { ...remembered, listening: false, error: 'The server is stopped.', peers: remembered.peers.map(peer => ({ ...peer, state: 'offline' as const })) };
+      const network = await discoverTailscale();
+      return { local: { id: 'stopped', name: network.name, host: network.host ?? '', port: 43127, role: installation.components.client ? 'client-server' : 'server', version: buildIdentity.version }, enabled: true, listening: false, tailscale: Boolean(network.host), knowledge: { records: 0, revisions: 0, assets: 0, assetBytes: 0, sequence: 0 }, peers: [], discovered: network.devices, conflicts: [], error: 'The server is stopped.' } satisfies DevicesState;
+    }
+    const target = await connection();
+    const response = await fetch(`http://127.0.0.1:${target.port}/v1/devices`, { headers: { Authorization: `Bearer ${target.token}`, 'Content-Type': 'application/json' }, ...(command ? { method: 'POST', body: JSON.stringify(command) } : {}), signal: AbortSignal.timeout(20_000) });
+    const value = await response.json() as { error?: string };
+    if (!response.ok) throw new Error(value.error ?? 'Could not reach Ada Server.');
+    if ('local' in value) remembered = value as DevicesState;
+    return value;
+  };
+  ipcMain.handle('ada:devices', event => { guard(event); return request(); });
+  ipcMain.handle('ada:device-command', (event, command: unknown) => { guard(event); return request(command); });
+  ipcMain.handle('ada:hide', event => { guard(event); view.close(); });
+  registerManagement(view, directory, guard);
+  view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  view.webContents.on('will-navigate', event => event.preventDefault());
+  view.on('ready-to-show', () => view.show());
+  app.on('second-instance', () => { if (view.isMinimized()) view.restore(); view.show(); view.focus(); });
+  app.on('window-all-closed', () => app.quit());
+  await view.loadURL(url);
+}

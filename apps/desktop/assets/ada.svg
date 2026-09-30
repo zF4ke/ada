@@ -1,11 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#34474c"/><stop offset=".48" stop-color="#17292f"/><stop offset="1" stop-color="#101c24"/></linearGradient>
-    <linearGradient id="edge" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#91babc" stop-opacity=".8"/><stop offset=".5" stop-color="#50777f" stop-opacity=".18"/><stop offset="1" stop-color="#6d959e" stop-opacity=".48"/></linearGradient>
-    <linearGradient id="ribbon" x1=".12" y1="0" x2=".85" y2="1"><stop stop-color="#edfff7"/><stop offset=".42" stop-color="#b1f0db"/><stop offset="1" stop-color="#59b6c9"/></linearGradient>
-    <radialGradient id="light" cx=".27" cy=".09" r=".85"><stop stop-color="#b4efdf" stop-opacity=".17"/><stop offset="1" stop-color="#b4efdf" stop-opacity="0"/></radialGradient>
+    <linearGradient id="teal" x1=".15" y1=".15" x2=".9" y2=".85">
+      <stop stop-color="#b1f0db"/>
+      <stop offset="1" stop-color="#59b6c9"/>
+    </linearGradient>
   </defs>
-  <rect x="24" y="24" width="464" height="464" rx="116" fill="url(#glass)"/>
-  <rect x="24" y="24" width="464" height="464" rx="116" fill="url(#light)" stroke="url(#edge)" stroke-width="3"/>
-  <path d="M326 221C309 188 281 177 250 179C192 182 154 224 154 280C154 333 188 366 238 366C288 366 326 326 326 271M326 185V343Q326 367 351 367" transform="translate(-5 -15)" fill="none" stroke="url(#ribbon)" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M368 154C333 181 310 251 283 303C261 345 236 361 207 353C163 342 138 310 144 264C150 214 183 172 226 171C280 170 298 229 318 283C335 331 356 355 385 343" fill="none" stroke="url(#teal)" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

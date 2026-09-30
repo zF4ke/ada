@@ -163,7 +163,7 @@ if(m.id===72 && m.result) send({method:'turn/completed',params:{threadId:'thread
   } finally { await f.close(); }
 });
 
-for (const model of ['gpt-6-sol', 'gpt-6-luna']) test(`Codex proposals preserve ${model} through discovery, thread creation and turn dispatch`, async () => {
+for (const model of ['gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna']) test(`Codex proposals preserve ${model} through discovery, thread creation and turn dispatch`, async () => {
   const f = await fixture(ready.replaceAll('gpt-6-astra', model).replace("if(m.method==='thread/start') reply", `if(m.method==='thread/start' && m.params.model!=='${model}') process.exit(5);\nif(m.method==='thread/start') reply`) + `
 if(m.method==='turn/start') {
  if(m.params.model!=='${model}') process.exit(6);

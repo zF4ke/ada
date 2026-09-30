@@ -2,7 +2,8 @@ export {};
 
 declare global {
   interface Window { adaSetup: {
-    install(): Promise<{ ok: boolean; error?: string; restartRequired?: boolean }>;
+    components(): Promise<{ installed: boolean; components: { client: boolean; server: boolean } }>;
+    install(components: { client: boolean; server: boolean }): Promise<{ ok: boolean; error?: string; restartRequired?: boolean }>;
     open(): Promise<void>; close(): Promise<void>; minimize(): Promise<void>;
     onProgress(callback: (progress: { percent: number; label: string }) => void): void;
   }; }
@@ -20,6 +21,13 @@ document.querySelector<HTMLElement>('#version')!.textContent = version ? `Versio
 
 let complete = false;
 let restartRequired = false;
+const client = document.querySelector<HTMLInputElement>('#component-client')!;
+const server = document.querySelector<HTMLInputElement>('#component-server')!;
+void window.adaSetup.components().then(value => {
+  client.checked = value.components.client; server.checked = value.components.server;
+  if (value.installed) document.querySelector('#component-heading')!.textContent = 'Choose what to update';
+});
+for (const input of [client, server]) input.addEventListener('change', () => { button.disabled = !client.checked && !server.checked; });
 button.addEventListener('click', async () => {
   if (complete) { if (restartRequired) await window.adaSetup.close(); else await window.adaSetup.open(); return; }
   button.disabled = true;
@@ -27,18 +35,21 @@ button.addEventListener('click', async () => {
   error.hidden = true;
   progress.hidden = false;
   statusLabel.textContent = 'Preparing the update';
-  const result = await window.adaSetup.install();
+  client.disabled = true; server.disabled = true;
+  const result = await window.adaSetup.install({ client: client.checked, server: server.checked });
   if (result.ok) {
     complete = true;
     restartRequired = Boolean(result.restartRequired);
     title.textContent = restartRequired ? 'Ada is installed' : 'Ada is ready';
     description.textContent = restartRequired ? 'Restart Windows before opening Ada. An older Ada server is still running.' : 'Your notes, tasks and settings are where you left them.';
     progress.hidden = true;
-    button.textContent = restartRequired ? 'Close setup' : 'Open Ada';
+    document.querySelector<HTMLElement>('#components')!.hidden = true;
+    button.textContent = restartRequired ? 'Close setup' : client.checked ? 'Open Ada' : 'Open server manager';
     button.disabled = false;
   } else {
     error.textContent = result.error ?? 'Installation failed.';
     error.hidden = false;
+    client.disabled = false; server.disabled = false;
     button.textContent = 'Try again';
     button.disabled = false;
     progress.hidden = true;

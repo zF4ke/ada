@@ -3,6 +3,14 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { DesktopBridge, DesktopState } from '../../../packages/protocol/src/index.ts';
 
 const bridge: DesktopBridge = {
+  devices: () => ipcRenderer.invoke('ada:devices'),
+  deviceCommand: command => ipcRenderer.invoke('ada:device-command', command),
+  management: () => ipcRenderer.invoke('ada:management'),
+  configureManagement: settings => ipcRenderer.invoke('ada:management-configure', settings),
+  openServerManager: () => ipcRenderer.invoke('ada:server-manager'),
+  revealData: () => ipcRenderer.invoke('ada:reveal-data'),
+  minimize: () => ipcRenderer.invoke('ada:minimize'),
+  serverPower: running => ipcRenderer.invoke('ada:server-power', running),
   screenSources: () => ipcRenderer.invoke('ada:screen-sources'),
   selectScreen: id => ipcRenderer.invoke('ada:screen-select', id),
   screenReady: id => ipcRenderer.invoke('ada:screen-ready', id),

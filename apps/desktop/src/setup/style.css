@@ -1,8 +1,8 @@
-:root{font-family:"Segoe UI Variable","Segoe UI",sans-serif;color:#eef8f5;background:#071619;font-synthesis:none}
+:root{font-family:"Segoe UI Variable","Segoe UI",sans-serif;color:#eef8f5;background:#08090a;font-synthesis:none}
 *{box-sizing:border-box}
-body{margin:0;height:100vh;overflow:hidden;background:linear-gradient(145deg,#071316 2%,#102b2d 60%,#0a2222);position:relative}
+body{margin:0;height:100vh;overflow:hidden;background:linear-gradient(145deg,#050607 2%,#090e0f 60%,#091313);position:relative}
 .scene{position:absolute;inset:0;overflow:hidden;pointer-events:none}
-.wave{position:absolute;width:1050px;height:690px;border-radius:48%;filter:blur(45px);transform-origin:center;opacity:.8;will-change:transform}
+.wave{position:absolute;width:1050px;height:690px;border-radius:48%;filter:blur(45px);transform-origin:center;opacity:.22;will-change:transform}
 .wave-one{left:-350px;top:235px;background:radial-gradient(ellipse at center,#549e9580 0%,#347a733a 37%,transparent 68%);animation:float-one 16s ease-in-out infinite alternate}
 .wave-two{right:-620px;top:90px;background:radial-gradient(ellipse at center,#8bbfb36b 0%,#2b716840 35%,transparent 69%);animation:float-two 21s ease-in-out infinite alternate}
 .wave-three{left:-180px;top:500px;background:radial-gradient(ellipse at center,#55ae9a52 0%,transparent 64%);animation:float-three 13s ease-in-out infinite alternate}
@@ -39,3 +39,16 @@ h1{margin:0;font-size:34px;line-height:1.12;letter-spacing:-.04em;font-weight:63
 .primary:disabled{cursor:default;opacity:.65}
 button:focus-visible{outline:2px solid #e7fff3;outline-offset:3px}
 @media(prefers-reduced-motion:reduce){.wave{animation:none;will-change:auto}.primary,.window-action,.progress-fill{transition:none}}
+.setup-components{display:grid;grid-template-columns:1fr 1fr;gap:12px;text-align:left;width:420px;max-width:100%;padding:0;border:0;margin:0 0 22px}
+.setup-components legend{font-size:11px;color:#a4abb9;margin-bottom:12px}
+.setup-components label{display:flex;align-items:center;gap:12px;padding:14px 12px;border:1px solid #d7e5e214;border-radius:12px;background:#ffffff04;cursor:pointer;transition:background .18s,border-color .18s}
+.setup-components label:has(input:checked){background:#83dfd509;border-color:#9ce7dd38}
+.setup-components label:hover{background:#ffffff08}
+.setup-components input{accent-color:#b6e0da;width:14px;height:14px;margin:0;cursor:pointer}
+.setup-components svg{width:20px;height:20px;fill:none;stroke:#9bd8ce;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.setup-components label span{display:grid;gap:4px}
+.setup-components strong{font-size:12px;font-weight:500}
+.setup-components small{font-size:10px;color:#a4abb9}
+.setup-components[hidden]{display:none}
+main .mark-wrap{margin-bottom:18px}
+main .description{margin-bottom:22px}

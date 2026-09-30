@@ -18,6 +18,7 @@ CHAPTERS = [
     ('walkthrough', 'How Ada works', 'docs/guide/walkthrough.md'),
     ('start', 'Get started', 'docs/guide/getting-started.md'),
     ('server', 'Server setup and endpoints', 'docs/guide/server-setup.md'),
+    ('devices', 'Devices and knowledge sync', 'docs/devices.md'),
     ('features', 'Feature directory', 'docs/guide/features.md'),
     ('conversation', 'Conversation and notes', 'docs/guide/conversation.md'),
     ('memory', 'Memory and learning', 'docs/guide/memory.md'),

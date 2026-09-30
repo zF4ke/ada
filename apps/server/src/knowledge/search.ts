@@ -12,7 +12,7 @@ export const retrievalPolicy: RetrievalPolicy = { version: 'hybrid-v1', lexical:
 type Ref = { recordId: string; revisionId: string };
 export const eligibleKnowledge = `SELECT k.record_id AS recordId,r.revision_id AS revisionId,k.kind,CASE WHEN k.kind<>'source' THEN p.inline_text END AS body
   FROM knowledge_record k JOIN knowledge_revision r ON r.revision_id=k.current_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
-  WHERE k.deleted_at IS NULL AND p.deleted_at IS NULL AND r.status<>'superseded' AND (r.valid_from IS NULL OR r.valid_from<=@at)
+  WHERE k.deleted_at IS NULL AND p.deleted_at IS NULL AND r.status<>'superseded' AND k.record_id NOT IN (SELECT record_id FROM knowledge_sync_uncertain) AND (r.valid_from IS NULL OR r.valid_from<=@at)
     AND (r.valid_until IS NULL OR r.valid_until>@at) AND r.revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
     AND CASE WHEN k.kind IN ('statement','relationship') AND json_extract(p.inline_text,'$.scope.basis')='explicit' THEN
       (json_type(p.inline_text,'$.scope.targets.taskIds') IS NULL OR @taskId IS NULL OR EXISTS(SELECT 1 FROM json_each(p.inline_text,'$.scope.targets.taskIds') WHERE value=@taskId))

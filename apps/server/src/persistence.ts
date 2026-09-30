@@ -16,6 +16,7 @@ import type { KnowledgeSearch, SearchMethod, SearchRequest } from './knowledge/s
 import type { KnowledgeContext, ContextMethod, ContextRequest } from './knowledge/activation.ts';
 import type { KnowledgeIndex, IndexMethod, IndexRequest } from './knowledge/index-store.ts';
 import type { ToolkitStore, ToolkitMethod, ToolkitRequest } from './toolkit/store.ts';
+import type { KnowledgeTransfer, TransferMethod, TransferRequest } from './knowledge/transfer.ts';
 
 type Request = StoreRequest extends infer R ? R extends StoreRequest ? Omit<R, 'id'> : never : never;
 export class Persistence {
@@ -49,6 +50,9 @@ export class Persistence {
     });
   }
   accept(command: InputCommand) { return this.request<InputAcceptedEvent>({ kind: 'accept', command }); }
+  transfer<K extends TransferMethod>(method: K, ...args: Parameters<KnowledgeTransfer[K]>): Promise<ReturnType<KnowledgeTransfer[K]>> {
+    return this.request({ kind: 'transfer', request: { method, args } as TransferRequest });
+  }
   backup(destination: string) { return this.request<void>({ kind: 'backup', destination }); }
   deletionPlan(roots: string[]) { return this.request<DeletionPlan>({ kind: 'deletionPlan', roots }); }
   restorePreview(path: string) { return this.request<ReturnType<CheckpointRestoration['preview']>>({ kind: 'restorePreview', path }); }

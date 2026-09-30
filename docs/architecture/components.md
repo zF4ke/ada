@@ -2,7 +2,15 @@
 
 [Diagrams](system-map.md) | [Feature directory](../guide/features.md) | [Exact tool arguments](../guide/tool-reference.md) | [Class inventory](class-inventory.md)
 
-Read the overview for process ownership, then open the named component canvas. Each section below identifies its input, durable data, actions, result and failure behavior. This describes the current local implementation; [validation limits](../guide/validation.md) are separate from implementation presence.
+Read the overview for process ownership, then open the named component canvas. Each section identifies its input, durable data, actions, result and failure behavior. [Validation limits](../guide/validation.md) are separate from implementation presence.
+
+## Devices and independent replicas
+
+Version 0.6.0 adds [Devices](../../apps/server/src/devices/service.ts), [knowledge transfer](../../apps/server/src/knowledge/transfer.ts), the [server manager](../../apps/desktop/src/server-manager.ts), and [remote client connections](../../apps/desktop/src/remote-connection.ts).
+
+Each server owns one database and task runtime. Devices binds an authenticated listener to its Tailscale address, remembers paired identities, schedules pulls, and retries offline peers. Knowledge transfer exports a dedicated SQLite snapshot, verifies files, merges revision ancestry, and retains concurrent heads for review. Deletions cancel transfers and use the normal erasure lifecycle. A client-only installation proxies conversation requests to its paired server and uploads attachments before delivery.
+
+The installer records component roles in `installation.json`. The client and manager use separate instance locks and share renderer controls. Updating one installed component retains the other. [Devices and sync](../devices.md) documents setup and transfer boundaries.
 
 ## Desktop and connection
 

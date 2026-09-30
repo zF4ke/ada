@@ -8,12 +8,15 @@ import { EngineHost } from './self-change/engine-host.ts';
 import { EngineState, type EngineHandoff } from './self-change/engine-state.ts';
 import { engineDelay, type EngineCommand, type EngineReady } from './self-change/engine-handoff.ts';
 import { routeEngineStartup } from './self-change/engine-startup.ts';
+import { readInstallation } from '../../desktop/src/installation.ts';
 
 async function main() {
+  process.env.ADA_ENABLE_DEVICES = '1';
   const directory = process.argv[2];
   if (!directory) throw new Error('A local data directory is required.');
   await mkdir(resolve(directory), { recursive: true });
   const dataDirectory = await realpath(resolve(directory));
+  process.env.ADA_SERVER_ROLE = (await readInstallation(dataDirectory)).components.client ? 'client-server' : 'server';
   const engineState = new EngineState(dataDirectory);
   const handoffId = process.argv[3] === '--engine-handoff' ? process.argv[4] : undefined;
   let awaitingHandoff = Boolean(handoffId);

@@ -1,8 +1,16 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode, Ref } from 'react';
 import './components.css';
 
-export type IconName = 'image' | 'screen' | 'window' | 'close' | 'send' | 'check' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs' | 'connections' | 'group' | 'checkpoint' | 'pin' | 'trash' | 'alert' | 'spark' | 'grid';
+export type IconName = 'image' | 'screen' | 'window' | 'close' | 'send' | 'check' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs' | 'connections' | 'group' | 'checkpoint' | 'pin' | 'trash' | 'alert' | 'spark' | 'grid' | 'server' | 'devices' | 'laptop' | 'copy' | 'plus' | 'settings' | 'minimize' | 'arrow';
 const paths: Record<IconName, string> = {
+  server: 'M4 3h16v7H4zM4 14h16v7H4zM7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6',
+  devices: 'M2 4h14v11H2zM6 19h6M9 15v4M19 8h3v13h-7v-3',
+  laptop: 'M5 4h14v12H5zM2 20h20l-3-4H5l-3 4Z',
+  copy: 'M8 8h13v13H8zM16 8V3H3v13h5',
+  plus: 'M12 5v14M5 12h14',
+  settings: 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8ZM9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1 1-3Z',
+  minimize: 'M5 12h14',
+  arrow: 'M4 12h16m-6-6 6 6-6 6',
   image: 'M3 3h18v18H3V3ZM3 16l5-5 4 4 3-3 6 6M9 7h.01',
   screen: 'M3 4h18v13H3V4ZM8 21h8M12 17v4',
   window: 'M3 4h18v16H3V4ZM3 9h18M6 6.5h.01M9 6.5h.01',

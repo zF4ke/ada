@@ -1,10 +1,11 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { execFile, spawn } from 'node:child_process';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm, stat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { promisify } from 'node:util';
 import { installAda } from './install.ts';
 import { startBackupCleanup } from './backup-cleanup.ts';
+import { readInstallation, type Components } from '../installation.ts';
 
 const run = promisify(execFile);
 
@@ -19,7 +20,7 @@ export async function openSetup() {
   const view = new BrowserWindow({
     width: 700, height: 650, minWidth: 620, minHeight: 590,
     frame: false, resizable: false, center: true, show: false,
-    backgroundColor: '#071619', icon: join(source, 'resources', 'app', 'assets', 'ada.ico'),
+    backgroundColor: '#08090a', icon: join(source, 'resources', 'app', 'assets', 'ada.ico'),
     webPreferences: {
       preload: join(__dirname, 'setup-preload.cjs'),
       contextIsolation: true, sandbox: true, nodeIntegration: false,
@@ -33,28 +34,37 @@ export async function openSetup() {
   let working = false;
   let installed = false;
   let target = '';
+  let components: Components = { client: true, server: true };
+  ipcMain.handle('setup:components', async () => {
+    const present = await stat(join(data, 'app', 'Ada.exe')).then(() => true, () => false);
+    const installation = await readInstallation(data);
+    return { installed: present, components: present ? installation.components : { client: true, server: true } };
+  });
   view.on('close', event => { if (working) event.preventDefault(); });
   ipcMain.handle('setup:minimize', () => view.minimize());
   ipcMain.handle('setup:close', () => { if (!working) app.quit(); });
   ipcMain.handle('setup:open', () => {
     if (!installed) return;
     view.hide();
-    spawn(join(target, 'Ada.exe'), ['--show-after-setup'], { cwd: target, detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    spawn(join(target, 'Ada.exe'), components.client ? ['--show-after-setup'] : ['--ada-server-manager'], { cwd: target, detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    if (components.server && components.client) spawn(join(target, 'Ada.exe'), ['--ada-server-start'], { cwd: target, detached: true, stdio: 'ignore', windowsHide: true }).unref();
     app.quit();
   });
-  ipcMain.handle('setup:install', async () => {
+  ipcMain.handle('setup:install', async (_event, updates?: Components) => {
     if (working || installed) return { ok: false, error: 'Setup is already running.' };
     working = true;
     try {
-      const result = await installAda(source, data, (percent, label) => view.webContents.send('setup:progress', { percent, label }));
+      const result = await installAda(source, data, (percent, label) => view.webContents.send('setup:progress', { percent, label }), updates);
       target = result.target;
+      components = result.components;
       if (process.env.ADA_SETUP_TEST !== '1' || !process.env.ADA_SETUP_DATA_DIR) {
         const exe = join(target, 'Ada.exe');
         const start = join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Ada');
         await mkdir(start, { recursive: true });
-        if (!shell.writeShortcutLink(join(start, 'Ada.lnk'), { target: exe, cwd: target, icon: exe })) throw new Error('Could not create the Start menu shortcut.');
+        if (components.client && !shell.writeShortcutLink(join(start, 'Ada.lnk'), { target: exe, cwd: target, icon: exe })) throw new Error('Could not create the Start menu shortcut.');
+        if (components.server && !shell.writeShortcutLink(join(start, 'Ada Server.lnk'), { target: exe, args: '--ada-server-manager', cwd: target, icon: exe })) throw new Error('Could not create the server shortcut.');
         if (!shell.writeShortcutLink(join(start, 'Uninstall Ada.lnk'), { target: join(target, 'Uninstall.exe') })) throw new Error('Could not create the uninstall shortcut.');
-        if (!shell.writeShortcutLink(join(app.getPath('desktop'), 'Ada.lnk'), { target: exe, cwd: target, icon: exe })) throw new Error('Could not create the desktop shortcut.');
+        if (components.client && !shell.writeShortcutLink(join(app.getPath('desktop'), 'Ada.lnk'), { target: exe, cwd: target, icon: exe })) throw new Error('Could not create the desktop shortcut.');
         const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Ada';
         for (const [name, value] of Object.entries({ DisplayName: `Ada ${version}`, UninstallString: join(target, 'Uninstall.exe'), InstallLocation: target, DisplayIcon: exe, DisplayVersion: version, Publisher: 'Ada', NoModify: '1', NoRepair: '1' })) {
           await run('reg.exe', ['ADD', key, '/v', name, '/t', 'REG_SZ', '/d', value, '/f'], { windowsHide: true });

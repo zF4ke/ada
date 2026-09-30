@@ -8,6 +8,9 @@ import { pathToFileURL } from 'node:url';
 import { ConversationClient } from './conversation.ts';
 import { LocalStateStore } from './local-state.ts';
 import { ensureServer } from './connection.ts';
+import { registerManagement } from './management.ts';
+import { readInstallation } from './installation.ts';
+import { RemoteConnection } from './remote-connection.ts';
 import { attachPresentation } from './presentation.ts';
 import { randomUUID } from 'node:crypto';
 import type { ModelState } from '../../../packages/protocol/src/models.ts';
@@ -57,8 +60,10 @@ async function main() {
   shortcut = local.read().shortcut ?? defaultShortcut;
   const runtimeDirectory = app.isPackaged ? join(process.resourcesPath, 'server') : join(__dirname, '..', 'server');
   const nodePath = app.isPackaged ? join(runtimeDirectory, 'node.exe') : process.env.ADA_NODE_PATH;
-  if (!nodePath) throw new Error('Start development with npm start so the standalone Node runtime is selected.');
-  client = new ConversationClient(local, signal => ensureServer(dataDirectory, nodePath, join(runtimeDirectory, 'main.cjs'), signal));
+  const installation = await readInstallation(dataDirectory);
+  const remote = new RemoteConnection(dataDirectory);
+  if (installation.components.server && !nodePath) throw new Error('Start development with npm start so the standalone Node runtime is selected.');
+  client = new ConversationClient(local, signal => installation.components.server ? ensureServer(dataDirectory, nodePath!, join(runtimeDirectory, 'main.cjs'), signal) : remote.connect(signal));
   const conversation = client;
   const initialArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   window = new BrowserWindow({
@@ -88,6 +93,9 @@ async function main() {
   let pinned: ReturnType<typeof attachPinnedWindows> | undefined;
   const toolkitViews = attachToolkitViews(view, conversation, event => { if (!pinned?.accepts(event)) guard(event); });
   ipcMain.handle('ada:state', event => { guard(event); return conversation.state(); });
+  ipcMain.handle('ada:devices', event => { guard(event); return installation.components.server ? conversation.deviceRequest() : remote.state(); });
+  ipcMain.handle('ada:device-command', async (event, command: import('../../../packages/protocol/src/devices.ts').DevicesCommand) => { guard(event); if (installation.components.server) return conversation.deviceRequest(command); const next = await remote.command(command); conversation.retry(); return next; });
+  registerManagement(view, dataDirectory, guard);
   ipcMain.handle('ada:toolkit', event => { guard(event); return conversation.toolkit(); });
   ipcMain.handle('ada:toolkit-action', (event, command: unknown) => { guard(event); return conversation.runToolkit(parseToolkitCommand(command)); });
   ipcMain.handle('ada:checkpoints', event => { guard(event); return conversation.checkpointRequest(); });
@@ -115,6 +123,7 @@ async function main() {
   ipcMain.handle('ada:reveal-knowledge-asset', async (event, id: string, revision: string) => {
     guard(event);
     const record = await conversation.knowledgeRecord(id, revision);
+    if (!installation.components.server) throw new Error('This file is stored on the remote server. Open it from a PC with a synced server copy.');
     const asset = record.content;
     if (asset.kind !== 'asset' || !/^[a-f0-9]{64}$/.test(asset.hash)) throw new Error('This record has no stored file.');
     const root = join(dataDirectory, 'assets'), folder = join(root, asset.hash.slice(0, 2)), file = join(folder, asset.hash);
@@ -161,6 +170,7 @@ async function main() {
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Ada', click: show }, { type: 'separator' }, { label: 'Quit desktop', click: () => app.quit() }]));
   tray.on('click', show);
   const navigation = await createNavigationWindow(view, hide, () => readyToQuit);
+  if (!installation.components.server && await remote.needsSetup()) navigation.navigate('devices');
   companion = attachShareCompanion(view, presentation, navigation, () => Boolean(local.read().keepOpen));
   const attention = new TaskAttention();
   const notices = new Set<Notification>();
@@ -216,7 +226,7 @@ async function main() {
   view.on('focus', () => clearTimeout(blurTimer));
   navigation.rail.on('focus', () => clearTimeout(blurTimer));
   await view.loadURL('ada://app/index.html');
-  show();
+  if (!process.argv.includes('--background')) show();
   if (process.argv.includes('--show-after-setup')) setTimeout(show, 700);
   conversation.start();
 }

@@ -1,8 +1,12 @@
 import { execFile } from 'node:child_process';
-import { copyFile, mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { join, relative, resolve, sep } from 'node:path';
 import { RuntimeReleases } from '../../../server/src/self-change/releases.ts';
+import { readInstallation, writeInstallation, type Components } from '../installation.ts';
+import { EngineState } from '../../../server/src/self-change/engine-state.ts';
+import { EnginePackages } from '../../../server/src/self-change/engine-packages.ts';
+import { randomUUID } from 'node:crypto';
 
 const run = promisify(execFile);
 
@@ -41,7 +45,11 @@ async function files(root: string, path = root): Promise<Array<{ path: string; s
   return found;
 }
 
-export async function installAda(source: string, data: string, report: (percent: number, label: string) => void) {
+export async function installAda(source: string, data: string, report: (percent: number, label: string) => void, updates: Components = { client: true, server: true }) {
+  if (!updates || typeof updates.client !== 'boolean' || typeof updates.server !== 'boolean' || !updates.client && !updates.server) throw new Error('Choose a client, a server, or both.');
+  const existing = await readInstallation(data);
+  const present = await stat(join(data, 'app', 'Ada.exe')).then(() => true, () => false);
+  const components = { client: updates.client || present && existing.components.client, server: updates.server || present && existing.components.server };
   const target = join(data, 'app');
   const staging = join(data, `app.setup-${process.pid}`);
   const backup = join(data, `app.previous-${process.pid}`);
@@ -52,7 +60,7 @@ export async function installAda(source: string, data: string, report: (percent:
   const stop = join(source, 'resources', 'server', 'stop-server.cjs');
   const node = join(source, 'resources', 'server', 'node.exe');
   let restartRequired = false;
-  try { await run(node, [stop, data], { windowsHide: true, timeout: 30000 }); }
+  try { if (updates.server) await run(node, [stop, data], { windowsHide: true, timeout: 30000 }); }
   catch (error) {
     if ((error as { code?: number }).code === 20) {
       if (!await serverRunsOutsideApp(data, target)) throw new Error('An older Ada server is using the installed app. Restart Windows, then run Setup again.');
@@ -64,19 +72,35 @@ export async function installAda(source: string, data: string, report: (percent:
   }
   const releases = new RuntimeReleases(data);
   const selected = await releases.selection();
+  const engines = new EngineState(data), engine = await engines.selection();
+  if (updates.server && engine?.current) {
+    const active = await new EnginePackages(data).verify(engine.current);
+    const incoming = JSON.parse(await readFile(join(source, 'resources', 'server', 'runtime.json'), 'utf8')) as { schema: number };
+    if (active.manifest.schema > incoming.schema) throw new Error('This installer cannot open your current server data. Download a newer Ada installer.');
+  }
   if (selected?.current) {
     const active = await releases.verify(selected.current);
     const incoming = JSON.parse(await readFile(join(source, 'resources', 'server', 'runtime.json'), 'utf8')) as { schema?: number };
-    if (active.release.metadata.schema !== incoming.schema) throw new Error('The installed app and active update use different data versions. Restore the active update before installing.');
+    if (updates.server && (typeof incoming.schema !== 'number' || active.release.metadata.schema > incoming.schema)) throw new Error('This installer cannot open your current data version. Download a newer Ada installer.');
   }
   await mkdir(data, { recursive: true });
   await rm(staging, { recursive: true, force: true });
-  const items = await files(source);
+  const items = (await files(source)).filter(item => {
+    const path = relative(source, item.path).split(sep).join('/');
+    if (path.startsWith('resources/server/') || path.startsWith('resources/manager/')) return updates.server;
+    if (present && !updates.client && path.startsWith('resources/app/') && !['resources/app/main.cjs', 'resources/app/main.cjs.map'].includes(path)) return false;
+    return true;
+  });
+  if (present) for (const item of await files(target)) {
+    const path = relative(target, item.path).split(sep).join('/');
+    if (!updates.server && (path.startsWith('resources/server/') || path.startsWith('resources/manager/')) || !updates.client && path.startsWith('resources/app/') && !['resources/app/main.cjs', 'resources/app/main.cjs.map'].includes(path)) items.push(item);
+  }
   const total = items.reduce((sum, item) => sum + item.size, 0);
   let copied = 0;
   try {
     for (const item of items) {
-      const destination = join(staging, relative(source, item.path));
+      const from = item.path.startsWith(`${target}${sep}`) ? target : source;
+      const destination = join(staging, relative(from, item.path));
       within(staging, destination);
       await mkdir(join(destination, '..'), { recursive: true });
       await copyFile(item.path, destination);
@@ -94,9 +118,21 @@ export async function installAda(source: string, data: string, report: (percent:
       if (previous) await rename(backup, target);
       throw error;
     }
-    if (selected?.current) await releases.select(null, selected.current, selected.checkpointId, 'Setup activated the installed version. The previous self-updated version is available to restore.');
+    if (selected?.current && updates.server) await releases.select(null, selected.current, selected.checkpointId, 'Setup activated the installed version. The previous self-updated version is available to restore.');
+    if (selected?.current && updates.client && !updates.server) {
+      await mkdir(join(data, 'desktop'), { recursive: true });
+      await writeFile(join(data, 'desktop', 'runtime-installed.json'), JSON.stringify({ reference: selected.current }));
+    }
+    if (updates.server) {
+      if (engine?.current) await engines.select(null, engine.current, randomUUID());
+      await engines.write(join(engines.root, 'installed.json'), { node: join(target, 'resources', 'server', 'node.exe'), server: join(target, 'resources', 'server', 'main.cjs'), desktop: join(target, 'Ada.exe') });
+    } else if (updates.client && engine?.current) {
+      await mkdir(join(data, 'desktop'), { recursive: true });
+      await writeFile(join(data, 'desktop', 'engine-installed.json'), JSON.stringify({ reference: engine.current }));
+    }
+    await writeInstallation(data, { ...existing, version: 1, components });
     report(98, 'Updating shortcuts');
-    return { target, backup: previous ? backup : null, restartRequired };
+    return { target, backup: previous ? backup : null, restartRequired, components };
   } finally {
     await rm(staging, { recursive: true, force: true });
   }

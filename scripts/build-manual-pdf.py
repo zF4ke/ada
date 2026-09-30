@@ -124,6 +124,7 @@ CHAPTERS = [
     ('walkthrough', 'How Ada works', 'docs/guide/walkthrough.md', False),
     ('start', 'Get started', 'docs/guide/getting-started.md', False),
     ('server', 'Server setup and endpoints', 'docs/guide/server-setup.md', False),
+    ('devices', 'Devices and knowledge sync', 'docs/devices.md', False),
     ('features', 'Feature directory', 'docs/guide/features.md', False),
     ('conversation', 'Conversation and notes', 'docs/guide/conversation.md', False),
     ('memory', 'Memory and learning', 'docs/guide/memory.md', False),

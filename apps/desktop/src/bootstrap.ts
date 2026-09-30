@@ -5,11 +5,14 @@ import { DesktopRuntime } from './runtime-selection.ts';
 import { sameRelease } from '../../server/src/self-change/releases.ts';
 import { DesktopEngine } from './engine-selection.ts';
 import { startBackupCleanup } from './setup/backup-cleanup.ts';
+import { readInstallationSync } from './installation.ts';
 
 const isSetup = process.argv.includes('--ada-setup');
-if (!isSetup) protocol.registerSchemesAsPrivileged([{ scheme: 'ada', privileges: { standard: true, secure: true, supportFetchAPI: true } }, { scheme: 'ada-toolkit', privileges: { standard: true, secure: true } }]);
 const directory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
-if (!isSetup) app.setPath('userData', join(directory, 'desktop'));
+const isServerStart = process.argv.includes('--ada-server-start');
+const isManager = process.argv.includes('--ada-server-manager') || !isSetup && !isServerStart && !readInstallationSync(directory).components.client;
+if (!isSetup) protocol.registerSchemesAsPrivileged([{ scheme: 'ada', privileges: { standard: true, secure: true, supportFetchAPI: true } }, { scheme: 'ada-toolkit', privileges: { standard: true, secure: true } }]);
+if (!isSetup) app.setPath('userData', join(directory, isManager || isServerStart ? 'server-manager' : 'desktop'));
 const ownsInstance = isSetup || app.requestSingleInstanceLock();
 
 async function boot() {
@@ -49,6 +52,7 @@ async function boot() {
   }
 }
 if (isSetup) void import('./setup/main.ts').then(({ openSetup }) => openSetup());
+else if ((isManager || isServerStart) && ownsInstance) void import('./server-manager.ts').then(({ openServerManager }) => openServerManager(directory, isServerStart)).catch(error => { dialog.showErrorBox('Ada Server could not open', error instanceof Error ? error.message : 'Startup failed.'); app.quit(); });
 else if (ownsInstance) {
   void startBackupCleanup(process.execPath, directory).catch(error => console.warn('Ada backup cleanup could not start:', error));
   void boot();

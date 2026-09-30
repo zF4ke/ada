@@ -1,0 +1,48 @@
+import { app, ipcMain, shell, type BrowserWindow } from 'electron';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { join } from 'node:path';
+import { readInstallation, writeInstallation } from './installation.ts';
+import { readConnection, ensureServer } from './connection.ts';
+import type { ManagementSettings } from '../../../packages/protocol/src/devices.ts';
+
+const run = promisify(execFile);
+export function launchManager() {
+  spawn(process.execPath, [...(app.isPackaged ? [] : [app.getAppPath()]), '--ada-server-manager'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+}
+export function registerManagement(view: BrowserWindow, directory: string, guard: (event: Electron.IpcMainInvokeEvent) => void) {
+  ipcMain.handle('ada:management', async event => { guard(event); const value = await readInstallation(directory); const running = value.components.server && !value.serverPaused && await readConnection(directory).then(() => true, () => false); return { ...value.startup, components: value.components, dataDirectory: directory, version: app.getVersion(), serverRunning: Boolean(running) }; });
+  ipcMain.handle('ada:server-power', async (event, running: boolean) => {
+    guard(event);
+    if (typeof running !== 'boolean') throw new Error('Choose whether to start or stop the server.');
+    const value = await readInstallation(directory);
+    if (!value.components.server) throw new Error('Ada Server is not installed on this PC.');
+    await writeInstallation(directory, { ...value, serverPaused: !running });
+    if (!running) {
+      const target = await readConnection(directory).catch(() => null);
+      if (target) { const response = await fetch(`http://127.0.0.1:${target.port}/v1/shutdown`, { method: 'POST', headers: { Authorization: `Bearer ${target.token}` }, signal: AbortSignal.timeout(5000) }); if (!response.ok) throw new Error('The server could not stop safely.'); }
+    } else {
+      const runtime = app.isPackaged ? join(process.resourcesPath, 'server') : join(__dirname, '..', 'server');
+      const node = app.isPackaged ? join(runtime, 'node.exe') : process.env.ADA_NODE_PATH;
+      if (!node) throw new Error('Use npm start to select the development runtime.');
+      await ensureServer(directory, node, join(runtime, 'main.cjs'));
+    }
+  });
+  ipcMain.handle('ada:management-configure', async (event, settings: ManagementSettings) => {
+    guard(event);
+    if (!settings || typeof settings.clientAtLogin !== 'boolean' || typeof settings.serverAtLogin !== 'boolean') throw new Error('Invalid startup settings.');
+    const current = await readInstallation(directory);
+    if (settings.clientAtLogin && !current.components.client || settings.serverAtLogin && !current.components.server) throw new Error('Install that Ada component before enabling it at login.');
+    const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+    for (const [name, enabled, arg] of [['Ada Client', settings.clientAtLogin, '--background'], ['Ada Server', settings.serverAtLogin, '--ada-server-start']] as const) {
+      if (enabled) {
+        const command = `"${process.execPath}" ${app.isPackaged ? '' : `"${app.getAppPath()}" `}${arg}`;
+        await run('reg.exe', ['ADD', key, '/v', name, '/t', 'REG_SZ', '/d', command, '/f'], { windowsHide: true });
+      } else await run('reg.exe', ['DELETE', key, '/v', name, '/f'], { windowsHide: true }).catch(error => { if (error.code !== 1) throw error; });
+    }
+    await writeInstallation(directory, { ...current, startup: settings });
+  });
+  ipcMain.handle('ada:server-manager', event => { guard(event); launchManager(); });
+  ipcMain.handle('ada:reveal-data', async event => { guard(event); await shell.openPath(directory); });
+  ipcMain.handle('ada:minimize', event => { guard(event); view.minimize(); });
+}

@@ -30,7 +30,7 @@ export type InputAcceptedEvent = Receipt & { kind: 'input.accepted'; content: st
 export type ConversationEvent = InputAcceptedEvent | HandlingEvent | { sequence: number; kind: 'task.changed'; task: Task };
 export type Snapshot = { version: 1; sequence: number; messages: InputAcceptedEvent[]; tasks?: Task[]; handling?: Handling[]; deletedInputs?: string[] };
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
-export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number };
+export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number; host?: string };
 export type PendingInput = { command: InputCommand; error?: string };
 export type LocalState = { version: 1; draft: string; draftAttachments?: Attachment[]; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; dismissedTasks?: string[]; shortcut?: string; keepOpen?: boolean; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
 export type DesktopState = {
@@ -40,6 +40,14 @@ export type DesktopState = {
   error?: string;
 };
 export type DesktopBridge = {
+  devices(): Promise<import('./devices.ts').DevicesState>;
+  deviceCommand(command: import('./devices.ts').DevicesCommand): Promise<import('./devices.ts').DevicesState | { code: string }>;
+  management(): Promise<import('./devices.ts').ManagementState>;
+  configureManagement(settings: import('./devices.ts').ManagementSettings): Promise<void>;
+  openServerManager(): Promise<void>;
+  revealData(): Promise<void>;
+  minimize(): Promise<void>;
+  serverPower(running: boolean): Promise<void>;
   screenSources(): Promise<import('./screen-sharing.ts').ScreenSource[]>;
   selectScreen(id: string): Promise<import('./screen-sharing.ts').ScreenShare>;
   screenReady(id: string): Promise<void>;

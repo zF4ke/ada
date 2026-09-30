@@ -47,7 +47,8 @@ export class KnowledgeDeletion {
       const consequences = this.db.prepare('SELECT attempt_id AS attempt,knowledge_record_id AS record,task_id AS task FROM interpretation_consequence').all() as { attempt: string; record: string | null; task: string | null }[];
       const experiences = this.db.prepare('SELECT task_id AS task,record_id AS record,observation_record_id AS observation FROM task_experience').all() as { task: string; record: string; observation: string }[];
       const observations = this.db.prepare('SELECT namespace,record_id AS record FROM source_identity WHERE namespace LIKE ?').all('ada/%') as { namespace: string; record: string }[];
-      const assetRows = this.db.prepare('SELECT a.hash,r.record_id AS record FROM knowledge_asset a JOIN knowledge_revision r USING(revision_id)').all() as { hash: string; record: string }[];
+      const assetRows = this.db.prepare(`SELECT a.hash,r.record_id AS record FROM knowledge_asset a JOIN knowledge_revision r USING(revision_id)
+        UNION SELECT json_extract(a.value,'$.hash'),r.record_id FROM knowledge_revision r,json_each(r.attributes_json,'$.attachments') a`).all() as { hash: string; record: string }[];
       const imports = this.db.prepare('SELECT i.task_id AS task,i.asset_hash AS hash,x.record_id AS record FROM source_import i JOIN source_import_item x USING(import_id)').all() as { task: string; hash: string; record: string }[];
       const applications = new Set<string>();
       const releases = this.db.prepare('SELECT application_id AS application,task_id AS task,record_id AS record FROM toolkit_release').all() as { application: string; task: string; record: string }[];
@@ -137,6 +138,8 @@ export class KnowledgeDeletion {
       this.db.prepare(`DELETE FROM knowledge_segment WHERE revision_id IN (${revisions})`).run();
       this.db.prepare(`DELETE FROM knowledge_segment_projection WHERE revision_id IN (${revisions})`).run();
       this.db.prepare(`DELETE FROM knowledge_asset WHERE revision_id IN (${revisions})`).run();
+      this.db.prepare(`DELETE FROM knowledge_sync_experience WHERE revision_id IN (${revisions}) OR json_extract(context,'$.taskId') IN (${tasks})`).run();
+      this.db.prepare(`DELETE FROM knowledge_sync_conflict WHERE record_id IN (${records})`).run();
       this.db.prepare(`UPDATE source_import SET namespace='deleted:'||import_id,source_path='',complete=1 WHERE asset_hash IN (SELECT value FROM json_each(?))`).run(JSON.stringify(plan.assetHashes));
       this.db.prepare(`UPDATE source_import_item SET external_id='deleted:'||ordinal WHERE record_id IN (${records})`).run();
       this.db.prepare(`UPDATE knowledge_embedding_batch SET state='obsolete',error=NULL,ended_at=? WHERE EXISTS (SELECT 1 FROM json_each(items) WHERE json_extract(value,'$.revisionId') IN (${revisions}))`).run(now);

@@ -11,6 +11,7 @@ export const cliChoice = { id: 'opencode/muse-spark-1.3-contributor-free', name:
 export function isCliModel(model: string) { return model === cliChoice.id; }
 export const codexChoice = { id: 'codex/gpt-6-astra', name: 'GPT-6-Astra', free: false } as const;
 export const codexChoices = [codexChoice,
+  { id: 'codex/gpt-6.1-sol', name: 'GPT-6.1-Sol', free: false },
   { id: 'codex/gpt-6-sol', name: 'GPT-6-Sol', free: false },
   { id: 'codex/gpt-6-luna', name: 'GPT-6-Luna', free: false },
 ] as const;

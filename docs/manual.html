@@ -8,18 +8,19 @@
 </style></head><body><a class="skip" href="#content">Skip to manual</a><aside><p class="brand">Ada</p><p class="subtitle">Owner and system manual</p><nav aria-label="Manual chapters"><a href="#walkthrough"><span>01</span>How Ada works</a>
 <a href="#start"><span>02</span>Get started</a>
 <a href="#server"><span>03</span>Server setup and endpoints</a>
-<a href="#features"><span>04</span>Feature directory</a>
-<a href="#conversation"><span>05</span>Conversation and notes</a>
-<a href="#memory"><span>06</span>Memory and learning</a>
-<a href="#work"><span>07</span>Tasks and coordination</a>
-<a href="#models"><span>08</span>Models and costs</a>
-<a href="#capabilities"><span>09</span>Tools, screens and apps</a>
-<a href="#recovery"><span>10</span>Recovery and self-change</a>
-<a href="#atlas"><span>11</span>Diagram directory</a>
-<a href="#components"><span>12</span>Component internals</a>
-<a href="#development"><span>13</span>Development</a>
-<a href="#validation"><span>14</span>Verification and limits</a>
-<a href="#review"><span>15</span>Review record</a></nav><a class="atlas" href="architecture/drawio/index.html">Open the diagram explorer →</a></aside><main id="content"><header><p class="eyebrow">Local Windows edition / September 2026</p><h1>Your guide to Ada</h1><p>Start with one input and follow it through memory, work and learning. Then use the feature guides and component reference to understand the controls, retained data and decisions behind each capability.</p><div class="links"><a href="#walkthrough">Read the system walkthrough</a><a href="#features">Find a feature</a><a href="architecture/drawio/index.html">Explore the diagrams</a></div><p class="document-note">This document describes the implementation. The verification chapter names the remaining acceptance work. Diagrams open on unrestricted canvases, with no slide page to crop them.</p></header><article id="walkthrough"><p class="chapter">Chapter 01</p><h2 id="walkthrough--how-ada-works-as-a-whole">How Ada works as a whole</h2>
+<a href="#devices"><span>04</span>Devices and knowledge sync</a>
+<a href="#features"><span>05</span>Feature directory</a>
+<a href="#conversation"><span>06</span>Conversation and notes</a>
+<a href="#memory"><span>07</span>Memory and learning</a>
+<a href="#work"><span>08</span>Tasks and coordination</a>
+<a href="#models"><span>09</span>Models and costs</a>
+<a href="#capabilities"><span>10</span>Tools, screens and apps</a>
+<a href="#recovery"><span>11</span>Recovery and self-change</a>
+<a href="#atlas"><span>12</span>Diagram directory</a>
+<a href="#components"><span>13</span>Component internals</a>
+<a href="#development"><span>14</span>Development</a>
+<a href="#validation"><span>15</span>Verification and limits</a>
+<a href="#review"><span>16</span>Review record</a></nav><a class="atlas" href="architecture/drawio/index.html">Open the diagram explorer →</a></aside><main id="content"><header><p class="eyebrow">Local Windows edition / September 2026</p><h1>Your guide to Ada</h1><p>Start with one input and follow it through memory, work and learning. Then use the feature guides and component reference to understand the controls, retained data and decisions behind each capability.</p><div class="links"><a href="#walkthrough">Read the system walkthrough</a><a href="#features">Find a feature</a><a href="architecture/drawio/index.html">Explore the diagrams</a></div><p class="document-note">This document describes the implementation. The verification chapter names the remaining acceptance work. Diagrams open on unrestricted canvases, with no slide page to crop them.</p></header><article id="walkthrough"><p class="chapter">Chapter 01</p><h2 id="walkthrough--how-ada-works-as-a-whole">How Ada works as a whole</h2>
 <p><a href="../output/pdf/ada-manual.pdf">Manual (PDF)</a> | <a href="architecture/drawio/01-system-topology.svg">System overview</a> | <a href="#features">Feature directory</a></p>
 <p>Read this chapter once before the individual guides. It follows the same information through the system, so the diagrams have a shared story. The examples describe intended requests and implemented mechanisms. They are not transcripts of a particular successful model run.</p>
 <h3 id="walkthrough--start-with-the-map">Start with the map</h3>
@@ -65,7 +66,10 @@
 <p>Use the <a href="#components">component reference</a> for input/data/action/output detail and source links. Use the <a href="#features">feature directory</a> to find a capability by what you want to do. The individual guides explain its controls, examples and limits. The <a href="#validation">verification report</a> distinguishes working mechanisms from unfinished acceptance work.</p></article>
 <article id="start"><p class="chapter">Chapter 02</p><h2 id="start--start-using-ada">Start using Ada</h2>
 <p><a href="#walkthrough">Guide index</a> | <a href="#atlas">System map</a></p>
-<p>Ada runs locally on Windows x64. The Electron window is the interface; a separate Node process owns conversation, tasks and storage. Closing the window does not stop work.</p>
+<p>Ada runs on Windows x64. The client is the conversation interface; a separate server owns tasks, models, and storage. Ada Server is its management window. Closing either window does not stop server work.</p>
+<h3 id="start--install-and-connect">Install and connect</h3>
+<p>Download Setup from <a href="https://github.com/zF4ke/ada/releases/latest">Releases</a>. Choose Client + Server for independent use, Server for a host, or Client to connect to a host over Tailscale. Setup includes Node and the native helpers. Updates detect installed components and preserve data.</p>
+<p>For a desktop and laptop that can each work offline, install both components on each PC. Pair their servers through Devices. <a href="#devices">Devices and sync</a> covers the connection code, periodic sync, startup, and conflict review.</p>
 <h3 id="start--build-and-open">Build and open</h3>
 <p>Use Node 24.21.0 and npm. From the repository:</p>
 <pre><code class="language-powershell">npm ci
@@ -77,18 +81,18 @@ npm start
 npm run package
 </code></pre>
 <p>Open <code>release/Ada-verification/Ada.exe</code>. Keep the whole folder together. It contains Node, Electron, native storage, Windows helpers and the application. This is an unsigned development build, not an installer. The native helpers require Windows x64 and .NET Framework 4.8 or later. Acrylic uses Windows 11 22H2 or later; other supported configurations use an opaque material.</p>
-<p>The repository build targets the owner's Windows environment. Linux, mobile, cloud hosting and remote-machine rollout are not delivered here.</p>
-<p><a href="#server">Server setup and endpoints</a> covers another Windows installation, standalone server commands, data directories and local endpoint discovery. A desktop-to-remote-server setting is not implemented.</p>
+<p>The packaged build supports Windows x64. Linux and mobile clients are not implemented. Server execution on other operating systems has not been packaged or verified.</p>
+<p><a href="#server">Server setup and endpoints</a> covers installation roles, updates, standalone commands, and local endpoint discovery. Remote clients connect through Devices and Tailscale.</p>
 <h3 id="start--connect-a-model">Connect a model</h3>
 <p>Open the model selector beneath the message input. Choose an available route, connect its account, then use <strong>Test selected model</strong>. Account discovery, catalog metadata and successful inference are separate checks.</p>
 <ul>
 <li><strong>OpenRouter:</strong> enter your API key. The initial model is a specifically enabled free model, not a random free router. Paid models are deliberate choices. No paid fallback is enabled when the free route fails.</li>
-<li><strong>Codex:</strong> sign in through Codex, then check the connection in Ada. Choose GPT-6-Astra, GPT-6-Sol or GPT-6-Luna. Ada discovers each exact model through the app-server and preserves your selection for dispatch. All three passed live requests in the verification account; use Test selected model to check a route on your account.</li>
+<li><strong>Codex:</strong> sign in through Codex, then check the connection in Ada. Choose GPT-6.1-Sol, GPT-6-Astra, GPT-6-Sol, or GPT-6-Luna. Ada discovers exact model availability through the app-server and preserves your selection for dispatch. Use Test selected model to check access on your account.</li>
 <li><strong>Zen:</strong> the adapter is implemented, but the tested free Muse Spark route rejects Ada with a client eligibility error. It is not advertised as a working free route. See <a href="#models">model access</a>.</li>
 </ul>
 <p>A saved input remains on this PC if the server connection drops. Ada keeps reconnecting and sends queued input with its original identity. The server retries interrupted model calls and unusable output for conversation and tasks, with a delay of up to one minute between attempts. Each model call is recorded separately and may use more tokens or incur another charge. Authentication, quota, and model access errors still need you to fix the route.</p>
 <h3 id="start--find-your-way-around">Find your way around</h3>
-<p>The detached left rail opens Conversation, Tasks, Apps, Memory, Costs and Recovery. Arrow keys, Home and End move through rail controls. Escape returns focus to the main window. The top composer remains available when changing views.</p>
+<p>The detached left rail opens Conversation, Tasks, Apps, Memory, Costs, Devices, and Recovery. Arrow keys, Home and End move through rail controls. Escape returns focus to the main window. The composer remains available when changing views.</p>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable reference table"><table>
 <thead>
 <tr>
@@ -127,10 +131,10 @@ npm run package
 <h3 id="start--where-your-data-lives">Where your data lives</h3>
 <p>Default storage is <code>%LOCALAPPDATA%/Ada</code>, outside the repository and OneDrive. It includes <code>ada.sqlite</code>, managed assets, task workspaces, checkpoints, model credentials and desktop state. <code>ADA_DATA_DIR</code> selects an isolated directory for tests or a separate installation.</p>
 <p>API keys saved through Ada use Windows DPAPI. Do not copy connection descriptors or credential files into Git. The descriptor contains the token for the local authenticated server. The renderer does not receive it.</p>
-<p>An old capture-only server can still occupy a data directory after its desktop closes. Reopening a newer desktop does not make that server newer. If Ada reports an incompatible server, do not delete the database or start competing coordinators. Use a verified update/recovery path. The owner's legacy runtime was not replaced during this verification session.</p></article>
+<p>If Ada reports an incompatible server, update its Server component through Setup. Do not delete the database or start competing coordinators. The client and server can update independently, but must use compatible protocols.</p></article>
 <article id="server"><p class="chapter">Chapter 03</p><h2 id="server--server-setup-and-endpoints">Server setup and endpoints</h2>
 <p><a href="../output/pdf/ada-manual.pdf">Manual (PDF)</a> | <a href="#start">Getting started</a> | <a href="architecture/drawio/01-system-topology.svg">Process diagram</a></p>
-<p>Ada currently runs its desktop and server on the same Windows PC. You can install and start it on another Windows x64 PC as a separate installation. Connecting a desktop on PC A to a server on PC B is not implemented yet. There is no remote server URL field or supported <code>ADA_SERVER_URL</code> setting.</p>
+<p>Ada can run a client and server together, a server with its management window, or a client connected to another PC over Tailscale. Setup lets you choose these components and detects them during updates. <a href="#devices">Devices and sync</a> explains pairing, periodic knowledge transfer, and offline behavior.</p>
 <h3 id="server--install-on-another-windows-pc">Install on another Windows PC</h3>
 <p>Run <code>npm run installer</code> in the repository, then run the produced <code>release/Ada-Setup-&lt;version&gt;.exe</code> on the other PC. The per-user Setup needs no admin rights. It installs the app under <code>%LOCALAPPDATA%\Ada\app</code>, adds Start Menu and desktop shortcuts, and registers an Apps &amp; Features entry. Owner data stays in <code>%LOCALAPPDATA%\Ada</code> and is never touched by install, upgrade or uninstall.</p>
 <p>Alternatively, copy the complete portable <code>release/Ada</code> folder to the other PC and open <code>Ada.exe</code>. Keep <code>resources</code> and the other files next to the executable. Or clone the private repository on that PC with an authorized GitHub account, install Node 24.21.0, and run:</p>
@@ -138,7 +142,7 @@ npm run package
 npm run build
 npm start
 </code></pre>
-<p>Connect the providers on the new PC. DPAPI-protected keys from the old machine are not portable account credentials. For Codex, install/sign in through Codex on the new PC. Notes and task state do not automatically synchronize between installations.</p>
+<p>For an independent server, connect the providers on the new PC. DPAPI-protected keys are not portable account credentials. For Codex, sign in through Codex on that PC. Pair the servers through Devices to sync knowledge and files. Tasks and provider credentials stay local. A client-only installation uses its remote server's providers and tasks.</p>
 <h3 id="server--start-only-the-server-from-source">Start only the server from source</h3>
 <p>From the built repository, choose a local data directory and run:</p>
 <pre><code class="language-powershell">$adaData = Join-Path $env:LOCALAPPDATA 'Ada'
@@ -164,9 +168,9 @@ Start-Process -FilePath $adaNode -WorkingDirectory $adaPackage `
   -ArgumentList @('&quot;' + $adaEntry + '&quot;', '&quot;' + $adaData + '&quot;') `
   -WindowStyle Hidden
 </code></pre>
-<p>This does not install a Windows service or boot-time startup. Usually opening Ada normally is simpler: it starts or joins the detached server itself. The server enforces one coordinator per data directory. Do not try to solve an existing server/version conflict by deleting its database or launching another copy against the same live files.</p>
+<p>These commands do not install a Windows service. In Ada Server's Settings, enable <strong>Start server at login</strong> to run the packaged server when you sign in. Opening Ada normally also starts or joins its local server. The server enforces one coordinator per data directory. Do not delete its database or launch competing copies to resolve a version conflict.</p>
 <h3 id="server--update-to-a-new-version">Update to a new version</h3>
-<p>Run the newer <code>Ada-Setup-&lt;version&gt;.exe</code> and select <strong>Install Ada</strong> in its setup window. If it finds Ada running, choose <strong>Quit desktop</strong> from Ada's tray icon, then select <strong>Try again</strong>. Closing Ada's window only hides it. Setup stops the running server gracefully, copies the new application to a staging folder, and replaces the app directory after copying finishes. It leaves notes, tasks, settings, and checkpoints in the data directory. Select <strong>Open Ada</strong> when setup completes. The new server migrates the existing database at startup.</p>
+<p>Run the newer <code>Ada-Setup-&lt;version&gt;.exe</code>. Setup selects the installed components; uncheck one to retain its current version, then choose <strong>Install Ada</strong>. Quit Ada from its tray and close the server manager if Setup reports that the application is running. Closing the client window only hides it. Setup stops the server gracefully when updating that component, stages the application, and replaces the app directory. It preserves notes, tasks, settings, and checkpoints. <strong>Open Ada</strong> shows the client, or the manager for a server-only installation. The new server migrates the existing database at startup.</p>
 <p>An older server may lack the shutdown endpoint. If it runs from another folder, Setup installs Ada and asks you to restart Windows before opening it. If it uses the app folder, restart Windows and run Setup again. Setup never force-stops the server during an update.</p>
 <p>If Windows keeps an old application file locked after an update, Setup still completes. A separate cleanup process retries that exact previous-app backup after Setup closes. Opening the installed Ada retries any remaining previous-app backups. The backup is separate from notes, tasks, and settings.</p>
 <p>If the installer refuses because the server is not answering, close Ada fully and run the Setup again. A manual portable upgrade follows the same order by hand: close the window, stop the server, replace the folder, reopen:</p>
@@ -190,11 +194,33 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 </code></pre>
 <p>If the descriptor is absent, start the server with that directory. If it exists but the health request fails, it may describe a stopped server. Reopen Ada to use its normal startup/recovery path. Never publish the descriptor or its token in an issue or commit.</p>
 <h3 id="server--remote-endpoint-support">Remote endpoint support</h3>
-<p>Replacing <code>127.0.0.1</code> with a LAN or Tailscale address in a copied descriptor will not work. The server only listens locally, and the client constructs a local URL. Parts of screen capture, file handling, credential storage and engine replacement also assume local process ownership.</p>
-<p>A supported remote setup needs explicit server-address/authentication configuration, encrypted transport and reconnect behavior, plus a clear split between host tools and client screen sharing. That is additional implementation, not an undocumented configuration switch. Opening a firewall port alone cannot add it. This guide does not claim that remote access is complete.</p>
+<p>Use a client-only installation and pair it through <strong>Devices</strong> with a code from Ada Server. Ada stores that server's identity and a separate client credential, then reconnects automatically. Its Tailscale listener defaults to port 43127 and binds only to the Tailscale address. Tailscale encrypts the connection. The local API still binds to loopback; do not edit or copy <code>connection.json</code> between PCs.</p>
+<p>Attached files upload to the selected server before message delivery. Tasks and command tools execute on the server host. A remote client does not gain a local knowledge replica or change the host's installation by updating its own client.</p>
 <h3 id="server--moving-data-is-separate-from-starting-another-installation">Moving data is separate from starting another installation</h3>
-<p>Do not run both PCs against a synchronized live SQLite directory. Checkpoints retain local data and referenced assets, but a complete cross-machine migration procedure is not yet verified. Reconnect credentials on the destination and keep the original installation available until the destination data and capabilities have been checked. The current checkpoint and restoration semantics are explained in <a href="#recovery">Recovery</a>.</p></article>
-<article id="features"><p class="chapter">Chapter 04</p><h2 id="features--feature-directory">Feature directory</h2>
+<p>Do not run both PCs against a synchronized live SQLite directory. Install a separate server on each and pair them. Ada transfers knowledge snapshots and verified files, retains concurrent revisions for review, and propagates deletions. Both servers must overlap online for a transfer. Credentials, executable tasks, checkpoints, and self-change releases remain local. See <a href="#devices">Devices and sync</a> and <a href="#recovery">Recovery</a>.</p></article>
+<article id="devices"><p class="chapter">Chapter 04</p><h2 id="devices--devices-and-sync">Devices and sync</h2>
+<p>Status: implemented in 0.6.0.</p>
+<h3 id="devices--set-up-your-laptop">Set up your laptop</h3>
+<ol>
+<li>Run Setup on both PCs. Choose <strong>Client + Server</strong> on the laptop if you want its knowledge available while the desktop is offline.</li>
+<li>Connect Tailscale on both PCs.</li>
+<li>Open <strong>Ada Server</strong> from the Start menu, or <strong>Devices</strong> from Ada's sidebar.</li>
+<li>On one PC, choose <strong>Connect a device → Create code</strong>. Paste that code into the other PC's connection form.</li>
+<li>Set the sync frequency in the paired device's row. The first sync copies all knowledge and files.</li>
+</ol>
+<p><strong>Client only</strong> connects to a remote server and needs that server online. Create a code on the server and paste it into the client's Devices view. It does not keep an independent knowledge replica. Closing the client leaves tasks running on the server.</p>
+<p>The server manager's <strong>Settings</strong> view controls startup at login, device connections, and server start/stop. A manual stop stays stopped until you start it again. To keep sync available after closing the UI, leave the server running.</p>
+<p>When updating, Setup selects the components already installed. Uncheck a component to leave its current code in place. Unchecking does not uninstall it.</p>
+<h3 id="devices--how-syncing-works">How syncing works</h3>
+<p>Each Ada server owns its SQLite database, task runtime, model credentials, and files. Paired servers exchange knowledge through an authenticated listener bound to their Tailscale address. A client-only installation connects to a selected server through that listener. The conversation API continues to bind to loopback.</p>
+<p>Knowledge sync transfers sources, interpretations, relationships, experiences, revision history, and attached files. Experience provenance is retained as archival evidence; imported experiences cannot create executable tasks. Tasks, provider credentials, application installations, and machine settings stay local.</p>
+<p>Revision and record identities survive transfer. Merge compares revision ancestry, including explicit merge parents. Independent edits to different records combine. Concurrent edits to the same record retain both versions for owner review. Conflicting records and their dependent knowledge are excluded from automatic retrieval until resolved. Resolving a conflict creates a revision descended from both versions.</p>
+<p>Deletion markers are exchanged even if the receiver has never seen the record. Received deletions use Ada's existing erasure flow for local records. Old snapshots cannot restore deleted records or their derivatives. Source identity hashes prevent deleted external sources from being reimported through the same identity.</p>
+<p>The first sync transfers all knowledge. Subsequent polls compare change sequences and transfer a knowledge snapshot when needed. Snapshots use a dedicated SQLite format and stream to a temporary file. Files transfer separately, only when missing, and their hashes are checked. This implementation transfers a full knowledge snapshot after a change; it does not yet send revision deltas.</p>
+<p>Each peer has a sync interval and pause control. Offline failures retry automatically. Peers remain visible when offline. Sync needs both servers online at the same time: Tailscale provides the connection, not storage for an offline receiver. A paused peer can be synced manually.</p>
+<p>Pairing uses a one-use code that expires after ten minutes. Requests must originate from the paired Tailscale address and present that peer's secret. Tokens and machine credentials are excluded from UI state and snapshots. The listener rejects browser-origin requests. Tailnet access rules can further restrict which devices reach the listener.</p>
+<p>The server manager shares the client's renderer tokens and controls. Closing it leaves the server running. Setup detects installed roles and can install or update the client, server, or both. Unselected installed components are retained. A fresh client-only installation has no local server runtime.</p></article>
+<article id="features"><p class="chapter">Chapter 05</p><h2 id="features--feature-directory">Feature directory</h2>
 <p><a href="#walkthrough">Start</a> | <a href="#atlas">Diagrams</a> | <a href="#components">Component internals</a> | <a href="guide/tool-reference.md">Exact tool contracts</a></p>
 <p>This directory connects an owner action to its result and explanation. Chat examples express intent, not special commands. Ada still needs a working model and the relevant input or account. A tool being implemented does not establish that every provider or external application works.</p>
 <h3 id="features--conversation-and-continuity">Conversation and continuity</h3>
@@ -528,7 +554,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <h3 id="features--not-current-capabilities">Not current capabilities</h3>
 <p>Continuous autonomous initiation and reminders, remote Tailscale rollout, cloud hosting/storage, Linux and mobile clients are deferred. A weekly to-do list can be retained without scheduling notifications. Zen's tested free endpoint rejects eligibility. Live OpenRouter account, Windows hardware/performance and owner UI acceptance limits remain in <a href="#validation">verification</a>.</p>
 <p>The 55 task contracts and six conversation contracts are generated from the code in the <a href="guide/tool-reference.md">tool reference</a>. They give exact required arguments and tool-specific constraints. The directory above covers the owner-facing features, including actions that are UI controls rather than model tools.</p></article>
-<article id="conversation"><p class="chapter">Chapter 05</p><h2 id="conversation--conversation-notes-and-history">Conversation, notes and history</h2>
+<article id="conversation"><p class="chapter">Chapter 06</p><h2 id="conversation--conversation-notes-and-history">Conversation, notes and history</h2>
 <p><a href="#walkthrough">Guide index</a> | <a href="#atlas--conversation-and-work">Conversation pipeline</a></p>
 <p>Use one chat for notes, questions and work. Ada interprets each source in context; you do not need a separate notes inbox or command mode.</p>
 <h3 id="conversation--what-the-checkmark-means">What the checkmark means</h3>
@@ -585,7 +611,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <h3 id="conversation--attention-and-writing">Attention and writing</h3>
 <p>Clear note capture can be quiet. Ada should not add ritual acknowledgments, infer approval from silence or turn every tentative idea into a plan. Shared writing guidance lives in <code>resources/prompts/writing.md</code>; reusable prompts are Markdown resources imported at build time.</p>
 <p>There is no autonomous background conversation or reminder scheduler in the current product. Retaining a date is not scheduling a notification. Requested digestion and review are available as ordinary tasks.</p></article>
-<article id="memory"><p class="chapter">Chapter 06</p><h2 id="memory--memory-and-learning">Memory and learning</h2>
+<article id="memory"><p class="chapter">Chapter 07</p><h2 id="memory--memory-and-learning">Memory and learning</h2>
 <p><a href="#walkthrough">Guide index</a> | <a href="#atlas--memory-and-learning">Memory diagram</a></p>
 <p>Ada stores one connected body of knowledge. The database is not the model's context window, and storage is not model training. Models see selected evidence through prompts and tool results.</p>
 <h3 id="memory--what-is-retained">What is retained</h3>
@@ -645,7 +671,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <h3 id="memory--deletion-and-backups">Deletion and backups</h3>
 <p>Permanent deletion follows explicit derivative and task-context references. It clears affected content, cached selections, searchable copies and managed files, and prevents old receipts or late results from restoring the text. Unrelated original sources remain. Ada can form a fresh interpretation from surviving evidence rather than revive an erased combined interpretation.</p>
 <p>Local cleanup may need a retry. Older checkpoints, original files outside Ada and provider retention are separate copies. Recovery identifies checkpoints containing erased records; deleting live memory is not universal remote erasure. Restoring a checkpoint preserves current deletion markers.</p></article>
-<article id="work"><p class="chapter">Chapter 07</p><h2 id="work--tasks-and-coordination">Tasks and coordination</h2>
+<article id="work"><p class="chapter">Chapter 08</p><h2 id="work--tasks-and-coordination">Tasks and coordination</h2>
 <p><a href="#walkthrough">Guide index</a> | <a href="#atlas--conversation-and-work">Task pipeline</a></p>
 <p>A task is durable work toward an outcome. It can continue while you discuss another subject or hide the desktop. Conversation interpretation creates or changes tasks; it does not perform their external actions.</p>
 <h3 id="work--start-inspect-and-steer">Start, inspect and steer</h3>
@@ -711,12 +737,12 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <h3 id="work--questions-during-work">Questions during work</h3>
 <p>A task can call <code>ask_owner</code> when a missing answer prevents progress. Ada shows the question in chat, sends a notification and keeps the task waiting without polling the model. Questions support free text, one choice or several choices. Choice questions always accept a written answer too. Send answer saves locally and resumes that task directly, preserving its goal and working context. Reconnection retries the same answer identity. Answer in chat opens the form from the task view. A failed task result remains distinct from a question awaiting an answer.</p>
 <p>Self-change candidates have an <code>ada/change-&lt;id&gt;</code> Git branch based on the recorded source commit. Staging a passing candidate commits the evaluated changes. This history stays in the source repository for later inspection and diffs. Runtime adoption does not merge that branch into development or automatically incorporate future development commits.</p></article>
-<article id="models"><p class="chapter">Chapter 08</p><h2 id="models--models-costs-and-access">Models, costs and access</h2>
+<article id="models"><p class="chapter">Chapter 09</p><h2 id="models--models-costs-and-access">Models, costs and access</h2>
 <p><a href="#walkthrough">Guide index</a> | <a href="#atlas--models-and-tools">Provider diagram</a></p>
 <p>Ada owns context and tool execution. A provider adapter transports requests and responses. Selecting a strong model does not transfer task ownership to that provider.</p>
 <h3 id="models--a-small-explicit-roster">A small explicit roster</h3>
 <p>The OpenRouter roster includes the chosen free default and the owner's affordable paid choices: GLM 5.3 Flash, DeepSeek V4 Flash 0731, Ling 3.0 Flash VL, MiMo V2.6 Pro and Muse Spark 1.3 Contributor. Exact IDs are in <code>packages/protocol/src/models.ts</code>. Availability and prices can change; the picker uses current metadata rather than this guide as a price list.</p>
-<p>The Codex subscription choices are GPT-6-Astra, GPT-6-Sol and GPT-6-Luna. Each choice keeps its own identity, discovered image capability and observed context capacity. Selecting Sol or Luna does not dispatch Astra. An unavailable model stays unavailable even when another model on the same account works.</p>
+<p>The Codex subscription choices are GPT-6.1-Sol, GPT-6-Astra, GPT-6-Sol, and GPT-6-Luna. Each choice keeps its own identity, discovered image capability, and observed context capacity. An unavailable model stays unavailable even when another model on the account works.</p>
 <p>The picker stores a reasoning level for each enabled Codex model. Astra and Sol offer Low through Ultra; Luna offers Low through Max. Medium is the default. Ada sends the selected level on each Codex turn. Other model routes keep their provider defaults.</p>
 <p>Enable the models/providers you want, select the default and deliberately choose overrides where offered. Ada never enables a new route simply because another fails. There is no preset spend cap on owner-triggered work. Autonomous initiation is disabled.</p>
 <h3 id="models--reading-the-picker">Reading the picker</h3>
@@ -764,7 +790,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <p>Embedding configuration is separate. Meaning indexing can incur its own calls; it is not required for lexical search or basic note retention. Changing embedding configuration creates a new generation rather than mixing incompatible vectors.</p>
 <h3 id="models--failure-handling">Failure handling</h3>
 <p>Malformed streaming frames, unfinished tool arguments, refusals, limits and post-HTTP-200 errors cannot become executable tool proposals. Conversation and task processing retry dropped connections and unusable output with separate recorded attempts and a capped delay. Another attempt can use more tokens or incur another charge. Authentication, quota and eligibility failures have distinct explanations and may need you to change the route. An interrupted call may have unknown usage even if no usable reply arrived.</p></article>
-<article id="capabilities"><p class="chapter">Chapter 09</p><h2 id="capabilities--tools-screens-and-personal-applications">Tools, screens and personal applications</h2>
+<article id="capabilities"><p class="chapter">Chapter 10</p><h2 id="capabilities--tools-screens-and-personal-applications">Tools, screens and personal applications</h2>
 <p><a href="#walkthrough">Guide index</a> | <a href="guide/tool-reference.md">Complete tool reference</a></p>
 <p>Ask for the outcome through chat. Ada chooses structured tools within a task, validates current intent and records their results. Tool availability is not a promise that every website, file format or native application will work.</p>
 <h3 id="capabilities--files-and-processes">Files and processes</h3>
@@ -812,7 +838,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <p>Open <strong>Apps</strong> for registered applications. Schemas support forms/actions and state inspection. A custom view comes from the retained active release and uses a narrow application bridge. Pin a supported application to keep its window available while using the main chat. App identity and task state remain shared with the server.</p>
 <p>Restoring an app version preserves compatible newer app data and refuses an incompatible restoration. A successful tool build alone does not satisfy the original task; the parent must use and verify the capability.</p>
 <p>The suggested finance, book-reader and thesis apps are possibilities to build when needed, not preinstalled products. Remote machines and Tailscale deployment remain future rollout work.</p></article>
-<article id="recovery"><p class="chapter">Chapter 10</p><h2 id="recovery--recovery-checkpoints-and-self-change">Recovery, checkpoints and self-change</h2>
+<article id="recovery"><p class="chapter">Chapter 11</p><h2 id="recovery--recovery-checkpoints-and-self-change">Recovery, checkpoints and self-change</h2>
 <p><a href="#walkthrough">Guide index</a> | <a href="#atlas--recovery-and-self-change">Recovery diagram</a></p>
 <p>A checkpoint is a verified local snapshot. Restoring it does not mean replacing current life with the past. Newer notes, explicit Stops, deletions and known external effects must survive.</p>
 <h3 id="recovery--recovery-view">Recovery view</h3>
@@ -828,7 +854,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <p>The self-change flow:</p>
 <ol>
 <li>Record intended benefit, affected behavior, criteria and uncertainty.</li>
-<li>Create independent baseline and candidate worktrees from a clean checkout.</li>
+<li>Create independent baseline and candidate worktrees from the running version's recorded source commit. The checkout provides the Git objects; its current branch does not choose the starting version.</li>
 <li>Build and evaluate both with the same retained evaluator and observable artifacts.</li>
 <li>Keep failures and earlier criteria. Reassessing criteria does not qualify different code.</li>
 <li>Stage exact packaged bytes tied to the evaluated source.</li>
@@ -836,6 +862,8 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <li>Inspect actual server and desktop readiness. Restore the prior version if needed.</li>
 </ol>
 <p>A request to deploy is not evidence of deployment. The accepted package identity, running server and running desktop are checked separately.</p>
+<p>Every new candidate records the runtime and engine it started from. The packaged release retains that base and its final source commit. Staging, request admission and the host's final activation check reject candidates whose base changed. Updating the expected release ID cannot make a stale candidate current. Explicit restoration still selects a previous version.</p>
+<p>When two update tasks overlap, <code>rebase_self_change</code> copies one task's evaluated edits onto the current source in new worktrees. It retains the original proposal and evaluator, returns conflicts for Ada to resolve, and requires fresh evaluation and packaging. Ada continues that work without asking the owner to resubmit the task. This preserves the active source as the starting point; behavioral tests still need to catch accidental removals made by the edits themselves.</p>
 <p>Ada's system instructions are prompt files bundled into the server. A self-change can edit them, but the new text reaches later model calls only after Ada builds and adopts that version. A new direct tool call also needs a schema, validation and dispatch code in the adopted runtime. Verified toolkit programs add actions through <code>toolkit_action</code> without changing the core tool list. The task workspace starts empty and holds evaluators and output files. Ada reads the source checkout path from <code>%LOCALAPPDATA%/Ada/source-checkout.json</code> when configured, or from <code>ADA_SOURCE_REPOSITORY</code>. The file contains <code>{"path":"C:\\path\\to\\ada"}</code>. A clean source checkout is still required; an installed package alone does not contain editable source.</p>
 <h3 id="recovery--two-update-paths">Two update paths</h3>
 <p><strong>Compatible server/desktop modules</strong> switch without changing the database schema. The original launcher loads the selected retained module. Later input and Stops stay in the current database.</p>
@@ -845,7 +873,7 @@ $adaHealth | Select-Object version, instanceId, maintenance, runtimeFailed
 <p>A complete package can carry a forward/reverse SQL migration. The host evaluates it against a fresh checkpoint, opens migrated/restored copies with the actual packaged runtimes and records exact schema identities. The migration worker repeats checks against current data under coordinator ownership. SQL changes, schema version and a receipt commit together.</p>
 <p>Reversal must preserve current data, including data created after the upgrade. If a new column contains values the old schema cannot preserve, restoration is refused. Ada retains the current database and reports the recovery problem; it does not silently replace it with an older snapshot.</p>
 <p>These checks verify retained values, structural compatibility and startup. Changed task behavior still requires its own evaluation. Tested fixtures cover an additive schema transition with the same Node/Electron versions; arbitrary future migrations and cross-version binaries need fresh evidence.</p></article>
-<article id="atlas"><p class="chapter">Chapter 11</p><h2 id="atlas--system-atlas">System atlas</h2>
+<article id="atlas"><p class="chapter">Chapter 12</p><h2 id="atlas--system-atlas">System atlas</h2>
 <p><a href="#walkthrough">Guide index</a> | <a href="../output/pdf/ada-manual.pdf">PDF manual</a> | <a href="architecture/drawio/ada-system.drawio">Editable draw.io document</a> | <a href="#features">Feature directory</a></p>
 <p>These 13 canvases describe the implemented local system on 26 September 2026. Start with the system overview, then follow the relevant component. Each canvas answers a specific question. The <a href="#components">component reference</a> explains the data, actions, failure behavior and source files behind it.</p>
 <p>Each canvas is exported as SVG and PNG at its own dimensions, without pagination. GitHub displays the exports inline. The original draw.io document has editable nodes, containers, labels and connectors; open it in draw.io Desktop or diagrams.net. All thirteen canvases are also printed with explanations in the <a href="../output/pdf/ada-manual.pdf">PDF manual</a>.</p>
@@ -986,9 +1014,13 @@ python scripts/build-atlas-viewer.py
 </code></pre>
 <p>The Python generator creates native draw.io XML. The export script uses draw.io Desktop itself to render SVG and PNG, with each canvas's own dimensions. The viewer bundles those SVGs locally. No PDF or slide page controls the layout. Inspect every changed export and check that its connections still match the implementation. Generator changes overwrite hand edits, so preserve any manual draw.io layout changes in the source generator before rebuilding.</p>
 <p>The previous seven-sheet atlas and presentation PDFs remain historical artifacts. This atlas replaces them as the current system explanation. <a href="#validation">Validation limits</a> still apply; diagrams are not acceptance evidence.</p></article>
-<article id="components"><p class="chapter">Chapter 12</p><h2 id="components--component-reference">Component reference</h2>
+<article id="components"><p class="chapter">Chapter 13</p><h2 id="components--component-reference">Component reference</h2>
 <p><a href="#atlas">Diagrams</a> | <a href="#features">Feature directory</a> | <a href="guide/tool-reference.md">Exact tool arguments</a> | <a href="architecture/class-inventory.md">Class inventory</a></p>
-<p>Read the overview for process ownership, then open the named component canvas. Each section below identifies its input, durable data, actions, result and failure behavior. This describes the current local implementation; <a href="#validation">validation limits</a> are separate from implementation presence.</p>
+<p>Read the overview for process ownership, then open the named component canvas. Each section identifies its input, durable data, actions, result and failure behavior. <a href="#validation">Validation limits</a> are separate from implementation presence.</p>
+<h3 id="components--devices-and-independent-replicas">Devices and independent replicas</h3>
+<p>Version 0.6.0 adds <a href="https://github.com/zF4ke/ada/blob/master/apps/server/src/devices/service.ts">Devices</a>, <a href="https://github.com/zF4ke/ada/blob/master/apps/server/src/knowledge/transfer.ts">knowledge transfer</a>, the <a href="https://github.com/zF4ke/ada/blob/master/apps/desktop/src/server-manager.ts">server manager</a>, and <a href="https://github.com/zF4ke/ada/blob/master/apps/desktop/src/remote-connection.ts">remote client connections</a>.</p>
+<p>Each server owns one database and task runtime. Devices binds an authenticated listener to its Tailscale address, remembers paired identities, schedules pulls, and retries offline peers. Knowledge transfer exports a dedicated SQLite snapshot, verifies files, merges revision ancestry, and retains concurrent heads for review. Deletions cancel transfers and use the normal erasure lifecycle. A client-only installation proxies conversation requests to its paired server and uploads attachments before delivery.</p>
+<p>The installer records component roles in <code>installation.json</code>. The client and manager use separate instance locks and share renderer controls. Updating one installed component retains the other. <a href="#devices">Devices and sync</a> documents setup and transfer boundaries.</p>
 <h3 id="components--desktop-and-connection">Desktop and connection</h3>
 <p>Canvases 01 and 13. Source: <a href="https://github.com/zF4ke/ada/blob/master/apps/desktop/src/conversation.ts">ConversationClient</a>, <a href="https://github.com/zF4ke/ada/blob/master/apps/desktop/src/local-state.ts">LocalStateStore</a>, <a href="https://github.com/zF4ke/ada/blob/master/apps/desktop/src/connection.ts">connection</a>, <a href="https://github.com/zF4ke/ada/blob/master/apps/desktop/src/preload.ts">preload</a>, <a href="https://github.com/zF4ke/ada/blob/master/apps/desktop/src/presentation.ts">presentation</a>.</p>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable reference table"><table>
@@ -1171,7 +1203,7 @@ python scripts/build-atlas-viewer.py
 <p>Preparation retains the intended benefit and criteria, creates separate baseline/candidate worktrees and evaluates observable outcomes with a retained evaluator. Earlier criteria and failures remain available. Staging seals exact bytes tied to that evaluated source. Changed criteria cannot silently qualify different code.</p>
 <p>Compatible module switches retain the installed runtime and schema. Whole-engine switches stage Node, Electron, dependencies and launchers separately. A safe point drains affected work and creates a checkpoint. An external handoff worker waits for exclusive coordinator ownership, starts the target suspended and verifies readiness. The desktop saves its draft before adopting a different executable. Failure retains evidence and attempts compatible recovery.</p>
 <p>When the schema differs, a fixed forward/reverse plan is evaluated on current checkpoint copies. Retained values, schema identities and both actual packaged runtimes are checked. Live migration occurs under exclusive ownership and commits its receipt with the changes. Reversal refuses data loss, including newer values created after upgrade. Structural preservation/startup checks do not replace evaluation of changed application behavior.</p></article>
-<article id="development"><p class="chapter">Chapter 13</p><h2 id="development--understand-and-change-the-implementation">Understand and change the implementation</h2>
+<article id="development"><p class="chapter">Chapter 14</p><h2 id="development--understand-and-change-the-implementation">Understand and change the implementation</h2>
 <p><a href="#walkthrough">Guide index</a> | <a href="#atlas">Architecture atlas</a> | <a href="guide/tool-reference.md">Tool schemas</a></p>
 <p>For a fresh clone or Codex thread on another PC, start with the <a href="guide/desktop-handoff.md">desktop handoff</a>. It identifies the current route boundaries and review findings.</p>
 <h3 id="development--code-ownership">Code ownership</h3>
@@ -1289,10 +1321,20 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 <li>Publish: <code>gh release create v&lt;version&gt; --title "Ada &lt;version&gt;" --notes "..." release/Ada-Setup-&lt;version&gt;.exe</code>.</li>
 </ol>
 <p>The Setup stops a running server gracefully before replacing files and refuses when the server is unresponsive, so an upgrade either completes or leaves the previous install untouched. Downgrades are reinstalls of an older Setup; a newer database may need its checkpoint to restore.</p></article>
-<article id="validation"><p class="chapter">Chapter 14</p><h2 id="validation--verification-and-remaining-limits">Verification and remaining limits</h2>
+<article id="validation"><p class="chapter">Chapter 15</p><h2 id="validation--verification-and-remaining-limits">Verification and remaining limits</h2>
 <p><a href="#walkthrough">Guide index</a> | <a href="https://github.com/zF4ke/ada/issues/34">GitHub acceptance</a></p>
-<p>This is a development build with substantial working capability, not a declaration that every original acceptance condition is complete. Last verification recorded here: 27 September 2026.</p>
-<h3 id="validation--verified-in-the-current-implementation">Verified in the current implementation</h3>
+<p>This is a development build. Implementation and test coverage do not establish every original acceptance condition. Last verification recorded here: 30 September 2026.</p>
+<h3 id="validation--version-060">Version 0.6.0</h3>
+<ul>
+<li>Typecheck and build pass. The complete runtime suite passed 325 tests before the additional HTTP sync test; that test also passed.</li>
+<li>Paired independent server fixtures verify attachment transfer, offline catch-up, restart, pause, authentication, and duplicate replay. Revision tests cover concurrent edits, resolution, retained history, and deletion markers.</li>
+<li>The HTTP integration check pairs two running server runtimes, proxies an authenticated client health request, and propagates source erasure and file removal to the other replica.</li>
+<li>Native Electron checks verify the manager's real server connection, navigation, settings controls, knowledge view, and layout at 740 pixels wide. README captures use example data.</li>
+<li>Setup checks verify replacement, retained owner data, active self-change release preservation, older server shutdown errors, and eventual cleanup of locked backup files.</li>
+<li>GPT-6.1-Sol has exact model routing coverage. Its availability still comes from the user's subscription catalog.</li>
+</ul>
+<p>Cross-PC laptop installation and pairing still require running Setup on that PC. Loopback fixtures exercise the sync protocol; they do not replace testing the final pair on the user's network. Knowledge snapshots currently transfer in full after a change, and both servers must overlap online. Tasks, credentials, checkpoints, and self-change releases stay local.</p>
+<h3 id="validation--earlier-verification">Earlier verification</h3>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable reference table"><table>
 <thead>
 <tr>
@@ -1394,7 +1436,7 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 <h3 id="validation--task-question-forms-0416">Task question forms, 0.4.16</h3>
 <p>Typecheck passed. The packaged <code>test-layout.mjs --questions</code> check covered text answers, radio-button keyboard selection, checkboxes, no default selection, disabled empty submission, and direct answer delivery. Screenshots are in <code>tmp/desktop/question-{text,single,multiple}.png</code>.</p>
 <p>The initial coordinator, work and task-attention run passed all 43 tests. Seven final question checks passed, covering queued-answer reload, direct continuation, choice validation, idempotent answers and paused questions. Question answers preserve the original task goal and working messages. They do not require a conversation interpretation call.</p></article>
-<article id="review"><p class="chapter">Chapter 15</p><h2 id="review--final-implementation-and-documentation-review">Final implementation and documentation review</h2>
+<article id="review"><p class="chapter">Chapter 16</p><h2 id="review--final-implementation-and-documentation-review">Final implementation and documentation review</h2>
 <p><a href="#walkthrough">Guide index</a> | <a href="#validation">Verification evidence</a></p>
 <p>Reviewed on 26 September 2026. The code-review skill ran separate standards and specification reviews of <code>fcda82f...3a96537</code>, plus the final manuals and diagram generator in the working tree. This scope covers schema qualification, deletion recovery, quota and dispatch faults, learning scenarios and accessibility fixes. Reviewers also traced existing implementation paths to check documentation claims. This is not a claim that every earlier line received a fresh audit.</p>
 <h3 id="review--standards">Standards</h3>

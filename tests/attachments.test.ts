@@ -71,6 +71,10 @@ test('real server verifies and registers attachment bytes before accepting input
     body: JSON.stringify({ version: 1, commandId: randomUUID(), conversationId: 'main', content: 'Describe this.', attachments }),
   });
   try {
+    const remoteFile = { ...file, path: 'C:\\Laptop\\attachments\\image.png' };
+    const transferred = await fetch(`http://127.0.0.1:${server.connection.port}/v1/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${server.connection.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ attachment: remoteFile, data: png.toString('base64') }) });
+    assert.equal(transferred.status, 200);
+    assert.deepEqual(await transferred.json(), file);
     const accepted = await post([file]); assert.equal(accepted.status, 200, await accepted.clone().text());
     assert.deepEqual((await accepted.json()).attachments, [file]);
     const invalid = await post([{ ...file, path: join(directory, 'outside') }]); assert.equal(invalid.status, 400);

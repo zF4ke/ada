@@ -4,6 +4,12 @@ Ada is a personal assistant and working partner for its owner.
 
 ## Language
 
+**Knowledge replica**:
+A server's retained copy of shared knowledge. It can receive new knowledge independently and later reconcile with another server's copy.
+
+**Paired device**:
+A PC whose Ada installation has been authorized to connect to another Ada server. A pair can include two independent servers or a client connected to a server.
+
 **Ada's harness**:
 Ada's own runtime for coordinating models, context, tools, and work. Other harnesses are references for learning about mechanisms and tradeoffs, not the foundation Ada wraps or adopts.
 

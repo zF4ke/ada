@@ -4,3 +4,5 @@
 /packages/*/node_modules/
 /dist/
 /release/
+/artifacts/
+/.ada-*

@@ -1,7 +1,9 @@
 import { knowledgeLabel } from '../../../packages/protocol/src/knowledge.ts';
 import { KnowledgeAssets } from './knowledge/assets.ts';
 import { attachmentMediaType } from '../../../packages/protocol/src/attachment-files.ts';
-import { createServer, type ServerResponse } from 'node:http';
+import { maxAttachmentBytes, parseAttachments } from '../../../packages/protocol/src/attachments.ts';
+import { createHash } from 'node:crypto';
+import { createServer, request as forwardRequest, type ServerResponse } from 'node:http';
 import { EventEmitter } from 'node:events';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
@@ -23,6 +25,10 @@ import { SharedScreen } from './work/shared-screen.ts';
 import type { ScreenShare, SharedFrame } from '../../../packages/protocol/src/screen-sharing.ts';
 import { deliveredArtifact } from './work/artifacts.ts';
 import { buildIdentity } from './build-identity.ts';
+import { Devices } from './devices/service.ts';
+import { pipeline } from 'node:stream/promises';
+import type { DevicesCommand } from '../../../packages/protocol/src/devices.ts';
+import type { DevicesOptions } from './devices/service.ts';
 
 async function readJson(request: import('node:http').IncomingMessage, limit = 400_000) {
   if (request.headers['content-type'] !== 'application/json') throw new ModelError('invalid_request', 'Expected JSON.');
@@ -35,7 +41,7 @@ async function readJson(request: import('node:http').IncomingMessage, limit = 40
   return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
 }
 
-export async function startServer(dataDirectory: string, options: { suspended?: boolean; probe?: boolean; onShutdown?: () => unknown } = {}) {
+export async function startServer(dataDirectory: string, options: { suspended?: boolean; probe?: boolean; devices?: boolean | DevicesOptions; onShutdown?: () => unknown } = {}) {
   await mkdir(dataDirectory, { recursive: true });
   const persistence = new Persistence(join(dataDirectory, 'ada.sqlite'));
   const runtime = await persistence.ready.catch(async error => { await persistence.close(); throw error; });
@@ -50,12 +56,14 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
   changes.on('commit', () => services.indexing.kick());
   let maintenance: Promise<unknown> | undefined, closing = false, runtimeFailed = false, activeWrites = 0;
   let switchingRuntime = false;
+  let devices: Devices | undefined, devicesReady: Promise<void> | undefined;
   if (options.suspended) maintenance = Promise.resolve();
-  const erase = async (id: string, roots: string[], fingerprint: string) => {
+  const erase = async (id: string, roots: string[], fingerprint: string, keepTransfer?: string) => {
     const receipt = await persistence.deletionReceipt(id);
     if (receipt && JSON.stringify(receipt.plan.roots) !== JSON.stringify([...new Set(roots)].sort())) throw new CommandError('conflict', 'That deletion identity has different sources.');
     const reviewed = receipt?.plan ?? await persistence.deletionPlan(roots);
     if (!receipt && reviewed.fingerprint !== fingerprint) throw new CommandError('conflict', 'Deletion scope changed. Review it again.');
+    await devices?.interruptTransfers(keepTransfer);
     while (activeWrites) await delay(10);
     await services.close().catch(error => { runtimeFailed = true; throw error; });
     try {
@@ -129,6 +137,15 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
           const done = options.onShutdown ? options.onShutdown() : api.close();
           Promise.resolve(done).catch(error => console.error(error instanceof Error ? error.message : 'Server shutdown failed.'));
         });
+      } else if (request.method === 'POST' && url.pathname === '/v1/attachments') {
+        if (maintenance || runtimeFailed) throw new ModelError('maintenance', 'Ada is finishing maintenance.');
+        const value = await readJson(request, Math.ceil(maxAttachmentBytes * 4 / 3) + 20_000) as { attachment: unknown; data: string };
+        const [item] = parseAttachments([value.attachment]);
+        if (typeof value.data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(value.data)) throw new CommandError('invalid_input', 'Invalid attachment bytes.');
+        const bytes = Buffer.from(value.data, 'base64');
+        if (bytes.length !== item!.bytes || bytes.length > maxAttachmentBytes || createHash('sha256').update(bytes).digest('hex') !== item!.hash || attachmentMediaType(bytes, item!.name) !== item!.mediaType) throw new CommandError('invalid_input', 'The attachment failed verification.');
+        const asset = await new KnowledgeAssets(dataDirectory, persistence).stage(bytes);
+        answer(response, 200, { ...item, ...asset, path: join(dataDirectory, 'assets', asset.hash.slice(0, 2), asset.hash) });
       } else if (request.method === 'GET' && url.pathname === '/v1/screen') {
         answer(response, 200, sharedScreen.state());
       } else if (request.method === 'GET' && url.pathname === '/v1/screen/next') {
@@ -194,6 +211,13 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         if (maintenance || runtimeFailed) throw new ModelError('maintenance', 'Maintenance is already running.');
         maintenance = erase(body.id, body.roots, body.fingerprint);
         try { answer(response, 200, await maintenance); } finally { maintenance = undefined; }
+      } else if (url.pathname === '/v1/devices' && ['GET', 'POST'].includes(request.method ?? '')) {
+        if (!devices) { answer(response, 503, { error: 'Device connections are unavailable in this runtime.' }); return; }
+        await devicesReady;
+        try {
+          if (request.method === 'GET') answer(response, 200, await devices.state());
+          else { const result = await devices.command(await read() as DevicesCommand); changes.emit('commit'); answer(response, 200, result); }
+        } catch (error) { answer(response, 400, { error: error instanceof Error ? error.message : 'Could not update device configuration.' }); }
       } else if (request.method === 'POST' && ['/v1/checkpoints/models-preview', '/v1/checkpoints/models-restore'].includes(url.pathname)) {
         const body = await read() as { checkpointId?: string; expected?: string };
         const restoring = url.pathname.endsWith('models-restore');
@@ -389,6 +413,39 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('No local server address.');
     const connection: Connection = { version: 1, port: address.port, token, instanceId, pid: process.pid };
+    if (!options.probe && (options.devices ?? process.env.ADA_ENABLE_DEVICES === '1')) {
+      const merge = async (path: string, signal?: AbortSignal) => {
+        signal?.throwIfAborted();
+        if (maintenance || closing || runtimeFailed) throw new Error('The server is busy. Ada will retry the knowledge transfer.');
+        const plan = await persistence.transfer('inspectSnapshot', path);
+        for (let index = 0; index < plan.localErasureRoots.length; index += 100) {
+          signal?.throwIfAborted();
+          const roots = plan.localErasureRoots.slice(index, index + 100), deletion = await persistence.deletionPlan(roots);
+          if (maintenance || closing) throw new Error('The server is busy. Ada will retry.');
+          const operation = erase(randomUUID(), roots, deletion.fingerprint, path);
+          maintenance = operation;
+          try { await operation; } finally { maintenance = undefined; }
+        }
+        if (maintenance || closing || runtimeFailed) throw new Error('The server is busy. Ada will retry.');
+        signal?.throwIfAborted();
+        activeWrites++;
+        try { const result = await persistence.transfer('mergeSnapshot', path, join(dataDirectory, 'assets')); changes.emit('commit'); return result; }
+        finally { activeWrites--; }
+      };
+      devices = new Devices(dataDirectory, persistence, merge, (request, response) => new Promise<void>((resolve, reject) => {
+        const forwarded = forwardRequest({ host: '127.0.0.1', port: connection.port, method: request.method, path: request.url,
+          headers: { Authorization: `Bearer ${token}`, ...(request.headers['content-type'] ? { 'Content-Type': request.headers['content-type'] } : {}), ...(request.headers['content-length'] ? { 'Content-Length': request.headers['content-length'] } : {}) } }, upstream => {
+          response.writeHead(upstream.statusCode ?? 503, { 'Content-Type': upstream.headers['content-type'] ?? 'application/json', 'Cache-Control': 'no-store' });
+          void pipeline(upstream, response).then(resolve, reject);
+        });
+        forwarded.on('error', reject); response.once('close', () => forwarded.destroy()); request.pipe(forwarded);
+      }), () => Boolean(maintenance || closing || runtimeFailed), { role: process.env.ADA_SERVER_ROLE === 'server' ? 'server' : 'client-server', ...(typeof options.devices === 'object' ? options.devices : {}), stage: async operation => {
+        if (maintenance || closing || runtimeFailed) throw new Error('The server is finishing maintenance.');
+        activeWrites++;
+        try { await operation(); } finally { activeWrites--; }
+      } });
+      devicesReady = devices.initialize(); devicesReady.catch(error => console.error('Ada device connections:', error instanceof Error ? error.message : 'Initialization failed.'));
+    }
     const api = {
     connection,
     runtime,
@@ -408,6 +465,8 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
     resumeRuntime() { switchingRuntime = false; maintenance = undefined; services.resume(); },
     async close() {
       closing = true;
+      await devicesReady?.catch(() => undefined);
+      await devices?.close();
       sharedScreen.close();
       await maintenance?.catch(() => undefined);
       await services.interpreter.close();

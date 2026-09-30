@@ -2,7 +2,7 @@
 
 [Manual (PDF)](../../output/pdf/ada-manual.pdf) | [Getting started](getting-started.md) | [Process diagram](../architecture/drawio/01-system-topology.svg)
 
-Ada currently runs its desktop and server on the same Windows PC. You can install and start it on another Windows x64 PC as a separate installation. Connecting a desktop on PC A to a server on PC B is not implemented yet. There is no remote server URL field or supported `ADA_SERVER_URL` setting.
+Ada can run a client and server together, a server with its management window, or a client connected to another PC over Tailscale. Setup lets you choose these components and detects them during updates. [Devices and sync](../devices.md) explains pairing, periodic knowledge transfer, and offline behavior.
 
 ## Install on another Windows PC
 
@@ -16,7 +16,7 @@ npm run build
 npm start
 ```
 
-Connect the providers on the new PC. DPAPI-protected keys from the old machine are not portable account credentials. For Codex, install/sign in through Codex on the new PC. Notes and task state do not automatically synchronize between installations.
+For an independent server, connect the providers on the new PC. DPAPI-protected keys are not portable account credentials. For Codex, sign in through Codex on that PC. Pair the servers through Devices to sync knowledge and files. Tasks and provider credentials stay local. A client-only installation uses its remote server's providers and tasks.
 
 ## Start only the server from source
 
@@ -59,11 +59,11 @@ Start-Process -FilePath $adaNode -WorkingDirectory $adaPackage `
   -WindowStyle Hidden
 ```
 
-This does not install a Windows service or boot-time startup. Usually opening Ada normally is simpler: it starts or joins the detached server itself. The server enforces one coordinator per data directory. Do not try to solve an existing server/version conflict by deleting its database or launching another copy against the same live files.
+These commands do not install a Windows service. In Ada Server's Settings, enable **Start server at login** to run the packaged server when you sign in. Opening Ada normally also starts or joins its local server. The server enforces one coordinator per data directory. Do not delete its database or launch competing copies to resolve a version conflict.
 
 ## Update to a new version
 
-Run the newer `Ada-Setup-<version>.exe` and select **Install Ada** in its setup window. If it finds Ada running, choose **Quit desktop** from Ada's tray icon, then select **Try again**. Closing Ada's window only hides it. Setup stops the running server gracefully, copies the new application to a staging folder, and replaces the app directory after copying finishes. It leaves notes, tasks, settings, and checkpoints in the data directory. Select **Open Ada** when setup completes. The new server migrates the existing database at startup.
+Run the newer `Ada-Setup-<version>.exe`. Setup selects the installed components; uncheck one to retain its current version, then choose **Install Ada**. Quit Ada from its tray and close the server manager if Setup reports that the application is running. Closing the client window only hides it. Setup stops the server gracefully when updating that component, stages the application, and replaces the app directory. It preserves notes, tasks, settings, and checkpoints. **Open Ada** shows the client, or the manager for a server-only installation. The new server migrates the existing database at startup.
 
 An older server may lack the shutdown endpoint. If it runs from another folder, Setup installs Ada and asks you to restart Windows before opening it. If it uses the app folder, restart Windows and run Setup again. Setup never force-stops the server during an update.
 
@@ -101,10 +101,10 @@ If the descriptor is absent, start the server with that directory. If it exists 
 
 ## Remote endpoint support
 
-Replacing `127.0.0.1` with a LAN or Tailscale address in a copied descriptor will not work. The server only listens locally, and the client constructs a local URL. Parts of screen capture, file handling, credential storage and engine replacement also assume local process ownership.
+Use a client-only installation and pair it through **Devices** with a code from Ada Server. Ada stores that server's identity and a separate client credential, then reconnects automatically. Its Tailscale listener defaults to port 43127 and binds only to the Tailscale address. Tailscale encrypts the connection. The local API still binds to loopback; do not edit or copy `connection.json` between PCs.
 
-A supported remote setup needs explicit server-address/authentication configuration, encrypted transport and reconnect behavior, plus a clear split between host tools and client screen sharing. That is additional implementation, not an undocumented configuration switch. Opening a firewall port alone cannot add it. This guide does not claim that remote access is complete.
+Attached files upload to the selected server before message delivery. Tasks and command tools execute on the server host. A remote client does not gain a local knowledge replica or change the host's installation by updating its own client.
 
 ## Moving data is separate from starting another installation
 
-Do not run both PCs against a synchronized live SQLite directory. Checkpoints retain local data and referenced assets, but a complete cross-machine migration procedure is not yet verified. Reconnect credentials on the destination and keep the original installation available until the destination data and capabilities have been checked. The current checkpoint and restoration semantics are explained in [Recovery](recovery.md).
+Do not run both PCs against a synchronized live SQLite directory. Install a separate server on each and pair them. Ada transfers knowledge snapshots and verified files, retains concurrent revisions for review, and propagates deletions. Both servers must overlap online for a transfer. Credentials, executable tasks, checkpoints, and self-change releases remain local. See [Devices and sync](../devices.md) and [Recovery](recovery.md).

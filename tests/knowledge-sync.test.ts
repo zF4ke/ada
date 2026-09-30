@@ -1,0 +1,97 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join, dirname, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import Database from 'better-sqlite3';
+import { ConversationStore } from '../apps/server/src/store.ts';
+import type { KnowledgeRevision, KnowledgeChange } from '../packages/protocol/src/knowledge.ts';
+
+async function fixture() {
+  const root = await mkdtemp(join(tmpdir(), 'Ada sync '));
+  const a = new ConversationStore(join(root, 'a.sqlite')), b = new ConversationStore(join(root, 'b.sqlite'));
+  function exchange(from: ConversationStore, to: ConversationStore) {
+    const path = join(root, `${randomUUID()}.sqlite`); from.transfer.writeSnapshot(path);
+    const plan = to.transfer.inspectSnapshot(path);
+    for (const id of plan.localErasureRoots) { const deletion = to.deletionPlan([id]); to.eraseKnowledge(randomUUID(), [id], deletion.fingerprint); }
+    return to.transfer.mergeSnapshot(path, join(root, 'assets'));
+  }
+  return { root, a, b, exchange, async close() { a.close(); b.close(); assert.equal(dirname(resolve(root)), resolve(tmpdir())); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } };
+}
+function capture(store: ConversationStore, text: string) { return store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text } }); }
+function statement(source: KnowledgeRevision, text: string): KnowledgeChange {
+  return { recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+    content: { kind: 'statement', mode: 'inference', text, uncertainty: 'tentative', scope: { mode: 'unknown', basis: 'inferred', description: '', entities: [] } },
+    links: [{ recordId: source.recordId, revisionId: source.revisionId, role: 'derived_from' }] };
+}
+const commit = (store: ConversationStore, change: KnowledgeChange) => store.knowledge.commit({ id: randomUUID(), causeId: randomUUID(), changes: [change] })[0]!;
+
+test('two servers merge independent offline knowledge and repeated transfers remain stable', async () => {
+  const f = await fixture();
+  try {
+    const first = capture(f.a, 'A memory from the desktop.'), interpretation = commit(f.a, statement(first, 'Desktop context.'));
+    const second = capture(f.b, 'A memory from the laptop.');
+    assert.equal(f.exchange(f.a, f.b).added, 2); assert.equal(f.exchange(f.b, f.a).added, 1);
+    assert.equal(f.a.knowledge.inspect(second.recordId)?.revisionId, second.revisionId);
+    assert.equal(f.b.knowledge.lineage(interpretation.recordId)[0]?.revisionId, first.revisionId);
+    const sequenceA = f.a.transfer.summary().sequence, sequenceB = f.b.transfer.summary().sequence;
+    assert.equal(f.exchange(f.a, f.b).added, 0); assert.equal(f.exchange(f.b, f.a).added, 0);
+    assert.equal(f.a.transfer.summary().sequence, sequenceA); assert.equal(f.b.transfer.summary().sequence, sequenceB);
+    assert.equal(f.a.snapshot().messages.length, 0, 'Transferred sources cannot execute as new chat input.');
+  } finally { await f.close(); }
+});
+
+test('concurrent revisions stay visible and one owner resolution converges without losing history', async () => {
+  const f = await fixture();
+  try {
+    const source = capture(f.a, 'The original context.'), change = statement(source, 'Original understanding.');
+    const original = commit(f.a, change); f.exchange(f.a, f.b);
+    const left = commit(f.a, { ...change, revisionId: randomUUID(), baseRevisionId: original.revisionId, content: { ...change.content, text: 'Desktop revision.' } as KnowledgeChange['content'] });
+    const right = commit(f.b, { ...change, revisionId: randomUUID(), baseRevisionId: original.revisionId, content: { ...change.content, text: 'Laptop revision.' } as KnowledgeChange['content'] });
+    f.exchange(f.a, f.b); f.exchange(f.b, f.a);
+    assert.equal(f.a.transfer.conflicts().length, 1); assert.equal(f.b.transfer.conflicts().length, 1);
+    assert.deepEqual(f.a.transfer.conflicts()[0]?.revisions.map(row => row.revisionId), [left.revisionId, right.revisionId].sort());
+    assert.equal(f.a.knowledge.history(change.recordId).length, 3);
+    assert.equal(f.a.search.query({ text: 'revision' }).candidates.some(row => row.record.recordId === change.recordId), false);
+    f.b.transfer.resolve(change.recordId, right.revisionId); f.exchange(f.b, f.a); f.exchange(f.a, f.b);
+    assert.equal(f.a.transfer.conflicts().length, 0); assert.equal(f.b.transfer.conflicts().length, 0);
+    assert.equal(f.a.knowledge.inspect(change.recordId)?.revisionId, f.b.knowledge.inspect(change.recordId)?.revisionId);
+    assert.equal(f.a.knowledge.history(change.recordId).length, 4);
+    const chosen = f.a.knowledge.inspect(change.recordId)!;
+    commit(f.a, { ...change, revisionId: randomUUID(), baseRevisionId: chosen.revisionId });
+    f.exchange(f.a, f.b); assert.equal(f.b.knowledge.history(change.recordId).length, 5);
+  } finally { await f.close(); }
+});
+
+test('deletion wins over an old offline snapshot and preserves independent new knowledge', async () => {
+  const f = await fixture();
+  try {
+    const source = capture(f.a, 'Private memory.'), derived = commit(f.a, statement(source, 'Private interpretation.'));
+    f.exchange(f.a, f.b);
+    const stale = join(f.root, 'stale.sqlite'); f.b.transfer.writeSnapshot(stale);
+    const plan = f.a.deletionPlan([source.recordId]); f.a.eraseKnowledge(randomUUID(), [source.recordId], plan.fingerprint);
+    const independent = capture(f.b, 'Keep the laptop update.');
+    f.exchange(f.a, f.b); f.exchange(f.b, f.a); f.a.transfer.mergeSnapshot(stale, join(f.root, 'assets'));
+    assert.equal(f.a.knowledge.inspect(source.recordId), undefined); assert.equal(f.b.knowledge.inspect(derived.recordId), undefined);
+    assert.ok(f.a.knowledge.inspect(independent.recordId)); assert.ok(f.b.knowledge.inspect(independent.recordId));
+    const snapshot = join(f.root, 'erased.sqlite'); f.a.transfer.writeSnapshot(snapshot);
+    const exported = new Database(snapshot, { readonly: true });
+    try { assert.equal(exported.prepare("SELECT 1 FROM revisions WHERE value LIKE '%Private%' LIMIT 1").get(), undefined); } finally { exported.close(); }
+  } finally { await f.close(); }
+});
+
+test('experience transfers retain evidence without creating a runnable task on the other server', async () => {
+  const f = await fixture();
+  try {
+    const taskId = randomUUID(); f.a.work.apply({ commandId: randomUUID(), taskId, kind: 'start', model: 'fixture', goal: 'Do a local task.' });
+    const claim = f.a.work.claim([])!; f.a.work.advance(claim, 'completed', null, null);
+    const experience = f.a.experience.capture(f.a.work.task(taskId)!)!;
+    f.exchange(f.a, f.b);
+    assert.equal(f.b.knowledge.inspect(experience.recordId)?.content.kind, 'experience'); assert.equal(f.b.work.task(taskId), undefined);
+    const old = f.b.knowledge.inspect(experience.recordId)!;
+    assert.equal(old.content.kind, 'experience');
+    if (old.content.kind === 'experience') commit(f.b, { recordId: old.recordId, revisionId: randomUUID(), baseRevisionId: old.revisionId, content: { ...old.content, summary: 'Reviewed transferred experience.' }, links: old.links });
+    f.exchange(f.b, f.a); assert.equal(f.a.knowledge.history(experience.recordId).length, 2);
+  } finally { await f.close(); }
+});
