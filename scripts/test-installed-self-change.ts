@@ -131,6 +131,7 @@ async function runPhase(root: string, phase: number): Promise<Phase> {
   await request(data, '/v1/input', { version: 1, conversationId: 'main', commandId: randomUUID(), content: ownerText });
   const { _electron, chromium } = createRequire(join(checkout, 'package.json'))('playwright') as typeof import('playwright');
   const desktop = await _electron.launch({ executablePath: join(app, 'Ada.exe'), env: { ...processEnvironment(data), ADA_DATA_DIR: data } });
+  let desktopHandedOff = false;
   try {
     await desktop.firstWindow();
     const page = await wait(async () => desktop.windows().find(value => value.url() === 'ada://app/index.html') ?? null, 'Initial installed composer document.');
@@ -144,10 +145,12 @@ async function runPhase(root: string, phase: number): Promise<Phase> {
       return (await state.handoffs()).find(value => value.request.id === requestId && ['failed', 'committed'].includes(value.phase)) ?? null;
     }, 'Committed native engine handoff.');
     assert.equal(handoff.phase, 'committed', handoff.error); assert.ok(handoff.desktopPid, 'An open desktop must participate in the readiness gate.');
+    desktopHandedOff = true;
     const adopted = await wait(() => connection(data), 'Adopted server.');
     assert.notEqual(adopted.pid, installedServer.pid);
     const desktopState = await wait(async () => { const value = await state.read<{ pid: number; reference?: { id: string; hash: string } }>(join(state.root, 'desktop-status.json')); return value?.reference?.id === staged.id ? value : null; }, 'Adopted native desktop.');
-    assert.notEqual(desktopState.pid, originalPid); assert.deepEqual(desktopState.reference, { id: staged.id, hash: staged.hash });
+    assert.notEqual(desktopState.pid, originalPid);
+    assert.equal(desktopState.reference?.id, staged.id); assert.equal(desktopState.reference?.hash, staged.hash);
     await wait(async () => fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1000) }).then(value => value.ok, () => false), 'Isolated adopted Electron observation.');
     const observed = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
     try {
@@ -160,7 +163,7 @@ async function runPhase(root: string, phase: number): Promise<Phase> {
     return { phase, candidate: prepared.candidate, qualifiedCommit: qualified.sourceCommit, baseCommit: prepared.proposal.baselineCommit,
       release: { id: staged.id, hash: staged.hash }, port, ownerText, adoptedServerPid: adopted.pid, adoptedDesktopPid: desktopState.pid };
   } finally {
-    await desktop.close().catch(() => {});
+    if (!desktopHandedOff && desktop.process().exitCode === null && desktop.process().signalCode === null) await desktop.close().catch(() => {});
     await stopRuntime(root, data); installedServer.kill();
     assert.ok(selectedPackage.startsWith(root));
   }
