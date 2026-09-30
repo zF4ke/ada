@@ -35,7 +35,7 @@ async function protect(operation: 'protect' | 'unprotect', value: Buffer): Promi
 export class ModelCredentials {
   private key = '';
   private saving: Promise<void> = Promise.resolve();
-  constructor(private readonly directory: string, private readonly environmentKey = process.env.OPENROUTER_API_KEY, private readonly connector: 'openrouter' | 'zen' = 'openrouter') {}
+  constructor(private readonly directory: string, private readonly environmentKey = process.env.OPENROUTER_API_KEY, private readonly connector: 'openrouter' | 'zen' | 'serper' = 'openrouter') {}
   async load() {
     let encrypted: Buffer;
     try { encrypted = await readFile(join(this.directory, `${this.connector}.key.dpapi`)); }
@@ -43,7 +43,7 @@ export class ModelCredentials {
     this.key = (await protect('unprotect', encrypted)).toString('utf8');
   }
   configured() { return Boolean(this.key); }
-  get() { if (!this.key) throw new ModelError('not_configured', `Connect ${this.connector === 'zen' ? 'Zen' : 'OpenRouter'} in model settings.`); return this.key; }
+  get() { if (!this.key) throw new ModelError('not_configured', `Connect ${this.connector === 'serper' ? 'Serper in web search settings' : this.connector === 'zen' ? 'Zen in model settings' : 'OpenRouter in model settings'}.`); return this.key; }
   async set(value: unknown) {
     if (typeof value !== 'string' || value.length < 8 || value.length > 4096 || /\s/.test(value)) throw new ModelError('invalid_key', 'Enter a valid API key.');
     const saved = this.saving.then(() => this.write(value));

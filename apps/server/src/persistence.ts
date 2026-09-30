@@ -62,12 +62,13 @@ export class Persistence {
   eraseKnowledge(deletionId: string, roots: string[], fingerprint: string) { return this.request<DeletionPlan>({ kind: 'eraseKnowledge', deletionId, roots, fingerprint }); }
   pendingDeletionFiles() { return this.request<{ id: string; plan: DeletionPlan }[]>({ kind: 'pendingDeletionFiles' }); }
   finishDeletionFiles(deletionId: string, error: string | null) { return this.request<boolean>({ kind: 'finishDeletionFiles', deletionId, error }); }
-  snapshot() { return this.request<Snapshot>({ kind: 'snapshot' }); }
+  snapshot(page?: import('../../../packages/protocol/src/index.ts').ConversationPageRequest) { return this.request<Snapshot>({ kind: 'snapshot', ...(page ? { page } : {}) }); }
   events(after: number) { return this.request<ConversationEvent[]>({ kind: 'events', after }); }
   acknowledgeEvents(sequence: number) { return this.request<void>({ kind: 'acknowledgeEvents', sequence }); }
   modelConfiguration() { return this.request<ModelConfiguration | undefined>({ kind: 'modelConfiguration' }); }
   saveModelConfiguration(configuration: ModelConfiguration) { return this.request<void>({ kind: 'saveModelConfiguration', configuration }); }
   costs(dayStart: string) { return this.request<CostSummary>({ kind: 'costs', dayStart }); }
+  accounting(request: import('./models/accounting-store.ts').AccountingRequest) { return this.request<unknown>({ kind: 'accounting', request }); }
   modelAttempt(attemptId: string) { return this.request<ModelAttempt | undefined>({ kind: 'modelAttempt', attemptId }); }
   beginModelAttempt(attempt: ModelAttempt, fingerprint: string) { return this.request<{ attempt: ModelAttempt; created: boolean }>({ kind: 'beginModelAttempt', attempt, fingerprint }); }
   saveModelAttempt(attempt: ModelAttempt) { return this.request<void>({ kind: 'saveModelAttempt', attempt }); }

@@ -28,7 +28,13 @@ Ada should ask when ambiguity changes an action. An unambiguous task reference c
 
 ## Dismissal is not deletion
 
-Dismiss hides an input from the current conversation view. History shows dismissed inputs without resubmitting or restoring them. Restore makes one visible again. These actions do not erase memory, cancel tasks or rerun interpretation.
+Dismiss hides an input from the current conversation view. Its original source remains in Memory. Dismissal does not erase memory, cancel tasks or rerun interpretation.
+
+## Earlier conversation
+
+Ada loads the latest 100 retained, visible inputs and their handling records. **Earlier messages** requests another page. The view keeps at most 300 inputs, then replaces newer rows as you move farther back. **Latest messages** returns to recent conversation. Loading a page preserves the visible message position and leaves the input draft and selected task alone. Dismissed inputs do not consume the visible page allowance.
+
+Live task updates remain independent of the conversation window. Older page responses do not advance the event cursor, overwrite a newer reply, or restore a deleted input. Each page uses the preceding input's sequence as its cursor, so new messages arriving while it loads cannot reorder that page.
 
 A hidden source can still be found when relevant. Conversely, a visible message is not guaranteed to remain in every model prompt. Ada selects context and retrieves earlier evidence as needed. This distinction is central to [memory](memory.md).
 

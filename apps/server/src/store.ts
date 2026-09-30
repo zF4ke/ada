@@ -18,6 +18,7 @@ import { KnowledgeImportStore } from './knowledge/import-store.ts';
 import { KnowledgeIndex } from './knowledge/index-store.ts';
 import { ToolkitStore } from './toolkit/store.ts';
 import { KnowledgeTransfer } from './knowledge/transfer.ts';
+import { AccountingStore } from './models/accounting-store.ts';
 
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const eventQuery = `SELECT e.sequence, c.command_id AS commandId, c.received_at AS receivedAt,
@@ -44,6 +45,7 @@ export class ConversationStore {
   readonly experience: KnowledgeExperience;
   readonly toolkit: ToolkitStore;
   readonly transfer: KnowledgeTransfer;
+  readonly accounting: AccountingStore;
 
   constructor(path: string, migration = readFileSync(join(__dirname, 'migration.sql'), 'utf8')) {
     this.database = new Database(path);
@@ -65,7 +67,7 @@ export class ConversationStore {
         throw new Error('The loaded storage engine does not match the verified runtime.');
       }
       const version = Number(this.database.pragma('user_version', { simple: true }));
-      if (version > 15) throw new Error('This database requires a newer Ada version.');
+      if (version > 16) throw new Error('This database requires a newer Ada version.');
       if (version === 0) this.database.transaction(() => {
         this.database.exec(migration);
         this.database.prepare('INSERT INTO schema_version VALUES (1,?)').run(new Date().toISOString());
@@ -150,6 +152,12 @@ export class ConversationStore {
         this.database.pragma('user_version = 15');
       })();
       this.transfer = new KnowledgeTransfer(this.database, this.knowledge);
+      if (version < 16) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-16.sql'), 'utf8'));
+        this.database.prepare('INSERT INTO schema_version VALUES (16,?)').run(new Date().toISOString());
+        this.database.pragma('user_version = 16');
+      })();
+      this.accounting = new AccountingStore(this.database);
       this.indexing = new KnowledgeIndex(this.database, this.search);
       this.interpretation = new InterpretationStore(this.database, this.work, this.knowledge);
       this.database.prepare('INSERT OR IGNORE INTO conversation VALUES (?,?)').run('main', new Date().toISOString());
@@ -174,8 +182,20 @@ export class ConversationStore {
     })();
   }
 
-  snapshot(): Snapshot {
+  snapshot(page?: import('../../../packages/protocol/src/index.ts').ConversationPageRequest): Snapshot {
+    if (page !== undefined && (!page || typeof page !== 'object' || !Number.isInteger(page.limit) || page.limit < 1 || page.limit > 100 || page.before !== undefined && (!Number.isSafeInteger(page.before) || page.before < 1) ||
+      page.excluded !== undefined && (!Array.isArray(page.excluded) || page.excluded.length > 50_000 || page.excluded.some(id => typeof id !== 'string' || id.length > 64)))) throw new CommandError('invalid_input', 'Invalid conversation page.');
     return this.database.transaction((): Snapshot => {
+      if (page) {
+        const rows = this.database.prepare(`${eventQuery} WHERE e.kind='input.accepted' AND p.deleted_at IS NULL AND e.sequence<?
+          AND c.command_id NOT IN (SELECT value FROM json_each(?)) ORDER BY e.sequence DESC LIMIT ?`)
+          .all(page.before ?? Number.MAX_SAFE_INTEGER, JSON.stringify(page.excluded ?? []), page.limit + 1) as InputAcceptedEvent[];
+        const more = rows.length > page.limit, messages = rows.slice(0, page.limit).reverse().map(decodeInput);
+        const handling = (this.database.prepare('SELECT value FROM input_handling WHERE command_id IN (SELECT value FROM json_each(?)) ORDER BY rowid')
+          .all(JSON.stringify(messages.map(message => message.commandId))) as { value: string }[]).map(row => JSON.parse(row.value));
+        const sequence = (this.database.prepare('SELECT coalesce(max(sequence),0) AS n FROM client_event').get() as { n: number }).n;
+        return { version: 1, sequence, messages, handling, ...(page.before === undefined ? { tasks: this.work.snapshot().tasks } : {}), history: { olderCursor: more ? messages[0]!.sequence : null, pageSize: page.limit } };
+      }
       const messages = this.database.prepare(`${eventQuery} WHERE e.kind='input.accepted' AND p.deleted_at IS NULL ORDER BY e.sequence`).all() as InputAcceptedEvent[];
       const deletedInputs = (this.database.prepare(`${eventQuery} WHERE e.kind='input.accepted' AND p.deleted_at IS NOT NULL`).all() as InputAcceptedEvent[]).map(row => row.commandId);
       const sequence = (this.database.prepare('SELECT coalesce(max(sequence),0) AS n FROM client_event').get() as { n: number }).n;
@@ -247,7 +267,13 @@ export class ConversationStore {
   recoverModelAttempts() {
     this.database.prepare(`UPDATE model_attempt SET value=json_set(value,'$.status','interrupted','$.error','The server restarted during this attempt. Output and known usage are retained.','$.endedAt',?)
         WHERE json_extract(value,'$.status')='running'`).run(new Date().toISOString());
-    this.database.prepare(`UPDATE model_attempt SET value=json_set(value,'$.accountingPending',json('false')) WHERE json_extract(value,'$.accountingPending')=1`).run();
+    this.database.prepare(`UPDATE model_attempt SET value=json_set(value,'$.endedAt',?)
+      WHERE json_extract(value,'$.status')<>'running' AND json_extract(value,'$.endedAt') IS NULL`).run(new Date().toISOString());
+    this.database.prepare(`UPDATE model_attempt SET value=json_set(value,'$.accountingPending',json('true'))
+      WHERE json_extract(value,'$.providerId') IS NOT NULL AND json_extract(value,'$.usage.cost') IS NULL
+      AND json_extract(value,'$.model') NOT LIKE 'codex/%' AND json_extract(value,'$.model') NOT LIKE 'opencode/%'
+      AND json_extract(value,'$.model')<>'muse-spark-1.3-contributor-free'
+      AND coalesce(json_extract(value,'$.accounting.conflict'),0)=0`).run();
   }
   async backup(destination: string) { await this.database.backup(destination); }
   deletionPlan(roots: string[]) { return new KnowledgeDeletion(this.database).plan(roots); }

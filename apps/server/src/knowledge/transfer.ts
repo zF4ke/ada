@@ -63,13 +63,7 @@ export class KnowledgeTransfer {
     const result: Revision = { ...value, content, parents, links: links.map(link => ({ recordId: link.recordId, role: link.role, ...(link.revisionId ? { revisionId: link.revisionId } : {}),
       ...(link.start !== null ? { span: { start: link.start, end: link.end!, quote: link.quote! } } : {}) })) };
     if (content.kind === 'experience') {
-      const saved = this.db.prepare('SELECT context FROM knowledge_sync_experience WHERE revision_id=?').get(id) as { context: string } | undefined;
-      result.experience = saved ? JSON.parse(saved.context) : {
-        taskId: content.taskId,
-        task: this.db.prepare('SELECT goal,status,created_at AS createdAt FROM task WHERE task_id=?').get(content.taskId),
-        attempts: content.attempts.map((attemptId: string) => this.db.prepare(`SELECT a.attempt_id AS id,o.adapter,a.outcome,a.ended_at AS endedAt
-          FROM operation_attempt a JOIN operation o USING(operation_id) WHERE a.attempt_id=? AND o.task_id=?`).get(attemptId, content.taskId)),
-      };
+      result.experience = this.knowledge.experienceContext(id, content);
     }
     return result;
   }
@@ -115,7 +109,10 @@ export class KnowledgeTransfer {
       const erased = remote.prepare('SELECT id,at FROM erased').all() as { id: string; at: string }[];
       const assets = remote.prepare('SELECT hash,bytes FROM assets').all() as File[];
       if (erased.some(row => !uuid.test(row.id) || !Number.isFinite(Date.parse(row.at))) || assets.some(file => !/^[a-f0-9]{64}$/.test(file.hash) || !Number.isSafeInteger(file.bytes) || file.bytes < 0)) invalid('Invalid transferred identities.');
-      for (const row of remote.prepare('SELECT namespace_hash,external_id_hash FROM erased_identity').all() as { namespace_hash: string; external_id_hash: string }[]) if (![row.namespace_hash, row.external_id_hash].every(value => /^[a-f0-9]{64}$/.test(value))) invalid('Invalid erased source identity.');
+      const identities = [...remote.prepare('SELECT namespace_hash,external_id_hash FROM erased_identity').all(), ...this.db.prepare('SELECT namespace_hash,external_id_hash FROM erased_source_identity UNION SELECT namespace_hash,external_id_hash FROM knowledge_sync_erased_identity').all()] as { namespace_hash: string; external_id_hash: string }[];
+      for (const row of identities) if (![row.namespace_hash, row.external_id_hash].every(value => /^[a-f0-9]{64}$/.test(value))) invalid('Invalid erased source identity.');
+      const erasedIdentities = new Set(identities.map(row => `${row.namespace_hash}:${row.external_id_hash}`));
+      const erasedExternal = (external?: { namespace: string; id: string }) => Boolean(external && erasedIdentities.has(`${hash(external.namespace)}:${hash(external.id)}`));
       const alreadyErased = new Set(this.knowledge.erasedRecords());
       const incoming = (remote.prepare('SELECT id,value FROM revisions').all() as { id: string; value: string }[]).map(row => {
         const item = JSON.parse(row.value) as Revision;
@@ -154,6 +151,12 @@ export class KnowledgeTransfer {
         for (const link of item.links) if (!records.has(link.recordId) || link.revisionId && revisions.get(link.revisionId)?.recordId !== link.recordId) invalid('Transferred knowledge has missing evidence.');
       }
       const localErased = new Set([...this.knowledge.erasedRecords(), ...erased.map(row => row.id)]);
+      if (erasedIdentities.size) {
+        for (const item of incoming) if (item.content.kind === 'source' && erasedExternal(item.content.external)) localErased.add(item.recordId);
+        for (const row of this.db.prepare("SELECT r.record_id AS id,r.attributes_json AS attributes FROM knowledge_revision r JOIN knowledge_record k USING(record_id) WHERE k.kind='source' AND json_extract(r.attributes_json,'$.external') IS NOT NULL AND r.record_id NOT IN (SELECT record_id FROM knowledge_erasure)").all() as { id: string; attributes: string }[]) {
+          if (erasedExternal(JSON.parse(row.attributes).external)) localErased.add(row.id);
+        }
+      }
       let grew = true;
       while (grew) { grew = false; for (const item of incoming) if (!localErased.has(item.recordId) && item.links.some(link => localErased.has(link.recordId))) { localErased.add(item.recordId); grew = true; } }
       const allowedAssets = new Set<string>();
@@ -162,7 +165,7 @@ export class KnowledgeTransfer {
         if (revision.content.kind === 'asset') allowedAssets.add(revision.content.hash);
         if (revision.content.kind === 'source') for (const file of revision.content.attachments ?? []) allowedAssets.add(file.hash);
       }
-      return { erased: erased.map(row => row.id), localErasureRoots: erased.filter(row => Boolean(this.db.prepare('SELECT 1 FROM knowledge_record WHERE record_id=? AND record_id NOT IN (SELECT record_id FROM knowledge_erasure)').get(row.id))).map(row => row.id), assets: assets.filter(file => allowedAssets.has(file.hash)) };
+      return { erased: [...localErased], localErasureRoots: [...localErased].filter(id => Boolean(this.db.prepare('SELECT 1 FROM knowledge_record WHERE record_id=? AND record_id NOT IN (SELECT record_id FROM knowledge_erasure)').get(id))), assets: assets.filter(file => allowedAssets.has(file.hash)) };
     } finally { remote.close(); }
   }
   private ancestor(older: string, newer: string) {
@@ -172,9 +175,11 @@ export class KnowledgeTransfer {
     ) SELECT 1 FROM ancestors WHERE id=?`).get(newer, older));
   }
   mergeSnapshot(path: string, assetRoot: string) {
+    const plan = this.inspectSnapshot(path);
+    if (plan.localErasureRoots.length) invalid('Erase matching local source identities before merging this transfer.');
     const remote = this.open(path);
     try { return this.db.transaction(() => {
-      const erased = new Set(this.knowledge.erasedRecords());
+      const erased = new Set([...this.knowledge.erasedRecords(), ...plan.erased]);
       let deletionChanged = false;
       for (const row of remote.prepare('SELECT id,at FROM erased').all() as { id: string; at: string }[]) {
         if (!uuid.test(row.id) || !Number.isFinite(Date.parse(row.at))) invalid('Invalid deletion marker.');

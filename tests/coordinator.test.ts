@@ -53,6 +53,60 @@ function lastTool(request: Invocation): { operationId: string; outcome: string; 
   return message ? JSON.parse(message.content as string) : undefined;
 }
 
+test('siblings exchange an observation and verified binary result through the actual task loop', { timeout: 20_000 }, async () => {
+  let producerId = '', consumerId = '', peerSeen = false;
+  const f = await fixture(async request => {
+    const goal = request.messages[1]?.content;
+    const block = JSON.parse(request.messages.at(-1)!.content as string) as { knowledge: { knowledgeOffer?: KnowledgeOffer } };
+    const offer = block.knowledge.knowledgeOffer;
+    if (offer) return response(request, [proposal('select_knowledge', { offerId: offer.id,
+      selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Verify sibling results.' })), exclusions: [],
+      reviews: offer.changes.map(item => ({ sequence: item.sequence, disposition: 'applicable', reason: 'Observed delegated result.' })), gaps: [] })]);
+    const outputs = request.messages.filter(message => message.role === 'tool').map(message => JSON.parse(message.content as string));
+    if (goal === 'Combine binary siblings') {
+      const producer = outputs.find(value => value.result?.goal === 'Produce binary');
+      if (!producer) return response(request, [proposal('delegate_task', { goal: 'Produce binary' })]);
+      producerId = producer.result.taskId;
+      const consumer = outputs.find(value => value.result?.goal === 'Verify sibling binary');
+      if (!consumer) return response(request, [proposal('delegate_task', { goal: 'Verify sibling binary', dependencies: [producerId] })]);
+      consumerId = consumer.result.taskId;
+      const joined = outputs.find(value => value.result?.children);
+      if (!joined) return response(request, [proposal('await_child_tasks', {})]);
+      return response(request, [proposal('finish_task', { summary: 'Both siblings verified the binary result.', files: [], evidence: [] })]);
+    }
+    if (goal === 'Produce binary') {
+      await until(async () => !!consumerId);
+      if (!outputs.some(value => value.result?.exitCode !== undefined)) return response(request, [proposal('run_shell', { script: "[IO.File]::WriteAllBytes((Join-Path (Get-Location) 'binary.bin'), [byte[]](1,0,2,255))" })]);
+      const file = outputs.find(value => value.result?.path === 'binary.bin');
+      if (!file) return response(request, [proposal('inspect_file', { path: 'binary.bin' })]);
+      const coordination = outputs.find(value => value.result?.parent);
+      if (!coordination) return response(request, [proposal('inspect_task_coordination', {})]);
+      const sent = outputs.find(value => value.result?.toTaskId === consumerId);
+      if (!sent) {
+        const target = coordination.result.tasks.find((task: { id: string }) => task.id === consumerId);
+        return response(request, [proposal('send_task_message', { taskId: consumerId, revision: target.revision, parentRevision: coordination.result.parent.revision, message: 'Check my delivered four-byte binary, including its zero byte.' })]);
+      }
+      return response(request, [proposal('finish_task', { summary: 'Produced a checked binary.', files: [file.result], evidence: [file.operationId] })]);
+    }
+    peerSeen ||= request.messages.some(message => typeof message.content === 'string' && message.content.includes('peerObservations') && message.content.includes('zero byte'));
+    const coordination = outputs.find(value => value.result?.parent);
+    if (!coordination) return response(request, [proposal('inspect_task_coordination', {})]);
+    const copied = outputs.find(value => value.result?.sourceTaskId === producerId);
+    if (!copied) {
+      const producer = coordination.result.tasks.find((task: { id: string }) => task.id === producerId), file = producer.result.files[0];
+      return response(request, [proposal('copy_task_artifact', { taskId: producerId, revision: producer.revision, ...file, destination: 'verified.bin' })]);
+    }
+    return response(request, [proposal('finish_task', { summary: 'Verified the sibling binary.', files: [{ path: copied.result.path, hash: copied.result.hash, bytes: copied.result.bytes }], evidence: [copied.operationId] })]);
+  });
+  try {
+    const command = start('Combine binary siblings'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed', 15_000);
+    assert.deepEqual(await readFile(join(f.directory, 'workspaces', consumerId, 'verified.bin')), Buffer.from([1, 0, 2, 255]));
+    assert.equal(peerSeen, true); assert.deepEqual(f.faults, []);
+    assert.equal((await f.persistence.work('coordination', command.taskId)).messages.length, 1);
+  } finally { await f.close(); }
+});
+
 test('an owner question waits without polling and continues after the answer', async () => {
   let calls = 0;
   const f = await fixture(async request => {

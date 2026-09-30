@@ -1,7 +1,7 @@
 import { AttachmentChips } from './attachments.tsx';
 import { TaskQuestion } from './task-question.tsx';
 import { taskQuestion } from '../../../../packages/protocol/src/questions.ts';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { Snapshot, LocalState } from '../../../../packages/protocol/src/index.ts';
 import { Icon, MessageRow } from './design-system/components.tsx';
@@ -20,9 +20,10 @@ function HandlingError({ id, message }: { id: string; message?: string }) {
 
 export function Conversation({ snapshot, dismissed, onDismiss, onInspect, history = false, onRestore, controls }: { controls?: LocalState['controls']; snapshot: Snapshot; dismissed: Set<string>; onDismiss?(id: string): void; onInspect(id: string): void; history?: boolean; onRestore?(id: string): void }) {
   const reduced = useReducedMotion();
+  const handlingById = useMemo(() => new Map(snapshot.handling?.map(item => [item.commandId, item])), [snapshot.handling]);
   return <AnimatePresence initial={false}>{snapshot.messages.filter(message => dismissed.has(message.commandId) === history).map(message => {
-    const handling = snapshot.handling?.find(item => item.commandId === message.commandId);
-    return <motion.li key={message.commandId} className="conversation-turn" initial={false}
+    const handling = handlingById.get(message.commandId);
+    return <motion.li key={message.commandId} data-command-id={message.commandId} className="conversation-turn" initial={false}
       exit={{ opacity: 0, y: reduced ? 0 : -6, transition: { duration: reduced ? 0 : .18 } }}>
       <ol className="turn-messages">
       <MessageRow onDismiss={!history && onDismiss ? () => onDismiss(message.commandId) : undefined} onRestore={history && onRestore ? () => onRestore(message.commandId) : undefined} onInspect={() => onInspect(message.commandId)} metadata={<>

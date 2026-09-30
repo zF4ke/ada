@@ -114,7 +114,7 @@ export class ConversationInterpreter extends EventEmitter {
   private async step(job: InterpretationJob) {
     try {
       let result = await this.models.invoke(job.request!, this.lifetime.signal);
-      while (result.status === 'running' || result.accountingPending) {
+      while (result.status === 'running') {
         await delay(30, undefined, { signal: this.lifetime.signal });
         result = await this.models.attempt(job.attemptId!) ?? result;
       }

@@ -52,7 +52,21 @@ export class WorkspaceFiles {
     } finally { await file.close(); }
   }
   async inspect(name: string, signal?: AbortSignal): Promise<FileReference> {
-    const bytes = await this.bytes(name, signal); return { path: name, hash: digest(bytes), bytes: bytes.length };
+    signal?.throwIfAborted();
+    const file = await open(await this.path(name), 'r'), hash = createHash('sha256');
+    let bytes = 0;
+    try {
+      const before = await file.stat();
+      if (!before.isFile() || before.size > 512 * 1024 * 1024) throw new Error('Choose a regular workspace file up to 512 MB.');
+      for await (const chunk of file.createReadStream({ autoClose: false, highWaterMark: 64 * 1024 })) {
+        signal?.throwIfAborted(); bytes += chunk.length;
+        if (bytes > before.size) throw new Error('The file grew during inspection.');
+        hash.update(chunk);
+      }
+      const after = await file.stat();
+      if (bytes !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs) throw new Error('The file changed during inspection.');
+      return { path: name, hash: hash.digest('hex'), bytes };
+    } finally { await file.close(); }
   }
   async createBinary(name: string, bytes: Buffer, signal: AbortSignal): Promise<FileReference> {
     signal.throwIfAborted();
@@ -70,7 +84,7 @@ export class WorkspaceFiles {
       return observed;
     } finally { await unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; }); }
   }
-  async createStream(name: string, chunks: AsyncIterable<Buffer>, signal: AbortSignal): Promise<FileReference> {
+  async createStream(name: string, chunks: AsyncIterable<Buffer>, signal: AbortSignal, expected?: { hash: string; bytes: number }, beforePublish?: () => Promise<boolean>): Promise<FileReference> {
     signal.throwIfAborted();
     const path = await this.path(name); await mkdir(dirname(path), { recursive: true });
     const temporary = join(dirname(path), `.ada-${randomUUID()}.tmp`), hash = createHash('sha256');
@@ -82,13 +96,53 @@ export class WorkspaceFiles {
         await file.sync();
       } finally { await file.close(); }
       signal.throwIfAborted();
-      const expected = hash.digest('hex'), verified = createHash('sha256'), input = await open(temporary, 'r');
+      const generatedHash = hash.digest('hex');
+      if (expected && (generatedHash !== expected.hash || bytes !== expected.bytes)) throw new Error('The source artifact changed before delivery.');
+      const verified = createHash('sha256'), input = await open(temporary, 'r');
       try { for await (const chunk of input.createReadStream({ autoClose: false })) { signal.throwIfAborted(); verified.update(chunk); } }
       finally { await input.close(); }
-      if (verified.digest('hex') !== expected) throw new Error('Generated file verification failed.');
+      if (verified.digest('hex') !== generatedHash) throw new Error('Generated file verification failed.');
+      if (beforePublish && !await beforePublish()) throw new Error('The task changed before publication.');
       signal.throwIfAborted(); await link(temporary, path);
-      return { path: name, hash: expected, bytes };
+      return { path: name, hash: generatedHash, bytes };
     } finally { await unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; }); }
+  }
+  async copyVerified(source: WorkspaceFiles, reference: FileReference, destination: string, signal: AbortSignal, authorize: () => Promise<boolean>): Promise<FileReference> {
+    if (!Number.isSafeInteger(reference.bytes) || reference.bytes < 0 || reference.bytes > 512 * 1024 * 1024) throw new Error('Use a delivered file up to 512 MB.');
+    const sourceFile = await open(await source.path(reference.path), 'r');
+    try {
+      const before = await sourceFile.stat();
+      if (!before.isFile() || before.size !== reference.bytes) throw new Error('The source artifact changed after delivery.');
+      const chunks = async function* () {
+        let size = 0;
+        for await (const chunk of sourceFile.createReadStream({ autoClose: false, highWaterMark: 64 * 1024 })) {
+          signal.throwIfAborted(); size += chunk.length; if (size > reference.bytes) throw new Error('The source artifact grew during transfer.'); yield Buffer.from(chunk);
+        }
+        const after = await sourceFile.stat();
+        if (after.size !== before.size || after.mtimeMs !== before.mtimeMs || !await authorize()) throw new Error('The artifact or task changed before publication.');
+      };
+      const existing = await lstat(await this.path(destination)).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+      if (existing) {
+        await source.verifyLarge(reference, signal);
+        await this.verifyLarge({ ...reference, path: destination }, signal);
+        if (!await authorize()) throw new Error('The existing destination or task changed.');
+        return { ...reference, path: destination };
+      }
+      return await this.createStream(destination, chunks(), signal, reference, authorize);
+    } finally { await sourceFile.close(); }
+  }
+  async verifyLarge(reference: FileReference, signal: AbortSignal): Promise<FileReference> {
+    if (!/^[a-f0-9]{64}$/.test(reference.hash) || !Number.isSafeInteger(reference.bytes) || reference.bytes < 0 || reference.bytes > 512 * 1024 * 1024) throw new Error('Invalid delivered file reference.');
+    const file = await open(await this.path(reference.path), 'r'), hash = createHash('sha256');
+    let size = 0;
+    try {
+      const before = await file.stat();
+      if (!before.isFile() || before.size !== reference.bytes) throw new Error('The delivered file changed.');
+      for await (const chunk of file.createReadStream({ autoClose: false, highWaterMark: 64 * 1024 })) { signal.throwIfAborted(); size += chunk.length; if (size > reference.bytes) throw new Error('The delivered file grew.'); hash.update(chunk); }
+      const after = await file.stat();
+      if (size !== reference.bytes || hash.digest('hex') !== reference.hash || before.mtimeMs !== after.mtimeMs || after.size !== before.size) throw new Error('The delivered file changed.');
+      return reference;
+    } finally { await file.close(); }
   }
   async verifiedBytes(name: string, expectedHash: string, signal?: AbortSignal) {
     if (!/^[a-f0-9]{64}$/.test(expectedHash)) throw new Error('Use the file hash from an observed file inspection.');

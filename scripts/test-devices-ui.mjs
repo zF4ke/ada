@@ -8,9 +8,10 @@ import { devicesExample, managementExample } from './devices-example.mjs';
 
 const data = await mkdtemp(join(tmpdir(), 'ada-manager-ui-'));
 await writeFile(join(data, 'devices.json'), JSON.stringify({ version: 1, id: randomUUID(), enabled: false, port: 43128, peers: [] }));
-const env = { ...process.env, ADA_DATA_DIR: data, ADA_NODE_PATH: process.execPath };
+const packaged = process.env.ADA_TEST_PACKAGE;
+const env = { ...process.env, ADA_DATA_DIR: data, ADA_NODE_PATH: packaged ? resolve(packaged, 'resources/server/node.exe') : process.execPath };
 delete env.ELECTRON_RUN_AS_NODE;
-const desktop = await electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve('dist/desktop/main.cjs'), '--ada-server-manager'], env });
+const desktop = await electron.launch({ executablePath: packaged ? resolve(packaged, 'Ada.exe') : resolve('node_modules/electron/dist/electron.exe'), args: [packaged ? resolve(packaged, 'resources/app/main.cjs') : resolve('dist/desktop/main.cjs'), '--ada-server-manager'], env });
 try {
   const page = await desktop.firstWindow();
   await page.getByRole('heading', { name: 'Your network' }).waitFor({ timeout: 30000 });

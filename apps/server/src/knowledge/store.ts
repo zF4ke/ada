@@ -335,6 +335,7 @@ export class KnowledgeStore {
         if (!this.db.prepare(`SELECT 1 FROM operation_attempt a JOIN operation o USING(operation_id) WHERE a.attempt_id=? AND o.task_id=? AND a.outcome NOT IN ('pending','uncertain')`).get(id, content.taskId)) invalid('Experience requires observed attempts belonging to its task.');
         this.db.prepare('INSERT INTO knowledge_experience_attempt VALUES(?,?)').run(revisionId, id);
       }
+      this.experienceContext(revisionId, content);
     }
     if (content.kind === 'asset') {
       const asset = this.db.prepare('SELECT bytes FROM managed_asset WHERE hash=?').get(content.hash) as { bytes: number } | undefined;
@@ -342,6 +343,22 @@ export class KnowledgeStore {
       this.db.prepare('INSERT INTO knowledge_asset VALUES(?,?)').run(revisionId, content.hash);
     }
     if (content.kind === 'group' && content.abilityEvidence === 'observed' && !links.some(link => link.role === 'supports' && this.inspect(link.recordId, link.revisionId)?.kind === 'experience')) invalid('An observed ability needs referenced experience.');
+  }
+  experienceContext(revisionId: string, content: Extract<KnowledgeContent, { kind: 'experience' }>): unknown {
+    if (this.syncAvailable()) {
+      const saved = this.db.prepare('SELECT context FROM knowledge_sync_experience WHERE revision_id=?').get(revisionId) as { context: string } | undefined;
+      if (saved) return JSON.parse(saved.context);
+    }
+    const task = this.db.prepare('SELECT goal,status,created_at AS createdAt FROM task WHERE task_id=?').get(content.taskId) as { goal: string; status: string; createdAt: string } | undefined;
+    const outcome = this.db.prepare(`SELECT p.inline_text AS body FROM knowledge_link l JOIN knowledge_revision r ON r.revision_id=l.target_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
+      WHERE l.owner_revision_id=? AND l.role='outcome' AND p.deleted_at IS NULL AND json_valid(p.inline_text) LIMIT 1`).get(revisionId) as { body: string } | undefined;
+    if (task && outcome) {
+      const original = JSON.parse(outcome.body) as { taskId?: string; goal?: string; recordedStatus?: string };
+      if (original.taskId === content.taskId && typeof original.goal === 'string' && typeof original.recordedStatus === 'string') { task.goal = original.goal; task.status = original.recordedStatus; }
+    }
+    const context = { taskId: content.taskId, task, attempts: content.attempts.map(id => this.db.prepare(`SELECT a.attempt_id AS id,o.adapter,a.outcome,a.ended_at AS endedAt FROM operation_attempt a JOIN operation o USING(operation_id) WHERE a.attempt_id=? AND o.task_id=?`).get(id, content.taskId)) };
+    if (this.syncAvailable()) this.db.prepare('INSERT OR IGNORE INTO knowledge_sync_experience VALUES(?,?)').run(revisionId, JSON.stringify(context));
+    return context;
   }
   lineage(recordId: string, revisionId?: string) {
     const record = this.inspect(recordId, revisionId); if (!record) return [];

@@ -10,6 +10,7 @@
 - [Tasks and coordination](guide/work.md)
 - [Models and costs](guide/models.md)
 - [Files, screens, and tools](guide/capabilities.md)
+- [Web search](web-search.md)
 - [Recovery and self-change](guide/recovery.md)
 - [Feature directory](guide/features.md)
 

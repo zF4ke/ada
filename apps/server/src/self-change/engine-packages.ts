@@ -7,6 +7,7 @@ import type { ChangeBase, ReleaseReference } from '../../../../packages/protocol
 import { requireCurrentBase } from './base.ts';
 import { ChangeCandidates, ChangeExecutionError } from './candidates.ts';
 import { WindowsProcess, processEnvironment } from '../work/process.ts';
+import { refreshSourcePackage } from './source-package.ts';
 
 // Electron's patched fs treats .asar files as directories. Seals always cover physical bytes.
 const { copyFile, lstat, mkdir, open, readFile, readdir, realpath, rename } = process.versions.electron
@@ -73,6 +74,7 @@ export class EnginePackages {
     if (runtime.protocol !== 1 || desktop.protocol !== 1 || !Number.isSafeInteger(runtime.schema) || runtime.schema < 1 ||
         runtime.build?.sourceHash !== qualified.buildSourceHash || desktop.build?.sourceHash !== qualified.buildSourceHash ||
         !/^v\d+\.\d+\.\d+$/.test(runtime.build.node) || !/^\d+\.\d+\.\d+$/.test(desktop.electron)) throw new Error('Package both engines from the evaluated source.');
+    await refreshSourcePackage(this.directory, candidate, qualified.sourceCommit, join(source, 'resources/development/source'), this.processes, signal, authorize);
     const files = await inventory(source, signal);
     if (required.some(path => !files.some(file => file.path === path))) throw new Error('The complete engine package is missing a required entry.');
     if (!await authorize()) throw new Error('Stopped before retaining the engine package.'); signal.throwIfAborted();

@@ -9,7 +9,8 @@ import { unknownUsage, type ModelStreamEvent } from './stream.ts';
 export { unknownUsage, mergeUsage, type ModelStreamEvent } from './stream.ts';
 export function parseUsage(value: unknown): ModelUsage {
   const raw = object(value), cost = number(raw.cost);
-  return { inputTokens: number(raw.prompt_tokens), outputTokens: number(raw.completion_tokens), cost, accounting: cost === null ? 'unknown' : 'observed' };
+  const native = Object.fromEntries(['prompt_tokens', 'completion_tokens', 'cost'].filter(key => typeof raw[key] === 'number' || typeof raw[key] === 'string' && String(raw[key]).length <= 128).map(key => [key, raw[key]]));
+  return { inputTokens: number(raw.prompt_tokens), outputTokens: number(raw.completion_tokens), cost, accounting: cost === null ? 'unknown' : 'observed', native };
 }
 class ShortEmbeddingBatch extends ModelError {
   constructor(readonly usage: ModelUsage) { super('invalid_embedding', 'The embedding response omitted one or more inputs.'); }
@@ -121,7 +122,7 @@ export class OpenRouter {
     const response = await this.transport(`https://openrouter.ai/api/v1/generation?id=${encodeURIComponent(id)}`, {
       headers: { Authorization: `Bearer ${key}` }, redirect: 'error', signal,
     });
-    if (!response.ok) throw responseError(response.status);
+    if (!response.ok) throw responseError(response.status, response.headers.get('retry-after'));
     const data = object(object(await response.json()).data);
     if (data.id !== id) throw new ModelError('invalid_accounting', 'Usage did not match this model response.');
     return parseUsage({ prompt_tokens: data.native_tokens_prompt ?? data.tokens_prompt,

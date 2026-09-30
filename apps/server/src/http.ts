@@ -29,6 +29,7 @@ import { Devices } from './devices/service.ts';
 import { pipeline } from 'node:stream/promises';
 import type { DevicesCommand } from '../../../packages/protocol/src/devices.ts';
 import type { DevicesOptions } from './devices/service.ts';
+import { WebSearch } from './work/web-search.ts';
 
 async function readJson(request: import('node:http').IncomingMessage, limit = 400_000) {
   if (request.headers['content-type'] !== 'application/json') throw new ModelError('invalid_request', 'Expected JSON.');
@@ -47,6 +48,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
   const runtime = await persistence.ready.catch(async error => { await persistence.close(); throw error; });
   await finishKnowledgeErasure(persistence, dataDirectory).catch(async error => { await persistence.close(); throw error; });
   const checkpoints = new Checkpoints(dataDirectory, persistence);
+  const webSearch = new WebSearch(dataDirectory);
   const token = randomBytes(32).toString('hex');
   const instanceId = randomUUID();
   const changes = new EventEmitter();
@@ -279,6 +281,14 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         const timestamp = Date.parse(dayStart);
         if (!Number.isFinite(timestamp) || timestamp > Date.now() || timestamp < Date.now() - 48 * 60 * 60 * 1000) throw new ModelError('invalid_request', 'Invalid day boundary.');
         answer(response, 200, await persistence.costs(dayStart));
+      } else if (request.method === 'GET' && url.pathname === '/v1/models/accounting') {
+        const id = url.searchParams.get('id') ?? '', before = url.searchParams.has('before') ? Number(url.searchParams.get('before')) : undefined;
+        if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) || before !== undefined && (!Number.isSafeInteger(before) || before <= 0)) throw new ModelError('invalid_request', 'Invalid accounting history cursor.');
+        answer(response, 200, await persistence.accounting({ method: 'history', id, before }));
+      } else if (request.method === 'GET' && url.pathname === '/v1/models/search') {
+        answer(response, 200, await webSearch.state());
+      } else if (request.method === 'POST' && url.pathname === '/v1/models/search') {
+        answer(response, 200, await webSearch.connect(await read()));
       } else if (request.method === 'GET' && url.pathname === '/v1/models') {
         answer(response, 200, services.models.state());
       } else if (request.method === 'POST' && url.pathname === '/v1/models/refresh') {
@@ -303,7 +313,9 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         if (typeof id !== 'string') throw new ModelError('invalid_request', 'Invalid attempt.');
         services.models.cancel(id); answer(response, 200, { requested: true });
       } else if (request.method === 'GET' && url.pathname === '/v1/conversation') {
-        answer(response, 200, await persistence.snapshot());
+        answer(response, 200, await persistence.snapshot({ limit: 100 }));
+      } else if (request.method === 'POST' && url.pathname === '/v1/conversation/page') {
+        answer(response, 200, await persistence.snapshot(await readJson(request, 4_000_000) as import('../../../packages/protocol/src/index.ts').ConversationPageRequest));
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/input') {
         const result = await persistence.knowledge('input', url.searchParams.get('id') ?? '');
         answer(response, result ? 200 : 404, result ?? { error: 'source_unavailable' });
@@ -362,7 +374,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       } else if (request.method === 'GET' && url.pathname === '/v1/events') {
         let cursor = Number(url.searchParams.get('after') ?? 0);
         if (!Number.isSafeInteger(cursor) || cursor < 0) { answer(response, 400, { error: 'invalid_cursor' }); return; }
-        const snapshot = await persistence.snapshot();
+        const snapshot = await persistence.snapshot({ limit: 1 });
         if (cursor > snapshot.sequence) { answer(response, 409, { error: 'snapshot_required' }); return; }
         response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'Connection': 'keep-alive' });
         response.flushHeaders();

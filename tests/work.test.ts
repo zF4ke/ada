@@ -22,6 +22,30 @@ const command = (task: Task, kind: 'stop' | 'pause' | 'resume'): TaskCommand => 
 const operation = (resources: Resource[] = []): OperationRequest => ({ id: randomUUID(), effectKey: randomUUID(), adapter: 'fixture', request: { text: 'work' }, resources });
 const outcome = (attemptId: string, released = true) => ({ id: randomUUID(), attemptId, outcome: 'succeeded' as const, result: { verified: true }, released });
 
+test('sibling messages preserve ordered provenance, duplicate receipts and parent controls across restart', async () => {
+  const f = await fixture();
+  try {
+    const parent = f.work.apply(start('Coordinate siblings'))[0]!, parentClaim = f.work.claim()!;
+    const first = f.work.apply(start('First child', { parent: { id: parent.id, revision: parentClaim.revision } }))[0]!;
+    const second = f.work.apply(start('Second child', { parent: { id: parent.id, revision: parentClaim.revision } }))[0]!;
+    const claim = f.work.claim()!, sender = f.work.task(claim.taskId)!, recipient = sender.id === first.id ? second : first;
+    const send = (target = f.work.task(recipient.id)!) => f.work.admit(claim, { ...operation(), adapter: 'send_task_message', request: { taskId: target.id, revision: target.revision, parentRevision: f.work.task(parent.id)!.revision, message: 'The binary result is ready to verify.' } }, randomUUID()).attempt;
+    const attempt = send(), delivered = f.work.coordinate(claim, attempt.id);
+    assert.equal(delivered.outcome, 'succeeded'); assert.deepEqual(f.work.coordinate(claim, attempt.id), delivered);
+    const inbox = f.work.coordination(recipient.id); assert.equal(inbox.messages.length, 1); assert.equal(inbox.messages[0]?.fromTaskId, sender.id); assert.equal(inbox.messages[0]?.parentId, parent.id);
+    assert.equal(f.work.coordination(parent.id).messages.length, 1); assert.equal(f.work.coordination(sender.id).messages.length, 0);
+    assert.equal(f.work.coordination(recipient.id, inbox.messages[0]!.cursor).messages.length, 0);
+    const unrelated = f.work.apply(start('Unrelated'))[0]!, wrong = send(unrelated); assert.throws(() => f.work.coordinate(claim, wrong.id), /parent task family/);
+    f.work.observe({ ...outcome(wrong.id), outcome: 'failed' });
+    const stale = send(); f.work.apply(command(f.work.task(recipient.id)!, 'pause')); f.work.apply(command(f.work.task(recipient.id)!, 'resume'));
+    assert.throws(() => f.work.coordinate(claim, stale.id), /changed|revision|control|supersed/); f.work.observe({ ...outcome(stale.id), outcome: 'failed' });
+    const stopped = send(); f.work.apply(command(f.work.task(parent.id)!, 'stop')); assert.throws(() => f.work.coordinate(claim, stopped.id), /stopped|superseded/);
+    f.store.close();
+    const restored = new ConversationStore(f.path);
+    try { restored.work.recover(); assert.equal(restored.work.coordination(recipient.id).messages.length, 1); assert.equal(restored.work.task(sender.id)?.intent, 'stop'); } finally { restored.close(); }
+  } finally { await f.close(); }
+});
+
 test('model operations can retry beyond three recorded connection failures', async () => {
   const f = await fixture();
   try {
@@ -35,6 +59,20 @@ test('model operations can retry beyond three recorded connection failures', asy
       attempt = f.work.retry(claim, attempt.id, randomUUID()).attempt;
       assert.equal(attempt.number, number + 1);
     }
+  } finally { await f.close(); }
+});
+
+test('a nested delegated task can message its own direct child', async () => {
+  const f = await fixture();
+  try {
+    const root = f.work.apply(start('Outer task'))[0]!, rootClaim = f.work.claim()!;
+    const parent = f.work.apply(start('Nested parent', { parent: { id: root.id, revision: rootClaim.revision } }))[0]!;
+    const claim = f.work.claim()!; assert.equal(claim.taskId, parent.id);
+    const child = f.work.apply(start('Nested child', { parent: { id: parent.id, revision: claim.revision } }))[0]!;
+    const attempt = f.work.admit(claim, { ...operation(), adapter: 'send_task_message', request: {
+      taskId: child.id, revision: child.revision, parentRevision: claim.revision, message: 'Use this verified observation.' } }, randomUUID()).attempt;
+    assert.equal(f.work.coordinate(claim, attempt.id).outcome, 'succeeded');
+    assert.equal(f.work.coordination(child.id, 0, false).messages[0]?.fromTaskId, parent.id);
   } finally { await f.close(); }
 });
 

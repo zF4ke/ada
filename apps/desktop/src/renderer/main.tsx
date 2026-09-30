@@ -55,6 +55,7 @@ function App() {
   const inspectionTrigger = useRef<HTMLElement | null>(null);
   const submissionInFlight = useRef(false);
   const scroll = useRef<HTMLDivElement>(null);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const root = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   function inspect(id: string) { inspectionTrigger.current = document.activeElement as HTMLElement | null; setInspected(id); setInspectionOpen(true); }
@@ -84,10 +85,7 @@ function App() {
     return () => { alive = false; unsubscribe(); };
   }, []);
   const count = (state?.snapshot.messages.length ?? 0) + (state?.local.outbox.length ?? 0) + (state?.snapshot.handling?.reduce((sum, item) => sum + item.consequences.length, 0) ?? 0);
-  const messages = state?.snapshot.messages ?? [];
-  const dismissed = new Set([...(state?.local.dismissed ?? []), ...messages.slice(0, -30)
-    .filter(message => state?.snapshot.handling?.find(item => item.commandId === message.commandId)?.status === 'handled')
-    .map(message => message.commandId)]);
+  const dismissed = new Set(state?.local.dismissed ?? []);
   useContentSize(root, field, draft, `${count}/${dismissed.size}/${state?.snapshot.sequence ?? 0}`, screenSharing.open ? 'screen' : modelsOpen ? 'models' : inspected ? 'knowledge' : destination === 'conversation' ? undefined : destination, Boolean(screenSharing.share));
   const target = state?.snapshot.tasks?.find(task => task.id === state.local.draftTargetId);
   async function targetTask(id?: string) {
@@ -174,6 +172,21 @@ function App() {
       const view = scroll.current; if (view) follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 50;
     }}>
       <div className="conversation-content">
+      {state?.snapshot.history && <div className="history-actions">
+      {state?.snapshot.history?.olderCursor && <button className="text-button history-load" disabled={loadingHistory} onClick={() => {
+        const view = scroll.current, top = view?.scrollTop ?? 0, height = view?.scrollHeight ?? 0;
+        const anchor = view && [...view.querySelectorAll<HTMLElement>('[data-command-id]')].find(element => element.getBoundingClientRect().bottom > view.getBoundingClientRect().top);
+        const anchorId = anchor?.dataset.commandId, anchorTop = anchor?.getBoundingClientRect().top;
+        follow.current = false; setLoadingHistory(true);
+        void window.ada.olderConversation().then(() => requestAnimationFrame(() => {
+          if (!view) return;
+          const retained = anchorId ? view.querySelector<HTMLElement>(`[data-command-id="${CSS.escape(anchorId)}"]`) : undefined;
+          view.scrollTop = retained && anchorTop !== undefined ? top + retained.getBoundingClientRect().top - anchorTop : top + view.scrollHeight - height;
+        }))
+          .catch(() => setError('Could not load earlier messages.')).finally(() => setLoadingHistory(false));
+      }}><Icon name="history" />{loadingHistory ? 'Loading earlier messages…' : 'Earlier messages'}</button>}
+      {state?.snapshot.history?.awayFromLatest && <button className="text-button history-load" onClick={() => { follow.current = true; void window.ada.latestConversation().catch(() => setError('Could not load recent messages.')); }}><Icon name="chevron" />Latest messages</button>}
+      </div>}
       <ol className="messages" aria-label="Conversation">
         {state && <Conversation controls={state.local.controls} snapshot={state.snapshot} dismissed={dismissed} onInspect={inspect} onDismiss={id => {
           void window.ada.dismissInput(id).catch(() => setError('Could not dismiss this input. Try again.'));

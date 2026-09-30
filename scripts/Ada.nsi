@@ -7,6 +7,7 @@ Name "Ada ${VERSION}"
 OutFile "${OUT}\Ada-Setup-${VERSION}.exe"
 Unicode True
 RequestExecutionLevel user
+SetCompressor /SOLID lzma
 InstallDir "$LOCALAPPDATA\Ada\app"
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${APPICON}"

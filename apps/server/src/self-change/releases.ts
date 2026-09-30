@@ -5,6 +5,8 @@ import type { BuildIdentity } from '../../../../packages/protocol/src/recovery.t
 import { ChangeCandidates } from './candidates.ts';
 import type { ChangeBase, ReleaseReference, RuntimeSelection, RuntimeSwitch } from '../../../../packages/protocol/src/self-change.ts';
 import { requireCurrentBase } from './base.ts';
+import { refreshSourcePackage } from './source-package.ts';
+import { WindowsProcess } from '../work/process.ts';
 export type { ReleaseReference, RuntimeSelection, RuntimeSwitch } from '../../../../packages/protocol/src/self-change.ts';
 
 export type RuntimeMetadata = { protocol: 1; schema: number; build: BuildIdentity; desktop?: { electron: string; sourceHash: string } };
@@ -49,6 +51,8 @@ export class RuntimeReleases {
     await accessEntry(source);
     if (!await authorize()) throw new Error('Stopped before staging the release.'); signal.throwIfAborted();
     const destination = this.path(releaseId), staging = `${destination}.${randomUUID()}.staging`;
+    const sourcePackage = join(source, '..', 'development', 'source');
+    const hasSource = await refreshSourcePackage(this.directory, candidateRoot, qualified.sourceCommit, sourcePackage, new WindowsProcess(), signal, authorize);
     await mkdir(this.root, { recursive: true }); await mkdir(staging);
     const files: RuntimeRelease['files'] = [];
     const copy = async (folder = '', sourceRoot = source, destinationPrefix = '') => {
@@ -65,6 +69,10 @@ export class RuntimeReleases {
       }
     };
     await copy();
+    if (hasSource) {
+      await mkdir(join(staging, 'development')); await mkdir(join(staging, 'development', 'source'));
+      await copy('', sourcePackage, 'development/source');
+    }
     const desktop = join(source, '..', 'app');
     let desktopMetadata: { protocol: number; electron: string; build: BuildIdentity } | undefined;
     try { desktopMetadata = JSON.parse(await readFile(join(desktop, 'desktop.json'), 'utf8')); }

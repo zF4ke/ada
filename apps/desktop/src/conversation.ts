@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import { mergeEvent, type Connection, type ConversationEvent, type DesktopState, type Snapshot } from '../../../packages/protocol/src/index.ts';
+import { mergeEvent, mergeConversationPage, type Connection, type ConversationEvent, type DesktopState, type Snapshot } from '../../../packages/protocol/src/index.ts';
 import { LocalStateStore } from './local-state.ts';
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
@@ -23,10 +23,69 @@ export class ConversationClient extends EventEmitter {
   private problem?: string;
   private hasConnected = false;
   private runner?: Promise<void>;
+  private historyGeneration = 0;
+  private historyHost?: string;
+  private loadingHistory = false;
+  private pageEvents = new Set<{ events: Map<string, ConversationEvent>; overflow: boolean }>();
+
+  private observePageEvent(event: ConversationEvent) {
+    if (event.kind !== 'input.accepted' && event.kind !== 'input.handled') return;
+    const id = event.kind === 'input.accepted' ? event.commandId : event.handling.commandId;
+    for (const capture of this.pageEvents) {
+      const key = `${event.kind}:${id}`;
+      if (!capture.events.has(key) && capture.events.size >= 1000) { capture.overflow = true; continue; }
+      const previous = capture.events.get(key);
+      if (!previous || previous.sequence < event.sequence) capture.events.set(key, event);
+    }
+  }
 
   constructor(readonly local: LocalStateStore, private readonly connect: (signal?: AbortSignal) => Promise<Connection>,
     private readonly reconnectDelay = (failures: number) => Math.min(30_000, 500 * 2 ** Math.min(failures, 6))) { super(); }
   state(): DesktopState { return { connection: this.connectionState, snapshot: this.snapshot, local: this.local.read(), error: this.problem }; }
+  private async conversationPage(before?: number): Promise<Snapshot> {
+    for (;;) {
+      const capture = { events: new Map<string, ConversationEvent>(), overflow: false };
+      this.pageEvents.add(capture);
+      try {
+        const response = await this.request('/v1/conversation/page', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ limit: 100, ...(before !== undefined ? { before } : {}), excluded: this.local.read().dismissed ?? [] }) });
+        if (!response.ok) throw new Error('Conversation history is unavailable.');
+        let page = await response.json() as Snapshot;
+        // Refetch rather than acknowledge a gap if unusually busy traffic fills the bounded buffer.
+        if (capture.overflow) continue;
+        for (const event of [...capture.events.values()].sort((a, b) => a.sequence - b.sequence)) {
+          if (event.kind === 'input.accepted' && (before !== undefined || event.sequence <= page.sequence)) continue;
+          // Replay updates without advancing the page's database cursor.
+          page = { ...mergeEvent({ ...page, sequence: 0 }, event), sequence: page.sequence };
+        }
+        return page;
+      } finally { this.pageEvents.delete(capture); }
+    }
+  }
+  async olderConversation() {
+    const before = this.snapshot.history?.olderCursor;
+    if (!before || this.loadingHistory || !this.connection) return;
+    this.loadingHistory = true;
+    const connection = this.connection, generation = this.historyGeneration;
+    try {
+      const page = await this.conversationPage(before);
+      if (connection === this.connection && generation === this.historyGeneration) { this.snapshot = mergeConversationPage(this.snapshot, page); this.publish(); }
+    } finally { this.loadingHistory = false; }
+  }
+  async latestConversation() {
+    const generation = ++this.historyGeneration, connection = this.connection;
+    const page = await this.conversationPage();
+    if (generation === this.historyGeneration && connection === this.connection) {
+      // A page's cursor does not acknowledge events that arrived while it was loading.
+      const current = this.snapshot, erased = new Set(current.deletedInputs ?? []);
+      const all = [...page.messages.filter(message => !erased.has(message.commandId)), ...current.messages.filter(message => message.sequence > page.sequence && !page.messages.some(prior => prior.commandId === message.commandId))].sort((a, b) => a.sequence - b.sequence);
+      const messages = all.slice(-300);
+      const ids = new Set(messages.map(message => message.commandId)), handling = new Map(page.handling?.filter(item => ids.has(item.commandId)).map(item => [item.commandId, item]));
+      for (const item of current.handling ?? []) if (ids.has(item.commandId) && (handling.get(item.commandId)?.revision ?? -1) < item.revision) handling.set(item.commandId, item);
+      this.snapshot = { ...page, messages, handling: [...handling.values()], deletedInputs: current.deletedInputs, sequence: current.sequence, tasks: current.tasks,
+        ...(all.length > messages.length && page.history ? { history: { ...page.history, olderCursor: messages[0]!.sequence } } : {}) }; this.publish();
+    }
+  }
   async screenRequest<T>(path: string, payload?: unknown, signal?: AbortSignal): Promise<T> {
     const response = await this.request(`/v1/screen${path}`, { ...(payload === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }),
       signal: signal ? AbortSignal.any([signal, this.lifetime.signal, AbortSignal.timeout(22000)]) : undefined });
@@ -38,6 +97,7 @@ export class ConversationClient extends EventEmitter {
   async submit(content: string, targetTaskId?: string, attachments?: import('../../../packages/protocol/src/attachments.ts').Attachment[]) {
     if (targetTaskId && !this.snapshot.tasks?.some(task => task.id === targetTaskId)) throw new Error('Unknown task.');
     await this.local.submit(content, targetTaskId, attachments);
+    if (this.snapshot.history?.awayFromLatest) await this.latestConversation().catch(() => undefined);
     this.publish();
     this.deliverPending();
   }
@@ -241,11 +301,23 @@ export class ConversationClient extends EventEmitter {
       let healthySince: number | undefined;
       try {
         if (this.connectionState !== 'disconnected') { this.connectionState = 'connecting'; this.publish(); }
-        this.connection = await this.connect(this.lifetime.signal);
+        const previous = this.snapshot, previousHost = this.historyHost;
+        const connection = await this.connect(this.lifetime.signal);
+        this.connection = connection;
         if (this.lifetime.signal.aborted) break;
-        const response = await this.request('/v1/conversation');
-        if (!response.ok) throw new Error('Snapshot unavailable.');
-        this.snapshot = await response.json() as Snapshot;
+        this.historyGeneration++;
+        let restored = await this.conversationPage();
+        if (previous.history?.awayFromLatest && previous.messages.length && previousHost === connection.host) {
+          const pages: Snapshot[] = [];
+          let before: number | null = previous.messages.at(-1)!.sequence + 1;
+          while (before && pages.reduce((count, page) => count + page.messages.length, 0) < Math.min(300, previous.messages.length)) {
+            const page = await this.conversationPage(before); pages.push(page); before = page.history?.olderCursor ?? null;
+          }
+          const messages = pages.flatMap(page => page.messages).sort((a, b) => a.sequence - b.sequence).slice(-300), ids = new Set(messages.map(message => message.commandId));
+          restored = { ...restored, messages, handling: pages.flatMap(page => page.handling ?? []).filter(item => ids.has(item.commandId)), history: { pageSize: 100, olderCursor: before, awayFromLatest: true } };
+        }
+        this.snapshot = restored;
+        this.historyHost = connection.host;
         await this.acknowledgeKnown();
         this.hasConnected = true;
         this.connectionState = 'connected'; this.problem = undefined; this.publish();
@@ -269,7 +341,9 @@ export class ConversationClient extends EventEmitter {
               const line = frame.split('\n').find(line => line.startsWith('data: '));
               if (!line) continue;
               const event = JSON.parse(line.slice(6)) as ConversationEvent;
+              this.observePageEvent(event);
               this.snapshot = mergeEvent(this.snapshot, event);
+              if (event.kind === 'input.accepted') await this.local.acknowledge(new Set([event.commandId]));
               await this.acknowledgeKnown();
               this.publish();
               if (event.kind === 'task.changed') await this.request('/v1/events/ack', {
@@ -349,6 +423,7 @@ export class ConversationClient extends EventEmitter {
           if (response.status === 409 || response.status === 400) { await this.local.reject(entry.command.commandId); this.publish(); continue; }
           if (!response.ok) throw new Error('Input could not be delivered.');
           const event = await response.json() as ConversationEvent;
+          this.observePageEvent(event);
           this.snapshot = mergeEvent(this.snapshot, event);
           await this.local.acknowledge(new Set([entry.command.commandId]));
           this.publish();

@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { join, isAbsolute } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import { existsSync } from 'node:fs';
+import { delimiter } from 'node:path';
 
 export type ProcessRequest = { attempt: string; executable: string; arguments: string[]; cwd: string; input?: Buffer; environment?: Record<string, string> };
 export type ProcessOutcome = {
@@ -9,9 +11,17 @@ export type ProcessOutcome = {
 };
 type JobEvent = { kind: string; channel?: string; data?: string; exitCode?: number; cancelled?: boolean; released?: boolean; activeProcesses?: number; message?: string };
 
-export function processEnvironment(): Record<string, string> {
+export function processEnvironment(directory?: string): Record<string, string> {
   const allowed = new Set(['systemroot', 'windir', 'systemdrive', 'comspec', 'path', 'pathext', 'temp', 'tmp', 'userprofile', 'appdata', 'localappdata', 'programfiles', 'programfiles(x86)', 'programdata']);
-  return Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => allowed.has(entry[0].toLowerCase()) && typeof entry[1] === 'string'));
+  const environment = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => allowed.has(entry[0].toLowerCase()) && typeof entry[1] === 'string'));
+  if (directory) {
+    const tools = join(directory, 'development', 'toolchain');
+    if (existsSync(join(tools, 'node.exe')) && existsSync(join(tools, 'git', 'cmd', 'git.exe'))) {
+      const key = Object.keys(environment).find(key => key.toLowerCase() === 'path') ?? 'PATH';
+      environment[key] = [tools, join(tools, 'git', 'cmd'), environment[key] ?? ''].join(delimiter);
+    }
+  }
+  return environment;
 }
 
 /** Owns only the launched process tree. A successful exit is not a verified task outcome. */

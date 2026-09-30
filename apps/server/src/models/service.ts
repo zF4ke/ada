@@ -12,6 +12,8 @@ import { parseModelRequest } from './request.ts';
 import { Zen } from './zen.ts';
 import { ZenCatalog } from './zen-catalog.ts';
 import type { ModelStreamEvent } from './stream.ts';
+import { AccountingReconciler } from './accounting.ts';
+import { supportsAccounting } from './accounting-store.ts';
 
 export function defaultConfiguration(): ModelConfiguration {
   return { version: 1, selected: modelChoices[0].id, routes: [{ model: modelChoices[0].id, providers: ['modelrun/fp4'], charging: 'free' }], embedding: null };
@@ -73,6 +75,7 @@ export class ModelService extends EventEmitter {
   private readonly lifetime = new AbortController();
   private readonly preparing = new Set<Promise<unknown>>();
   private configurationWrites: Promise<unknown> = Promise.resolve();
+  private readonly accounting: AccountingReconciler;
   private changeConfiguration<T>(change: () => Promise<T>): Promise<T> {
     const pending = this.configurationWrites.then(change); this.configurationWrites = pending.catch(() => undefined); return pending;
   }
@@ -83,6 +86,7 @@ export class ModelService extends EventEmitter {
   }
   constructor(private readonly persistence: Persistence, directory: string, readonly catalog = new ModelCatalog(), private readonly adapter = new OpenRouter(), credentials = new ModelCredentials(directory), zen?: { catalog: ZenCatalog; adapter: Zen; credentials: ModelCredentials }, cli?: OpenCodeCli) {
     super(); this.credentials = credentials; this.codex = new CodexRoute(directory); this.cli = cli ?? new OpenCodeCli();
+    this.accounting = new AccountingReconciler(persistence, adapter, credentials, attempt => this.emit('attempt', attempt));
     this.zen = zen ?? { catalog: new ZenCatalog(), adapter: new Zen(), credentials: new ModelCredentials(directory, process.env.OPENCODE_API_KEY ?? '', 'zen') };
   }
   async initialize(discoverAccount = true) {
@@ -95,6 +99,7 @@ export class ModelService extends EventEmitter {
     try { await this.credentials.load(); } catch { this.credentialError = 'The saved API key could not be opened. Reconnect OpenRouter.'; }
     try { await this.zen.credentials.load(); } catch { this.zenCredentialError = 'The saved Zen key could not be opened. Reconnect Zen.'; }
     if (discoverAccount && isCodexModel(this.configuration.selected)) await this.codex.refresh();
+    this.accounting.start();
   }
   state(): ModelState {
     const connections = { openrouter: this.credentials.configured(), zen: this.zen.credentials.configured(), opencodecli: this.zen.credentials.configured(), codex: this.codex.state().available };
@@ -202,13 +207,13 @@ export class ModelService extends EventEmitter {
     const controller = new AbortController();
     const combined = AbortSignal.any([signal, controller.signal]);
     const events = usingCodex ? this.codex.adapter.chat({ model: codexModelName(input.model), effort: route.effort ?? 'medium', messages, tools, toolChoice: input.toolChoice }, combined) : usingCli ? this.cli.chat({ model: input.model, messages, tools }, key, combined) : usingZen ? this.zen.adapter.chat({ model: input.model, messages, tools, attemptId: input.id, sessionId: input.sessionId ?? input.id }, key, combined) : this.adapter.chat({ model: input.model, messages, tools, provider, toolChoice: input.toolChoice }, key, combined);
-    const done = this.run(attempt, events, key, combined, usingZen)
+    const done = this.run(attempt, events, combined, usingZen)
       .catch(() => { this.storageFailed = true; })
       .finally(() => this.active.delete(attempt.id));
     this.active.set(attempt.id, { controller, done, model: input.model });
     return attempt;
   }
-  private async run(attempt: ModelAttempt, events: AsyncGenerator<ModelStreamEvent>, key: string, signal: AbortSignal, usingZen: boolean) {
+  private async run(attempt: ModelAttempt, events: AsyncGenerator<ModelStreamEvent>, signal: AbortSignal, usingZen: boolean) {
     try {
       signal.throwIfAborted();
       if (usingZen && attempt.route?.policy?.revision !== this.configuration.zenPolicy) throw new ModelError('data_policy', 'Zen data use changed before dispatch.');
@@ -238,7 +243,7 @@ export class ModelService extends EventEmitter {
         if (event.kind === 'result') {
           attempt.status = event.status; attempt.continuation = event.continuation; attempt.tools = event.tools;
           attempt.finishReason = event.finishReason; attempt.nativeFinishReason = event.nativeFinishReason;
-          attempt.accountingPending = !usingZen && !isCodexModel(attempt.model) && Boolean(attempt.providerId && attempt.usage.cost === null);
+          attempt.accountingPending = supportsAccounting(attempt);
           if (event.status === 'complete' && attempt.text) this.verified.add(attempt.model);
         }
         await this.persistence.saveModelAttempt(attempt); this.emit('attempt', structuredClone(attempt));
@@ -250,15 +255,9 @@ export class ModelService extends EventEmitter {
       if (!signal.aborted && error instanceof ToolProposalError) attempt.failure!.toolFailure = error.toolFailure;
     } finally {
       attempt.endedAt = new Date().toISOString();
-      attempt.accountingPending = !usingZen && !isCodexModel(attempt.model) && Boolean(attempt.providerId && attempt.usage.cost === null);
+      attempt.accountingPending = supportsAccounting(attempt);
       await this.persistence.saveModelAttempt(attempt); this.emit('attempt', structuredClone(attempt));
-      if (attempt.providerId && attempt.accountingPending) {
-        try {
-          attempt.usage = mergeUsage(attempt.usage, await this.adapter.usage(attempt.providerId, key, AbortSignal.timeout(5000)));
-        } catch { /* Unavailable accounting remains unknown. Never repeat inference to recover cost. */ }
-        attempt.accountingPending = false;
-        await this.persistence.saveModelAttempt(attempt); this.emit('attempt', structuredClone(attempt));
-      }
+      // Accounting runs separately so delayed provider reports do not hold up a task's next step.
     }
   }
   attempt(id: string) { return this.persistence.modelAttempt(id); }
@@ -301,6 +300,7 @@ export class ModelService extends EventEmitter {
   cancel(id: string) { this.active.get(id)?.controller.abort(); }
   async close() {
     this.lifetime.abort();
+    await this.accounting.close();
     for (const task of this.active.values()) task.controller.abort();
     await Promise.allSettled([...this.preparing]);
     await Promise.allSettled([...this.active.values()].map(task => task.done));

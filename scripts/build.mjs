@@ -19,7 +19,7 @@ await mkdir('dist/server', { recursive: true });
 try { await copyFile('resources/schema-change.json', 'dist/server/schema-change.json'); }
 catch (error) { if (error.code !== 'ENOENT') throw error; await rm('dist/server/schema-change.json', { force: true }); }
 await build({ ...common, format: 'esm', entryPoints: ['apps/server/src/document-worker.ts'], outfile: 'dist/server/document-worker.mjs', external: ['pdfjs-dist/*', '@napi-rs/canvas'] });
-await writeFile('dist/server/runtime.json', JSON.stringify({ protocol: 1, schema: 15, build: identity }));
+await writeFile('dist/server/runtime.json', JSON.stringify({ protocol: 1, schema: 16, build: identity }));
 await buildNative();
 await mkdir('dist/desktop/renderer', { recursive: true });
 await writeFile('dist/desktop/desktop.json', JSON.stringify({ protocol: 1, electron: JSON.parse(await readFile('node_modules/electron/package.json', 'utf8')).version, build: identity }));
@@ -55,6 +55,7 @@ await copyFile('apps/server/src/migration-12.sql', 'dist/server/migration-12.sql
 await copyFile('apps/server/src/migration-13.sql', 'dist/server/migration-13.sql');
 await copyFile('apps/server/src/migration-14.sql', 'dist/server/migration-14.sql');
 await copyFile('apps/server/src/migration-15.sql', 'dist/server/migration-15.sql');
+await copyFile('apps/server/src/migration-16.sql', 'dist/server/migration-16.sql');
 await copyFile('apps/desktop/src/renderer/index.html', 'dist/desktop/renderer/index.html');
 await mkdir('dist/desktop/assets', { recursive: true });
 for (const name of ['ada.png', 'ada.ico', 'tray.png']) await copyFile(`apps/desktop/assets/${name}`, `dist/desktop/assets/${name}`);
@@ -86,6 +87,7 @@ if (tests.length) {
   await copyFile('apps/server/src/migration-13.sql', 'dist/tests/migration-13.sql');
   await copyFile('apps/server/src/migration-14.sql', 'dist/tests/migration-14.sql');
   await copyFile('apps/server/src/migration-15.sql', 'dist/tests/migration-15.sql');
+  await copyFile('apps/server/src/migration-16.sql', 'dist/tests/migration-16.sql');
 }
 
 await build({ ...common, entryPoints: ['scripts/evaluate-conversation.ts'], outfile: 'dist/tests/evaluate-conversation.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
@@ -103,6 +105,8 @@ await build({ ...common, entryPoints: ['scripts/benchmark-retrieval.ts'], outfil
 
 await build({ ...common, entryPoints: ['scripts/export-tool-reference.ts'], outfile: 'dist/tests/export-tool-reference.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/stop-server.ts'], outfile: 'dist/server/stop-server.cjs' });
+await build({ ...common, entryPoints: ['apps/server/src/self-change/release-source.ts'], outfile: 'dist/server/release-source.cjs' });
+await build({ ...common, entryPoints: ['scripts/test-managed-source.ts'], outfile: 'dist/tests/test-managed-source.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/cleanup-backups.ts'], outfile: 'dist/server/cleanup-backups.cjs' });
 
 await build({ ...common, entryPoints: ['scripts/evaluate-shared-chat.ts'], outfile: 'dist/tests/evaluate-shared-chat.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core', '@napi-rs/canvas'] });

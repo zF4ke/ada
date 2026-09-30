@@ -7,6 +7,7 @@ import { readInstallation, writeInstallation, type Components } from '../install
 import { EngineState } from '../../../server/src/self-change/engine-state.ts';
 import { EnginePackages } from '../../../server/src/self-change/engine-packages.ts';
 import { randomUUID } from 'node:crypto';
+import { retainedClient } from './retained-client.ts';
 
 const run = promisify(execFile);
 
@@ -85,22 +86,30 @@ export async function installAda(source: string, data: string, report: (percent:
   }
   await mkdir(data, { recursive: true });
   await rm(staging, { recursive: true, force: true });
-  const items = (await files(source)).filter(item => {
-    const path = relative(source, item.path).split(sep).join('/');
-    if (path.startsWith('resources/server/') || path.startsWith('resources/manager/')) return updates.server;
-    if (present && !updates.client && path.startsWith('resources/app/') && !['resources/app/main.cjs', 'resources/app/main.cjs.map'].includes(path)) return false;
-    return true;
-  });
-  if (present) for (const item of await files(target)) {
-    const path = relative(target, item.path).split(sep).join('/');
-    if (!updates.server && (path.startsWith('resources/server/') || path.startsWith('resources/manager/')) || !updates.client && path.startsWith('resources/app/') && !['resources/app/main.cjs', 'resources/app/main.cjs.map'].includes(path)) items.push(item);
+  const serverFile = (path: string) => ['resources/server/', 'resources/manager/', 'resources/development/'].some(prefix => path.startsWith(prefix));
+  const launcherFile = (path: string) => ['Uninstall.exe', 'resources/app/main.cjs', 'resources/app/main.cjs.map'].includes(path);
+  const selectedFiles = new Map<string, { path: string; size: number; relative: string }>();
+  const include = async (root: string, prefix: string, accept: (path: string) => boolean) => {
+    for (const item of await files(root)) {
+      const path = prefix + relative(root, item.path).split(sep).join('/');
+      if (accept(path)) selectedFiles.set(path, { ...item, relative: path });
+    }
+  };
+  await include(source, '', path => serverFile(path) ? updates.server : !present || updates.client || launcherFile(path));
+  if (present) {
+    if (!updates.server) await include(target, '', serverFile);
+    if (!updates.client) {
+      const client = await retainedClient(data, target, engine?.current ?? null, selected?.current ?? null);
+      await include(client.root, '', path => !serverFile(path) && !launcherFile(path) && path !== 'release.json');
+      if (client.overlay) await include(client.overlay, 'resources/app/', path => !launcherFile(path));
+    }
   }
+  const items = [...selectedFiles.values()];
   const total = items.reduce((sum, item) => sum + item.size, 0);
   let copied = 0;
   try {
     for (const item of items) {
-      const from = item.path.startsWith(`${target}${sep}`) ? target : source;
-      const destination = join(staging, relative(from, item.path));
+      const destination = join(staging, item.relative);
       within(staging, destination);
       await mkdir(join(destination, '..'), { recursive: true });
       await copyFile(item.path, destination);

@@ -77,6 +77,38 @@ test('live deletion quiesces and restarts the runtime while preserving retry ide
   }
 });
 
+test('erasure follows consumed peer evidence after recipient context compaction and restart', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada deletion ')), path = join(directory, 'ada.sqlite');
+  let store = new ConversationStore(path); const db = new Database(path);
+  try {
+    const original = store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Private sender evidence.' } });
+    const create = (goal: string, parent?: { id: string; revision: number }) => store.work.apply({ kind: 'start', commandId: randomUUID(), taskId: randomUUID(), goal, model: 'fixture', parent })[0]!;
+    const parent = create('Coordinate'), parentClaim = store.work.claim()!;
+    const first = create('First child', { id: parent.id, revision: parentClaim.revision });
+    const second = create('Second child', { id: parent.id, revision: parentClaim.revision });
+    const claim = store.work.claim()!, recipient = claim.taskId === first.id ? second : first;
+    const untouched = create('Untouched child', { id: parent.id, revision: parentClaim.revision });
+    db.prepare('INSERT INTO knowledge_offer VALUES(?,?,?,?,?)').run(randomUUID(), claim.taskId, claim.revision,
+      JSON.stringify({ recordId: original.recordId }), new Date().toISOString());
+    const attempt = store.work.admit(claim, { id: randomUUID(), effectKey: randomUUID(), adapter: 'send_task_message', resources: [],
+      request: { taskId: recipient.id, revision: recipient.revision, parentRevision: parentClaim.revision, message: 'Private sender evidence.' } }, randomUUID()).attempt;
+    store.work.coordinate(claim, attempt.id);
+    store.work.coordination(recipient.id, 0, false);
+    db.prepare('UPDATE task SET continuation=? WHERE task_id=?').run(JSON.stringify({ result: { summary: 'Derived private sender evidence.', files: [] } }), recipient.id);
+    store.close(); store = new ConversationStore(path); store.work.recover();
+    const plan = store.deletionPlan([original.recordId]);
+    assert.ok(plan.taskIds.includes(claim.taskId)); assert.ok(plan.taskIds.includes(recipient.id));
+    assert.ok(!plan.taskIds.includes(parent.id)); assert.ok(!plan.taskIds.includes(untouched.id));
+    store.eraseKnowledge(randomUUID(), plan.roots, plan.fingerprint);
+    assert.equal(store.work.task(recipient.id)?.goal, 'Deleted context');
+    assert.ok(!JSON.stringify(store.work.task(recipient.id)?.continuation).includes('Private'));
+    assert.equal(store.work.task(untouched.id)?.goal, 'Untouched child');
+  } finally {
+    db.close(); store.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada deletion '));
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
 test('managed file deletion resumes after reopening storage and new checkpoints exclude erased assets', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada deletion ')), path = join(directory, 'ada.sqlite');
   let persistence = new Persistence(path); await persistence.ready;

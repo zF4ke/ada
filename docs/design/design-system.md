@@ -180,7 +180,7 @@ The Excluded evidence disclosure describes one current activation. Show its coun
 Ada hides to the tray when focus moves to another app. The pin control keeps the launcher visible and on top while working with another window. Dropping local files adds their paths to the draft for review before sending. Hiding preserves the draft and current view. The model settings panel records a replacement global shortcut from the next supported key combination.
 Windows-key combinations cannot be used for Ada's global shortcut. Explain the conflict beside the recorder when someone tries one, and keep recording so they can press another combination.
 
-The app, executable and tray use the original lowercase `a` in `apps/desktop/assets/ada.svg`. Keep its open bowl, rounded stem and restrained mint glass treatment. Do not replace it with a capital letter or reintroduce a logo inside the composer. `scripts/build-icons.mjs` produces the PNG and multi-size Windows ICO assets from the vector.
+The app, executable, installer, and tray use the original lowercase Greek alpha in `apps/desktop/assets/ada.svg`. Keep the transparent background, rounded mathematical letterform, moderate stroke, and teal gradient. The owner requested this replacement in 0.6.0. Keep branding out of the composer. `scripts/build-icons.mjs` produces the PNG and multi-size Windows ICO assets from the vector.
 
 The reply icon in task details targets the composer at that task. Show one compact target row below the input with a clear control. Persist the target with the draft, include it in height measurement, and remove it when that draft is submitted. It is a reference, not a chat mode.
 

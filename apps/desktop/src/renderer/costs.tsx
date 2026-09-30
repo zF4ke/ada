@@ -1,14 +1,26 @@
 import { useEffect, useState } from 'react';
-import type { CostSummary, CostTotal } from '../../../../packages/protocol/src/costs.ts';
+import type { AccountingHistory, CostSummary, CostTotal } from '../../../../packages/protocol/src/costs.ts';
 import { allModelChoices } from '../../../../packages/protocol/src/models.ts';
 import { ModelBrandIcon } from './design-system/brand-icon.tsx';
 import { InlineNotice } from './design-system/components.tsx';
+import { Disclosure } from './design-system/disclosure.tsx';
+import { Icon } from './design-system/components.tsx';
 import './costs.css';
 
 const money = (value: number) => value > 0 && value < .000001 ? '<$0.000001' : `$${value.toLocaleString(undefined, { minimumFractionDigits: value === 0 ? 0 : 2, maximumFractionDigits: 6 })}`;
 function amount(total: CostTotal) { return total.known ? money(total.usd) : total.subscription === total.requests && total.requests > 0 ? 'Subscription' : total.requests ? '—' : money(0); }
 function missing(total: CostTotal) {
-  return [total.pending ? `${total.pending} pending` : '', total.unknown ? `${total.unknown} with unknown cost` : '', total.subscription ? `${total.subscription} via subscription` : ''].filter(Boolean).join(', ');
+  return [total.pending ? `${total.pending} pending` : '', total.unknown ? `${total.unknown} with unknown cost` : '', total.unsupported ? `${total.unsupported} without provider accounting` : '', total.conflicts ? `${total.conflicts} conflicting reports` : '', total.subscription ? `${total.subscription} via subscription` : ''].filter(Boolean).join(', ');
+}
+
+function AccountingEvidence({ id }: { id: string }) {
+  const [history, setHistory] = useState<AccountingHistory>(), [error, setError] = useState(false);
+  useEffect(() => { let alive = true; void window.ada.accountingHistory(id).then(value => { if (alive) setHistory(value); }, () => { if (alive) setError(true); }); return () => { alive = false; }; }, [id]);
+  return <div className="accounting-evidence">{error ? <InlineNotice tone="danger">Could not load accounting reports.</InlineNotice> : !history ? <p>Loading reports…</p> : <>
+    {!history.reports.length && <p>No separate provider report is available.</p>}
+    {history.reports.map(report => <p key={report.sequence}><span>{report.origin === 'stream' ? 'Response stream' : 'Provider lookup'}</span><time dateTime={report.observedAt}>{new Date(report.observedAt).toLocaleString()}</time><strong>{report.usage.cost === null ? 'Unknown cost' : money(report.usage.cost)}</strong></p>)}
+    {history.olderCursor && <button className="quiet-button" onClick={() => { void window.ada.accountingHistory(id, history.olderCursor!).then(page => setHistory({ reports: [...history.reports, ...page.reports], olderCursor: page.olderCursor }), () => setError(true)); }}>Earlier reports</button>}
+  </>}</div>;
 }
 
 export function Costs() {
@@ -51,6 +63,13 @@ export function Costs() {
           <span>{row.total.requests.toLocaleString()}</span><span className="costs-amount">{amount(row.total)}</span>
         </li>)}</ul>
         <p className="costs-coverage">Recorded by Ada since {new Date(summary.since!).toLocaleDateString()}.{summary.total.pending || summary.total.unknown ? ' Unreported charges are excluded.' : ''}{error ? ' Updates unavailable.' : ''}</p>
+        {!!summary.recent?.length && <Disclosure title={<span className="accounting-title"><Icon name="history" />Recent requests</span>} className="accounting-requests">{summary.recent.map(request => <Disclosure key={request.id}
+          title={<span className="accounting-title"><span>{allModelChoices.find(choice => choice.id === request.model)?.name ?? request.model}</span><small>{request.conflict ? 'Conflicting reports' : request.pending ? 'Updating cost' : request.cost === null ? 'Unknown' : money(request.cost)}</small></span>}>
+          <p className="costs-coverage">{new Date(request.startedAt).toLocaleString()} · {request.providers.join(', ') || 'Provider not recorded'}</p>
+          {request.pending && <p className="costs-coverage">Ada checks again automatically. This does not repeat the model request.</p>}
+          {request.conflict && <InlineNotice tone="warning">Provider reports disagree. This request is excluded from the recorded total.</InlineNotice>}
+          <AccountingEvidence id={request.id} />
+        </Disclosure>)}</Disclosure>}
       </>}
     </>}
   </div>;

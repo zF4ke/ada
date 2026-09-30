@@ -53,6 +53,7 @@ export type ModelAttempt = {
   text: string; usage: ModelUsage; error?: string; continuation?: Record<string, unknown>;
   finishReason?: string; nativeFinishReason?: string;
   accountingPending?: boolean;
+  accounting?: { attempts: number; nextLookupAt: string; error?: string; conflict?: boolean; confirmations?: number };
   failure?: { code: string; retryable: boolean; retryAfterMs?: number; toolFailure?: ToolFailure };
   tools?: { id: string; name: string; arguments: Record<string, unknown> }[];
   route?: { configuration: ModelConfiguration['routes'][number]; metadata: ModelMetadata; policy?: ZenPolicy };

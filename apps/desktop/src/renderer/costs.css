@@ -17,3 +17,10 @@
 .costs-model small { display: block; color: var(--text-muted); font-size: 11px; margin-top: 3px; }
 .costs-model small:empty { display: none; }
 .costs-coverage { margin: 20px 0 0; line-height: 1.5; }
+.accounting-requests { margin-top: 24px; }
+.accounting-title { display: flex; align-items: center; gap: 10px; width: 100%; }
+.accounting-title small { margin-left: auto; color: var(--text-muted); font-size: 11px; }
+.accounting-evidence { color: var(--text-muted); font-size: 12px; }
+.accounting-evidence p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 12px 0; }
+.accounting-evidence time { flex: 1; }
+.accounting-evidence strong { color: var(--text-primary); font-weight: 500; }

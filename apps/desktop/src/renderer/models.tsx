@@ -8,6 +8,7 @@ import { Disclosure, panelSpring } from './design-system/disclosure.tsx';
 import { Panel } from './design-system/panel.tsx';
 import { SelectField } from './design-system/select.tsx';
 import { selectModelRoute } from './model-selection.ts';
+import { WebSearchSettings } from './web-search-settings.tsx';
 import './models.css';
 
 const price = (value: number | null) => value === null ? 'Unknown' : value === 0 ? '$0' : `$${(value * 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 4 })}`;
@@ -92,7 +93,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
     const poll = async () => {
       try { const next = await window.ada.modelAttempt(attempt.id); if (alive && next) setAttempt(next); }
       catch { if (alive) setError('Could not refresh this response. Reopen model settings to reconnect.'); }
-      if (alive) timer = setTimeout(poll, 200);
+      if (alive) timer = setTimeout(poll, attempt.status === 'running' ? 200 : 5000);
     };
     void poll(); return () => { alive = false; clearTimeout(timer); };
   }, [attempt?.id, attempt?.status, attempt?.accountingPending]);
@@ -171,6 +172,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       {accountConfigured && <div className="model-test"><button className="text-button" disabled={busy || attempt?.status === 'running' || (isZen || isCli) && !accepted} onClick={() => void action(async () => setAttempt(await window.ada.testModel(selected)))}><Icon name="play" />Test selected model</button></div>}
       </Disclosure>
       {attempt && <div className="model-test-output model-test-result" role="status"><p>{attempt.text || attempt.error || (typeof attempt.continuation?.refusal === 'string' ? attempt.continuation.refusal : attempt.status === 'running' ? 'Connecting…' : 'No text returned.')}</p><small>{modelChoices.find(choice => choice.id === attempt.model)?.name} / {attempt.status}{attempt.error && attempt.text ? `: ${attempt.error}` : ''} / {isCodexModel(attempt.model) ? 'Subscription' : attempt.usage.cost === null ? 'Cost unknown' : `$${attempt.usage.cost.toFixed(6)}`}</small>{attempt.status === 'running' && <button className="text-button" onClick={() => void window.ada.cancelModel(attempt.id)}><Icon name="stop" />Stop</button>}</div>}
+      <WebSearchSettings />
       <section className="model-shortcut section-card"><span className="section-card-title"><Icon name="key" />Keyboard shortcut<small>Open Ada from anywhere</small></span><button className="text-button" type="button" aria-label="Record shortcut to open Ada" aria-pressed={recording}
         onClick={() => { setRecording(true); setShortcutError(''); }} onKeyDown={recordShortcut}>{recording ? 'Press shortcut…' : (shortcut ?? 'Ctrl+Shift+Space').replaceAll('Control+', 'Ctrl+').replaceAll('Super+', 'Win+')}</button>
         {recording && <p className="shortcut-help">Press Escape to cancel.</p>}

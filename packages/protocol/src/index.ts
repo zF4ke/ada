@@ -28,7 +28,8 @@ export type Receipt = {
 };
 export type InputAcceptedEvent = Receipt & { kind: 'input.accepted'; content: string; attachments?: Attachment[]; deleted?: true };
 export type ConversationEvent = InputAcceptedEvent | HandlingEvent | { sequence: number; kind: 'task.changed'; task: Task };
-export type Snapshot = { version: 1; sequence: number; messages: InputAcceptedEvent[]; tasks?: Task[]; handling?: Handling[]; deletedInputs?: string[] };
+export type Snapshot = { version: 1; sequence: number; messages: InputAcceptedEvent[]; tasks?: Task[]; handling?: Handling[]; deletedInputs?: string[]; history?: { olderCursor: number | null; pageSize: number; awayFromLatest?: boolean } };
+export type ConversationPageRequest = { limit: number; before?: number; excluded?: string[] };
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
 export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number; host?: string };
 export type PendingInput = { command: InputCommand; error?: string };
@@ -110,10 +111,14 @@ export type DesktopBridge = {
   hide(): Promise<void>;
   fitContent(height: number, reducedMotion: boolean, contentRevision?: string): Promise<void>;
   costs(dayStart: string): Promise<CostSummary>;
+  accountingHistory(id: string, before?: number): Promise<import('./costs.ts').AccountingHistory>;
   models(refresh?: boolean): Promise<ModelState>;
   configureModels(configuration: ModelConfiguration): Promise<ModelState>;
   connectOpenRouter(key: string): Promise<ModelState>;
   connectZen(key: string, policy: string): Promise<ModelState>;
+  webSearch(key?: string): Promise<import('./web-search.ts').WebSearchState>;
+  olderConversation(): Promise<void>;
+  latestConversation(): Promise<void>;
   reviewZenCharge(): Promise<ModelState>;
   testModel(id: string): Promise<ModelAttempt>;
   modelAttempt(id: string): Promise<ModelAttempt | null>;
@@ -151,6 +156,7 @@ export function mergeEvent(snapshot: Snapshot, event: ConversationEvent): Snapsh
     handling: snapshot.handling?.filter(handling => handling.commandId !== deletedId) };
   if (event.kind !== 'task.changed' && snapshot.deletedInputs?.includes(event.kind === 'input.accepted' ? event.commandId : event.handling.commandId)) return { ...snapshot, sequence: Math.max(snapshot.sequence, event.sequence) };
   if (event.kind === 'input.handled') {
+    if (snapshot.history && !snapshot.messages.some(message => message.commandId === event.handling.commandId)) return { ...snapshot, sequence: Math.max(snapshot.sequence, event.sequence) };
     const handling = snapshot.handling ?? [], prior = handling.find(item => item.commandId === event.handling.commandId);
     return { ...snapshot, sequence: Math.max(snapshot.sequence, event.sequence),
       handling: prior && prior.revision >= event.handling.revision ? handling : [...handling.filter(item => item.commandId !== event.handling.commandId), event.handling] };
@@ -160,11 +166,24 @@ export function mergeEvent(snapshot: Snapshot, event: ConversationEvent): Snapsh
     return { ...snapshot, sequence: Math.max(snapshot.sequence, event.sequence),
       tasks: prior && prior.revision >= event.task.revision ? tasks : [...tasks.filter(task => task.id !== event.task.id), event.task].sort((a, b) => a.createdAt.localeCompare(b.createdAt)) };
   }
-  if (snapshot.messages.some(message => message.commandId === event.commandId)) return snapshot;
+  if (snapshot.messages.some(message => message.commandId === event.commandId)) return { ...snapshot, sequence: Math.max(snapshot.sequence, event.sequence) };
+  if (snapshot.history?.awayFromLatest && event.sequence > (snapshot.messages.at(-1)?.sequence ?? 0)) return { ...snapshot, sequence: Math.max(snapshot.sequence, event.sequence) };
+  const messages = [...snapshot.messages, event].sort((left, right) => left.sequence - right.sequence);
+  const retained = snapshot.history ? messages.slice(-300) : messages;
   return {
     ...snapshot,
     version: 1,
     sequence: Math.max(snapshot.sequence, event.sequence),
-    messages: [...snapshot.messages, event].sort((left, right) => left.sequence - right.sequence),
+    messages: retained,
+    ...(snapshot.history && messages.length > retained.length ? { history: { ...snapshot.history, olderCursor: retained[0]!.sequence }, handling: snapshot.handling?.filter(item => retained.some(message => message.commandId === item.commandId)) } : {}),
   };
+}
+
+export function mergeConversationPage(current: Snapshot, page: Snapshot): Snapshot {
+  const erased = new Set(current.deletedInputs ?? []), messages = new Map(current.messages.map(message => [message.commandId, message]));
+  for (const message of page.messages) if (!erased.has(message.commandId) && !message.deleted && !messages.has(message.commandId)) messages.set(message.commandId, message);
+  const all = [...messages.values()].sort((a, b) => a.sequence - b.sequence), retained = all.slice(0, 300), ids = new Set(retained.map(message => message.commandId));
+  const handling = new Map(current.handling?.filter(item => ids.has(item.commandId)).map(item => [item.commandId, item]));
+  for (const item of page.handling ?? []) if (ids.has(item.commandId) && !item.deleted && (handling.get(item.commandId)?.revision ?? -1) < item.revision) handling.set(item.commandId, item);
+  return { ...current, messages: retained, handling: [...handling.values()], history: page.history ? { ...page.history, awayFromLatest: current.history?.awayFromLatest || all.length > retained.length } : current.history };
 }

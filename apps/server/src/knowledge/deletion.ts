@@ -42,6 +42,8 @@ export class KnowledgeDeletion {
       const links = this.db.prepare(`SELECT r.record_id AS owner,l.target_record_id AS target FROM knowledge_link l JOIN knowledge_revision r ON r.revision_id=l.owner_revision_id`).all() as { owner: string; target: string }[];
       const owners = this.db.prepare(`SELECT c.command_id AS id,r.record_id AS record FROM input_command c JOIN knowledge_revision r ON r.revision_id=c.source_revision_id`).all() as { id: string; record: string }[];
       const taskRows = this.db.prepare('SELECT task_id AS id,parent_task_id AS parent,source_command_id AS source,continuation FROM task').all() as { id: string; parent: string | null; source: string | null; continuation: string }[];
+      const coordination = this.db.prepare(`SELECT task_id AS task,json_extract(request,'$.taskId') AS source FROM operation WHERE adapter='copy_task_artifact'
+        UNION SELECT task_id,source_task_id FROM task_context_dependency`).all() as { task: string; source: string | null }[];
       const offers = this.db.prepare('SELECT task_id AS task,value FROM knowledge_offer').all() as { task: string; value: string }[];
       const attempts = this.db.prepare('SELECT attempt_id AS id,command_id AS input,request FROM interpretation_attempt').all() as { id: string; input: string; request: string }[];
       const consequences = this.db.prepare('SELECT attempt_id AS attempt,knowledge_record_id AS record,task_id AS task FROM interpretation_consequence').all() as { attempt: string; record: string | null; task: string | null }[];
@@ -69,6 +71,7 @@ export class KnowledgeDeletion {
         for (const row of imports) if (records.has(row.record)) tasks.add(row.task);
         const identities = new Set([...records, ...inputs, ...replies, ...tasks, ...revisions.filter(row => records.has(row.recordId)).map(row => row.revisionId)]);
         for (const row of taskRows) if (row.source && inputs.has(row.source) || row.parent && tasks.has(row.parent) || references(row.continuation, identities)) tasks.add(row.id);
+        for (const row of coordination) if (row.source && tasks.has(row.source)) tasks.add(row.task);
         for (const row of offers) if (references(row.value, identities)) tasks.add(row.task);
         for (const row of attempts) if (inputs.has(row.input) || references(row.request, identities)) { interpretations.add(row.id); replies.add(row.input); }
         for (const row of consequences) if (interpretations.has(row.attempt)) { if (row.record) records.add(row.record); if (row.task) tasks.add(row.task); }

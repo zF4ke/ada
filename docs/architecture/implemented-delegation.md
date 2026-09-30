@@ -16,4 +16,14 @@ Tests cover atomic creation, repeat delivery, recovery, owner controls, unrelate
 
 The desktop groups child work beneath its parent's details with a completion count. Each child retains its own controls and result disclosure. Indentation stops increasing after two levels so deeper work remains readable in a narrow window.
 
-Sibling messaging and arbitrary binary artifact transfer remain unfinished. Child results can inform the parent, and the parent can steer active children through the current contract.
+## Peer context and artifact delivery
+
+`inspect_task_coordination` returns a bounded family view and ten messages after a durable cursor. `send_task_message` records a short observation for a parent, direct child or sibling. Delivery validates current parent and recipient controls. The next model step adds unseen recipient messages as peer observations, never as owner authorization. Context compaction retains the delivery cursor. The parent can inspect the family's message record.
+
+Messages retain sender, recipient, task revisions and commit order. Repeating a committed operation does not send another message. Each sender can send twenty messages per minute. Owner pause or Stop prevents delivery; coordination does not resume those tasks.
+
+`copy_task_artifact` transfers delivered binary or text files from a completed direct child or sibling. It streams up to 512 MiB, checks the delivered revision, size and SHA-256, verifies staged bytes, and checks task authority again before publishing. Existing files are never overwritten. Interrupted publication can recover only when the retained reference and destination still verify. File inspection and completion verification also stream bytes and honor cancellation.
+
+Consumed messages and explicitly inspected peer context create durable evidence dependencies. Source erasure follows those dependencies even after a recipient compacts its context. Copied artifacts also preserve their source task dependency.
+
+Tests cover nested delivery, commit-order cursors, restart, parent controls, unrelated work, consumed-context erasure and a 100 MiB binary transfer. A task-loop fixture delegates production and consumption, sends peer context and verifies the copied bytes. These deterministic checks establish the mechanism; live model coordination quality remains a separate check.

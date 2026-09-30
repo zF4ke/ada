@@ -33,3 +33,5 @@
 
 .conversation-turn { list-style: none; }
 .turn-messages { list-style: none; padding: 0; margin: 0; }
+.history-load { margin: 8px var(--space-6) 12px; border: 0; background: transparent; color: var(--text-muted); }
+.history-actions { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; background: var(--surface-panel); }

@@ -286,11 +286,15 @@ test('durable attempts deduplicate concurrent delivery, reconcile usage and reco
     const attempts = await Promise.all(Array.from({ length: 5 }, () => service.invoke(request)));
     assert.ok(attempts.every(attempt => attempt.id === request.id));
     await finished(service, request.id);
-    await service.close(); // Includes the accounting lookup, without another inference request.
+    for (let i = 0; (await service.attempt(request.id))?.usage.cost !== 0; i++) {
+      assert.ok(i < 500, 'Background accounting did not arrive.');
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    await service.close();
     assert.equal(calls, 1);
     const result = await service.attempt(request.id);
     assert.equal(result?.text, 'Reply'); assert.equal(result?.status, 'complete');
-    assert.deepEqual(result?.usage, { inputTokens: 10, outputTokens: 2, cost: 0, accounting: 'observed' });
+    assert.deepEqual(result?.usage, { inputTokens: 10, outputTokens: 2, cost: 0, accounting: 'observed', native: { prompt_tokens: 10, completion_tokens: 2, cost: 0 } });
     assert.deepEqual(result?.route?.configuration.providers, ['modelrun/fp4']);
     assert.deepEqual(await service.invoke(request), result);
     await assert.rejects(() => service.invoke({ ...request, messages: [{ role: 'user', content: 'Changed' }] }), /conflict/);
@@ -392,6 +396,7 @@ test('conversation keeps correcting rejected proposals with recorded costs and n
     let calls = 0;
     const attempts = new Map<string, ModelAttempt>();
     const adapter = new OpenRouter(async (_url, options) => {
+      if (String(_url).includes('/generation?')) return Response.json({ data: { id: 'gen-one', total_cost: .001 } });
       calls++;
       assert.equal((await persistence.work('snapshot')).tasks.length, 0, 'No portion of the rejected batch can execute.');
       const request = JSON.parse(String(options?.body));
@@ -415,7 +420,7 @@ test('conversation keeps correcting rejected proposals with recorded costs and n
       const deadline = Date.now() + 5000;
       for (;;) {
         const handling = await persistence.interpretation('get', commandId);
-        if (correctionSucceeds ? handling?.status === 'handled' : calls >= 3) break;
+        if (correctionSucceeds ? handling?.status === 'handled' : calls >= 3 && attempts.size >= 3 && [...attempts.values()].every(attempt => attempt.status !== 'running')) break;
         if (Date.now() > deadline) throw new Error('Correction did not reach its terminal state.');
         await new Promise(resolve => setTimeout(resolve, 10));
       }

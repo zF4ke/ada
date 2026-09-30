@@ -27,6 +27,46 @@ function statement(source: KnowledgeRevision, text: string): KnowledgeChange {
 }
 const commit = (store: ConversationStore, change: KnowledgeChange) => store.knowledge.commit({ id: randomUUID(), causeId: randomUUID(), changes: [change] })[0]!;
 
+test('external source erasure covers independently imported copies and their derivatives', async () => {
+  const f = await fixture();
+  try {
+    const imported = (store: ConversationStore) => store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import', text: 'Private imported document.', external: { namespace: 'fixture/docs', id: 'same-document' } } });
+    const a = imported(f.a), b = imported(f.b), derived = commit(f.b, statement(b, 'A private interpretation.'));
+    assert.notEqual(a.recordId, b.recordId);
+    const stale = join(f.root, 'stale.sqlite'); f.b.transfer.writeSnapshot(stale);
+    const deletion = f.a.deletionPlan([a.recordId]); f.a.eraseKnowledge(randomUUID(), [a.recordId], deletion.fingerprint);
+    f.exchange(f.a, f.b);
+    assert.equal(f.b.knowledge.inspect(b.recordId), undefined);
+    assert.equal(f.b.knowledge.inspect(derived.recordId), undefined);
+    f.exchange(f.b, f.a);
+    assert.equal(f.a.knowledge.inspect(b.recordId), undefined);
+    assert.equal(f.a.transfer.mergeSnapshot(stale, join(f.root, 'assets')).added, 0);
+    assert.equal(f.b.transfer.mergeSnapshot(stale, join(f.root, 'assets')).added, 0);
+    assert.throws(() => imported(f.a), /deleted/); assert.throws(() => imported(f.b), /deleted/);
+    assert.equal(f.a.transfer.summary().records, 0); assert.equal(f.b.transfer.summary().records, 0);
+  } finally { await f.close(); }
+});
+
+test('resuming a failed task cannot alter an already recorded experience or block later sync', async () => {
+  const f = await fixture();
+  try {
+    const taskId = randomUUID(); f.a.work.apply({ commandId: randomUUID(), taskId, kind: 'start', model: 'fixture', goal: 'Try a task that can resume.' });
+    const claim = f.a.work.claim([])!; f.a.work.advance(claim, 'failed', null, 'A recoverable failure.');
+    const experience = f.a.experience.capture(f.a.work.task(taskId)!)!;
+    assert.equal(experience.content.kind, 'experience');
+    const context = f.a.knowledge.experienceContext(experience.revisionId, experience.content as Extract<KnowledgeRevision['content'], { kind: 'experience' }>);
+    f.exchange(f.a, f.b);
+    const failed = f.a.work.task(taskId)!;
+    f.a.work.apply({ commandId: randomUUID(), kind: 'resume', taskId, revision: failed.revision });
+    assert.equal(f.a.work.task(taskId)?.status, 'ready');
+    f.exchange(f.a, f.b); f.exchange(f.b, f.a);
+    assert.deepEqual(f.a.knowledge.experienceContext(experience.revisionId, experience.content as Extract<KnowledgeRevision['content'], { kind: 'experience' }>), context);
+    assert.equal(f.b.knowledge.inspect(experience.recordId)?.revisionId, experience.revisionId);
+    const next = capture(f.a, 'Knowledge saved after resuming.');
+    f.exchange(f.a, f.b); assert.ok(f.b.knowledge.inspect(next.recordId));
+  } finally { await f.close(); }
+});
+
 test('two servers merge independent offline knowledge and repeated transfers remain stable', async () => {
   const f = await fixture();
   try {

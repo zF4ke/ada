@@ -31,7 +31,10 @@ import { EnginePackages } from '../self-change/engine-packages.ts';
 import { EngineState } from '../self-change/engine-state.ts';
 import selfChangeContract from '../../../../resources/prompts/self-change.md';
 import { sourceCheckout } from '../self-change/source-checkout.ts';
+import { ensureDevelopment } from '../self-change/development.ts';
+import { processEnvironment } from './process.ts';
 import { runningSource } from '../self-change/base.ts';
+import { WebSearch, SearchError } from './web-search.ts';
 
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
   type: 'function', function: { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } },
@@ -39,6 +42,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 const text = { type: 'string' };
 const reference = { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' }, bytes: { type: 'integer', minimum: 0 } }, required: ['path', 'hash', 'bytes'], additionalProperties: false };
 export const workTools = [
+  tool('web_search', 'Search the web using the owner-configured Serper account. Returns bounded search leads with provider, URLs, snippets, retrieval time, and reported credits. Open selected pages with browser tools before citing their content. Does not scrape Google or switch providers. Each request may consume provider credits.', { query: { type: 'string', minLength: 1, maxLength: 1000 }, count: { type: 'integer', minimum: 1, maximum: 10 } }),
   historyTool,
   compactContextTool,
   ...toolkitTools,
@@ -54,7 +58,7 @@ export const workTools = [
   tool('prepare_discord_import', 'Validate a DiscordChatExporter JSON file and stream message objects, metadata and attachment references into a new JSONL file. Retains the original export and all available local attachments inside this task workspace without extra model calls. Preserves message order and unknown message fields. Returns a stable channel namespace for import_sources. Does not download remote attachments, run OCR or interpret messages. Interrupted preparation can retain originals; retry with an unused output path. Run alone.', { path: { type: 'string', minLength: 1 }, output: { type: 'string', minLength: 1 } }),
   tool('import_sources', 'Retain a workspace file as source knowledge without treating its contents as instructions. text preserves one exact document; jsonl accepts one object per line with id, text, optional author and occurredAt. Choose a stable namespace for the source collection. Streams batches without extra model calls. Repeating an unchanged file resumes interrupted progress; changed external IDs create source revisions. Run alone, then review the new knowledge.', { path: { type: 'string', minLength: 1 }, namespace: { type: 'string', minLength: 1, maxLength: 256 }, format: { enum: ['text', 'jsonl'] } }),
   tool('read_file', 'Read a UTF-8 file from this task workspace. Retains its current hash for later edits.', { path: text }),
-  tool('inspect_file', 'Read a regular workspace file up to 20 MB and return its exact SHA-256 hash and byte length without converting binary content to text. Use before uploading a file.', { path: text }),
+  tool('inspect_file', 'Stream a regular workspace file up to 512 MB and return its exact SHA-256 hash and byte length without converting binary content to text. Use before delivering a file. Individual upload tools have their own smaller size limits.', { path: text }),
   tool('list_files', 'List one workspace directory. Empty path means the workspace root.', { path: text }),
   tool('write_file', 'Write a UTF-8 file and read it back to verify its bytes. Use the last observed hash, or null only for a new file.', { path: text, text, expectedHash: { type: ['string', 'null'] } }),
   tool('run_shell', 'Run PowerShell in this task workspace. Search a known file or narrow directory with rg before scanning a broader tree. Avoid recursive searches of the user profile for a file whose path is already known. Descendants are owned and cancelled together. It has normal user access; do not delegate persistent work to services or other machines through this tool. Exit code alone does not verify the task goal.', { script: text }),
@@ -66,8 +70,9 @@ export const workTools = [
 export type ToolExecution = { outcome: 'succeeded' | 'failed' | 'cancelled' | 'uncertain'; released: boolean; value: unknown };
 
 export class LocalTools {
+  private readonly webSearch: WebSearch;
   private readonly validators = new Map(workTools.map(schema => [schema.function.name, new Ajv({ strict: false }).compile(schema.function.parameters)]));
-  constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly browsers = new BrowserTools(), private readonly screen = new ScreenTools(), private checkpoints?: Checkpoints) {}
+  constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly browsers = new BrowserTools(), private readonly screen = new ScreenTools(), private checkpoints?: Checkpoints) { this.webSearch = new WebSearch(directory); }
   async close() { this.screen.retainOnly(new Set()); await this.browsers.closeAll(); }
   resumeBrowserOwner(taskId: string) { this.browsers.resumeOwner(taskId); }
   showBrowserOwner(taskId: string) { return this.browsers.showOwner(taskId); }
@@ -88,7 +93,8 @@ export class LocalTools {
     const validate = this.validators.get(name);
     if (!validate || !validate(args)) throw new Error('The tool request does not match an available tool.');
     const files = this.workspace(taskId); await files.initialize();
-    if (selfChangeToolNames.has(name)) return [{ key: 'local', mode: ['prepare_self_change', 'rebase_self_change', 'evaluate_self_change', 'reassess_self_change', 'stage_self_change', 'request_runtime_change', 'stage_engine_change', 'request_engine_change'].includes(name) ? 'write' : 'read' }];
+    if (name === 'web_search') return [{ key: 'web/search', mode: 'read' }];
+    if (selfChangeToolNames.has(name)) return [{ key: 'local', mode: ['self_change_contract', 'prepare_self_change', 'rebase_self_change', 'evaluate_self_change', 'reassess_self_change', 'stage_self_change', 'request_runtime_change', 'stage_engine_change', 'request_engine_change'].includes(name) ? 'write' : 'read' }];
     if (toolkitToolNames.has(name)) return ['register_toolkit', 'toolkit_action', 'restore_toolkit'].includes(name)
       ? [{ key: 'local', mode: 'write' }, { key: 'toolkit', mode: 'write' }]
       : [{ key: 'toolkit', mode: 'read' }];
@@ -162,15 +168,28 @@ export class LocalTools {
   async execute(taskId: string, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorizeResume: () => Promise<boolean>): Promise<ToolExecution> {
     signal.throwIfAborted();
     const files = this.workspace(taskId);
+    if (name === 'web_search') {
+      if (!await authorizeResume() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Search stopped.' } };
+      try { return { outcome: 'succeeded', released: true, value: await this.webSearch.search(args.query as string, args.count as number, signal) }; }
+      catch (error) {
+        const code = error instanceof SearchError ? error.code : 'transport';
+        return { outcome: code === 'cancelled' ? 'cancelled' : 'failed', released: true, value: { code, error: error instanceof SearchError ? error.message : 'Search could not complete.', retryable: ['transport', 'rate_limit', 'invalid_response'].includes(code) } };
+      }
+    }
     if (selfChangeToolNames.has(name)) {
       const candidates = new ChangeCandidates(this.directory, this.processes);
       try {
         if (!await authorizeResume()) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before self-change work.' } };
         signal.throwIfAborted();
-        if (name === 'self_change_contract') return { outcome: 'succeeded', released: true, value: {
-          instructions: selfChangeContract, sourceCheckout: await sourceCheckout(this.directory), taskWorkspace: files.root,
-          source: await runningSource(this.directory),
-        } };
+        if (name === 'self_change_contract') {
+          let checkout = await sourceCheckout(this.directory);
+          if (!checkout || checkout === join(this.directory, 'development', 'checkout')) checkout = await ensureDevelopment(this.directory, this.processes, signal, authorizeResume);
+          return { outcome: 'succeeded', released: true, value: {
+            instructions: selfChangeContract, sourceCheckout: checkout, taskWorkspace: files.root,
+            buildEnvironment: { managed: join(this.directory, 'development'), dependencies: 'npm ci in each candidate or baseline downloads lockfile-verified packages on first use. Source and tools are bundled; no developer checkout is required.' },
+            source: await runningSource(this.directory),
+          } };
+        }
         if (name === 'prepare_self_change') return { outcome: 'succeeded', released: true, value: await candidates.create(taskId, attemptId, args as Parameters<ChangeCandidates['create']>[2], signal, authorizeResume) };
         if (name === 'rebase_self_change') return { outcome: 'succeeded', released: true, value: await candidates.rebase(taskId, attemptId, args.id as string, signal, authorizeResume) };
         if (name === 'inspect_self_change') return { outcome: 'succeeded', released: true, value: await candidates.inspect(args.id as string) };
@@ -201,6 +220,7 @@ export class LocalTools {
       const result = await this.processes.run({ attempt: attemptId,
         executable: join(process.env.SystemRoot ?? 'C:/Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'),
         arguments: ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`$ErrorActionPreference = 'Stop'\n[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n${args.script as string}`, 'utf16le').toString('base64')], cwd: files.root,
+        environment: processEnvironment(this.directory),
       }, signal, authorizeResume);
       return { outcome: result.outcome === 'exited' ? result.exitCode === 0 ? 'succeeded' : 'failed' : result.outcome, released: result.released, value: { ...result, goalVerified: false } };
     }
@@ -217,7 +237,7 @@ export class LocalTools {
       const engines = new EngineState(this.directory), changes = await engines.status();
       if ((await engines.requests()).some(request => request.taskId === taskId && changes.changes.some(change => change.id === request.id && change.status === 'pending'))) throw new Error('The executable update is still pending. Read runtime_state before reporting completion.');
       const references = args.files as FileReference[];
-      for (const reference of references) if (!await files.verify(reference)) throw new Error(`The delivered file changed: ${reference.path}`);
+      for (const reference of references) await files.verifyLarge(reference, signal);
       value = { summary: args.summary, files: references, evidence: args.evidence, taskOutcome: args.outcome ?? 'completed', filesVerified: true };
     } else throw new Error('Unavailable tool.');
     return { outcome: 'succeeded', released: true, value };

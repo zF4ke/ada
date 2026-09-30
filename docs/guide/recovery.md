@@ -40,9 +40,31 @@ Every new candidate records the runtime and engine it started from. The packaged
 
 When two update tasks overlap, `rebase_self_change` copies one task's evaluated edits onto the current source in new worktrees. It retains the original proposal and evaluator, returns conflicts for Ada to resolve, and requires fresh evaluation and packaging. Ada continues that work without asking the owner to resubmit the task. This preserves the active source as the starting point; behavioral tests still need to catch accidental removals made by the edits themselves.
 
-Ada's system instructions are prompt files bundled into the server. A self-change can edit them, but the new text reaches later model calls only after Ada builds and adopts that version. A new direct tool call also needs a schema, validation and dispatch code in the adopted runtime. Verified toolkit programs add actions through `toolkit_action` without changing the core tool list. The task workspace starts empty and holds evaluators and output files. Ada reads the source checkout path from `%LOCALAPPDATA%/Ada/source-checkout.json` when configured, or from `ADA_SOURCE_REPOSITORY`. The file contains `{"path":"C:\\path\\to\\ada"}`. A clean source checkout is still required; an installed package alone does not contain editable source.
+Ada's system instructions are prompt files bundled into the server. A self-change can edit them, but the new text reaches later model calls only after Ada builds and adopts that version. A new direct tool call also needs a schema, validation and dispatch code in the adopted runtime. Verified toolkit programs add actions through `toolkit_action` without changing the core tool list. The task workspace starts empty and holds evaluators and output files.
+
+### Source on installed PCs
+
+Server installations include a source snapshot with Git history for its exact commit, Node 24.21.0, npm 11.19.0, and compact Git 2.56.0. On first self-change, `self_change_contract` verifies every bundled file and prepares `%LOCALAPPDATA%/Ada/development/checkout` and `development/toolchain`. The server does not need a developer checkout or system installations of Git, Node, or npm. Task shells and evaluators receive the managed tools on PATH.
+
+The source and tools remain outside the replaceable app folder. New installed commits enter the existing Git repository without resetting its branch or removing candidate worktrees. Each evaluated release ships its qualified source commit. Ada creates changes from the running release's commit, regardless of the checkout's current branch.
+
+The source snapshot currently uses 91 MiB before installer compression. Git and npm occupy 42 MiB compressed in the app. First self-change unpacks and verifies the tools, adding about 193 MiB outside the app folder. It uses the server's existing Node executable. Later tasks verify and reuse that copy. The source includes documentation and Git objects for its commit.
+
+The current project's installed dependencies use another 589 MiB per worktree. `npm ci` downloads packages covered by the lockfile's integrity checks and Electron's verified distribution. A fresh build needs internet access to the package registry and Electron download host. Cached packages reduce subsequent downloads; candidate dependency changes can change these costs. Normal app use needs none of these dependency downloads.
+
+Bootstrap records progress and failures in `development/bootstrap.json`. Interrupted preparation can retry; changed files fail verification before they replace managed source. Git objects and existing candidates remain available after upgrades. Never delete the development folder while an update task is using it.
+
+A developer can override the managed location using `ADA_SOURCE_REPOSITORY` or `%LOCALAPPDATA%/Ada/source-checkout.json`. The file contains `{"path":"C:\\path\\to\\ada"}`. Keep that checkout clean and make the running source commit available there.
+
+With a remote client, self-change runs on its selected server host. Changing that host does not install a new desktop on every connected PC. Each client updates its local app through Setup. A paired client/server PC has its own managed source and can change its own installation.
 
 ## Two update paths
+
+### Building a shared installer
+
+`npm run installer` requires a clean checkout and checks this PC's active module and engine source commits before packaging. If either commit is missing from the development branch, packaging stops and names the commit and proposal. Merge the candidate branch or cherry-pick its commits, resolve conflicts, and validate the combined source. Equivalent cherry-picks pass the check. For an adopted merge commit, preserve its merge ancestry because its resolution can contain changes absent from individual parent commits. Run the installer command again after integration. Restoring an older runtime does not merge source. The check preserves candidate worktrees, evaluations, and owner data.
+
+Set `ADA_DATA_DIR` when building against a different local installation. With no local installation, the check has nothing to integrate. Installed clients do not need Git to run or install updates.
 
 **Compatible server/desktop modules** switch without changing the database schema. The original launcher loads the selected retained module. Later input and Stops stay in the current database.
 

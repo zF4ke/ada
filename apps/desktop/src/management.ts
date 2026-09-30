@@ -20,7 +20,12 @@ export function registerManagement(view: BrowserWindow, directory: string, guard
     await writeInstallation(directory, { ...value, serverPaused: !running });
     if (!running) {
       const target = await readConnection(directory).catch(() => null);
-      if (target) { const response = await fetch(`http://127.0.0.1:${target.port}/v1/shutdown`, { method: 'POST', headers: { Authorization: `Bearer ${target.token}` }, signal: AbortSignal.timeout(5000) }); if (!response.ok) throw new Error('The server could not stop safely.'); }
+      if (target) {
+        try {
+          const response = await fetch(`http://127.0.0.1:${target.port}/v1/shutdown`, { method: 'POST', headers: { Authorization: `Bearer ${target.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }), signal: AbortSignal.timeout(5000) });
+          if (!response.ok) throw new Error('The server could not stop safely.');
+        } catch (error) { await writeInstallation(directory, value); throw error; }
+      }
     } else {
       const runtime = app.isPackaged ? join(process.resourcesPath, 'server') : join(__dirname, '..', 'server');
       const node = app.isPackaged ? join(runtime, 'node.exe') : process.env.ADA_NODE_PATH;

@@ -45,6 +45,12 @@ export async function openServerManager(directory: string, headless = false) {
   };
   ipcMain.handle('ada:devices', event => { guard(event); return request(); });
   ipcMain.handle('ada:device-command', (event, command: unknown) => { guard(event); return request(command); });
+  ipcMain.handle('ada:web-search', async (event, key?: string) => {
+    guard(event); const target = await connection();
+    const response = await fetch(`http://127.0.0.1:${target.port}/v1/models/search`, { headers: { Authorization: `Bearer ${target.token}`, 'Content-Type': 'application/json' },
+      ...(key !== undefined ? { method: 'POST', body: JSON.stringify({ key }) } : {}), signal: AbortSignal.timeout(20_000) });
+    if (!response.ok) throw new Error('Search settings are unavailable.'); return response.json();
+  });
   ipcMain.handle('ada:hide', event => { guard(event); view.close(); });
   registerManagement(view, directory, guard);
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

@@ -61,7 +61,7 @@ async function main() {
         trace.push({ kind: 'request', request });
         try {
           let attempt = await models.invoke(request, controller.signal);
-          while (attempt.status === 'running' || attempt.accountingPending) {
+          while (attempt.status === 'running') {
             controller.signal.throwIfAborted(); await new Promise(resolve => setTimeout(resolve, 30)); attempt = await models.attempt(request.id) ?? attempt;
           }
           attempts.push(attempt); trace.push({ kind: 'result', attempt });

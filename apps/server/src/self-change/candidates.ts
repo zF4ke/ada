@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { access, lstat, mkdir, open, readFile, readdir, realpath } from 'node:fs/promises';
 import { delimiter, join, resolve } from 'node:path';
 import type { ChangeCriteria, ChangeEvaluation, ChangeObservation, ChangeProposal } from '../../../../packages/protocol/src/self-change.ts';
-import { WindowsProcess } from '../work/process.ts';
+import { WindowsProcess, processEnvironment } from '../work/process.ts';
 import { WorkspaceFiles } from '../work/files.ts';
 import { requireCurrentBase, runningSource } from './base.ts';
 import { buildIdentity } from '../build-identity.ts';
@@ -16,8 +16,9 @@ async function immutable(path: string, bytes: string | Buffer) {
   const file = await open(path, 'wx');
   try { await file.writeFile(bytes); await file.sync(); } finally { await file.close(); }
 }
-async function gitExecutable() {
-  for (const directory of (process.env.PATH ?? '').split(delimiter)) {
+async function gitExecutable(environment: Record<string, string>) {
+  const pathValue = Object.entries(environment).find(([key]) => key.toLowerCase() === 'path')?.[1] ?? '';
+  for (const directory of pathValue.split(delimiter)) {
     const path = join(directory.replace(/^"|"$/g, ''), 'git.exe');
     try { await access(path); return resolve(path); } catch { /* Check the next PATH entry. */ }
   }
@@ -38,7 +39,8 @@ export class ChangeCandidates {
   constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly installedCommit = buildIdentity.commit) { this.root = resolve(directory, 'self-changes'); }
   private path(id: string) { if (!uuid.test(id)) throw new Error('Invalid change identity.'); return join(this.root, id); }
   private async git(cwd: string, args: string[], signal: AbortSignal, authorize: () => Promise<boolean>, input?: Buffer, raw = false) {
-    const result = await this.processes.run({ attempt: randomUUID(), executable: await gitExecutable(), arguments: args, cwd, ...(input ? { input } : {}) }, signal, authorize);
+    const environment = processEnvironment(this.directory);
+    const result = await this.processes.run({ attempt: randomUUID(), executable: await gitExecutable(environment), arguments: args, cwd, environment, ...(input ? { input } : {}) }, signal, authorize);
     if (result.outcome !== 'exited' || result.exitCode !== 0 || !result.released || result.truncated) throw new ChangeExecutionError(result.released ? result.stderr || 'Git did not complete.' : 'Git execution has not confirmed cleanup.', result.released);
     return raw ? result.stdout : result.stdout.trimEnd();
   }
@@ -181,7 +183,7 @@ export class ChangeCandidates {
     const reports = [];
     for (const sample of revision.samples) {
       signal.throwIfAborted();
-      const execution = await this.processes.run({ attempt: randomUUID(), executable: process.execPath, arguments: [join(directory, 'evaluator.mjs')], cwd: directory,
+      const execution = await this.processes.run({ attempt: randomUUID(), executable: process.execPath, arguments: [join(directory, 'evaluator.mjs')], cwd: directory, environment: processEnvironment(this.directory),
         input: Buffer.from(JSON.stringify({ protocol: 1, criteria: input.criteria, artifacts: sample.artifacts })) }, signal, authorize);
       let checks: ChangeObservation['checks'] = [], error: string | undefined;
       try {
@@ -204,7 +206,7 @@ export class ChangeCandidates {
     const before = await this.source(workspace, signal, authorize);
     // Refuse reused evaluation identities before executing anything.
     const reservation = await open(join(directory, `evaluation-${evaluationId}.started`), 'wx'); await reservation.close();
-    const result = await this.processes.run({ attempt: evaluationId, executable: process.execPath, arguments: [join(directory, 'evaluator.mjs')], cwd: workspace,
+    const result = await this.processes.run({ attempt: evaluationId, executable: process.execPath, arguments: [join(directory, 'evaluator.mjs')], cwd: workspace, environment: processEnvironment(this.directory),
       input: Buffer.from(JSON.stringify({ protocol: 1, criteria: proposal.criteria, side, baselineCommit: proposal.baselineCommit })) }, signal, authorize);
     const evaluation: ChangeEvaluation = { version: 1, id: evaluationId, proposalId: id, createdAt: new Date().toISOString(), side, sourceHash: before.hash,
       evaluatorHash: proposal.evaluator.hash, outcome: result.released ? result.outcome === 'cancelled' ? 'cancelled' : 'failed' : 'uncertain', released: result.released,

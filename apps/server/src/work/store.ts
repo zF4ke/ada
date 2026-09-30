@@ -181,7 +181,7 @@ export class WorkStore {
   coordinate(claim: TaskClaim, attemptId: string) {
     return this.db.transaction(() => {
       const attempt = this.attempt(attemptId);
-      if (!attempt || attempt.taskId !== claim.taskId || !['delegate_task', 'steer_child_task', 'inspect_child_tasks', 'await_child_tasks'].includes(attempt.adapter)) return conflict('Unknown coordination operation.');
+      if (!attempt || attempt.taskId !== claim.taskId || !['delegate_task', 'steer_child_task', 'inspect_child_tasks', 'await_child_tasks', 'inspect_task_coordination', 'send_task_message'].includes(attempt.adapter)) return conflict('Unknown coordination operation.');
       if (attempt.outcome !== 'pending') return attempt;
       validateDelegation(attempt.adapter, attempt.request);
       this.markSent(claim, attemptId);
@@ -199,6 +199,19 @@ export class WorkStore {
         const revision = this.rebaseProgress(child.id, request.revision);
         const changed = this.apply({ kind: 'steer', commandId: attempt.id, taskId: child.id, revision, goal: request.goal })[0]!;
         result = { taskId: changed.id, goal: changed.goal, revision: changed.revision, status: changed.status };
+      } else if (attempt.adapter === 'inspect_task_coordination') result = this.coordination(task.id, (attempt.request as { after?: number }).after);
+      else if (attempt.adapter === 'send_task_message') {
+        const request = attempt.request as { taskId: string; revision: number; parentRevision: number; message: string };
+        const target = this.requireTask(request.taskId);
+        const parent = this.requireTask(target.parentId === task.id ? task.id : task.parentId ?? task.id);
+        if (target.id === task.id || target.id !== parent.id && target.parentId !== parent.id) invalid('Only this parent task family can receive coordination messages.');
+        if (parent.intent !== 'run' || terminal(parent) || target.intent !== 'run' || terminal(target)) conflict('The parent or recipient is stopped, paused, or complete.');
+        this.rebaseProgress(parent.id, request.parentRevision); this.rebaseProgress(target.id, request.revision);
+        const recent = this.db.prepare(`SELECT count(*) AS n FROM operation o JOIN operation_attempt a USING(operation_id)
+          WHERE o.task_id=? AND o.adapter='send_task_message' AND a.outcome='succeeded' AND a.ended_at>?`).get(task.id, new Date(Date.now() - 60_000).toISOString()) as { n: number };
+        if (recent.n >= 20) conflict('Wait before sending more coordination messages. Use one concise update instead of a reply loop.');
+        result = { parentId: parent.id, fromTaskId: task.id, fromRevision: task.revision, toTaskId: target.id, toRevision: target.revision,
+          message: request.message, sentAt: new Date().toISOString() };
       } else result = { children: this.children(task.id) };
       return this.observe({ id: randomUUID(), attemptId, outcome: 'succeeded', released: true, result });
     })();
@@ -210,6 +223,43 @@ export class WorkStore {
     const artifact = state?.result?.files?.find(file => file.path === path && file.hash === hash);
     if (!artifact) return conflict('The child did not deliver this artifact revision.');
     return artifact;
+  }
+  coordination(taskId: string, after = 0, includeTasks = true) {
+    if (!Number.isSafeInteger(after) || after < 0) invalid('Invalid coordination cursor.');
+    const task = this.requireTask(taskId), parent = this.requireTask(task.parentId ?? task.id);
+    if (this.db.prepare('SELECT 1 FROM erased_task WHERE task_id IN (?,?)').get(task.id, parent.id)) conflict('This task used deleted context.');
+    const rows = this.db.prepare(`SELECT v.rowid AS cursor,a.result FROM operation o JOIN operation_attempt a USING(operation_id) JOIN operation_observation v USING(attempt_id)
+      WHERE o.adapter='send_task_message' AND a.outcome='succeeded' AND a.released=1 AND json_extract(v.value,'$.outcome')='succeeded' AND v.rowid>?
+      AND json_extract(a.result,'$.parentId')=? AND (?=? OR json_extract(a.result,'$.toTaskId')=?)
+      ORDER BY v.rowid LIMIT 11`).all(after, parent.id, task.id, parent.id, task.id) as { cursor: number; result: string }[];
+    const children = (this.db.prepare('SELECT task_id AS id FROM task WHERE parent_task_id=? ORDER BY created_at DESC,task_id DESC LIMIT 99').all(parent.id) as { id: string }[]).map(row => this.requireTask(row.id));
+    const messages = rows.slice(0, 10).map(row => ({ cursor: row.cursor, ...JSON.parse(row.result) }));
+    // Keep evidence dependencies after context compaction removes the original message IDs.
+    this.db.transaction(() => {
+      const remember = this.db.prepare('INSERT OR IGNORE INTO task_context_dependency(task_id,source_task_id) VALUES(?,?)');
+      for (const source of new Set<string>([...messages.map(message => message.fromTaskId),
+        ...(includeTasks ? [parent, ...children].map(item => item.id) : [])])) {
+        if (source !== task.id) remember.run(task.id, source);
+      }
+    })();
+    return { parent: { id: parent.id, revision: parent.revision, intent: parent.intent, status: parent.status },
+      tasks: [parent, ...children].map(item => {
+        const result = item.status === 'completed' ? (item.continuation as { result?: { summary?: string; files?: { path: string; hash: string; bytes: number }[] } } | null)?.result : undefined;
+        return { id: item.id, goal: item.goal.slice(0, 500), revision: item.revision, status: item.status,
+          ...(result ? { result: { summary: result.summary?.slice(0, 500), files: result.files?.slice(0, 10) ?? [], additionalFiles: Math.max(0, (result.files?.length ?? 0) - 10) } } : {}) };
+      }),
+      messages, nextCursor: rows.length > 10 ? rows[9]!.cursor : null };
+  }
+  relatedArtifact(taskId: string, sourceId: string, revision: number, path: string, hash: string, bytes: number) {
+    const task = this.requireTask(taskId), source = this.requireTask(sourceId);
+    if (source.id === task.id || source.parentId !== task.id && (!task.parentId || source.parentId !== task.parentId)) conflict('Only a direct child or sibling can deliver this artifact.');
+    const parent = this.requireTask(source.parentId!);
+    if (task.intent !== 'run' || parent.intent !== 'run' || terminal(parent) || source.status !== 'completed' || source.revision !== revision ||
+      this.db.prepare('SELECT 1 FROM erased_task WHERE task_id IN (?,?,?)').get(task.id, source.id, parent.id)) conflict('The delivered artifact or parent task has changed.');
+    const state = source.continuation as { result?: { files?: { path: string; hash: string; bytes: number }[] } } | null;
+    const reference = state?.result?.files?.find(file => file.path === path && file.hash === hash && file.bytes === bytes);
+    if (!reference) conflict('The related task did not deliver this artifact revision.');
+    return reference!;
   }
   waitForChildResults(claim: TaskClaim, continuation: unknown) {
     return this.db.transaction(() => {

@@ -98,15 +98,15 @@ async function main() {
     } catch (error) { problems.push(error instanceof Error ? error.message : 'Evaluation failed.'); }
     finally {
       await interpreter.close();
-      for (const attempt of attempts.values()) if (attempt.status === 'running' || attempt.accountingPending) {
+      for (const attempt of attempts.values()) if (attempt.status === 'running') {
         await api('/cancel', attempt.id).catch(() => problems.push('Could not cancel an unfinished evaluation request.'));
       }
-      for (const [id, attempt] of attempts) if (attempt.status === 'running' || attempt.accountingPending) {
+      for (const [id, attempt] of attempts) if (attempt.status === 'running') {
         for (let check = 0; check < 30; check++) {
           const final = await api<ModelAttempt>(`/attempt?id=${encodeURIComponent(id)}`).catch(() => undefined);
           if (!final) break;
           attempts.set(id, final);
-          if (final.status !== 'running' && !final.accountingPending) break;
+          if (final.status !== 'running') break;
           await delay(200);
         }
       }

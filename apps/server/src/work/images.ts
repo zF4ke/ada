@@ -42,7 +42,7 @@ export class ImageInspector {
     const record = await this.persistence.knowledge('inspect', args.recordId as string, args.revisionId as string);
     if (record?.content.kind !== 'asset') throw new Error('That image revision is unavailable.');
     const prior = await this.models.attempt(attemptId);
-    if (prior && prior.status !== 'running' && !prior.accountingPending) return imageResult(prior);
+    if (prior && prior.status !== 'running') return imageResult(prior);
     if (!this.available(parentModel).some(route => route.model === args.model)) throw new Error('Choose an enabled image-capable model from availableVisionModels. A free task cannot switch to paid image inference. No fallback was used.');
     const asset = record.content;
     if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(asset.mediaType) || asset.bytes > 20_000_000) throw new Error('Use a PNG, JPEG, WebP, or GIF image up to 20 MB.');
@@ -56,7 +56,7 @@ export class ImageInspector {
       { role: 'user', content: [{ type: 'text', text: JSON.stringify({ question: args.question, image: { recordId: record.recordId, revisionId: record.revisionId, name: asset.name, purpose: asset.purpose, recordedAt: record.recordedAt } }) },
         { type: 'image_url', image_url: { url: `data:${asset.mediaType};base64,${bytes.toString('base64')}`, detail: 'high' } }] },
     ] }, signal);
-    while (result.status === 'running' || result.accountingPending) {
+    while (result.status === 'running') {
       await new Promise(resolve => setTimeout(resolve, 30)); result = await this.models.attempt(attemptId) ?? result;
     }
     return imageResult(result);

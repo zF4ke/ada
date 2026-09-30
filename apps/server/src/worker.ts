@@ -12,8 +12,10 @@ import { executeContext, type ContextRequest } from './knowledge/activation.ts';
 import { executeIndex, type IndexRequest } from './knowledge/index-store.ts';
 import { executeToolkit, type ToolkitRequest } from './toolkit/store.ts';
 import { executeTransfer, type TransferRequest } from './knowledge/transfer.ts';
+import { executeAccounting, type AccountingRequest } from './models/accounting-store.ts';
 
 export type StoreRequest = { id: number } & (
+  { kind: 'accounting'; request: AccountingRequest } |
   { kind: 'transfer'; request: TransferRequest } |
   { kind: 'toolkit'; request: ToolkitRequest } |
   { kind: 'restorePreview'; path: string } | { kind: 'restoreReceipt'; restoreId: string } |
@@ -22,7 +24,7 @@ export type StoreRequest = { id: number } & (
   { kind: 'deletionPlan'; roots: string[] } | { kind: 'eraseKnowledge'; deletionId: string; roots: string[]; fingerprint: string } |
   { kind: 'pendingDeletionFiles' } | { kind: 'finishDeletionFiles'; deletionId: string; error: string | null } |
   { kind: 'backup'; destination: string } |
-  { kind: 'accept'; command: InputCommand } | { kind: 'snapshot' } |
+  { kind: 'accept'; command: InputCommand } | { kind: 'snapshot'; page?: import('../../../packages/protocol/src/index.ts').ConversationPageRequest } |
   { kind: 'events'; after: number } | { kind: 'acknowledgeEvents'; sequence: number } | { kind: 'close' } |
   { kind: 'modelConfiguration' } | { kind: 'saveModelConfiguration'; configuration: ModelConfiguration } |
   { kind: 'costs'; dayStart: string } | { kind: 'modelAttempt'; attemptId: string } | { kind: 'beginModelAttempt'; attempt: ModelAttempt; fingerprint: string } |
@@ -37,6 +39,7 @@ try {
     try {
       let value;
       switch (request.kind) {
+        case 'accounting': value = executeAccounting(store.accounting, request.request); break;
         case 'transfer': value = executeTransfer(store.transfer, request.request); break;
         case 'toolkit': value = executeToolkit(store.toolkit, request.request); break;
         case 'deletionReceipt': value = store.deletionReceipt(request.deletionId); break;
@@ -49,7 +52,7 @@ try {
         case 'finishDeletionFiles': value = store.finishDeletionFiles(request.deletionId, request.error); break;
         case 'backup': await store.backup(request.destination); break;
         case 'accept': value = store.accept(request.command); break;
-        case 'snapshot': value = store.snapshot(); break;
+        case 'snapshot': value = store.snapshot(request.page); break;
         case 'events': value = store.events(request.after); break;
         case 'acknowledgeEvents': store.acknowledgeEvents(request.sequence); break;
         case 'modelConfiguration': value = store.modelConfiguration(); break;
