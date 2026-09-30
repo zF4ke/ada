@@ -1357,7 +1357,7 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 <p>Setup stops a running server gracefully before replacing files and refuses when it cannot stop safely. Updates preserve owner data and candidate history. Setup rejects a downgrade that would replace a newer installation. Use evaluated runtime restoration when returning to an earlier compatible runtime; a checkpoint is a separate recovery operation.</p></article>
 <article id="validation"><p class="chapter">Chapter 16</p><h2 id="validation--verification">Verification</h2>
 <h3 id="validation--current-checks">Current checks</h3>
-<p>The final 0.6.0 source run on 30 September 2026 passed all 389 tests, including the native Windows input test. Typecheck and build passed. Standards and specification reviews found no remaining blocking source defects after their corrections. Subsequent live checks exposed a stale-selection review loop; its repair has both activation and coordinator regression coverage.</p>
+<p>The final 0.6.0 source run on 30 September 2026 passed all 390 tests, including the native Windows input test. Typecheck and build passed. Standards and specification reviews found no remaining blocking source defects after their corrections. Subsequent live checks exposed a stale-selection review loop; its repair has both activation and coordinator regression coverage.</p>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable reference table"><table>
 <thead>
 <tr>
@@ -1368,7 +1368,7 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 <tbody>
 <tr>
 <td>Long histories</td>
-<td>36 simulations passed across 100, 1,000 and 10,000 retained records. A real Electron test with 10,000 messages kept all three earlier-page anchors unchanged, capped rendered messages at 300 and preserved the draft across live arrivals.</td>
+<td>36 simulations passed across 100, 1,000 and 10,000 retained records. A real Electron test with 10,000 messages kept all three earlier-page anchors unchanged, capped rendered messages at 300 and preserved the draft across live arrivals. Packaged server snapshots stayed near 33 KB with startup near 1.1 seconds at all three sizes. See the <a href="research/2026-09-30-conversation-history.md">measurements</a>.</td>
 </tr>
 <tr>
 <td>Server management</td>
@@ -1400,7 +1400,7 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 </tr>
 <tr>
 <td>Packaging</td>
-<td>SQLite, vector search and multi-page PDF extraction passed against the pruned trial package. Final installer roles and runtime adoption are checked against the release package.</td>
+<td>SQLite, vector search and multi-page PDF extraction passed against the pruned release package. Final installer roles and runtime adoption are checked against the release package.</td>
 </tr>
 <tr>
 <td>OpenCode boundary</td>

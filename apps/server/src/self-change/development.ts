@@ -115,7 +115,7 @@ async function provision(data: string, processes: WindowsProcess, signal: AbortS
       catch (error) { if (await present(oldTools)) await rename(oldTools, toolchain); throw error; }
     }
     const git = async (args: string[], cwd: string) => {
-      const result = await processes.run({ attempt: randomUUID(), executable: join(toolchain, 'git/cmd/git.exe'), arguments: args, cwd,
+      const result = await processes.run({ attempt: randomUUID(), executable: join(toolchain, 'git/cmd/git.exe'), arguments: ['-c', 'core.longpaths=true', ...args], cwd,
         environment: processEnvironment(data) }, signal, authorize);
       if (result.outcome !== 'exited' || result.exitCode !== 0 || !result.released || result.truncated) throw new ChangeExecutionError(result.stderr || 'Could not prepare the source checkout.', result.released);
       return result.stdout.trim();
@@ -130,6 +130,7 @@ async function provision(data: string, processes: WindowsProcess, signal: AbortS
       await git(['fetch', '--no-tags', '--depth=1', join(source, 'checkout'), sourceManifest.commit], repository);
     }
     await git(['update-ref', `refs/ada/installed/${sourceManifest.commit}`, sourceManifest.commit], repository);
+    await git(['config', 'core.longpaths', 'true'], repository);
     await saveState('ready'); return repository;
   } catch (error) {
     released = !(error instanceof ChangeExecutionError) || error.released;

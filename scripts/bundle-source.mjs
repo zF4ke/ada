@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, copyFile, readFile, writeFile, rm, readdir, lstat, open } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { mkdir, copyFile, readFile, writeFile, rm, readdir, lstat, open, mkdtemp, cp } from 'node:fs/promises';
+import { join, resolve, dirname, basename } from 'node:path';
+import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -27,7 +28,7 @@ export async function inventory(root) {
 /** A shallow checkout keeps the exact commit without shipping the development repository's history. */
 export async function bundleSource(repository, commit, destination, { allowDirty = false } = {}) {
   if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error('Source bundles require a Git commit.');
-  const originalGit = async (...args) => (await run('git', args, { cwd: repository, windowsHide: true, maxBuffer: 16 * 1024 * 1024 })).stdout.trim();
+  const originalGit = async (...args) => (await run('git', ['-c', 'core.longpaths=true', ...args], { cwd: repository, windowsHide: true, maxBuffer: 16 * 1024 * 1024 })).stdout.trim();
   if (await originalGit('rev-parse', 'HEAD') !== commit) throw new Error('Bundle the current qualified source commit.');
   const dirty = Boolean(await originalGit('status', '--porcelain'));
   if (dirty && !allowDirty) throw new Error('Commit the source before bundling a shared release or qualified candidate.');
@@ -37,10 +38,13 @@ export async function bundleSource(repository, commit, destination, { allowDirty
   if (!['lf', 'crlf', 'native'].includes(eol)) throw new Error('Unsupported source line-ending configuration.');
   const root = resolve(destination), temporary = `${root}.staging-${process.pid}`;
   await rm(temporary, { recursive: true, force: true }); await mkdir(temporary, { recursive: true });
-  const checkout = join(temporary, 'checkout'); await mkdir(checkout);
-  const git = async (...args) => (await run('git', args, { cwd: checkout, windowsHide: true, maxBuffer: 16 * 1024 * 1024 })).stdout;
+  // Git's initial repository discovery precedes long-path configuration.
+  // Construct it outside the nested candidate/release path, then stage files.
+  const working = await mkdtemp(join(tmpdir(), 'Ada source bundle '));
+  const checkout = join(working, 'checkout'); await mkdir(checkout);
+  const git = async (...args) => (await run('git', ['-c', 'core.longpaths=true', ...args], { cwd: checkout, windowsHide: true, maxBuffer: 16 * 1024 * 1024 })).stdout;
   try {
-    await git('init'); await git('config', 'core.autocrlf', autocrlf); await git('config', 'core.eol', eol);
+    await git('init'); await git('config', 'core.longpaths', 'true'); await git('config', 'core.autocrlf', autocrlf); await git('config', 'core.eol', eol);
     await git('fetch', '--depth=1', '--no-tags', resolve(repository), commit);
     await git('checkout', '--detach', 'FETCH_HEAD');
     // File-based installation omits empty directories. Keep refs present so the
@@ -49,7 +53,7 @@ export async function bundleSource(repository, commit, destination, { allowDirty
     await rm(join(checkout, '.git', 'FETCH_HEAD'), { force: true });
     await rm(join(checkout, '.git', 'logs'), { recursive: true, force: true });
     // Retain the evaluated working bytes, including their original line endings.
-    const names = (await run('git', ['ls-files', '-z'], { cwd: repository, windowsHide: true, maxBuffer: 16 * 1024 * 1024 })).stdout.split('\0').filter(Boolean);
+    const names = (await run('git', ['-c', 'core.longpaths=true', 'ls-files', '-z'], { cwd: repository, windowsHide: true, maxBuffer: 16 * 1024 * 1024 })).stdout.split('\0').filter(Boolean);
     for (const name of names) {
       if (name.startsWith('/') || name.split(/[\\/]/).includes('..')) throw new Error('Invalid tracked source path.');
       await mkdir(join(checkout, name, '..'), { recursive: true }); await copyFile(join(repository, name), join(checkout, name));
@@ -63,10 +67,14 @@ export async function bundleSource(repository, commit, destination, { allowDirty
       }
     }
     const files = await inventory(checkout);
-    await writeFile(join(temporary, 'source.json'), JSON.stringify({ version: 1, commit, dirty, files, bytes: files.reduce((sum, file) => sum + file.bytes, 0) }));
+    await writeFile(join(working, 'source.json'), JSON.stringify({ version: 1, commit, dirty, files, bytes: files.reduce((sum, file) => sum + file.bytes, 0) }));
+    await cp(working, temporary, { recursive: true });
     await rm(root, { recursive: true, force: true });
     const { rename } = await import('node:fs/promises'); await rename(temporary, root);
-  } finally { await rm(temporary, { recursive: true, force: true }); }
+  } finally {
+    if (dirname(resolve(working)) !== resolve(tmpdir()) || !basename(working).startsWith('Ada source bundle ')) throw new Error('Unexpected source bundle staging directory.');
+    await rm(working, { recursive: true, force: true }); await rm(temporary, { recursive: true, force: true });
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

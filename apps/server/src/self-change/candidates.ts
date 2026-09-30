@@ -40,7 +40,7 @@ export class ChangeCandidates {
   private path(id: string) { if (!uuid.test(id)) throw new Error('Invalid change identity.'); return join(this.root, id); }
   private async git(cwd: string, args: string[], signal: AbortSignal, authorize: () => Promise<boolean>, input?: Buffer, raw = false) {
     const environment = processEnvironment(this.directory);
-    const result = await this.processes.run({ attempt: randomUUID(), executable: await gitExecutable(environment), arguments: args, cwd, environment, ...(input ? { input } : {}) }, signal, authorize);
+    const result = await this.processes.run({ attempt: randomUUID(), executable: await gitExecutable(environment), arguments: ['-c', 'core.longpaths=true', ...args], cwd, environment, ...(input ? { input } : {}) }, signal, authorize);
     if (result.outcome !== 'exited' || result.exitCode !== 0 || !result.released || result.truncated) throw new ChangeExecutionError(result.released ? result.stderr || 'Git did not complete.' : 'Git execution has not confirmed cleanup.', result.released);
     return raw ? result.stdout : result.stdout.trimEnd();
   }

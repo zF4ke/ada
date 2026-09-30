@@ -44,7 +44,7 @@ Knowledge and attached files sync. Tasks, model credentials, and machine setting
 Windows x64, Node 24.21.x.
 
 ```powershell
-npm ci
+npm run install:dependencies
 npm run build
 npm start
 ```

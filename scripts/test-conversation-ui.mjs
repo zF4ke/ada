@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname, basename } from 'node:path';
 const data = await mkdtemp(join(tmpdir(), 'Ada conversation native '));
 const packaged = process.env.ADA_TEST_PACKAGE;
-const env = { ...process.env, ADA_DATA_DIR: data, ADA_NODE_PATH: process.execPath }; delete env.ELECTRON_RUN_AS_NODE;
+const env = { ...process.env, ADA_DATA_DIR: data, ADA_NODE_PATH: packaged ? resolve(packaged, 'resources/server/node.exe') : process.execPath }; delete env.ELECTRON_RUN_AS_NODE;
 let desktop;
 try {
   const retained = Number(process.env.ADA_TEST_HISTORY_SIZE ?? 10000);
