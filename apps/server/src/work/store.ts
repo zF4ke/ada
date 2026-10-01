@@ -306,7 +306,7 @@ export class WorkStore {
         AND NOT EXISTS(SELECT 1 FROM task_dependency d JOIN task p ON p.task_id=d.prerequisite_id WHERE d.task_id=t.task_id AND p.status<>'completed')
         AND NOT EXISTS(SELECT 1 FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=t.task_id AND (a.released=0 OR a.outcome IN ('pending','uncertain')))
         AND (t.purpose='owner' OR NOT EXISTS(SELECT 1 FROM task p WHERE p.purpose='owner' AND p.intent='run' AND p.status IN ('ready','running','recovering')))
-        ORDER BY CASE t.purpose WHEN 'owner' THEN 0 ELSE 1 END,t.created_at,t.task_id LIMIT 1`).get(JSON.stringify(excluded)) as { id: string } | undefined;
+        ORDER BY CASE t.purpose WHEN 'owner' THEN 0 ELSE 1 END,t.updated_at,t.created_at,t.task_id LIMIT 1`).get(JSON.stringify(excluded)) as { id: string } | undefined;
       if (!candidate) return undefined;
       const task = this.change(this.requireTask(candidate.id), 'task.claimed', { status: 'running', generation: randomUUID(), waitReason: null });
       return { taskId: task.id, revision: task.revision, generation: task.generation! };

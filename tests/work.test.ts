@@ -428,3 +428,24 @@ test('explicit interim messages survive later progress and restart without compl
     finally { reopened.close(); }
   } finally { await f.close(); }
 });
+
+
+test('ready owner tasks take fair turns rather than letting an older task monopolize dispatch', async () => {
+  const f = await fixture();
+  try {
+    const old = f.work.apply(start('Long-running original work'))[0]!, fresh = f.work.apply(start('New owner request'))[0]!;
+    const background = f.work.apply(start('Background review'), 'memory-review')[0]!;
+    const observer = new Database(f.path);
+    try {
+      observer.prepare('UPDATE task SET created_at=?,updated_at=? WHERE task_id=?').run('2020-01-01T00:00:00Z', '2024-01-01T00:00:00Z', old.id);
+      observer.prepare('UPDATE task SET created_at=?,updated_at=? WHERE task_id=?').run('2021-01-01T00:00:00Z', '2023-01-01T00:00:00Z', fresh.id);
+      observer.prepare('UPDATE task SET created_at=?,updated_at=? WHERE task_id=?').run('2010-01-01T00:00:00Z', '2010-01-01T00:00:00Z', background.id);
+    } finally { observer.close(); }
+    const next = f.work.claim()!; assert.equal(next.taskId, fresh.id, 'A ready task that has waited longer must run before recently advanced older work.');
+    f.work.advance(next, 'ready', null, null);
+    const following = f.work.claim()!; assert.equal(following.taskId, old.id);
+    f.work.apply(command(f.work.task(fresh.id)!, 'pause'));
+    f.work.advance(following, 'completed', {}, null);
+    assert.equal(f.work.claim()!.taskId, background.id, 'Background review yields while owner work can run.');
+  } finally { await f.close(); }
+});
