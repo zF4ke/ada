@@ -314,7 +314,10 @@ export class WorkCoordinator extends EventEmitter {
       if (attempt.outcome === 'failed') {
         if (await checkReviewBudget()) return;
         const eligibleAt = Date.parse(attempt.retryAt!);
-        while (Date.now() < eligibleAt) await delay(Math.min(60_000, eligibleAt - Date.now()), undefined, { signal });
+        while (!this.suspended && Date.now() < eligibleAt) await delay(Math.min(250, eligibleAt - Date.now()), undefined, { signal });
+        // A failed, released inference is a safe boundary. Keep its deadline and work;
+        // maintenance must not wait for an unbounded retry chain or pause the task.
+        if (this.suspended) { await this.advance(claim, 'ready', state); return; }
         if (result && (result.status === 'complete' || result.failure?.toolFailure || ['codex_response', 'invalid_tool', 'codex_input_limit'].includes(result.failure?.code ?? ''))) {
           await this.advance(claim, 'ready', { ...state, step: randomUUID(), modelFailures: (state.modelFailures ?? 0) + 1,
             modelCorrection: { code: result.failure?.code ?? 'missing_tool', ...(result.failure?.toolFailure ? { diagnostic: result.failure.toolFailure } : {}) } });

@@ -338,6 +338,30 @@ test('runtime suspension finishes an admitted step, retains new work and honors 
   } finally { release(); await f.close(); }
 });
 
+test('runtime suspension yields a retry backoff without pausing the task or retrying early', async () => {
+  let calls = 0;
+  const f = await fixture(async request => {
+    calls++;
+    if (calls === 1) return { id: request.id, model: request.model, startedAt: new Date().toISOString(), endedAt: new Date().toISOString(), status: 'failed',
+      text: '', usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' }, failure: { code: 'connection_lost', retryable: true } };
+    return response(request, [proposal('finish_task', { summary: 'Retry recovered.', evidence: [], files: [] })]);
+  }, () => 2000);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const command = start('Keep working after maintenance.'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('attempts', command.taskId)).some(attempt => attempt.retryAt));
+    const first = (await f.persistence.work('attempts', command.taskId)).find(attempt => attempt.retryAt)!;
+    await Promise.race([f.work.suspend(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Retry backoff blocked runtime maintenance.')), 500); })]);
+    clearTimeout(timer);
+    const saved = (await f.persistence.work('task', command.taskId))!;
+    assert.equal(saved.intent, 'run'); assert.equal(saved.status, 'ready'); assert.equal(calls, 1);
+    assert.equal((await f.persistence.work('attempt', first.id))!.retryAt, first.retryAt);
+    f.work.resumeScheduling();
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.ok(Date.now() >= Date.parse(first.retryAt!)); assert.equal(calls, 2); assert.deepEqual(f.faults, []);
+  } finally { clearTimeout(timer); await f.close(); }
+});
+
 test('a task creates a verified checkpoint through admission and cites its committed operation', async () => {
   const f = await fixture(async request => {
     const previous = lastTool(request);
