@@ -60,6 +60,8 @@ test('overlapping offers carry each exact passage once without changing retained
   assert.equal(excerpt.text, passage.text.slice(excerpt.start, excerpt.end));
   assert.ok(excerpt.text.length <= 4000);
   assert.equal(result.offer.previous.passages[0]!.text, '');
+  assert.equal(result.offer.previous.passages[0]!.end, excerpt.end);
+  assert.equal((result.offer.previous.passages[0] as { complete?: boolean }).complete, false);
   assert.ok(serialized.includes('textLocation'));
   assert.equal(result.offer.previous.passages[0]!.revisionId, passage.revisionId);
 });

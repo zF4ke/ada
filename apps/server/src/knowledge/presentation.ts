@@ -42,25 +42,27 @@ export function knowledgeForModel(value: unknown): unknown {
   const distinctPassages = new Set([...passages.values()].flat().map(passage =>
     JSON.stringify([passage.recordId, passage.revisionId, passage.start, passage.end, passage.text])));
   const passageLimit = Math.max(1, Math.min(4000, Math.floor(64000 / Math.max(1, distinctPassages.size))));
-  const seenPassages = new Map<string, { text: string; location: string }>();
+  const seenPassages = new Map<string, string>();
   function project(item: unknown, location = '$'): unknown {
     if (!item || typeof item !== 'object') return item;
     if (Array.isArray(item)) return item.map((child, index) => project(child, `${location}[${index}]`));
     let object = item as Record<string, unknown>;
     const content = object.content as Record<string, unknown> | undefined;
     if (typeof object.recordId === 'string' && typeof object.revisionId === 'string' && typeof object.start === 'number' && typeof object.end === 'number' && typeof object.text === 'string') {
-      const key = JSON.stringify([object.recordId, object.revisionId, object.start, object.end]);
+      const key = JSON.stringify([object.recordId, object.revisionId, object.start, object.end, object.text]);
       const previous = seenPassages.get(key);
-      if (previous?.text === object.text) return { ...object, text: '', textOmitted: true, textLocation: previous.location };
-      if (!previous) seenPassages.set(key, { text: object.text, location: `${location}.text` });
+      let supplied = object;
       if (object.text.length > passageLimit) {
         let length = passageLimit;
         if (/[\uD800-\uDBFF]/.test(object.text[length - 1]!) && /[\uDC00-\uDFFF]/.test(object.text[length]!)) length--;
         const end = object.start + length;
-        return { ...object, text: object.text.slice(0, length), end, complete: false, previewTruncated: true,
+        supplied = { ...object, text: object.text.slice(0, length), end, complete: false, previewTruncated: true,
           originalEnd: object.end, nextOffset: end,
           sourceInspection: { recordId: object.recordId, revisionId: object.revisionId, start: end, end: object.end, offsetUnit: 'utf16' } };
       }
+      if (previous) return { ...supplied, text: '', textOmitted: true, textLocation: previous };
+      seenPassages.set(key, `${location}.text`);
+      if (supplied !== object) return supplied;
     }
     const slices = typeof object.revisionId === 'string' ? passages.get(object.revisionId) : undefined;
     if (object.kind === 'source' && content?.kind === 'source' && typeof content.text === 'string' && content.text.length > passageLimit && slices?.length) {
