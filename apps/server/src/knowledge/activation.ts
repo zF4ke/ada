@@ -27,7 +27,7 @@ const conflict = (message: string): never => { throw new CommandError('context_s
 
 /** Commits selected evidence and change review together; checks them again at dispatch. */
 export class KnowledgeContext {
-  constructor(private readonly db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'inspect' | 'lineage' | 'commit'>,
+  constructor(private readonly db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'inspect' | 'inspectPassage' | 'lineage' | 'commit'>,
     private readonly search: Pick<KnowledgeSearch, 'query'>, private readonly work: Pick<WorkStore, 'task' | 'rebaseProgress' | 'attempt' | 'markSent' | 'observe'>) {}
   private reviewSeedMatcher(taskId: string) {
     const row = this.db.prepare('SELECT seeds FROM memory_review_job WHERE task_id=?').get(taskId) as { seeds: string } | undefined;
@@ -90,11 +90,23 @@ export class KnowledgeContext {
       const source = sourceRef ? this.knowledge.inspect(sourceRef.recordId, sourceRef.revisionId) ?? null : null;
       const candidates = this.search.query({ ...query, text: query?.text ?? task.goal, taskId,
         directIds: [...new Set([...(query?.directIds ?? []), ...(previous?.records.map(record => record.recordId) ?? [])])] });
-      const changes = this.db.prepare(`SELECT change_sequence AS sequence FROM knowledge_delivery WHERE task_id=? AND (change_sequence>? OR state='pending') AND change_sequence<=? ORDER BY change_sequence LIMIT 65`)
+      const pending = this.db.prepare(`SELECT change_sequence AS sequence FROM knowledge_delivery WHERE task_id=? AND
+        (change_sequence>? OR state='pending') AND change_sequence<=? ORDER BY change_sequence LIMIT 65`)
         .all(taskId, previous?.reviewedSequence ?? 0, candidates.memorySequence) as { sequence: number }[];
-      const moreChanges = changes.length > 64;
-      const offered = changes.slice(0, 64).map(({ sequence }) => ({ sequence, records: this.db.prepare('SELECT record_id AS recordId,revision_id AS revisionId FROM knowledge_change_record WHERE change_sequence=?').all(sequence) as { recordId: string; revisionId: string }[] }));
-      const through = moreChanges ? offered.at(-1)!.sequence : candidates.memorySequence;
+      const moreChanges = pending.length > 64;
+      const changes = pending.slice(0, 64);
+      // Old uncertainty must not fill the review page ahead of newly delivered controls.
+      // Keep the latest unresolved judgment independently of the most recent activation.
+      const unresolved = this.db.prepare(`SELECT DISTINCT r.change_sequence AS sequence FROM task_memory_review r
+        JOIN knowledge_activation a ON a.activation_id=r.activation_id
+        WHERE a.task_id=? AND r.disposition='uncertain' AND r.change_sequence<=?
+        AND NOT EXISTS (SELECT 1 FROM task_memory_review newer JOIN knowledge_activation next ON next.activation_id=newer.activation_id
+          WHERE next.task_id=a.task_id AND newer.change_sequence=r.change_sequence AND next.rowid>a.rowid)
+        ORDER BY r.change_sequence LIMIT 64`).all(taskId, candidates.memorySequence) as { sequence: number }[];
+      for (const item of unresolved) if (changes.length < 64 && !changes.some(change => change.sequence === item.sequence)) changes.push(item);
+      changes.sort((a, b) => a.sequence - b.sequence);
+      const offered = changes.map(({ sequence }) => ({ sequence, records: this.db.prepare('SELECT record_id AS recordId,revision_id AS revisionId FROM knowledge_change_record WHERE change_sequence=?').all(sequence) as { recordId: string; revisionId: string }[] }));
+      const through = moreChanges ? pending[63]!.sequence : candidates.memorySequence;
       const offer: KnowledgeOffer = { id: randomUUID(), taskId, taskRevision: task.revision, goal: task.goal, source, candidates, previous, changes: offered, through, moreChanges };
       this.db.prepare('INSERT INTO knowledge_offer VALUES(?,?,?,?,?)').run(offer.id, taskId, task.revision, JSON.stringify(offer), new Date().toISOString());
       return offer;
@@ -190,7 +202,8 @@ export class KnowledgeContext {
       for (const selection of decision.selections) this.db.prepare('INSERT INTO activation_selection VALUES(?,?,?,?)').run(id, selection.recordId, selection.revisionId, selection.purpose);
       for (const review of decision.reviews) {
         this.db.prepare('INSERT INTO task_memory_review VALUES(?,?,?,?)').run(id, review.sequence, review.disposition, review.reason);
-        if (review.disposition !== 'uncertain') this.db.prepare("UPDATE knowledge_delivery SET state='reviewed' WHERE task_id=? AND change_sequence=?").run(task.id, review.sequence);
+        // Reviewed ambiguity stays in the activation and the next offer. It is not a task control.
+        this.db.prepare("UPDATE knowledge_delivery SET state='reviewed' WHERE task_id=? AND change_sequence=?").run(task.id, review.sequence);
       }
       this.db.prepare('INSERT INTO active_knowledge VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET activation_id=excluded.activation_id').run(task.id, id);
       return this.inspect(id)!;
@@ -208,7 +221,18 @@ export class KnowledgeContext {
     const offeredPassages = new Map([...(offer?.candidates?.guidance ?? []), ...(offer?.candidates?.candidates ?? [])].map(candidate => [candidate.record.revisionId, candidate.passages ?? []]));
     const passages = [...new Map([...records, ...evidence].filter(record => record.kind === 'source').map(record => [record.revisionId, record])).values()]
       .flatMap(record => sourcePassages(record, goal, citations, offeredPassages.get(record.revisionId) ?? []));
-    return { ...row, id, decision, records, evidence, passages, ready: records.length === decision.selections.length && !records.some(record => record.needsReview) && !decision.reviews.some(review => review.disposition === 'uncertain') };
+    return { ...row, id, decision, records, evidence, passages, ready: records.length === decision.selections.length && !records.some(record => record.needsReview) };
+  }
+  changeEvidence(offerId: string) {
+    const offer = this.offered(offerId), records = [...new Map(offer.changes.flatMap(change => change.records).map(ref => [ref.revisionId, ref])).values()];
+    return { records: records.slice(0, 24).map(ref => {
+      const record = this.knowledge.inspect(ref.recordId, ref.revisionId);
+      if (!record || record.content.kind !== 'source') return record ?? { ...ref, unavailable: true };
+      const text = record.content.text;
+      let end = Math.min(text.length, 2000);
+      if (end < text.length && /[\uDC00-\uDFFF]/.test(text[end]!) && /[\uD800-\uDBFF]/.test(text[end - 1]!)) end--;
+      return this.knowledge.inspectPassage(ref.recordId, ref.revisionId, 0, end);
+    }), deferred: records.slice(24), qualification: 'Exact changed-source previews. Inspect nextOffset and deferred records when needed; previews do not establish relevance or new authority.' };
   }
   current(taskId: string) {
     const row = this.db.prepare('SELECT activation_id AS id FROM active_knowledge WHERE task_id=?').get(taskId) as { id: string } | undefined;

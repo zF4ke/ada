@@ -20,23 +20,24 @@ async function fixture() {
 const capture = (store: ConversationStore, text: string) => store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text } });
 const batch = (changes: KnowledgeChange[]) => ({ id: randomUUID(), causeId: randomUUID(), changes });
 
-test('selection tools reject invented reviews and stale offer identities before dispatch', async () => {
+test('selection tool schemas stay cacheable while persistence rejects invalid offer decisions', async () => {
   const f = await fixture();
   try {
     capture(f.store, 'Retained source before the task.');
     const taskId = randomUUID(); f.store.work.apply({ kind: 'start', taskId, commandId: randomUUID(), model: 'fixture', goal: 'Inspect retained evidence.' });
     const claim = f.store.work.claim()!, first = f.store.context.offer(taskId, claim.revision);
-    const validator = (offer: typeof first) => new Ajv({ strict: false }).compile(knowledgeToolsForOffer(offer).find(tool => tool.function.name === 'select_knowledge')!.function.parameters);
     const decision = { offerId: first.id, selections: [], exclusions: [], reviews: [], gaps: [] };
-    const initial = validator(first); assert.ok(initial(decision));
-    assert.equal(initial({ ...decision, offerId: randomUUID() }), false);
-    assert.equal(initial({ ...decision, reviews: [{ sequence: first.candidates.memorySequence, disposition: 'irrelevant', reason: 'Invented record sequence.' }] }), false);
+    const schema = knowledgeToolsForOffer(first).find(tool => tool.function.name === 'select_knowledge')!.function.parameters;
+    assert.ok(new Ajv({ strict: false }).compile(schema)(decision));
+    assert.throws(() => f.store.context.accept(taskId, { ...decision, offerId: randomUUID() }));
+    assert.throws(() => f.store.context.accept(taskId, { ...decision, reviews: [{ sequence: first.candidates.memorySequence, disposition: 'irrelevant', reason: 'Invented record sequence.' }] }));
     capture(f.store, 'New correction after the initial offer.');
-    const next = f.store.context.offer(taskId, claim.revision), reviewed = validator(next);
+    const next = f.store.context.offer(taskId, claim.revision);
     assert.ok(next.changes.length > 0);
-    assert.equal(reviewed({ ...decision, offerId: next.id }), false);
-    assert.ok(reviewed({ ...decision, offerId: next.id, reviews: next.changes.map(change => ({ sequence: change.sequence, disposition: 'applicable', reason: 'Read the changed evidence.' })) }));
-    assert.equal(reviewed({ ...decision, offerId: next.id, reviews: next.changes.map(change => ({ sequence: change.sequence + 1000, disposition: 'applicable', reason: 'An unoffered sequence.' })) }), false);
+    assert.deepEqual(knowledgeToolsForOffer(next), knowledgeToolsForOffer(first));
+    assert.throws(() => f.store.context.accept(taskId, { ...decision, offerId: next.id }));
+    assert.throws(() => f.store.context.accept(taskId, { ...decision, offerId: next.id, reviews: next.changes.map(change => ({ sequence: change.sequence + 1000, disposition: 'applicable', reason: 'An unoffered sequence.' })) }));
+    assert.ok(f.store.context.accept(taskId, { ...decision, offerId: next.id, reviews: next.changes.map(change => ({ sequence: change.sequence, disposition: 'applicable', reason: 'Read the changed evidence.' })) }).ready);
   } finally { await f.close(); }
 });
 function interpretation(original: KnowledgeRevision, text: string): KnowledgeChange {

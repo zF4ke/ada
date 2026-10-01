@@ -7,7 +7,7 @@ import type { WorkStore } from '../work/store.ts';
 export const memoryReviewAdapters = new Set(['model', 'select_knowledge', 'search_knowledge', 'inspect_knowledge',
   'inspect_knowledge_evidence', 'inspect_task_experience', 'inspect_knowledge_processing', 'revise_knowledge',
   'consolidate_knowledge', 'report_memory_insight', 'read_task_history', 'compact_task_context', 'finish_task']);
-type Seed = { recordId: string; revisionId: string; sequence: number; reason: 'changed-source' | 'import' | 'feedback' | 'outcome'; text: string };
+type Seed = { recordId: string; revisionId: string; sequence: number; reason: 'new-source' | 'changed-source' | 'import' | 'feedback' | 'outcome'; text: string };
 
 /** Create bounded, durable review work from new evidence, without turning its contents into commands. */
 export class MemoryReviewJobs {
@@ -65,6 +65,7 @@ export class MemoryReviewJobs {
           if (content.kind === 'source') {
             if (record.number > 1 && ['owner', 'import'].includes(content.origin)) reason = 'changed-source';
             else if (content.origin === 'import') reason = 'import';
+            else if (content.origin === 'owner') reason = 'new-source';
             else if (content.external?.namespace === 'ada/task-outcome') reason = 'outcome';
           } else if (record.links.some(link => ['feedback', 'challenges'].includes(link.role))) reason = 'feedback';
           if (!reason) continue;

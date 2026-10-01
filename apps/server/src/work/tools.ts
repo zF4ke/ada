@@ -44,6 +44,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 const text = { type: 'string' };
 const reference = { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' }, bytes: { type: 'integer', minimum: 0 } }, required: ['path', 'hash', 'bytes'], additionalProperties: false };
 export const workTools = [
+  tool('report_task_progress', 'Send the owner a useful finding or interim answer in Messages while this task continues. State observed facts and remaining uncertainty. Avoid repetitive status chatter. This does not finish or pause the task.', { text: { type: 'string', minLength: 1, maxLength: 64000 } }),
   tool('list_skills', 'Discover conventional installed SKILL.md instructions in known project and global skill roots. Returns names, descriptions and exact identities without skill bodies. Use project null for this task workspace and Ada source, or a known absolute project path. Refresh after an install or update. Skills do not grant tools or override the owner.', { project: { type: ['string', 'null'] } }),
   tool('read_skill', 'Read a discovered skill or its UTF-8 reference file progressively. Use its exact list_skills id and the same project argument. path is relative to that selected skill directory, usually SKILL.md. Follow nextOffset for another chunk. Resolve nested references against the containing file while staying inside this skill.', { project: { type: ['string', 'null'] }, id: { type: 'string', pattern: '^[a-f0-9]{64}$' }, path: text, offset: { type: 'integer', minimum: 0 }, length: { type: 'integer', minimum: 4, maximum: 131072 } }),
   tool('web_search', 'Search the web using the owner-configured Serper account. Returns bounded search leads with provider, URLs, snippets, retrieval time, and reported credits. Open selected pages with browser tools before citing their content. Does not scrape Google or switch providers. Each request may consume provider credits.', { query: { type: 'string', minLength: 1, maxLength: 1000 }, count: { type: 'integer', minimum: 1, maximum: 10 } }),
@@ -115,6 +116,7 @@ export class LocalTools {
     if (name === 'import_sources') return [await files.resource(args.path as string, 'read'), { key: `knowledge/import/${encodeURIComponent(args.namespace as string)}`, mode: 'write' }];
     if (name === 'prepare_discord_import') return [await files.resource('', 'read'), await files.resource(args.output as string, 'write')];
     if (name === 'run_shell') return [{ key: 'local', mode: 'write' }];
+    if (name === 'report_task_progress') return [];
     if (name === 'ask_owner') { parseOwnerQuestion(args); return []; }
     if (name === 'finish_task') {
       const resources = await Promise.all((args.files as FileReference[]).map(file => files.resource(file.path, 'read')));
@@ -253,6 +255,7 @@ export class LocalTools {
     else if (name === 'inspect_file') value = await files.inspect(args.path as string, signal);
     else if (name === 'list_files') value = await files.list(args.path as string);
     else if (name === 'write_file') value = await files.write(args.path as string, args.text as string, args.expectedHash as string | null, signal);
+    else if (name === 'report_task_progress') value = { text: args.text };
     else if (name === 'ask_owner') value = parseOwnerQuestion(args);
     else if (name === 'finish_task') {
       const pendingSwitch = (await new RuntimeReleases(this.directory).switches()).some(entry => entry.request.taskId === taskId && !entry.result);

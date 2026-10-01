@@ -35,6 +35,9 @@ const kinds = {
   hold: { taskId: string, revision, question: string }, resolve: { taskId: string, sourceCommandId: string, resolution: { enum: ['applied', 'withdrawn'] } },
 };
 export const interpretationTools: ToolSchema[] = [
+  { type: 'function', function: { name: 'inspect_task_progress', description: 'Read a task’s current status, waiting reason, recent progress and result. Use this to answer status questions while work continues. Progress is an observation, not verified completion.', parameters: {
+    type: 'object', additionalProperties: false, properties: { taskId: string }, required: ['taskId'],
+  } } },
   { type: 'function', function: { name: 'interpret_input', description: 'Commit the meanings of the current source together. This is your final response, with zero or more consequences.', parameters: {
     type: 'object', additionalProperties: false, required: ['consequences'], properties: { consequences: { type: 'array', maxItems: 64, items: { oneOf: [...Object.entries(kinds).map(([kind, properties]) => ({
       type: 'object', additionalProperties: false, required: ['kind', 'span', ...Object.keys(properties)], properties: { kind: { const: kind }, span, ...properties },
@@ -89,7 +92,7 @@ export class ConversationInterpreter extends EventEmitter {
         if (!job.request) {
           const history = await this.persistence.interpretation('history', job.commandId);
           const followUps = await this.persistence.interpretation('history', job.commandId, '', undefined, 'after');
-          const tasks = (await this.persistence.work('snapshot')).tasks.map(({ id, goal, revision, intent, status }) => ({ id, goal, revision, intent, status }));
+          const tasks = (await this.persistence.work('snapshot')).tasks.map(({ id, goal, revision, intent, status, waitReason }) => ({ id, goal, revision, intent, status, waitReason }));
           const holds = await this.persistence.interpretation('holds');
           const memoryInsights = await this.persistence.insights('recent');
           const source = await this.persistence.knowledge('input', job.commandId);
@@ -169,7 +172,13 @@ export class ConversationInterpreter extends EventEmitter {
         const messages: ChatMessage[] = [...job.request!.messages, result.continuation as ChatMessage];
         for (const tool of result.tools) {
           let value;
-          if (tool.name === 'conversation_history') value = await this.persistence.interpretation('history', job.commandId, tool.arguments.query as string, tool.arguments.cursor as number | undefined, tool.arguments.direction as 'before' | 'after' | undefined);
+          if (tool.name === 'inspect_task_progress') {
+            const task = await this.persistence.work('task', tool.arguments.taskId as string);
+            const result = (task?.continuation as { result?: unknown } | null)?.result;
+            value = task ? { taskId: task.id, goal: task.goal, intent: task.intent, status: task.status, waitReason: task.waitReason, updatedAt: task.updatedAt,
+              progress: await this.persistence.work('progress', task.id), result } : { unavailable: true };
+          }
+          else if (tool.name === 'conversation_history') value = await this.persistence.interpretation('history', job.commandId, tool.arguments.query as string, tool.arguments.cursor as number | undefined, tool.arguments.direction as 'before' | 'after' | undefined);
           else if (tool.name === 'inspect_schedules') {
             if (tool.arguments.scheduleId !== undefined) value = await this.persistence.schedules('get', tool.arguments.scheduleId as string) ?? { unavailable: true };
             else {

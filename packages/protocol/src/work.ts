@@ -37,7 +37,7 @@ export type AttemptObservation = {
 };
 export type TaskEvent = { sequence: number; id: string; kind: string; task: Task; at: string };
 export type WorkSnapshot = { sequence: number; tasks: Task[] };
-export type TaskProgress = { at: string; text: string; state: 'active' | 'done' | 'retrying' }[];
+export type TaskProgress = { at: string; text: string; state: 'active' | 'done' | 'retrying'; message?: boolean }[];
 export type TaskControl = Extract<TaskCommand, { kind: 'stop' | 'pause' | 'resume' }>;
 export function parseTaskControl(value: unknown): TaskControl {
   const command = value as TaskControl | null;

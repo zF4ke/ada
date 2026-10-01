@@ -358,3 +358,26 @@ if(m.method==='turn/start') process.exit(2);`);
     await assert.rejects(session.run('Must not dispatch'), /not ready/);
   } finally { await session.close(); await f.close(); }
 });
+
+
+test('Codex admission reuses bounded metadata while explicit refresh and expiry discover anew', async () => {
+  const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
+  let now = 1000, launches = 0;
+  const root = await mkdtemp(join(tmpdir(), 'Ada Codex protocol '));
+  const route = new CodexRoute(root, async () => {
+    launches++; const f = await fixture(ready); fixtures.push(f); await f.client.initialize(); return f.client;
+  }, () => now);
+  try {
+    await route.admit('codex/gpt-6-astra', { images: false });
+    await route.admit('codex/gpt-6-astra', { images: false });
+    assert.equal(launches, 1);
+    await route.refresh(); assert.equal(launches, 2);
+    now += 60_000;
+    await route.admit('codex/gpt-6-astra', { images: false }); assert.equal(launches, 3);
+    await assert.rejects(route.admit('codex/gpt-6-luna', { images: false }), /not available/);
+  } finally {
+    for (const f of fixtures) await f.close();
+    assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith('Ada Codex protocol '));
+    await rm(root, { recursive: true, force: true });
+  }
+});

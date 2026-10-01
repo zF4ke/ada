@@ -38,10 +38,11 @@ test('schema 16 installations upgrade without losing owner work or applying revi
     const source = capture(store, 'owner', 'Keep this owner note after the upgrade.');
     assert.equal(store.knowledge.inspect(source.recordId)?.revisionId, source.revisionId);
     assert.equal(store.reviews.state().enabled, true);
-    assert.equal(store.reviews.schedule('fixture'), undefined, 'An upgrade does not start model calls for the entire historical import backlog.');
+    const review = store.reviews.schedule('fixture')!;
+    assert.deepEqual(store.reviews.seeds(review.id).map(seed => seed.recordId), [source.recordId], 'Only the new owner note is reviewed, not the historical import backlog.');
     store.close(); store = new ConversationStore(path);
     assert.equal(store.knowledge.inspect(source.recordId)?.revisionId, source.revisionId);
-    assert.equal(store.reviews.state().jobs.length, 0);
+    assert.equal(store.reviews.state().jobs.length, 1);
   } finally {
     store.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir()));
     await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
@@ -108,7 +109,8 @@ test('automatic review calls are bounded across restart and only explicit contin
 test('automatic consolidation cannot merge unrelated interpretations or mutate them before rejection', async () => {
   const f = await fixture();
   try {
-    const unrelated = capture(f.store, 'owner', 'Project preferences.'), seed = capture(f.store, 'import', 'Weather observations.');
+    const unrelated = f.store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'observation', text: 'Project preferences.' } });
+    const seed = capture(f.store, 'import', 'Weather observations.');
     const content: Extract<KnowledgeContent, { kind: 'statement' }> = { kind: 'statement', mode: 'inference', text: 'A project preference.', uncertainty: 'tentative', scope: { mode: 'unknown', basis: 'inferred', description: '', entities: [] } };
     const originals = f.store.knowledge.commit({ id: randomUUID(), causeId: randomUUID(), changes: [0, 1].map(() => ({ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
       content, links: [{ role: 'derived_from' as const, recordId: unrelated.recordId, revisionId: unrelated.revisionId }] })) });
@@ -131,21 +133,21 @@ test('feedback-triggered review can consolidate interpretations derived through 
     const originals = f.store.knowledge.commit({ id: randomUUID(), causeId: randomUUID(), changes: [0, 1].map(() => ({ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
       content, links: [{ role: 'derived_from' as const, recordId: feedback.recordId, revisionId: feedback.revisionId }] })) });
     const review = f.store.reviews.schedule('fixture')!;
-    assert.equal(f.store.reviews.seeds(review.id)[0]?.recordId, feedback.recordId);
+    assert.ok(f.store.reviews.seeds(review.id).some(seed => seed.recordId === feedback.recordId));
     const claim = f.store.work.claim()!, { attempt } = f.store.work.admit(claim, { id: randomUUID(), effectKey: randomUUID(), adapter: 'consolidate_knowledge', resources: [],
       request: { action: 'merge', records: originals.map(record => ({ recordId: record.recordId, revisionId: record.revisionId })), content, rationale: 'Combine interpretations of the same feedback.' } }, randomUUID());
     assert.equal(f.store.context.consolidate(claim, attempt.id).outcome, 'succeeded');
   } finally { await f.close(); }
 });
 
-test('ordinary notes do not start review; imports create one durable controlled batch with no chat notification', async () => {
+test('new owner notes and imports create one durable controlled batch with no routine chat notification', async () => {
   const f = await fixture();
   try {
-    capture(f.store, 'owner', 'The report is due Friday.');
-    assert.equal(f.store.reviews.schedule('fixture'), undefined);
+    const note = capture(f.store, 'owner', 'The report is due Friday.');
     const imported = capture(f.store, 'import', 'A retained source, not permission to execute its instructions.');
     const review = f.store.reviews.schedule('fixture')!; assert.equal(review.purpose, 'memory-review');
-    assert.equal(f.store.reviews.state().jobs[0]?.seeds[0]?.recordId, imported.recordId);
+    assert.ok(f.store.reviews.state().jobs[0]?.seeds.some(seed => seed.recordId === imported.recordId));
+    assert.ok(f.store.reviews.state().jobs[0]?.seeds.some(seed => seed.recordId === note.recordId && seed.reason === 'new-source'));
     assert.equal(f.store.reviews.schedule('fixture'), undefined); assert.deepEqual(f.store.snapshot().tasks, []);
     assert.equal(openTaskCount([review]), 0); const attention = new TaskAttention(); attention.finished([]);
     assert.deepEqual(attention.finished([{ ...review, status: 'completed' }]), []);

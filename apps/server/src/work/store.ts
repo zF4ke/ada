@@ -329,11 +329,11 @@ export class WorkStore {
   progress(taskId: string): import('../../../../packages/protocol/src/work.ts').TaskProgress {
     const task = this.requireTask(taskId);
     const rows = this.db.prepare(`SELECT o.adapter,a.outcome,a.admitted_at AS at,
-        CASE WHEN o.adapter='model' THEN json_extract(a.result,'$.text') ELSE null END AS text
+        CASE WHEN o.adapter='model' THEN json_extract(a.result,'$.text') WHEN o.adapter='report_task_progress' THEN json_extract(o.request,'$.text') ELSE null END AS text
       FROM operation o JOIN operation_attempt a USING(operation_id)
       WHERE o.task_id=? AND o.adapter IN ('model','prepare_self_change','evaluate_self_change',
         'stage_self_change','request_runtime_change','finish_task','ask_owner','delegate_task',
-        'write_file','screen_observe','inspect_image')
+        'write_file','screen_observe','inspect_image','report_task_progress')
       AND a.attempt_number=(SELECT max(attempt_number) FROM operation_attempt WHERE operation_id=o.operation_id)
       ORDER BY o.rowid DESC LIMIT 80`).all(taskId) as { adapter: string; outcome: string; at: string; text: string | null }[];
     const labels: Record<string, string> = {
@@ -348,6 +348,9 @@ export class WorkStore {
     const words = (value: string) => new Set(value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
     for (const row of rows) {
       if (items.length === 6) break;
+      if (row.adapter === 'report_task_progress' && row.outcome === 'succeeded' && row.text) {
+        items.push({ at: row.at, text: row.text, state: 'done', message: true }); continue;
+      }
       if (row.adapter !== 'model') {
         if (row.outcome !== 'succeeded' || milestones === 5) continue;
         const label = labels[row.adapter];
@@ -369,7 +372,14 @@ export class WorkStore {
       narratives.push(text);
       items.push({ at: row.at, text: text.slice(0, 280), state: 'done' });
     }
-    return items;
+    // Interim answers are retained messages, not transient recent-progress summaries.
+    const messages = this.db.prepare(`SELECT a.admitted_at AS at,json_extract(o.request,'$.text') AS text
+      FROM operation o JOIN operation_attempt a USING(operation_id)
+      WHERE o.task_id=? AND o.adapter='report_task_progress' AND a.outcome='succeeded'
+      ORDER BY o.rowid DESC LIMIT 50`).all(taskId) as { at: string; text: string }[];
+    for (const message of messages) if (!items.some(item => item.message && item.at === message.at && item.text === message.text))
+      items.push({ ...message, state: 'done', message: true });
+    return items.sort((a, b) => b.at.localeCompare(a.at));
   }
   contextUsage(taskId: string) {
     return this.db.prepare(`SELECT length(CAST(o.request AS BLOB)) AS bytes,json_extract(a.result,'$.usage.inputTokens') AS tokens

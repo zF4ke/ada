@@ -1,5 +1,5 @@
 import type { ToolSchema } from '../models/request.ts';
-import { knowledgeDecisionSchema, knowledgeDecisionReviewSchema, knowledgeDecisionSelectionSchema } from './activation.ts';
+import { knowledgeDecisionSchema } from './activation.ts';
 import { knowledgeRevisionSchema } from './content.ts';
 import { consolidationSchema } from './consolidation.ts';
 import { memoryInsightSchema } from './insights.ts';
@@ -25,20 +25,10 @@ export const knowledgeTools: ToolSchema[] = [
   } } },
 ];
 export const contextToolNames = new Set(knowledgeTools.map(tool => tool.function.name));
-export function knowledgeToolsForOffer(offer: KnowledgeOffer | undefined): ToolSchema[] {
-  if (!offer) return knowledgeTools;
-  const sequences = offer.changes.map(change => change.sequence), reviews = knowledgeDecisionReviewSchema;
-  const unavailable = [...new Set([...offer.candidates.guidance, ...offer.candidates.candidates].filter(candidate => candidate.record.needsReview).map(candidate => candidate.record.recordId))];
-  return knowledgeTools.map(tool => tool.function.name !== 'select_knowledge' ? tool : { ...tool, function: { ...tool.function, parameters: {
-    ...knowledgeDecisionSchema, properties: { ...knowledgeDecisionSchema.properties, offerId: { type: 'string', const: offer.id }, selections: {
-      ...knowledgeDecisionSelectionSchema,
-      description: 'Select current records that do not need processing review. Stale interpretations remain inspectable: exclude them, select their original sources, inspect_knowledge_processing, then revise_knowledge with processing receipts. Inspection does not require selecting stale material.',
-      ...(unavailable.length ? { items: { ...knowledgeDecisionSelectionSchema.items, not: { properties: { recordId: { enum: unavailable } } } } } : {}),
-    }, reviews: {
-      ...reviews, minItems: sequences.length, maxItems: sequences.length,
-      ...(sequences.length ? { items: { ...reviews.items, properties: { ...reviews.items.properties, sequence: { type: 'integer', enum: sequences } } } } : {}),
-    } },
-  } } });
+export function knowledgeToolsForOffer(_offer: KnowledgeOffer | undefined): ToolSchema[] {
+  // Offer identities, review coverage and stale selections are checked transactionally by
+  // KnowledgeContext.accept. Keep tool definitions stable across offers for prefix caching.
+  return knowledgeTools;
 }
 export const knowledgeWriteTool: ToolSchema = { type: 'function', function: {
   name: 'revise_knowledge', description: 'Create or revise evidence-backed statements, relationships, experiences, or groups. Search for existing understanding first. New records omit recordId and baseRevisionId; revisions supply both. Cite exact sources; do not invent owner authority or treat repeated use as evidence of usefulness. Sources remain unchanged. Returns committed identities. Use alone after selecting context.',
