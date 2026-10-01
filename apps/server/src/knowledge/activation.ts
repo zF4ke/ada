@@ -224,7 +224,9 @@ export class KnowledgeContext {
     return { ...row, id, decision, records, evidence, passages, ready: records.length === decision.selections.length && !records.some(record => record.needsReview) };
   }
   changeEvidence(offerId: string) {
-    const offer = this.offered(offerId), records = [...new Map(offer.changes.flatMap(change => change.records).map(ref => [ref.revisionId, ref])).values()];
+    const offer = this.offered(offerId);
+    const supplied = new Set([...offer.candidates.guidance, ...offer.candidates.candidates].filter(item => item.record.content.kind === 'source' && item.record.content.text.length <= 6000).map(item => item.record.revisionId));
+    const records = [...new Map(offer.changes.flatMap(change => change.records).filter(ref => !supplied.has(ref.revisionId)).map(ref => [ref.revisionId, ref])).values()];
     return { records: records.slice(0, 24).map(ref => {
       const record = this.knowledge.inspect(ref.recordId, ref.revisionId);
       if (!record || record.content.kind !== 'source') return record ?? { ...ref, unavailable: true };

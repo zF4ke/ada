@@ -1055,7 +1055,7 @@ test('restart recovers only legacy uncertain-relevance waits and Ada continues i
     const block = JSON.parse(request.messages.at(-1)!.content as string) as { knowledge: { knowledgeOffer?: KnowledgeOffer; changedEvidence?: { records: unknown[] } } };
     const offer = block.knowledge.knowledgeOffer;
     if (offer) {
-      assert.ok(block.knowledge.changedEvidence?.records.length);
+      assert.ok(block.knowledge.changedEvidence, 'Changed-source previews accompany the offer, without duplicating sources already supplied.');
       return response(request, [proposal('select_knowledge', { offerId: offer.id,
         selections: [...offer.candidates.guidance, ...offer.candidates.candidates].filter(item => !item.record.needsReview).map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Retain exact source evidence without guessing its relevance.' })),
         exclusions: [], reviews: offer.changes.map(item => ({ sequence: item.sequence, disposition: 'uncertain', reason: 'The new subject may be unrelated.' })), gaps: [] })]);
