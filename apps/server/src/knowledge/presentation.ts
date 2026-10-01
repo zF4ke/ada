@@ -43,11 +43,19 @@ export function knowledgeForModel(value: unknown): unknown {
     JSON.stringify([passage.recordId, passage.revisionId, passage.start, passage.end, passage.text])));
   const passageLimit = Math.max(1, Math.min(4000, Math.floor(64000 / Math.max(1, distinctPassages.size))));
   const seenPassages = new Map<string, string>();
+  const seenRecords = new Map<string, string>();
   function project(item: unknown, location = '$'): unknown {
     if (!item || typeof item !== 'object') return item;
     if (Array.isArray(item)) return item.map((child, index) => project(child, `${location}[${index}]`));
     let object = item as Record<string, unknown>;
     const content = object.content as Record<string, unknown> | undefined;
+    // Match the entire supplied record, not merely its identity. Two views of
+    // the same revision can carry different passages or qualifications.
+    if (typeof object.recordId === 'string' && typeof object.revisionId === 'string' && typeof object.kind === 'string' && content?.kind === object.kind) {
+      const key = JSON.stringify(object), previous = seenRecords.get(key);
+      if (previous) return { kind: object.kind, recordId: object.recordId, revisionId: object.revisionId, recordOmitted: true, recordLocation: previous };
+      seenRecords.set(key, location);
+    }
     if (typeof object.recordId === 'string' && typeof object.revisionId === 'string' && typeof object.start === 'number' && typeof object.end === 'number' && typeof object.text === 'string') {
       const key = JSON.stringify([object.recordId, object.revisionId, object.start, object.end, object.text]);
       const previous = seenPassages.get(key);

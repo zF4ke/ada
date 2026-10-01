@@ -48,6 +48,20 @@ test('selection history carries exact receipts without duplicating current sourc
   assert.equal(projected[2], original[2]); assert.ok(JSON.stringify(projected).length < before.length / 20);
 });
 
+test('model context references duplicate pinned records without merging revisions or qualifications', () => {
+  const record = { kind: 'statement', recordId: 'record', revisionId: 'revision', content: { kind: 'statement', text: 'Qualified owner instruction. '.repeat(150) },
+    links: [{ recordId: 'source', revisionId: 'source-revision', span: { start: 0, end: 18, quote: 'Original evidence.' } }], validity: { uncertainty: 'Keep scope unresolved.' } };
+  const input = { candidates: [{ record }], previous: { records: [structuredClone(record)], evidence: [structuredClone(record)] },
+    other: [{ ...record, revisionId: 'later' }, { ...record, validity: { uncertainty: 'Different qualification.' } }] };
+  const retained = JSON.stringify(input), output = knowledgeForModel(input) as typeof input;
+  assert.equal(JSON.stringify(input), retained);
+  assert.deepEqual(output.candidates[0]!.record, record);
+  assert.deepEqual(output.previous.records[0], { kind: 'statement', recordId: 'record', revisionId: 'revision', recordOmitted: true, recordLocation: '$.candidates[0].record' });
+  assert.deepEqual(output.other, input.other, 'Different revisions or qualifications retain their own complete record.');
+  assert.equal(knowledgeToolResultForModel('inspect_knowledge', input), input);
+  assert.ok(JSON.stringify(output).length < retained.length * .7);
+});
+
 test('overlapping offers carry each exact passage once without changing retained evidence', () => {
   const passage = { recordId: 'source', revisionId: 'revision', start: 0, end: 100000, text: 'Original 😀 evidence. '.repeat(5000) };
   const record = { kind: 'source', recordId: 'source', revisionId: 'revision', content: { kind: 'source', text: passage.text }, passages: [passage] };
