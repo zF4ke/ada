@@ -358,6 +358,24 @@ test('an installed build uses its recorded source commit even when development H
   } finally { await f.close(); }
 });
 
+test('rebasing preserves unfinished tracked and untracked edits without requiring or inventing a passing evaluation', async () => {
+  const f = await fixture();
+  try {
+    const id = randomUUID(), prepared = await f.candidates.create(f.taskId, id, f.input, signal, authorize);
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: prepared.candidate, windowsHide: true, stdio: 'pipe', encoding: 'utf8' }).trim();
+    await writeFile(join(prepared.candidate, 'value.txt'), '2'); git('add', 'value.txt');
+    await writeFile(join(prepared.candidate, 'new-café.bin'), Buffer.from([0, 1, 255, 5]));
+    const beforeHead = git('rev-parse', 'HEAD'), beforeIndex = git('diff', '--cached', '--binary');
+    const next = await f.candidates.rebase(f.taskId, randomUUID(), id, signal, authorize);
+    assert.equal(await readFile(join(next.candidate, 'value.txt'), 'utf8'), '2');
+    assert.deepEqual(await readFile(join(next.candidate, 'new-café.bin')), Buffer.from([0, 1, 255, 5]));
+    assert.equal(git('rev-parse', 'HEAD'), beforeHead); assert.equal(git('diff', '--cached', '--binary'), beforeIndex);
+    assert.equal(git('status', '--porcelain').includes('new-caf'), true);
+    assert.equal(next.requiresEvaluation, true); assert.deepEqual((await f.candidates.inspect(next.proposal.id)).evaluations, []);
+    await assert.rejects(f.candidates.qualify(next.proposal.id, signal, authorize), /passing candidate/);
+  } finally { await f.close(); }
+});
+
 test('rebasing carries the task edits onto active features and requires fresh evaluation', async () => {
   const f = await fixture();
   try {

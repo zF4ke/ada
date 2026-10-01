@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { access, lstat, mkdir, open, readFile, readdir, realpath } from 'node:fs/promises';
+import { access, lstat, mkdir, open, readFile, readdir, realpath, rm } from 'node:fs/promises';
 import { basename, delimiter, join, resolve } from 'node:path';
 import type { ChangeCommitMessage, ChangeCriteria, ChangeEvaluation, ChangeObservation, ChangeProposal } from '../../../../packages/protocol/src/self-change.ts';
 import { WindowsProcess, processEnvironment, type ProcessOutcome } from '../work/process.ts';
@@ -57,8 +57,8 @@ export class ChangeCandidates {
   private readonly root: string;
   constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly installedCommit = buildIdentity.commit) { this.root = resolve(directory, 'self-changes'); }
   private path(id: string) { if (!uuid.test(id)) throw new Error('Invalid change identity.'); return join(this.root, id); }
-  private async git(cwd: string, args: string[], signal: AbortSignal, authorize: () => Promise<boolean>, input?: Buffer, raw = false) {
-    const environment = processEnvironment(this.directory);
+  private async git(cwd: string, args: string[], signal: AbortSignal, authorize: () => Promise<boolean>, input?: Buffer, raw = false, overrides: Record<string, string> = {}) {
+    const environment = { ...processEnvironment(this.directory), ...overrides };
     const result = await this.processes.run({ attempt: randomUUID(), executable: await gitExecutable(environment), arguments: ['-c', 'core.longpaths=true', ...args], cwd, environment, ...(input ? { input } : {}) }, signal, authorize);
     if (result.outcome !== 'exited' || result.exitCode !== 0 || !result.released || result.truncated) {
       const execution = { outcome: result.outcome, started: result.started, exitCode: result.exitCode, outputBytes: result.outputBytes, truncated: result.truncated };
@@ -181,13 +181,24 @@ export class ChangeCandidates {
     return { proposal: retained.proposal, evaluation: candidate, sourceCommit, buildSourceHash: build.digest('hex') };
   }
   async rebase(taskId: string, id: string, previousId: string, signal: AbortSignal, authorize: () => Promise<boolean>) {
-    const previous = await this.qualify(previousId, signal, authorize);
+    const previous = await this.inspect(previousId);
     if (previous.proposal.taskId !== taskId) throw new Error('Rebase only a candidate belonging to this task.');
+    const candidate = join(previous.proposal.workspace, 'candidate'), original = await this.source(candidate, signal, authorize);
+    const index = join(this.path(previousId), `rebase-index-${randomUUID()}`), environment = { GIT_INDEX_FILE: index };
+    let patch = '', released = true;
+    try {
+      await this.git(candidate, ['read-tree', previous.proposal.baselineCommit], signal, authorize, undefined, false, environment);
+      await this.git(candidate, ['add', '--all'], signal, authorize, undefined, false, environment);
+      patch = await this.git(candidate, ['diff', '--cached', '--binary', previous.proposal.baselineCommit], signal, authorize, undefined, true, environment);
+      if ((await this.source(candidate, signal, authorize)).hash !== original.hash) throw new Error('The draft changed while preparing its rebase. Retry from the retained work.');
+    } catch (error) {
+      released = !(error instanceof ChangeExecutionError) || error.released;
+      throw error;
+    } finally { if (released) await rm(index, { force: true }); }
     const bytes = await readFile(join(this.path(previousId), 'evaluator.mjs'));
     const files = new WorkspaceFiles(join(this.directory, 'workspaces', taskId));
     const saved = await files.write(`rebase-${id}.mjs`, bytes.toString('utf8'), null, signal);
     const next = await this.create(taskId, id, { ...previous.proposal, evaluator: { path: `rebase-${id}.mjs`, hash: saved.hash } }, signal, authorize);
-    const patch = await this.git(previous.proposal.repository, ['diff', '--binary', previous.proposal.baselineCommit, previous.sourceCommit], signal, authorize, undefined, true);
     let conflicts: string[] = [];
     if (patch) {
       try { await this.git(next.candidate, ['apply', '--3way', '--index'], signal, authorize, Buffer.from(patch)); }
@@ -197,7 +208,7 @@ export class ChangeCandidates {
         if (!conflicts.length) throw error;
       }
     }
-    return { ...next, previousId, conflicts, requiresEvaluation: true };
+    return { ...next, previousId, previousSourceHash: original.hash, conflicts, requiresEvaluation: true };
   }
   async reassess(taskId: string, id: string, revisionId: string, input: { evaluator: { path: string; hash: string }; criteria: ChangeCriteria[]; evaluations: string[]; reason: string }, signal: AbortSignal, authorize: () => Promise<boolean>) {
     if (!uuid.test(taskId) || !uuid.test(revisionId) || !input.reason.trim() || !input.criteria.length ||
