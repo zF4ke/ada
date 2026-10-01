@@ -28,7 +28,7 @@ import { screenToolNames } from './screen.ts';
 import { toolkitToolNames } from '../toolkit/tools.ts';
 import { selfChangeToolNames } from '../self-change/tools.ts';
 import memoryReviewInstructions from '../../../../resources/prompts/memory-review.md';
-import { knowledgeForModel } from '../knowledge/presentation.ts';
+import { contextHistoryForModel, knowledgeForModel } from '../knowledge/presentation.ts';
 import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
 import { retryableFailure, modelRetryDelay } from '../models/retry.ts';
 
@@ -282,7 +282,7 @@ export class WorkCoordinator extends EventEmitter {
     if (previousMemoryInsights) await this.persistence.context('expose', claim, previousMemoryInsights);
     const changedEvidence = current ? undefined : await this.persistence.context('changeEvidence', offer.id);
     if (changedEvidence) await this.persistence.context('expose', claim, changedEvidence);
-    const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${identity}\n${knowledgeInstructions}\n${writing}${task.purpose === 'memory-review' ? `\n${memoryReviewInstructions}` : ''}` }, { role: 'user', content: task.goal }, ...state.messages,
+    const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${identity}\n${knowledgeInstructions}\n${writing}${task.purpose === 'memory-review' ? `\n${memoryReviewInstructions}` : ''}` }, { role: 'user', content: task.goal }, ...contextHistoryForModel(state.messages),
       ...(state.modelCorrection ? [{ role: 'system' as const, content: responseCorrection }, { role: 'user' as const, content: JSON.stringify({ modelResponseFailure: state.modelCorrection }) }] : []),
       { role: 'user', content: JSON.stringify(knowledgeForModel({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, adaDevelopment: await this.tools.developmentContext(task.id), availableVisionModels: this.images?.available(task.model) ?? [], previousMemoryInsights, knowledge: current ? { activation } : { knowledgeOffer: offer, changedEvidence }, originalRequest: offer.source })) }];
     const contextTools = knowledgeToolsForOffer(offer);

@@ -89,7 +89,8 @@ export class CodexProposals {
         messages.push({ role, content: Array.isArray(content) ? parts : content, ...(tool_calls ? { tool_calls } : {}), ...(tool_call_id ? { tool_call_id } : {}), ...(refusal ? { refusal } : {}) });
       }
       signal.throwIfAborted();
-      const turn = await session.run([{ type: 'text', text: JSON.stringify({ messages, tools: request.tools ?? [], ...(request.toolChoice ? { toolChoice: request.toolChoice } : {}) }) }, ...images], request.effort ?? 'medium')
+      // Stable definitions precede history and clock-bearing data so they share a cacheable prefix.
+      const turn = await session.run([{ type: 'text', text: JSON.stringify({ tools: request.tools ?? [], ...(request.toolChoice ? { toolChoice: request.toolChoice } : {}), messages }) }, ...images], request.effort ?? 'medium')
         .catch(error => { if (!signal.aborted && error instanceof Error && /Codex disconnected/.test(error.message)) throw new ModelError('codex_disconnected', 'Codex disconnected before the response completed. Ada will retry.', true); throw error; });
       if (turn.contextWindow) this.observedCapacity(turn.contextWindow, model);
       yield { kind: 'usage', usage: { inputTokens: turn.usage.inputTokens, outputTokens: turn.usage.outputTokens, cost: null, accounting: 'unknown', billing: 'subscription' } };

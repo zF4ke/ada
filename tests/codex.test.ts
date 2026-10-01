@@ -114,6 +114,8 @@ test('transport disconnect rejects pending requests instead of reporting a succe
 
 test('cancelling a pending Codex proposal closes its session and publishes no executable result', async () => {
   const f = await fixture(ready + `if(m.method==='turn/start') {
+    const payload=JSON.parse(m.params.input[0].text);
+    if(Object.keys(payload)[0]!=='tools') process.exit(9);
     send({method:'turn/started',params:{threadId:'thread',turn:{id:'pending'}}});
     reply(m,{turn:{id:'pending'}});
   }

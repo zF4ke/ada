@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { contextHandoff, contextPressure } from '../apps/server/src/work/context.ts';
+import { contextHistoryForModel } from '../apps/server/src/knowledge/presentation.ts';
 import type { ChatMessage } from '../apps/server/src/models/request.ts';
 
 test('context pressure uses route capacity and measured usage without inventing unknown capacity', () => {
@@ -26,4 +27,18 @@ test('handoffs omit native continuation and reject empty or ineffective reductio
 test('cumulative billing tokens cannot force a small request into compaction', () => {
   const request = { messages: [{ role: 'user' as const, content: 'x'.repeat(73000) }], tools: [] };
   assert.equal(contextPressure(request, 258400, [{ bytes: 110863, tokens: 346291 }]), false);
+});
+
+
+test('selection history carries exact receipts without duplicating current source bodies', () => {
+  const original: ChatMessage[] = [{ role: 'assistant', content: null, tool_calls: [{ id: 'selection', type: 'function', function: { name: 'select_knowledge', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'selection', content: JSON.stringify({ id: 'activation', taskId: 'task', taskRevision: 3, reviewedSequence: 4, ready: true,
+      decision: { offerId: 'offer', reviews: [{ sequence: 4, disposition: 'uncertain', reason: 'Keep unresolved scope visible.' }] },
+      records: [{ recordId: 'source', revisionId: 'revision', content: { kind: 'source', text: 'Original evidence. '.repeat(8000) } }], evidence: [{ text: 'Duplicate source evidence.' }] }) },
+    { role: 'tool', tool_call_id: 'inspection', content: 'Keep an explicit inspection unchanged.' }];
+  const before = JSON.stringify(original), projected = contextHistoryForModel(original), receipt = JSON.parse(String(projected[1]!.content));
+  assert.equal(JSON.stringify(original), before, 'Projection must not mutate retained history.');
+  assert.deepEqual(receipt.records, [{ recordId: 'source', revisionId: 'revision' }]);
+  assert.equal(receipt.decision.reviews[0].disposition, 'uncertain'); assert.equal(receipt.ready, true);
+  assert.equal(projected[2], original[2]); assert.ok(JSON.stringify(projected).length < before.length / 20);
 });
