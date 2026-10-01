@@ -17,7 +17,7 @@ import type { InterpretationJob } from './store.ts';
 import { interpretationKnowledgeSchema } from './knowledge.ts';
 import { knowledgeTools } from '../knowledge/tools.ts';
 import type { SemanticIndex } from '../knowledge/indexer.ts';
-import { retryableFailure, modelRetryDelay } from '../models/retry.ts';
+import { retryableFailure, modelRetryDelay, restartedInference } from '../models/retry.ts';
 
 const span = { type: 'object', additionalProperties: false, required: ['start', 'end', 'quote'], properties: {
   start: { type: 'integer', minimum: 0 }, end: { type: 'integer', minimum: 1 }, quote: { type: 'string', minLength: 1 },
@@ -144,7 +144,7 @@ export class ConversationInterpreter extends EventEmitter {
       if (result.status === 'failed' && (result.failure?.toolFailure || result.failure?.code === 'invalid_tool')) {
         await this.correct(job, result.failure?.toolFailure ?? { kind: 'invalid_tool' }); return;
       }
-      if (result.status === 'failed' && retryableFailure(result.failure)) {
+      if (restartedInference(result) || result.status === 'failed' && retryableFailure(result.failure)) {
         await this.repeat(job, undefined, undefined, modelRetryDelay(result.failure, this.retryDelay(job.attemptNumber))); return;
       }
       if (result.status !== 'complete' || !result.tools?.length || !result.continuation) {

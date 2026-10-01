@@ -200,6 +200,39 @@ test('history pages both sides of an older request so retry context includes lat
   } finally { store.close(); await cleanup(dir); }
 });
 
+for (const mode of ['active', 'legacy', 'legacy-uncoded'] as const) test(`conversation recovers interrupted inference after restart without committing partial meaning: ${mode}`, async () => {
+  const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
+  const source = input('What has the running task found?'); let calls = 0;
+  const models = {
+    state: () => ({ configured: true, configuration: defaultConfiguration(), catalog: [], embeddingMetadata: null, liveVerified: [] }),
+    attempt: async (id: string) => persistence.modelAttempt(id),
+    invoke: async (raw: unknown): Promise<ModelAttempt> => {
+      const req = parseModelRequest(raw), retained = await persistence.modelAttempt(req.id);
+      if (retained) return retained;
+      calls++;
+      const tool = { id: randomUUID(), name: 'interpret_input', arguments: { consequences: [{ kind: 'reply', text: 'Retained work is available.', ...evidence(source.content) }] } };
+      return { id: req.id, model: req.model, startedAt: new Date().toISOString(), status: 'complete', text: '',
+        usage: { inputTokens: 1, outputTokens: 1, cost: 0, accounting: 'observed' }, tools: [tool],
+        continuation: { role: 'assistant', content: null, tool_calls: [{ id: tool.id, type: 'function', function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } }] } };
+    },
+  };
+  const interpreter = new ConversationInterpreter(persistence, models, { refresh: async () => {} }, undefined, undefined, () => 1);
+  try {
+    const task = (await persistence.work('apply', { kind: 'start', commandId: randomUUID(), taskId: randomUUID(), model: 'fixture', goal: 'Keep working' }))[0]!;
+    await persistence.accept(source); const prepared = request(); await persistence.interpretation('prepare', source.commandId, prepared);
+    const partial = { id: randomUUID(), name: 'interpret_input', arguments: { consequences: [{ kind: 'pause', taskId: task.id, revision: task.revision, ...evidence(source.content) }] } };
+    await persistence.beginModelAttempt({ id: prepared.id, model: prepared.model, startedAt: new Date().toISOString(), status: 'running', text: 'Partial retained response',
+      usage: { inputTokens: 2, outputTokens: 1, cost: null, accounting: 'unknown' }, tools: [partial] }, prepared.id);
+    await persistence.recoverModelAttempts();
+    if (mode === 'legacy-uncoded') await persistence.saveModelAttempt({ ...(await persistence.modelAttempt(prepared.id))!, failure: undefined });
+    if (mode !== 'active') await persistence.interpretation('fail', source.commandId, prepared.id, 'Ada could not finish interpreting this message (model fixture, status interrupted).');
+    interpreter.kick(); await until(async () => (await persistence.interpretation('get', source.commandId))?.status === 'handled');
+    assert.equal(calls, 1); assert.equal((await persistence.work('task', task.id))?.intent, 'run');
+    assert.equal((await persistence.modelAttempt(prepared.id))?.text, 'Partial retained response');
+    assert.equal((await persistence.interpretation('get', source.commandId))?.consequences[0]?.kind, 'reply');
+  } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
+});
+
 test('rate-limited intake persists Retry-After across restart and retries the same selected route automatically', async () => {
   const dir = await directory(); let persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
   const source = input('Keep the audit exception as a separate note.');
@@ -272,6 +305,23 @@ test('startup recovers old terminal rate limits from model evidence while retain
     assert.equal(store.interpretation.get(ids.authentication!)?.status, 'failed');
     assert.equal(store.interpretation.recoverConflicts(), 0);
     assert.equal(store.knowledge.input(ids.rate_limited!)?.interpretations.length, 0);
+  } finally { store.close(); await cleanup(dir); }
+});
+
+test('conversation restart recovery preserves owner interruptions and authentication blocks', async () => {
+  const dir = await directory(), store = new ConversationStore(join(dir, 'ada.sqlite'));
+  try {
+    for (const mode of ['owner', 'authentication']) {
+      const source = input('Retain the original interruption.'), prepared = request();
+      store.accept(source); store.interpretation.prepare(source.commandId, prepared);
+      store.beginModelAttempt({ id: prepared.id, model: prepared.model, startedAt: new Date().toISOString(), status: 'interrupted', text: '',
+        error: mode === 'owner' ? 'Stopped. Any partial output and known usage are retained.' : 'The server restarted during this attempt. Output and known usage are retained.',
+        usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' },
+        ...(mode === 'authentication' ? { failure: { code: 'authentication', retryable: false } } : {}) }, prepared.id);
+      store.interpretation.fail(source.commandId, prepared.id, 'Interrupted interpretation.');
+      assert.equal(store.interpretation.recoverConflicts(), 0);
+      assert.equal(store.interpretation.get(source.commandId)?.status, 'failed');
+    }
   } finally { store.close(); await cleanup(dir); }
 });
 
