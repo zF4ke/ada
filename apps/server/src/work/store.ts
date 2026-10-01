@@ -220,7 +220,8 @@ export class WorkStore {
         const request = attempt.request as { taskId: string; revision: number; parentRevision: number; message: string };
         const target = this.requireTask(request.taskId);
         const parent = this.requireTask(target.parentId === task.id ? task.id : task.parentId ?? task.id);
-        if (target.id === task.id || target.id !== parent.id && target.parentId !== parent.id) invalid('Only this parent task family can receive coordination messages.');
+        const relatedRoot = !task.parentId && !target.parentId && this.relatedOwnerRoots(task).some(item => item.id === target.id);
+        if (target.id === task.id || !relatedRoot && target.id !== parent.id && target.parentId !== parent.id) invalid('Only this parent task family or explicitly related owner work can receive coordination messages.');
         if (parent.intent !== 'run' || terminal(parent) || target.intent !== 'run' || terminal(target)) conflict('The parent or recipient is stopped, paused, or complete.');
         this.rebaseProgress(parent.id, request.parentRevision); this.rebaseProgress(target.id, request.revision);
         const recent = this.db.prepare(`SELECT count(*) AS n FROM operation o JOIN operation_attempt a USING(operation_id)
@@ -240,28 +241,42 @@ export class WorkStore {
     if (!artifact) return conflict('The child did not deliver this artifact revision.');
     return artifact;
   }
+  private relatedOwnerRoots(parent: Task) {
+    if (parent.parentId || parent.purpose !== 'owner') return [];
+    // Only owner-established root goals authorize this connection. A child goal,
+    // retained source, peer message or autonomous review cannot widen its family.
+    const references = (goal: string) => new Set((goal.match(/\b[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\b/gi) ?? []).map(id => id.toLowerCase()));
+    const selected = references(parent.goal);
+    return (this.db.prepare(`SELECT task_id AS id FROM task WHERE parent_task_id IS NULL AND purpose='owner' AND task_id<>?
+      AND (instr(lower(goal),lower(?))>0 OR instr(lower(?),lower(task_id))>0)
+      AND NOT EXISTS(SELECT 1 FROM erased_task e WHERE e.task_id=task.task_id)
+      ORDER BY created_at DESC,task_id DESC LIMIT 20`).all(parent.id, parent.id, parent.goal) as { id: string }[]).map(row => this.requireTask(row.id))
+      .filter(task => selected.has(task.id.toLowerCase()) || references(task.goal).has(parent.id.toLowerCase()));
+  }
   coordination(taskId: string, after = 0, includeTasks = true) {
     if (!Number.isSafeInteger(after) || after < 0) invalid('Invalid coordination cursor.');
     const task = this.requireTask(taskId), parent = this.requireTask(task.parentId ?? task.id);
     if (this.db.prepare('SELECT 1 FROM erased_task WHERE task_id IN (?,?)').get(task.id, parent.id)) conflict('This task used deleted context.');
     const rows = this.db.prepare(`SELECT v.rowid AS cursor,a.result FROM operation o JOIN operation_attempt a USING(operation_id) JOIN operation_observation v USING(attempt_id)
       WHERE o.adapter='send_task_message' AND a.outcome='succeeded' AND a.released=1 AND json_extract(v.value,'$.outcome')='succeeded' AND v.rowid>?
-      AND json_extract(a.result,'$.parentId')=? AND (?=? OR json_extract(a.result,'$.toTaskId')=?)
+      AND (json_extract(a.result,'$.parentId')=? AND ?=? OR json_extract(a.result,'$.toTaskId')=?)
       ORDER BY v.rowid LIMIT 11`).all(after, parent.id, task.id, parent.id, task.id) as { cursor: number; result: string }[];
     const children = (this.db.prepare('SELECT task_id AS id FROM task WHERE parent_task_id=? ORDER BY created_at DESC,task_id DESC LIMIT 99').all(parent.id) as { id: string }[]).map(row => this.requireTask(row.id));
+    const related = includeTasks ? this.relatedOwnerRoots(parent) : [];
     const messages = rows.slice(0, 10).map(row => ({ cursor: row.cursor, ...JSON.parse(row.result) }));
     // Keep evidence dependencies after context compaction removes the original message IDs.
     this.db.transaction(() => {
       const remember = this.db.prepare('INSERT OR IGNORE INTO task_context_dependency(task_id,source_task_id) VALUES(?,?)');
       for (const source of new Set<string>([...messages.map(message => message.fromTaskId),
-        ...(includeTasks ? [parent, ...children].map(item => item.id) : [])])) {
+        ...(includeTasks ? [parent, ...children, ...related].map(item => item.id) : [])])) {
         if (source !== task.id) remember.run(task.id, source);
       }
     })();
     return { parent: { id: parent.id, revision: parent.revision, intent: parent.intent, status: parent.status },
-      tasks: [parent, ...children].map(item => {
+      tasks: [parent, ...children, ...related].map(item => {
         const result = item.status === 'completed' ? (item.continuation as { result?: { summary?: string; files?: { path: string; hash: string; bytes: number }[] } } | null)?.result : undefined;
-        return { id: item.id, goal: item.goal.slice(0, 500), revision: item.revision, status: item.status,
+        return { id: item.id, goal: item.goal.slice(0, 500), revision: item.revision, status: item.status, intent: item.intent,
+          ...(related.some(other => other.id === item.id) ? { progress: this.progress(item.id).slice(0, 2).map(entry => ({ ...entry, text: entry.text.slice(0, 500) })) } : {}),
           ...(result ? { result: { summary: result.summary?.slice(0, 500), files: result.files?.slice(0, 10) ?? [], additionalFiles: Math.max(0, (result.files?.length ?? 0) - 10) } } : {}) };
       }),
       messages, nextCursor: rows.length > 10 ? rows[9]!.cursor : null };
@@ -339,14 +354,14 @@ export class WorkStore {
   history(taskId: string, query: HistoryQuery = {}) { this.requireTask(taskId); return readTaskHistory(this.db, taskId, query, id => this.attempt(id)); }
   progress(taskId: string): import('../../../../packages/protocol/src/work.ts').TaskProgress {
     const task = this.requireTask(taskId);
-    const rows = this.db.prepare(`SELECT o.adapter,a.outcome,a.admitted_at AS at,
+    const rows = this.db.prepare(`SELECT o.adapter,a.outcome,a.admitted_at AS at,a.retry_at AS retryAt,
         CASE WHEN o.adapter='model' THEN json_extract(a.result,'$.text') WHEN o.adapter='report_task_progress' THEN json_extract(o.request,'$.text') ELSE null END AS text
       FROM operation o JOIN operation_attempt a USING(operation_id)
       WHERE o.task_id=? AND o.adapter IN ('model','prepare_self_change','evaluate_self_change',
         'stage_self_change','request_runtime_change','finish_task','ask_owner','delegate_task',
         'write_file','screen_observe','inspect_image','report_task_progress')
       AND a.attempt_number=(SELECT max(attempt_number) FROM operation_attempt WHERE operation_id=o.operation_id)
-      ORDER BY o.rowid DESC LIMIT 80`).all(taskId) as { adapter: string; outcome: string; at: string; text: string | null }[];
+      ORDER BY o.rowid DESC LIMIT 80`).all(taskId) as { adapter: string; outcome: string; at: string; retryAt: string | null; text: string | null }[];
     const labels: Record<string, string> = {
       prepare_self_change: 'Prepared an app change', evaluate_self_change: 'Checked the app change',
       stage_self_change: 'Packaged the app change', request_runtime_change: 'Applied the app change',
@@ -355,6 +370,8 @@ export class WorkStore {
     };
     const items: import('../../../../packages/protocol/src/work.ts').TaskProgress = [], narratives: string[] = [];
     const hasMilestones = rows.some(row => row.outcome === 'succeeded' && Boolean(labels[row.adapter]));
+    const latestModel = rows.find(row => row.adapter === 'model');
+    const continuing = task.intent === 'run' && (task.status === 'ready' || task.status === 'running');
     let milestones = 0;
     const words = (value: string) => new Set(value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
     for (const row of rows) {
@@ -370,8 +387,8 @@ export class WorkStore {
         items.push({ at: row.at, text: label, state: 'done' }); milestones++;
         continue;
       }
-      if (row.outcome === 'pending' && items.length === 0) { items.push({ at: row.at, text: 'Thinking', state: 'active' }); continue; }
-      if (row.outcome === 'failed' && items.length === 0) { items.push({ at: row.at, text: 'Retrying after a model error', state: 'retrying' }); continue; }
+      if (row === latestModel && continuing && row.outcome === 'pending' && items.length === 0) { items.push({ at: row.at, text: 'Thinking', state: 'active' }); continue; }
+      if (row === latestModel && continuing && row.outcome === 'failed' && row.retryAt && items.length === 0) { items.push({ at: row.at, text: 'Retrying after a model error', state: 'retrying' }); continue; }
       if (row.outcome !== 'succeeded' || task.status === 'completed' || narratives.length === (hasMilestones ? 1 : 4)) continue;
       const text = row.text?.trim().replace(/\s+/g, ' ');
       if (!text) continue;

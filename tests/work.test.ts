@@ -22,6 +22,56 @@ const command = (task: Task, kind: 'stop' | 'pause' | 'resume'): TaskCommand => 
 const operation = (resources: Resource[] = []): OperationRequest => ({ id: randomUUID(), effectKey: randomUUID(), adapter: 'fixture', request: { text: 'work' }, resources });
 const outcome = (attemptId: string, released = true) => ({ id: randomUUID(), attemptId, outcome: 'succeeded' as const, result: { verified: true }, released });
 
+test('explicitly linked owner tasks coordinate across roots without exposing unrelated work', async () => {
+  const f = await fixture();
+  try {
+    const recipient = f.work.apply(start('Implement Markdown.'))[0]!;
+    const sender = f.work.apply(start(`Fix UI and coordinate integration with task ${recipient.id}.`))[0]!;
+    const unrelated = f.work.apply(start('Unrelated private work.'))[0]!;
+    const claims = [f.work.claim()!, f.work.claim()!, f.work.claim()!];
+    const claim = claims.find(item => item.taskId === sender.id)!;
+    const family = f.work.coordination(sender.id);
+    assert.ok(family.tasks.some(item => item.id === recipient.id), 'Explicit related root work must be inspectable for coordination.');
+    assert.ok(Array.isArray(family.tasks.find(item => item.id === recipient.id)?.progress));
+    assert.ok(!family.tasks.some(item => item.id === unrelated.id));
+    assert.ok(f.work.coordination(recipient.id).tasks.some(item => item.id === sender.id));
+    const send = (targetId = recipient.id) => f.work.admit(claim, { ...operation(), adapter: 'send_task_message', request: {
+      taskId: targetId, revision: f.work.task(targetId)!.revision, parentRevision: f.work.task(sender.id)!.revision,
+      message: 'UI candidate is ready; inspect its source and preserve your Markdown changes.' } }, randomUUID()).attempt;
+    const sent = send(), result = f.work.coordinate(claim, sent.id);
+    assert.equal(result.outcome, 'succeeded');
+    const messages = f.work.coordination(recipient.id).messages;
+    assert.equal(messages.length, 1); assert.equal(messages[0]?.fromTaskId, sender.id);
+    assert.equal(f.work.coordination(unrelated.id).messages.length, 0);
+    const wrong = send(unrelated.id); assert.throws(() => f.work.coordinate(claim, wrong.id), /family|related/);
+    f.work.observe({ ...outcome(wrong.id), outcome: 'failed' });
+    f.work.apply(command(f.work.task(recipient.id)!, 'pause'));
+    const paused = send(); assert.throws(() => f.work.coordinate(claim, paused.id), /paused/);
+    f.work.observe({ ...outcome(paused.id), outcome: 'failed' });
+    assert.equal(f.work.task(recipient.id)?.intent, 'pause');
+    f.work.apply({ kind: 'steer', taskId: unrelated.id, commandId: randomUUID(), revision: f.work.task(unrelated.id)!.revision, goal: 'Unrelated private work.' });
+    assert.ok(!f.work.coordination(sender.id).tasks.some(item => item.id === unrelated.id));
+  } finally { await f.close(); }
+});
+
+test('task progress does not show an old model failure as an ongoing retry', async () => {
+  const f = await fixture();
+  try {
+    const task = f.work.apply(start('Continue after a recovered model error.'))[0]!, claim = f.work.claim()!;
+    const first = f.work.admit(claim, { ...operation(), adapter: 'model' }, randomUUID()).attempt;
+    f.work.observe({ id: randomUUID(), attemptId: first.id, outcome: 'failed', released: true, retryAt: new Date(Date.now() + 60000).toISOString(), result: { text: '' } });
+    assert.ok(f.work.progress(task.id).some(item => item.state === 'retrying'));
+    const next = f.work.admit(claim, { ...operation(), adapter: 'model' }, randomUUID()).attempt;
+    f.work.observe({ ...outcome(next.id), result: { text: '' } });
+    assert.ok(!f.work.progress(task.id).some(item => item.state === 'retrying'), 'A later successful call supersedes the old retry indicator.');
+    const pending = f.work.admit(claim, { ...operation(), adapter: 'model' }, randomUUID()).attempt;
+    assert.ok(f.work.progress(task.id).some(item => item.state === 'active'));
+    f.work.apply(command(f.work.task(task.id)!, 'pause'));
+    assert.ok(!f.work.progress(task.id).some(item => item.state === 'active' || item.state === 'retrying'));
+    f.work.observe({ id: randomUUID(), attemptId: pending.id, outcome: 'cancelled', released: true, result: null });
+  } finally { await f.close(); }
+});
+
 test('sibling messages preserve ordered provenance, duplicate receipts and parent controls across restart', async () => {
   const f = await fixture();
   try {
