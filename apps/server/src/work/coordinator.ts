@@ -28,7 +28,7 @@ import { screenToolNames } from './screen.ts';
 import { toolkitToolNames } from '../toolkit/tools.ts';
 import { selfChangeToolNames } from '../self-change/tools.ts';
 import memoryReviewInstructions from '../../../../resources/prompts/memory-review.md';
-import { contextHistoryForModel, knowledgeForModel } from '../knowledge/presentation.ts';
+import { contextHistoryForModel, knowledgeForModel, knowledgeToolResultForModel } from '../knowledge/presentation.ts';
 import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
 import { retryableFailure, modelRetryDelay, unclassifiedConnectionFailure } from '../models/retry.ts';
 
@@ -430,7 +430,7 @@ export class WorkCoordinator extends EventEmitter {
           value = { error: persistenceDetail(error, 'Knowledge lookup failed.') };
           if (error instanceof Error && ['context_stale', 'conflict'].includes(error.message)) offerId = undefined;
         }
-        messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify(knowledgeForModel(value)) });
+        messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify(knowledgeToolResultForModel(proposal.name, value)) });
         await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages, ...(offerId ? { offerId } : {}) }); return;
       }
       const key = `tool:${state.modelAttemptId}:${proposal.id}`;

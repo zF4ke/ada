@@ -5,7 +5,7 @@ import missingTool from '../../../../resources/prompts/missing-tool.md';
 import instructions from '../../../../resources/prompts/conversation.md';
 import identity from '../../../../resources/prompts/identity.md';
 import { EventEmitter } from 'node:events';
-import { knowledgeForModel } from '../knowledge/presentation.ts';
+import { knowledgeForModel, knowledgeToolResultForModel } from '../knowledge/presentation.ts';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Persistence } from '../persistence.ts';
@@ -194,7 +194,7 @@ export class ConversationInterpreter extends EventEmitter {
           else if (tool.name === 'inspect_knowledge_evidence') value = await this.persistence.experience('evidence', tool.arguments.recordId as string);
           else if (tool.name === 'inspect_knowledge') value = await this.persistence.knowledge('inspectPassage', tool.arguments.recordId as string, tool.arguments.revisionId as string | undefined, tool.arguments.start as number | undefined, tool.arguments.end as number | undefined) ?? { unavailable: true };
           else throw new Error('The interpreter proposed an unavailable tool.');
-          messages.push({ role: 'tool', tool_call_id: tool.id, content: JSON.stringify(knowledgeForModel(value)) });
+          messages.push({ role: 'tool', tool_call_id: tool.id, content: JSON.stringify(knowledgeToolResultForModel(tool.name, value)) });
         }
         await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(), messages });
       }

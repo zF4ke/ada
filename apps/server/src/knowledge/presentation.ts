@@ -16,6 +16,11 @@ export function contextHistoryForModel(messages: ChatMessage[]): ChatMessage[] {
   });
 }
 
+/** An explicit range read already has its own inspection bound and next cursor. */
+export function knowledgeToolResultForModel(name: string, value: unknown): unknown {
+  return name === 'inspect_knowledge' ? value : knowledgeForModel(value);
+}
+
 /** Model context carries exact excerpts; canonical source bodies stay inspectable in persistence. */
 export function knowledgeForModel(value: unknown): unknown {
   const passages = new Map<string, KnowledgePassage[]>();

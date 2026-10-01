@@ -139,10 +139,10 @@ export class KnowledgeStore {
   private change(causeId: string) {
     return Number(this.db.prepare('INSERT INTO memory_change(change_id,cause_id,recorded_at) VALUES(?,?,?)').run(randomUUID(), causeId, new Date().toISOString()).lastInsertRowid);
   }
-  private publish(sequence: number, recordId: string, revisionId: string, review: boolean) {
+  private publish(sequence: number, recordId: string, revisionId: string, review: boolean, interrupt = true) {
     this.db.prepare('INSERT INTO knowledge_change_record VALUES(?,?,?)').run(sequence, recordId, revisionId);
     if (review) this.db.prepare("INSERT INTO knowledge_review(cause_sequence,record_id,revision_id,reason) VALUES(?,?,?,'new-material')").run(sequence, recordId, revisionId);
-    this.db.prepare(`INSERT OR IGNORE INTO knowledge_delivery(task_id,change_sequence) SELECT task_id,? FROM task WHERE status NOT IN ('completed','failed','stopped')`).run(sequence);
+    if (interrupt) this.db.prepare(`INSERT OR IGNORE INTO knowledge_delivery(task_id,change_sequence) SELECT task_id,? FROM task WHERE status NOT IN ('completed','failed','stopped')`).run(sequence);
     this.db.prepare(`WITH RECURSIVE affected(revision_id) AS (
       SELECT l.owner_revision_id FROM knowledge_link l JOIN knowledge_revision r ON r.revision_id=l.owner_revision_id
         WHERE l.target_record_id=? AND l.role IN ('derived_from','supports','challenges','qualifies','supersedes')
@@ -304,7 +304,11 @@ export class KnowledgeStore {
         VALUES(?,?,?,?,?,?,?,'current',?,?)`).run(revisionId, recordId, (this.db.prepare('SELECT coalesce(max(revision_number),0)+1 AS n FROM knowledge_revision WHERE record_id=?').get(recordId) as { n: number }).n, previous?.revisionId ?? null, sequence, this.payload(text, 'text/plain'), origin, now, JSON.stringify(metadata));
       this.db.prepare('UPDATE knowledge_record SET current_revision_id=? WHERE record_id=?').run(revisionId, recordId);
       if (source.external && !identity) this.db.prepare('INSERT INTO source_identity VALUES(?,?,?)').run(source.external.namespace, source.external.id, recordId);
-      this.publish(sequence, recordId, revisionId, source.origin !== 'owner');
+      // Fresh observations are passive evidence, often produced by another
+      // task's browser/tool. Retain and index them without cancelling every
+      // activation. Revisions, owner/import material and interpretations still
+      // create dispatch-review obligations; selected evidence is checked again.
+      this.publish(sequence, recordId, revisionId, source.origin !== 'owner', source.origin !== 'observation' || Boolean(previous));
       return [this.inspect(recordId)!];
     })[0]!;
   }

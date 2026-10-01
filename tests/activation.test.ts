@@ -21,6 +21,37 @@ function select(offer: KnowledgeOffer): KnowledgeDecision {
     exclusions: [], reviews: offer.changes.map(change => ({ sequence: change.sequence, disposition: 'irrelevant', reason: 'The fixture establishes that this change is unrelated.' })), gaps: [] };
 }
 
+test('new raw observations remain retrievable without interrupting other task dispatch', async () => {
+  const f = await fixture();
+  try {
+    const owner = source(f.store, 'Write the report using the existing totals.');
+    const claim = start(f.store);
+    const activation = f.store.context.accept(claim.taskId, select(f.store.context.offer(claim.taskId, claim.revision, { directIds: [owner.recordId], text: 'report' })));
+    const observed = f.store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: {
+      kind: 'source', origin: 'observation', text: 'An independent Markdown documentation page.', external: { namespace: `ada/browser/${randomUUID()}`, id: randomUUID() } } });
+    assert.doesNotThrow(() => f.store.context.assert(claim.taskId, activation.id), 'A newly observed page cannot invalidate another task\'s authority.');
+    assert.equal(f.store.knowledge.inspect(observed.recordId)?.revisionId, observed.revisionId);
+    assert.ok(f.store.search.query({ text: 'Markdown', directIds: [observed.recordId] }).guidance.some(item => item.record.recordId === observed.recordId));
+    const id = randomUUID();
+    f.store.work.admit(claim, { id: randomUUID(), adapter: 'fixture', effectKey: 'write', request: {}, resources: [], activationId: activation.id }, id);
+    f.store.work.markSent(claim, id);
+    source(f.store, 'Change the report before the next write.');
+    assert.throws(() => f.store.context.assert(claim.taskId, activation.id), /relevance review/);
+  } finally { await f.close(); }
+});
+
+test('revisions of selected observations still require review before dispatch', async () => {
+  const f = await fixture();
+  try {
+    const request = { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source' as const, origin: 'observation' as const,
+      text: 'Observed report totals are quarterly.', external: { namespace: 'fixture-observation', id: randomUUID() } } };
+    const original = f.store.knowledge.capture(request), claim = start(f.store);
+    const activation = f.store.context.accept(claim.taskId, select(f.store.context.offer(claim.taskId, claim.revision, { directIds: [original.recordId], text: 'report' })));
+    f.store.knowledge.capture({ ...request, id: randomUUID(), baseRevisionId: original.revisionId, source: { ...request.source, text: 'Observed report totals changed to annual.' } });
+    assert.throws(() => f.store.context.assert(claim.taskId, activation.id), /relevance review|changed/);
+  } finally { await f.close(); }
+});
+
 test('activation selection preserves original evidence, deduplicates its receipt and checks task ownership', async () => {
   const f = await fixture();
   try {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { contextHandoff, contextPressure } from '../apps/server/src/work/context.ts';
-import { contextHistoryForModel, knowledgeForModel } from '../apps/server/src/knowledge/presentation.ts';
+import { contextHistoryForModel, knowledgeForModel, knowledgeToolResultForModel } from '../apps/server/src/knowledge/presentation.ts';
 import type { ChatMessage } from '../apps/server/src/models/request.ts';
 import { sourceManifest } from '../apps/server/src/self-change/base.ts';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -93,6 +93,16 @@ test('passage projection keeps differing revisions, ranges and conflicting text'
   const input = [original, { ...original, revisionId: 'two' }, { ...original, start: 1 }, { ...original, text: 'two' }];
   const projected = knowledgeForModel(input);
   assert.deepEqual(projected, input);
+});
+
+test('explicit knowledge inspections retain their requested range rather than repeating preview paging', () => {
+  const text = 'Original inspected source. '.repeat(400);
+  const value = { recordId: 'record', revisionId: 'revision', kind: 'source', content: { kind: 'source', text: '' },
+    passages: [{ recordId: 'record', revisionId: 'revision', start: 5000, end: 5000 + text.length, text, totalLength: 30000, complete: false, offsetUnit: 'utf16' }], nextOffset: 5000 + text.length };
+  assert.equal(knowledgeToolResultForModel('inspect_knowledge', value), value);
+  const preview = knowledgeToolResultForModel('search_knowledge', value) as typeof value;
+  assert.ok(preview.passages[0]!.text.length < text.length);
+  assert.equal(value.passages[0]!.text, text);
 });
 
 test('source identity omits file inventory while verifying the complete sealed manifest', async () => {
