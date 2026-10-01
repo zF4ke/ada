@@ -31,16 +31,24 @@ export function knowledgeForModel(value: unknown): unknown {
     for (const child of Object.values(object)) collect(child);
   }
   collect(value);
-  function project(item: unknown): unknown {
+  const seenPassages = new Map<string, { text: string; location: string }>();
+  function project(item: unknown, location = '$'): unknown {
     if (!item || typeof item !== 'object') return item;
-    if (Array.isArray(item)) return item.map(project);
-    const object = item as Record<string, unknown>, content = object.content as Record<string, unknown> | undefined;
+    if (Array.isArray(item)) return item.map((child, index) => project(child, `${location}[${index}]`));
+    let object = item as Record<string, unknown>;
+    const content = object.content as Record<string, unknown> | undefined;
+    if (typeof object.recordId === 'string' && typeof object.revisionId === 'string' && typeof object.start === 'number' && typeof object.end === 'number' && typeof object.text === 'string') {
+      const key = JSON.stringify([object.recordId, object.revisionId, object.start, object.end]);
+      const previous = seenPassages.get(key);
+      if (previous?.text === object.text) return { ...object, text: '', textOmitted: true, textLocation: previous.location };
+      if (!previous) seenPassages.set(key, { text: object.text, location: `${location}.text` });
+    }
     const slices = typeof object.revisionId === 'string' ? passages.get(object.revisionId) : undefined;
     if (object.kind === 'source' && content?.kind === 'source' && typeof content.text === 'string' && content.text.length > 6000 && slices?.length) {
-      return { ...object, content: { ...content, text: '' }, sourceTextOmitted: true, passages: slices,
+      object = { ...object, content: { ...content, text: '' }, sourceTextOmitted: true, passages: slices,
         sourceInspection: { recordId: object.recordId, revisionId: object.revisionId, totalLength: content.text.length, offsetUnit: 'utf16' } };
     }
-    return Object.fromEntries(Object.entries(object).map(([key, child]) => [key, project(child)]));
+    return Object.fromEntries(Object.entries(object).map(([key, child]) => [key, project(child, `${location}.${key}`)]));
   }
   return project(value);
 }

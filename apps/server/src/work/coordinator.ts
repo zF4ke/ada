@@ -315,7 +315,7 @@ export class WorkCoordinator extends EventEmitter {
         if (await checkReviewBudget()) return;
         const eligibleAt = Date.parse(attempt.retryAt!);
         while (Date.now() < eligibleAt) await delay(Math.min(60_000, eligibleAt - Date.now()), undefined, { signal });
-        if (result && (result.status === 'complete' || result.failure?.toolFailure || ['codex_response', 'invalid_tool'].includes(result.failure?.code ?? ''))) {
+        if (result && (result.status === 'complete' || result.failure?.toolFailure || ['codex_response', 'invalid_tool', 'codex_input_limit'].includes(result.failure?.code ?? ''))) {
           await this.advance(claim, 'ready', { ...state, step: randomUUID(), modelFailures: (state.modelFailures ?? 0) + 1,
             modelCorrection: { code: result.failure?.code ?? 'missing_tool', ...(result.failure?.toolFailure ? { diagnostic: result.failure.toolFailure } : {}) } });
           return;

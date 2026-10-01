@@ -143,6 +143,20 @@ if(m.method==='config/read') reply(m,{config:{}});
 if(m.method==='thread/start') reply(m,{thread:{id:'thread',ephemeral:m.params.ephemeral,path:null},model:'gpt-6-astra',modelProvider:'openai',sandbox:{type:'readOnly'}});
 `;
 
+test('Codex input-length rejection requests rebuilt context without leaking provider detail', async () => {
+  const f = await fixture(ready + `if(m.method==='turn/start') send({id:m.id,error:{code:-32602,message:'Invalid input length. PRIVATE_PROVIDER_DETAIL'}});`);
+  try {
+    await f.client.initialize();
+    const adapter = new CodexProposals(f.directory, async () => f.client);
+    await assert.rejects(async () => {
+      for await (const _event of adapter.chat({ messages: [{ role: 'user', content: 'Fixture' }] }, new AbortController().signal)) {}
+    }, (error: unknown) => {
+      const value = error as { code: string; retryable: boolean; message: string };
+      return value.code === 'codex_input_limit' && value.retryable && !value.message.includes('PRIVATE_PROVIDER_DETAIL');
+    });
+  } finally { await f.close(); }
+});
+
 test('Codex accepts a corrected proposal after rejecting invalid arguments in the same turn', async () => {
   const f = await fixture(ready + `
 if(m.method==='turn/start') {

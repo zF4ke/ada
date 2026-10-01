@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { contextHandoff, contextPressure } from '../apps/server/src/work/context.ts';
-import { contextHistoryForModel } from '../apps/server/src/knowledge/presentation.ts';
+import { contextHistoryForModel, knowledgeForModel } from '../apps/server/src/knowledge/presentation.ts';
 import type { ChatMessage } from '../apps/server/src/models/request.ts';
 
 test('context pressure uses route capacity and measured usage without inventing unknown capacity', () => {
@@ -41,4 +41,25 @@ test('selection history carries exact receipts without duplicating current sourc
   assert.deepEqual(receipt.records, [{ recordId: 'source', revisionId: 'revision' }]);
   assert.equal(receipt.decision.reviews[0].disposition, 'uncertain'); assert.equal(receipt.ready, true);
   assert.equal(projected[2], original[2]); assert.ok(JSON.stringify(projected).length < before.length / 20);
+});
+
+test('overlapping offers carry each exact passage once without changing retained evidence', () => {
+  const passage = { recordId: 'source', revisionId: 'revision', start: 0, end: 100000, text: 'Original 😀 evidence. '.repeat(5000) };
+  const record = { kind: 'source', recordId: 'source', revisionId: 'revision', content: { kind: 'source', text: passage.text }, passages: [passage] };
+  const input = { offer: { candidates: [{ record, passages: [passage] }], previous: { records: [record], evidence: [record], passages: [passage] } } };
+  const retained = JSON.stringify(input), projected = knowledgeForModel(input), serialized = JSON.stringify(projected);
+  assert.equal(JSON.stringify(input), retained);
+  assert.ok(serialized.length < retained.length / 4, 'Repeated candidate/previous/evidence passages must not overflow the route input.');
+  const result = projected as typeof input;
+  assert.equal(result.offer.candidates[0]!.record.passages[0]!.text, passage.text);
+  assert.equal(result.offer.previous.passages[0]!.text, '');
+  assert.ok(serialized.includes('textLocation'));
+  assert.equal(result.offer.previous.passages[0]!.revisionId, passage.revisionId);
+});
+
+test('passage projection keeps differing revisions, ranges and conflicting text', () => {
+  const original = { recordId: 'source', revisionId: 'one', start: 0, end: 3, text: 'one' };
+  const input = [original, { ...original, revisionId: 'two' }, { ...original, start: 1 }, { ...original, text: 'two' }];
+  const projected = knowledgeForModel(input);
+  assert.deepEqual(projected, input);
 });

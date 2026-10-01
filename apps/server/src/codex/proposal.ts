@@ -3,7 +3,7 @@ import { mkdir, writeFile, unlink, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import instructions from '../../../../resources/prompts/codex-proposal.md';
-import { launchCodex, type CodexClient } from './client.ts';
+import { launchCodex, CodexRpcError, type CodexClient } from './client.ts';
 import { CodexSession, CodexToolRejection, type CodexInput } from './session.ts';
 import { ModelError, ToolProposalError } from '../models/json.ts';
 import { codexTurnError } from './errors.ts';
@@ -91,7 +91,12 @@ export class CodexProposals {
       signal.throwIfAborted();
       // Stable definitions precede history and clock-bearing data so they share a cacheable prefix.
       const turn = await session.run([{ type: 'text', text: JSON.stringify({ tools: request.tools ?? [], ...(request.toolChoice ? { toolChoice: request.toolChoice } : {}), messages }) }, ...images], request.effort ?? 'medium')
-        .catch(error => { if (!signal.aborted && error instanceof Error && /Codex disconnected/.test(error.message)) throw new ModelError('codex_disconnected', 'Codex disconnected before the response completed. Ada will retry.', true); throw error; });
+        .catch(error => {
+          if (!signal.aborted && error instanceof CodexRpcError && error.code === -32602 && /input.*length|length.*input/i.test(error.detail ?? ''))
+            throw new ModelError('codex_input_limit', 'Codex rejected the request input length. Rebuild a smaller context from retained evidence.', true);
+          if (!signal.aborted && error instanceof Error && /Codex disconnected/.test(error.message)) throw new ModelError('codex_disconnected', 'Codex disconnected before the response completed. Ada will retry.', true);
+          throw error;
+        });
       if (turn.contextWindow) this.observedCapacity(turn.contextWindow, model);
       yield { kind: 'usage', usage: { inputTokens: turn.usage.inputTokens, outputTokens: turn.usage.outputTokens, cost: null, accounting: 'unknown', billing: 'subscription' } };
       signal.throwIfAborted();
