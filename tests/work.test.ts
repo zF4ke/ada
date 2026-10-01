@@ -536,3 +536,21 @@ test('startup recovers only an unclassified connection wait, preserving auth, qu
     } finally { await f.close(); }
   }
 });
+
+test('startup recovers only interrupted inference waits, preserving questions, pause and stop', async () => {
+  for (const mode of ['restart', 'other', 'question', 'pause', 'stop']) {
+    const f = await fixture();
+    try {
+      const task = f.work.apply(start('Continue after restarting the server'))[0]!, claim = f.work.claim()!;
+      const error = 'The server restarted during this attempt. Output and known usage are retained.';
+      const attempt = f.work.admit(claim, { ...operation(), adapter: 'model', effectKey: 'model:restart' }, randomUUID()).attempt;
+      f.work.observe({ id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
+        result: { status: 'interrupted', error: mode === 'other' ? 'Interrupted by owner.' : error, startedAt: new Date().toISOString() } });
+      f.work.advance(claim, 'waiting', { stage: 'model', step: 'restart', blocked: true,
+        ...(mode === 'question' ? { ownerQuestion: 'Which target?' } : {}) }, error);
+      if (mode === 'pause' || mode === 'stop') f.work.apply(command(f.work.task(task.id)!, mode));
+      assert.equal(f.work.recoverRateLimits(), mode === 'restart' ? 1 : 0);
+      assert.equal(f.work.task(task.id)?.status, mode === 'restart' ? 'ready' : mode === 'stop' ? 'stopped' : 'waiting');
+    } finally { await f.close(); }
+  }
+});

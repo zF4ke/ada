@@ -211,6 +211,26 @@ test('simultaneous desktop starts share one OS-owned standalone coordinator', as
   }
 });
 
+test('desktop allows a selected code runtime to finish cold startup beyond eight seconds', { timeout: 20000 }, async () => {
+  const directory = await temporary(), entry = join(directory, 'delayed-server.cjs');
+  let serverPid: number | undefined;
+  try {
+    await mkdir(join(directory, 'runtime-releases'));
+    await writeFile(join(directory, 'runtime-releases', 'active.json'), JSON.stringify({ version: 1, current: { id: randomUUID(), hash: 'a'.repeat(64) }, previous: null }));
+    await writeFile(entry, `const {createServer}=require('node:http'); const {writeFileSync}=require('node:fs'); const {join}=require('node:path');
+      writeFileSync(join(process.argv[2],'fixture.pid'),String(process.pid));
+      setTimeout(()=>{ const server=createServer((req,res)=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify({instanceId:'delayed'}));});
+      server.listen(0,'127.0.0.1',()=>writeFileSync(join(process.argv[2],'connection.json'),JSON.stringify({version:1,port:server.address().port,token:'a'.repeat(64),instanceId:'delayed',pid:process.pid}))); },8500);`);
+    const connection = await ensureServer(directory, process.execPath, entry);
+    serverPid = connection.pid;
+    assert.equal(connection.instanceId, 'delayed');
+  } finally {
+    serverPid ??= Number(await readFile(join(directory, 'fixture.pid'), 'utf8').catch(() => '0'));
+    if (serverPid) process.kill(serverPid);
+    await removeTemporary(directory);
+  }
+});
+
 test('failed draft persistence blocks flush, and later successful writes preserve that draft', async () => {
   const directory = await temporary();
   const path = join(directory, 'input.json');

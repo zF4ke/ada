@@ -6,7 +6,7 @@ import { validateDelegation } from './delegation.ts';
 import Ajv from 'ajv';
 import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
 import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
-import { modelRetryDelay, unclassifiedConnectionFailure } from '../models/retry.ts';
+import { modelRetryDelay, unclassifiedConnectionFailure, restartedInference } from '../models/retry.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { toolkitTools } from '../toolkit/tools.ts';
 import { readTaskHistory, type HistoryQuery } from './history.ts';
@@ -576,7 +576,7 @@ export class WorkStore {
           state.ownerQuestion || this.hasUnreleased(task.id) || this.db.prepare('SELECT 1 FROM control_hold WHERE task_id=?').get(task.id)) continue;
         const attempt = this.operation(task.id, `model:${state.step}`), result = attempt?.result as ModelAttempt | null;
         if (!attempt || attempt.adapter !== 'model' || attempt.outcome !== 'failed' || !result ||
-          result.failure?.code !== 'rate_limited' && !(unclassifiedConnectionFailure(result) && task.waitReason === result.error)) continue;
+          result.failure?.code !== 'rate_limited' && !((unclassifiedConnectionFailure(result) || restartedInference(result)) && task.waitReason === result.error)) continue;
         const retryAt = attempt.retryAt ?? new Date(Math.max(Date.now(), Date.parse(result.endedAt ?? result.startedAt) + modelRetryDelay(result.failure, 500))).toISOString();
         this.db.prepare('UPDATE operation_attempt SET retry_at=? WHERE attempt_id=?').run(retryAt, attempt.id);
         this.change(task, 'task.availability-recovered', { status: 'ready', waitReason: null, continuation: { ...state, blocked: false } });

@@ -1162,3 +1162,28 @@ test('an unclassified transport failure retries the same task instead of requiri
     assert.deepEqual(f.faults, []);
   } finally { await f.close(); }
 });
+
+test('restart reconciles interrupted model inference and Ada continues without replaying partial tools', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada coordinator restart '));
+  const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
+  let calls = 0;
+  const work = new WorkCoordinator(persistence, {
+    async invoke(raw: unknown) { calls++; return response(raw as Invocation, [proposal('finish_task', { summary: 'Continued after restart.', files: [], evidence: [] })]); },
+    async attempt(id: string) { return persistence.modelAttempt(id); }, cancel() {},
+  }, new LocalTools(directory), 1, () => 1);
+  try {
+    const task = (await persistence.work('apply', start('Continue the retained task')))[0]!, claim = (await persistence.work('claim'))!;
+    await persistence.work('advance', claim, 'ready', { version: 1, stage: 'model', step: 'restart', messages: [] }, null);
+    const active = (await persistence.work('claim'))!;
+    const attempt = (await persistence.work('admit', active, { id: randomUUID(), effectKey: 'model:restart', adapter: 'model', request: {}, resources: [] }, randomUUID())).attempt;
+    await persistence.work('markSent', active, attempt.id);
+    await persistence.beginModelAttempt({ id: attempt.id, model: 'fixture', startedAt: new Date().toISOString(), status: 'running', text: 'Partial retained evidence',
+      usage: { inputTokens: 10, outputTokens: 2, cost: null, accounting: 'unknown' }, tools: [proposal('run_shell', { command: 'must not execute' })] }, attempt.id);
+    await persistence.recoverModelAttempts();
+    await work.initialize();
+    await until(async () => (await persistence.work('task', task.id))?.status === 'completed');
+    assert.equal(calls, 1); assert.equal((await persistence.work('task', task.id))?.intent, 'run');
+    assert.equal((await persistence.modelAttempt(attempt.id))?.text, 'Partial retained evidence');
+    assert.equal((await persistence.work('attempts', task.id)).filter(item => item.adapter === 'run_shell').length, 0);
+  } finally { await work.close(); await persistence.close(); await rm(directory, { recursive: true, force: true }); }
+});

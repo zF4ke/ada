@@ -91,7 +91,15 @@ export class ChangeCandidates {
     try { await this.git(repository, ['cat-file', '-e', `${baselineCommit}^{commit}`], signal, authorize); }
     catch (error) {
       if (error instanceof ChangeExecutionError && !error.released || signal.aborted) throw error;
-      throw new Error(`The running source commit ${baselineCommit} is missing from this checkout. Fetch that commit before preparing the change; do not substitute an older branch.`);
+      const managed = await realpath(join(this.directory, 'development', 'checkout')).catch(() => null);
+      if (!managed || managed.toLowerCase() !== repository.toLowerCase()) {
+        throw new Error(`The running source commit ${baselineCommit} is missing from this checkout. Fetch that commit before preparing the change; do not substitute an older branch.`);
+      }
+      // An adopted release can change after the task read its self-change contract.
+      // Import the verified bundled history without moving retained HEAD or branches.
+      const { ensureDevelopment } = await import('./development.ts');
+      await ensureDevelopment(this.directory, this.processes, signal, authorize);
+      await this.git(repository, ['cat-file', '-e', `${baselineCommit}^{commit}`], signal, authorize);
     }
     const workspace = resolve(this.directory, 'workspaces', taskId, 'changes', id);
     const evaluator = await new WorkspaceFiles(join(this.directory, 'workspaces', taskId)).verifiedBytes(input.evaluator.path, input.evaluator.hash, signal);

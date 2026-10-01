@@ -290,7 +290,7 @@ export class ConversationStore {
     if (this.database.prepare("UPDATE model_attempt SET value=json_set(value,'$.billingReviewedAt',?) WHERE attempt_id=? AND json_extract(value,'$.endedAt') IS NOT NULL AND json_extract(value,'$.usage.cost')>0").run(new Date().toISOString(), id).changes !== 1) throw new Error('The charged attempt is not ready for review.');
   }
   recoverModelAttempts() {
-    this.database.prepare(`UPDATE model_attempt SET value=json_set(value,'$.status','interrupted','$.error','The server restarted during this attempt. Output and known usage are retained.','$.endedAt',?)
+    this.database.prepare(`UPDATE model_attempt SET value=json_set(value,'$.status','interrupted','$.error','The server restarted during this attempt. Output and known usage are retained.','$.failure',json('{"code":"server_restarted","retryable":true}'),'$.endedAt',?)
         WHERE json_extract(value,'$.status')='running'`).run(new Date().toISOString());
     this.database.prepare(`UPDATE model_attempt SET value=json_set(value,'$.endedAt',?)
       WHERE json_extract(value,'$.status')<>'running' AND json_extract(value,'$.endedAt') IS NULL`).run(new Date().toISOString());

@@ -111,6 +111,39 @@ async function fixture(script = evaluator) {
   } };
 }
 
+test('managed self-change imports an updated bundled commit without resetting retained work', async () => {
+  const f = await fixture();
+  const managed = join(f.directory, 'development', 'checkout');
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, windowsHide: true, stdio: 'pipe', encoding: 'utf8' }).trim();
+  class FixtureGit extends WindowsProcess {
+    override async run(request: ProcessRequest, signal: AbortSignal, authorize: () => Promise<boolean>) {
+      signal.throwIfAborted(); assert.ok(await authorize());
+      const stdout = git(request.cwd, ...request.arguments);
+      return { outcome: 'exited' as const, started: true, released: true, exitCode: 0, stdout, stderr: '', outputBytes: Buffer.byteLength(stdout), truncated: false };
+    }
+  }
+  try {
+    await mkdir(dirname(managed), { recursive: true }); git(f.directory, 'clone', '--no-local', f.repository, managed);
+    const custom = join(f.directory, 'custom'); git(f.directory, 'clone', '--no-local', f.repository, custom);
+    const before = git(managed, 'rev-parse', 'HEAD');
+    git(managed, 'checkout', '-b', 'retained-owner-work');
+    await writeFile(join(f.repository, 'value.txt'), '2'); git(f.repository, 'add', '.');
+    git(f.repository, '-c', 'user.name=Ada fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Updated installed source');
+    const updated = git(f.repository, 'rev-parse', 'HEAD'), development = join(f.directory, 'app', 'resources', 'development');
+    execFileSync(process.execPath, [resolve('scripts/bundle-source.mjs'), f.repository, updated, join(development, 'source')], { windowsHide: true, stdio: 'pipe' });
+    await mkdir(join(development, 'toolchain')); await mkdir(join(f.directory, 'development', 'toolchain'));
+    await writeFile(join(development, 'toolchain.json'), JSON.stringify({ version: 1, node: process.version, bytes: 0, files: [] }));
+    const candidates = new ChangeCandidates(f.directory, new FixtureGit(), updated);
+    await assert.rejects(candidates.create(f.taskId, randomUUID(), { ...f.input, repository: custom }, signal, authorize), /missing from this checkout/);
+    const prepared = await candidates.create(f.taskId, randomUUID(), { ...f.input, repository: managed }, signal, authorize);
+    assert.equal(prepared.proposal.baselineCommit, updated);
+    assert.equal(git(managed, 'rev-parse', 'HEAD'), before);
+    assert.equal(git(managed, 'branch', '--show-current'), 'retained-owner-work');
+    assert.equal(await readFile(join(managed, 'value.txt'), 'utf8'), '1');
+    assert.equal(await readFile(join(prepared.baseline, 'value.txt'), 'utf8'), '2');
+  } finally { await f.close(); }
+});
+
 test('self-change uses separate worktrees and retains baseline failures, candidate evidence, and later regressions', async () => {
   const f = await fixture();
   try {

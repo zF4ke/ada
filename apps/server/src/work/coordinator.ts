@@ -30,7 +30,7 @@ import { selfChangeToolNames } from '../self-change/tools.ts';
 import memoryReviewInstructions from '../../../../resources/prompts/memory-review.md';
 import { contextHistoryForModel, knowledgeForModel, knowledgeToolResultForModel } from '../knowledge/presentation.ts';
 import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
-import { retryableFailure, modelRetryDelay, unclassifiedConnectionFailure } from '../models/retry.ts';
+import { retryableFailure, modelRetryDelay, unclassifiedConnectionFailure, restartedInference } from '../models/retry.ts';
 
 type Continuation = {
   version: 1; step: string; stage: 'model' | 'tools'; messages: ChatMessage[];
@@ -50,6 +50,7 @@ type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick
 
 export function retryableModelResult(result: ModelAttempt) {
   if (result.status === 'complete') return !result.tools?.length;
+  if (restartedInference(result)) return true;
   return result.status === 'failed' && (unclassifiedConnectionFailure(result) || retryableFailure(result.failure) || Boolean(result.failure?.toolFailure) ||
     ['codex_response', 'connection_lost', 'incomplete_stream', 'codex_disconnected', 'invalid_tool', 'invalid_stream'].includes(result.failure?.code ?? ''));
 }
