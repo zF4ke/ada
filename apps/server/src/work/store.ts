@@ -19,6 +19,17 @@ const conflict = (message: string): never => { throw new CommandError('conflict'
 const uuid = (id: string) => typeof id === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id);
 const terminal = (task: Task) => ['completed', 'failed', 'stopped'].includes(task.status);
 const validateDirectToolkit = new Ajv({ strict: false }).compile(toolkitTools.find(tool => tool.function.name === 'toolkit_action')!.function.parameters);
+function steeredContinuation(task: Task, goal: string) {
+  const prior = task.continuation as { version?: number; stage?: string; step?: string; messages?: { role: string; tool_calls?: unknown[] }[]; coordinationCursor?: number } | null;
+  if (prior?.version !== 1 || !Array.isArray(prior.messages) || !['model', 'tools'].includes(prior.stage ?? '')) return null;
+  // The last tools-stage message proposes effects which the new goal supersedes.
+  // Their committed or in-flight outcomes stay in the journal for inspection.
+  const last = prior.messages.at(-1);
+  const messages = prior.stage === 'tools' && last?.role === 'assistant' && last.tool_calls?.length ? prior.messages.slice(0, -1) : prior.messages;
+  return { version: 1, step: randomUUID(), stage: 'model', messages: [...messages, { role: 'user', content: JSON.stringify({ ownerSteering: { goal },
+    priorExecution: { supersededStep: prior.step, evidenceTool: 'read_task_history', retained: true } }) }],
+    ...(prior.coordinationCursor === undefined ? {} : { coordinationCursor: prior.coordinationCursor }) };
+}
 const taskQuery = `SELECT task_id AS id,parent_task_id AS parentId,source_command_id AS sourceCommandId,
   goal,model,intent,status,revision,continuation,worker_generation AS generation,wait_reason AS waitReason,
   created_at AS createdAt,updated_at AS updatedAt,purpose FROM task`;
@@ -137,7 +148,7 @@ export class WorkStore {
           if (task.intent !== 'run') conflict('Resume the task explicitly before steering it.');
           if (command.dependencies) this.dependencies(task.id, command.dependencies);
           changed.push(this.change(this.requireTask(task.id), 'task.steered', {
-            goal: command.goal, continuation: null, generation: null,
+            goal: command.goal, continuation: steeredContinuation(task, command.goal), generation: null,
             status: this.hasUnreleased(task.id) ? 'recovering' : 'ready', waitReason: null,
           }));
         } else if (command.kind === 'resume') {

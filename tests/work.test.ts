@@ -267,6 +267,25 @@ test('steering invalidates in-flight work and the continuation waits for every o
   } finally { await f.close(); }
 });
 
+for (const stage of ['model', 'tools']) test(`steering retains completed observations and supersedes pending ${stage} work`, async () => {
+  const f = await fixture();
+  try {
+    const task = f.work.apply(start('Improve the app.'))[0]!, claim = f.work.claim()!;
+    const messages = [{ role: 'assistant', content: 'Earlier checked result.' }, { role: 'user', content: 'Keep source ownership.' }];
+    const pending = { role: 'assistant', content: null, tool_calls: [{ id: 'pending-call', type: 'function', function: { name: 'write_file', arguments: '{}' } }] };
+    const state = { version: 1, step: randomUUID(), stage, messages: stage === 'tools' ? [...messages, pending] : messages,
+      offerId: 'old-offer', proposals: [{ id: 'pending-call', name: 'write_file', arguments: {} }], blocked: true, ownerQuestion: 'Old question', coordinationCursor: 12 };
+    const ready = f.work.advance(claim, 'ready', state, null);
+    const steered = f.work.apply({ kind: 'steer', commandId: randomUUID(), taskId: task.id, revision: ready.revision, goal: 'Also improve speed.' })[0]!;
+    const continued = steered.continuation as typeof state;
+    assert.ok(continued, 'Routine steering must not erase all working observations.');
+    assert.deepEqual(continued.messages.slice(0, 2), messages);
+    assert.equal(continued.messages.length, 3); assert.equal(continued.stage, 'model'); assert.notEqual(continued.step, state.step);
+    assert.equal(continued.offerId, undefined); assert.equal(continued.proposals, undefined); assert.equal(continued.ownerQuestion, undefined);
+    assert.equal(continued.coordinationCursor, 12); assert.equal(steered.intent, 'run');
+  } finally { await f.close(); }
+});
+
 test('dependency cycles roll back, holds block dispatch, and stale commands cannot overwrite revisions', async () => {
   const f = await fixture();
   try {

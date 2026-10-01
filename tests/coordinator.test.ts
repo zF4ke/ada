@@ -362,6 +362,33 @@ test('runtime suspension yields a retry backoff without pausing the task or retr
   } finally { clearTimeout(timer); await f.close(); }
 });
 
+test('owner steering keeps checked observations available to the next model turn', async () => {
+  let calls = 0;
+  const f = await fixture(async request => {
+    calls++;
+    if (calls === 1) return response(request, [proposal('read_file', { path: 'checked.txt' })]);
+    if (calls === 2) return response(request, [proposal('ask_owner', { question: 'Which layout?', mode: 'text' })]);
+    assert.equal(request.messages[1]!.content, 'Also improve speed.');
+    const observed = request.messages.filter(message => message.role === 'tool').map(message => JSON.parse(String(message.content)))
+      .find(value => value.result?.text === 'The earlier observation was checked.');
+    assert.ok(observed, 'Steering must not require repeating the completed read.');
+    assert.ok(request.messages.some(message => String(message.content).includes('ownerSteering')));
+    return response(request, [proposal('finish_task', { summary: 'Used the retained check for the updated goal.', evidence: [observed.operationId], files: [] })]);
+  });
+  try {
+    const command = start('Improve the layout.');
+    await mkdir(join(f.directory, 'workspaces', command.taskId), { recursive: true });
+    await writeFile(join(f.directory, 'workspaces', command.taskId, 'checked.txt'), 'The earlier observation was checked.');
+    await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting');
+    const task = (await f.persistence.work('task', command.taskId))!;
+    await f.work.command({ kind: 'steer', commandId: randomUUID(), taskId: task.id, revision: task.revision, goal: 'Also improve speed.' });
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.equal(calls, 3); assert.equal((await f.persistence.work('attempts', task.id)).filter(attempt => attempt.adapter === 'read_file').length, 1);
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
 test('a task creates a verified checkpoint through admission and cites its committed operation', async () => {
   const f = await fixture(async request => {
     const previous = lastTool(request);
