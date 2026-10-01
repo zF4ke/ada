@@ -1,27 +1,42 @@
-import { cp, mkdir, readFile, writeFile, rm, stat } from 'node:fs/promises';
+import { cp, mkdir, readFile, writeFile, rm, rename } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join, dirname, resolve } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { bundleSource, inventory } from './bundle-source.mjs';
 
 const run = promisify(execFile);
 const git = { url: 'https://github.com/git-for-windows/git/releases/download/v2.56.0.windows.1/MinGit-2.56.0-64-bit.zip',
   hash: '064b440ff870ed5198527e8f3a92cdf5bd2fd0fedf5e718af95e3fdaddeff718', bytes: 39602073 };
 
+export async function verifiedDownload(spec, target, retained = [], download = fetch) {
+  const valid = bytes => bytes.length === spec.bytes && createHash('sha256').update(bytes).digest('hex') === spec.hash;
+  const publish = async bytes => {
+    await mkdir(dirname(target), { recursive: true });
+    const temporary = `${target}.${randomUUID()}.tmp`;
+    try { await writeFile(temporary, bytes, { flag: 'wx' }); await rename(temporary, target); }
+    finally { await rm(temporary, { force: true }); }
+    return bytes;
+  };
+  for (const path of [target, ...retained]) {
+    const bytes = await readFile(path).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+    if (bytes && valid(bytes)) return path === target ? bytes : publish(bytes);
+  }
+  const response = await download(spec.url, { signal: AbortSignal.timeout(60_000) });
+  if (!response.ok) throw new Error(`Git download failed: HTTP ${response.status}`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (!valid(bytes)) throw new Error('Git download differs from the official release digest.');
+  return publish(bytes);
+}
+
 export async function bundleDevelopment(app) {
   const folder = join(app, 'resources/development'); await mkdir(folder, { recursive: true });
   const commit = (await run('git', ['rev-parse', 'HEAD'], { windowsHide: true })).stdout.trim();
   await bundleSource(process.cwd(), commit, join(folder, 'source'), { allowDirty: true });
-  const cache = resolve('artifacts/development'), zip = join(cache, 'mingit.zip'); await mkdir(cache, { recursive: true });
-  if (!await stat(zip).then(() => true, () => false)) {
-    const response = await fetch(git.url); if (!response.ok) throw new Error(`Git download failed: HTTP ${response.status}`);
-    await writeFile(zip, Buffer.from(await response.arrayBuffer()));
-  }
-  const bytes = await readFile(zip);
-  if (bytes.length !== git.bytes || createHash('sha256').update(bytes).digest('hex') !== git.hash) {
-    await rm(zip, { force: true }); throw new Error('Git download differs from the official release digest.');
-  }
+  const cache = resolve('artifacts/development'); await mkdir(cache, { recursive: true });
+  const data = process.env.ADA_DATA_DIR ?? (process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Ada') : null);
+  const zip = data ? join(data, 'development', 'downloads', `${git.hash}.zip`) : join(cache, 'mingit.zip');
+  await verifiedDownload(git, zip, [join(cache, 'mingit.zip'), ...(data ? [join(data, 'app/resources/development/mingit.zip')] : [])]);
   const tools = join(cache, 'toolchain'); await rm(tools, { recursive: true, force: true }); await mkdir(tools, { recursive: true });
   const literal = value => `'${value.replaceAll("'", "''")}'`;
   const extract = `Expand-Archive -LiteralPath ${literal(zip)} -DestinationPath ${literal(join(tools, 'git'))}`;
