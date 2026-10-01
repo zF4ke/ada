@@ -25,12 +25,18 @@ export function knowledgeForModel(value: unknown): unknown {
     const object = item as Record<string, unknown>;
     if (Array.isArray(object.passages)) for (const passage of object.passages as KnowledgePassage[]) {
       const existing = passages.get(passage.revisionId) ?? [];
-      if (!existing.some(prior => prior.start === passage.start && prior.end === passage.end)) existing.push(passage);
+      if (!existing.some(prior => prior.recordId === passage.recordId && prior.start === passage.start && prior.end === passage.end && prior.text === passage.text)) existing.push(passage);
       passages.set(passage.revisionId, existing);
     }
     for (const child of Object.values(object)) collect(child);
   }
   collect(value);
+  // Retrieval can supply several long matching spans per source. Repeating those
+  // spans on every turn must not consume the capacity needed for actual work.
+  // Originals and authority checks stay in persistence; this is only a preview.
+  const distinctPassages = new Set([...passages.values()].flat().map(passage =>
+    JSON.stringify([passage.recordId, passage.revisionId, passage.start, passage.end, passage.text])));
+  const passageLimit = Math.max(1, Math.min(4000, Math.floor(64000 / Math.max(1, distinctPassages.size))));
   const seenPassages = new Map<string, { text: string; location: string }>();
   function project(item: unknown, location = '$'): unknown {
     if (!item || typeof item !== 'object') return item;
@@ -42,9 +48,17 @@ export function knowledgeForModel(value: unknown): unknown {
       const previous = seenPassages.get(key);
       if (previous?.text === object.text) return { ...object, text: '', textOmitted: true, textLocation: previous.location };
       if (!previous) seenPassages.set(key, { text: object.text, location: `${location}.text` });
+      if (object.text.length > passageLimit) {
+        let length = passageLimit;
+        if (/[\uD800-\uDBFF]/.test(object.text[length - 1]!) && /[\uDC00-\uDFFF]/.test(object.text[length]!)) length--;
+        const end = object.start + length;
+        return { ...object, text: object.text.slice(0, length), end, complete: false, previewTruncated: true,
+          originalEnd: object.end, nextOffset: end,
+          sourceInspection: { recordId: object.recordId, revisionId: object.revisionId, start: end, end: object.end, offsetUnit: 'utf16' } };
+      }
     }
     const slices = typeof object.revisionId === 'string' ? passages.get(object.revisionId) : undefined;
-    if (object.kind === 'source' && content?.kind === 'source' && typeof content.text === 'string' && content.text.length > 6000 && slices?.length) {
+    if (object.kind === 'source' && content?.kind === 'source' && typeof content.text === 'string' && content.text.length > passageLimit && slices?.length) {
       object = { ...object, content: { ...content, text: '' }, sourceTextOmitted: true, passages: slices,
         sourceInspection: { recordId: object.recordId, revisionId: object.revisionId, totalLength: content.text.length, offsetUnit: 'utf16' } };
     }

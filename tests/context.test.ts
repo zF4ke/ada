@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import { contextHandoff, contextPressure } from '../apps/server/src/work/context.ts';
 import { contextHistoryForModel, knowledgeForModel } from '../apps/server/src/knowledge/presentation.ts';
 import type { ChatMessage } from '../apps/server/src/models/request.ts';
+import { sourceManifest } from '../apps/server/src/self-change/base.ts';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 
 test('context pressure uses route capacity and measured usage without inventing unknown capacity', () => {
   const request = { messages: [{ role: 'user' as const, content: 'x'.repeat(20000) }], tools: [] };
@@ -51,10 +56,36 @@ test('overlapping offers carry each exact passage once without changing retained
   assert.equal(JSON.stringify(input), retained);
   assert.ok(serialized.length < retained.length / 4, 'Repeated candidate/previous/evidence passages must not overflow the route input.');
   const result = projected as typeof input;
-  assert.equal(result.offer.candidates[0]!.record.passages[0]!.text, passage.text);
+  const excerpt = result.offer.candidates[0]!.record.passages[0]!;
+  assert.equal(excerpt.text, passage.text.slice(excerpt.start, excerpt.end));
+  assert.ok(excerpt.text.length <= 4000);
   assert.equal(result.offer.previous.passages[0]!.text, '');
   assert.ok(serialized.includes('textLocation'));
   assert.equal(result.offer.previous.passages[0]!.revisionId, passage.revisionId);
+});
+
+test('large retained knowledge leaves room for task execution instead of repeated compaction', () => {
+  const records = Array.from({ length: 24 }, (_, index) => {
+    const text = `Evidence ${index}: ${'Original 😀 source. '.repeat(2000)}`;
+    const passage = { recordId: `record-${index}`, revisionId: `revision-${index}`, start: 0, end: text.length, text, totalLength: text.length, complete: true, offsetUnit: 'utf16' as const };
+    return { recordId: passage.recordId, revisionId: passage.revisionId, kind: 'source', content: { kind: 'source', text }, passages: [passage] };
+  });
+  const input = { activation: { records, evidence: records, passages: records.flatMap(record => record.passages) } };
+  const canonical = JSON.stringify(input), projected = knowledgeForModel(input) as typeof input;
+  assert.equal(JSON.stringify(input), canonical);
+  let supplied = 0;
+  for (const record of projected.activation.records) {
+    const original = records.find(item => item.recordId === record.recordId)!, passage = record.passages[0]!;
+    assert.equal(passage.text, original.content.text.slice(passage.start, passage.end));
+    assert.equal(passage.complete, false);
+    assert.equal(passage.totalLength, original.content.text.length);
+    assert.ok(!/[\uD800-\uDBFF]$/.test(passage.text), 'Never split an original Unicode character.');
+    assert.equal(record.content.text, '');
+    supplied += passage.text.length;
+  }
+  assert.ok(supplied <= 64000);
+  const request = { messages: [{ role: 'system' as const, content: 'x'.repeat(22000) }, { role: 'user' as const, content: JSON.stringify(projected) }, { role: 'tool' as const, content: 'x'.repeat(8000) }], tools: [] };
+  assert.equal(contextPressure(request, 258400, []), false, 'Reading one retained observation must leave execution tools available.');
 });
 
 test('passage projection keeps differing revisions, ranges and conflicting text', () => {
@@ -62,4 +93,25 @@ test('passage projection keeps differing revisions, ranges and conflicting text'
   const input = [original, { ...original, revisionId: 'two' }, { ...original, start: 1 }, { ...original, text: 'two' }];
   const projected = knowledgeForModel(input);
   assert.deepEqual(projected, input);
+});
+
+test('source identity omits file inventory while verifying the complete sealed manifest', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'ada-source-identity-'));
+  const id = randomUUID(), proposalId = randomUUID();
+  const manifest = { id, proposalId, sourceCommit: 'a'.repeat(40), sourceHash: 'b'.repeat(64),
+    metadata: { build: { sourceHash: 'b'.repeat(64) } },
+    files: Array.from({ length: 2000 }, (_, i) => ({ path: `file-${i}`, hash: 'c'.repeat(64), bytes: 10 })) };
+  const bytes = JSON.stringify(manifest), path = join(directory, 'runtime-releases', id, 'release.json');
+  try {
+    await mkdir(join(directory, 'runtime-releases', id), { recursive: true });
+    await writeFile(path, bytes);
+    const reference = { id, hash: createHash('sha256').update(bytes).digest('hex') };
+    const result = await sourceManifest(directory, 'runtime-releases', reference);
+    assert.equal(result.sourceCommit, manifest.sourceCommit);
+    assert.deepEqual(result.metadata, manifest.metadata);
+    assert.equal('files' in result, false, 'Model-facing source identity must not carry a huge packaged-file inventory.');
+    assert.equal(await import('node:fs/promises').then(fs => fs.readFile(path, 'utf8')), bytes);
+    await writeFile(path, JSON.stringify({ ...manifest, files: [] }));
+    await assert.rejects(sourceManifest(directory, 'runtime-releases', reference), /manifest changed/);
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });
