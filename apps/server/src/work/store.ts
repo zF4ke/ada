@@ -6,7 +6,7 @@ import { validateDelegation } from './delegation.ts';
 import Ajv from 'ajv';
 import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
 import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
-import { modelRetryDelay } from '../models/retry.ts';
+import { modelRetryDelay, unclassifiedConnectionFailure } from '../models/retry.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { toolkitTools } from '../toolkit/tools.ts';
 import { readTaskHistory, type HistoryQuery } from './history.ts';
@@ -543,11 +543,12 @@ export class WorkStore {
     return this.db.transaction(() => {
       let recovered = 0;
       for (const task of this.snapshot().tasks) {
-        const state = task.continuation as { stage?: string; step?: string; blocked?: boolean } | null;
+        const state = task.continuation as { stage?: string; step?: string; blocked?: boolean; ownerQuestion?: string } | null;
         if (task.intent !== 'run' || task.status !== 'waiting' || task.generation || state?.stage !== 'model' || !state.blocked || !state.step ||
-          this.hasUnreleased(task.id) || this.db.prepare('SELECT 1 FROM control_hold WHERE task_id=?').get(task.id)) continue;
+          state.ownerQuestion || this.hasUnreleased(task.id) || this.db.prepare('SELECT 1 FROM control_hold WHERE task_id=?').get(task.id)) continue;
         const attempt = this.operation(task.id, `model:${state.step}`), result = attempt?.result as ModelAttempt | null;
-        if (!attempt || attempt.adapter !== 'model' || attempt.outcome !== 'failed' || result?.failure?.code !== 'rate_limited') continue;
+        if (!attempt || attempt.adapter !== 'model' || attempt.outcome !== 'failed' || !result ||
+          result.failure?.code !== 'rate_limited' && !(unclassifiedConnectionFailure(result) && task.waitReason === result.error)) continue;
         const retryAt = attempt.retryAt ?? new Date(Math.max(Date.now(), Date.parse(result.endedAt ?? result.startedAt) + modelRetryDelay(result.failure, 500))).toISOString();
         this.db.prepare('UPDATE operation_attempt SET retry_at=? WHERE attempt_id=?').run(retryAt, attempt.id);
         this.change(task, 'task.availability-recovered', { status: 'ready', waitReason: null, continuation: { ...state, blocked: false } });

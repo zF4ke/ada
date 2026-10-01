@@ -449,3 +449,21 @@ test('ready owner tasks take fair turns rather than letting an older task monopo
     assert.equal(f.work.claim()!.taskId, background.id, 'Background review yields while owner work can run.');
   } finally { await f.close(); }
 });
+
+
+test('startup recovers only an unclassified connection wait, preserving auth, questions and pause', async () => {
+  for (const mode of ['connection', 'authentication', 'question', 'pause']) {
+    const f = await fixture();
+    try {
+      const task = f.work.apply(start('Recover the model connection'))[0]!, claim = f.work.claim()!;
+      const step = 'connection', error = 'The model connection failed. Partial output and known usage are retained.';
+      const attempt = f.work.admit(claim, { ...operation(), adapter: 'model', effectKey: 'model:' + step }, randomUUID()).attempt;
+      f.work.observe({ id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
+        result: { status: 'failed', error, startedAt: new Date().toISOString(), ...(mode === 'authentication' ? { failure: { code: 'authentication', retryable: false } } : {}) } });
+      f.work.advance(claim, 'waiting', { stage: 'model', step, blocked: true, ...(mode === 'question' ? { ownerQuestion: 'Which target?' } : {}) }, error);
+      if (mode === 'pause') f.work.apply(command(f.work.task(task.id)!, 'pause'));
+      assert.equal(f.work.recoverRateLimits(), mode === 'connection' ? 1 : 0);
+      assert.equal(f.work.task(task.id)?.status, mode === 'connection' ? 'ready' : 'waiting');
+    } finally { await f.close(); }
+  }
+});

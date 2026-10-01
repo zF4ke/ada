@@ -1096,3 +1096,18 @@ test('restart recovers only legacy uncertain-relevance waits and Ada continues i
     assert.deepEqual(f.faults, []);
   } finally { await f.close(); }
 });
+
+
+test('an unclassified transport failure retries the same task instead of requiring owner intervention', async () => {
+  let calls = 0;
+  const f = await fixture(async request => {
+    if (++calls === 1) return { ...response(request, []), status: 'failed', error: 'The model connection failed. Partial output and known usage are retained.' };
+    return response(request, [proposal('finish_task', { summary: 'Recovered after a connection error.', files: [], evidence: [] })]);
+  });
+  try {
+    const task = start('Keep going after a transport error'); await f.work.command(task);
+    await until(async () => (await f.persistence.work('task', task.taskId))?.status === 'completed');
+    assert.equal(calls, 2); assert.equal((await f.persistence.work('task', task.taskId))?.intent, 'run');
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});

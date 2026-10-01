@@ -252,6 +252,7 @@ export class ModelService extends EventEmitter {
       attempt.status = signal.aborted ? 'interrupted' : 'failed';
       attempt.error = signal.aborted ? 'Stopped. Any partial output and known usage are retained.' : error instanceof ModelError ? error.message : 'The model connection failed. Partial output and known usage are retained.';
       if (!signal.aborted && error instanceof ModelError) attempt.failure = { code: error.code, retryable: error.retryable, ...(error.retryAfterMs === undefined ? {} : { retryAfterMs: error.retryAfterMs }) };
+      else if (!signal.aborted) attempt.failure = { code: 'connection_lost', retryable: true };
       if (!signal.aborted && error instanceof ToolProposalError) attempt.failure!.toolFailure = error.toolFailure;
     } finally {
       attempt.endedAt = new Date().toISOString();
