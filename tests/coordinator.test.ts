@@ -55,8 +55,8 @@ test('automatic review inspects processing before readiness and repairs stale co
     if (offer && !attemptedStale) {
       attemptedStale = true;
       const decision = { offerId: offer.id, selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Try stale context.' })), exclusions: [], reviews: [], gaps: [] };
-      assert.equal(new Ajv({ strict: false }).compile(request.tools!.find(tool => tool.function.name === 'select_knowledge')!.function.parameters)(decision), false);
-      // The fixture bypasses provider validation to verify persistence also rejects the stale decision.
+      assert.equal(new Ajv({ strict: false }).compile(request.tools!.find(tool => tool.function.name === 'select_knowledge')!.function.parameters)(decision), true);
+      // Stable provider schemas validate shape; persistence rejects stale offer contents.
       return response(request, [proposal('select_knowledge', decision)]);
     }
     if (offer && !inspectedBeforeReady) {
@@ -1044,6 +1044,55 @@ test('tasks receive the actual Ada source location separately from their scratch
     await until(async () => (await f.persistence.work('attempts', command.taskId)).some(a => a.adapter === 'self_change_contract' && a.outcome === 'succeeded'));
     const task = (await f.persistence.work('task', command.taskId))!;
     await f.work.command({ kind: 'stop', commandId: randomUUID(), taskId: task.id, revision: task.revision });
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
+
+test('restart recovers only legacy uncertain-relevance waits and Ada continues its own work', async () => {
+  let reported = false;
+  const f = await fixture(async request => {
+    const block = JSON.parse(request.messages.at(-1)!.content as string) as { knowledge: { knowledgeOffer?: KnowledgeOffer; changedEvidence?: { records: unknown[] } } };
+    const offer = block.knowledge.knowledgeOffer;
+    if (offer) {
+      assert.ok(block.knowledge.changedEvidence?.records.length);
+      return response(request, [proposal('select_knowledge', { offerId: offer.id,
+        selections: [...offer.candidates.guidance, ...offer.candidates.candidates].filter(item => !item.record.needsReview).map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Retain exact source evidence without guessing its relevance.' })),
+        exclusions: [], reviews: offer.changes.map(item => ({ sequence: item.sequence, disposition: 'uncertain', reason: 'The new subject may be unrelated.' })), gaps: [] })]);
+    }
+    if (!reported) { reported = true; return response(request, [proposal('report_task_progress', { text: 'Confirmed the cause; continuing the authorized repair.' })]); }
+    return response(request, [proposal('finish_task', { summary: 'Completed the original authorized fixture work.', files: [], evidence: [] })]);
+  });
+  try {
+    await f.work.suspend();
+    const blocked = start('Continue original fixture work'), paused = start('Preserve explicit pause'), question = start('Preserve required owner decision');
+    for (const command of [blocked, paused, question]) {
+      await f.persistence.work('apply', command);
+      const claim = (await f.persistence.work('claim', []))!;
+      assert.equal(claim.taskId, command.taskId);
+      await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Which image was that?' } });
+      const offer = await f.persistence.context('offer', command.taskId, claim.revision);
+      const activation = await f.persistence.context('accept', command.taskId, { offerId: offer.id,
+        selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Retain original evidence.' })),
+        exclusions: [], reviews: offer.changes.map(item => ({ sequence: item.sequence, disposition: 'uncertain', reason: 'Image referent is unknown.' })), gaps: [] });
+      const reason = activation.decision.reviews.map(item => item.reason).join('\n');
+      await f.persistence.work('advance', claim, 'waiting', { version: 1, step: randomUUID(), stage: 'model', messages: [], blocked: true,
+        ...(command === question ? { ownerQuestion: 'Which deployment target?' } : {}) }, reason);
+      if (command === paused) {
+        const task = (await f.persistence.work('task', command.taskId))!;
+        await f.persistence.work('apply', { kind: 'pause', commandId: randomUUID(), taskId: task.id, revision: task.revision });
+      }
+    }
+    await f.work.initialize();
+    assert.equal((await f.persistence.work('task', blocked.taskId))?.status, 'ready');
+    assert.equal((await f.persistence.work('task', paused.taskId))?.intent, 'pause');
+    assert.equal((await f.persistence.work('task', question.taskId))?.status, 'waiting');
+    f.work.resumeScheduling();
+    await until(async () => (await f.persistence.work('task', blocked.taskId))?.status === 'completed');
+    const progress = await f.persistence.work('progress', blocked.taskId);
+    assert.ok(progress.some(item => item.message && item.text === 'Confirmed the cause; continuing the authorized repair.'));
+    assert.equal((await f.persistence.work('task', paused.taskId))?.intent, 'pause');
+    assert.equal((await f.persistence.work('task', question.taskId))?.status, 'waiting');
     assert.deepEqual(f.faults, []);
   } finally { await f.close(); }
 });

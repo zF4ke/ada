@@ -1,11 +1,23 @@
 import { AttachmentChips } from './attachments.tsx';
 import { TaskQuestion } from './task-question.tsx';
 import { taskQuestion } from '../../../../packages/protocol/src/questions.ts';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { Task, TaskProgress } from '../../../../packages/protocol/src/work.ts';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { Snapshot, LocalState } from '../../../../packages/protocol/src/index.ts';
 import { Icon, InlineNotice, MessageRow } from './design-system/components.tsx';
 import './conversation.css';
+
+function TaskMessages({ task }: { task: Task }) {
+  const [items, setItems] = useState<TaskProgress>([]);
+  useEffect(() => {
+    let alive = true;
+    const read = () => { void window.ada.taskProgress(task.id).then(items => { if (alive) setItems(items.filter(item => item.message)); }).catch(() => {}); };
+    read(); const timer = task.intent === 'run' && !['completed', 'failed', 'stopped'].includes(task.status) ? setInterval(read, 2000) : undefined;
+    return () => { alive = false; clearInterval(timer); };
+  }, [task.id, task.status, task.intent]);
+  return <>{items.slice().reverse().map(item => <li className="ada-response task-interim-response" key={item.at}><span className="response-author">Ada</span><p>{item.text}</p></li>)}</>;
+}
 
 function HandlingError({ id, message }: { id: string; message?: string }) {
   const [retrying, setRetrying] = useState(false), [error, setError] = useState<string>();
@@ -39,6 +51,7 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
         <Icon name="tasks" /><span><small>Ada started a task</small>{item.goal}</span>
       </li> : (item.kind === 'reply' || item.kind === 'clarify' || item.kind === 'hold') ?
         <li className="ada-response" key={index}><span className="response-author">Ada</span><p>{item.kind === 'hold' ? item.question : item.text}</p></li> : null)}
+      {!history && snapshot.tasks?.filter(task => !task.parentId && task.purpose !== 'memory-review' && task.sourceCommandId === message.commandId).map(task => <TaskMessages key={task.id} task={task} />)}
       {snapshot.tasks?.filter(task => !task.parentId && task.sourceCommandId === message.commandId && ['completed', 'failed'].includes(task.status)).map(task => {
         const result = (task.continuation as { result?: { summary?: string } } | null)?.result;
         return <li className="task-finish-response" data-status={task.status} key={task.id}><Icon name={task.status === 'failed' ? 'alert' : 'check'} /><span><small>{task.status === 'failed' ? 'Task could not finish' : 'Task finished'}</small>{result?.summary ?? task.waitReason ?? task.goal}</span></li>;

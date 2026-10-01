@@ -11,8 +11,9 @@ export class CodexRoute {
   private metadata: ModelMetadata[] = codexChoices.map(choice => ({ id: choice.id, name: choice.name, observedAt: '', modalities: [], endpoints: [], intelligence: null }));
   private status: { available: boolean; error?: string; usedPercent: number | null } = { available: false, usedPercent: null };
   private refreshing?: Promise<void>;
+  private discoveredAt = 0;
   private readonly capacity = new Map<string, number>();
-  constructor(private readonly directory: string, private readonly launch = launchCodex) { this.adapter = new CodexProposals(directory, launch, (capacity, model) => { this.capacity.set(model, capacity); }); }
+  constructor(private readonly directory: string, private readonly launch = launchCodex, private readonly now = Date.now) { this.adapter = new CodexProposals(directory, launch, (capacity, model) => { this.capacity.set(model, capacity); }); }
   contextWindow(model: string) { return this.capacity.get(codexModelName(model)); }
   read() { return structuredClone(this.metadata); }
   state() { return { ...this.status }; }
@@ -36,13 +37,16 @@ export class CodexRoute {
       const available = this.metadata.some(metadata => metadata.endpoints.length > 0);
       const error = available ? undefined : accountError ?? 'The configured Codex models are not available in this account.';
       this.status = { available, usedPercent: result.quota.primaryUsedPercent, ...(error ? { error } : {}) };
+      this.discoveredAt = this.now();
     } catch {
       this.status = { available: false, usedPercent: null, error: 'Ada could not start Codex. Check the Codex CLI installation, then check this connection again.' };
       this.metadata = this.metadata.map(metadata => ({ ...metadata, endpoints: [], error: this.status.error }));
     } finally { await client?.close(); }
   }
   async admit(model: string, capabilities: { images: boolean }) {
-    await this.refresh();
+    // Every actual CodexSession still checks the account, quota and selected model afresh.
+    // Avoid launching an additional discovery process for each admission in a short burst.
+    if (!this.status.available || this.now() - this.discoveredAt >= 60_000) await this.refresh();
     const metadata = this.metadata.find(entry => entry.id === model);
     if (!metadata?.endpoints.length) throw new ModelError('codex_unavailable', metadata?.error ?? 'Codex is unavailable.');
     if (capabilities.images && !metadata.modalities.includes('image')) throw new ModelError('unsupported_input', 'The selected Codex model does not report image input support.');

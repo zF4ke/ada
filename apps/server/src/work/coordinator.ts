@@ -122,6 +122,14 @@ export class WorkCoordinator extends EventEmitter {
       }
     }
     await this.persistence.work('recoverRateLimits');
+    // Older runtimes suspended tasks merely for uncertain relevance. Recover only that exact cause.
+    for (const task of (await this.snapshot()).tasks) {
+      const saved = continuation(task);
+      if (task.intent !== 'run' || task.status !== 'waiting' || !saved?.blocked || saved.stage !== 'model' || saved.ownerQuestion) continue;
+      const activation = await this.persistence.context('current', task.id);
+      const reasons = activation?.decision.reviews.filter(review => review.disposition === 'uncertain').map(review => review.reason) ?? [];
+      if (activation?.ready && reasons.length && task.waitReason === reasons.join('\n')) await this.persistence.work('wake', task.id, task.revision);
+    }
     this.kick();
   }
   snapshot() { return this.persistence.work('snapshot'); }
@@ -272,9 +280,11 @@ export class WorkCoordinator extends EventEmitter {
     }
     const previousMemoryInsights = task.purpose === 'memory-review' ? await this.persistence.insights('recent', task.id) : undefined;
     if (previousMemoryInsights) await this.persistence.context('expose', claim, previousMemoryInsights);
+    const changedEvidence = current ? undefined : await this.persistence.context('changeEvidence', offer.id);
+    if (changedEvidence) await this.persistence.context('expose', claim, changedEvidence);
     const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${identity}\n${knowledgeInstructions}\n${writing}${task.purpose === 'memory-review' ? `\n${memoryReviewInstructions}` : ''}` }, { role: 'user', content: task.goal }, ...state.messages,
       ...(state.modelCorrection ? [{ role: 'system' as const, content: responseCorrection }, { role: 'user' as const, content: JSON.stringify({ modelResponseFailure: state.modelCorrection }) }] : []),
-      { role: 'user', content: JSON.stringify(knowledgeForModel({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, adaDevelopment: await this.tools.developmentContext(task.id), availableVisionModels: this.images?.available(task.model) ?? [], previousMemoryInsights, knowledge: current ? { activation } : { knowledgeOffer: offer }, originalRequest: offer.source })) }];
+      { role: 'user', content: JSON.stringify(knowledgeForModel({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, adaDevelopment: await this.tools.developmentContext(task.id), availableVisionModels: this.images?.available(task.model) ?? [], previousMemoryInsights, knowledge: current ? { activation } : { knowledgeOffer: offer, changedEvidence }, originalRequest: offer.source })) }];
     const contextTools = knowledgeToolsForOffer(offer);
     const offeredTools = current ? [...workTools, ...contextTools, knowledgeWriteTool, consolidationTool, ...(task.purpose === 'memory-review' ? [memoryInsightTool] : []), ...delegationTools] : [...contextTools, ...workTools.filter(tool => tool.function.name === 'read_task_history')];
     const tools = task.purpose === 'memory-review' ? offeredTools.filter(tool => memoryReviewAdapters.has(tool.function.name)) : offeredTools;

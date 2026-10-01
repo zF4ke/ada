@@ -12,7 +12,7 @@ function ReviewRow({ job, refresh }: { job: Reviews['jobs'][number]; refresh(): 
   const result = (task.continuation as { result?: { summary?: string } } | null)?.result;
   return <li className="memory-review-row">
     <Disclosure title={<><Icon name="connections" /><span>{job.seeds.length} {job.seeds.length === 1 ? 'record' : 'records'}</span><small>{task.intent === 'pause' ? 'Paused' : task.status === 'completed' ? 'Reviewed' : task.status === 'running' ? 'Reviewing' : task.status === 'failed' ? 'Needs review' : task.status === 'stopped' ? 'Stopped' : 'Queued'}</small></>}>
-      <p className="revision-note">{[...new Set(job.seeds.map(seed => ({ import: 'Imported material', feedback: 'Later feedback', outcome: 'Recorded outcome', 'changed-source': 'Changed source' })[seed.reason]))].join(', ')}</p>
+      <p className="revision-note">{[...new Set(job.seeds.map(seed => ({ 'new-source': 'New memories', import: 'Imported material', feedback: 'Later feedback', outcome: 'Recorded outcome', 'changed-source': 'Changed source' })[seed.reason]))].join(', ')}</p>
       {result?.summary && <p>{result.summary}</p>}
       <TaskProgress taskId={task.id} active={task.status === 'running'} />
       {active && <IconButton icon="stop" label="Stop this memory review" onClick={() => { void window.ada.controlTask(task.id, task.revision, 'stop').then(refresh).catch(() => setError('Could not stop this review.')); }} />}

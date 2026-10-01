@@ -108,7 +108,9 @@ test('uncertain change review survives later offers and unrelated intake retains
     const next = f.store.context.offer(claim.taskId, claim.revision), uncertain = select(next);
     uncertain.reviews = uncertain.reviews.map(review => ({ ...review, disposition: 'uncertain', reason: 'Which report does this concern?' }));
     const held = f.store.context.accept(claim.taskId, uncertain);
-    assert.equal(held.ready, false); assert.throws(() => f.store.context.assert(claim.taskId, held.id));
+    assert.equal(held.ready, true, 'Ambiguous relevance must not suspend explicitly authorized work');
+    f.store.context.assert(claim.taskId, held.id);
+    assert.equal(held.decision.reviews[0]?.disposition, 'uncertain');
     source(f.store, 'The other report.');
     const clarified = f.store.context.offer(claim.taskId, claim.revision);
     assert.equal(clarified.changes.length, 2, 'An old unresolved review cannot vanish behind a newer watermark');
@@ -227,5 +229,26 @@ test('task knowledge revisions commit with their operation outcome and cannot ru
     f.store.work.apply({ kind: 'stop', taskId: claim.taskId, revision: claim.revision, commandId: randomUUID() });
     assert.throws(() => f.store.context.revise(claim, stopped.id));
     assert.equal(f.store.knowledge.browse().records.length, 2);
+  } finally { await f.close(); }
+});
+
+
+test('a full page of retained uncertainty cannot starve newer task controls', async () => {
+  const f = await fixture();
+  try {
+    const claim = start(f.store);
+    f.store.context.accept(claim.taskId, select(f.store.context.offer(claim.taskId, claim.revision)));
+    for (let index = 0; index < 64; index++) source(f.store, `Unresolved unrelated observation ${index}.`);
+    const first = f.store.context.offer(claim.taskId, claim.revision), decision = select(first);
+    decision.reviews = decision.reviews.map(review => ({ ...review, disposition: 'uncertain', reason: 'Relevance is not yet established.' }));
+    f.store.context.accept(claim.taskId, decision);
+    const latest = source(f.store, 'Use the revised report destination.');
+    const next = f.store.context.offer(claim.taskId, claim.revision);
+    assert.ok(next.changes.some(change => change.records.some(ref => ref.recordId === latest.recordId)));
+    assert.equal(next.moreChanges, false); assert.ok(next.through > first.through);
+    const reviewed = select(next); reviewed.reviews = reviewed.reviews.map(review => ({ ...review, disposition: next.changes.find(change => change.sequence === review.sequence)!.records.some(ref => ref.recordId === latest.recordId) ? 'applicable' : 'uncertain' }));
+    const current = f.store.context.accept(claim.taskId, reviewed); f.store.context.assert(claim.taskId, current.id);
+    const later = f.store.context.offer(claim.taskId, claim.revision);
+    assert.equal(later.changes.length, 64, 'The uncertainty omitted to make room remains retrievable.');
   } finally { await f.close(); }
 });

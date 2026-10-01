@@ -409,3 +409,22 @@ test('resuming a paused question keeps it waiting for an explicit answer', async
     assert.equal(f.work.claim(), undefined);
   } finally { await f.close(); }
 });
+
+
+test('explicit interim messages survive later progress and restart without completing or pausing work', async () => {
+  const f = await fixture();
+  try {
+    const task = f.work.apply(start('Continue after reporting a useful finding'))[0]!, claim = f.work.claim()!;
+    const report = f.work.admit(claim, { ...operation(), adapter: 'report_task_progress', request: { text: 'The defect is confirmed; implementation continues.' } }, randomUUID()).attempt;
+    f.work.observe(outcome(report.id));
+    for (let index = 0; index < 85; index++) {
+      const later = f.work.admit(claim, { ...operation(), adapter: 'write_file' }, randomUUID()).attempt;
+      f.work.observe(outcome(later.id));
+    }
+    assert.equal(f.work.task(task.id)?.intent, 'run'); assert.equal(f.work.task(task.id)?.status, 'running');
+    assert.ok(f.work.progress(task.id).some(item => item.message && item.text === 'The defect is confirmed; implementation continues.'));
+    const reopened = new ConversationStore(f.path);
+    try { assert.ok(reopened.work.progress(task.id).some(item => item.message && item.text === 'The defect is confirmed; implementation continues.')); }
+    finally { reopened.close(); }
+  } finally { await f.close(); }
+});

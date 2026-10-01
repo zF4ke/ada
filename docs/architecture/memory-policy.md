@@ -48,7 +48,7 @@ The working model can ask for more evidence, inspect originals, or state that it
 
 Commit source/interpretation revisions, invalidations, and pending change processing together. A task tracks the last memory sequence it reviewed, plus exact activation dependencies. Definite task-targeted controls do not rely on embedding similarity. For newly relevant material, evaluate the active task intents against intervening changes even if no dependency exists.
 
-Maintain a per-task review queue. Known relevant changes invalidate the activation. Unknown applicability holds affected consequential dispatch until resolved; unrelated conversation continues. A model call already in flight can finish as an observation, but the coordinator rejects its stale continuation if the task changed. For sustained unrelated intake, review bounded change batches and retain valid selection rather than repeatedly regenerating everything. Test starvation and false irrelevance explicitly.
+Maintain a per-task review queue. New changes require relevance review before dispatch. Retain unknown applicability in the activation and subsequent offers without automatically suspending the task. The working model investigates ambiguity affecting a decision and asks for a required answer explicitly; unrelated authorized work continues. Ambiguity does not grant authority or change task intent. A model call already in flight can finish as an observation, but the coordinator rejects its stale continuation if the task changed. For sustained unrelated intake, review bounded change batches and retain valid selection rather than repeatedly regenerating everything. Test starvation and false irrelevance explicitly.
 
 ## Relationship proposals and refinement
 

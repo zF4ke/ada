@@ -565,3 +565,37 @@ for (const mode of ['frame', 'history', 'unavailable', 'text-only'] as const) te
     assert.equal(seen, true); assert.equal(calls, mode === 'frame' ? 2 : 1); assert.equal(captures, mode === 'text-only' ? 0 : 1);
   } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
 });
+
+
+test('conversation answers from current task progress while that task remains active', async () => {
+  const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
+  const source = input('What has the repair task found so far?');
+  const task = (await persistence.work('apply', { kind: 'start', commandId: randomUUID(), taskId: randomUUID(), model: 'fixture', goal: 'Repair the harness' }))[0]!;
+  const claim = (await persistence.work('claim', []))!;
+  const report = (await persistence.work('admit', claim, { id: randomUUID(), effectKey: randomUUID(), adapter: 'report_task_progress', request: { text: 'Uncertain relevance caused the indefinite waits.' }, resources: [] }, randomUUID())).attempt;
+  await persistence.work('observe', { id: randomUUID(), attemptId: report.id, outcome: 'succeeded', result: { text: 'Uncertain relevance caused the indefinite waits.' }, released: true });
+  let calls = 0;
+  const models = {
+    state: () => ({ configured: true, configuration: defaultConfiguration(), catalog: [], embeddingMetadata: null, liveVerified: [] }), attempt: async () => undefined,
+    invoke: async (raw: unknown): Promise<ModelAttempt> => {
+      const request = parseModelRequest(raw); calls++;
+      let tool;
+      if (calls === 1) tool = { id: randomUUID(), name: 'inspect_task_progress', arguments: { taskId: task.id } };
+      else {
+        const observed = JSON.parse(String(request.messages.at(-1)!.content));
+        assert.equal(observed.status, 'running'); assert.equal(observed.intent, 'run');
+        assert.ok(observed.progress.some((item: { text: string }) => item.text === 'Uncertain relevance caused the indefinite waits.'));
+        tool = { id: randomUUID(), name: 'interpret_input', arguments: { consequences: [{ kind: 'reply', text: 'The task found that uncertain relevance caused the indefinite waits. It is still running.', ...evidence(source.content) }] } };
+      }
+      return { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: 'complete', text: '', usage: { inputTokens: 1, outputTokens: 1, cost: 0, accounting: 'observed' }, tools: [tool], continuation: { role: 'assistant', content: null, tool_calls: [{ id: tool.id, type: 'function', function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } }] } };
+    },
+  };
+  const interpreter = new ConversationInterpreter(persistence, models, { refresh: async () => {} });
+  try {
+    await persistence.accept(source); interpreter.kick();
+    await until(async () => (await persistence.snapshot()).handling?.find(item => item.commandId === source.commandId)?.status === 'handled');
+    assert.equal(calls, 2); assert.equal((await persistence.work('task', task.id))?.status, 'running');
+    const consequences = (await persistence.snapshot()).handling?.find(item => item.commandId === source.commandId)?.consequences;
+    assert.ok(consequences?.some(item => item.kind === 'reply' && item.text.includes('still running')));
+  } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
+});
