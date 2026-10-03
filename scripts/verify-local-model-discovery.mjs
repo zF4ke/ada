@@ -9,18 +9,24 @@ export async function verifyLocalModelDiscovery(page) {
     if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
   }
   await page.getByRole('button', { name: 'Find models', exact: true }).click();
-  await page.getByRole('button', { name: 'Vision model Q4_K_M', exact: true }).click();
+  await page.getByRole('button', { name: 'Vision model Q4_K_M loaded-alias', exact: true }).click();
   assert.equal(await page.getByLabel('Model ID', { exact: true }).inputValue(), 'loaded-alias', 'Friendly discovery selects the exact loaded alias');
   await openContext();
   assert.equal(await context.inputValue(), '16384', 'Discovery uses the loaded context rather than advertised capacity');
   assert.equal(await context.getAttribute('readonly'), '', 'Runtime loaded context is read-only');
   assert.equal(await images.isChecked(), true, 'New models use discovered image capability');
+  await page.locator('.model-panel-scroll').evaluate(body => { body.scrollTop = body.scrollHeight; });
+  await page.screenshot({ path: 'tmp/desktop/model-picker-native-loaded-context.png' });
+  await output.fill('20000');
+  assert.equal(await page.getByText('Lower maximum output tokens below 16,384 to fit the loaded context.', { exact: true }).isVisible(), true, 'An incompatible output limit requests explicit adjustment');
+  assert.equal(await output.inputValue(), '20000', 'The UI never silently reduces the output allowance');
+  await page.screenshot({ path: 'tmp/desktop/model-picker-native-output-mismatch.png' });
   await output.fill('4096');
   await page.getByRole('radio', { name: 'Qwen 3.5', exact: true }).check();
   await images.uncheck();
   await page.getByRole('button', { name: 'Use local model', exact: true }).click();
   await page.waitForFunction(async () => (await window.ada.models()).configuration.local?.model === 'loaded-alias');
-  await page.getByRole('button', { name: 'Vision model Q4_K_M', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Vision model Q4_K_M loaded-alias', exact: true }).waitFor();
   await openContext();
   assert.equal(await images.isChecked(), false, 'Saved vision opt-out survives rediscovery');
   assert.equal(await output.inputValue(), '4096', 'Discovery retains explicit output allowance');
@@ -29,6 +35,8 @@ export async function verifyLocalModelDiscovery(page) {
   assert.equal(await context.getAttribute('readonly'), null, 'Unloaded models retain manual context');
   assert.equal(await context.inputValue(), '32768', 'Unloaded models do not use advertised maximum as loaded context');
   assert.equal(await page.getByText("This model does not advertise tool support. Load a model with tool support to use Ada's tools.", { exact: true }).isVisible(), true);
+  await page.getByText("This model does not advertise tool support. Load a model with tool support to use Ada's tools.", { exact: true }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'tmp/desktop/model-picker-native-tools-warning.png' });
   await page.getByLabel('Server URL', { exact: true }).fill('http://127.0.0.1:1236/v1');
   await page.getByRole('button', { name: 'Find models', exact: true }).click();
   await page.getByLabel('Server URL', { exact: true }).fill('http://127.0.0.1:1237/v1');
@@ -39,8 +47,10 @@ export async function verifyLocalModelDiscovery(page) {
   assert.equal(await page.getByRole('button', { name: 'Delayed model', exact: true }).count(), 0, 'Another endpoint cannot show stale suggestions');
   await page.getByLabel('Server URL', { exact: true }).fill('http://127.0.0.1:1234/v1');
   await page.getByRole('button', { name: 'Find models', exact: true }).click();
-  await page.getByRole('button', { name: 'Vision model Q4_K_M', exact: true }).click();
+  await page.getByRole('button', { name: 'Vision model Q4_K_M loaded-alias', exact: true }).click();
   assert.equal(await context.inputValue(), '16384');
   assert.equal(await images.isChecked(), false, 'Returning to a saved model restores vision opt-out');
+  assert.equal(await page.locator('.model-panel').evaluate(panel => panel.scrollWidth > panel.clientWidth), false, 'Long duplicate-name model IDs wrap within the picker');
+  await page.getByLabel('Model ID', { exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'tmp/desktop/model-picker-native-discovery.png' });
 }

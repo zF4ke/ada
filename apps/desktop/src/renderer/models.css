@@ -54,7 +54,7 @@
 .local-generation-options input { margin: 0; accent-color: var(--text-success); }
 .local-generation:disabled label { cursor: default; opacity: .6; }
 .local-model-suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
-.local-model-suggestions button { overflow-wrap: anywhere; text-align: left; }
+.local-model-suggestions button { min-width: 0; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
 .local-model-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .model-name { overflow-wrap: anywhere; }
 .model-identity { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }

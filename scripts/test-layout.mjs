@@ -208,6 +208,7 @@ const server = createServer((request, response) => {
       const delayed = baseUrl.includes(':1236/');
       const details = delayed ? [{ id: 'delayed-alias', name: 'Delayed model', loaded: true, contextLength: 2048, images: true, tools: true }]
         : [{ id: 'loaded-alias', name: 'Vision model', loaded: true, contextLength: 16384, maximumContextLength: 262144, images: true, tools: true, quantization: 'Q4_K_M' },
+          { id: 'canonical/vision-model-with-an-unusually-long-canonical-identifier-and-quantization', name: 'Vision model', loaded: true, contextLength: 16384, maximumContextLength: 262144, images: true, tools: true, quantization: 'Q4_K_M' },
           { id: 'unloaded-model', name: 'Unloaded model', loaded: false, maximumContextLength: 131072, images: false, tools: false }];
       const answer = () => response.end(JSON.stringify({ baseUrl: baseUrl.replace(/\/$/, ''), models: details.map(model => model.id), details }));
       if (delayed) setTimeout(answer, 250); else answer();

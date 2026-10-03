@@ -5,6 +5,7 @@ import { localModelDefaults, localModelLimits, localModelSettingsFor, localModel
 import { loadedLocalContext, localModelRuntimeSettings } from '../../../../packages/protocol/src/local-model-runtime-settings.ts';
 import { Icon, InlineNotice } from './design-system/components.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
+import { LocalModelSuggestions } from './local-model-suggestions.tsx';
 
 export function LocalModelSettings({ state, busy, save, refresh, visible }: { state: ModelState; busy: boolean; visible: boolean;
   save(configuration: ModelState['configuration']): void; refresh(baseUrl: string): Promise<LocalModelDiscovery> }) {
@@ -50,7 +51,7 @@ export function LocalModelSettings({ state, busy, save, refresh, visible }: { st
       routes: [...state.configuration.routes.filter(route => route.model !== localChoice.id), { model: localChoice.id, providers: ['local'], charging: 'local' }] }); }}>
       <label>Server URL<input value={draft.baseUrl} disabled={busy} onChange={event => changeConnection(event.target.value, draft.model)} spellCheck={false} /></label>
       <label>Model ID<input value={draft.model} disabled={busy} onChange={event => changeConnection(draft.baseUrl, event.target.value)} spellCheck={false} autoComplete="off" /></label>
-      {currentDiscovery?.models.length ? <div className="local-model-suggestions">{currentDiscovery.models.map(model => { const detail = currentDiscovery.details?.find(info => info.id === model); return <button key={model} type="button" className="text-button" title={model} disabled={busy} onClick={() => changeConnection(draft.baseUrl, model)}>{detail?.name ?? model}{detail?.quantization ? ` ${detail.quantization}` : ''}</button>; })}</div> : currentDiscovery?.error ? <InlineNotice tone="danger">{currentDiscovery.error}</InlineNotice> : currentDiscovery?.checked && <p className="setting-detail">This server reported no models.</p>}
+      {currentDiscovery?.models.length ? <LocalModelSuggestions discovery={currentDiscovery} busy={busy} select={model => changeConnection(draft.baseUrl, model)} /> : currentDiscovery?.error ? <InlineNotice tone="danger">{currentDiscovery.error}</InlineNotice> : currentDiscovery?.checked && <p className="setting-detail">This server reported no models.</p>}
       {info?.tools === false && <InlineNotice tone="warning">This model does not advertise tool support. Load a model with tool support to use Ada's tools.</InlineNotice>}
       <fieldset className="local-generation" disabled={busy}><legend>Generation</legend><div className="local-generation-options">
         {localGenerationProfiles.map(({ id: profile, label }) => <label key={profile}>
