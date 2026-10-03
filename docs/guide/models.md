@@ -72,6 +72,8 @@ node dist/tests/test-local-model.cjs --model=ada-qwen35-9b --context=32768 --out
 
 The script checks native proposals, exact tool-result continuation and cancellation using synthetic data. It does not run host tools or complete an owner task. Keep the model ID and context consistent with the actual load.
 
+Conversation interpretation budgets retained knowledge, history and tool previews against the selected context window. It preserves the current source and system instructions exactly, marks omitted records, and keeps exact references for later inspection. A local context rejection can trigger at most two smaller inference retries. LM Studio context errors reported inside a successful HTTP event stream are classified as `input_limit`, rather than a generic interruption. Loading a larger context is still necessary if the current source, instructions and tools alone cannot fit.
+
 ## Costs
 
 Open **Costs** for today's and total recorded USD, request counts and a model breakdown. Chat, embeddings, checks and failed/interrupted calls can all contribute observed usage. Late accounting updates the existing request instead of creating another charge.

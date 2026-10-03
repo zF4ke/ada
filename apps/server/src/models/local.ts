@@ -1,7 +1,7 @@
 import { localChoice, type LocalModelConfiguration, type ModelMetadata } from '../../../../packages/protocol/src/models.ts';
 import { ModelError, object } from './json.ts';
 import { chatCompletions } from './chat-completions.ts';
-import { localResponseError } from './local-error.ts';
+import { localResponseError, localStreamError } from './local-error.ts';
 import type { ChatMessage, ToolSchema } from './request.ts';
 import type { ModelStreamEvent } from './stream.ts';
 
@@ -49,6 +49,7 @@ export class LocalModels {
       connectionMessage: 'The local model server could not connect. Start it and check the port.',
       disconnectedMessage: 'The local model server disconnected before completion.',
       responseError: localResponseError,
+      streamError: localStreamError,
     });
     for await (const event of events) {
       signal.throwIfAborted();

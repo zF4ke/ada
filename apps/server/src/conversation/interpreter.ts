@@ -18,6 +18,8 @@ import { interpretationKnowledgeSchema } from './knowledge.ts';
 import { knowledgeTools } from '../knowledge/tools.ts';
 import type { SemanticIndex } from '../knowledge/indexer.ts';
 import { retryableFailure, modelRetryDelay, restartedInference } from '../models/retry.ts';
+import { fitInterpretationContext, shrinkInterpretationContext } from './context-policy.ts';
+import { boundedInterpreterToolResult } from './tool-result.ts';
 
 const span = { type: 'object', additionalProperties: false, required: ['start', 'end', 'quote'], properties: {
   start: { type: 'integer', minimum: 0 }, end: { type: 'integer', minimum: 1 }, quote: { type: 'string', minLength: 1 },
@@ -57,7 +59,7 @@ export const interpretationTools: ToolSchema[] = [
   } })),
 ];
 
-type Models = Pick<ModelService, 'state' | 'invoke' | 'attempt'>;
+type Models = Pick<ModelService, 'state' | 'invoke' | 'attempt'> & Partial<Pick<ModelService, 'contextWindow'>>;
 /** Serial interpretation preserves conversational order. Task execution remains independent. */
 export class ConversationInterpreter extends EventEmitter {
   private lifetime = new AbortController();
@@ -99,6 +101,7 @@ export class ConversationInterpreter extends EventEmitter {
           const query = { text: job.content, ...(job.targetId ? { taskId: job.targetId } : {}) };
           const knowledge = await this.persistence.search('query', this.retrieval ? await this.retrieval.query(query, this.lifetime.signal) : query);
           const model = this.models.state().configuration.selected;
+          const presentedKnowledge = model === 'local/model' ? knowledge : knowledgeForModel(knowledge);
           const sharedScreen = this.sharedScreen?.state() ?? null;
           let sharedScreenFrame: Record<string, unknown> | null = null;
           const visual: ChatMessage[] = [];
@@ -125,7 +128,7 @@ export class ConversationInterpreter extends EventEmitter {
             }
           }
           job = await this.persistence.interpretation('prepare', job.commandId, { id: randomUUID(), model, sessionId: 'conversation-main', toolChoice: 'required',
-            messages: [{ role: 'system', content: `${instructions}\n${identity}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId, attachments: attachments.files }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen, sharedScreenFrame, memoryInsights, tasks, holds, history, followUps, knowledge: knowledgeForModel(knowledge) }) }, ...visual], tools: interpretationTools });
+            messages: [{ role: 'system', content: `${instructions}\n${identity}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId, attachments: attachments.files }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen, sharedScreenFrame, memoryInsights, tasks, holds, history, followUps, knowledge: presentedKnowledge }) }, ...visual], tools: interpretationTools });
           this.emit('change');
         }
         await this.step(job);
@@ -135,12 +138,18 @@ export class ConversationInterpreter extends EventEmitter {
   }
   private async step(job: InterpretationJob) {
     try {
+      const fitted = await this.fitContext(job.request!);
+      if (JSON.stringify(fitted.messages) !== JSON.stringify(job.request!.messages)) {
+        await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...fitted, id: randomUUID() });
+        this.emit('change'); return;
+      }
       let result = await this.models.invoke(job.request!, this.lifetime.signal);
       while (result.status === 'running') {
         await delay(30, undefined, { signal: this.lifetime.signal });
         result = await this.models.attempt(job.attemptId!) ?? result;
       }
       this.lifetime.signal.throwIfAborted();
+      if (result.status === 'failed' && result.failure?.code === 'input_limit' && await this.shrinkContext(job)) return;
       if (result.status === 'failed' && (result.failure?.toolFailure || result.failure?.code === 'invalid_tool')) {
         await this.correct(job, result.failure?.toolFailure ?? { kind: 'invalid_tool' }); return;
       }
@@ -170,6 +179,8 @@ export class ConversationInterpreter extends EventEmitter {
         await this.work.refresh();
       } else {
         const messages: ChatMessage[] = [...job.request!.messages, result.continuation as ChatMessage];
+        const window = await this.contextWindow(job.request!.model);
+        const resultBytes = window ? Math.max(1024, Math.floor(window / 4 / result.tools.length)) : undefined;
         for (const tool of result.tools) {
           let value;
           if (tool.name === 'inspect_task_progress') {
@@ -194,7 +205,8 @@ export class ConversationInterpreter extends EventEmitter {
           else if (tool.name === 'inspect_knowledge_evidence') value = await this.persistence.experience('evidence', tool.arguments.recordId as string);
           else if (tool.name === 'inspect_knowledge') value = await this.persistence.knowledge('inspectPassage', tool.arguments.recordId as string, tool.arguments.revisionId as string | undefined, tool.arguments.start as number | undefined, tool.arguments.end as number | undefined) ?? { unavailable: true };
           else throw new Error('The interpreter proposed an unavailable tool.');
-          messages.push({ role: 'tool', tool_call_id: tool.id, content: JSON.stringify(knowledgeToolResultForModel(tool.name, value)) });
+          const presented = resultBytes ? boundedInterpreterToolResult(tool.name, value, resultBytes) : knowledgeToolResultForModel(tool.name, value);
+          messages.push({ role: 'tool', tool_call_id: tool.id, content: JSON.stringify(presented) });
         }
         await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(), messages });
       }
@@ -212,6 +224,24 @@ export class ConversationInterpreter extends EventEmitter {
       await this.persistence.interpretation('fail', job.commandId, job.attemptId!, message);
       this.emit('change');
     }
+  }
+  private async contextWindow(model: string) {
+    const state = this.models.state();
+    if (model === 'local/model') return state.configuration.local?.contextLength;
+    return this.models.contextWindow?.(model);
+  }
+  private async fitContext(request: NonNullable<InterpretationJob['request']>) {
+    const window = await this.contextWindow(request.model);
+    const output = request.model === 'local/model' ? this.models.state().configuration.local?.maxOutputTokens ?? 2048 : 2048;
+    return fitInterpretationContext(request, window, output);
+  }
+  private async shrinkContext(job: InterpretationJob) {
+    const window = await this.contextWindow(job.request!.model);
+    const output = job.request!.model === 'local/model' ? this.models.state().configuration.local?.maxOutputTokens ?? 2048 : 2048;
+    const fitted = shrinkInterpretationContext(job.request!, window, output);
+    if (!fitted) return false;
+    await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...fitted, id: randomUUID() });
+    this.emit('change'); return true;
   }
   private async correct(job: InterpretationJob, diagnostic: unknown) {
     await this.repeat(job, toolCorrection, diagnostic);

@@ -12,6 +12,7 @@ type ChatCompletionsOptions = {
   connectionMessage: string;
   disconnectedMessage: string;
   responseError: (status: number, retryAfter: string | null, response: Response) => ModelError | Promise<ModelError>;
+  streamError?: (error: unknown) => ModelError | undefined;
   reasoningContent?: boolean;
 };
 
@@ -43,5 +44,5 @@ export async function* chatCompletions(transport: typeof fetch, request: ChatCom
     await response.body?.cancel();
     throw new ModelError('invalid_stream', 'The provider did not return an event stream.');
   }
-  yield* readChatCompletions(response.body, signal, { validators, reasoningContent: options.reasoningContent, disconnectedMessage: options.disconnectedMessage });
+  yield* readChatCompletions(response.body, signal, { validators, reasoningContent: options.reasoningContent, disconnectedMessage: options.disconnectedMessage, streamError: options.streamError });
 }

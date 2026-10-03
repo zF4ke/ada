@@ -2,9 +2,39 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { localResponseError } from '../apps/server/src/models/local-error.ts';
 import { LocalModels } from '../apps/server/src/models/local.ts';
+import { OpenRouter } from '../apps/server/src/models/openrouter.ts';
+import type { ModelStreamEvent } from '../apps/server/src/models/stream.ts';
+
+const engineContextError = { type: 'exceed_context_size_error', message: 'The request (55001 tokens) exceeds the available context size (32768 tokens). PRIVATE_PROVIDER_DETAIL' };
+
+test('local SSE engine context rejection is actionable and retains partial output without a result', async () => {
+  for (const error of [engineContextError,
+    { message: `Engine protocol predict request returned 400: ${JSON.stringify({ error: engineContextError })}` },
+    { message: `Engine protocol predict request returned 400: ${JSON.stringify({ error: { type: 'exceed_context_size_error', message: 'PRIVATE_PROVIDER_DETAIL' } })}` },
+    { message: engineContextError.message }]) {
+    const frames = [{ id: 'partial', choices: [{ index: 0, delta: { content: 'Partial' }, finish_reason: null }] }, { error }];
+    const local = new LocalModels(async () => new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } }));
+    const events: ModelStreamEvent[] = [];
+    await assert.rejects(async () => {
+      for await (const event of local.chat({ baseUrl: 'http://127.0.0.1:1234/v1', model: 'test', contextLength: 32768, maxOutputTokens: 2048, images: false },
+        { messages: [{ role: 'user', content: 'A test' }] }, new AbortController().signal)) events.push(event);
+    }, error => error instanceof Error && 'code' in error && error.code === 'input_limit' && !error.message.includes('PRIVATE_PROVIDER_DETAIL'));
+    assert.ok(events.some(event => event.kind === 'text' && event.text === 'Partial'));
+    assert.equal(events.some(event => event.kind === 'result'), false);
+  }
+});
+
+test('OpenRouter stream errors retain generic provider handling for local engine-shaped errors', async () => {
+  const router = new OpenRouter(async () => new Response(`data: ${JSON.stringify({ error: engineContextError })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } }));
+  await assert.rejects(async () => {
+    for await (const _event of router.chat({ model: 'test', messages: [{ role: 'user', content: 'A test' }], provider: {} }, 'test', new AbortController().signal)) { /* No result. */ }
+  }, error => error instanceof Error && 'code' in error && error.code === 'provider_error' && !error.message.includes('PRIVATE_PROVIDER_DETAIL'));
+});
 
 test('local context limits use a safe generic failure code without retrying unchanged input', async () => {
   for (const error of [
+    engineContextError,
+    { type: 'exceed_context_size_error', message: 'PRIVATE_PROVIDER_DETAIL' },
     { code: 'context_length_exceeded', message: 'PRIVATE_PROVIDER_DETAIL' },
     { message: 'Prompt tokens exceed the context limit. PRIVATE_PROVIDER_DETAIL' },
     { message: 'Maximum context length is 8192 tokens, but you requested 12000 tokens. PRIVATE_PROVIDER_DETAIL' },

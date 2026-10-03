@@ -1,0 +1,76 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { boundConversationContext } from '../apps/server/src/conversation/context.ts';
+import { ModelError } from '../apps/server/src/models/json.ts';
+import type { ChatMessage, ToolSchema } from '../apps/server/src/models/request.ts';
+
+const tools: ToolSchema[] = [{ type: 'function', function: { name: 'inspect_knowledge', description: 'Read an exact retained revision.', parameters: { type: 'object', properties: { recordId: { type: 'string' } } } } }];
+function fixture() {
+  const currentSource = { commandId: 'current', content: 'Preserve my complete request.', targetId: 'target', attachments: [{ id: 'attachment', text: 'Complete current attachment.' }] };
+  const payload = { currentSource, clock: { now: '2026-10-03' }, history: { direction: 'before', items: Array.from({ length: 12 }, (_, index) => ({ sequence: 100 - index, commandId: `source-${index}`, content: 'history '.repeat(150) })), nextCursor: 88 },
+    tasks: [{ id: 'target', revision: 7, goal: 'The target goal', intent: 'run' }, ...Array.from({ length: 15 }, (_, index) => ({ id: `task-${index}`, goal: 'task '.repeat(60) }))],
+    knowledge: { memorySequence: 17, coverage: { limited: false }, guidance: [], candidates: Array.from({ length: 16 }, (_, index) => ({ record: { recordId: `record-${index}`, revisionId: `revision-${index}`, content: { text: 'knowledge '.repeat(750) } }, reasons: ['lexical'] })) } };
+  return { id: 'request', model: 'local/model', messages: [{ role: 'system' as const, content: 'Exact system instructions.' }, { role: 'user' as const, content: JSON.stringify(payload) }], tools };
+}
+
+test('bounds a large conversation projection while preserving mandatory source, target, tools and originals', () => {
+  const request = fixture(), original = JSON.stringify(request);
+  assert.ok(Buffer.byteLength(original) > 130000);
+  const result = boundConversationContext(request, 32768, 2048);
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) * .5 <= 32768 * .75);
+  assert.equal(JSON.stringify(request), original);
+  const before = JSON.parse(request.messages[1]!.content), after = JSON.parse(result.messages[1]!.content as string);
+  assert.deepEqual(after.currentSource, before.currentSource);
+  assert.deepEqual(result.messages[0], request.messages[0]); assert.deepEqual(result.tools, tools);
+  assert.deepEqual(after.tasks.find((task: { id: string }) => task.id === 'target'), before.tasks[0]);
+  assert.ok(after.knowledge.candidates.length > 0 && after.knowledge.candidates.length < before.knowledge.candidates.length);
+  assert.ok(after.contextOmissions.some((entry: { field: string; count: number; resolver: string }) => entry.field === 'knowledge.candidates' && entry.count > 0 && entry.resolver === 'inspect_knowledge'));
+});
+
+test('optional fraction shrinks deterministically and fits small requests without altering them', () => {
+  const request = fixture();
+  const normal = boundConversationContext(request, 32768, 2048), tighter = boundConversationContext(request, 32768, 2048, { optionalFraction: .25 });
+  assert.ok(Buffer.byteLength(JSON.stringify(tighter)) < Buffer.byteLength(JSON.stringify(normal)));
+  assert.deepEqual(tighter, boundConversationContext(request, 32768, 2048, { optionalFraction: .25 }));
+  assert.deepEqual(boundConversationContext(tighter, 32768, 2048, { optionalFraction: .25 }), tighter);
+  const small = { ...request, messages: [{ role: 'user' as const, content: 'Small exact input.' }] };
+  assert.equal(boundConversationContext(small, 32768, 2048), small);
+  assert.equal(boundConversationContext(request, undefined, 2048), request);
+});
+
+test('a persisted half-budget projection is idempotent and retains the retry marker', () => {
+  const request = fixture(), payload = JSON.parse(request.messages[1]!.content);
+  payload.contextBudget = { optionalFraction: .5 };
+  request.messages[1] = { ...request.messages[1]!, content: JSON.stringify(payload) };
+  const result = boundConversationContext(request, 32768, 2048, { optionalFraction: .5 });
+  assert.deepEqual(boundConversationContext(result, 32768, 2048, { optionalFraction: .5 }), result);
+  assert.deepEqual(JSON.parse(result.messages[1]!.content as string).contextBudget, { optionalFraction: .5, projectedFraction: .5 });
+  assert.throws(() => boundConversationContext(request, 32768, 2048, { optionalFraction: NaN }), /finite/);
+});
+
+test('never drops images or the latest complete tool-call group and omits earlier groups together', () => {
+  const request = fixture();
+  const image: ChatMessage = { role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } }] };
+  const pair = (id: string, size: number): ChatMessage[] => [{ role: 'assistant', content: null, tool_calls: [{ id, type: 'function', function: { name: 'inspect_knowledge', arguments: '{"recordId":"record"}' } }] }, { role: 'tool', tool_call_id: id, content: 'result '.repeat(size) }];
+  const latest = pair('latest', 5);
+  const expanded = { ...request, messages: [...request.messages, image, ...pair('earlier', 8000), ...latest] };
+  const result = boundConversationContext(expanded, 32768, 2048);
+  assert.ok(result.messages.includes(image)); assert.deepEqual(result.messages.slice(-2), latest);
+  assert.ok(!result.messages.some(message => message.role === 'tool' && message.tool_call_id === 'earlier'));
+  assert.ok(!result.messages.some(message => 'tool_calls' in message && message.tool_calls?.some(call => call.id === 'earlier')));
+});
+
+test('oversized exact source or latest tool result fails with an actionable input limit', () => {
+  const request = fixture(), payload = JSON.parse(request.messages[1]!.content);
+  payload.currentSource.content = 'exact source '.repeat(10000);
+  assert.throws(() => boundConversationContext({ ...request, messages: [request.messages[0]!, { role: 'user', content: JSON.stringify(payload) }] }, 32768, 2048), (error: unknown) => error instanceof ModelError && error.code === 'input_limit' && /current source|mandatory/i.test(error.message));
+  const giantTool: ChatMessage[] = [{ role: 'assistant', content: null, tool_calls: [{ id: 'latest', type: 'function', function: { name: 'inspect_knowledge', arguments: '{}' } }] }, { role: 'tool', tool_call_id: 'latest', content: 'exact result '.repeat(10000) }];
+  assert.throws(() => boundConversationContext({ ...request, messages: [...request.messages, ...giantTool] }, 32768, 2048), (error: unknown) => error instanceof ModelError && error.code === 'input_limit');
+});
+
+test('incomplete tool-call sequences stay exact rather than acquiring orphan results', () => {
+  const request = fixture();
+  const incomplete: ChatMessage = { role: 'assistant', content: null, tool_calls: [{ id: 'pending', type: 'function', function: { name: 'inspect_knowledge', arguments: '{}' } }] };
+  const result = boundConversationContext({ ...request, messages: [...request.messages, incomplete] }, 32768, 2048);
+  assert.deepEqual(result.messages.at(-1), incomplete);
+});

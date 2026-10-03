@@ -12,6 +12,7 @@ export function parseUsage(value: unknown): ModelUsage {
 
 export async function* readChatCompletions(body: ReadableStream<Uint8Array>, signal: AbortSignal, options: {
   validators: ReturnType<typeof compileToolValidators>; reasoningContent?: boolean; disconnectedMessage: string;
+  streamError?: (error: unknown) => ModelError | undefined;
 }): AsyncGenerator<ModelStreamEvent> {
   let id: string | undefined, text = '', refusal = '', reasoningText = '', finish: string | undefined, nativeFinish: string | undefined, done = false;
   const reasoning: unknown[] = [];
@@ -21,6 +22,8 @@ export async function* readChatCompletions(body: ReadableStream<Uint8Array>, sig
     let frame: Record<string, unknown>;
     try { frame = object(JSON.parse(data)); } catch { throw new ModelError('invalid_stream', 'The provider sent an invalid event.'); }
     if (frame.error) {
+      const classified = options.streamError?.(frame.error);
+      if (classified) throw classified;
       const error = object(frame.error);
       throw new ModelError('provider_error', `The provider interrupted this response${typeof error.code === 'number' ? ` (${error.code})` : ''}.`, error.code === 429 || typeof error.code === 'number' && error.code >= 500);
     }
