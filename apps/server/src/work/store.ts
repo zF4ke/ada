@@ -185,6 +185,21 @@ export class WorkStore {
       tasks: (this.db.prepare(`SELECT task_id AS id FROM task ${includeReviews ? '' : "WHERE purpose='owner'"} ORDER BY created_at DESC,task_id DESC`).all() as { id: string }[]).map(row => this.requireTask(row.id)),
     }))();
   }
+  /** Scheduling needs lifecycle fields, not retained model messages or timer history. */
+  schedulingTasks() {
+    const rows = this.db.prepare(`SELECT task_id AS id,parent_task_id AS parentId,intent,status,revision,
+      CASE WHEN status='waiting' AND json_extract(continuation,'$.version')=1
+        AND json_type(continuation,'$.step')='text' AND json_type(continuation,'$.messages')='array'
+        AND json_extract(continuation,'$.stage') IN ('model','tools')
+        THEN json_object('resources',json_extract(continuation,'$.resources'),
+          'children',json_extract(continuation,'$.children'),'joinChildren',json_extract(continuation,'$.joinChildren'))
+        ELSE '{}' END AS waiting
+      FROM task`).all() as (Pick<Task, 'id' | 'parentId' | 'intent' | 'status' | 'revision'> & { waiting: string })[];
+    return rows.map(({ waiting, ...task }) => {
+      const flags = JSON.parse(waiting);
+      return { ...task, resources: Boolean(flags.resources), children: Boolean(flags.children), joinChildren: Boolean(flags.joinChildren) };
+    });
+  }
   children(taskId: string) {
     this.requireTask(taskId);
     return (this.db.prepare('SELECT task_id AS id FROM task WHERE parent_task_id=? ORDER BY created_at DESC,task_id DESC').all(taskId) as { id: string }[]).map(({ id }) => {

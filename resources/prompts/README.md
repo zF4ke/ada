@@ -15,7 +15,7 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 - `codex-boundary-check.md` directs synthetic built-in-tool and compaction checks in a disposable directory.
 - `codex-proposal.md` asks Codex for an Ada response and tool proposals without executing them in Codex.
 - `model-check.md` is the desktop connection-test request.
-- `opencode-cli-entry.md` tells the installed client to read Ada's temporary prompt file; `opencode-cli-tools.md` describes Ada's client-side tool proposal format.
+- `opencode-cli-entry.md` tells the installed client to use Ada's full stdin transcript and tool catalogue; `opencode-cli-tools.md` describes Ada's client-side tool proposal format.
 - `tool-correction.md` guides a recorded retry after a rejected tool proposal.
 - `work-response-correction.md` guides task retries after invalid or missing proposals without accumulating repeated correction messages.
 - `missing-tool.md` guides a recorded retry when a provider ignores a required tool call.

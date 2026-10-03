@@ -611,19 +611,19 @@ export class WorkCoordinator extends EventEmitter {
     await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages });
   }
   private async wakeResources() {
-    for (const task of (await this.snapshot()).tasks) if (task.status === 'waiting' && continuation(task)?.resources) await this.persistence.work('wake', task.id, task.revision);
+    for (const task of await this.persistence.work('schedulingTasks')) if (task.resources) await this.persistence.work('wake', task.id, task.revision);
   }
   private async cleanBrowsers() {
-    const tasks = (await this.snapshot()).tasks;
+    const tasks = await this.persistence.work('schedulingTasks');
     await this.tools.retainBrowsers(new Set(tasks.filter(task => task.intent === 'run' && !['completed', 'failed', 'stopped'].includes(task.status)).map(task => task.id)));
   }
   private async wakeChildren() {
-    const tasks = (await this.snapshot()).tasks;
-    for (const task of tasks) if (task.status === 'waiting' && continuation(task)?.joinChildren) {
+    const tasks = await this.persistence.work('schedulingTasks');
+    for (const task of tasks) if (task.joinChildren) {
       const children = await this.persistence.work('children', task.id);
       if (children.some(child => child.needsAttention) || children.every(child => child.status === 'completed')) await this.persistence.work('wake', task.id, task.revision);
     }
-    for (const task of tasks) if (task.status === 'waiting' && continuation(task)?.children &&
+    for (const task of tasks) if (task.children &&
       tasks.filter(child => child.parentId === task.id).every(child => child.status === 'completed')) await this.persistence.work('wake', task.id, task.revision);
   }
   /** Finish current steps without starting another. Owner controls remain writable. */
