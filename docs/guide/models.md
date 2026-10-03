@@ -76,6 +76,15 @@ Conversation interpretation budgets retained knowledge, history and tool preview
 
 Local settings also save a Generation profile. Server defaults leaves sampling to the local server. Qwen 3.5 sends the publisher's general thinking settings directly through the native chat endpoint, including its presence penalty. Changing Model ID resets the draft profile to Server defaults. Select Qwen 3.5 again when loading that family; saving it once retains it across Ada restarts. These settings do not disable thinking or replace native tools. See [Qwen's settings](https://huggingface.co/Qwen/Qwen3.5-9B) and [LM Studio's supported parameters](https://lmstudio.ai/docs/developer/openai-compat/chat-completions).
 
+On this desktop, the quick reload is:
+
+```powershell
+lms server start --port 1234
+lms load qwen/qwen3.5-9b --identifier ada-qwen35-9b --gpu 0.7 --context-length 32768 --parallel 1 --no-speculative-draft-mtp -y
+```
+
+Ada already retains the Qwen 3.5 generation profile, 32K context and 2,048 output limit. The explicit LM Studio load stays resident until unloaded or the process exits. If launching from an Electron-based coding environment, clear inherited `ELECTRON_RUN_AS_NODE` before starting LM Studio.
+
 ## Costs
 
 Open **Costs** for today's and total recorded USD, request counts and a model breakdown. Chat, embeddings, checks and failed/interrupted calls can all contribute observed usage. Late accounting updates the existing request instead of creating another charge.
