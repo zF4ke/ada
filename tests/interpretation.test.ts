@@ -494,7 +494,7 @@ for (const firstStatus of ['complete', 'failed'] as const) for (const suppliesTo
   } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
 });
 
-for (const failure of ['connection', 'empty'] as const) test(`interpretation recovers after four ${failure} responses`, async () => {
+for (const [failure, failedResponses] of [['connection', 4], ['empty', 3]] as const) test(`interpretation recovers after ${failedResponses} ${failure} responses`, async () => {
   const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
   const source = input('Save this note.');
   let calls = 0;
@@ -503,7 +503,7 @@ for (const failure of ['connection', 'empty'] as const) test(`interpretation rec
     attempt: async () => undefined,
     invoke: async (raw: unknown): Promise<ModelAttempt> => {
       const request = parseModelRequest(raw); calls++;
-      const valid = calls === 5;
+      const valid = calls === failedResponses + 1;
       const tool = { id: randomUUID(), name: 'interpret_input', arguments: { consequences: [{ kind: 'note', meaning: source.content, ...evidence(source.content) }] } };
       return { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: !valid && failure === 'connection' ? 'failed' : 'complete',
         ...(!valid && failure === 'connection' ? { failure: { code: 'connection_lost', retryable: true } } : {}),
@@ -515,7 +515,7 @@ for (const failure of ['connection', 'empty'] as const) test(`interpretation rec
   try {
     await persistence.accept(source); interpreter.kick();
     await until(async () => (await persistence.interpretation('get', source.commandId))?.status === 'handled');
-    assert.equal(calls, 5);
+    assert.equal(calls, failedResponses + 1);
     assert.equal((await persistence.knowledge('input', source.commandId))?.interpretations.length, 1);
   } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
 });

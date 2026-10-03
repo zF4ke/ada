@@ -242,6 +242,7 @@ try {
   await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
   await page.locator('.model-trigger').waitFor();
   if (process.argv.includes('--model-picker')) {
+    modelsAvailable = true;
     await verifyModelPicker({ desktop, page, audit, waitForStableViewport });
     assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), [], 'Accessibility violations; see tmp/desktop/accessibility.json');
   } else if (process.argv.includes('--questions')) {

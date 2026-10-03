@@ -64,5 +64,3 @@ export function validateConfiguration(raw: unknown): ModelConfiguration {
   }
   return { version: 1, selected: value.selected, routes, embedding, ...(local ? { local } : {}), ...(localModels ? { localModels } : {}), ...(typeof value.zenPolicy === 'string' ? { zenPolicy: value.zenPolicy } : {}), ...(zenCharge ? { zenCharge } : {}) };
 }
-
-
