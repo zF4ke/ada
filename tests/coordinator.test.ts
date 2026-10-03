@@ -46,6 +46,33 @@ async function fixture(respond: (request: Invocation, signal?: AbortSignal) => P
 }
 const start = (goal: string): TaskCommand => ({ commandId: randomUUID(), kind: 'start', taskId: randomUUID(), goal, model: 'fixture' });
 
+test('invalid completion evidence returns bounded usable operation IDs without another history scan', async () => {
+  let phase = 0, observed = '';
+  const f = await fixture(async request => {
+    if (phase++ === 0) return response(request, [proposal('read_file', { path: 'evidence.txt' })]);
+    if (phase === 2) {
+      observed = lastTool(request)!.operationId;
+      return response(request, [proposal('finish_task', { summary: 'Read file', files: [], evidence: ['invented-id'] })]);
+    }
+    const error = lastTool(request)!.result.error;
+    assert.equal(typeof error, 'string');
+    if (typeof error !== 'string') throw new Error('Missing completion rejection');
+    assert.match(error, /Completion evidence must/);
+    assert.ok(error.includes(observed), 'The rejection should include the successful read operation ID.');
+    return response(request, [proposal('finish_task', { summary: 'Read file', files: [], evidence: [observed] })]);
+  });
+  try {
+    const command = start('Read the retained fixture.');
+    await mkdir(join(f.directory, 'workspaces', command.taskId), { recursive: true });
+    await writeFile(join(f.directory, 'workspaces', command.taskId, 'evidence.txt'), 'Verified fixture');
+    await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    const attempts = await f.persistence.work('attempts', command.taskId);
+    assert.deepEqual(attempts.filter(a => a.adapter === 'finish_task').map(a => a.outcome), ['failed', 'succeeded']);
+    assert.equal(attempts.filter(a => a.adapter === 'read_task_history').length, 0);
+  } finally { await f.close(); }
+});
+
 test('automatic review inspects processing before readiness and repairs stale context without external effects', async () => {
   let attemptedStale = false, inspectedBeforeReady = false, staleId = '';
   const f = await fixture(async request => {

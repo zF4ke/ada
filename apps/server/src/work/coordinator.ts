@@ -521,7 +521,11 @@ export class WorkCoordinator extends EventEmitter {
             if (state.proposals!.length !== 1) throw new Error('Finish separately after all other tools have returned.');
             const evidence = proposal.arguments.evidence as string[];
             const history = await this.persistence.work('attempts', task.id);
-            if (evidence.some(id => !history.some(item => item.operationId === id && item.outcome === 'succeeded' && item.released))) throw new Error('Completion evidence must name observed successful operations from this task.');
+            if (evidence.some(id => !history.some(item => item.operationId === id && item.outcome === 'succeeded' && item.released))) {
+              const recent = history.filter(item => item.adapter !== 'model' && item.adapter !== 'finish_task' && item.outcome === 'succeeded' && item.released)
+                .slice(-8).map(item => ({ operationId: item.operationId, adapter: item.adapter }));
+              throw new Error(`Completion evidence must name observed successful operations from this task. Recent successful operations: ${JSON.stringify(recent)}. Cite only checks that support the result; read_task_history can retrieve their exact results by operationId.`);
+            }
             if (history.some(item => ['write_file', 'run_shell', 'import_sources', 'browser_act', 'browser_open', 'browser_upload', 'browser_download', 'register_toolkit', 'toolkit_action', 'restore_toolkit'].includes(item.adapter)) && !evidence.length) throw new Error('Verify the produced result and cite the supporting operation before finishing.');
           }
           if (proposal.name === 'create_checkpoint') {
