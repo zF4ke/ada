@@ -35,7 +35,9 @@ All observations above describe the linked source revisions. They do not compare
 
 [`conversation/context.ts`](../../apps/server/src/conversation/context.ts), [`context-policy.ts`](../../apps/server/src/conversation/context-policy.ts) and [`tool-result.ts`](../../apps/server/src/conversation/tool-result.ts) already provide bounded interpreter projections and retrieval previews. [`work/context.ts`](../../apps/server/src/work/context.ts) preserves operation references in handoffs and calibrates pressure only from request-scoped observations. Local settings now distinguish server, model, context, output cap and generation profile. The architectural task is to make these policies consistent across interpreter and work requests, not to add another model wrapper.
 
-## Concrete gaps and experiments
+## Baseline gaps and experiments
+
+These findings describe the pre-repair checkout. The repair section below records what changed; the remaining limitations identify work still open.
 
 1. **Prepare work context before its first request.** WorkCoordinator checks pressure only when `state.messages.length > 1`. It then asks for `compact_task_context` using the same assembled system, goal, history and knowledge payload. Oversized initial knowledge has no bounded projection here; a later oversized compaction request may also fail before producing a handoff. Build a small pure work-request preparation module that preserves owner intent and complete tool groups, bounds optional knowledge and previews, and returns omission references. Test an initial request larger than a 32K window and a later history overflow. Both must reach a valid native tool request without losing the exact goal or replaying an operation.
 
@@ -74,3 +76,11 @@ Configuration validation moved out of ModelService into its own module. Budget, 
 - Local output limits are explicit and sent to the runtime. Remote output ceilings remain unknown where an adapter/catalog supplies no evidence; the named output reserve is a fallback policy, not a claimed provider maximum. Runtime-loaded context can also differ from advertised model capacity, so local settings must match the actual load.
 - Installer bookkeeping after binary publication lacks a durable crash-recovery receipt like home migration. The audit identified the gap but did not reproduce data loss. Fault injection at that phase is required before changing recovery semantics.
 - Tool-schema selection and repeated unchanged successful reads still deserve task-quality experiments. The new semantic repair cap stops invalid output, not every possible unproductive but schema-valid loop. Neither file-size limits nor a passing load establish intelligence or model reliability.
+
+## Verified result
+
+Implementation revision: `097cb3530c7f7abd4e2bee3183e640f37dcf1a83`. The clean full suite passed all 566 tests with no skipped or cancelled tests. Typechecking passed. Native model-picker checks passed against the packaged revision, including per-model settings, restoration, motion, reduced motion, keyboard handling and minimum-width layout. Four accessibility checks reported zero violations; native composition left contrast checks for manual screenshot review. The personal-ui and frontend-design review found no further production UI changes necessary.
+
+The production inventory contains 250 TypeScript files and about 20,600 lines. The largest modules are the task coordinator at 674 lines, transactional task store at 605, HTTP routing at 532, and desktop conversation client at 517. Line counts identify review candidates, not automatic split rules. Separate scheduling, route handling and request state where their interfaces become simpler; keep transaction boundaries explicit.
+
+The verified portable package is `release/Ada-harness-audit`. Installation was pending at audit completion because the installed desktop process remained open. No paid inference or live qualification of the downloaded GPT-OSS or Gemma models was performed in this audit.
