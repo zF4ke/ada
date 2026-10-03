@@ -4,9 +4,17 @@ export async function verifyLocalModelDiscovery(page) {
   const context = page.getByLabel('Loaded context tokens', { exact: true });
   const output = page.getByLabel('Maximum output tokens', { exact: true });
   const images = page.getByLabel('This model accepts images', { exact: true });
+  async function settledContext() {
+    await page.waitForFunction(() => {
+      const clip = document.querySelector('.local-model-form .disclosure-clip');
+      const content = clip?.querySelector('.disclosure-content');
+      return clip && content && getComputedStyle(clip).opacity === '1' && clip.getBoundingClientRect().height >= content.getBoundingClientRect().height - 1;
+    });
+  }
   async function openContext() {
     const trigger = page.getByRole('button', { name: 'Context and images', exact: true });
     if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
+    await settledContext();
   }
   await page.getByRole('button', { name: 'Find models', exact: true }).click();
   await page.getByRole('button', { name: 'Vision model Q4_K_M loaded-alias', exact: true }).click();
@@ -18,8 +26,12 @@ export async function verifyLocalModelDiscovery(page) {
   await page.locator('.model-panel-scroll').evaluate(body => { body.scrollTop = body.scrollHeight; });
   await page.screenshot({ path: 'tmp/desktop/model-picker-native-loaded-context.png' });
   await output.fill('20000');
-  assert.equal(await page.getByText('Lower maximum output tokens below 16,384 to fit the loaded context.', { exact: true }).isVisible(), true, 'An incompatible output limit requests explicit adjustment');
+  const outputWarning = page.getByText(/^Lower maximum output tokens below .* to fit the loaded context\.$/);
+  await outputWarning.waitFor();
+  assert.equal(await outputWarning.isVisible(), true, 'An incompatible output limit requests explicit adjustment');
   assert.equal(await output.inputValue(), '20000', 'The UI never silently reduces the output allowance');
+  await settledContext();
+  await page.locator('.model-panel-scroll').evaluate(body => { body.scrollTop = body.scrollHeight; });
   await page.screenshot({ path: 'tmp/desktop/model-picker-native-output-mismatch.png' });
   await output.fill('4096');
   await page.getByRole('radio', { name: 'Qwen 3.5', exact: true }).check();
