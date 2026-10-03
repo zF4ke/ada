@@ -425,9 +425,10 @@ export class WorkStore {
     return items.sort((a, b) => b.at.localeCompare(a.at));
   }
   contextUsage(taskId: string) {
-    return this.db.prepare(`SELECT length(CAST(o.request AS BLOB)) AS bytes,json_extract(a.result,'$.usage.inputTokens') AS tokens
+    return this.db.prepare(`SELECT length(CAST(o.request AS BLOB)) AS bytes,json_extract(a.result,'$.usage.inputTokens') AS tokens,
+      json_extract(a.result,'$.usage.inputScope') AS scope
       FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=? AND o.adapter='model'
-      AND json_extract(a.result,'$.usage.inputTokens')>0 ORDER BY o.rowid DESC,a.attempt_number DESC LIMIT 8`).all(taskId) as { bytes: number; tokens: number }[];
+      AND json_extract(a.result,'$.usage.inputTokens')>0 ORDER BY o.rowid DESC,a.attempt_number DESC LIMIT 8`).all(taskId) as { bytes: number; tokens: number; scope: string | null }[];
   }
   operation(taskId: string, effectKey: string): WorkAttempt | undefined {
     const row = this.db.prepare('SELECT a.attempt_id AS id FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=? AND o.effect_key=? ORDER BY a.attempt_number DESC LIMIT 1').get(taskId, effectKey) as { id: string } | undefined;

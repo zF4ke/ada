@@ -9,7 +9,7 @@ export const compactContextTool: ToolSchema = { type: 'function', function: { na
   } },
 } };
 
-export function contextPressure(request: { messages: ChatMessage[]; tools: ToolSchema[] }, window: number | undefined, observations: { bytes: number; tokens: number; scope?: 'request' }[]) {
+export function contextPressure(request: { messages: ChatMessage[]; tools: ToolSchema[] }, window: number | undefined, observations: { bytes: number; tokens: number; scope?: string | null }[]) {
   if (!window || !Number.isFinite(window) || window <= 0) return false;
   // Only explicitly measured single-request usage may calibrate context size.
   // Billing totals can include several internal turns or repair calls.

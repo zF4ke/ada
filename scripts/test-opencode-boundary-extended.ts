@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { createCanvas } from '@napi-rs/canvas';
 import { ModelCredentials } from '../apps/server/src/models/credentials.ts';
-import { OpenCodeCli } from '../apps/server/src/models/opencode-cli.ts';
+import { OpenCodeCli, resolveOpenCodeBinary } from '../apps/server/src/models/opencode-cli.ts';
 import { cliChoice } from '../packages/protocol/src/models.ts';
 import type { ChatMessage, ToolSchema } from '../apps/server/src/models/request.ts';
 import type { ModelStreamEvent } from '../apps/server/src/models/stream.ts';
@@ -22,7 +22,7 @@ async function main() {
   if (!process.argv.includes('--live')) throw new Error('Run with --live to verify the genuine configured OpenCode client.');
   const data = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA!, 'Ada');
   const credentials = new ModelCredentials(data, process.env.OPENCODE_API_KEY, 'zen'); await credentials.load();
-  const key = credentials.get(), binary = join(process.env.APPDATA!, 'npm/node_modules/opencode-ai/bin/opencode.exe');
+  const key = credentials.get(), binary = resolveOpenCodeBinary();
   const version = execFileSync(binary, ['--version'], { encoding: 'utf8', windowsHide: true }).trim();
   assert.equal(version, '1.18.33', 'Repeat live boundary qualification for a different installed client version.');
   const directory = await mkdtemp(join(tmpdir(), 'Ada CLI live boundary '));

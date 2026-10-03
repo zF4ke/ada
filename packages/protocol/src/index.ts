@@ -125,6 +125,7 @@ export type DesktopBridge = {
   costs(dayStart: string): Promise<CostSummary>;
   accountingHistory(id: string, before?: number): Promise<import('./costs.ts').AccountingHistory>;
   models(refresh?: boolean): Promise<ModelState>;
+  localModels(baseUrl: string): Promise<{ models: string[] }>;
   configureModels(configuration: ModelConfiguration): Promise<ModelState>;
   connectOpenRouter(key: string): Promise<ModelState>;
   connectZen(key: string, policy: string): Promise<ModelState>;

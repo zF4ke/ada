@@ -1,54 +1,42 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
-import { allModelChoices as modelChoices, zenChoice, cliChoice, isCodexModel, codexEffortsFor, type CodexEffort, type ModelAttempt, type ModelEndpoint, type ModelMetadata, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { allModelChoices as modelChoices, isCodexModel, isLocalModel, codexEffortsFor, type CodexEffort, type ModelAttempt, type ModelState } from '../../../../packages/protocol/src/models.ts';
 import { Icon, InlineNotice } from './design-system/components.tsx';
-import { BrandIcon, ModelBrandIcon } from './design-system/brand-icon.tsx';
+import { ModelBrandIcon } from './design-system/brand-icon.tsx';
 import { EmbeddingSettings } from './embedding-settings.tsx';
-import { Disclosure, panelSpring } from './design-system/disclosure.tsx';
 import { Panel } from './design-system/panel.tsx';
 import { SelectField } from './design-system/select.tsx';
 import { selectModelRoute } from './model-selection.ts';
 import { WebSearchSettings } from './web-search-settings.tsx';
 import './models.css';
 
-const price = (value: number | null) => value === null ? 'Unknown' : value === 0 ? '$0' : `$${(value * 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 4 })}`;
-function eligibleEndpoints(metadata?: ModelMetadata, configured?: string[]) {
-  return metadata?.endpoints.filter(endpoint => !configured || configured.includes(endpoint.provider)) ?? [];
-}
-function priceRange(endpoints: ModelEndpoint[], side: 'input' | 'output') {
-  if (endpoints.some(endpoint => 'overrides' in endpoint.price.other)) return 'Variable';
-  if (!endpoints.length || endpoints.some(endpoint => endpoint.price[side] === null)) return 'Unknown';
-  const values = endpoints.map(endpoint => endpoint.price[side]!);
-  const min = Math.min(...values), max = Math.max(...values);
-  return min === max ? price(min) : `${price(min)}–${price(max)}`;
-}
-function modelPrice(endpoints: ModelEndpoint[]) {
-  const input = priceRange(endpoints, 'input'), output = priceRange(endpoints, 'output');
-  return input === 'Unknown' && output === 'Unknown' ? 'Unavailable' : `${input} / ${output}`;
-}
+import { ModelPanelTabs, type ModelPanelView } from './model-panel-tabs.tsx';
+import { ModelList } from './model-list.tsx';
+import { ModelConnection } from './model-connection.tsx';
+import { ModelShortcut } from './model-shortcut.tsx';
+import { LocalModelSettings } from './local-model-settings.tsx';
+
 export function ModelPicker({ connected, onOpenChange, trailing, closeRevision = 0, shortcut }: { closeRevision?: number; connected: boolean; onOpenChange(open: boolean): void; trailing?: ReactNode; shortcut?: string }) {
+  const [view, setView] = useState<ModelPanelView>('models');
+  const [localSetup, setLocalSetup] = useState(false);
   const [state, setState] = useState<ModelState>();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [key, setKey] = useState('');
-  const [acceptedPolicy, setAcceptedPolicy] = useState('');
-  const [pendingPolicy, setPendingPolicy] = useState<boolean>();
   const [attempt, setAttempt] = useState<ModelAttempt>();
-  const [recording, setRecording] = useState(false);
-  const [shortcutError, setShortcutError] = useState('');
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const tabScroll = useRef({ models: 0, settings: 0 });
   const reduced = useReducedMotion();
+  const tabTransition = { duration: reduced ? 0 : .18, ease: 'easeOut' as const };
+  const tabAnimation = (tab: ModelPanelView) => ({ opacity: view === tab ? 1 : 0, y: reduced || view === tab ? 0 : 6 });
   const openRef = useRef(false);
   const selected = state?.configuration.selected ?? modelChoices[0].id;
-  const isZen = selected === zenChoice.id;
-  const isCli = selected === cliChoice.id;
   const isCodex = isCodexModel(selected);
+  const isLocal = isLocalModel(selected);
+  const selectedName = isLocal ? state?.configuration.local?.model ?? 'Local model' : modelChoices.find(model => model.id === selected)?.name ?? 'Models';
   const selectedRoute = state?.configuration.routes.find(route => route.model === selected);
-  const connector = isCodex ? 'Codex' : isZen || isCli ? 'Zen' : 'OpenRouter';
-  const accountConfigured = state?.connections?.[isCodex ? 'codex' : isZen || isCli ? 'zen' : 'openrouter'] ?? state?.configured;
-  const accepted = Boolean(state?.zenPolicy && (acceptedPolicy === state.zenPolicy.revision || state.configuration.zenPolicy === state.zenPolicy.revision));
   async function action(work: () => Promise<void>) {
     setBusy(true); setError('');
     try { await work(); } catch (failure) { setError(failure instanceof Error ? failure.message.split('Error: ').at(-1)! : 'Model settings are unavailable.'); }
@@ -64,12 +52,11 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
     void load();
     return () => { alive = false; clearTimeout(timer); };
   }, [connected]);
-  useEffect(() => { setKey(''); }, [isZen, isCli]);
   useEffect(() => { toggle(false); }, [closeRevision]);
+  useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = tabScroll.current[view]; }, [view, open]);
   useEffect(() => {
     if (!open) return;
-    panel.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
-    void action(async () => setState(await window.ada.models(true)));
+    panel.current?.querySelector<HTMLButtonElement>(view === 'models' ? '[aria-checked="true"]' : '#model-tab-settings')?.focus({ preventScroll: true });
   }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -97,88 +84,56 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
     };
     void poll(); return () => { alive = false; clearTimeout(timer); };
   }, [attempt?.id, attempt?.status, attempt?.accountingPending]);
-  function toggle(value: boolean) { openRef.current = value; setOpen(value); if (value) onOpenChange(true); }
+  function toggle(value: boolean) {
+    if (!value && scroll.current) tabScroll.current[view] = scroll.current.scrollTop;
+    openRef.current = value; setOpen(value); if (value) onOpenChange(true);
+  }
   function close() { toggle(false); trigger.current?.focus(); }
+  function changeView(next: ModelPanelView) {
+    if (next === view) return;
+    tabScroll.current[view] = scroll.current?.scrollTop ?? 0;
+    setView(next);
+  }
   async function select(id: string) {
     if (!state || busy) return;
+    if (isLocalModel(id) && !state.configuration.local) { setLocalSetup(true); return; }
+    setLocalSetup(false);
     await action(async () => {
       const result = await selectModelRoute(state, id, () => window.ada.models(true), configuration => window.ada.configureModels(configuration));
       setState(result.state);
       if (result.error) setError(result.error);
     });
   }
-  function recordShortcut(event: React.KeyboardEvent<HTMLButtonElement>) {
-    if (!recording) return;
-    event.preventDefault(); event.stopPropagation();
-    if (event.key === 'Escape') { setRecording(false); setShortcutError(''); return; }
-    if (['Control', 'Shift', 'Alt', 'Meta'].includes(event.key) || event.repeat) return;
-    const key = event.code === 'Space' ? 'Space' : /^Key[A-Z]$/.test(event.code) ? event.code.slice(3) : /^Digit[0-9]$/.test(event.code) ? event.code.slice(5) : /^F(?:[1-9]|1[0-2])$/.test(event.code) ? event.code : '';
-    if (event.metaKey) { setShortcutError('Windows-key shortcuts are reserved by Windows. Use Ctrl or Alt.'); return; }
-    if (!key || !(event.ctrlKey || event.altKey)) { setShortcutError('Use Ctrl or Alt with a letter, number, Space, or F key.'); return; }
-    const accelerator = `${event.ctrlKey ? 'Control+' : ''}${event.altKey ? 'Alt+' : ''}${event.metaKey ? 'Super+' : ''}${event.shiftKey ? 'Shift+' : ''}${key}`;
-    void action(async () => {
-      try { await window.ada.setShortcut(accelerator); setRecording(false); setShortcutError(''); }
-      catch (failure) { setShortcutError(failure instanceof Error ? failure.message.split('Error: ').at(-1)! : 'Could not save that shortcut.'); }
-    });
-  }
   return <>
     <div className="model-bar"><button ref={trigger} className="model-trigger" disabled={!state} aria-busy={!state} aria-expanded={open} aria-haspopup="dialog" onClick={() => toggle(!open)}>
-      {state ? <><ModelBrandIcon model={selected} compact />{modelChoices.find(model => model.id === selected)?.name ?? 'Models'}<Icon name="chevron" /></> : connected ? <><span className="loading-dot" aria-hidden="true" /><span role="status">Loading models…</span></> : null}
+      {state ? <><ModelBrandIcon model={selected} compact /><span className="model-trigger-label" title={selectedName}>{selectedName}</span><Icon name="chevron" /></> : connected ? <><span className="loading-dot" aria-hidden="true" /><span role="status">Loading models…</span></> : null}
     </button>{trailing && <span className="model-bar-actions" onClick={() => toggle(false)}>{trailing}</span>}</div>
     <AnimatePresence onExitComplete={() => { if (!openRef.current) onOpenChange(false); }}>
-    {open && <Panel key="models" className="model-panel" ref={panel} role="dialog" aria-label="Model settings"><div className="model-panel-content">
-      <div className="model-column-head"><span>Model</span><span title="Artificial Analysis intelligence index, reported by OpenRouter">Intelligence</span><span title="Input and output prices in USD per million tokens">Input / output<small>USD per 1M tokens</small></span></div>
-      <LayoutGroup id="model-selection"><div role="radiogroup" aria-label="Selected model" onKeyDown={event => {
-        if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
-        event.preventDefault(); const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
-        const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-        buttons[(index + (event.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length]?.focus();
-      }}>
-        {modelChoices.map(choice => {
-          const metadata = state?.catalog.find(model => model.id === choice.id);
-          const providers = state?.configuration.routes.find(route => route.model === choice.id)?.providers;
-          const endpoints = eligibleEndpoints(metadata, providers);
-          const shownEndpoints = endpoints;
-          const updated = metadata?.observedAt ? `Updated ${new Date(metadata.observedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : 'Pricing unavailable';
-          return <button key={choice.id} role="radio" aria-checked={selected === choice.id} aria-disabled={busy} className="model-option" onClick={() => void select(choice.id)}>
-            {selected === choice.id && <motion.span className="model-selection" layoutId="selected" aria-hidden="true" transition={reduced ? { duration: 0 } : panelSpring} />}
-            <span className="model-identity"><ModelBrandIcon model={choice.id} /><span className="model-name">{choice.name}<small>{isCodexModel(choice.id) ? 'Subscription' : choice.id === cliChoice.id ? 'Free via CLI' : choice.free ? 'Free' : 'Paid'}<span className="model-mobile-score"> · Index {metadata?.intelligence?.value.toFixed(1) ?? '—'}</span></small></span></span>
-            <span className="model-score" title={metadata?.intelligence?.benchmark ?? 'No score published'}>{metadata?.intelligence?.value.toFixed(1) ?? '—'}</span>
-            <span className="model-price" title={`${shownEndpoints.map(endpoint => endpoint.provider).join(', ')}${shownEndpoints.length ? '\n' : ''}${updated}`}>{isCodexModel(choice.id) ? 'Subscription' : modelPrice(shownEndpoints)}</span>
-          </button>;
-        })}
-      </div></LayoutGroup>
+    {open && <Panel key="models" className="model-panel" ref={panel} role="dialog" aria-label="Model settings">
+      <ModelPanelTabs view={view} change={changeView} busy={busy} refresh={() => void action(async () => setState(await window.ada.models(true)))} />
+      <div className="model-panel-scroll" ref={scroll}><div className="model-panel-content">
+      <motion.div initial={false} animate={tabAnimation('models')} transition={tabTransition} role="tabpanel" id="model-panel-models" aria-labelledby="model-tab-models" hidden={view !== 'models'}>
+      <ModelList state={state} busy={busy} select={id => void select(id)} />
       {isCodex && state && <div className="model-setting"><SelectField label="Reasoning" icon="spark" value={selectedRoute?.effort ?? 'medium'} disabled={busy}
         options={codexEffortsFor(selected).map(value => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1), icon: 'spark' as const }))}
         onChange={value => void action(async () => setState(await window.ada.configureModels({ ...state.configuration,
           routes: state.configuration.routes.map(route => route.model === selected ? { ...route, effort: value as CodexEffort } : route) })))} /></div>}
+      {error && <InlineNotice tone="danger">{error}</InlineNotice>}
+      <div hidden={!isLocal && !localSetup}>{state && <LocalModelSettings state={state} busy={busy} refresh={baseUrl => window.ada.localModels(baseUrl)}
+        save={configuration => void action(async () => { setState(await window.ada.configureModels(configuration)); setLocalSetup(false); })} />}</div>
+      <div hidden={isLocal || localSetup}>{state && <ModelConnection state={state} busy={busy} testing={attempt?.status === 'running'} setState={setState} action={action}
+        test={() => void action(async () => setAttempt(await window.ada.testModel(selected)))} />}</div>
+      {isLocal && <div className="model-test"><button className="text-button" disabled={busy || attempt?.status === 'running'} onClick={() => void action(async () => setAttempt(await window.ada.testModel(selected)))}><Icon name="play" />Test selected model</button></div>}
+      {attempt && <div className="model-test-output model-test-result" role="status"><p>{attempt.text || attempt.error || (typeof attempt.continuation?.refusal === 'string' ? attempt.continuation.refusal : attempt.status === 'running' ? 'Connecting…' : 'No text returned.')}</p><small>{modelChoices.find(choice => choice.id === attempt.model)?.name} {attempt.status}{attempt.error && attempt.text ? `: ${attempt.error}` : ''} {isLocalModel(attempt.model) ? 'No API fee' : isCodexModel(attempt.model) ? 'Subscription' : attempt.usage.cost === null ? 'Cost unknown' : `$${attempt.usage.cost.toFixed(6)}`}</small>{attempt.status === 'running' && <button className="text-button" onClick={() => void window.ada.cancelModel(attempt.id)}><Icon name="stop" />Stop</button>}</div>}
+      </motion.div>
+      <motion.div initial={false} animate={tabAnimation('settings')} transition={tabTransition} role="tabpanel" id="model-panel-settings" aria-labelledby="model-tab-settings" hidden={view !== 'settings'}>
       {state && <EmbeddingSettings configuration={state.configuration} metadata={state.embeddingMetadata} busy={busy}
         onChange={embedding => void action(async () => setState(await window.ada.configureModels({ ...state.configuration, embedding })))} />}
-      {error && <InlineNotice tone="danger">{error}</InlineNotice>}
-      <Disclosure key={connector} className="model-details section-card model-connection" title={<span className="section-card-title"><BrandIcon brand={isCodex ? 'openai' : isZen || isCli ? 'opencode' : 'openrouter'} compact />{connector} connection<small>{accountConfigured ? 'Connected' : 'Connect your account'}</small></span>} defaultOpen={!accountConfigured}>
-      {isCodex && <div className="model-test"><span>{state?.codex?.error ?? (accountConfigured ? `Connected${state?.codex?.usedPercent == null ? '' : ` / ${state.codex.usedPercent}% of current allowance used`}` : 'Sign in through the Codex app or CLI.')}</span><button className="text-button" disabled={busy} onClick={() => void action(async () => setState(await window.ada.models(true)))}><Icon name="refresh" />Check connection</button></div>}
-      {isZen && state?.configuration.zenCharge && <InlineNotice tone="danger"><span>Zen reported a ${state.configuration.zenCharge.cost} charge. Requests are paused.</span><button className="text-button" disabled={busy} onClick={() => void action(async () => setState(await window.ada.reviewZenCharge()))}>Resume after billing review</button></InlineNotice>}
-      {isCli && <InlineNotice tone="warning"><span>Experimental. OpenCode may use its own tools outside Ada’s controls. Use an API route for sensitive work.</span></InlineNotice>}
-      {!isCodex && <form className="model-account" onSubmit={event => { event.preventDefault(); void action(async () => { try { setState(isZen || isCli ? await window.ada.connectZen(key, state!.zenPolicy!.revision) : await window.ada.connectOpenRouter(key)); } finally { setKey(''); } }); }}>
-        <label className="sr-only" htmlFor="provider-key">{connector} API key</label>
-        {(isZen || isCli) && <label className="data-use"><input type="checkbox" checked={pendingPolicy ?? accepted} disabled={busy || !state?.zenPolicy} onChange={event => {
-          const revision = event.target.checked ? state!.zenPolicy!.revision : '';
-          if (accountConfigured) { setPendingPolicy(Boolean(revision)); void action(async () => { try { setState(await window.ada.configureModels({ ...state!.configuration, zenPolicy: revision || undefined })); setAcceptedPolicy(''); } finally { setPendingPolicy(undefined); } }); }
-          else setAcceptedPolicy(revision);
-        }} /><span>Allow Meta to train on prompts and replies</span></label>}
-        <div><input id="provider-key" type="password" autoComplete="off" value={key} onChange={event => setKey(event.target.value)} placeholder="API key" /><button className="text-button" type="submit" disabled={busy || !key || (isZen || isCli) && !accepted}><Icon name="key" />{accountConfigured ? 'Update key' : 'Connect'}</button></div>
-      </form>}
-      {(isZen || isCli) && <Disclosure className="connection-policy" title="Data use and availability">{state?.zenPolicy ? <><p>Published free for a limited time. Remaining quota and the end date are not supplied.</p><p>Pricing is checked before each request. Zen does not document a zero-spend cap for this route.</p><p className="policy-original">{state.zenPolicy.text}</p></> : <p>Refresh to check the current offer and data use.</p>}</Disclosure>}
-      {accountConfigured && <div className="model-test"><button className="text-button" disabled={busy || attempt?.status === 'running' || (isZen || isCli) && !accepted} onClick={() => void action(async () => setAttempt(await window.ada.testModel(selected)))}><Icon name="play" />Test selected model</button></div>}
-      </Disclosure>
-      {attempt && <div className="model-test-output model-test-result" role="status"><p>{attempt.text || attempt.error || (typeof attempt.continuation?.refusal === 'string' ? attempt.continuation.refusal : attempt.status === 'running' ? 'Connecting…' : 'No text returned.')}</p><small>{modelChoices.find(choice => choice.id === attempt.model)?.name} / {attempt.status}{attempt.error && attempt.text ? `: ${attempt.error}` : ''} / {isCodexModel(attempt.model) ? 'Subscription' : attempt.usage.cost === null ? 'Cost unknown' : `$${attempt.usage.cost.toFixed(6)}`}</small>{attempt.status === 'running' && <button className="text-button" onClick={() => void window.ada.cancelModel(attempt.id)}><Icon name="stop" />Stop</button>}</div>}
       <WebSearchSettings />
-      <section className="model-shortcut section-card"><span className="section-card-title"><Icon name="key" />Keyboard shortcut<small>Open Ada from anywhere</small></span><button className="text-button" type="button" aria-label="Record shortcut to open Ada" aria-pressed={recording}
-        onClick={() => { setRecording(true); setShortcutError(''); }} onKeyDown={recordShortcut}>{recording ? 'Press shortcut…' : (shortcut ?? 'Ctrl+Shift+Space').replaceAll('Control+', 'Ctrl+').replaceAll('Super+', 'Win+')}</button>
-        {recording && <p className="shortcut-help">Press Escape to cancel.</p>}
-        {shortcutError && <InlineNotice tone="warning">{shortcutError}</InlineNotice>}
-      </section>
-    </div></Panel>}
+      <ModelShortcut shortcut={shortcut} busy={busy} />
+      {error && <InlineNotice tone="danger">{error}</InlineNotice>}
+      </motion.div>
+    </div></div></Panel>}
     </AnimatePresence>
   </>;
 }

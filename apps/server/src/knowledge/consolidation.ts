@@ -8,7 +8,7 @@ import { knowledgeContentSchema } from './content.ts';
 const uuid = { type: 'string', pattern: '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$' };
 const reference = { type: 'object', additionalProperties: false, properties: { recordId: uuid, revisionId: uuid }, required: ['recordId', 'revisionId'] };
 const interpretation = { oneOf: knowledgeContentSchema.oneOf.slice(0, 2) };
-export const consolidationSchema = { type: 'object', oneOf: [
+export const consolidationSchema = { type: 'object', properties: {}, oneOf: [
   { type: 'object', additionalProperties: false, properties: { action: { const: 'merge' }, records: { type: 'array', minItems: 2, maxItems: 20, items: reference },
     content: interpretation, rationale: { type: 'string', minLength: 1, maxLength: 64000 } }, required: ['action', 'records', 'content', 'rationale'] },
   { type: 'object', additionalProperties: false, properties: { action: { const: 'undo' }, recordId: uuid, revisionId: uuid,

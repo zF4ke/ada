@@ -12,6 +12,9 @@ test('workspace edits verify content and reject stale hashes, path aliases and j
     await files.initialize();
     const first = await files.write('notes/report.txt', 'café\n日本語', null, signal);
     assert.equal(await files.verify(first), true);
+    await assert.rejects(() => files.write('output.txt', 'copy', first.hash, signal), /destination "output.txt" does not exist.*expectedHash: null/);
+    await assert.rejects(() => files.write('output.txt', 'copy', '', signal), /JSON null to create a new file/);
+    assert.equal((await files.list()).some(entry => entry.name === 'output.txt'), false);
     await writeFile(join(files.root, 'notes/report.txt'), 'An outside edit');
     await assert.rejects(() => files.write('notes/report.txt', 'Overwrite', first.hash, signal), /file changed/);
     assert.equal(await readFile(join(files.root, 'notes/report.txt'), 'utf8'), 'An outside edit');

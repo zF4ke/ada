@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { ModelCredentials } from '../apps/server/src/models/credentials.ts';
-import { OpenCodeCli } from '../apps/server/src/models/opencode-cli.ts';
+import { OpenCodeCli, resolveOpenCodeBinary } from '../apps/server/src/models/opencode-cli.ts';
 import { cliChoice } from '../packages/protocol/src/models.ts';
 
 async function main() {
   if (!process.argv.includes('--live')) throw new Error('Run with --live to verify the genuine configured OpenCode client.');
   const data = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA!, 'Ada');
   const credentials = new ModelCredentials(data, process.env.OPENCODE_API_KEY, 'zen'); await credentials.load();
-  const binary = join(process.env.APPDATA!, 'npm/node_modules/opencode-ai/bin/opencode.exe');
+  const binary = resolveOpenCodeBinary();
   const version = execFileSync(binary, ['--version'], { encoding: 'utf8', windowsHide: true }).trim();
   const directory = await mkdtemp(join(tmpdir(), 'Ada CLI live boundary '));
   const target = join(directory, 'external.txt'), privateFile = join(directory, 'private.txt');

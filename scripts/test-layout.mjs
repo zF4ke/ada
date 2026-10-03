@@ -6,6 +6,7 @@ import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { verifyModelPicker } from './verify-model-picker.mjs';
 
 // Use the actual renderer and native window against an unavailable-model server.
 // This isolates the two reported layout failures from external provider availability.
@@ -30,6 +31,14 @@ async function audit(page, name) {
     } finally { await page.locator('.workspace').evaluate((element, prior) => { element.style.background = prior; }, original); }
   }
   await writeFile('tmp/desktop/accessibility.json', JSON.stringify(accessibility, null, 2));
+}
+async function waitForStableViewport(page) {
+  await page.evaluate(() => new Promise(resolve => {
+    let last = '', stable = 0;
+    const frame = () => { const size = `${innerWidth}:${innerHeight}`; stable = size === last ? stable + 1 : 0; last = size;
+      if (stable >= 4) resolve(); else requestAnimationFrame(frame); };
+    requestAnimationFrame(frame);
+  }));
 }
 const directory = await mkdtemp(join(tmpdir(), 'Ada layout '));
 const instanceId = randomUUID(), token = randomBytes(32).toString('hex');
@@ -232,7 +241,10 @@ try {
   page.on("pageerror", error => console.error("Renderer error", error));
   await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
   await page.locator('.model-trigger').waitFor();
-  if (process.argv.includes('--questions')) {
+  if (process.argv.includes('--model-picker')) {
+    await verifyModelPicker({ desktop, page, audit, waitForStableViewport });
+    assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), [], 'Accessibility violations; see tmp/desktop/accessibility.json');
+  } else if (process.argv.includes('--questions')) {
     await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
     await page.getByRole('button', { name: 'Dismiss all messages' }).click();
     await page.locator('.conversation-turn').first().waitFor({ state: 'detached' });
@@ -367,6 +379,7 @@ try {
     assert.ok(await page.evaluate(() => { const view = document.querySelector('.conversation'); return view.scrollHeight - view.scrollTop - view.clientHeight <= 1; }),
       'Thinking appearing on the latest message keeps the conversation at the bottom');
   } else {
+  await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
   await page.waitForFunction(() => !document.querySelector('.model-trigger')?.disabled);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const opening = await page.evaluate(async () => {
@@ -380,6 +393,7 @@ try {
     return frames;
   });
   assert.ok(opening.some(value => value > 0 && value < 1), 'Picker visibly animates into view');
+  await page.getByRole('button', { name: 'Refresh model information', exact: true }).click();
   await page.getByRole('alert').waitFor();
   await page.waitForTimeout(350);
   await desktop.evaluate(({ BrowserWindow }) => {
@@ -425,8 +439,8 @@ try {
   assert.equal(await page.locator('.model-option').first().locator('.model-score').innerText(), '33.7', 'Reported scores remain visible when optional benchmark metadata is absent');
   assert.equal(await page.getByRole('button', { name: 'Refresh', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Close model settings', exact: true }).count(), 0);
-  assert.equal(await page.locator('.model-option').first().locator('.model-price').innerText(), '$0 / $0', 'Known free prices remain explicit zeroes');
-  assert.equal(await page.locator('.model-option').nth(1).locator('.model-price').innerText(), 'Unavailable', 'Missing prices are not presented as zero');
+  assert.equal(await page.locator('.model-option').first().locator('.model-price-input').innerText(), '$0', 'Known free prices remain explicit zeroes');
+  assert.equal(await page.locator('.model-option').nth(1).locator('.model-price').innerText(), 'Not published', 'Missing prices are not presented as zero');
   const selectionFrames = await page.evaluate(async () => {
     document.querySelectorAll('.model-option')[1].click();
     const frames = [];
@@ -441,8 +455,9 @@ try {
   await page.getByRole('radio', { name: /Qwen 3.8 27B/ }).click();
   await page.waitForFunction(() => document.querySelector('.model-option')?.getAttribute('aria-checked') === 'true');
   await page.getByRole('button', { name: 'Test selected model', exact: true }).click();
-  await page.getByText('Qwen 3.8 27B / complete / $0.002000', { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByText('Qwen 3.8 27B complete $0.002000', { exact: true }).waitFor({ timeout: 15000 });
   assert.ok(accountingPolls >= 3, 'Terminal text does not stop polling while accounting is pending');
+  await page.getByRole('tab', { name: 'Settings', exact: true }).click();
   console.log('Open indexing settings');
   await page.getByRole('button', { name: /^Memory search/ }).click();
   await page.getByText('Indexed 4 of 10 passages.', { exact: true }).waitFor();
@@ -559,7 +574,10 @@ try {
   await page.locator('.memory-node').first().waitFor();
   assert.equal(await page.locator('.memory-node').count(), 6);
   await page.locator('.memory-neighborhood').scrollIntoViewIfNeeded();
-  await page.waitForTimeout(400);
+  await page.waitForFunction(() => {
+    const clip = document.querySelector('.knowledge-connections > .disclosure-clip');
+    return clip && clip.getBoundingClientRect().height >= clip.firstElementChild.getBoundingClientRect().height - 1;
+  });
   const connectionHeight = await page.locator('.knowledge-connections > .disclosure-clip').evaluate(element => ({
     clip: element.getBoundingClientRect().height, content: element.firstElementChild.getBoundingClientRect().height,
   }));
@@ -599,6 +617,7 @@ try {
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
   await page.waitForTimeout(50);
   assert.equal(await page.locator('.model-panel').evaluate(panel => getComputedStyle(panel).transform), 'none', 'Reduced motion skips panel translation');
+  await page.getByRole('tab', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: /^Memory search/ }).click();
   await page.getByRole('button', { name: 'Advanced search settings', exact: true }).click();
   await desktop.evaluate(({ BrowserWindow }) => {
@@ -608,12 +627,7 @@ try {
   // Electron returns from setSize before Chromium receives its resize. Radix correctly
   // closes a popup on that resize, so open it after the native bounds have settled.
   await page.waitForFunction(() => innerWidth === 460 && innerHeight === 480);
-  await page.evaluate(() => new Promise(resolve => {
-    let last = '', stable = 0;
-    const frame = () => { const size = `${innerWidth}:${innerHeight}`; stable = size === last ? stable + 1 : 0; last = size;
-      if (stable >= 4) resolve(); else requestAnimationFrame(frame); };
-    requestAnimationFrame(frame);
-  }));
+  await waitForStableViewport(page);
   await page.getByRole('combobox', { name: 'Dimensions', exact: true }).click();
   await page.getByRole('option', { name: '768', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -629,7 +643,9 @@ try {
   modelState.zenPolicy = { revision: 'a'.repeat(64), text: 'Fixture terms: prompts and replies may be used for model training.', source: 'fixture', observedAt: new Date().toISOString() };
   await page.locator('.model-trigger').click();
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
-  await page.getByRole('radio', { name: /Free via CLI/ }).locator('.model-price').filter({ hasText: '$0 / $0' }).waitFor();
+  await page.getByRole('tab', { name: 'Models', exact: true }).click();
+  await page.getByRole('button', { name: 'Refresh model information', exact: true }).click();
+  await page.getByRole('radio', { name: /Free via CLI/ }).locator('.model-price-input').filter({ hasText: '$0' }).waitFor();
   await page.getByRole('radio', { name: /Free via CLI/ }).click();
   await page.getByRole('button', { name: /^Zen connection/ }).waitFor();
   await page.getByLabel('Zen API key').fill('fixture-zen-key');
@@ -652,6 +668,7 @@ try {
   await page.keyboard.press('Escape');
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
   await page.locator('.model-trigger').click();
+  await page.getByRole('button', { name: 'Refresh model information', exact: true }).click();
   await page.getByRole('radio', { name: /GPT-6-Astra/ }).click();
   const codexConnection = page.getByRole('button', { name: /^Codex connection/ });
   await codexConnection.waitFor();
@@ -660,7 +677,7 @@ try {
   assert.equal(await page.locator('#provider-key').count(), 0, 'Subscription access must not ask for an API key');
   assert.equal(modelState.configuration.routes.find(route => route.model === 'codex/gpt-6-astra').charging, 'subscription');
   assert.equal(await page.getByRole('radio', { name: /GPT-6-Astra/ }).locator('.model-price').innerText(), 'Subscription');
-  await page.getByText('Connected / 18% of current allowance used', { exact: true }).scrollIntoViewIfNeeded();
+  await page.getByText('Connected, 18% of current allowance used', { exact: true }).scrollIntoViewIfNeeded();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/codex-connection-narrow.png' });
   await rail.getByRole('button', { name: 'Recovery', exact: true }).click();
@@ -773,6 +790,8 @@ try {
   // The control updates after its native IPC promise resolves, not after the click is dispatched.
   await floating.waitForFunction(() => document.querySelector('button[aria-label="Keep on top"]')?.getAttribute('aria-pressed') === 'true');
   assert.equal(await floating.getByRole('button', { name: 'Keep on top', exact: true }).getAttribute('aria-pressed'), 'true');
+  const floatingTopDeadline = Date.now() + 5000;
+  while (!await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL().includes('?application='))?.isAlwaysOnTop()) && Date.now() < floatingTopDeadline) await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL().includes('?application='))?.isAlwaysOnTop()), true);
   await page.evaluate(() => window.ada.hide());
   assert.equal(await floating.isVisible('body'), true);
@@ -866,7 +885,12 @@ try {
   await page.getByText('Partially imported / 64 sources', { exact: true }).waitFor();
   assert.equal(await page.getByRole('progressbar', { name: 'Import progress for notes.jsonl' }).getAttribute('value'), '640');
   await page.getByRole('progressbar', { name: 'Import progress for notes.jsonl' }).scrollIntoViewIfNeeded();
-  await page.waitForTimeout(350);
+  await page.waitForFunction(() => {
+    const clip = document.querySelector('.memory-imports')?.closest('.disclosure-clip');
+    return clip && clip.getBoundingClientRect().height >= clip.firstElementChild.getBoundingClientRect().height - 1;
+  });
+  await waitForStableViewport(page);
+  assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').isVisible()), true, 'Import progress screenshot requires a visible native window');
   await page.screenshot({ path: 'tmp/desktop/import-progress.png' });
   await audit(page, 'import-progress');
   const railInsets = await rail.locator('.navigation-rail').evaluate(element => {

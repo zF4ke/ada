@@ -23,9 +23,13 @@ const readOnlyTools = new Set(['read']);
 const foreignForm = () => new ModelError('continuation_mismatch', 'Rebuild context before changing model connectors.');
 const outsideTool = (tool: string) => new ModelError('capability_unavailable', `The CLI run reached for a built-in tool (${tool}) instead of the offered client tools.`);
 
-function resolveBinary(): string {
+export function resolveOpenCodeBinary(): string {
+  if (process.env.ADA_OPENCODE_PATH) {
+    if (existsSync(process.env.ADA_OPENCODE_PATH)) return process.env.ADA_OPENCODE_PATH;
+    throw new ModelError('not_configured', 'The OpenCode binary at ADA_OPENCODE_PATH is missing. Check that path or choose another route.');
+  }
   const base = process.env.APPDATA ?? join(process.env.USERPROFILE ?? '', 'AppData', 'Roaming');
-  const candidates = [join(base, 'npm', 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
+  const candidates = [join(process.env.LOCALAPPDATA ?? join(process.env.USERPROFILE ?? '', 'AppData', 'Local'), 'Ada', 'tools', 'opencode-1.18.33', 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'), join(base, 'npm', 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
     ...(process.env.Path ?? process.env.PATH ?? '').split(';').filter(Boolean).map(directory => join(directory, 'opencode.exe'))];
   for (const candidate of candidates) {
     try { if (candidate && existsSync(candidate)) return candidate; } catch { /* try PATH lookup below */ }
@@ -180,7 +184,7 @@ export function cliCatalogEntry(): ModelMetadata {
 
 /** Free inference through the genuine client with built-in actions intercepted before execution. */
 export class OpenCodeCli {
-  constructor(private readonly spawnFn: SpawnFn = systemSpawn, private readonly resolveBinaryFn: () => string = resolveBinary,
+  constructor(private readonly spawnFn: SpawnFn = systemSpawn, private readonly resolveBinaryFn: () => string = resolveOpenCodeBinary,
     private readonly transport: typeof fetch = fetch) {}
   async *chat(request: { model: string; messages: ChatMessage[]; tools?: ToolSchema[] }, key: string, signal: AbortSignal): AsyncGenerator<ModelStreamEvent> {
     if (request.model !== cliModelId) throw new ModelError('invalid_request', 'The CLI route serves its own free model only.');

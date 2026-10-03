@@ -97,6 +97,7 @@ const bridge: DesktopBridge = {
   accountingHistory: (id, before) => ipcRenderer.invoke('ada:accounting-history', id, before),
   models: refresh => ipcRenderer.invoke('ada:models', refresh),
   configureModels: configuration => ipcRenderer.invoke('ada:model-configure', configuration),
+  localModels: baseUrl => ipcRenderer.invoke('ada:local-models', baseUrl),
   connectOpenRouter: key => ipcRenderer.invoke('ada:model-key', key),
   connectZen: (key, policy) => ipcRenderer.invoke('ada:zen-key', { key, policy }),
   webSearch: key => ipcRenderer.invoke('ada:web-search', key),

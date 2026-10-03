@@ -320,6 +320,8 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         answer(response, 200, await services.models.refresh());
       } else if (request.method === 'POST' && url.pathname === '/v1/models/configuration') {
         answer(response, 200, await services.models.configure(await read()));
+      } else if (request.method === 'POST' && url.pathname === '/v1/models/local/discover') {
+        answer(response, 200, await services.models.discoverLocal(await read()));
         services.interpreter.kick();
       } else if (request.method === 'POST' && url.pathname === '/v1/models/key') {
         answer(response, 200, await services.models.connect(await read()));

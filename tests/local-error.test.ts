@@ -1,0 +1,50 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { localResponseError } from '../apps/server/src/models/local-error.ts';
+import { LocalModels } from '../apps/server/src/models/local.ts';
+
+test('local context limits use a safe generic failure code without retrying unchanged input', async () => {
+  for (const error of [
+    { code: 'context_length_exceeded', message: 'PRIVATE_PROVIDER_DETAIL' },
+    { message: 'Prompt tokens exceed the context limit. PRIVATE_PROVIDER_DETAIL' },
+    { message: 'Maximum context length is 8192 tokens, but you requested 12000 tokens. PRIVATE_PROVIDER_DETAIL' },
+    { message: 'Trying to keep the first 9000 tokens when context overflows. However, the model is loaded with context length of only 8192. PRIVATE_PROVIDER_DETAIL' },
+    { message: 'Cannot truncate prompt with n_keep (9000) >= n_ctx (8192). PRIVATE_PROVIDER_DETAIL' },
+  ]) {
+    const failure = await localResponseError(400, null, Response.json({ error }));
+    assert.equal(failure.code, 'input_limit');
+    assert.equal(failure.retryable, false);
+    assert.match(failure.message, /larger context/);
+    assert.equal(failure.message.includes('PRIVATE_PROVIDER_DETAIL'), false);
+  }
+});
+
+test('unknown local errors and oversized bodies stay generic and private', async () => {
+  for (const body of [JSON.stringify({ error: { message: 'Invalid input or context PRIVATE_PROVIDER_DETAIL' } }),
+    '{bad json PRIVATE_PROVIDER_DETAIL', JSON.stringify({ error: { code: 'context_length_exceeded', message: 'x'.repeat(20_000) } })]) {
+    const failure = await localResponseError(400, null, new Response(body));
+    assert.equal(failure.code, 'provider_error');
+    assert.equal(failure.retryable, false);
+    assert.equal(failure.message.includes('PRIVATE_PROVIDER_DETAIL'), false);
+  }
+  assert.equal((await localResponseError(503, null, new Response('PRIVATE_PROVIDER_DETAIL'))).retryable, true);
+  assert.equal((await localResponseError(401, null, new Response('PRIVATE_PROVIDER_DETAIL'))).code, 'authentication');
+});
+
+test('LM Studio structured schema errors identify runtime compatibility without exposing error details', async () => {
+  const issue = { code: 'invalid_type', expected: 'object', received: 'undefined', path: [55, 'function', 'parameters', 'properties'], message: 'PRIVATE_PROVIDER_DETAIL' };
+  const failure = await localResponseError(400, null, Response.json({ error: JSON.stringify([issue]) }));
+  assert.equal(failure.code, 'local_tool_schema');
+  assert.equal(failure.retryable, false);
+  assert.equal(failure.message.includes('PRIVATE_PROVIDER_DETAIL'), false);
+  const unrelated = await localResponseError(400, null, Response.json({ error: JSON.stringify([{ ...issue, path: ['messages', 0, 'content'] }]) }));
+  assert.equal(unrelated.code, 'provider_error');
+});
+
+test('local transport reads context error evidence before cancelling its response', async () => {
+  const local = new LocalModels(async () => Response.json({ error: { code: 'context_length_exceeded' } }, { status: 400 }));
+  await assert.rejects(async () => {
+    for await (const _event of local.chat({ baseUrl: 'http://127.0.0.1:1234/v1', model: 'test', contextLength: 8192, maxOutputTokens: 2048, images: false },
+      { messages: [{ role: 'user', content: 'A test' }] }, new AbortController().signal)) { /* The server rejects before streaming. */ }
+  }, { code: 'input_limit' });
+});

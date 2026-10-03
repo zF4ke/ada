@@ -42,14 +42,15 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
         const finalThinking = messages?.querySelector('.messages > .conversation-turn:last-child .thinking-row:last-child');
         // Stretch centers activity in available space, but is not new intrinsic content.
         const activityStretch = finalThinking ? Math.max(0, finalThinking.getBoundingClientRect().height - 84) : 0;
-        const height = chrome + notices + (openPanel ? Math.min(panel?.scrollHeight ?? 0, 440) + 1 : Math.max(0, (messages?.scrollHeight ?? 0) - activityStretch));
+        const navigation = openPanel === 'models' ? element.querySelector('.model-panel-navigation')?.getBoundingClientRect().height ?? 0 : 0;
+        const height = chrome + notices + (openPanel ? Math.min((panel?.scrollHeight ?? 0) + navigation, 440) + 1 : Math.max(0, (messages?.scrollHeight ?? 0) - activityStretch));
         void window.ada.fitContent(height, motion.matches, `${contentRevision}/${openPanel ?? 'conversation'}`).catch(() => undefined);
       });
     };
     const observer = new ResizeObserver(measure);
     const observe = () => {
       observer.disconnect();
-      element.querySelectorAll('.composer, .model-bar, .screen-share-content, .model-panel-content, .knowledge-panel-content, .dismissed-panel-content, .costs-content, .tasks-view-content, .recovery-content, .toolkit-content, .memory-browser, .devices-content, .conversation-content, .compose-area > .inline-notice, .task-target, .screen-share-status, .connection-progress').forEach(child => observer.observe(child));
+      element.querySelectorAll('.composer, .model-bar, .screen-share-content, .model-panel-navigation, .model-panel-content, .model-panel [role=tabpanel], .knowledge-panel-content, .dismissed-panel-content, .costs-content, .tasks-view-content, .recovery-content, .toolkit-content, .memory-browser, .devices-content, .conversation-content, .compose-area > .inline-notice, .task-target, .screen-share-status, .connection-progress').forEach(child => observer.observe(child));
       measure();
     };
     const changes = new MutationObserver(observe);

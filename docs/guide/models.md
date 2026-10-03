@@ -6,7 +6,9 @@ Ada owns context and tool execution. A provider adapter transports requests and 
 
 ## A small explicit roster
 
-The OpenRouter roster includes the chosen free default and the owner's affordable paid choices: GLM 5.3 Flash, DeepSeek V4 Flash 0731, Ling 3.0 Flash VL, MiMo V2.6 Pro and Muse Spark 1.3 Contributor. Exact IDs are in `packages/protocol/src/models.ts`. Availability and prices can change; the picker uses current metadata rather than this guide as a price list.
+The OpenRouter roster includes the chosen free default and the owner's affordable paid choices: GLM 5.3 Flash, DeepSeek V4 Flash 0731, DeepSeek V4.1 Flash, Ling 3.0 Flash VL, MiMo V2.6 Pro, MiMo V2.6 Flash and Muse Spark 1.3 Contributor. Exact IDs are in `packages/protocol/src/models.ts`. Availability and prices can change; the picker uses current metadata rather than this guide as a price list.
+
+[DeepSeek V4.1 Flash](https://openrouter.ai/deepseek/deepseek-v4.1-flash) and [MiMo V2.6 Flash](https://openrouter.ai/xiaomi/mimo-v2.6-flash) have current OpenRouter endpoints advertising native tools and tool choice. Both are paid routes and require deliberate enabling. Catalog support does not establish live Ada qualification or account eligibility; prices come from the chosen endpoint's refreshed metadata.
 
 The Codex subscription choices are GPT-6.1-Sol, GPT-6-Astra, GPT-6-Sol, and GPT-6-Luna. Each choice keeps its own identity, discovered image capability, and observed context capacity. An unavailable model stays unavailable even when another model on the account works.
 
@@ -16,7 +18,7 @@ Enable the models/providers you want, select the default and deliberately choose
 
 ## Reading the picker
 
-Rows show maker/provider icons, name, intelligence evidence and input/output prices per million tokens. Prices reflect the configured route, including ranges when necessary. Free, paid, subscription, stale and unknown states are distinct.
+Rows show maker/provider icons, name, intelligence evidence and prices. Paid prices use input/output amounts per million tokens. Free, local, subscription, stale and unknown states are distinct. Refresh model information deliberately with the refresh control. Opening the picker does not repeatedly refresh prices in the background.
 
 An intelligence index is a reported benchmark for a particular model/revision, not Ada's own evaluation of that endpoint. Details retain source and qualifications. Missing comparable evidence remains unavailable; Ada does not invent a score to fill the row.
 
@@ -30,6 +32,7 @@ Opening metadata is not an inference test. **Test selected model** makes a delib
 | Codex | Supported app-server with exact Astra/Sol/Luna selection, ephemeral structured proposals and discovered image capability. Astra's live conversation, task, compaction/control and image fixtures passed. Sol and Luna each passed a live structured response check; protocol fixtures cover exact selection and substitution rejection. |
 | OpenCode Zen | Direct Responses adapter with native continuation and separate credentials. Protocol fixtures pass; the route left the picker because the free tier only works from inside OpenCode itself and the paid route reports insufficient funds on the tested key. Saved Zen routes migrate to the CLI free route below. |
 | opencode CLI (experimental) | Free Muse Spark through genuine OpenCode 1.18.33. A supported before-execution plugin permits only reads of the current prompt and images; Ada validates and executes offered tool proposals. Live private-read, webfetch and custom browser-tool attempts reached the hook and had no external effects. Normal text, Ada tool proposal, cancellation and partial-process failure checks passed. The client and its other plugins still have host authority. Requires the verified installed client, Zen key, and current data-use acceptance. |
+| Local server | Direct OpenAI-compatible Chat Completions with native tool schemas, streamed proposals, schema checks and tool-result continuation. The endpoint runs on the Ada server PC. Qwen3.5-9B passed three synthetic tool/continuation trials and one bounded Ada file-copy/verification task in four model calls, taking 128.464 seconds. Repeated task success and model comparisons remain open. |
 | Claude / other subscriptions | No completed production connector. The architecture permits more adapters; a subscription is not assumed to be API access. |
 
 Codex requires a supported signed-in ChatGPT account with the requested model. Its own instruction composition remains part of the route; it is not described as raw API equivalence. An account listed by discovery may still fail inference. Sign in again when Ada reports authentication rejection, then retry. Ada does not export OAuth credentials into guessed private endpoints.
@@ -40,11 +43,42 @@ Zen's published inventory and zero price do not establish third-party client eli
 
 OpenCode's supported `tool.execute.before` hook permits exact prompt/image reads and rejects other tools before execution. Ada also validates returned proposals. Temporary configuration and home directories exclude another agent's global instructions. A missing hook, unqualified client version or failed process rejects the reply. This controls tools in the verified client; the process is not an OS sandbox. [ADR 0003](../adr/0003-opencode-cli-is-an-experimental-model-route.md) records the checks and limits.
 
+On Windows, prepare Ada's qualified client from the source checkout:
+
+```powershell
+npm run setup:opencode
+```
+
+This installs genuine `opencode-ai@1.18.33` under `%LOCALAPPDATA%/Ada/tools/opencode-1.18.33` and checks its version. Ada can use that managed binary without downgrading the owner's global OpenCode installation. On this desktop the managed binary passed all six requested live checks: normal response, private-read denial, proposed tool, continuation, cancellation and forced partial failure. Authenticate Zen in Ada and repeat the live boundary checks before treating another PC as qualified.
+
+## Configure a local model
+
+Start LM Studio's local server on the PC running Ada's server. In the model picker, open Local server, enter `http://127.0.0.1:1234/v1` and use **Find models**. Choose the exact returned model ID, set the context actually loaded by LM Studio and an output limit below that context, then save. Ada accepts HTTP loopback endpoints at `127.0.0.1` or `[::1]`; a remote desktop interface still connects to the model on its Ada server host. The route does not use OpenCode or require a provider API key.
+
+Load the model in LM Studio before inference. Ada's context field describes the server's loaded limit; changing it does not reload weights or allocate a larger cache. Image capability is an explicit setting and needs separate live qualification. Ada retains reasoning for model continuation and keeps it separate from owner-facing progress. A cancelled or incomplete stream supplies no executable proposals, and changing the local endpoint or model invalidates its continuation.
+
+On the inspected RTX 3060 Ti desktop, Qwen3.5-9B Q4_K_M with its vision projector loaded successfully, but total GPU use approached 8 GB. Qwen3.8-27B needs CPU offload at normal four-bit quantization. Flash-Next's low active parameter count does not make its full weights fit this PC. LM Studio's Staff Picks combine editorial selection and estimated memory fit; a suggestion is not an Ada task benchmark. See [local-model research](../research/local-model-tool-calling.md) for current release checks, quantization tradeoffs and the pinned uncensored comparison candidate.
+
+The small synthetic native-tool probe fits an 8K context. The successful full 64-tool request began with roughly 17,360 input tokens and used a 32K loaded context, 70% GPU offload, no MTP draft model and one parallel inference. It completed `read_file`, `write_file`, verification by `read_file` and `finish_task` in four model calls, taking 128.464 seconds. Earlier trials exposed schema/accounting defects and unclear `expectedHash` arguments. Repairs and clearer destination-hash guidance allowed the checked result. This is one bounded task success, not repeatability or a best-model comparison. Raising context can increase memory pressure.
+
+On 2026-10-03, Gemma 4 E4B Q4 passed three synthetic native-tool trials but timed out on the matched full task after five calls and 180.145 seconds. It copied and verified the file, then used an invalid completion enum value; Ada rejected completion and cancelled the correction attempt at the budget. Qwen is the better next desktop experiment on that observed result. One full trial per model does not settle general intelligence or repeatability. See the research note for the matched settings and retained reports.
+
+To repeat the synthetic check against a loaded model:
+
+```powershell
+npm run build
+node dist/tests/test-local-model.cjs --model=ada-qwen35-9b --context=32768 --output=2048 --trials=3 --report=artifacts/local-model-qualification.json
+```
+
+The script checks native proposals, exact tool-result continuation and cancellation using synthetic data. It does not run host tools or complete an owner task. Keep the model ID and context consistent with the actual load.
+
 ## Costs
 
 Open **Costs** for today's and total recorded USD, request counts and a model breakdown. Chat, embeddings, checks and failed/interrupted calls can all contribute observed usage. Late accounting updates the existing request instead of creating another charge.
 
 Unknown and pending charges are excluded from known totals and remain visible. A known zero is different from unknown. Subscription tokens are not converted into an invented dollar amount. Ada's ledger is not your provider's complete account statement.
+
+Local inference records zero provider billing. That excludes electricity and hardware costs. Missing local token counts stay unknown rather than being invented.
 
 Embedding configuration is separate. Meaning indexing can incur its own calls; it is not required for lexical search or basic note retention. Changing embedding configuration creates a new generation rather than mixing incompatible vectors.
 

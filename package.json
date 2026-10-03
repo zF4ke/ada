@@ -11,6 +11,7 @@
     "packages/*"
   ],
   "scripts": {
+    "setup:opencode": "node scripts/setup-opencode.mjs",
     "install:dependencies": "node scripts/install-dependencies.mjs",
     "postinstall": "install-electron",
     "build": "node scripts/build.mjs",

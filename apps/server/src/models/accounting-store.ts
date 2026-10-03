@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
-import { isCliModel, isCodexModel, zenChoice, type ModelAttempt, type ModelUsage } from '../../../../packages/protocol/src/models.ts';
+import { isCliModel, isCodexModel, isLocalModel, zenChoice, type ModelAttempt, type ModelUsage } from '../../../../packages/protocol/src/models.ts';
 import { mergeUsage } from './stream.ts';
 
 export type AccountingState = { attempts: number; nextLookupAt: string; error?: string; conflict?: boolean; confirmations?: number };
@@ -12,7 +12,7 @@ export type AccountingRequest =
   | { method: 'history'; id: string; before?: number };
 
 export function supportsAccounting(attempt: ModelAttempt) {
-  return !isCodexModel(attempt.model) && !isCliModel(attempt.model) && attempt.model !== zenChoice.id && Boolean(attempt.providerId);
+  return !isLocalModel(attempt.model) && !isCodexModel(attempt.model) && !isCliModel(attempt.model) && attempt.model !== zenChoice.id && Boolean(attempt.providerId);
 }
 
 /** Updates only accounting fields on the current attempt, preserving output and deletion receipts. */

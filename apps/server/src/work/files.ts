@@ -155,11 +155,14 @@ export class WorkspaceFiles {
     return (await readdir(path, { withFileTypes: true })).map(entry => ({ name: entry.name, kind: entry.isSymbolicLink() ? 'link' : entry.isDirectory() ? 'directory' : 'file' }));
   }
   async write(name: string, text: string, expectedHash: string | null, signal: AbortSignal): Promise<FileReference> {
-    if (typeof text !== 'string' || Buffer.byteLength(text) > 4_000_000 || expectedHash !== null && !/^[a-f0-9]{64}$/.test(expectedHash)) throw new Error('Invalid file write.');
+    if (typeof text !== 'string' || Buffer.byteLength(text) > 4_000_000) throw new Error('Write UTF-8 text of at most 4,000,000 bytes.');
+    if (expectedHash !== null && !/^[a-f0-9]{64}$/.test(expectedHash)) throw new Error('expectedHash must be the destination file\'s observed SHA-256 hash, or JSON null to create a new file.');
     signal.throwIfAborted();
     const path = await this.path(name);
     const current = await readFile(path).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
-    if ((current ? digest(current) : null) !== expectedHash) throw new Error('The file changed. Read its current contents before writing.');
+    if ((current ? digest(current) : null) !== expectedHash) throw new Error(current
+      ? `The destination file changed. Read ${JSON.stringify(name)} and use its hash before writing.`
+      : `The destination ${JSON.stringify(name)} does not exist. Use expectedHash: null to create it. Do not use another file's hash.`);
     await mkdir(dirname(path), { recursive: true });
     const temporary = join(dirname(path), `.ada-${randomUUID()}.tmp`), bytes = Buffer.from(text, 'utf8');
     try {

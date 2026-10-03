@@ -1,4 +1,4 @@
-import { allModelChoices, isCodexModel, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { allModelChoices, isCodexModel, isLocalModel, type ModelState } from '../../../../packages/protocol/src/models.ts';
 
 export async function selectModelRoute(state: ModelState, id: string, refresh: () => Promise<ModelState>,
   configure: (configuration: ModelState['configuration']) => Promise<ModelState>): Promise<{ state: ModelState; error?: string }> {
@@ -15,6 +15,6 @@ export async function selectModelRoute(state: ModelState, id: string, refresh: (
   }
   const configuration = current.configuration;
   const routes = configuration.routes.some(route => route.model === id) ? configuration.routes :
-    [...configuration.routes, { model: id, providers: [endpoint!.provider], charging: isCodexModel(id) ? 'subscription' as const : choice.free ? 'free' as const : 'paid' as const }];
+    [...configuration.routes, { model: id, providers: [endpoint!.provider], charging: isLocalModel(id) ? 'local' as const : isCodexModel(id) ? 'subscription' as const : choice.free ? 'free' as const : 'paid' as const }];
   return { state: await configure({ ...configuration, selected: id, routes }) };
 }

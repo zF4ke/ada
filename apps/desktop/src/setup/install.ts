@@ -17,7 +17,7 @@ function within(parent: string, child: string) {
 }
 
 async function runningInstalledAda(target: string) {
-  const script = 'Get-Process Ada -ErrorAction SilentlyContinue | Select-Object Id,Path | ConvertTo-Json -Compress';
+  const script = 'Get-Process | Where-Object ProcessName -eq Ada | Select-Object Id,Path | ConvertTo-Json -Compress';
   const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true });
   if (!stdout.trim()) return false;
   const parsed = JSON.parse(stdout) as { Id: number; Path: string | null } | Array<{ Id: number; Path: string | null }>;

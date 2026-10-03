@@ -1,0 +1,75 @@
+import type { ModelUsage } from '../../../../packages/protocol/src/models.ts';
+import { ModelError, number, object } from './json.ts';
+import { readSse } from './sse.ts';
+import type { ModelStreamEvent } from './stream.ts';
+import { validateToolProposals, type compileToolValidators } from './tool-proposals.ts';
+
+export function parseUsage(value: unknown): ModelUsage {
+  const raw = object(value), cost = number(raw.cost);
+  const native = Object.fromEntries(['prompt_tokens', 'completion_tokens', 'cost'].filter(key => typeof raw[key] === 'number' || typeof raw[key] === 'string' && String(raw[key]).length <= 128).map(key => [key, raw[key]]));
+  return { inputTokens: number(raw.prompt_tokens), outputTokens: number(raw.completion_tokens), cost, accounting: cost === null ? 'unknown' : 'observed', native };
+}
+
+export async function* readChatCompletions(body: ReadableStream<Uint8Array>, signal: AbortSignal, options: {
+  validators: ReturnType<typeof compileToolValidators>; reasoningContent?: boolean; disconnectedMessage: string;
+}): AsyncGenerator<ModelStreamEvent> {
+  let id: string | undefined, text = '', refusal = '', reasoningText = '', finish: string | undefined, nativeFinish: string | undefined, done = false;
+  const reasoning: unknown[] = [];
+  const calls = new Map<number, { id: string; name: string; arguments: string }>();
+  try { for await (const data of readSse(body, signal)) {
+    if (data === '[DONE]') { done = true; break; }
+    let frame: Record<string, unknown>;
+    try { frame = object(JSON.parse(data)); } catch { throw new ModelError('invalid_stream', 'The provider sent an invalid event.'); }
+    if (frame.error) {
+      const error = object(frame.error);
+      throw new ModelError('provider_error', `The provider interrupted this response${typeof error.code === 'number' ? ` (${error.code})` : ''}.`, error.code === 429 || typeof error.code === 'number' && error.code >= 500);
+    }
+    if (typeof frame.id === 'string') {
+      if (id && id !== frame.id) throw new ModelError('invalid_stream', 'The provider changed response identity.');
+      if (!id) { id = frame.id; yield { kind: 'identity', id }; }
+    }
+    if (frame.usage) yield { kind: 'usage', usage: parseUsage(frame.usage) };
+    const choices = frame.choices;
+    if (!Array.isArray(choices)) continue;
+    for (const value of choices) {
+      const choice = object(value);
+      if (choice.index !== 0) throw new ModelError('invalid_stream', 'Unexpected response choice.');
+      const delta = choice.delta ? object(choice.delta) : {};
+      if (typeof delta.content === 'string' && delta.content) {
+        if (finish) throw new ModelError('invalid_stream', 'Content arrived after termination.');
+        text += delta.content; yield { kind: 'text', text: delta.content };
+      }
+      if (finish && (delta.refusal || delta.reasoning || delta.reasoning_content || (Array.isArray(delta.reasoning_details) && delta.reasoning_details.length))) throw new ModelError('invalid_stream', 'Response data arrived after termination.');
+      if (typeof delta.refusal === 'string') refusal += delta.refusal;
+      if (typeof delta.reasoning === 'string') reasoningText += delta.reasoning;
+      if (options.reasoningContent && typeof delta.reasoning_content === 'string') reasoningText += delta.reasoning_content;
+      // OpenRouter documents continuation as the complete, ordered chunk sequence.
+      if (Array.isArray(delta.reasoning_details)) reasoning.push(...delta.reasoning_details);
+      for (const rawCall of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
+        if (finish) throw new ModelError('invalid_stream', 'Tool data arrived after termination.');
+        const call = object(rawCall), index = call.index;
+        if (!Number.isSafeInteger(index) || Number(index) < 0) throw new ModelError('invalid_stream', 'Invalid tool index.');
+        const current = calls.get(Number(index)) ?? { id: '', name: '', arguments: '' };
+        if (typeof call.id === 'string') { if (current.id && current.id !== call.id) throw new ModelError('invalid_stream', 'Tool identity changed.'); current.id = call.id; }
+        const fn = call.function ? object(call.function) : {};
+        if (typeof fn.name === 'string') current.name += fn.name;
+        if (typeof fn.arguments === 'string') current.arguments += fn.arguments;
+        if (current.arguments.length > 4_000_000) throw new ModelError('invalid_stream', 'Tool arguments exceeded the transport limit.');
+        calls.set(Number(index), current);
+      }
+      if (typeof choice.finish_reason === 'string') {
+        if (finish && finish !== choice.finish_reason) throw new ModelError('invalid_stream', 'Conflicting termination reasons.');
+        finish = choice.finish_reason;
+      }
+      if (typeof choice.native_finish_reason === 'string') nativeFinish = choice.native_finish_reason;
+    }
+  } } catch (error) { if (signal.aborted || error instanceof ModelError) throw error; throw new ModelError('connection_lost', options.disconnectedMessage, true); }
+  if (!done || !id || !finish) throw new ModelError('incomplete_stream', 'The response ended before completion. Partial output is retained.', true);
+  if (!['stop', 'tool_calls', 'length', 'content_filter'].includes(finish)) throw new ModelError('invalid_stream', 'Unsupported response termination.');
+  const tools = validateToolProposals([...calls.values()], finish, refusal, options.validators);
+  yield { kind: 'result', status: refusal || finish === 'content_filter' ? 'refused' : finish === 'length' ? 'limited' : 'complete', tools, finishReason: finish, nativeFinishReason: nativeFinish,
+    continuation: { role: 'assistant', content: text || null, ...(refusal ? { refusal } : {}),
+      ...(reasoningText ? { reasoning: reasoningText } : {}),
+      ...(reasoning.length ? { reasoning_details: reasoning } : {}),
+      ...(calls.size ? { tool_calls: [...calls.values()].map(call => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } })) } : {}) } };
+}

@@ -4,7 +4,7 @@ import { ModelError, object } from './json.ts';
 export type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string; detail?: 'auto' | 'low' | 'high' } };
 export type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
 export type NativeContinuation = { connector: 'zen'; model: string; output: Record<string, unknown>[]; replayable?: boolean };
-export type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string | ContentPart[] | null; tool_call_id?: string; reasoning?: string; reasoning_details?: Record<string, unknown>[]; tool_calls?: ToolCall[]; refusal?: string; native?: NativeContinuation };
+export type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string | ContentPart[] | null; tool_call_id?: string; reasoning?: string; reasoning_details?: Record<string, unknown>[]; tool_calls?: ToolCall[]; refusal?: string; native?: NativeContinuation; local?: { baseUrl: string; model: string } };
 export type ToolSchema = { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } };
 const identifier = /^[a-zA-Z0-9_-]{1,64}$/;
 const invalid = () => new ModelError('invalid_request', 'Invalid model messages or tool definitions.');
@@ -38,6 +38,11 @@ export function parseModelRequest(raw: unknown) {
       message.tool_call_id = value.tool_call_id;
     }
     if (role === 'assistant') {
+      if (value.local !== undefined) {
+        const local = object(value.local);
+        if (typeof local.baseUrl !== 'string' || typeof local.model !== 'string' || !local.model || local.model.length > 512) throw invalid();
+        message.local = { baseUrl: local.baseUrl, model: local.model };
+      }
       if (value.native !== undefined) {
         const native = object(value.native);
         if (native.connector !== 'zen' || typeof native.model !== 'string' || !native.model || !Array.isArray(native.output) || !native.output.length) throw invalid();

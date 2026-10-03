@@ -68,6 +68,7 @@ await mkdir('dist/desktop/assets', { recursive: true });
 for (const name of ['ada.png', 'ada.ico', 'tray.png']) await copyFile(`apps/desktop/assets/${name}`, `dist/desktop/assets/${name}`);
 const tests = await readdir('tests').catch(() => []);
 if (tests.length) {
+  await mkdir('dist/tests', { recursive: true });
   await copyFile('dist/server/opencode-response.mjs', 'dist/tests/opencode-response.mjs');
   await build({ ...common, entryPoints: tests.filter(name => name.endsWith('.test.ts')).map(name => `tests/${name}`), outdir: 'dist/tests', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
   await copyFile('dist/server/worker.cjs', 'dist/tests/worker.cjs');
@@ -114,6 +115,8 @@ await build({ ...common, entryPoints: ['scripts/evaluate-images.ts'], outfile: '
 
 await build({ ...common, entryPoints: ['scripts/check-codex.ts'], outfile: 'dist/tests/check-codex.cjs' });
 await build({ ...common, entryPoints: ['scripts/test-opencode-boundary.ts'], outfile: 'dist/tests/test-opencode-boundary.cjs' });
+await build({ ...common, entryPoints: ['scripts/test-local-model.ts'], outfile: 'dist/tests/test-local-model.cjs' });
+await build({ ...common, entryPoints: ['scripts/evaluate-local-task.ts'], outfile: 'dist/tests/evaluate-local-task.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/test-opencode-boundary-extended.ts'], outfile: 'dist/tests/test-opencode-boundary-extended.cjs', external: ['@napi-rs/canvas'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-codex.ts'], outfile: 'dist/tests/evaluate-codex.cjs' });
 await build({ ...common, entryPoints: ['scripts/evaluate-codex-controls.ts'], outfile: 'dist/tests/evaluate-codex-controls.cjs' });
