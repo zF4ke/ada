@@ -13,7 +13,7 @@ test('task attention counts open roots and announces newly finished or blocked t
   const attention = new TaskAttention();
   const old = task('old', 'completed'), active = task('active', 'running'), child = task('child', 'running', 'active');
   assert.equal(openTaskCount([old, active, child]), 1);
-  assert.equal(openTaskCount([old, active, { ...task('paused', 'waiting'), intent: 'pause' }]), 2);
+  assert.equal(openTaskCount([old, active, { ...task('paused', 'waiting'), intent: 'pause' }]), 1);
   assert.deepEqual(attention.finished([old, active, child]), []);
   assert.deepEqual(attention.finished([old, active, task('child', 'completed', 'active')]), []);
   assert.deepEqual(attention.finished([old, task('active', 'failed'), task('child', 'completed', 'active')]).map(item => item.id), ['active']);
@@ -44,4 +44,12 @@ test('question modes allow custom answers and reject ambiguous or invalid choice
   assert.throws(() => parseOwnerAnswer({ selections: ['Dark', 'Dark'], text: '' }, multiple));
   assert.throws(() => parseOwnerQuestion({ question: 'Theme?', mode: 'single', options: [{ label: 'Dark' }, { label: ' dark ' }] }));
   assert.throws(() => parseOwnerQuestion({ question: 'Theme?', mode: 'single', options: [] }));
+});
+
+test('paused roots are excluded while run-intent open roots remain counted', () => {
+  const active2 = task('active2', 'running');
+  assert.equal(openTaskCount([task('r-ready', 'ready'), task('r-running', 'running'), task('r-recovering', 'recovering'), task('r-waiting', 'waiting')]), 4);
+  assert.equal(openTaskCount([active2, { ...task('p-waiting', 'waiting'), intent: 'pause' }]), 1);
+  assert.equal(openTaskCount([active2, { ...task('p-running', 'running'), intent: 'pause' }]), 1);
+  assert.equal(openTaskCount([{ ...task('only-paused', 'waiting'), intent: 'pause' }]), 0);
 });
