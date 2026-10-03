@@ -727,7 +727,6 @@ try {
   assert.equal(engineRestorations, 1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/engine-recovery-narrow.png' });
-  await page.getByRole('button', { name: 'App version', exact: true }).click();
   await page.getByText('No checkpoints yet.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Create checkpoint', exact: true }).click();
   await page.getByText('Checkpoint saved and verified.', { exact: true }).waitFor();
