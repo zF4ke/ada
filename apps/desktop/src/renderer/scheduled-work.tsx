@@ -71,16 +71,17 @@ export function ScheduledWork({ api, ready = true, connectionEpoch = 0 }: { api:
       {reminders?.nextCursor && <TextButton onClick={() => setReminderAfter(reminders.nextCursor!)}>More reminders</TextButton>}
       {reminderAfter !== undefined && <TextButton onClick={() => setReminderAfter(undefined)}>First reminders</TextButton>}
     </div>}
-    <Disclosure title={<><Icon name="clock" /><span>Scheduled</span>{page?.items.length ? <span className="schedule-count">{page.items.length}</span> : null}</>}>
+    <div className="schedule-heading">
+      <h2><Icon name="clock" />Scheduled{page?.items.length ? <span className="schedule-count">{page.items.length}</span> : null}</h2>
+      <TextButton icon="history" aria-pressed={finished} onClick={() => { setFinished(value => !value); setBefore(undefined); }}>{finished ? 'Upcoming only' : 'Show history'}</TextButton>
+    </div>
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
       {ready && !page && !error && <p className="schedule-context" role="status">Loading schedules…</p>}
-      {page && !page.items.length && <p className="schedule-context">Ask Ada to remind you or start a task at a specific time.</p>}
+      {page && !page.items.length && <p className="schedule-empty">{finished ? 'No schedules yet.' : 'No upcoming schedules.'}</p>}
       <ul className="schedule-list">{page?.items.map(schedule => <ScheduleRow key={schedule.id} schedule={schedule} api={api} refresh={refresh} />)}</ul>
-      <div className="schedule-actions">
+      {(page?.nextCursor || before !== undefined) && <div className="schedule-actions">
         {page?.nextCursor && <TextButton onClick={() => setBefore(page.nextCursor!)}>Earlier schedules</TextButton>}
         {before && <TextButton onClick={() => setBefore(undefined)}>Latest schedules</TextButton>}
-        <TextButton icon="history" onClick={() => { setFinished(value => !value); setBefore(undefined); }}>{finished ? 'Upcoming only' : 'Show history'}</TextButton>
-      </div>
-    </Disclosure>
+      </div>}
   </section>;
 }

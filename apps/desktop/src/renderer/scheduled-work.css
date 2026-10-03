@@ -1,5 +1,10 @@
-.scheduled-work { padding: 8px 24px 12px; color: var(--text-body); }
-.scheduled-work > .disclosure > .disclosure-trigger > span { display: flex; align-items: center; gap: 8px; }
+.scheduled-work { padding: 12px 24px; color: var(--text-body); }
+.schedule-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.schedule-heading h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--text-body-size); font-weight: 600; }
+.schedule-heading h2 > .ui-icon { width: 16px; height: 16px; color: var(--text-muted); }
+.schedule-heading > .text-button { background: transparent; }
+.schedule-empty { margin: 6px 0 0; color: var(--text-muted); font-size: var(--text-meta-size); line-height: var(--line-body); }
+.scheduled-work > .inline-notice { margin: 8px 0 0; }
 .schedule-count, .schedule-date { color: var(--text-muted); font-size: var(--text-meta-size); }
 .schedule-list { padding: 0; margin: 0; list-style: none; }
 .schedule-row { padding: 4px 0; }

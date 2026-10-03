@@ -1,5 +1,5 @@
 import { app, dialog, ipcMain, shell, type BrowserWindow } from 'electron';
-import { spawn, execFile } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
@@ -7,10 +7,11 @@ import { readInstallation, writeInstallation } from './installation.ts';
 import { readConnection, ensureServer } from './connection.ts';
 import type { ManagementSettings } from '../../../packages/protocol/src/devices.ts';
 import { assertHomeAvailable } from '../../server/src/home-availability.ts';
+import { launchManagerWindow } from './manager-launch.ts';
 
 const run = promisify(execFile);
-export function launchManager() {
-  spawn(process.execPath, [...(app.isPackaged ? [] : [app.getAppPath()]), '--ada-server-manager'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+export function launchManager(directory: string) {
+  return launchManagerWindow({ directory, executable: process.execPath, packaged: app.isPackaged, appPath: app.getAppPath() });
 }
 export function registerManagement(view: BrowserWindow, directory: string, guard: (event: Electron.IpcMainInvokeEvent) => void) {
   ipcMain.handle('ada:management', async event => {
@@ -76,7 +77,7 @@ export function registerManagement(view: BrowserWindow, directory: string, guard
     }
     await writeInstallation(directory, { ...current, startup: settings });
   });
-  ipcMain.handle('ada:server-manager', event => { guard(event); launchManager(); });
+  ipcMain.handle('ada:server-manager', event => { guard(event); return launchManager(directory); });
   ipcMain.handle('ada:reveal-data', async event => { guard(event); await shell.openPath(directory); });
   ipcMain.handle('ada:minimize', event => { guard(event); view.minimize(); });
 }

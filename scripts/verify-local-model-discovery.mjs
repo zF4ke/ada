@@ -4,22 +4,10 @@ export async function verifyLocalModelDiscovery(page) {
   const context = page.getByLabel('Loaded context tokens', { exact: true });
   const output = page.getByLabel('Maximum output tokens', { exact: true });
   const images = page.getByLabel('This model accepts images', { exact: true });
-  async function settledContext() {
-    await page.waitForFunction(() => {
-      const clip = document.querySelector('.local-model-form .disclosure-clip');
-      const content = clip?.querySelector('.disclosure-content');
-      return clip && content && getComputedStyle(clip).opacity === '1' && clip.getBoundingClientRect().height >= content.getBoundingClientRect().height - 1;
-    });
-  }
-  async function openContext() {
-    const trigger = page.getByRole('button', { name: 'Context and images', exact: true });
-    if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
-    await settledContext();
-  }
   await page.getByRole('button', { name: 'Find models', exact: true }).click();
   await page.getByRole('button', { name: 'Vision model Q4_K_M loaded-alias', exact: true }).click();
   assert.equal(await page.getByLabel('Model ID', { exact: true }).inputValue(), 'loaded-alias', 'Friendly discovery selects the exact loaded alias');
-  await openContext();
+  assert.equal(await context.isVisible(), true, 'Context is visible without opening a submenu');
   assert.equal(await context.inputValue(), '16384', 'Discovery uses the loaded context rather than advertised capacity');
   assert.equal(await context.getAttribute('readonly'), '', 'Runtime loaded context is read-only');
   assert.equal(await images.isChecked(), true, 'New models use discovered image capability');
@@ -30,19 +18,17 @@ export async function verifyLocalModelDiscovery(page) {
   await outputWarning.waitFor();
   assert.equal(await outputWarning.isVisible(), true, 'An incompatible output limit requests explicit adjustment');
   assert.equal(await output.inputValue(), '20000', 'The UI never silently reduces the output allowance');
-  await settledContext();
   await page.locator('.model-panel-scroll').evaluate(body => { body.scrollTop = body.scrollHeight; });
   await page.screenshot({ path: 'tmp/desktop/model-picker-native-output-mismatch.png' });
   await output.fill('4096');
-  await page.getByRole('radio', { name: 'Qwen 3.5', exact: true }).check();
+  await page.getByRole('radio', { name: 'Qwen 3.5 recommended', exact: true }).check();
   await images.uncheck();
-  await page.getByRole('button', { name: 'Use local model', exact: true }).click();
+  await page.getByRole('button', { name: 'Use model', exact: true }).click();
   await page.waitForFunction(async () => (await window.ada.models()).configuration.local?.model === 'loaded-alias');
   await page.getByRole('button', { name: 'Vision model Q4_K_M loaded-alias', exact: true }).waitFor();
-  await openContext();
   assert.equal(await images.isChecked(), false, 'Saved vision opt-out survives rediscovery');
   assert.equal(await output.inputValue(), '4096', 'Discovery retains explicit output allowance');
-  assert.equal(await page.getByRole('radio', { name: 'Qwen 3.5', exact: true }).isChecked(), true, 'Discovery retains explicit sampling profile');
+  assert.equal(await page.getByRole('radio', { name: 'Qwen 3.5 recommended', exact: true }).isChecked(), true, 'Discovery retains explicit sampling profile');
   await page.getByRole('button', { name: 'Unloaded model', exact: true }).click();
   assert.equal(await context.getAttribute('readonly'), null, 'Unloaded models retain manual context');
   assert.equal(await context.inputValue(), '32768', 'Unloaded models do not use advertised maximum as loaded context');
@@ -62,6 +48,25 @@ export async function verifyLocalModelDiscovery(page) {
   await page.getByRole('button', { name: 'Vision model Q4_K_M loaded-alias', exact: true }).click();
   assert.equal(await context.inputValue(), '16384');
   assert.equal(await images.isChecked(), false, 'Returning to a saved model restores vision opt-out');
+  assert.equal(await page.getByRole('button', { name: 'Use model', exact: true }).count(), 0, 'An unchanged active model needs no repeated selection');
+  assert.equal(await page.getByRole('button', { name: 'Save changes', exact: true }).count(), 0, 'An unchanged active model has no redundant save action');
+  const testModel = page.getByRole('button', { name: 'Test model', exact: true });
+  assert.equal(await testModel.isEnabled(), true, 'The active saved model can be tested directly');
+  await output.fill('8192');
+  const saveChanges = page.getByRole('button', { name: 'Save changes', exact: true });
+  await saveChanges.waitFor();
+  assert.equal(await testModel.isEnabled(), false, 'Unsaved model edits cannot be tested through the previous configuration');
+  const actionGeometry = await page.locator('.local-model-actions').evaluate(row => {
+    const [save, test] = row.querySelectorAll('button');
+    return { sameRow: Math.abs(save.getBoundingClientRect().top - test.getBoundingClientRect().top) < 1, inset: save.getBoundingClientRect().left - row.getBoundingClientRect().left };
+  });
+  assert.equal(actionGeometry.sameRow, true, 'Save and test share one action row');
+  assert.equal(actionGeometry.inset, 0, 'Actions share the form inset');
+  await saveChanges.click();
+  await page.waitForFunction(async () => (await window.ada.models()).configuration.local?.maxOutputTokens === 8192);
+  await testModel.waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Save changes', exact: true }).count(), 0, 'Saving removes the redundant save action');
+  assert.equal(await testModel.isEnabled(), true);
   assert.equal(await page.locator('.model-panel').evaluate(panel => panel.scrollWidth > panel.clientWidth), false, 'Long duplicate-name model IDs wrap within the picker');
   await page.getByLabel('Model ID', { exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'tmp/desktop/model-picker-native-discovery.png' });

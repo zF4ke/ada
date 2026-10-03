@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { ensureServer } from './connection.ts';
 import { readInstallation } from './installation.ts';
 import { registerManagement } from './management.ts';
+import { serveManagerWindow } from './manager-launch.ts';
 import { discoverTailscale } from '../../server/src/devices/tailscale.ts';
 import { buildIdentity } from '../../server/src/build-identity.ts';
 import type { DevicesState } from '../../../packages/protocol/src/devices.ts';
@@ -60,4 +61,6 @@ export async function openServerManager(directory: string, headless = false) {
   app.on('second-instance', () => { if (view.isMinimized()) view.restore(); view.show(); view.focus(); });
   app.on('window-all-closed', () => app.quit());
   await view.loadURL(url);
+  const closeLaunchListener = await serveManagerWindow(directory, () => { if (view.isMinimized()) view.restore(); view.show(); view.focus(); });
+  app.once('before-quit', closeLaunchListener);
 }

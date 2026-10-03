@@ -41,6 +41,8 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
   const [syncingPeers, setSyncingPeers] = useState<string[]>();
   const [homeAction, setHomeAction] = useState<'export' | 'import' | 'cancel'>();
   const [transferMessage, setTransferMessage] = useState<string>();
+  const [openingManager, setOpeningManager] = useState(false);
+  const [managerError, setManagerError] = useState<string>();
   const alive = useRef(true);
   const loading = useRef(false);
   const revision = useRef(0);
@@ -95,11 +97,19 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
     } catch (error) { setError(error instanceof Error ? error.message : 'Could not move this server.'); }
     finally { setBusy(false); }
   }
+  async function openManager() {
+    if (openingManager) return;
+    setOpeningManager(true); setManagerError(undefined);
+    try { await window.ada.openServerManager(); }
+    catch (error) { if (alive.current) setManagerError(error instanceof Error ? error.message : 'Could not open Ada Server manager.'); }
+    finally { if (alive.current) setOpeningManager(false); }
+  }
   const showNetwork = compact || section === 'network';
   const showKnowledge = compact || section === 'knowledge';
   const showSettings = compact || section === 'settings';
   return <div className={`devices-content ${compact ? 'devices-compact' : ''}`}>
-    {compact && <header className="devices-compact-heading"><div><h2>Devices</h2><p>Knowledge across your PCs.</p></div>{state?.local.role !== 'client' && <IconButton icon="window" label="Open server manager" onClick={() => void window.ada.openServerManager()} />}</header>}
+    {compact && <header className="devices-compact-heading"><div><h2>Devices</h2><p>Knowledge across your PCs.</p></div>{state && state.local.role !== 'client' && <IconButton icon={openingManager ? 'clock' : 'window'} label={openingManager ? 'Opening server manager' : 'Open server manager'} disabled={openingManager} aria-busy={openingManager} onClick={() => void openManager()} />}</header>}
+    {managerError && <InlineNotice tone="danger">{managerError}</InlineNotice>}
     {!state && !error && <div className="device-loading" role="status"><Icon name="devices" /><span>Finding your devices…</span></div>}
     {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     {state && <>
@@ -145,13 +155,13 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
           {!compact && <div className="device-storage"><Icon name="group" /><div><h3>Data location</h3><p>{management.dataDirectory}</p></div><TextButton icon="arrow" onClick={() => void window.ada.revealData()}>Open folder</TextButton></div>}
         </>}
         {!compact && management?.serverRunning && <WebSearchSettings />}
-        {!compact && management?.components.server && <Disclosure title={<><Icon name="server" /> Move this server</>}>
-          <p className="device-help">Move memory, tasks, files, checkpoints, and source history to a new PC. For two independent PCs, use knowledge sync instead.</p>
+        {!compact && management?.components.server && <section className="device-transfer" aria-labelledby="device-transfer-title">
+          <h2 id="device-transfer-title">Move this server</h2>
+          <p>Transfer memory, tasks, files, and history to a new PC. Use knowledge sync to keep two servers.</p>
           {transferMessage && <p role="status">{transferMessage}</p>}
           {management.homeTransfer?.direction === 'outgoing' ? <><p>This home was exported. Keep this server stopped after importing it on the other PC.</p><TextButton icon="close" disabled={busy} onClick={() => setHomeAction('cancel')}>Cancel move</TextButton></> :
-            <div className="device-peer-actions"><TextButton icon="arrow" disabled={busy || management.serverRunning} onClick={() => setHomeAction('export')}>Export home</TextButton><TextButton icon="document" disabled={busy || management.serverRunning} onClick={() => setHomeAction('import')}>{management.homeTransfer?.phase === 'publishing' ? 'Finish import' : 'Import home'}</TextButton></div>}
-          {management.serverRunning && <p className="device-help">Stop the background server before moving it.</p>}
-        </Disclosure>}
+            <><div className="device-transfer-actions"><TextButton icon="arrow" aria-describedby={management.serverRunning ? 'device-transfer-reason' : undefined} disabled={busy || management.serverRunning} onClick={() => setHomeAction('export')}>Export home</TextButton><TextButton icon="document" aria-describedby={management.serverRunning ? 'device-transfer-reason' : undefined} disabled={busy || management.serverRunning} onClick={() => setHomeAction('import')}>{management.homeTransfer?.phase === 'publishing' ? 'Finish import' : 'Import home'}</TextButton></div>{management.serverRunning && <p id="device-transfer-reason">Stop the background server to export or import.</p>}</>}
+        </section>}
       </section>}
     </>}
     {syncingPeers && state && <Dialog title="Sync knowledge" onClose={() => setSyncingPeers(undefined)}>

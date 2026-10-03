@@ -1,0 +1,7 @@
+.runtime-recovery { margin-bottom: 20px; }
+.runtime-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.runtime-version { display: grid; gap: 4px; min-width: 0; font-size: var(--text-meta-size); color: var(--text-muted); }
+.runtime-version h3 { margin: 0; font-size: var(--text-body-size); font-weight: 600; color: var(--text-primary); }
+.runtime-version strong { color: var(--text-body); font-weight: 500; font-variant-numeric: tabular-nums; }
+.runtime-context { color: var(--text-muted); font-size: var(--text-meta-size); line-height: var(--line-body); margin: 8px 0 0; }
+.runtime-recovery > .inline-notice { margin: 12px 0 0; }

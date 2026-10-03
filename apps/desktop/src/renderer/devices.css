@@ -16,6 +16,12 @@
 .manager-sidebar-foot .ui-icon { width: 14px; height: 14px; flex: none; margin-top: 1px; }
 .manager-main { flex: 1; min-width: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb-composer) transparent; }
 .devices-content { max-width: 980px; margin: 0 auto; padding: 22px 24px 24px; color: var(--text-body); }
+.device-transfer { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border-divider); }
+.devices-content .device-transfer > h2 { margin-bottom: 6px; }
+.device-transfer-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.device-transfer > p[role=status] { margin-top: 10px; color: var(--text-success); }
+.device-transfer > .text-button { margin-top: 12px; }
+.device-transfer #device-transfer-reason { margin-top: 8px; }
 .devices-content h1, .devices-content h2, .devices-content h3, .devices-content p { margin: 0; }
 .devices-content h1 { font-size: 23px; font-weight: 600; letter-spacing: -.7px; line-height: 1.25; }
 .devices-content h2 { font-size: 14px; font-weight: 600; }

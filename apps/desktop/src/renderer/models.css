@@ -48,6 +48,9 @@
 .local-model-form .local-image-option { display: flex; align-items: center; }
 .local-generation { min-width: 0; margin: 0; padding: 0; border: 0; }
 .local-generation legend { margin-bottom: 8px; padding: 0; }
+.local-generation .setting-detail { margin: 8px 0 0; }
+.local-context-settings { display: grid; gap: 10px; }
+.local-context-settings .setting-detail { margin: 0; }
 .local-generation-options { display: flex; flex-wrap: wrap; gap: 8px; }
 .local-generation-options label { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border-divider); border-radius: var(--radius-control); background: var(--surface-field); cursor: pointer; transition: background var(--motion-hover) ease, border-color var(--motion-hover) ease; }
 .local-generation-options label:has(:checked) { border-color: var(--selection-border); background: var(--selection-fill); }

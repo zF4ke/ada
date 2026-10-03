@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReleaseReference, RuntimeRecoveryState } from '../../../../packages/protocol/src/self-change.ts';
-import { Disclosure } from './design-system/disclosure.tsx';
 import { Icon, InlineNotice } from './design-system/components.tsx';
+import './recovery-runtime.css';
 
 export function RuntimeRecovery({ engine = false }: { engine?: boolean }) {
   const [state, setState] = useState<RuntimeRecoveryState>(), [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
@@ -33,17 +33,18 @@ export function RuntimeRecovery({ engine = false }: { engine?: boolean }) {
     finally { setBusy(false); setRefresh(value => value + 1); }
   }
   if (!state?.selection && !state?.changes.length && !state?.desktop?.error && !error && (engine || !state?.build)) return null;
-  return <section className="runtime-recovery"><Disclosure title={engine ? 'App version' : 'Server version'}>
-    <div className="runtime-recovery-body">
-      <div className="runtime-version"><span>{waiting ? 'Switching versions…' : state?.selection?.current ? 'Self-updated version' : 'Installed version'}</span>
-        {!engine && state?.build && <strong>v{state.build.version}</strong>}</div>
-      {setupActivated && <p className="runtime-context">Setup activated this version. You can restore the earlier self-updated build.</p>}
-      {state?.selection && <><p className="runtime-context">Restoring a version keeps your notes and tasks.</p>
-        <button className="recovery-create" disabled={busy || waiting} onClick={() => void restore()}><Icon name={busy || waiting ? 'refresh' : 'history'} className={busy || waiting ? 'recovery-working' : ''} />{busy || waiting ? 'Working…' : 'Restore previous version'}</button></>}
+  return <section className="runtime-recovery" aria-label={engine ? 'App version' : 'Server version'}>
+    <div className="runtime-heading">
+      <div className="runtime-version">
+        <h3>{engine ? 'App version' : 'Server version'}</h3>
+        <span>{waiting ? 'Switching versions…' : state?.selection?.current ? 'Self-updated' : 'Installed'}{!engine && state?.build && <> <strong>v{state.build.version}</strong></>}</span>
+      </div>
+      {state?.selection && <button className="recovery-create" disabled={busy || waiting} onClick={() => void restore()}><Icon name={busy || waiting ? 'refresh' : 'history'} className={busy || waiting ? 'recovery-working' : ''} />{busy || waiting ? 'Working…' : 'Restore previous version'}</button>}
+    </div>
+    {state?.selection && <p className="runtime-context">{setupActivated ? 'Restore the earlier self-updated build. Your notes and tasks stay.' : 'Restoring keeps your notes and tasks.'}</p>}
       {latest?.status === 'adopted' && latest.mode === 'restore' && <p className="recovery-notice" role="status"><Icon name="check" />Previous version restored.</p>}
       {state?.selection?.recoveryReason && !setupActivated && <InlineNotice>{state.selection.recoveryReason}</InlineNotice>}
       {state?.desktop?.error && <InlineNotice tone="danger">{state.desktop.error}</InlineNotice>}
       {(error || latest?.error) && <InlineNotice tone="danger">{error ?? latest?.error}<button onClick={() => setRefresh(value => value + 1)}>Refresh</button></InlineNotice>}
-    </div>
-  </Disclosure></section>;
+  </section>;
 }

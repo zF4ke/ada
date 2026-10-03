@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { allModelChoices as modelChoices, isCodexModel, isLocalModel, codexEffortsFor, type CodexEffort, type ModelAttempt, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { allModelChoices as modelChoices, localChoice, isCodexModel, isLocalModel, codexEffortsFor, type CodexEffort, type ModelAttempt, type ModelState } from '../../../../packages/protocol/src/models.ts';
 import { Icon, InlineNotice } from './design-system/components.tsx';
 import { ModelBrandIcon } from './design-system/brand-icon.tsx';
 import { EmbeddingSettings } from './embedding-settings.tsx';
@@ -130,10 +130,10 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
           routes: state.configuration.routes.map(route => route.model === selected ? { ...route, effort: value as CodexEffort } : route) })))} /></div>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
       <div hidden={!isLocal && !localSetup}>{state && <LocalModelSettings key={JSON.stringify([state.configuration.local, state.configuration.localModels])} state={state} busy={busy} visible={isLocal || localSetup} refresh={baseUrl => window.ada.localModels(baseUrl)}
+        testing={attempt?.status === 'running'} test={() => void action(async () => setAttempt(await window.ada.testModel(localChoice.id)))}
         save={configuration => void action(async () => { setState(await window.ada.configureModels(configuration)); setLocalSetup(false); })} />}</div>
       <div hidden={isLocal || localSetup}>{state && <ModelConnection state={state} busy={busy} testing={attempt?.status === 'running'} setState={setState} action={action}
         test={() => void action(async () => setAttempt(await window.ada.testModel(selected)))} />}</div>
-      {isLocal && <div className="model-test"><button className="text-button" disabled={busy || attempt?.status === 'running'} onClick={() => void action(async () => setAttempt(await window.ada.testModel(selected)))}><Icon name="play" />Test selected model</button></div>}
       {attempt && <div className="model-test-output model-test-result" role="status"><p>{attempt.text || attempt.error || (typeof attempt.continuation?.refusal === 'string' ? attempt.continuation.refusal : attempt.status === 'running' ? 'Connecting…' : 'No text returned.')}</p><small>{modelChoices.find(choice => choice.id === attempt.model)?.name} {attempt.status}{attempt.error && attempt.text ? `: ${attempt.error}` : ''} {isLocalModel(attempt.model) ? 'No API fee' : isCodexModel(attempt.model) ? 'Subscription' : attempt.usage.cost === null ? 'Cost unknown' : `$${attempt.usage.cost.toFixed(6)}`}</small>{attempt.status === 'running' && <button className="text-button" onClick={() => void window.ada.cancelModel(attempt.id)}><Icon name="stop" />Stop</button>}</div>}
       </motion.div>
       <motion.div initial={false} animate={tabAnimation('settings')} transition={tabTransition} role="tabpanel" id="model-panel-settings" aria-labelledby="model-tab-settings" hidden={view !== 'settings'}>

@@ -31,7 +31,8 @@ try {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
   await page.evaluate(() => window.ada.navigate('tasks'));
-  await page.getByRole('button', { name: /^Scheduled/ }).click();
+  await page.getByRole('heading', { name: /^Scheduled/ }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /^Scheduled/ }).count(), 0);
   await page.getByText('Review the quarterly report.', { exact: true }).waitFor();
   const reminder = page.locator('.scheduled-reminder'); await reminder.waitFor();
   assert.equal(await reminder.locator('p').textContent(), 'A reminder that survived a missed time.');

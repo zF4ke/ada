@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { verifyModelPicker } from './verify-model-picker.mjs';
+import { verifyUiPolish } from './verify-ui-polish.mjs';
 
 // Use the actual renderer and native window against an unavailable-model server.
 // This isolates the two reported layout failures from external provider availability.
@@ -72,6 +73,9 @@ const conversation = { version: 1, sequence: 2,
     { kind: 'input.accepted', commandId: replyId, sequence: 2, handling: 'pending', receivedAt: new Date().toISOString(), content: source }],
   handling: [{ commandId: noteId, revision: 2, status: 'interpreting', taskIds: [], consequences: [] },
     { commandId: replyId, revision: 2, status: 'handled', taskIds: [], consequences: [{ kind: 'reply', text: 'The report compares two approaches. The first is easier to maintain; the second is faster when the collection grows. Your original notes are retained.', span: { start: 0, end: source.length, quote: source } }] }] };
+if (process.argv.includes('--ui-polish')) {
+  conversation.handling[0] = { ...conversation.handling[0], status: 'failed', error: 'The local model server returned HTTP 400. Check its loaded model and server settings.' };
+}
 if (process.argv.includes('--window-growth')) {
   conversation.handling[0].status = 'handled';
   conversation.handling[0].consequences = conversation.handling[1].consequences;
@@ -92,6 +96,7 @@ const server = createServer((request, response) => {
   if (path === '/v1/events') { response.writeHead(200, { 'Content-Type': 'text/event-stream' }); response.write(': ready\n\n'); eventClients.add(response); response.on('close', () => eventClients.delete(response)); return; }
   response.setHeader('Content-Type', 'application/json');
   if (path === '/v1/health') response.end(JSON.stringify({ version: 1, instanceId }));
+  else if (process.argv.includes('--ui-polish') && ['/v1/schedules', '/v1/schedules/reminders'].includes(path)) response.end(JSON.stringify({ items: [], nextCursor: null }));
   else if (path === '/v1/conversation' || path === '/v1/conversation/page') response.end(JSON.stringify(conversation));
   else if (path === '/v1/tasks/command' && process.argv.includes('--questions')) {
     let body = ''; request.on('data', chunk => { body += chunk; });
@@ -257,6 +262,9 @@ try {
   if (process.argv.includes('--model-picker')) {
     modelsAvailable = true;
     await verifyModelPicker({ desktop, page, audit, waitForStableViewport });
+    assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), [], 'Accessibility violations; see tmp/desktop/accessibility.json');
+  } else if (process.argv.includes('--ui-polish')) {
+    await verifyUiPolish({ desktop, page, rail, audit, waitForStableViewport });
     assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), [], 'Accessibility violations; see tmp/desktop/accessibility.json');
   } else if (process.argv.includes('--questions')) {
     await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
@@ -695,19 +703,21 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/codex-connection-narrow.png' });
   await rail.getByRole('button', { name: 'Recovery', exact: true }).click();
-  await page.getByRole('button', { name: 'Server version', exact: true }).click();
-  await page.getByText('Self-updated version', { exact: true }).waitFor();
-  await page.getByText('v0.5.8', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Restore previous version', exact: true }).click();
-  await page.getByText('Previous version restored.', { exact: true }).waitFor();
+  const serverVersion = page.getByRole('region', { name: 'Server version', exact: true });
+  await serverVersion.getByRole('heading', { name: 'Server version', exact: true }).waitFor();
+  await serverVersion.getByText('Self-updated', { exact: false }).waitFor();
+  await serverVersion.getByText('v0.5.8', { exact: true }).waitFor();
+  await serverVersion.getByRole('button', { name: 'Restore previous version', exact: true }).click();
+  await serverVersion.getByText('Previous version restored.', { exact: true }).waitFor();
   assert.equal(runtimeRestorations, 1);
   await page.screenshot({ path: 'tmp/desktop/runtime-recovery-narrow.png' });
   await audit(page, 'runtime-recovery-narrow');
-  await page.getByRole('button', { name: 'Server version', exact: true }).click();
-  await page.getByRole('button', { name: 'App version', exact: true }).click();
-  await page.getByText('Self-updated version', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Restore previous version', exact: true }).click();
-  await page.getByText('Previous version restored.', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Server version', exact: true }).count(), 0);
+  const appVersion = page.getByRole('region', { name: 'App version', exact: true });
+  await appVersion.getByRole('heading', { name: 'App version', exact: true }).waitFor();
+  await appVersion.getByText('Self-updated', { exact: true }).waitFor();
+  await appVersion.getByRole('button', { name: 'Restore previous version', exact: true }).click();
+  await appVersion.getByText('Previous version restored.', { exact: true }).waitFor();
   assert.equal(engineRestorations, 1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/engine-recovery-narrow.png' });

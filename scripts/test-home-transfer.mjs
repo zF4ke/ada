@@ -32,7 +32,7 @@ try {
   let page = await launch(old);
   await page.getByRole('button', { name: 'Stop server', exact: true }).click();
   await page.getByRole('button', { name: 'Start server', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Move this server' }).click();
+  await page.getByRole('heading', { name: 'Move this server' }).waitFor();
   await page.getByRole('button', { name: 'Export home', exact: true }).click();
   await folder(output);
   await page.getByRole('button', { name: 'Choose folder', exact: true }).click();
@@ -48,7 +48,7 @@ try {
   await close();
 
   page = await launch(next);
-  await page.getByRole('button', { name: 'Move this server' }).click();
+  await page.getByRole('heading', { name: 'Move this server' }).waitFor();
   await page.getByRole('button', { name: 'Import home', exact: true }).click();
   await folder(bundle);
   await page.getByRole('button', { name: 'Choose transfer', exact: true }).click();

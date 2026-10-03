@@ -1,19 +1,17 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { localChoice, type LocalModelConfiguration, type LocalModelDiscovery, type ModelState } from '../../../../packages/protocol/src/models.ts';
-import { localGenerationProfiles } from '../../../../packages/protocol/src/local-generation.ts';
-import { localModelDefaults, localModelLimits, localModelSettingsFor, localModelSettingsKey, saveLocalModelSettings } from '../../../../packages/protocol/src/local-model-settings.ts';
+import { localModelDefaults, localModelSettingsFor, localModelSettingsKey, saveLocalModelSettings } from '../../../../packages/protocol/src/local-model-settings.ts';
 import { loadedLocalContext, localModelRuntimeSettings } from '../../../../packages/protocol/src/local-model-runtime-settings.ts';
 import { Icon, InlineNotice } from './design-system/components.tsx';
-import { Disclosure } from './design-system/disclosure.tsx';
 import { LocalModelSuggestions } from './local-model-suggestions.tsx';
+import { LocalModelOptions } from './local-model-options.tsx';
 
-export function LocalModelSettings({ state, busy, save, refresh, visible }: { state: ModelState; busy: boolean; visible: boolean;
+export function LocalModelSettings({ state, busy, save, refresh, visible, testing, test }: { state: ModelState; busy: boolean; visible: boolean; testing: boolean; test(): void;
   save(configuration: ModelState['configuration']): void; refresh(baseUrl: string): Promise<LocalModelDiscovery> }) {
   const [draft, setDraft] = useState<LocalModelConfiguration>(state.configuration.local ?? localModelDefaults());
   const draftProfiles = useRef(state.configuration.localModels ?? []);
   const imageOverrides = useRef(new Set([...(state.configuration.localModels ?? []), ...(state.configuration.local ? [state.configuration.local] : [])].map(localModelSettingsKey)));
   const discoveryRevision = useRef(0);
-  const generationGroup = useId();
   function changeConnection(baseUrl: string, model: string) {
     draftProfiles.current = saveLocalModelSettings(draftProfiles.current, draft);
     setDraft(localModelSettingsFor(baseUrl, model, draftProfiles.current));
@@ -26,6 +24,11 @@ export function LocalModelSettings({ state, busy, save, refresh, visible }: { st
   const info = currentDiscovery?.details?.find(model => model.id === draft.model);
   const loadedContext = loadedLocalContext(info);
   const effectiveDraft = localModelRuntimeSettings(draft, info, imageOverrides.current.has(localModelSettingsKey(draft)));
+  const saved = state.configuration.local && localModelRuntimeSettings(state.configuration.local, info, true);
+  const sameModel = Boolean(saved && localModelSettingsKey(saved) === localModelSettingsKey(effectiveDraft));
+  const changed = !saved || !sameModel || saved.contextLength !== effectiveDraft.contextLength || saved.maxOutputTokens !== effectiveDraft.maxOutputTokens
+    || saved.images !== effectiveDraft.images || (saved.generationProfile ?? 'server') !== (effectiveDraft.generationProfile ?? 'server');
+  const active = sameModel && state.configuration.selected === localChoice.id;
   useEffect(() => {
     if (!visible) return;
     try { const url = new URL(draft.baseUrl); if (url.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(url.hostname)) void findModels(); }
@@ -53,20 +56,12 @@ export function LocalModelSettings({ state, busy, save, refresh, visible }: { st
       <label>Model ID<input value={draft.model} disabled={busy} onChange={event => changeConnection(draft.baseUrl, event.target.value)} spellCheck={false} autoComplete="off" /></label>
       {currentDiscovery?.models.length ? <LocalModelSuggestions discovery={currentDiscovery} busy={busy} select={model => changeConnection(draft.baseUrl, model)} /> : currentDiscovery?.error ? <InlineNotice tone="danger">{currentDiscovery.error}</InlineNotice> : currentDiscovery?.checked && <p className="setting-detail">This server reported no models.</p>}
       {info?.tools === false && <InlineNotice tone="warning">This model does not advertise tool support. Load a model with tool support to use Ada's tools.</InlineNotice>}
-      <fieldset className="local-generation" disabled={busy}><legend>Generation</legend><div className="local-generation-options">
-        {localGenerationProfiles.map(({ id: profile, label }) => <label key={profile}>
-          <input type="radio" name={generationGroup} value={profile} checked={(draft.generationProfile ?? 'server') === profile}
-            onChange={() => setDraft({ ...draft, generationProfile: profile })} />{label}
-        </label>)}
-      </div></fieldset>
-      <Disclosure title="Context and images">
-        <div className="local-token-limits"><label>Loaded context tokens<input type="number" min={localModelLimits.minContext} max={localModelLimits.maxContext} value={effectiveDraft.contextLength} readOnly={loadedContext !== undefined} disabled={busy} onChange={event => setDraft({ ...draft, contextLength: Number(event.target.value) })} /></label>
-          <label>Maximum output tokens<input type="number" min={localModelLimits.minOutput} max={effectiveDraft.contextLength - 1} value={draft.maxOutputTokens} disabled={busy} onChange={event => setDraft({ ...draft, maxOutputTokens: Number(event.target.value) })} /></label></div>
-        <p className="setting-detail">{loadedContext !== undefined ? 'Read from the loaded runtime. Reload the model there to change context.' : 'Match the context loaded in your runtime. More context uses more GPU memory.'}</p>
-        {draft.maxOutputTokens >= effectiveDraft.contextLength && <InlineNotice tone="warning">Lower maximum output tokens below {effectiveDraft.contextLength.toLocaleString()} to fit the loaded context.</InlineNotice>}
-        <label className="local-image-option"><input type="checkbox" checked={effectiveDraft.images} disabled={busy} onChange={event => { imageOverrides.current.add(localModelSettingsKey(draft)); setDraft({ ...draft, images: event.target.checked }); }} />This model accepts images</label>
-      </Disclosure>
-      <div className="local-model-actions"><button className="text-button" type="submit" disabled={busy || !draft.model.trim()}><Icon name="model" />Use local model</button><span className="setting-detail">Runs on the Ada server PC</span></div>
+      <LocalModelOptions configuration={effectiveDraft} loadedContext={loadedContext !== undefined} busy={busy} change={update => {
+        if ('images' in update) imageOverrides.current.add(localModelSettingsKey(draft));
+        setDraft({ ...draft, ...update });
+      }} />
+      <div className="local-model-actions">{(!active || changed) && <button className="text-button" type="submit" disabled={busy || !draft.model.trim()}><Icon name="model" />{active ? 'Save changes' : 'Use model'}</button>}
+        <button className="text-button" type="button" disabled={busy || testing || !active || changed} title={!active || changed ? 'Save this model before testing.' : undefined} onClick={test}><Icon name="play" />{testing ? 'Testing model...' : 'Test model'}</button></div>
     </form>
   </section>;
 }

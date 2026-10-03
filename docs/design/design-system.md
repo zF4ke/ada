@@ -43,8 +43,10 @@ Future model selection, tools, and artifact views should feel related through th
 | Content rows | Fine horizontal dividers and a subtle hover fill | Separates adjacent messages without a card around each |
 | Primary control | Muted pale teal glass highlight | Identifies the immediate action |
 
-Use translucency once at the window boundary. Give major settings sections a quiet dark ground, a small bare icon, and a clear title. Separate nested controls with spacing and a single fine rule. Avoid icon boxes, reflective cards, and repeated borders at every level. Keep secondary configuration collapsed, and show a technical value only where it helps a choice. On narrow windows, each model stays one compact row: identity and a small index label at left, price at right.
+Use translucency once at the window boundary. Give major settings sections a quiet dark ground, a small bare icon, and a clear title. Separate nested controls with spacing. Avoid icon boxes, reflective cards, and repeated borders at every level. Show compact settings directly; use disclosure for substantial optional detail. A version label, an empty schedule section or a short transfer action does not need an accordion. Show a technical value only where it helps a choice. On narrow windows, each model stays one compact row: identity and a small index label at left, price at right.
 Nested setting rows change text and icon color on hover. A filled hover rectangle makes the icon and divider look like separate blocks.
+
+Rounded memory selection rows use a small gap instead of a full-width divider beneath their corners. Keep equal vertical spacing around an inline failure. A form's save and test actions share its field inset. Show Save changes for an edited active model and a selection action for a different model; an unchanged model needs no repeated selection button. Name sampling choices by their effect, such as runtime defaults or publisher-recommended settings.
 
 **One owner draws the outside edge.** Windows owns native-window corners, outline, clipping, and shadow. The renderer paints to the client edges and adds no competing outer radius, border, or inset perimeter shadow. A previous 12px CSS frame inside the native rounded frame produced the visible doubled corner and exposed crescents. Native sizing must include the difference between client and outer bounds.
 
