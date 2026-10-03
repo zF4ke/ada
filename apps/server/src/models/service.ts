@@ -72,17 +72,20 @@ export class ModelService extends EventEmitter {
   async discoverLocal(raw: unknown) {
     const { baseUrl } = object(raw);
     if (typeof baseUrl !== 'string') throw new ModelError('invalid_configuration', 'Enter the local model server URL.');
-    try { return { models: await this.local.discover(baseUrl, this.lifetime.signal) }; }
+    try { return await this.local.inspect(baseUrl, this.lifetime.signal); }
     catch (error) { if (error instanceof ModelError) throw error; throw new ModelError('local_unavailable', 'Start the local model server and check its URL.'); }
   }
   private async refreshLocal() {
-    try { this.localState = { models: await this.local.discover(this.configuration.local?.baseUrl ?? 'http://127.0.0.1:1234/v1', this.lifetime.signal) }; }
-    catch { this.localState = { models: [], error: 'Start the local model server on the Ada server PC, then refresh.' }; }
+    const baseUrl = this.configuration.local?.baseUrl ?? 'http://127.0.0.1:1234/v1';
+    let state: ModelState['local'];
+    try { state = await this.local.inspect(baseUrl, this.lifetime.signal); }
+    catch { state = { models: [], baseUrl, error: 'Start the local model server on the Ada server PC, then refresh.' }; }
+    if ((this.configuration.local?.baseUrl ?? 'http://127.0.0.1:1234/v1') === baseUrl) this.localState = state;
   }
   async contextWindow(model: string): Promise<number | undefined> {
     const route = this.configuration.routes.find(route => route.model === model);
     if (!route?.providers.length) return undefined;
-    if (isLocalModel(model)) return this.configuration.local?.contextLength;
+    if (isLocalModel(model)) return (await this.contextLimits(model)).contextLength;
     if (isCodexModel(model)) return this.codex.contextWindow(model);
     if (isCliModel(model)) return 1048576;
     if (!this.state().catalog.find(entry => entry.id === model)?.endpoints.length) {
@@ -95,8 +98,16 @@ export class ModelService extends EventEmitter {
   }
   async contextLimits(model: string): Promise<ModelContextLimits> {
     if (isLocalModel(model)) {
-      const local = this.configuration.routes.some(route => route.model === model) ? this.configuration.local : undefined;
-      return local ? { contextLength: local.contextLength, maxOutputTokens: local.maxOutputTokens } : {};
+      for (let refresh = 0; refresh < 2; refresh++) {
+        const local = this.configuration.routes.some(route => route.model === model) ? this.configuration.local : undefined;
+        if (!local) return {};
+        const loaded = await this.local.contextLength(local.baseUrl, local.model, this.lifetime.signal);
+        if (this.configuration.local === local && this.configuration.routes.some(route => route.model === model)) {
+          return { contextLength: loaded ?? local.contextLength, maxOutputTokens: local.maxOutputTokens };
+        }
+      }
+      const current = this.configuration.routes.some(route => route.model === model) ? this.configuration.local : undefined;
+      return current ? { contextLength: current.contextLength, maxOutputTokens: current.maxOutputTokens } : {};
     }
     const contextLength = await this.contextWindow(model);
     return { contextLength };

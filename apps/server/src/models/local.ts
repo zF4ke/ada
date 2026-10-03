@@ -1,21 +1,17 @@
-import { localChoice, type LocalModelConfiguration, type ModelMetadata } from '../../../../packages/protocol/src/models.ts';
+import { localChoice, type LocalModelConfiguration, type LocalModelDiscovery, type ModelMetadata } from '../../../../packages/protocol/src/models.ts';
 import { localGenerationProfiles, localGenerationParameters, type LocalGenerationProfile } from '../../../../packages/protocol/src/local-generation.ts';
-import { localModelLimits, localModelDefaults } from '../../../../packages/protocol/src/local-model-settings.ts';
+import { localModelLimits } from '../../../../packages/protocol/src/local-model-settings.ts';
+import { LocalDiscovery, normalizeLocalEndpoint } from './local-discovery.ts';
 import { ModelError, object } from './json.ts';
 import { chatCompletions } from './chat-completions.ts';
 import { localResponseError, localStreamError } from './local-error.ts';
 import type { ChatMessage, ToolSchema } from './request.ts';
 import type { ModelStreamEvent } from './stream.ts';
 
-const localDiscoveryPolicy = { timeoutMs: 3000 } as const;
 
 export function validateLocalConfiguration(raw: unknown): LocalModelConfiguration {
   const value = object(raw);
-  let url: URL;
-  try { url = new URL(String(value.baseUrl)); } catch { throw new ModelError('invalid_configuration', 'Enter the local server URL ending in /v1.'); }
-  if (url.protocol !== 'http:' || !['127.0.0.1', '[::1]'].includes(url.hostname) || url.username || url.password || url.search || url.hash || !/^\/v1\/?$/.test(url.pathname)) {
-    throw new ModelError('invalid_configuration', 'Use http://127.0.0.1:<port>/v1 or http://[::1]:<port>/v1 on the Ada server PC.');
-  }
+  const baseUrl = normalizeLocalEndpoint(value.baseUrl);
   if (typeof value.model !== 'string' || !value.model.trim() || value.model.length > localModelLimits.maxModelIdCharacters || /[\x00-\x1f\x7f]/.test(value.model) ||
       !Number.isSafeInteger(value.contextLength) || Number(value.contextLength) < localModelLimits.minContext || Number(value.contextLength) > localModelLimits.maxContext ||
       !Number.isSafeInteger(value.maxOutputTokens) || Number(value.maxOutputTokens) < localModelLimits.minOutput || Number(value.maxOutputTokens) >= Number(value.contextLength) || typeof value.images !== 'boolean') {
@@ -24,7 +20,7 @@ export function validateLocalConfiguration(raw: unknown): LocalModelConfiguratio
   if (value.generationProfile !== undefined && !localGenerationProfiles.some(profile => profile.id === value.generationProfile)) {
     throw new ModelError('invalid_configuration', 'Choose an available local generation profile.');
   }
-  return { baseUrl: url.href.replace(/\/$/, ''), model: value.model.trim(), contextLength: Number(value.contextLength), maxOutputTokens: Number(value.maxOutputTokens), images: value.images,
+  return { baseUrl, model: value.model.trim(), contextLength: Number(value.contextLength), maxOutputTokens: Number(value.maxOutputTokens), images: value.images,
     ...(value.generationProfile !== undefined ? { generationProfile: value.generationProfile as LocalGenerationProfile } : {}) };
 }
 
@@ -36,15 +32,13 @@ export function localMetadata(configuration?: LocalModelConfiguration): ModelMet
 
 /** Direct inference only. Ada validates and executes the returned proposals. */
 export class LocalModels {
-  constructor(private readonly transport: typeof fetch = fetch) {}
+  private readonly discovery: LocalDiscovery;
+  constructor(private readonly transport: typeof fetch = fetch) { this.discovery = new LocalDiscovery(transport); }
   async discover(baseUrl: string, signal?: AbortSignal): Promise<string[]> {
-    const checked = validateLocalConfiguration(localModelDefaults({ baseUrl, model: 'discovery' }));
-    const response = await this.transport(`${checked.baseUrl}/models`, { redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(localDiscoveryPolicy.timeoutMs), ...(signal ? [signal] : [])]) });
-    if (!response.ok) { await response.body?.cancel(); throw new ModelError('local_unavailable', `The local server returned HTTP ${response.status}.`); }
-    const data = object(await response.json()).data;
-    if (!Array.isArray(data)) throw new ModelError('local_unavailable', 'The local server returned an invalid model list.');
-    return [...new Set(data.map(value => object(value).id).filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= localModelLimits.maxModelIdCharacters))];
+    return (await this.inspect(baseUrl, signal)).models;
   }
+  inspect(baseUrl: string, signal?: AbortSignal): Promise<LocalModelDiscovery> { return this.discovery.inspect(baseUrl, signal); }
+  contextLength(baseUrl: string, model: string, signal?: AbortSignal) { return this.discovery.contextLength(baseUrl, model, signal); }
   async *chat(configuration: LocalModelConfiguration, request: { messages: ChatMessage[]; tools?: ToolSchema[]; toolChoice?: 'required' }, signal: AbortSignal): AsyncGenerator<ModelStreamEvent> {
     const checked = validateLocalConfiguration(configuration);
     if (request.messages.some(message => message.local && (message.local.baseUrl !== checked.baseUrl || message.local.model !== checked.model))) {
@@ -59,7 +53,7 @@ export class LocalModels {
       responseError: localResponseError,
       streamError: localStreamError,
     });
-    for await (const event of events) {
+    try { for await (const event of events) {
       signal.throwIfAborted();
       // This is inference billing only. It excludes power and hardware costs.
       if (event.kind === 'usage') yield { ...event, usage: { ...event.usage, inputScope: 'request', cost: 0, accounting: 'observed', native: { ...event.usage.native, local: true } } };
@@ -69,6 +63,9 @@ export class LocalModels {
           yield { ...event, continuation: { ...event.continuation, local: { baseUrl: checked.baseUrl, model: checked.model } } };
         } else yield event;
       }
+    } } catch (error) {
+      if (error instanceof ModelError && error.code === 'input_limit') this.discovery.invalidate(checked.baseUrl);
+      throw error;
     }
   }
 }

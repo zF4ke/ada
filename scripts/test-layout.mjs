@@ -201,6 +201,18 @@ const server = createServer((request, response) => {
       { model: 'openai/text-embedding-3-small', kind: 'embedding', total: { usd: .00423, requests: 8, known: 8, unknown: 0, pending: 0 } },
       { model, kind: 'chat', total: { usd: 0, requests: 2, known: 2, unknown: 0, pending: 0 } }] }));
   else if (path === '/v1/models') response.end(JSON.stringify(modelState));
+  else if (path === '/v1/models/local/discover') {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      const { baseUrl } = JSON.parse(body);
+      const delayed = baseUrl.includes(':1236/');
+      const details = delayed ? [{ id: 'delayed-alias', name: 'Delayed model', loaded: true, contextLength: 2048, images: true, tools: true }]
+        : [{ id: 'loaded-alias', name: 'Vision model', loaded: true, contextLength: 16384, maximumContextLength: 262144, images: true, tools: true, quantization: 'Q4_K_M' },
+          { id: 'unloaded-model', name: 'Unloaded model', loaded: false, maximumContextLength: 131072, images: false, tools: false }];
+      const answer = () => response.end(JSON.stringify({ baseUrl: baseUrl.replace(/\/$/, ''), models: details.map(model => model.id), details }));
+      if (delayed) setTimeout(answer, 250); else answer();
+    });
+  }
   else if (modelsAvailable && path === '/v1/models/refresh') response.end(JSON.stringify(modelState));
   else if (modelsAvailable && path === '/v1/models/configuration') {
     let body = ''; request.on('data', chunk => { body += chunk; });

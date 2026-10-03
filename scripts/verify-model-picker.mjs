@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
+import { verifyLocalModelDiscovery } from './verify-local-model-discovery.mjs';
 
 export async function verifyModelPicker({ desktop, page, audit, waitForStableViewport }) {
   await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
@@ -112,6 +113,7 @@ export async function verifyModelPicker({ desktop, page, audit, waitForStableVie
   await page.locator('.model-trigger').click();
   await page.waitForFunction(() => document.querySelector('.local-model-form input[autocomplete="off"]')?.value === 'external-local-model');
   assert.equal(await page.getByLabel('Model ID', { exact: true }).inputValue(), 'external-local-model', 'Opening the picker refreshes external configuration changes');
+  await verifyLocalModelDiscovery(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.locator('#model-tab-settings').click();
   await page.waitForFunction(() => getComputedStyle(document.querySelector('#model-panel-settings')).opacity === '1');

@@ -2,7 +2,7 @@ import type { Destination, NavigationState } from './navigation.ts';
 import { parseAttachments, type Attachment, type AttachmentInput } from './attachments.ts';
 import type { CostSummary } from './costs.ts';
 export const protocolVersion = 1;
-import type { ModelAttempt, ModelConfiguration, ModelState } from './models.ts';
+import type { LocalModelDiscovery, ModelAttempt, ModelConfiguration, ModelState } from './models.ts';
 import type { Task, TaskAction } from './work.ts';
 import type { Handling, HandlingEvent } from './interpretation.ts';
 import type { InputKnowledge, KnowledgeNeighborhood } from './knowledge.ts';
@@ -125,7 +125,7 @@ export type DesktopBridge = {
   costs(dayStart: string): Promise<CostSummary>;
   accountingHistory(id: string, before?: number): Promise<import('./costs.ts').AccountingHistory>;
   models(refresh?: boolean): Promise<ModelState>;
-  localModels(baseUrl: string): Promise<{ models: string[] }>;
+  localModels(baseUrl: string): Promise<LocalModelDiscovery>;
   configureModels(configuration: ModelConfiguration): Promise<ModelState>;
   connectOpenRouter(key: string): Promise<ModelState>;
   connectZen(key: string, policy: string): Promise<ModelState>;

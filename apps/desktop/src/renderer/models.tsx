@@ -129,7 +129,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
         onChange={value => void action(async () => setState(await window.ada.configureModels({ ...state.configuration,
           routes: state.configuration.routes.map(route => route.model === selected ? { ...route, effort: value as CodexEffort } : route) })))} /></div>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
-      <div hidden={!isLocal && !localSetup}>{state && <LocalModelSettings key={JSON.stringify([state.configuration.local, state.configuration.localModels])} state={state} busy={busy} refresh={baseUrl => window.ada.localModels(baseUrl)}
+      <div hidden={!isLocal && !localSetup}>{state && <LocalModelSettings key={JSON.stringify([state.configuration.local, state.configuration.localModels])} state={state} busy={busy} visible={isLocal || localSetup} refresh={baseUrl => window.ada.localModels(baseUrl)}
         save={configuration => void action(async () => { setState(await window.ada.configureModels(configuration)); setLocalSetup(false); })} />}</div>
       <div hidden={isLocal || localSetup}>{state && <ModelConnection state={state} busy={busy} testing={attempt?.status === 'running'} setState={setState} action={action}
         test={() => void action(async () => setAttempt(await window.ada.testModel(selected)))} />}</div>

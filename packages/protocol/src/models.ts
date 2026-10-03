@@ -33,6 +33,8 @@ export const localChoice = { id: 'local/model', name: 'Local model', free: true 
 export function isLocalModel(model: string) { return model === localChoice.id; }
 export const allModelChoices = [...modelChoices, cliChoice, ...codexChoices, localChoice] as const;
 export type LocalModelConfiguration = { baseUrl: string; model: string; contextLength: number; maxOutputTokens: number; images: boolean; generationProfile?: LocalGenerationProfile };
+export type LocalModelInfo = { id: string; name?: string; loaded: boolean; contextLength?: number; maximumContextLength?: number; images?: boolean; tools?: boolean; quantization?: string };
+export type LocalModelDiscovery = { models: string[]; details?: LocalModelInfo[]; baseUrl?: string };
 export type ZenPolicy = { revision: string; text: string; observedAt: string; source: string };
 export const embeddingCandidate = 'openai/text-embedding-3-small';
 export type Price = { input: number | null; output: number | null; baseFree: boolean; other: Record<string, number | null> };
@@ -52,7 +54,7 @@ export type ModelConfiguration = {
   zenPolicy?: string;
   zenCharge?: { attemptId: string; cost: string; observedAt: string };
 };
-export type ModelState = { configuration: ModelConfiguration; catalog: ModelMetadata[]; embeddingMetadata: ModelMetadata | null; configured: boolean; liveVerified: string[]; connections?: { openrouter: boolean; zen: boolean; opencodecli: boolean; codex?: boolean; local?: boolean }; local?: { models: string[]; error?: string }; zenPolicy?: ZenPolicy | null; codex?: { available: boolean; error?: string; usedPercent: number | null } };
+export type ModelState = { configuration: ModelConfiguration; catalog: ModelMetadata[]; embeddingMetadata: ModelMetadata | null; configured: boolean; liveVerified: string[]; connections?: { openrouter: boolean; zen: boolean; opencodecli: boolean; codex?: boolean; local?: boolean }; local?: LocalModelDiscovery & { error?: string }; zenPolicy?: ZenPolicy | null; codex?: { available: boolean; error?: string; usedPercent: number | null } };
 export type ModelUsage = { inputTokens: number | null; outputTokens: number | null; cost: number | null; accounting: 'observed' | 'unknown'; inputScope?: 'request'; billing?: 'subscription'; costDecimal?: string; native?: Record<string, unknown>; accountingError?: string };
 export type ToolFailure = { kind: 'json' | 'schema' | 'unknown_tool' | 'identity'; tool: string;
   issues: { path: string; schema: string; keyword: string; message: string }[] };
