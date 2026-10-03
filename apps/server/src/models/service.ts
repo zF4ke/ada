@@ -1,68 +1,24 @@
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { modelChoices, allModelChoices, zenChoice, cliChoice, isCliModel, isCodexModel, codexModelName, codexEffortsFor, embeddingCandidate, isLocalModel, localChoice, type ModelAttempt, type ModelConfiguration, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { zenChoice, cliChoice, isCliModel, isCodexModel, codexModelName, isLocalModel, localChoice, type ModelAttempt, type ModelState } from '../../../../packages/protocol/src/models.ts';
 import { CodexRoute } from '../codex/route.ts';
 import type { Persistence } from '../persistence.ts';
 import { ModelCatalog, isFree } from './catalog.ts';
 import { ModelCredentials } from './credentials.ts';
-import { ModelError, ToolProposalError, object, strings } from './json.ts';
+import { ModelError, ToolProposalError, object } from './json.ts';
 import { OpenRouter, unknownUsage, mergeUsage } from './openrouter.ts';
 import { OpenCodeCli, cliCatalogEntry } from './opencode-cli.ts';
 import { parseModelRequest } from './request.ts';
 import { Zen } from './zen.ts';
-import { LocalModels, localMetadata, validateLocalConfiguration } from './local.ts';
+import { LocalModels, localMetadata } from './local.ts';
 import { ZenCatalog } from './zen-catalog.ts';
 import type { ModelStreamEvent } from './stream.ts';
 import { AccountingReconciler } from './accounting.ts';
 import { supportsAccounting } from './accounting-store.ts';
+import type { ModelContextLimits } from './context-limits.ts';
 
-export function defaultConfiguration(): ModelConfiguration {
-  return { version: 1, selected: modelChoices[0].id, routes: [{ model: modelChoices[0].id, providers: ['modelrun/fp4'], charging: 'free' }], embedding: null };
-}
-export function validateConfiguration(raw: unknown): ModelConfiguration {
-  const value = object(raw);
-  // The direct Zen row left the picker; saved Zen free routes become the CLI free route for the same model.
-  for (const route of Array.isArray(value.routes) ? value.routes : []) {
-    const entry = object(route);
-    if (entry.model === zenChoice.id) { entry.model = cliChoice.id; entry.providers = ['opencodecli']; entry.charging = 'free'; }
-  }
-  if (value.selected === zenChoice.id) value.selected = cliChoice.id;
-  if (value.version !== 1 || typeof value.selected !== 'string' || !Array.isArray(value.routes)) throw new ModelError('invalid_configuration', 'Invalid model settings.');
-  const identities = new Set<string>();
-  const routes = value.routes.map(raw => {
-    const route = object(raw), choice = allModelChoices.find(choice => choice.id === route.model);
-    if (!choice || identities.has(choice.id) || route.charging !== (isLocalModel(choice.id) ? 'local' : isCodexModel(choice.id) ? 'subscription' : choice.free ? 'free' : 'paid') || !Array.isArray(route.providers) ||
-      !route.providers.length || !route.providers.every(value => typeof value === 'string' && /^[a-z0-9./_-]+$/i.test(value)) || new Set(route.providers).size !== route.providers.length) {
-      throw new ModelError('invalid_configuration', 'Choose an available model and explicit provider route.');
-    }
-    identities.add(choice.id);
-    if (choice.id === cliChoice.id && (route.providers.length !== 1 || route.providers[0] !== 'opencodecli')) throw new ModelError('invalid_configuration', 'Use the exact CLI free route.');
-    if (isLocalModel(choice.id) && (route.providers.length !== 1 || route.providers[0] !== 'local')) throw new ModelError('invalid_configuration', 'Use the exact local server route.');
-    if (isCodexModel(choice.id) && (route.providers.length !== 1 || route.providers[0] !== 'codex')) throw new ModelError('invalid_configuration', 'Use the exact Codex subscription route.');
-    if (route.effort !== undefined && (!isCodexModel(choice.id) || !codexEffortsFor(choice.id).includes(route.effort as never))) throw new ModelError('invalid_configuration', 'This reasoning level is unavailable for the selected model.');
-    return { model: choice.id, providers: strings(route.providers), charging: isLocalModel(choice.id) ? 'local' as const : isCodexModel(choice.id) ? 'subscription' as const : choice.free ? 'free' as const : 'paid' as const,
-      ...(route.effort ? { effort: route.effort as import('../../../../packages/protocol/src/models.ts').CodexEffort } : {}) };
-  });
-  const local = value.local === undefined ? undefined : validateLocalConfiguration(value.local);
-  if (identities.has(localChoice.id) && !local) throw new ModelError('invalid_configuration', 'Configure the local server and model before enabling it.');
-  if (!identities.has(value.selected)) throw new ModelError('invalid_configuration', 'The selected model must be enabled.');
-  let embedding: ModelConfiguration['embedding'] = null;
-  if (value.embedding !== null) {
-    const raw = object(value.embedding);
-    if (raw.model !== embeddingCandidate || !Number.isSafeInteger(raw.dimensions) || Number(raw.dimensions) < 1 || Number(raw.dimensions) > 1536 ||
-      typeof raw.generation !== 'string' || !/^[a-z0-9_-]{1,128}$/i.test(raw.generation) || !Array.isArray(raw.providers) || !raw.providers.length ||
-      !raw.providers.every(value => typeof value === 'string' && /^[a-z0-9./_-]+$/i.test(value)) || new Set(raw.providers).size !== raw.providers.length) throw new ModelError('invalid_configuration', 'Invalid embedding generation.');
-    embedding = { model: embeddingCandidate, dimensions: Number(raw.dimensions), generation: raw.generation, providers: strings(raw.providers) };
-  }
-  if (value.zenPolicy !== undefined && (typeof value.zenPolicy !== 'string' || !/^[a-f0-9]{64}$/.test(value.zenPolicy))) throw new ModelError('invalid_configuration', 'Invalid Zen data-use revision.');
-  let zenCharge: ModelConfiguration['zenCharge'];
-  if (value.zenCharge !== undefined) {
-    const charge = object(value.zenCharge);
-    if (typeof charge.attemptId !== 'string' || typeof charge.cost !== 'string' || !/^\d+(?:\.\d+)?$/.test(charge.cost) || typeof charge.observedAt !== 'string' || !Number.isFinite(Date.parse(charge.observedAt))) throw new ModelError('invalid_configuration', 'Invalid Zen billing review.');
-    zenCharge = { attemptId: charge.attemptId, cost: charge.cost, observedAt: charge.observedAt };
-  }
-  return { version: 1, selected: value.selected, routes, embedding, ...(local ? { local } : {}), ...(typeof value.zenPolicy === 'string' ? { zenPolicy: value.zenPolicy } : {}), ...(zenCharge ? { zenCharge } : {}) };
-}
+export { defaultConfiguration, validateConfiguration } from './configuration.ts';
+import { defaultConfiguration, validateConfiguration, retainLocalModelSettings } from './configuration.ts';
 
 export class ModelService extends EventEmitter {
   private configuration = defaultConfiguration();
@@ -97,7 +53,7 @@ export class ModelService extends EventEmitter {
   }
   async initialize(discoverAccount = true) {
     await this.codex.adapter.recoverImages();
-    this.configuration = validateConfiguration(await this.persistence.modelConfiguration() ?? defaultConfiguration());
+    this.configuration = retainLocalModelSettings(validateConfiguration(await this.persistence.modelConfiguration() ?? defaultConfiguration()));
     await this.persistence.recoverModelAttempts();
     const charge = await this.persistence.unreviewedModelCharge(zenChoice.id);
     if (charge) this.configuration.zenCharge = { attemptId: charge.id, cost: charge.usage.costDecimal ?? String(charge.usage.cost), observedAt: charge.endedAt ?? charge.startedAt };
@@ -137,6 +93,14 @@ export class ModelService extends EventEmitter {
     if (!endpoints?.length || endpoints.length !== route.providers.length || endpoints.some(endpoint => !Number.isFinite(endpoint.contextLength) || endpoint.contextLength <= 0)) return undefined;
     return Math.min(...endpoints.map(endpoint => endpoint.contextLength));
   }
+  async contextLimits(model: string): Promise<ModelContextLimits> {
+    if (isLocalModel(model)) {
+      const local = this.configuration.routes.some(route => route.model === model) ? this.configuration.local : undefined;
+      return local ? { contextLength: local.contextLength, maxOutputTokens: local.maxOutputTokens } : {};
+    }
+    const contextLength = await this.contextWindow(model);
+    return { contextLength };
+  }
   configure(raw: unknown) { return this.changeConfiguration(() => this.configureNow(raw)); }
   previewConfigurationRestore(raw: unknown) {
     const saved = validateConfiguration(raw);
@@ -151,7 +115,7 @@ export class ModelService extends EventEmitter {
     });
   }
   private async configureNow(raw: unknown, reviewedCharge = false) {
-    const configuration = validateConfiguration(raw);
+    const configuration = retainLocalModelSettings(validateConfiguration(raw), this.configuration);
     if (!reviewedCharge && JSON.stringify(configuration.zenCharge) !== JSON.stringify(this.configuration.zenCharge)) throw new ModelError('billing_review', 'Review the reported Zen charge before re-enabling this route.');
     for (const route of configuration.routes) {
       // Choosing an already enabled route works offline. Dispatch still checks fresh evidence.
@@ -328,3 +292,4 @@ export class ModelService extends EventEmitter {
     await Promise.allSettled([...this.active.values()].map(task => task.done));
   }
 }
+

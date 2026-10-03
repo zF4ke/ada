@@ -115,7 +115,9 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
     if (request.headers.origin || provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
       answer(response, 401, { error: 'unauthorized' }); return;
     }
-    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    let url: URL;
+    try { url = new URL(request.url ?? '/', 'http://127.0.0.1'); }
+    catch { answer(response, 400, { error: 'Invalid request URL.' }); return; }
     const duringMaintenance = ['/v1/input', '/v1/tasks/command', '/v1/events/ack', '/v1/screen/stop', '/v1/screen/frame', '/v1/screen/fail', '/v1/shutdown'].includes(url.pathname);
     const trackedWrite = request.method === 'POST' && !duringMaintenance && !['/v1/knowledge/deletion/erase', '/v1/checkpoints/restore'].includes(url.pathname);
     if (trackedWrite) activeWrites++;

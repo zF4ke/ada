@@ -16,6 +16,7 @@ import type { ModelStreamEvent } from '../apps/server/src/models/stream.ts';
 import type { ChatMessage } from '../apps/server/src/models/request.ts';
 import { modelTokenPrice } from '../apps/desktop/src/renderer/model-price.ts';
 import { consolidationTool } from '../apps/server/src/knowledge/tools.ts';
+import { localModelSettingsFor, saveLocalModelSettings } from '../packages/protocol/src/local-model-settings.ts';
 
 const configuration = { baseUrl: 'http://127.0.0.1:1234/v1', model: 'test-qwen', contextLength: 8192, maxOutputTokens: 2048, images: false };
 const tool = { type: 'function' as const, function: { name: 'read_note', description: 'Read the note', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } } };
@@ -43,6 +44,41 @@ test('local generation profile validates explicit choices without changing exist
   assert.deepEqual(validateLocalConfiguration(configuration), configuration);
   for (const generationProfile of ['server', 'qwen35']) assert.equal(validateLocalConfiguration({ ...configuration, generationProfile }).generationProfile, generationProfile);
   for (const generationProfile of ['unknown', '', 1, null]) assert.throws(() => validateLocalConfiguration({ ...configuration, generationProfile }), { code: 'invalid_configuration' });
+});
+
+test('local settings keep independent endpoint and model limits instead of inheriting a prior model', () => {
+  const qwen = { ...configuration, generationProfile: 'qwen35' as const };
+  const gemma = { ...configuration, model: 'gemma-q3', contextLength: 16384, maxOutputTokens: 4096, images: true };
+  const profiles = saveLocalModelSettings(saveLocalModelSettings([], qwen), gemma);
+  assert.deepEqual(localModelSettingsFor(`${configuration.baseUrl}/`, qwen.model, profiles), { ...qwen, baseUrl: `${configuration.baseUrl}/` });
+  assert.deepEqual(localModelSettingsFor(configuration.baseUrl, gemma.model, profiles), gemma);
+  const unseen = localModelSettingsFor(configuration.baseUrl, 'gptoss-q3', profiles);
+  assert.equal(unseen.generationProfile, 'server'); assert.equal(unseen.images, false); assert.equal(unseen.contextLength, 32768); assert.equal(unseen.maxOutputTokens, 2048);
+  assert.equal(localModelSettingsFor('http://127.0.0.1:4321/v1', qwen.model, profiles).generationProfile, 'server');
+  const config = { ...defaultConfiguration(), local: qwen, localModels: profiles };
+  assert.deepEqual(validateConfiguration(config).localModels, profiles);
+  assert.throws(() => validateConfiguration({ ...config, localModels: [qwen, { ...qwen, baseUrl: `${qwen.baseUrl}/` }] }), { code: 'invalid_configuration' });
+  assert.throws(() => validateConfiguration({ ...config, localModels: [{ ...gemma, maxOutputTokens: gemma.contextLength }] }), { code: 'invalid_configuration' });
+});
+
+test('switching local models persists each budget and restart restores the active model limits', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'ada-local-limits-'));
+  const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
+  let service = new ModelService(persistence, directory);
+  try {
+    await service.initialize(false);
+    const route = { model: localChoice.id, providers: ['local'], charging: 'local' as const };
+    await service.configure({ ...service.state().configuration, selected: localChoice.id, routes: [route], local: configuration });
+    const second = { ...configuration, model: 'gemma-q3', contextLength: 16384, maxOutputTokens: 8192 };
+    await service.configure({ ...service.state().configuration, local: second });
+    assert.deepEqual(await service.contextLimits(localChoice.id), { contextLength: 16384, maxOutputTokens: 8192 });
+    assert.deepEqual(service.state().configuration.localModels?.map(profile => [profile.model, profile.contextLength, profile.maxOutputTokens]), [[configuration.model, 8192, 2048], ['gemma-q3', 16384, 8192]]);
+    await service.close(); service = new ModelService(persistence, directory); await service.initialize(false);
+    assert.deepEqual(await service.contextLimits(localChoice.id), { contextLength: 16384, maxOutputTokens: 8192 });
+    const restored = localModelSettingsFor(configuration.baseUrl, configuration.model, service.state().configuration.localModels ?? []);
+    await service.configure({ ...service.state().configuration, local: restored });
+    assert.deepEqual(await service.contextLimits(localChoice.id), { contextLength: 8192, maxOutputTokens: 2048 });
+  } finally { await service.close(); await persistence.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
 test('local generation profile leaves server defaults untouched unless explicitly selected', async () => {

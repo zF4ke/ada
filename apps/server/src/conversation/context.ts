@@ -1,5 +1,6 @@
 import { ModelError } from '../models/json.ts';
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
+import { conversationContextPolicy, conversationInputBytes } from '../models/context-budget.ts';
 
 type Request = { messages: ChatMessage[]; tools?: ToolSchema[] };
 type ObjectValue = Record<string, unknown>;
@@ -23,13 +24,13 @@ export function boundConversationContext<T extends Request>(request: T, window: 
     throw new ModelError('invalid_configuration', 'The conversation context budget fraction must be a finite number.');
   }
   const fraction = Math.max(0, Math.min(1, options.optionalFraction ?? 1));
-  const tokenBudget = Math.min(window * .75, window - maxOutputTokens - 1024), byteBudget = tokenBudget / .5;
+  const byteBudget = conversationInputBytes(window, maxOutputTokens);
   if (fraction === 1 && bytes(request) <= byteBudget) return request;
   const index = request.messages.findIndex(message => {
     if (message.role !== 'user' || typeof message.content !== 'string') return false;
     try { return Boolean(object(JSON.parse(message.content))?.currentSource); } catch { return false; }
   });
-  const fail = () => new ModelError('input_limit', 'The local model context is too small for the exact current source, instructions, tools, images or latest tool result. Load a larger context, choose another model, or request a smaller tool result. No source or tool arguments were truncated.');
+  const fail = () => new ModelError('input_limit', 'The selected model context is too small for the exact current source, instructions, tools, images or latest tool result. Load a larger context, choose another model, or request a smaller tool result. No source or tool arguments were truncated.');
   if (index < 0) { if (bytes(request) > byteBudget) throw fail(); return request; }
   const source = JSON.parse(request.messages[index]!.content as string) as ObjectValue;
   const projectedFraction = object(source.contextBudget)?.projectedFraction;
@@ -90,7 +91,7 @@ export function boundConversationContext<T extends Request>(request: T, window: 
       projection.apply(payload, kept);
       const omitted = projection.values.filter((_, i) => !projection.selected.has(i));
       if (omitted.length) omissions.push({ field: projection.field, count: omitted.length, resolver: projection.resolver,
-        references: omitted.slice(0, 8).map(reference).filter(Boolean), ...(projection.field === 'history' || projection.field === 'followUps' ? { direction: object(source[projection.field])?.direction, nextCursor: object(payload[projection.field])?.nextCursor } : {}),
+        references: omitted.slice(0, conversationContextPolicy.maximumOmissionReferences).map(reference).filter(Boolean), ...(projection.field === 'history' || projection.field === 'followUps' ? { direction: object(source[projection.field])?.direction, nextCursor: object(payload[projection.field])?.nextCursor } : {}),
         reason: 'Context budget. Original records remain retained; omitted records are not evidence of absence.' });
     }
     const excluded = omittedIndices();

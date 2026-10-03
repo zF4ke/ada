@@ -219,8 +219,9 @@ export class Devices {
   private async handle(request: IncomingMessage, response: ServerResponse) {
     const address = request.socket.remoteAddress?.replace(/^::ffff:/, '') ?? '';
     if (!this.validHost(address) || request.headers.origin) { answer(response, 403, { error: 'Tailscale connections only.' }); return; }
-    const url = new URL(request.url ?? '/', 'http://ada.local'), authorization = request.headers.authorization?.replace(/^Bearer /, '') ?? '';
+    const authorization = request.headers.authorization?.replace(/^Bearer /, '') ?? '';
     try {
+      const url = new URL(request.url ?? '/', 'http://ada.local');
       if (url.pathname === '/identify' && request.method === 'GET') { answer(response, 200, this.identity()); return; }
       if (url.pathname === '/pair' && request.method === 'POST') {
         if (!this.invitation || this.invitation.expires < Date.now() || !equal(authorization, this.invitation.token)) { answer(response, 401, { error: 'The connection code expired.' }); return; }

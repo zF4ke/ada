@@ -1,0 +1,65 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { fitTaskContext, smallerTaskContextFraction } from '../apps/server/src/work/context-projection.ts';
+import { conversationInputBytes } from '../apps/server/src/models/context-budget.ts';
+import type { ChatMessage } from '../apps/server/src/models/request.ts';
+
+test('large tool evidence gets an exact durable receipt without mutating native groups', () => {
+  const operationId = randomUUID();
+  const call: ChatMessage = { role: 'assistant', content: null, reasoning: 'Keep native reasoning.', local: { baseUrl: 'http://127.0.0.1:1234/v1', model: 'fixture' },
+    tool_calls: [{ id: 'read', type: 'function', function: { name: 'read_file', arguments: '{"path":"large.txt"}' } }] };
+  const request = { messages: [{ role: 'user' as const, content: 'Read the complete original evidence.' }, call,
+    { role: 'tool' as const, tool_call_id: 'read', content: JSON.stringify({ operationId, outcome: 'succeeded', result: { path: 'large.txt', hash: 'a'.repeat(64), bytes: 1000000, text: '😀'.repeat(250000) } }) }], tools: [] };
+  const original = JSON.stringify(request), projected = fitTaskContext(request, { contextLength: 32768, maxOutputTokens: 2048 });
+  assert.equal(JSON.stringify(request), original);
+  assert.equal(projected.messages[1], call);
+  assert.equal(projected.messages[2]!.tool_call_id, 'read');
+  const receipt = JSON.parse(projected.messages[2]!.content as string);
+  assert.equal(receipt.operationId, operationId); assert.equal(receipt.resultOmitted, true);
+  assert.equal(receipt.result.hash, 'a'.repeat(64));
+  assert.deepEqual(receipt.retrieval, { tool: 'read_task_history', operationId, offset: 0 });
+  assert.ok(Buffer.byteLength(JSON.stringify(projected)) <= conversationInputBytes(32768, 2048));
+});
+
+test('task goal and native tool arguments cannot be silently truncated', () => {
+  const request = { messages: [{ role: 'user' as const, content: 'x'.repeat(100000) }], tools: [] };
+  assert.throws(() => fitTaskContext(request, { contextLength: 8192, maxOutputTokens: 2048 }), /task goal/);
+  const source = { messages: [{ role: 'user' as const, content: JSON.stringify({ clock: { now: 'fixture' }, originalRequest: { text: 'x'.repeat(100000) }, knowledge: {} }) }], tools: [] };
+  assert.throws(() => fitTaskContext(source, { contextLength: 8192, maxOutputTokens: 2048 }), /task goal/);
+});
+
+test('task knowledge inspections carry bounded exact revision ranges and continuation offsets', () => {
+  const text = '😀'.repeat(100000);
+  const request = { messages: [{ role: 'assistant' as const, content: null,
+    tool_calls: [{ id: 'inspect', type: 'function' as const, function: { name: 'inspect_knowledge', arguments: '{"recordId":"source","revisionId":"revision","start":0}' } }] },
+  { role: 'tool' as const, tool_call_id: 'inspect', content: JSON.stringify({ recordId: 'source', revisionId: 'revision', start: 0, end: text.length, text }) }], tools: [] };
+  const projected = fitTaskContext(request, { contextLength: 32768, maxOutputTokens: 2048 });
+  const preview = JSON.parse(projected.messages[1]!.content as string);
+  assert.equal(preview.recordId, 'source'); assert.equal(preview.revisionId, 'revision');
+  assert.equal(preview.complete, false); assert.equal(preview.nextOffset, preview.text.length);
+  assert.equal(preview.text, text.slice(0, preview.nextOffset));
+  assert.equal(String(request.messages[1]!.content).includes(text), true);
+});
+
+test('task projection preserves small contexts and bounds oversized initial knowledge', () => {
+  const small = { messages: [{ role: 'user' as const, content: JSON.stringify({ clock: 'The owner supplied JSON.', knowledge: { constraint: 'Keep my exact goal.' } }) }], tools: [] };
+  assert.equal(fitTaskContext(small, { contextLength: 32768, maxOutputTokens: 2048 }), small);
+  const request = { ...small, messages: [...small.messages, { role: 'user' as const, content: JSON.stringify({ clock: { now: 'fixture' },
+    originalRequest: { text: 'The precise owner constraint.', attachments: [{ recordId: 'image', revisionId: 'image-revision', mediaType: 'image/png' }] },
+    knowledge: { activation: { records: [{ recordId: 'record', revisionId: 'revision', kind: 'source', content: { kind: 'source', text: '😀'.repeat(250000) } }] } } }) }] };
+  const original = JSON.stringify(request), projected = fitTaskContext(request, { contextLength: 32768, maxOutputTokens: 2048 });
+  assert.equal(JSON.stringify(request), original); assert.equal(projected.messages[0], small.messages[0]);
+  const preview = JSON.parse(projected.messages[1]!.content);
+  assert.deepEqual(preview.originalRequest, { text: 'The precise owner constraint.', attachments: [{ recordId: 'image', revisionId: 'image-revision', mediaType: 'image/png' }] });
+  assert.equal(preview.knowledge.activation.records[0].recordId, 'record');
+  assert.equal(preview.knowledge.activation.records[0].revisionId, 'revision');
+  assert.ok(preview.toolResultPreview);
+  assert.ok(Buffer.byteLength(JSON.stringify(projected)) <= conversationInputBytes(32768, 2048));
+});
+
+test('input-limit recovery has at most two smaller optional projections', () => {
+  assert.equal(smallerTaskContextFraction(), 0.5);
+  assert.equal(smallerTaskContextFraction(0.5), 0.25);
+  assert.equal(smallerTaskContextFraction(0.25), undefined);
+});

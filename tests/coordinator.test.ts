@@ -30,12 +30,13 @@ function waitingResponse(request: Invocation): ModelAttempt {
 }
 const proposal = (name: string, args: Record<string, unknown>): Proposal => ({ id: randomUUID(), name,
   arguments: name === 'finish_task' ? { outcome: 'completed', ...args } : args });
-async function fixture(respond: (request: Invocation, signal?: AbortSignal) => Promise<ModelAttempt>, retryDelay = () => 5, contextWindow?: number, browsers?: BrowserTools) {
+async function fixture(respond: (request: Invocation, signal?: AbortSignal) => Promise<ModelAttempt>, retryDelay = () => 5, contextWindow?: number, browsers?: BrowserTools, contextLimits?: { contextLength: number; maxOutputTokens: number }) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada coordinator '));
   const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
   const attempts = new Map<string, ModelAttempt>(), faults: unknown[] = [];
   const models = { async invoke(raw: unknown, signal?: AbortSignal) { const request = raw as Invocation; const result = await respond(request, signal); attempts.set(request.id, result); return result; },
-    async attempt(id: string) { return attempts.get(id); }, cancel() {}, async contextWindow() { return contextWindow; } };
+    async attempt(id: string) { return attempts.get(id); }, cancel() {}, async contextWindow() { return contextWindow; },
+    ...(contextLimits ? { async contextLimits() { return contextLimits; } } : {}) };
   const work = new WorkCoordinator(persistence, models, new LocalTools(directory, new WindowsProcess(resolve('dist/server/AdaJob.exe')), browsers), 4, retryDelay);
   work.on('fault', error => faults.push(error)); await work.initialize();
   return { directory, persistence, work, faults, async close() {
@@ -134,7 +135,7 @@ async function until(predicate: () => Promise<boolean>, timeout = 7000) {
   const end = Date.now() + timeout;
   while (!await predicate()) { if (Date.now() >= end) throw new Error('Expected task state did not arrive.'); await new Promise(resolve => setTimeout(resolve, 10)); }
 }
-function lastTool(request: Invocation): { operationId: string; outcome: string; result: Record<string, unknown> } | undefined {
+function lastTool(request: Invocation): { operationId: string; outcome: string; result: Record<string, unknown>; resultOmitted?: boolean; retrieval?: unknown } | undefined {
   const message = request.messages.filter(message => message.role === 'tool').at(-1);
   return message ? JSON.parse(message.content as string) : undefined;
 }
@@ -466,7 +467,7 @@ test('a task registers a checked capability and uses it before completing the or
   } finally { await f.close(); }
 });
 
-test('context pressure creates a durable handoff and earlier evidence can be read before completion', async () => {
+test('model context limits create a durable handoff and earlier evidence can be read before completion', async () => {
   let phase = 0, operationId = '';
   const f = await fixture(async request => {
     assert.equal(request.messages[1]?.content, 'Keep the original owner goal.');
@@ -474,7 +475,8 @@ test('context pressure creates a durable handoff and earlier evidence can be rea
     if (phase === 2) {
       assert.deepEqual(request.tools?.map(tool => tool.function.name), ['compact_task_context']);
       const previous = lastTool(request)!; operationId = previous.operationId;
-      assert.ok(String(previous.result.text).startsWith('Decisive retained evidence.'));
+      assert.equal(previous.resultOmitted, true);
+      assert.deepEqual(previous.retrieval, { tool: 'read_task_history', operationId, offset: 0 });
       return response(request, [proposal('compact_task_context', { note: 'The original file was read. Reopen its recorded evidence before reporting.', nextSteps: ['Read the retained operation.'], references: [operationId] })]);
     }
     if (phase === 3) {
@@ -487,11 +489,11 @@ test('context pressure creates a durable handoff and earlier evidence can be rea
     assert.equal(evidence.kind, 'evidence'); assert.equal(evidence.operationId, operationId);
     assert.ok(evidence.content.includes('Decisive retained evidence.'));
     return response(request, [proposal('finish_task', { summary: 'Read and recovered the original observation.', files: [], evidence: [operationId] })]);
-  }, () => 5, 16000);
+  }, () => 5, 1000000, undefined, { contextLength: 65536, maxOutputTokens: 1024 });
   try {
     const command = start('Keep the original owner goal.');
     await mkdir(join(f.directory, 'workspaces', command.taskId), { recursive: true });
-    await writeFile(join(f.directory, 'workspaces', command.taskId, 'evidence.txt'), 'Decisive retained evidence.' + 'x'.repeat(40000));
+    await writeFile(join(f.directory, 'workspaces', command.taskId, 'evidence.txt'), 'Decisive retained evidence.' + 'x'.repeat(200000));
     await f.work.command(command);
     await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
     assert.equal(phase, 4); assert.deepEqual(f.faults, []);
@@ -672,24 +674,77 @@ test('task rate-limit Retry-After survives coordinator restart without changing 
   } finally { await restored?.close(); await f.close(); }
 });
 
-test('a task retries empty model output until it receives a tool proposal', { timeout: 15000 }, async () => {
+test('a task repairs empty model output within its correction budget', { timeout: 15000 }, async () => {
   let calls = 0;
   const requests: Invocation[] = [];
   const f = await fixture(async request => {
     requests.push(request);
     calls++;
-    return response(request, calls <= 4 ? [] : [proposal('finish_task', { summary: 'Recovered from empty output.', evidence: [], files: [] })]);
+    return response(request, calls <= 2 ? [] : [proposal('finish_task', { summary: 'Recovered from empty output.', evidence: [], files: [] })]);
   });
   try {
     const command = start('Finish after a valid proposal.'); await f.work.command(command);
     await until(async () => (await f.work.snapshot()).tasks[0]?.status === 'completed');
-    assert.equal(calls, 5);
+    assert.equal(calls, 3);
     assert.ok(requests.every(request => request.toolChoice === 'required'));
     assert.notDeepEqual(requests[0]!.messages, requests[1]!.messages, 'A rejected output must receive correction guidance');
-    assert.equal(requests[1]!.messages.length, requests[4]!.messages.length, 'Repeated corrections must not grow context');
+    assert.equal(requests[1]!.messages.length, requests[2]!.messages.length, 'Repeated corrections must not grow context');
     assert.deepEqual(f.faults, []);
     const attempts = (await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'model');
-    assert.deepEqual(attempts.map(attempt => attempt.outcome), ['failed', 'failed', 'failed', 'failed', 'succeeded']);
+    assert.deepEqual(attempts.map(attempt => attempt.outcome), ['failed', 'failed', 'succeeded']);
+  } finally { await f.close(); }
+});
+
+test('persistent invalid task tools stop correction calls with retained progress', async () => {
+  let calls = 0;
+  const f = await fixture(async request => { calls++; return { ...response(request, []), status: 'failed',
+    failure: { code: 'invalid_tool', retryable: false, toolFailure: { kind: 'unknown_tool', tool: 'invented', issues: [] } } }; });
+  try {
+    const command = start('Keep the correction cost bounded.'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting');
+    assert.equal(calls, 4);
+    assert.match((await f.persistence.work('task', command.taskId))!.waitReason!, /3 correction calls/);
+    assert.ok((await f.persistence.work('attempts', command.taskId)).every(attempt => attempt.adapter === 'model'));
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
+test('task input-limit recovery projects durable evidence without replaying its tool', async () => {
+  let phase = 0, operationId = '';
+  const f = await fixture(async request => {
+    if (phase++ === 0) return response(request, [proposal('read_file', { path: 'evidence.txt' })]);
+    const receipt = lastTool(request)!;
+    if (phase === 2) {
+      operationId = receipt.operationId;
+      assert.ok(String(receipt.result.text).startsWith('Original retained evidence.'));
+      return { ...response(request, []), status: 'failed', failure: { code: 'input_limit', retryable: false }, continuation: undefined };
+    }
+    assert.equal(receipt.operationId, operationId); assert.equal(receipt.resultOmitted, true);
+    return response(request, [proposal('finish_task', { summary: 'The original evidence is retained.', files: [], evidence: [operationId] })]);
+  }, () => 5, undefined, undefined, { contextLength: 65536, maxOutputTokens: 2048 });
+  try {
+    const command = start('Read the evidence once.');
+    await mkdir(join(f.directory, 'workspaces', command.taskId), { recursive: true });
+    await writeFile(join(f.directory, 'workspaces', command.taskId, 'evidence.txt'), 'Original retained evidence.' + 'x'.repeat(20000));
+    await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.equal(phase, 3);
+    assert.equal((await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'read_file').length, 1);
+    const evidence = await f.persistence.work('history', command.taskId, { operationId });
+    assert.equal(evidence.kind, 'evidence');
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
+test('mandatory task context too large for a model stops before dispatch with an actionable reason', async () => {
+  let calls = 0;
+  const f = await fixture(async request => { calls++; return response(request, []); }, () => 5, undefined, undefined, { contextLength: 512, maxOutputTokens: 128 });
+  try {
+    const command = start('Keep this goal exact.'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting');
+    assert.equal(calls, 0);
+    assert.match((await f.persistence.work('task', command.taskId))!.waitReason!, /Load a larger context/);
+    assert.deepEqual(f.faults, []);
   } finally { await f.close(); }
 });
 

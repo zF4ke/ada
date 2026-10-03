@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { boundConversationContext } from '../apps/server/src/conversation/context.ts';
+import { conversationInputBytes } from '../apps/server/src/models/context-budget.ts';
+import { fitInterpretationContext, shrinkInterpretationContext } from '../apps/server/src/conversation/context-policy.ts';
+import { parseModelRequest } from '../apps/server/src/models/request.ts';
 import { ModelError } from '../apps/server/src/models/json.ts';
 import type { ChatMessage, ToolSchema } from '../apps/server/src/models/request.ts';
 
@@ -36,6 +39,43 @@ test('optional fraction shrinks deterministically and fits small requests withou
   const small = { ...request, messages: [{ role: 'user' as const, content: 'Small exact input.' }] };
   assert.equal(boundConversationContext(small, 32768, 2048), small);
   assert.equal(boundConversationContext(request, undefined, 2048), request);
+});
+
+test('each model context and output allowance changes the retained input independently', () => {
+  const request = fixture();
+  const baseline = boundConversationContext(request, 32768, 2048);
+  const largerWindow = boundConversationContext(request, 65536, 2048);
+  const largerOutput = boundConversationContext(request, 32768, 24576);
+  const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+  assert.ok(size(largerWindow) > size(baseline), 'A larger model context should retain more evidence.');
+  assert.ok(size(largerOutput) < size(baseline), 'Reserved output must reduce available input.');
+  assert.ok(size(largerOutput) <= (32768 - 24576 - 1024) * 2);
+  for (const projection of [baseline, largerWindow, largerOutput]) {
+    assert.deepEqual(JSON.parse(projection.messages[1]!.content as string).currentSource,
+      JSON.parse(request.messages[1]!.content).currentSource);
+  }
+});
+
+test('exhausted output and template reserves reject exact input without losing its source', () => {
+  const request = fixture(), original = JSON.stringify(request);
+  assert.equal(conversationInputBytes(32768, 31744), 0);
+  assert.throws(() => boundConversationContext(request, 32768, 31744),
+    (error: unknown) => error instanceof ModelError && error.code === 'input_limit');
+  assert.equal(JSON.stringify(request), original);
+});
+
+test('provider context rejection permits two smaller projections and then stops', () => {
+  const original = parseModelRequest({ ...fixture(), id: '00000000-0000-0000-0000-000000000001' });
+  const fitted = fitInterpretationContext(original, 32768, 2048);
+  const half = shrinkInterpretationContext(fitted, 32768, 2048);
+  assert.ok(half);
+  const quarter = shrinkInterpretationContext(half, 32768, 2048);
+  assert.ok(quarter);
+  assert.ok(Buffer.byteLength(JSON.stringify(half)) < Buffer.byteLength(JSON.stringify(fitted)));
+  assert.ok(Buffer.byteLength(JSON.stringify(quarter)) < Buffer.byteLength(JSON.stringify(half)));
+  assert.equal(shrinkInterpretationContext(quarter, 32768, 2048), undefined);
+  assert.deepEqual(JSON.parse(quarter.messages[1]!.content as string).currentSource,
+    JSON.parse(original.messages[1]!.content as string).currentSource);
 });
 
 test('a persisted half-budget projection is idempotent and retains the retry marker', () => {

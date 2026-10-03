@@ -20,6 +20,9 @@ import type { SemanticIndex } from '../knowledge/indexer.ts';
 import { retryableFailure, modelRetryDelay, restartedInference } from '../models/retry.ts';
 import { fitInterpretationContext, shrinkInterpretationContext } from './context-policy.ts';
 import { boundedInterpreterToolResult } from './tool-result.ts';
+import { interpreterToolResultBytes } from '../models/context-budget.ts';
+import { modelBudgetDefaults, type ModelContextLimits } from '../models/context-limits.ts';
+import { modelRepairPolicy, semanticRepairExhausted } from '../models/repair-policy.ts';
 
 const span = { type: 'object', additionalProperties: false, required: ['start', 'end', 'quote'], properties: {
   start: { type: 'integer', minimum: 0 }, end: { type: 'integer', minimum: 1 }, quote: { type: 'string', minLength: 1 },
@@ -59,7 +62,7 @@ export const interpretationTools: ToolSchema[] = [
   } })),
 ];
 
-type Models = Pick<ModelService, 'state' | 'invoke' | 'attempt'> & Partial<Pick<ModelService, 'contextWindow'>>;
+type Models = Pick<ModelService, 'state' | 'invoke' | 'attempt'> & Partial<Pick<ModelService, 'contextWindow' | 'contextLimits'>>;
 /** Serial interpretation preserves conversational order. Task execution remains independent. */
 export class ConversationInterpreter extends EventEmitter {
   private lifetime = new AbortController();
@@ -180,7 +183,7 @@ export class ConversationInterpreter extends EventEmitter {
       } else {
         const messages: ChatMessage[] = [...job.request!.messages, result.continuation as ChatMessage];
         const window = await this.contextWindow(job.request!.model);
-        const resultBytes = window ? Math.max(1024, Math.floor(window / 4 / result.tools.length)) : undefined;
+        const resultBytes = interpreterToolResultBytes(window, result.tools.length);
         for (const tool of result.tools) {
           let value;
           if (tool.name === 'inspect_task_progress') {
@@ -208,7 +211,7 @@ export class ConversationInterpreter extends EventEmitter {
           const presented = resultBytes ? boundedInterpreterToolResult(tool.name, value, resultBytes) : knowledgeToolResultForModel(tool.name, value);
           messages.push({ role: 'tool', tool_call_id: tool.id, content: JSON.stringify(presented) });
         }
-        await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(), messages });
+        await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(), messages, semanticRepairs: 0 });
       }
       this.emit('change');
     } catch (error) {
@@ -226,19 +229,20 @@ export class ConversationInterpreter extends EventEmitter {
     }
   }
   private async contextWindow(model: string) {
-    const state = this.models.state();
-    if (model === 'local/model') return state.configuration.local?.contextLength;
-    return this.models.contextWindow?.(model);
+    return (await this.contextLimits(model)).contextLength;
+  }
+  private async contextLimits(model: string): Promise<ModelContextLimits> {
+    if (this.models.contextLimits) return this.models.contextLimits(model);
+    const local = model === 'local/model' ? this.models.state().configuration.local : undefined;
+    return local ? { contextLength: local.contextLength, maxOutputTokens: local.maxOutputTokens } : { contextLength: await this.models.contextWindow?.(model) };
   }
   private async fitContext(request: NonNullable<InterpretationJob['request']>) {
-    const window = await this.contextWindow(request.model);
-    const output = request.model === 'local/model' ? this.models.state().configuration.local?.maxOutputTokens ?? 2048 : 2048;
-    return fitInterpretationContext(request, window, output);
+    const limits = await this.contextLimits(request.model);
+    return fitInterpretationContext(request, limits.contextLength, limits.maxOutputTokens ?? modelBudgetDefaults.outputReserveTokens);
   }
   private async shrinkContext(job: InterpretationJob) {
-    const window = await this.contextWindow(job.request!.model);
-    const output = job.request!.model === 'local/model' ? this.models.state().configuration.local?.maxOutputTokens ?? 2048 : 2048;
-    const fitted = shrinkInterpretationContext(job.request!, window, output);
+    const limits = await this.contextLimits(job.request!.model);
+    const fitted = shrinkInterpretationContext(job.request!, limits.contextLength, limits.maxOutputTokens ?? modelBudgetDefaults.outputReserveTokens);
     if (!fitted) return false;
     await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...fitted, id: randomUUID() });
     this.emit('change'); return true;
@@ -248,10 +252,13 @@ export class ConversationInterpreter extends EventEmitter {
     return true;
   }
   private async repeat(job: InterpretationJob, prompt?: string, diagnostic?: unknown, wait?: number) {
+    const selected = this.models.state().configuration.selected;
+    const repairs = selected === job.request!.model ? job.request!.semanticRepairs ?? 0 : 0;
+    if (prompt && semanticRepairExhausted(repairs)) throw new Error(`The model could not produce a valid interpretation after ${modelRepairPolicy.maximumConsecutiveRepairs} correction calls. Your input is retained. Choose another model or retry after correcting its configuration.`);
     const prior = job.request!.messages.findIndex(message => message.role === 'system' && (message.content === toolCorrection || message.content === missingTool));
     const messages = prompt ? job.request!.messages.slice(0, prior < 0 ? undefined : prior) : job.request!.messages;
     await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(),
-      model: this.models.state().configuration.selected,
+      model: selected, semanticRepairs: prompt ? repairs + 1 : repairs,
       messages: [...messages, ...(prompt ? [{ role: 'system' as const, content: prompt }] : []),
         ...(diagnostic === undefined ? [] : [{ role: 'user' as const, content: JSON.stringify({ toolValidationFailure: diagnostic }) }])] },
       new Date(Date.now() + (wait ?? this.retryDelay(job.attemptNumber))).toISOString());

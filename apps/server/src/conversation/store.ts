@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
 import { parseConsequences, type Handling } from '../../../../packages/protocol/src/interpretation.ts';
 import type { parseModelRequest } from '../models/request.ts';
-type ModelRequest = ReturnType<typeof parseModelRequest>;
+type ModelRequest = ReturnType<typeof parseModelRequest> & { semanticRepairs?: number };
 import type { WorkStore } from '../work/store.ts';
 import type { KnowledgeStore } from '../knowledge/store.ts';
 import type { KnowledgeChange } from '../../../../packages/protocol/src/knowledge.ts';

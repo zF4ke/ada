@@ -6,6 +6,8 @@ import identity from '../../../../resources/prompts/identity.md';
 import handoffInstructions from '../../../../resources/prompts/context-handoff.md';
 import responseCorrection from '../../../../resources/prompts/work-response-correction.md';
 import { compactContextTool, contextHandoff, contextPressure } from './context.ts';
+import { fitTaskContext, smallerTaskContextFraction, semanticRepairMessage } from './context-projection.ts';
+import { semanticRepairExhausted } from '../models/repair-policy.ts';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -42,11 +44,13 @@ type Continuation = {
   directToolkit?: import('../../../../packages/protocol/src/toolkit.ts').ToolkitAction;
   browserOwner?: string;
   modelFailures?: number;
+  semanticRepairs?: number;
+  contextFraction?: number;
   modelCorrection?: { code: string; diagnostic?: NonNullable<ModelAttempt['failure']>['toolFailure'] };
   coordinationCursor?: number;
   coordinationLoaded?: boolean;
 };
-type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state' | 'contextWindow'>>;
+type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state' | 'contextWindow' | 'contextLimits'>>;
 
 export function retryableModelResult(result: ModelAttempt) {
   if (result.status === 'complete') return !result.tools?.length;
@@ -289,10 +293,17 @@ export class WorkCoordinator extends EventEmitter {
     const contextTools = knowledgeToolsForOffer(offer);
     const offeredTools = current ? [...workTools, ...contextTools, knowledgeWriteTool, consolidationTool, ...(task.purpose === 'memory-review' ? [memoryInsightTool] : []), ...delegationTools] : [...contextTools, ...workTools.filter(tool => tool.function.name === 'read_task_history')];
     const tools = task.purpose === 'memory-review' ? offeredTools.filter(tool => memoryReviewAdapters.has(tool.function.name)) : offeredTools;
-    const window = await this.models.contextWindow?.(task.model);
-    const compact = state.messages.length > 1 && contextPressure({ messages, tools }, window, await this.persistence.work('contextUsage', task.id));
+    const limits = await this.models.contextLimits?.(task.model);
+    const window = limits?.contextLength ?? await this.models.contextWindow?.(task.model);
+    const compact = state.messages.length > 1 && contextPressure({ messages, tools }, window, await this.persistence.work('contextUsage', task.id), limits?.maxOutputTokens);
     if (compact) messages[0] = { ...messages[0]!, content: `${messages[0]!.content}\n${handoffInstructions}` };
-    const request = { model: task.model, messages, tools: compact ? [compactContextTool] : tools, sessionId: task.id, toolChoice: 'required' as const };
+    const fullRequest = { model: task.model, messages, tools: compact ? [compactContextTool] : tools, sessionId: task.id, toolChoice: 'required' as const };
+    let request: typeof fullRequest;
+    try { request = fitTaskContext(fullRequest, limits, state.contextFraction); }
+    catch (error) {
+      if (!(error instanceof ModelError) || error.code !== 'input_limit') throw error;
+      await this.advance(claim, 'waiting', { ...state, blocked: true }, error.message); return;
+    }
     const key = `model:${state.step}`;
     let attempt = await this.persistence.work('operation', task.id, key);
     const checkReviewBudget = async () => {
@@ -320,7 +331,11 @@ export class WorkCoordinator extends EventEmitter {
         // maintenance must not wait for an unbounded retry chain or pause the task.
         if (this.suspended) { await this.advance(claim, 'ready', state); return; }
         if (result && (result.status === 'complete' || result.failure?.toolFailure || ['codex_response', 'invalid_tool', 'codex_input_limit'].includes(result.failure?.code ?? ''))) {
+          if (semanticRepairExhausted(state.semanticRepairs ?? 0)) {
+            await this.advance(claim, 'waiting', { ...state, blocked: true }, semanticRepairMessage); return;
+          }
           await this.advance(claim, 'ready', { ...state, step: randomUUID(), modelFailures: (state.modelFailures ?? 0) + 1,
+            semanticRepairs: (state.semanticRepairs ?? 0) + 1,
             modelCorrection: { code: result.failure?.code ?? 'missing_tool', ...(result.failure?.toolFailure ? { diagnostic: result.failure.toolFailure } : {}) } });
           return;
         }
@@ -352,6 +367,15 @@ export class WorkCoordinator extends EventEmitter {
       if (!retry) break;
     }
     signal.throwIfAborted();
+    if (result?.failure?.code === 'input_limit' && limits) {
+      const fraction = smallerTaskContextFraction(state.contextFraction);
+      if (fraction !== undefined) {
+        const smaller = fitTaskContext(fullRequest, limits, fraction);
+        if (Buffer.byteLength(JSON.stringify(smaller)) < Buffer.byteLength(JSON.stringify(admittedRequest))) {
+          await this.advance(claim, 'ready', { ...state, step: randomUUID(), contextFraction: fraction }); return;
+        }
+      }
+    }
     if (attempt.outcome !== 'succeeded' || !result?.continuation) {
       await this.advance(claim, 'waiting', { ...state, blocked: true }, result?.error ?? 'The model did not produce a complete continuation.'); return;
     }
@@ -359,7 +383,7 @@ export class WorkCoordinator extends EventEmitter {
     if (!proposals.length) {
       await this.advance(claim, 'waiting', { ...state, blocked: true, result: result.text }, result.text || 'The model returned no actionable result.'); return;
     }
-    await this.advance(claim, 'ready', { ...state, modelCorrection: undefined, modelFailures: 0, stage: 'tools', messages: [...state.messages, result.continuation as ChatMessage], proposals, modelAttemptId: result.id });
+    await this.advance(claim, 'ready', { ...state, modelCorrection: undefined, modelFailures: 0, semanticRepairs: 0, stage: 'tools', messages: [...state.messages, result.continuation as ChatMessage], proposals, modelAttemptId: result.id });
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];

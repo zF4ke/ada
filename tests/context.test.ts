@@ -19,6 +19,22 @@ test('context pressure uses route capacity and measured usage without inventing 
   assert.equal(contextPressure(request, 1000000, [{ bytes: 20000, tokens: 14000, scope: 'request' }]), false);
 });
 
+test('task compaction reserves each model output allowance within the same context window', () => {
+  const request = { messages: [{ role: 'user' as const, content: 'x'.repeat(40000) }], tools: [] };
+  assert.equal(contextPressure(request, 32768, [], 2048), false);
+  assert.equal(contextPressure(request, 32768, [], 16384), true);
+  assert.equal(contextPressure(request, 65536, [], 16384), false);
+  const measured = [{ bytes: 40000, tokens: 12000, scope: 'request' }];
+  assert.equal(contextPressure(request, 32768, measured, 8192), false);
+  assert.equal(contextPressure(request, 32768, measured, 20480), true);
+});
+
+test('invalid usage measurements cannot suppress task compaction', () => {
+  const request = { messages: [{ role: 'user' as const, content: 'x'.repeat(40000) }], tools: [] };
+  assert.equal(contextPressure(request, 32768, [{ bytes: Infinity, tokens: 1, scope: 'request' }], 16384), true);
+  assert.equal(contextPressure(request, 32768, [{ bytes: 40000, tokens: NaN, scope: 'request' }], 16384), true);
+});
+
 test('handoffs omit native continuation and reject empty or ineffective reduction', () => {
   const previous: ChatMessage[] = [{ role: 'assistant', content: 'x'.repeat(12000), reasoning: 'private-reasoning', native: { connector: 'zen', model: 'fixture', output: [{ private: 'opaque-native-state' }] } }];
   const result = contextHandoff({ note: 'Verify the earlier observation.', nextSteps: ['Read retained evidence.'], references: [] }, previous);

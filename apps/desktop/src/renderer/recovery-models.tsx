@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { allModelChoices, type ModelConfiguration } from '../../../../packages/protocol/src/models.ts';
 import { Disclosure } from './design-system/disclosure.tsx';
 import { InlineNotice } from './design-system/components.tsx';
+import { notifyModelSettingsChanged } from './model-settings-events.ts';
 
 function Review({ checkpointId, onBusy }: { checkpointId: string; onBusy(value: boolean): void }) {
   const [preview, setPreview] = useState<{ configuration: ModelConfiguration; expected: string }>();
@@ -16,7 +17,7 @@ function Review({ checkpointId, onBusy }: { checkpointId: string; onBusy(value: 
   async function restore() {
     if (!preview || busy) return;
     setBusy(true); onBusy(true); setError(undefined);
-    try { await window.ada.restoreModels(checkpointId, preview.expected); setDone(true); }
+    try { await window.ada.restoreModels(checkpointId, preview.expected); notifyModelSettingsChanged(); setDone(true); }
     catch { setPreview(undefined); setError('Could not restore settings. Review again to check current settings and available models.'); }
     finally { setBusy(false); onBusy(false); }
   }

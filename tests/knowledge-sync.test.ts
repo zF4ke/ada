@@ -27,6 +27,45 @@ function statement(source: KnowledgeRevision, text: string): KnowledgeChange {
 }
 const commit = (store: ConversationStore, change: KnowledgeChange) => store.knowledge.commit({ id: randomUUID(), causeId: randomUUID(), changes: [change] })[0]!;
 
+function revisionChain(store: ConversationStore, path: string, count: number, cycle = false) {
+  const source = capture(store, 'Deep retained source history.');
+  store.transfer.writeSnapshot(path);
+  const snapshot = new Database(path);
+  try {
+    const seed = JSON.parse((snapshot.prepare('SELECT value FROM revisions WHERE id=?').get(source.revisionId) as { value: string }).value);
+    const ids = Array.from({ length: count }, () => randomUUID());
+    snapshot.transaction(() => {
+      snapshot.prepare('DELETE FROM revisions').run();
+      const insert = snapshot.prepare('INSERT INTO revisions VALUES(?,?)');
+      // Portable snapshots need not retain the sender's physical insertion order.
+      for (let index = count - 1; index >= 0; index--) insert.run(ids[index], JSON.stringify({ ...seed,
+        revisionId: ids[index], baseRevisionId: index ? ids[index - 1] : cycle ? ids.at(-1) : null }));
+      snapshot.prepare('UPDATE records SET value=? WHERE id=?').run(JSON.stringify({ recordId: source.recordId,
+        kind: 'source', heads: [ids.at(-1)], withdrawn: false }), source.recordId);
+    })();
+  } finally { snapshot.close(); }
+}
+
+test('deep newest-first snapshot history is independent of the JavaScript call stack', async () => {
+  const f = await fixture();
+  try {
+    const path = join(f.root, 'deep.sqlite');
+    revisionChain(f.a, path, 12000);
+    assert.deepEqual(f.b.transfer.inspectSnapshot(path), { erased: [], localErasureRoots: [], assets: [] });
+    assert.equal(f.b.transfer.summary().records, 0, 'Inspection must not publish remote knowledge.');
+  } finally { await f.close(); }
+});
+
+test('iterative snapshot inspection still rejects ancestry cycles', async () => {
+  const f = await fixture();
+  try {
+    const path = join(f.root, 'cycle.sqlite');
+    revisionChain(f.a, path, 64, true);
+    assert.throws(() => f.b.transfer.inspectSnapshot(path), /revision history contains a cycle/);
+    assert.equal(f.b.transfer.summary().records, 0);
+  } finally { await f.close(); }
+});
+
 test('external source erasure covers independently imported copies and their derivatives', async () => {
   const f = await fixture();
   try {

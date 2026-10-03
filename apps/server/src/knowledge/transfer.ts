@@ -134,16 +134,23 @@ export class KnowledgeTransfer {
       });
       const records = new Set(heads.map(head => head.recordId)), visiting = new Set<string>(), visited = new Set<string>();
       const ancestor = (id: string) => {
-        if (visited.has(id)) return;
-        if (visiting.has(id)) invalid('Transferred revision history contains a cycle.');
-        visiting.add(id);
-        const item = revisions.get(id)!;
-        for (const parent of [...item.parents, ...(item.baseRevisionId ? [item.baseRevisionId] : [])]) {
-          const revision = revisions.get(parent);
-          if (!revision || revision.recordId !== item.recordId) invalid('Transferred revision history is incomplete.');
-          ancestor(parent);
+        // Snapshot row order is not authority. Walk deep histories without using the call stack.
+        const pending = [{ id, leaving: false }];
+        while (pending.length) {
+          const frame = pending.pop()!;
+          if (frame.leaving) { visiting.delete(frame.id); visited.add(frame.id); continue; }
+          if (visited.has(frame.id)) continue;
+          if (visiting.has(frame.id)) invalid('Transferred revision history contains a cycle.');
+          visiting.add(frame.id);
+          const item = revisions.get(frame.id)!;
+          const parents = [...item.parents, ...(item.baseRevisionId ? [item.baseRevisionId] : [])];
+          for (const parent of parents) {
+            const revision = revisions.get(parent);
+            if (!revision || revision.recordId !== item.recordId) invalid('Transferred revision history is incomplete.');
+          }
+          pending.push({ id: frame.id, leaving: true });
+          for (let index = parents.length - 1; index >= 0; index--) pending.push({ id: parents[index]!, leaving: false });
         }
-        visiting.delete(id); visited.add(id);
       };
       for (const item of incoming) {
         if (!records.has(item.recordId)) invalid('A transferred revision has no record.');

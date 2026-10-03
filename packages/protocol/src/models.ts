@@ -47,6 +47,7 @@ export type ModelConfiguration = {
   selected: string;
   routes: { model: string; providers: string[]; charging: 'free' | 'paid' | 'subscription' | 'local'; effort?: CodexEffort }[];
   local?: LocalModelConfiguration;
+  localModels?: LocalModelConfiguration[];
   embedding: { model: string; dimensions: number; generation: string; providers: string[] } | null;
   zenPolicy?: string;
   zenCharge?: { attemptId: string; cost: string; observedAt: string };

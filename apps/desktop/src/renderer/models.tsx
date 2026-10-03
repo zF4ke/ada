@@ -15,6 +15,7 @@ import { ModelList } from './model-list.tsx';
 import { ModelConnection } from './model-connection.tsx';
 import { ModelShortcut } from './model-shortcut.tsx';
 import { LocalModelSettings } from './local-model-settings.tsx';
+import { onModelSettingsChanged } from './model-settings-events.ts';
 
 export function ModelPicker({ connected, onOpenChange, trailing, closeRevision = 0, shortcut }: { closeRevision?: number; connected: boolean; onOpenChange(open: boolean): void; trailing?: ReactNode; shortcut?: string }) {
   const [view, setView] = useState<ModelPanelView>('models');
@@ -28,6 +29,8 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
   const panel = useRef<HTMLDivElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const tabScroll = useRef({ models: 0, settings: 0 });
+  const refreshModels = useRef<(() => void) | undefined>(undefined);
+  const modelReadRevision = useRef(0);
   const reduced = useReducedMotion();
   const tabTransition = { duration: reduced ? 0 : .18, ease: 'easeOut' as const };
   const tabAnimation = (tab: ModelPanelView) => ({ opacity: view === tab ? 1 : 0, y: reduced || view === tab ? 0 : 6 });
@@ -38,6 +41,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
   const selectedName = isLocal ? state?.configuration.local?.model ?? 'Local model' : modelChoices.find(model => model.id === selected)?.name ?? 'Models';
   const selectedRoute = state?.configuration.routes.find(route => route.model === selected);
   async function action(work: () => Promise<void>) {
+    modelReadRevision.current++;
     setBusy(true); setError('');
     try { await work(); } catch (failure) { setError(failure instanceof Error ? failure.message.split('Error: ').at(-1)! : 'Model settings are unavailable.'); }
     finally { setBusy(false); }
@@ -46,11 +50,16 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
     if (!connected) return;
     let alive = true, timer: ReturnType<typeof setTimeout>;
     async function load() {
-      try { const next = await window.ada.models(); if (alive) setState(next); }
-      catch { if (alive) timer = setTimeout(() => void load(), 1500); }
+      const revision = ++modelReadRevision.current;
+      clearTimeout(timer);
+      try { const next = await window.ada.models(); if (alive && revision === modelReadRevision.current) setState(next); }
+      catch { if (alive && revision === modelReadRevision.current) timer = setTimeout(() => void load(), 1500); }
     }
+    const refresh = () => void load();
+    refreshModels.current = refresh;
+    const unsubscribe = onModelSettingsChanged(refresh);
     void load();
-    return () => { alive = false; clearTimeout(timer); };
+    return () => { alive = false; clearTimeout(timer); unsubscribe(); refreshModels.current = undefined; };
   }, [connected]);
   useEffect(() => { toggle(false); }, [closeRevision]);
   useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = tabScroll.current[view]; }, [view, open]);
@@ -87,6 +96,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
   function toggle(value: boolean) {
     if (!value && scroll.current) tabScroll.current[view] = scroll.current.scrollTop;
     openRef.current = value; setOpen(value); if (value) onOpenChange(true);
+    if (value) refreshModels.current?.();
   }
   function close() { toggle(false); trigger.current?.focus(); }
   function changeView(next: ModelPanelView) {
@@ -119,7 +129,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
         onChange={value => void action(async () => setState(await window.ada.configureModels({ ...state.configuration,
           routes: state.configuration.routes.map(route => route.model === selected ? { ...route, effort: value as CodexEffort } : route) })))} /></div>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
-      <div hidden={!isLocal && !localSetup}>{state && <LocalModelSettings state={state} busy={busy} refresh={baseUrl => window.ada.localModels(baseUrl)}
+      <div hidden={!isLocal && !localSetup}>{state && <LocalModelSettings key={JSON.stringify([state.configuration.local, state.configuration.localModels])} state={state} busy={busy} refresh={baseUrl => window.ada.localModels(baseUrl)}
         save={configuration => void action(async () => { setState(await window.ada.configureModels(configuration)); setLocalSetup(false); })} />}</div>
       <div hidden={isLocal || localSetup}>{state && <ModelConnection state={state} busy={busy} testing={attempt?.status === 'running'} setState={setState} action={action}
         test={() => void action(async () => setAttempt(await window.ada.testModel(selected)))} />}</div>

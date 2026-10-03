@@ -65,6 +65,24 @@ export async function verifyModelPicker({ desktop, page, audit, waitForStableVie
   await page.getByRole('radio', { name: /Local model/ }).click();
   await page.getByLabel('Model ID', { exact: true }).fill('draft-local-model');
   await page.getByRole('radio', { name: 'Qwen 3.5', exact: true }).check();
+  await page.getByRole('button', { name: 'Context and images', exact: true }).click();
+  await page.getByLabel('Loaded context tokens', { exact: true }).fill('40960');
+  await page.getByLabel('Maximum output tokens', { exact: true }).fill('3072');
+  await page.getByLabel('This model accepts images', { exact: true }).check();
+  const serverUrl = await page.getByLabel('Server URL', { exact: true }).inputValue();
+  await page.getByLabel('Model ID', { exact: true }).fill('different-local-model');
+  assert.equal(await page.getByRole('radio', { name: 'Server defaults', exact: true }).isChecked(), true, 'Unseen models start with server generation');
+  assert.equal(await page.getByLabel('Loaded context tokens', { exact: true }).inputValue(), '32768', 'Unseen models have independent context defaults');
+  assert.equal(await page.getByLabel('Maximum output tokens', { exact: true }).inputValue(), '2048', 'Unseen models have independent output defaults');
+  assert.equal(await page.getByLabel('This model accepts images', { exact: true }).isChecked(), false, 'Unseen models do not inherit image support');
+  await page.getByLabel('Model ID', { exact: true }).fill('draft-local-model');
+  assert.equal(await page.getByLabel('Loaded context tokens', { exact: true }).inputValue(), '40960', 'Switching back restores model context drafts');
+  assert.equal(await page.getByLabel('Maximum output tokens', { exact: true }).inputValue(), '3072', 'Switching back restores output drafts');
+  assert.equal(await page.getByLabel('This model accepts images', { exact: true }).isChecked(), true, 'Switching back restores model image support');
+  await page.getByLabel('Server URL', { exact: true }).fill('http://127.0.0.1:1235/v1');
+  assert.equal(await page.getByLabel('Loaded context tokens', { exact: true }).inputValue(), '32768', 'A different server does not inherit model limits');
+  await page.getByLabel('Server URL', { exact: true }).fill(`${serverUrl.replace(/\/$/, '')}/`);
+  assert.equal(await page.getByLabel('Loaded context tokens', { exact: true }).inputValue(), '40960', 'Normalized endpoints restore their model draft');
   await page.locator('#model-tab-settings').click();
   await page.locator('#model-tab-models').click();
   assert.equal(await page.getByLabel('Model ID', { exact: true }).inputValue(), 'draft-local-model', 'Tabs preserve local drafts');
@@ -73,6 +91,27 @@ export async function verifyModelPicker({ desktop, page, audit, waitForStableVie
   await page.waitForFunction(async () => (await window.ada.models()).configuration.local?.generationProfile === 'qwen35');
   await page.getByLabel('Model ID', { exact: true }).fill('different-local-model');
   assert.equal(await page.getByRole('radio', { name: 'Server defaults', exact: true }).isChecked(), true, 'Changing models resets generation');
+  await page.getByRole('button', { name: 'Refresh model information', exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('.model-refresh').disabled);
+  assert.equal(await page.getByLabel('Model ID', { exact: true }).inputValue(), 'different-local-model', 'Metadata refresh preserves unsaved model drafts');
+  await page.evaluate(async () => {
+    const { configuration } = await window.ada.models();
+    await window.ada.configureModels({ ...configuration, local: { ...configuration.local, model: 'restored-local-model', contextLength: 16384, maxOutputTokens: 1024, images: false, generationProfile: 'server' } });
+    window.dispatchEvent(new Event('ada:model-settings-changed'));
+  });
+  await page.waitForFunction(() => document.querySelector('.local-model-form input[autocomplete="off"]')?.value === 'restored-local-model');
+  assert.equal(await page.getByRole('radio', { name: 'Server defaults', exact: true }).isChecked(), true, 'Restored configuration replaces old local drafts');
+  await page.getByRole('button', { name: 'Context and images', exact: true }).click();
+  assert.equal(await page.getByLabel('Loaded context tokens', { exact: true }).inputValue(), '16384', 'Restored configuration replaces context drafts');
+  await page.locator('.model-trigger').click();
+  await page.locator('.model-panel').waitFor({ state: 'detached' });
+  await page.evaluate(async () => {
+    const { configuration } = await window.ada.models();
+    await window.ada.configureModels({ ...configuration, local: { ...configuration.local, model: 'external-local-model' } });
+  });
+  await page.locator('.model-trigger').click();
+  await page.waitForFunction(() => document.querySelector('.local-model-form input[autocomplete="off"]')?.value === 'external-local-model');
+  assert.equal(await page.getByLabel('Model ID', { exact: true }).inputValue(), 'external-local-model', 'Opening the picker refreshes external configuration changes');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.locator('#model-tab-settings').click();
   await page.waitForFunction(() => getComputedStyle(document.querySelector('#model-panel-settings')).opacity === '1');
@@ -81,5 +120,5 @@ export async function verifyModelPicker({ desktop, page, audit, waitForStableVie
   await page.locator('#model-tab-models').click();
   await audit(page, 'model-picker-local-draft');
   await page.screenshot({ path: 'tmp/desktop/model-picker-native-local.png' });
-  console.log('Native picker widths, fixed header, tab motion, keyboard, scroll restoration, local drafts and reduced motion passed.');
+  console.log('Native picker widths, fixed header, tab motion, keyboard, scroll restoration, per-model drafts, restored settings and reduced motion passed.');
 }
