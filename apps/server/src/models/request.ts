@@ -1,5 +1,6 @@
 import Ajv from 'ajv';
 import { ModelError, object } from './json.ts';
+import { leadingModelInstructions } from './message-instructions.ts';
 
 export type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string; detail?: 'auto' | 'low' | 'high' } };
 export type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
@@ -80,6 +81,6 @@ export function parseModelRequest(raw: unknown) {
     return { type: 'function', function: { name: fn.name, description: fn.description, parameters } };
   });
   if (input.toolChoice === 'required' && !tools.length) throw invalid();
-  return { id: input.id, model: input.model, messages, tools, ...(typeof input.sessionId === 'string' ? { sessionId: input.sessionId } : {}),
+  return { id: input.id, model: input.model, messages: leadingModelInstructions(messages), tools, ...(typeof input.sessionId === 'string' ? { sessionId: input.sessionId } : {}),
     ...(input.toolChoice === 'required' ? { toolChoice: 'required' as const } : {}) };
 }

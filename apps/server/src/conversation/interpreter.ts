@@ -97,7 +97,8 @@ export class ConversationInterpreter extends EventEmitter {
         if (!job.request) {
           const history = await this.persistence.interpretation('history', job.commandId);
           const followUps = await this.persistence.interpretation('history', job.commandId, '', undefined, 'after');
-          const tasks = (await this.persistence.work('snapshot')).tasks.map(({ id, goal, revision, intent, status, waitReason }) => ({ id, goal, revision, intent, status, waitReason }));
+          const tasks = (await this.persistence.work('snapshot')).tasks.filter(task => task.purpose !== 'memory-review')
+            .map(({ id, goal, revision, intent, status, waitReason }) => ({ id, goal, revision, intent, status, waitReason }));
           const holds = await this.persistence.interpretation('holds');
           const memoryInsights = await this.persistence.insights('recent');
           const source = await this.persistence.knowledge('input', job.commandId);
@@ -189,7 +190,7 @@ export class ConversationInterpreter extends EventEmitter {
           if (tool.name === 'inspect_task_progress') {
             const task = await this.persistence.work('task', tool.arguments.taskId as string);
             const result = (task?.continuation as { result?: unknown } | null)?.result;
-            value = task ? { taskId: task.id, goal: task.goal, intent: task.intent, status: task.status, waitReason: task.waitReason, updatedAt: task.updatedAt,
+            value = task ? { taskId: task.id, purpose: task.purpose, goal: task.goal, intent: task.intent, status: task.status, waitReason: task.waitReason, updatedAt: task.updatedAt,
               progress: await this.persistence.work('progress', task.id), result } : { unavailable: true };
           }
           else if (tool.name === 'conversation_history') value = await this.persistence.interpretation('history', job.commandId, tool.arguments.query as string, tool.arguments.cursor as number | undefined, tool.arguments.direction as 'before' | 'after' | undefined);

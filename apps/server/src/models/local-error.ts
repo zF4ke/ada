@@ -1,6 +1,12 @@
 import { ModelError } from './json.ts';
 
 const contextCodes = new Set(['context_length_exceeded', 'context_window_exceeded', 'input_too_long', 'input_token_limit_exceeded', 'exceed_context_size_error']);
+const templateCodes = new Set(['chat_template_error', 'template_error', 'jinja_exception', 'jinja_error']);
+const templateMessages = [
+  /\bJinja\s+(?:Exception|error)\b/i,
+  /\bsystem messages? must (?:be|appear) at (?:the )?(?:beginning|start)\b/i,
+  /\bconversation roles must alternate\b/i,
+];
 const contextMessages = [
   /(?:input|prompt|requested)\s+(?:length|tokens?|token count).{0,100}(?:exceed|greater than|too (?:large|long)).{0,100}(?:context|limit|maximum)/i,
   /(?:context (?:length|window)|maximum context length).{0,100}(?:exceeded|too small|only|tokens).{0,100}(?:input|prompt|requested|provided)/i,
@@ -45,6 +51,9 @@ export function localStreamError(error: unknown): ModelError | undefined {
     return new ModelError('input_limit', 'The local model input exceeds its loaded context window. Load the model with a larger context or rebuild a smaller task context.');
   }
   if (detail.toolSchema) return new ModelError('local_tool_schema', 'The local runtime rejected a tool schema. Check its schema compatibility or update the local runtime.');
+  if ([detail, nested].some(value => templateCodes.has(value.code ?? '') || templateCodes.has(value.type ?? '') || templateMessages.some(pattern => pattern.test(value.message ?? '')))) {
+    return new ModelError('local_request_format', 'The local model rejected the conversation format. Check its chat template and rebuild the request with compatible message ordering.');
+  }
 }
 
 async function errorDetail(response: Response): Promise<unknown> {

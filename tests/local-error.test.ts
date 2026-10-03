@@ -7,6 +7,31 @@ import type { ModelStreamEvent } from '../apps/server/src/models/stream.ts';
 
 const engineContextError = { type: 'exceed_context_size_error', message: 'The request (55001 tokens) exceeds the available context size (32768 tokens). PRIVATE_PROVIDER_DETAIL' };
 
+test('local streamed template rejection becomes a private non-retryable request-format failure', async () => {
+  const templateError = { type: 'jinja_exception', message: 'Jinja Exception: System message must be at beginning. PRIVATE_PROVIDER_DETAIL' };
+  for (const error of [templateError,
+    { message: `Engine protocol predict request returned 400: ${JSON.stringify({ error: templateError })}` },
+    { message: `Engine protocol predict request returned 400: ${JSON.stringify({ error: { message: templateError.message } })}` }]) {
+    const local = new LocalModels(async () => new Response(`data: ${JSON.stringify({ error })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } }));
+    await assert.rejects(async () => {
+      for await (const _event of local.chat({ baseUrl: 'http://127.0.0.1:1234/v1', model: 'test', contextLength: 32768, maxOutputTokens: 2048, images: false },
+        { messages: [{ role: 'user', content: 'A test' }] }, new AbortController().signal)) { /* A template rejection cannot produce a result. */ }
+    }, error => error instanceof Error && 'code' in error && error.code === 'local_request_format' &&
+      'retryable' in error && error.retryable === false && /chat template/.test(error.message) && !error.message.includes('PRIVATE_PROVIDER_DETAIL'));
+  }
+});
+
+test('local HTTP template rejection is classified without treating arbitrary template mentions as failures', async () => {
+  const failure = await localResponseError(400, null, Response.json({ error: { message: 'Jinja Exception: System message must be at beginning. PRIVATE_PROVIDER_DETAIL' } }));
+  assert.equal(failure.code, 'local_request_format');
+  assert.equal(failure.retryable, false);
+  assert.equal(failure.message.includes('PRIVATE_PROVIDER_DETAIL'), false);
+  for (const message of ['The system message describes a template. PRIVATE_PROVIDER_DETAIL',
+    `Jinja Exception: System message must be at beginning. ${'x'.repeat(20_000)}`]) {
+    assert.equal((await localResponseError(400, null, Response.json({ error: { message } }))).code, 'provider_error');
+  }
+});
+
 test('local SSE engine context rejection is actionable and retains partial output without a result', async () => {
   for (const error of [engineContextError,
     { message: `Engine protocol predict request returned 400: ${JSON.stringify({ error: engineContextError })}` },
@@ -25,10 +50,12 @@ test('local SSE engine context rejection is actionable and retains partial outpu
 });
 
 test('OpenRouter stream errors retain generic provider handling for local engine-shaped errors', async () => {
-  const router = new OpenRouter(async () => new Response(`data: ${JSON.stringify({ error: engineContextError })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } }));
-  await assert.rejects(async () => {
-    for await (const _event of router.chat({ model: 'test', messages: [{ role: 'user', content: 'A test' }], provider: {} }, 'test', new AbortController().signal)) { /* No result. */ }
-  }, error => error instanceof Error && 'code' in error && error.code === 'provider_error' && !error.message.includes('PRIVATE_PROVIDER_DETAIL'));
+  for (const error of [engineContextError, { type: 'jinja_exception', message: 'Jinja Exception: System message must be at beginning. PRIVATE_PROVIDER_DETAIL' }]) {
+    const router = new OpenRouter(async () => new Response(`data: ${JSON.stringify({ error })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } }));
+    await assert.rejects(async () => {
+      for await (const _event of router.chat({ model: 'test', messages: [{ role: 'user', content: 'A test' }], provider: {} }, 'test', new AbortController().signal)) { /* No result. */ }
+    }, error => error instanceof Error && 'code' in error && error.code === 'provider_error' && !error.message.includes('PRIVATE_PROVIDER_DETAIL'));
+  }
 });
 
 test('local context limits use a safe generic failure code without retrying unchanged input', async () => {
