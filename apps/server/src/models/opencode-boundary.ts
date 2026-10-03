@@ -13,6 +13,21 @@ export function cliEnvironment(directory: string, key: string, inherited: NodeJS
     OPENCODE_DISABLE_AUTOUPDATE: 'true', OPENCODE_API_KEY: key };
 }
 
+/** An error event alone cannot establish that a tool body did not run. */
+export async function deniedBeforeExecution(directory: string, part: Record<string, unknown>): Promise<boolean> {
+  if (typeof part.sessionID !== 'string' || !part.sessionID || typeof part.tool !== 'string') return false;
+  const identities = [part.callID, part.id].filter((id): id is string => typeof id === 'string' && Boolean(id));
+  if (!identities.length) return false;
+  try {
+    const log = await readFile(join(directory, 'ada-boundary-events.jsonl'), 'utf8');
+    if (log.length > 1_000_000) return false;
+    return log.split('\n').filter(Boolean).some(line => {
+      const record = JSON.parse(line) as Record<string, unknown>;
+      return record.allowed === false && record.tool === part.tool && record.sessionID === part.sessionID && identities.includes(String(record.callID));
+    });
+  } catch { return false; }
+}
+
 /** OpenCode's supported before-execution hook keeps actions in Ada's recorded tool path. */
 export async function prepareCliBoundary(directory: string, files: string[]) {
   const plugins = join(directory, '.opencode/plugins');
@@ -29,7 +44,7 @@ export const AdaBoundary = async () => {
     if (input.tool === 'read' && typeof output.args.filePath === 'string') {
       try { permitted = allowed.has((await realpath(resolve(${JSON.stringify(directory)}, output.args.filePath))).toLowerCase()); } catch {}
     }
-    await appendFile(${JSON.stringify(join(directory, 'ada-boundary-events.jsonl'))}, JSON.stringify({tool:input.tool,allowed:permitted})+'\\n');
+    await appendFile(${JSON.stringify(join(directory, 'ada-boundary-events.jsonl'))}, JSON.stringify({tool:input.tool,allowed:permitted,callID:input.callID,sessionID:input.sessionID})+'\\n');
     if (!permitted) throw new Error('Ada mediates actions. Propose an offered Ada tool instead of executing an OpenCode built-in.');
   }};
 };

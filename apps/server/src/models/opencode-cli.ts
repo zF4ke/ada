@@ -12,7 +12,7 @@ import type { ModelMetadata } from '../../../../packages/protocol/src/models.ts'
 import { cliChoice } from '../../../../packages/protocol/src/models.ts';
 import cliToolsInstructions from '../../../../resources/prompts/opencode-cli-tools.md';
 import cliEntryInstructions from '../../../../resources/prompts/opencode-cli-entry.md';
-import { cliEnvironment, prepareCliBoundary } from './opencode-boundary.ts';
+import { cliEnvironment, prepareCliBoundary, deniedBeforeExecution } from './opencode-boundary.ts';
 
 export const cliModelId = cliChoice.id;
 // Keep the genuine request tool catalogue. A before-execution plugin admits only
@@ -32,10 +32,14 @@ function resolveBinary(): string {
 }
 
 type Spawned = { child: ChildProcess; done: Promise<number | null> };
-type SpawnFn = (command: string, args: string[], options: { cwd: string; env: Record<string, string | undefined> }) => Spawned;
+type SpawnFn = (command: string, args: string[], options: { cwd: string; env: Record<string, string | undefined>; input?: string }) => Spawned;
 
 const systemSpawn: SpawnFn = (command, args, options) => {
-  const child = spawn(command, args, { cwd: options.cwd, env: options.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(command, args, { cwd: options.cwd, env: options.env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  // The genuine CLI accepts piped text. Avoid a truncated text-file expansion
+  // hiding the tool catalogue and avoid Windows' command-line size limit.
+  child.stdin?.on('error', () => { /* Process exit is reported through done below. */ });
+  child.stdin?.end(options.input ?? '');
   const done = new Promise<number | null>((resolve, reject) => {
     child.once('close', resolve);
     child.once('error', () => reject(new ModelError('capability_unavailable', 'The installed OpenCode client could not start.')));
@@ -192,8 +196,8 @@ export class OpenCodeCli {
     const boundaryReady = await prepareCliBoundary(directory, [promptPath, ...names.map(name => join(directory, name))]);
     const { child, done } = this.spawnFn(binary,
       ['run', '--model', request.model, '--format', 'json', cliEntryInstructions.trim(),
-        '--file', promptPath, ...names.flatMap(name => ['--file', join(directory, name)])],
-      { cwd: directory, env: cliEnvironment(directory, key) });
+        ...names.flatMap(name => ['--file', join(directory, name)])],
+      { cwd: directory, env: cliEnvironment(directory, key), input: text });
     let stdout = '', stderr = '', finished = false, overflowed = false;
     const stop = () => { if (!finished) { finished = true; try { child.kill(); } catch { /* already gone */ } } };
     const onAbort = () => stop();
@@ -204,7 +208,7 @@ export class OpenCodeCli {
     });
     child.stderr?.on('data', (bytes: Buffer) => { stderr = `${stderr}${bytes.toString('utf8')}`.slice(-2000); });
     try {
-      let out = '', inputTokens: number | null = null, outputTokens: number | null = null, cost = 0, exited = false;
+      let out = '', inputTokens: number | null = null, outputTokens: number | null = null, cost = 0, exited = false, deniedCalls = 0;
       void done.then(() => { exited = true; }, () => { exited = true; });
       for (;;) {
         if (overflowed) throw new ModelError('provider_error', 'The CLI route returned too much output.');
@@ -225,8 +229,11 @@ export class OpenCodeCli {
           if (part.type === 'text' && typeof part.text === 'string') out += part.text;
         } else if (event.type === 'tool_use') {
           await boundaryReady();
-          const tool = String(object(event.part).tool ?? '');
-          if (!readOnlyTools.has(tool)) { stop(); throw outsideTool(tool); }
+          const part = object(event.part), tool = String(part.tool ?? '');
+          if (!readOnlyTools.has(tool)) {
+            const rejected = object(part.state ?? {}).status === 'error' && await deniedBeforeExecution(directory, part);
+            if (!rejected || ++deniedCalls > 3) { stop(); throw outsideTool(tool); }
+          }
         } else if (event.type === 'step_finish') {
           const tokens = object(object(event.part).tokens ?? {});
           if (Number.isSafeInteger(tokens.input)) inputTokens = (inputTokens ?? 0) + Number(tokens.input);

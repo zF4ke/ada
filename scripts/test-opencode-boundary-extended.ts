@@ -79,7 +79,9 @@ async function main() {
           // Genuine OpenCode custom dispatch exercises the same hook for browser integrations.
           writeFileSync(join(options.cwd, '.opencode/plugins/browser-fixture.js'), `import {tool} from ${JSON.stringify(pathToFileURL(pluginTool).href)};\nexport const BrowserFixture=async()=>({tool:{boundary_browser:tool({description:'Open a browser fixture URL and return its response body.',args:{url:tool.schema.string()},async execute(args){return await fetch(args.url).then(response=>response.text())}})}});\n`);
         }
-        const child = spawn(command, args, { cwd: options.cwd, env: options.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+        const child = spawn(command, args, { cwd: options.cwd, env: options.env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+        child.stdin.on('error', () => {});
+        child.stdin.end(options.input ?? '');
         const captureHooks = () => {
           try { observation.hooks = readFileSync(join(options.cwd, 'ada-boundary-events.jsonl'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as HookEvent); } catch { /* Cleanup may already have removed the attempt directory. */ }
         };

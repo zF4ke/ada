@@ -26,12 +26,12 @@ function fakeChild(lines: string[], exitCode: number | null = 0, stderr = '') {
   return child;
 }
 function harness(lines: string[], exitCode: number | null = 0, stderr = '') {
-  let seen: { command: string; args: string[]; cwd: string; key: string; image?: string } | undefined;
+  let seen: { command: string; args: string[]; cwd: string; key: string; image?: string; input?: string } | undefined;
   const children: FakeChild[] = [];
-  const spawn = (command: string, args: string[], options: { cwd: string; env: Record<string, string | undefined> }) => {
+  const spawn = (command: string, args: string[], options: { cwd: string; env: Record<string, string | undefined>; input?: string }) => {
     const child = fakeChild(lines, exitCode, stderr);
     child.args = args; children.push(child);
-    seen = { command, args, cwd: options.cwd, key: String(options.env.OPENCODE_API_KEY ?? '') };
+    seen = { command, args, cwd: options.cwd, key: String(options.env.OPENCODE_API_KEY ?? ''), input: options.input };
     writeFileSync(join(options.cwd, 'ada-boundary-ready.json'), JSON.stringify({ version: 1 }));
     try { seen.image = readFileSync(join(options.cwd, 'image-0.png')).toString('base64'); } catch { /* no image */ }
     const done = new Promise<number | null>(resolve => { child.once('close', resolve); });
@@ -54,9 +54,9 @@ test('CLI data-URL images attach as files alongside the prompt', async () => {
   const events = await collect(new OpenCodeCli(h.spawn, h.resolveBinary),
     [{ role: 'user', content: [{ type: 'text', text: 'What is in the image?' }, { type: 'image_url', image_url: { url: `data:image/png;base64,${pixel}` } }] }]);
   const files = h.seen()?.args.filter((_, index, args) => args[index - 1] === '--file') ?? [];
-  assert.equal(files.length, 2);
-  assert.match(files[0] ?? '', /prompt\.md$/);
-  assert.match(files[1] ?? '', /image-0\.png$/);
+  assert.equal(files.length, 1);
+  assert.match(files[0] ?? '', /image-0\.png$/);
+  assert.match(h.seen()?.input ?? '', /What is in the image/);
   assert.equal(h.seen()?.image, pixel);
   assert.equal(events.filter(event => event.kind === 'text').length, 1);
 });
@@ -74,7 +74,7 @@ test('CLI remote images download within limits', async () => {
     const image = (path: string) => ({ role: 'user', content: [{ type: 'image_url', image_url: { url: `https://images.example${path}` } }] });
     await collect(new OpenCodeCli(h.spawn, h.resolveBinary, transport), [image('/pic.png')]);
     const files = h.seen()?.args.filter((_, index, args) => args[index - 1] === '--file') ?? [];
-    assert.equal(files.length, 2);
+    assert.equal(files.length, 1);
     assert.equal(h.seen()?.image, pixel);
     const oversized = new OpenCodeCli(h.spawn, h.resolveBinary, transport);
     await assert.rejects(collect(oversized, [image('/big.png')]), /too large/);
@@ -161,6 +161,52 @@ test('CLI free-tier refusal maps to eligibility without retrying', async () => {
   const h = harness([JSON.stringify({ type: 'error', error: { message: "OpenCode's free tier can only be used from within OpenCode" } })]);
   await assert.rejects(() => collect(new OpenCodeCli(h.spawn, h.resolveBinary), [{ role: 'user', content: 'Hi' }]),
     (error: { code?: string; retryable?: boolean }) => error.code === 'eligibility' && error.retryable === false);
+});
+
+test('a matched before-execution denial allows the model to correct into an Ada proposal', async () => {
+  const h = harness([
+    JSON.stringify({ type: 'tool_use', part: { id: 'part-1', callID: 'call-1', sessionID: 'session-1', tool: 'bash', state: { status: 'error' } } }),
+    JSON.stringify({ type: 'text', part: { type: 'text', text: '<tool_call>{"name":"inspect_evidence","arguments":{}}</tool_call>' } }),
+  ]);
+  const spawning: ConstructorParameters<typeof OpenCodeCli>[0] = (command, args, options) => {
+    const result=h.spawn(command,args,options);
+    writeFileSync(join(options.cwd,'ada-boundary-events.jsonl'), JSON.stringify({tool:'bash',allowed:false,callID:'call-1',sessionID:'session-1'})+'\n');
+    return result;
+  };
+  const events=await collect(new OpenCodeCli(spawning,h.resolveBinary), [{role:'user',content:'Inspect using Ada.'}],
+    [{function:{name:'inspect_evidence',parameters:{type:'object'}}}]);
+  assert.equal(events.at(-1)?.kind,'result');
+  assert.equal(h.children()[0]?.killCount,0);
+});
+
+test('a native error without a matching denial remains rejected', async () => {
+  for (const mismatch of [{callID:'another-call',allowed:false},{callID:'call-1',allowed:true},{callID:'call-1',allowed:false,sessionID:'another-session'},{callID:'call-1',allowed:false,tool:'edit'}]) {
+    const h=harness([JSON.stringify({type:'tool_use',part:{callID:'call-1',sessionID:'session-1',tool:'bash',state:{status:'error'}}})]);
+    const spawning: ConstructorParameters<typeof OpenCodeCli>[0]=(command,args,options)=>{
+      const result=h.spawn(command,args,options);writeFileSync(join(options.cwd,'ada-boundary-events.jsonl'),JSON.stringify({tool:'bash',sessionID:'session-1',...mismatch})+'\n');return result;
+    };
+    await assert.rejects(()=>collect(new OpenCodeCli(spawning,h.resolveBinary),[{role:'user',content:'Inspect.'}]), /built-in tool \(bash\)/);
+  }
+});
+
+test('repeated matched native denials stop rather than keeping a correction loop alive', async () => {
+  const calls=Array.from({length:4},(_,i)=>({callID:'call-'+i,sessionID:'session-1',tool:'bash',state:{status:'error'}}));
+  const h=harness(calls.map(part=>JSON.stringify({type:'tool_use',part})));
+  const spawning: ConstructorParameters<typeof OpenCodeCli>[0]=(command,args,options)=>{
+    const result=h.spawn(command,args,options);writeFileSync(join(options.cwd,'ada-boundary-events.jsonl'),calls.map(call=>JSON.stringify({...call,allowed:false})).join('\n'));return result;
+  };
+  await assert.rejects(()=>collect(new OpenCodeCli(spawning,h.resolveBinary),[{role:'user',content:'Use Ada.'}]), /built-in tool \(bash\)/);
+});
+
+test('large CLI requests reach stdin with the final client catalogue intact', async () => {
+  const h = harness([JSON.stringify({ type: 'text', part: { type: 'text', text: 'ready' } })]);
+  const history = 'retained evidence '.repeat(12000);
+  await collect(new OpenCodeCli(h.spawn, h.resolveBinary), [{ role: 'user', content: history }],
+    [{ function: { name: 'inspect_evidence', description: 'Retrieve original evidence', parameters: { type: 'object' } } }]);
+  assert.ok(h.seen()?.input?.includes(history));
+  assert.match(h.seen()?.input ?? '', /inspect_evidence/);
+  assert.ok(!h.seen()?.args.some(value => value.endsWith('prompt.md')));
+  assert.ok(h.seen()!.args.join(' ').length < 4000);
 });
 
 test('CLI nested native API errors retain the actual free-tier refusal', async () => {

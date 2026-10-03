@@ -1,4 +1,4 @@
-Read the attached prompt.md file and follow its instructions. Read the complete request, including the client tool catalogue at its end; use further reads of the same file if a read is truncated.
+Follow the supplied Ada request and its client tool catalogue below.
 
 Ada executes the offered client tools. To request an action, return a proposal in this exact form and end your response:
 <tool_call>
