@@ -114,6 +114,7 @@ await build({ ...common, entryPoints: ['scripts/evaluate-images.ts'], outfile: '
 
 await build({ ...common, entryPoints: ['scripts/check-codex.ts'], outfile: 'dist/tests/check-codex.cjs' });
 await build({ ...common, entryPoints: ['scripts/test-opencode-boundary.ts'], outfile: 'dist/tests/test-opencode-boundary.cjs' });
+await build({ ...common, entryPoints: ['scripts/test-opencode-boundary-extended.ts'], outfile: 'dist/tests/test-opencode-boundary-extended.cjs', external: ['@napi-rs/canvas'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-codex.ts'], outfile: 'dist/tests/evaluate-codex.cjs' });
 await build({ ...common, entryPoints: ['scripts/evaluate-codex-controls.ts'], outfile: 'dist/tests/evaluate-codex-controls.cjs' });
 await build({ ...common, entryPoints: ['scripts/evaluate-codex-proposals.ts'], outfile: 'dist/tests/evaluate-codex-proposals.cjs' });
