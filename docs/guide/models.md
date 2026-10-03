@@ -74,6 +74,8 @@ The script checks native proposals, exact tool-result continuation and cancellat
 
 Conversation interpretation budgets retained knowledge, history and tool previews against the selected context window. It preserves the current source and system instructions exactly, marks omitted records, and keeps exact references for later inspection. A local context rejection can trigger at most two smaller inference retries. LM Studio context errors reported inside a successful HTTP event stream are classified as `input_limit`, rather than a generic interruption. Loading a larger context is still necessary if the current source, instructions and tools alone cannot fit.
 
+Local settings also save a Generation profile. Server defaults leaves sampling to the local server. Qwen 3.5 sends the publisher's general thinking settings directly through the native chat endpoint, including its presence penalty. Changing Model ID resets the draft profile to Server defaults. Select Qwen 3.5 again when loading that family; saving it once retains it across Ada restarts. These settings do not disable thinking or replace native tools. See [Qwen's settings](https://huggingface.co/Qwen/Qwen3.5-9B) and [LM Studio's supported parameters](https://lmstudio.ai/docs/developer/openai-compat/chat-completions).
+
 ## Costs
 
 Open **Costs** for today's and total recorded USD, request counts and a model breakdown. Chat, embeddings, checks and failed/interrupted calls can all contribute observed usage. Late accounting updates the existing request instead of creating another charge.

@@ -1,11 +1,16 @@
-import { useState } from 'react';
-import { localChoice, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { useId, useState } from 'react';
+import { localChoice, type LocalModelConfiguration, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { localGenerationProfiles } from '../../../../packages/protocol/src/local-generation.ts';
 import { Icon, InlineNotice } from './design-system/components.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
 
 export function LocalModelSettings({ state, busy, save, refresh }: { state: ModelState; busy: boolean;
   save(configuration: ModelState['configuration']): void; refresh(baseUrl: string): Promise<{ models: string[] }> }) {
-  const [draft, setDraft] = useState(state.configuration.local ?? { baseUrl: 'http://127.0.0.1:1234/v1', model: '', contextLength: 32768, maxOutputTokens: 2048, images: false });
+  const [draft, setDraft] = useState<LocalModelConfiguration>(state.configuration.local ?? { baseUrl: 'http://127.0.0.1:1234/v1', model: '', contextLength: 32768, maxOutputTokens: 2048, images: false });
+  const generationGroup = useId();
+  function changeModel(model: string) {
+    setDraft(current => ({ ...current, model, generationProfile: model === current.model ? current.generationProfile : 'server' }));
+  }
   const normalizedUrl = (value: string) => value.trim().replace(/\/$/, '');
   const [discovery, setDiscovery] = useState({ baseUrl: normalizedUrl(draft.baseUrl), models: state.local?.models ?? [], error: state.local?.error ?? '', checked: false });
   const [searching, setSearching] = useState(false);
@@ -23,8 +28,14 @@ export function LocalModelSettings({ state, busy, save, refresh }: { state: Mode
     <form className="local-model-form" onSubmit={event => { event.preventDefault(); save({ ...state.configuration, local: draft, selected: localChoice.id,
       routes: [...state.configuration.routes.filter(route => route.model !== localChoice.id), { model: localChoice.id, providers: ['local'], charging: 'local' }] }); }}>
       <label>Server URL<input value={draft.baseUrl} disabled={busy} onChange={event => setDraft({ ...draft, baseUrl: event.target.value })} spellCheck={false} /></label>
-      <label>Model ID<input value={draft.model} disabled={busy} onChange={event => setDraft({ ...draft, model: event.target.value })} spellCheck={false} autoComplete="off" /></label>
-      {currentDiscovery?.models.length ? <div className="local-model-suggestions">{currentDiscovery.models.map(model => <button key={model} type="button" className="text-button" disabled={busy} onClick={() => setDraft({ ...draft, model })}>{model}</button>)}</div> : currentDiscovery?.error ? <InlineNotice tone="danger">{currentDiscovery.error}</InlineNotice> : currentDiscovery?.checked && <p className="setting-detail">This server reported no models.</p>}
+      <label>Model ID<input value={draft.model} disabled={busy} onChange={event => changeModel(event.target.value)} spellCheck={false} autoComplete="off" /></label>
+      {currentDiscovery?.models.length ? <div className="local-model-suggestions">{currentDiscovery.models.map(model => <button key={model} type="button" className="text-button" disabled={busy} onClick={() => changeModel(model)}>{model}</button>)}</div> : currentDiscovery?.error ? <InlineNotice tone="danger">{currentDiscovery.error}</InlineNotice> : currentDiscovery?.checked && <p className="setting-detail">This server reported no models.</p>}
+      <fieldset className="local-generation" disabled={busy}><legend>Generation</legend><div className="local-generation-options">
+        {localGenerationProfiles.map(({ id: profile, label }) => <label key={profile}>
+          <input type="radio" name={generationGroup} value={profile} checked={(draft.generationProfile ?? 'server') === profile}
+            onChange={() => setDraft({ ...draft, generationProfile: profile })} />{label}
+        </label>)}
+      </div></fieldset>
       <Disclosure title="Context and images">
         <div className="local-token-limits"><label>Loaded context tokens<input type="number" min={1024} max={1048576} value={draft.contextLength} disabled={busy} onChange={event => setDraft({ ...draft, contextLength: Number(event.target.value) })} /></label>
           <label>Maximum output tokens<input type="number" min={256} max={draft.contextLength - 1} value={draft.maxOutputTokens} disabled={busy} onChange={event => setDraft({ ...draft, maxOutputTokens: Number(event.target.value) })} /></label></div>

@@ -39,6 +39,36 @@ test('local configuration pins the loopback server, model, limits and charging p
   assert.throws(() => validateConfiguration({ ...config, routes: [{ ...config.routes[0], providers: ['openrouter'] }] }));
 });
 
+test('local generation profile validates explicit choices without changing existing defaults', () => {
+  assert.deepEqual(validateLocalConfiguration(configuration), configuration);
+  for (const generationProfile of ['server', 'qwen35']) assert.equal(validateLocalConfiguration({ ...configuration, generationProfile }).generationProfile, generationProfile);
+  for (const generationProfile of ['unknown', '', 1, null]) assert.throws(() => validateLocalConfiguration({ ...configuration, generationProfile }), { code: 'invalid_configuration' });
+});
+
+test('local generation profile leaves server defaults untouched unless explicitly selected', async () => {
+  for (const generationProfile of [undefined, 'server'] as const) {
+    const local = new LocalModels(async (_url, options) => {
+      const body = JSON.parse(String(options?.body));
+      for (const field of ['temperature', 'top_p', 'top_k', 'presence_penalty', 'repeat_penalty']) assert.equal(body[field], undefined);
+      assert.equal(body.generationProfile, undefined);
+      return stream([frame({ content: 'Default' }), frame({}, 'stop')]);
+    });
+    for await (const _event of local.chat({ ...configuration, ...(generationProfile ? { generationProfile } : {}) }, { messages: [{ role: 'user', content: 'A test' }] }, new AbortController().signal)) { /* Inspect only the native request. */ }
+  }
+});
+
+test('local generation profile sends exact Qwen3.5 native parameters with unchanged tools', async () => {
+  const local = new LocalModels(async (_url, options) => {
+    const body = JSON.parse(String(options?.body));
+    for (const [field, expected] of Object.entries({ temperature: 1, top_p: .95, top_k: 20, presence_penalty: 1.5, repeat_penalty: 1 })) assert.equal(body[field], expected);
+    assert.equal(body.generationProfile, undefined); assert.equal(body.model, configuration.model); assert.deepEqual(body.tools, [tool]); assert.equal(body.tool_choice, 'required');
+    return stream([frame({ tool_calls: [{ index: 0, id: 'profile-tool', function: { name: 'read_note', arguments: '{"id":"note"}' } }] }), frame({}, 'tool_calls')]);
+  });
+  const events: ModelStreamEvent[] = [];
+  for await (const event of local.chat({ ...configuration, generationProfile: 'qwen35' }, { messages: [{ role: 'user', content: 'A test' }], tools: [tool], toolChoice: 'required' }, new AbortController().signal)) events.push(event);
+  assert.ok(events.some(event => event.kind === 'result' && event.tools[0]?.name === 'read_note'));
+});
+
 test('local native tools use the exact schema, split arguments and private thinking continuation', async () => {
   let requests = 0;
   const local = new LocalModels(async (url, options) => {
@@ -98,6 +128,10 @@ test('durable local service works without cloud credentials or accounting lookup
     assert.equal(result?.status, 'complete'); assert.equal(result?.text, 'Local reply'); assert.equal(result?.usage.cost, 0); assert.equal(result?.accountingPending, false);
     assert.deepEqual(result?.route?.local, configuration); assert.equal(supportsAccounting(result!), false);
     await service.invoke(input); assert.equal(localCalls, 1); assert.equal(cloudCalls, 0); assert.equal(await service.contextWindow(localChoice.id), 8192);
+    await service.configure({ ...service.state().configuration, local: { ...configuration, generationProfile: 'qwen35' } });
+    assert.equal((await persistence.modelConfiguration())?.local?.generationProfile, 'qwen35');
+    const profiled = await service.invoke({ ...input, id: randomUUID() });
+    assert.equal(profiled.route?.local?.generationProfile, 'qwen35');
   } finally { await service.close(); await persistence.close(); await rm(directory, { recursive: true, force: true }); }
 });
 

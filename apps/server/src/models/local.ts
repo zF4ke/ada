@@ -1,4 +1,5 @@
 import { localChoice, type LocalModelConfiguration, type ModelMetadata } from '../../../../packages/protocol/src/models.ts';
+import { localGenerationProfiles, localGenerationParameters, type LocalGenerationProfile } from '../../../../packages/protocol/src/local-generation.ts';
 import { ModelError, object } from './json.ts';
 import { chatCompletions } from './chat-completions.ts';
 import { localResponseError, localStreamError } from './local-error.ts';
@@ -17,7 +18,11 @@ export function validateLocalConfiguration(raw: unknown): LocalModelConfiguratio
       !Number.isSafeInteger(value.maxOutputTokens) || Number(value.maxOutputTokens) < 256 || Number(value.maxOutputTokens) >= Number(value.contextLength) || typeof value.images !== 'boolean') {
     throw new ModelError('invalid_configuration', 'Choose a model ID and valid context and output token limits.');
   }
-  return { baseUrl: url.href.replace(/\/$/, ''), model: value.model.trim(), contextLength: Number(value.contextLength), maxOutputTokens: Number(value.maxOutputTokens), images: value.images };
+  if (value.generationProfile !== undefined && !localGenerationProfiles.some(profile => profile.id === value.generationProfile)) {
+    throw new ModelError('invalid_configuration', 'Choose an available local generation profile.');
+  }
+  return { baseUrl: url.href.replace(/\/$/, ''), model: value.model.trim(), contextLength: Number(value.contextLength), maxOutputTokens: Number(value.maxOutputTokens), images: value.images,
+    ...(value.generationProfile !== undefined ? { generationProfile: value.generationProfile as LocalGenerationProfile } : {}) };
 }
 
 export function localMetadata(configuration?: LocalModelConfiguration): ModelMetadata {
@@ -45,7 +50,7 @@ export class LocalModels {
     const messages = request.messages.map(({ local: _local, ...message }) => message);
     const events = chatCompletions(this.transport, { ...request, messages, model: checked.model }, signal, {
       url: `${checked.baseUrl}/chat/completions`, headers: { 'Content-Type': 'application/json' },
-      parameters: { max_tokens: checked.maxOutputTokens }, reasoningContent: true,
+      parameters: { max_tokens: checked.maxOutputTokens, ...localGenerationParameters(checked.generationProfile) }, reasoningContent: true,
       connectionMessage: 'The local model server could not connect. Start it and check the port.',
       disconnectedMessage: 'The local model server disconnected before completion.',
       responseError: localResponseError,

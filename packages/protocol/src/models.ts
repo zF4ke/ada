@@ -1,3 +1,5 @@
+import type { LocalGenerationProfile } from './local-generation.ts';
+
 export const modelChoices = [
   { id: 'qwen/qwen3.8-27b:free', name: 'Qwen 3.8 27B', free: true },
   { id: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', free: false },
@@ -30,7 +32,7 @@ export function codexModelName(model: string) {
 export const localChoice = { id: 'local/model', name: 'Local model', free: true } as const;
 export function isLocalModel(model: string) { return model === localChoice.id; }
 export const allModelChoices = [...modelChoices, cliChoice, ...codexChoices, localChoice] as const;
-export type LocalModelConfiguration = { baseUrl: string; model: string; contextLength: number; maxOutputTokens: number; images: boolean };
+export type LocalModelConfiguration = { baseUrl: string; model: string; contextLength: number; maxOutputTokens: number; images: boolean; generationProfile?: LocalGenerationProfile };
 export type ZenPolicy = { revision: string; text: string; observedAt: string; source: string };
 export const embeddingCandidate = 'openai/text-embedding-3-small';
 export type Price = { input: number | null; output: number | null; baseFree: boolean; other: Record<string, number | null> };

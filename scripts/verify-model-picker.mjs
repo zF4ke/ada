@@ -64,9 +64,15 @@ export async function verifyModelPicker({ desktop, page, audit, waitForStableVie
   assert.equal(await page.locator('.model-panel-scroll').evaluate(body => body.scrollTop), position, 'Closing preserves scroll');
   await page.getByRole('radio', { name: /Local model/ }).click();
   await page.getByLabel('Model ID', { exact: true }).fill('draft-local-model');
+  await page.getByRole('radio', { name: 'Qwen 3.5', exact: true }).check();
   await page.locator('#model-tab-settings').click();
   await page.locator('#model-tab-models').click();
   assert.equal(await page.getByLabel('Model ID', { exact: true }).inputValue(), 'draft-local-model', 'Tabs preserve local drafts');
+  assert.equal(await page.getByRole('radio', { name: 'Qwen 3.5', exact: true }).isChecked(), true, 'Tabs preserve generation drafts');
+  await page.getByRole('button', { name: 'Use local model', exact: true }).click();
+  await page.waitForFunction(async () => (await window.ada.models()).configuration.local?.generationProfile === 'qwen35');
+  await page.getByLabel('Model ID', { exact: true }).fill('different-local-model');
+  assert.equal(await page.getByRole('radio', { name: 'Server defaults', exact: true }).isChecked(), true, 'Changing models resets generation');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.locator('#model-tab-settings').click();
   await page.waitForFunction(() => getComputedStyle(document.querySelector('#model-panel-settings')).opacity === '1');
