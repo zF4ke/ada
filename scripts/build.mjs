@@ -16,6 +16,8 @@ const identity = { version: JSON.parse(await readFile('package.json', 'utf8')).v
   commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), sourceHash: source.digest('hex'), node: process.version };
 const common = { bundle: true, platform: 'node', target: 'node24', format: 'cjs', sourcemap: true, logLevel: 'warning', loader: { '.md': 'text' }, define: { __ADA_BUILD__: JSON.stringify(identity) } };
 await mkdir('dist/server', { recursive: true });
+await build({ bundle: true, platform: 'node', target: 'node24', format: 'esm', logLevel: 'warning',
+  entryPoints: ['apps/server/src/models/opencode-response-plugin.ts'], outfile: 'dist/server/opencode-response.mjs' });
 try { await copyFile('resources/schema-change.json', 'dist/server/schema-change.json'); }
 catch (error) { if (error.code !== 'ENOENT') throw error; await rm('dist/server/schema-change.json', { force: true }); }
 await build({ ...common, format: 'esm', entryPoints: ['apps/server/src/document-worker.ts'], outfile: 'dist/server/document-worker.mjs', external: ['pdfjs-dist/*', '@napi-rs/canvas'] });
@@ -66,6 +68,7 @@ await mkdir('dist/desktop/assets', { recursive: true });
 for (const name of ['ada.png', 'ada.ico', 'tray.png']) await copyFile(`apps/desktop/assets/${name}`, `dist/desktop/assets/${name}`);
 const tests = await readdir('tests').catch(() => []);
 if (tests.length) {
+  await copyFile('dist/server/opencode-response.mjs', 'dist/tests/opencode-response.mjs');
   await build({ ...common, entryPoints: tests.filter(name => name.endsWith('.test.ts')).map(name => `tests/${name}`), outdir: 'dist/tests', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
   await copyFile('dist/server/worker.cjs', 'dist/tests/worker.cjs');
   await copyFile('dist/server/text-worker.cjs', 'dist/tests/text-worker.cjs');

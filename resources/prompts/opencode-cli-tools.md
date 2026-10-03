@@ -1,9 +1,7 @@
 [client tools]
 
-Ada offers the following tools for this request. To propose one, emit a block in this form for each call:
+Ada offers the following client tools for this request. Propose them through the owned ada_response tool. Supply text and calls, where calls is a JSON string of an array of objects in this form:
 
-<tool_call>
 {"name": "tool_name", "arguments": {"key": "value"}}
-</tool_call>
 
-Match the listed name and argument schema. Ada will check and execute the proposal, then return its result in a later turn. Answer directly when no tool is needed. Use these client tools for actions requested by the user.
+Match the listed name and argument schema. Ada will check and execute the proposal, then return its result in a later turn. For a direct reply, capture its text and calls "[]". The OpenCode tool captures data only; the listed client tools run in Ada.

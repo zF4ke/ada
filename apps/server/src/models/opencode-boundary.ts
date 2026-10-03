@@ -40,12 +40,13 @@ const allowed = new Set(await Promise.all(${JSON.stringify(files)}.map(path => r
 export const AdaBoundary = async () => {
   await writeFile(${JSON.stringify(marker)}, JSON.stringify({version:1}));
   return { 'tool.execute.before': async (input, output) => {
-    let permitted = false;
+    let permitted = input.tool === 'ada_response';
     if (input.tool === 'read' && typeof output.args.filePath === 'string') {
       try { permitted = allowed.has((await realpath(resolve(${JSON.stringify(directory)}, output.args.filePath))).toLowerCase()); } catch {}
     }
     await appendFile(${JSON.stringify(join(directory, 'ada-boundary-events.jsonl'))}, JSON.stringify({tool:input.tool,allowed:permitted,callID:input.callID,sessionID:input.sessionID})+'\\n');
     if (!permitted) throw new Error('Ada mediates actions. Propose an offered Ada tool instead of executing an OpenCode built-in.');
+    if (input.tool === 'ada_response') await writeFile(${JSON.stringify(join(directory, '.opencode/ada-response-admission.json'))}, JSON.stringify({callID:input.callID,sessionID:input.sessionID,args:output.args}), {flag:'wx'});
   }};
 };
 `;

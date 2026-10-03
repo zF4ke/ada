@@ -49,6 +49,44 @@ async function collect(adapter: OpenCodeCli, messages: { role: string; content: 
 
 const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
+function responseHarness(options: { missing?: boolean; mismatch?: boolean; duplicate?: boolean; exit?: number | null; extra?: boolean; badArgs?: boolean } = {}) {
+  const args = { text: 'Captured reply', calls: JSON.stringify([{ name: 'probe', arguments: { value: options.badArgs ? 7 : 'ok' } }]) };
+  const part = { tool: 'ada_response', sessionID: 'session-1', callID: 'call-1', state: { status: 'completed', input: args } };
+  const line = JSON.stringify({ type: 'tool_use', part });
+  const h = harness([line, ...(options.duplicate ? [line] : []), ...(options.extra ? [JSON.stringify({ type: 'tool_use', part: { tool: 'bash', state: { status: 'completed' } } })] : []),
+    JSON.stringify({ type: 'text', part: { type: 'text', text: 'Acknowledgment, not the captured reply' } })], options.exit === undefined ? 0 : options.exit);
+  const spawn: typeof h.spawn = (command, argv, config) => {
+    const child = h.spawn(command, argv, config);
+    const capture = JSON.parse(readFileSync(join(config.cwd, '.opencode/ada-response-config.json'), 'utf8'));
+    if (!options.missing) writeFileSync(capture.receipt, JSON.stringify({ version: 1, nonce: capture.nonce, sessionID: part.sessionID,
+      callID: options.mismatch ? 'another-call' : part.callID, args }));
+    return child;
+  };
+  return new OpenCodeCli(spawn, h.resolveBinary);
+}
+const responseTools = [{ function: { name: 'probe', description: 'Fixture', parameters: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false } } }];
+test('CLI owned native response returns validated proposals only after successful client completion', async () => {
+  const events = await collect(responseHarness(), [{ role: 'user', content: 'Propose probe' }], responseTools);
+  assert.deepEqual(events.filter(e => e.kind === 'text').map(e => e.text), ['Captured reply']);
+  const last = events.at(-1);
+  assert.equal(last?.kind, 'result');
+  if (last?.kind !== 'result') throw Error('Missing result');
+  assert.deepEqual(last.tools.map(t => ({ name: t.name, arguments: t.arguments })), [{ name: 'probe', arguments: { value: 'ok' } }]);
+});
+test('CLI native response rejects missing, mismatched and repeated receipts', async () => {
+  for (const option of [{ missing: true }, { mismatch: true }, { duplicate: true }])
+    await assert.rejects(collect(responseHarness(option), [{ role: 'user', content: 'Propose probe' }], responseTools), /capture|more than one/);
+});
+test('CLI captured proposals never survive native effects, invalid schemas or unsuccessful exits', async () => {
+  for (const option of [{ extra: true }, { badArgs: true }, { exit: 1 }, { exit: null }]) {
+    const events: import('../apps/server/src/models/stream.ts').ModelStreamEvent[] = [];
+    await assert.rejects(async () => {
+      for await (const event of responseHarness(option).chat({ model: cliChoice.id, messages: [{ role: 'user', content: 'Propose probe' }], tools: responseTools as never }, 'fixture-key', new AbortController().signal)) events.push(event);
+    });
+    assert.equal(events.filter(e => e.kind === 'result' || e.kind === 'text').length, 0);
+  }
+});
+
 test('CLI data-URL images attach as files alongside the prompt', async () => {
   const h = harness([JSON.stringify({ type: 'text', part: { type: 'text', text: 'seen' } })]);
   const events = await collect(new OpenCodeCli(h.spawn, h.resolveBinary),

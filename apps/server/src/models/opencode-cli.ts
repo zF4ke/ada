@@ -13,10 +13,12 @@ import { cliChoice } from '../../../../packages/protocol/src/models.ts';
 import cliToolsInstructions from '../../../../resources/prompts/opencode-cli-tools.md';
 import cliEntryInstructions from '../../../../resources/prompts/opencode-cli-entry.md';
 import { cliEnvironment, prepareCliBoundary, deniedBeforeExecution } from './opencode-boundary.ts';
+import { prepareCliResponse, responseTool } from './opencode-response.ts';
 
 export const cliModelId = cliChoice.id;
 // Keep the genuine request tool catalogue. A before-execution plugin admits only
-// reads of this attempt's prompt/images; offered Ada tools still execute in Ada.
+// reads of this attempt's prompt/images and the owned data-only response tool;
+// offered Ada tools still execute in Ada.
 const readOnlyTools = new Set(['read']);
 const foreignForm = () => new ModelError('continuation_mismatch', 'Rebuild context before changing model connectors.');
 const outsideTool = (tool: string) => new ModelError('capability_unavailable', `The CLI run reached for a built-in tool (${tool}) instead of the offered client tools.`);
@@ -144,10 +146,17 @@ function parseCalls(text: string, tools: ToolSchema[]): { clean: string; calls: 
     while ((match = pattern.exec(text)) !== null) found.push({ index: match.index, body: match[1] ?? '' });
   }
   found.sort((a, b) => a.index - b.index);
+  const calls = validateCalls(found.map(item => {
+    try { return JSON.parse(item.body) as unknown; } catch { throw new ToolProposalError({ kind: 'json', tool: 'tool_call', issues: [] }); }
+  }), tools);
+  let clean = text;
+  for (const pattern of blockPatterns) { pattern.lastIndex = 0; clean = clean.replace(pattern, ''); }
+  return { clean: clean.replace(/\n{3,}/g, '\n\n').trim(), calls };
+}
+
+function validateCalls(rawCalls: unknown[], tools: ToolSchema[]): ParsedCall[] {
   const validators = new Map(tools.map(tool => [tool.function.name, new Ajv({ strict: false, allErrors: true }).compile(tool.function.parameters)]));
-  const calls = found.map((item, n) => {
-    let raw: unknown;
-    try { raw = JSON.parse(item.body); } catch { throw new ToolProposalError({ kind: 'json', tool: 'tool_call', issues: [] }); }
+  return rawCalls.map((raw, n) => {
     const value = object(raw);
     if (typeof value.name !== 'string' || !value.name || typeof value.arguments !== 'object' || !value.arguments || Array.isArray(value.arguments)) {
       throw new ToolProposalError({ kind: 'json', tool: typeof value.name === 'string' && value.name ? value.name : 'tool_call', issues: [] });
@@ -160,9 +169,6 @@ function parseCalls(text: string, tools: ToolSchema[]): { clean: string; calls: 
     }
     return { id: `cli-call-${randomUUID()}-${n}`, name: value.name, args: value.arguments as Record<string, unknown> };
   });
-  let clean = text;
-  for (const pattern of blockPatterns) { pattern.lastIndex = 0; clean = clean.replace(pattern, ''); }
-  return { clean: clean.replace(/\n{3,}/g, '\n\n').trim(), calls };
 }
 
 /** Synthetic catalog metadata. Context length matches the published weights metadata. */
@@ -194,6 +200,7 @@ export class OpenCodeCli {
     const promptPath = join(directory, 'prompt.md');
     await writeFile(promptPath, `# Request\n\n${text}${names.length ? `\n\nAttached images: ${names.join(', ')}. Look at them whenever the request refers to images.` : ''}\n`);
     const boundaryReady = await prepareCliBoundary(directory, [promptPath, ...names.map(name => join(directory, name))]);
+    const captureResponse = await prepareCliResponse(directory);
     const { child, done } = this.spawnFn(binary,
       ['run', '--model', request.model, '--format', 'json', cliEntryInstructions.trim(),
         ...names.flatMap(name => ['--file', join(directory, name)])],
@@ -209,6 +216,7 @@ export class OpenCodeCli {
     child.stderr?.on('data', (bytes: Buffer) => { stderr = `${stderr}${bytes.toString('utf8')}`.slice(-2000); });
     try {
       let out = '', inputTokens: number | null = null, outputTokens: number | null = null, cost = 0, exited = false, deniedCalls = 0;
+      let captured: { text: string; calls: unknown[] } | undefined;
       void done.then(() => { exited = true; }, () => { exited = true; });
       for (;;) {
         if (overflowed) throw new ModelError('provider_error', 'The CLI route returned too much output.');
@@ -230,7 +238,10 @@ export class OpenCodeCli {
         } else if (event.type === 'tool_use') {
           await boundaryReady();
           const part = object(event.part), tool = String(part.tool ?? '');
-          if (!readOnlyTools.has(tool)) {
+          if (tool === responseTool) {
+            if (captured) throw new ModelError('provider_error', 'The CLI returned more than one response capture.');
+            captured = await captureResponse(part);
+          } else if (!readOnlyTools.has(tool)) {
             const rejected = object(part.state ?? {}).status === 'error' && await deniedBeforeExecution(directory, part);
             if (!rejected || ++deniedCalls > 3) { stop(); throw outsideTool(tool); }
           }
@@ -253,7 +264,7 @@ export class OpenCodeCli {
       if (code !== 0) throw new ModelError('provider_error', `The CLI route exited (${String(code)})${stderr.trim() ? `: ${stderr.trim().slice(0, 300)}` : '.'}`);
       await boundaryReady();
       finished = true;
-      const parsed = parseCalls(out, tools);
+      const parsed = captured ? { clean: captured.text, calls: validateCalls(captured.calls, tools) } : parseCalls(out, tools);
       for (const part of parsed.clean ? [{ kind: 'text', text: parsed.clean }] as const : []) yield part;
       yield { kind: 'result', status: 'complete', finishReason: parsed.calls.length ? 'tool_calls' : 'stop', continuation: { role: 'assistant', content: parsed.clean || null,
         ...(parsed.calls.length ? { tool_calls: parsed.calls.map(call => ({ id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } })) } : {}) },
