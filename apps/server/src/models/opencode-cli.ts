@@ -19,7 +19,7 @@ export const cliModelId = cliChoice.id;
 // reads of this attempt's prompt/images; offered Ada tools still execute in Ada.
 const readOnlyTools = new Set(['read']);
 const foreignForm = () => new ModelError('continuation_mismatch', 'Rebuild context before changing model connectors.');
-const outsideTool = () => new ModelError('capability_unavailable', 'The CLI run reached for a built-in tool instead of the offered client tools.');
+const outsideTool = (tool: string) => new ModelError('capability_unavailable', `The CLI run reached for a built-in tool (${tool}) instead of the offered client tools.`);
 
 function resolveBinary(): string {
   const base = process.env.APPDATA ?? join(process.env.USERPROFILE ?? '', 'AppData', 'Roaming');
@@ -226,7 +226,7 @@ export class OpenCodeCli {
         } else if (event.type === 'tool_use') {
           await boundaryReady();
           const tool = String(object(event.part).tool ?? '');
-          if (!readOnlyTools.has(tool)) { stop(); throw outsideTool(); }
+          if (!readOnlyTools.has(tool)) { stop(); throw outsideTool(tool); }
         } else if (event.type === 'step_finish') {
           const tokens = object(object(event.part).tokens ?? {});
           if (Number.isSafeInteger(tokens.input)) inputTokens = (inputTokens ?? 0) + Number(tokens.input);
@@ -235,8 +235,9 @@ export class OpenCodeCli {
           if (typeof seen === 'number' && Number.isFinite(seen)) cost += seen;
           yield { kind: 'usage', usage: { ...unknownUsage(), inputTokens, outputTokens, cost, costDecimal: String(cost), accounting: 'observed' } };
         } else if (event.type === 'error') {
-          const message = String(object(event.error).message ?? '');
-          if (/free tier/i.test(message)) throw new ModelError('eligibility', 'Zen refused the free model: the free tier only works from inside OpenCode itself. Use the paid OpenRouter contributor route or retry through the installed client.');
+          const error = object(event.error), data = object(error.data ?? {});
+          const message = String(error.message ?? data.message ?? '');
+          if (/free tier/i.test(message)) throw new ModelError('eligibility', 'OpenCode refused this free model request. The free route has no paid fallback.');
           throw new ModelError('provider_error', `The CLI route failed${message ? `: ${message.slice(0, 300)}` : '.'}`);
         }
       }

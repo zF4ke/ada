@@ -135,7 +135,7 @@ test('CLI offered tools arrive as a prompt catalog', async () => {
 
 test('CLI tool execution inside the run stops the attempt', async () => {
   const h = harness([JSON.stringify({ type: 'tool_use', part: { type: 'tool', tool: 'bash' } })]);
-  await assert.rejects(() => collect(new OpenCodeCli(h.spawn, h.resolveBinary), [{ role: 'user', content: 'Hi' }]), /built-in tool instead/);
+  await assert.rejects(() => collect(new OpenCodeCli(h.spawn, h.resolveBinary), [{ role: 'user', content: 'Hi' }]), /built-in tool \(bash\) instead/);
   assert.equal(h.children()[0]?.killCount, 1);
 });
 
@@ -159,6 +159,14 @@ test('CLI read-only inspection does not stop the attempt', async () => {
 
 test('CLI free-tier refusal maps to eligibility without retrying', async () => {
   const h = harness([JSON.stringify({ type: 'error', error: { message: "OpenCode's free tier can only be used from within OpenCode" } })]);
+  await assert.rejects(() => collect(new OpenCodeCli(h.spawn, h.resolveBinary), [{ role: 'user', content: 'Hi' }]),
+    (error: { code?: string; retryable?: boolean }) => error.code === 'eligibility' && error.retryable === false);
+});
+
+test('CLI nested native API errors retain the actual free-tier refusal', async () => {
+  const h = harness([JSON.stringify({ type: 'error', error: { name: 'APIError', data: {
+    message: "OpenCode's free tier can only be used from within OpenCode", statusCode: 403,
+  } } })]);
   await assert.rejects(() => collect(new OpenCodeCli(h.spawn, h.resolveBinary), [{ role: 'user', content: 'Hi' }]),
     (error: { code?: string; retryable?: boolean }) => error.code === 'eligibility' && error.retryable === false);
 });
