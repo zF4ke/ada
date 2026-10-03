@@ -4,6 +4,12 @@ export async function verifyLocalModelDiscovery(page) {
   const context = page.getByLabel('Loaded context tokens', { exact: true });
   const output = page.getByLabel('Maximum output tokens', { exact: true });
   const images = page.getByLabel('This model accepts images', { exact: true });
+  async function capture(path) {
+    await page.locator('.local-model-form').evaluate(async form => {
+      await Promise.all(form.getAnimations({ subtree: true }).filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {})));
+    });
+    await page.screenshot({ path });
+  }
   await page.getByRole('button', { name: 'Find models', exact: true }).click();
   await page.getByRole('button', { name: 'Vision model Q4_K_M loaded-alias', exact: true }).click();
   assert.equal(await page.getByLabel('Model ID', { exact: true }).inputValue(), 'loaded-alias', 'Friendly discovery selects the exact loaded alias');
@@ -12,14 +18,14 @@ export async function verifyLocalModelDiscovery(page) {
   assert.equal(await context.getAttribute('readonly'), '', 'Runtime loaded context is read-only');
   assert.equal(await images.isChecked(), true, 'New models use discovered image capability');
   await page.locator('.model-panel-scroll').evaluate(body => { body.scrollTop = body.scrollHeight; });
-  await page.screenshot({ path: 'tmp/desktop/model-picker-native-loaded-context.png' });
+  await capture('tmp/desktop/model-picker-native-loaded-context.png');
   await output.fill('20000');
   const outputWarning = page.getByText(/^Lower maximum output tokens below .* to fit the loaded context\.$/);
   await outputWarning.waitFor();
   assert.equal(await outputWarning.isVisible(), true, 'An incompatible output limit requests explicit adjustment');
   assert.equal(await output.inputValue(), '20000', 'The UI never silently reduces the output allowance');
   await page.locator('.model-panel-scroll').evaluate(body => { body.scrollTop = body.scrollHeight; });
-  await page.screenshot({ path: 'tmp/desktop/model-picker-native-output-mismatch.png' });
+  await capture('tmp/desktop/model-picker-native-output-mismatch.png');
   await output.fill('4096');
   await page.getByRole('radio', { name: 'Qwen 3.5 recommended', exact: true }).check();
   await images.uncheck();
@@ -34,7 +40,7 @@ export async function verifyLocalModelDiscovery(page) {
   assert.equal(await context.inputValue(), '32768', 'Unloaded models do not use advertised maximum as loaded context');
   assert.equal(await page.getByText("This model does not advertise tool support. Load a model with tool support to use Ada's tools.", { exact: true }).isVisible(), true);
   await page.getByText("This model does not advertise tool support. Load a model with tool support to use Ada's tools.", { exact: true }).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: 'tmp/desktop/model-picker-native-tools-warning.png' });
+  await capture('tmp/desktop/model-picker-native-tools-warning.png');
   await page.getByLabel('Server URL', { exact: true }).fill('http://127.0.0.1:1236/v1');
   await page.getByRole('button', { name: 'Find models', exact: true }).click();
   await page.getByLabel('Server URL', { exact: true }).fill('http://127.0.0.1:1237/v1');
@@ -62,12 +68,16 @@ export async function verifyLocalModelDiscovery(page) {
   });
   assert.equal(actionGeometry.sameRow, true, 'Save and test share one action row');
   assert.equal(actionGeometry.inset, 0, 'Actions share the form inset');
+  await page.locator('.model-panel-scroll').evaluate(body => { body.scrollTop = body.scrollHeight; });
+  await capture('tmp/desktop/model-picker-native-save-actions.png');
   await saveChanges.click();
   await page.waitForFunction(async () => (await window.ada.models()).configuration.local?.maxOutputTokens === 8192);
   await testModel.waitFor();
   assert.equal(await page.getByRole('button', { name: 'Save changes', exact: true }).count(), 0, 'Saving removes the redundant save action');
   assert.equal(await testModel.isEnabled(), true);
+  await page.locator('.model-panel-scroll').evaluate(body => { body.scrollTop = body.scrollHeight; });
+  await capture('tmp/desktop/model-picker-native-saved-actions.png');
   assert.equal(await page.locator('.model-panel').evaluate(panel => panel.scrollWidth > panel.clientWidth), false, 'Long duplicate-name model IDs wrap within the picker');
   await page.getByLabel('Model ID', { exact: true }).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: 'tmp/desktop/model-picker-native-discovery.png' });
+  await capture('tmp/desktop/model-picker-native-discovery.png');
 }

@@ -30,6 +30,7 @@ try {
   const page = desktop.windows().find(page => page.url() === 'ada://app/index.html');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
+  await page.getByRole('button', { name: 'Keep Ada open while using other windows', exact: true }).click();
   await page.evaluate(() => window.ada.navigate('tasks'));
   await page.getByRole('heading', { name: /^Scheduled/ }).waitFor();
   assert.equal(await page.getByRole('button', { name: /^Scheduled/ }).count(), 0);

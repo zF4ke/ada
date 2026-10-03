@@ -44,6 +44,7 @@ try {
   await page.getByText(/This server's home was exported|This server’s home was exported/).waitFor();
   assert.equal(JSON.parse(await readFile(join(old, 'installation.json'), 'utf8')).serverPaused, true);
   await mkdir('artifacts/migration', { recursive: true });
+  await page.locator('.device-transfer').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'artifacts/migration/exported-home.png' });
   await close();
 
@@ -58,6 +59,7 @@ try {
   await page.getByRole('button', { name: 'Stop server', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Stop server', exact: true }).click();
   await page.getByRole('button', { name: 'Start server', exact: true }).waitFor();
+  await page.locator('.device-transfer').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'artifacts/migration/imported-home.png' });
   await close();
   console.log('Native server manager export/import, actual bundled Node worker, source startup hold and destination start/stop passed. Both homes were isolated on one Windows PC.');

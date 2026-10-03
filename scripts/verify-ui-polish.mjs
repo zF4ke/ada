@@ -11,9 +11,10 @@ export async function verifyUiPolish({ desktop, page, rail, audit, waitForStable
   await failure.scrollIntoViewIfNeeded();
   const spacing = await failure.evaluate(row => {
     const style = getComputedStyle(row), card = row.querySelector('.inline-notice').getBoundingClientRect(), bounds = row.getBoundingClientRect();
-    return { top: style.marginTop, bottom: style.marginBottom, left: card.left - bounds.left, overflow: card.right > innerWidth };
+    return { top: style.marginTop, bottom: style.marginBottom, precedingPadding: getComputedStyle(row.previousElementSibling).paddingBottom, left: card.left - bounds.left, overflow: card.right > innerWidth };
   });
   assert.equal(spacing.top, spacing.bottom, 'Failure spacing is balanced above and below');
+  assert.equal(spacing.precedingPadding, '0px', 'The preceding message does not add a second bottom inset');
   assert.equal(spacing.left, 0, 'Failure has one inset owner');
   assert.equal(spacing.overflow, false, 'Failure and Retry fit the viewport');
   await page.screenshot({ path: 'tmp/desktop/ui-polish-failure.png' });

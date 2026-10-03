@@ -96,7 +96,7 @@ const server = createServer((request, response) => {
   if (path === '/v1/events') { response.writeHead(200, { 'Content-Type': 'text/event-stream' }); response.write(': ready\n\n'); eventClients.add(response); response.on('close', () => eventClients.delete(response)); return; }
   response.setHeader('Content-Type', 'application/json');
   if (path === '/v1/health') response.end(JSON.stringify({ version: 1, instanceId }));
-  else if (process.argv.includes('--ui-polish') && ['/v1/schedules', '/v1/schedules/reminders'].includes(path)) response.end(JSON.stringify({ items: [], nextCursor: null }));
+  else if (process.argv.includes('--ui-polish') && ['/v1/schedules', '/v1/schedules/reminders'].includes(path)) response.end(JSON.stringify({ items: [], nextCursor: null, reminders: [], nextReminderCursor: null }));
   else if (path === '/v1/conversation' || path === '/v1/conversation/page') response.end(JSON.stringify(conversation));
   else if (path === '/v1/tasks/command' && process.argv.includes('--questions')) {
     let body = ''; request.on('data', chunk => { body += chunk; });
@@ -250,7 +250,13 @@ try {
   await desktop.firstWindow();
   const deadline = Date.now() + 10000;
   while (!desktop.windows().some(view => view.url() === 'ada://app/index.html')) {
-    if (Date.now() > deadline) throw new Error('Main window did not load');
+    if (Date.now() > deadline) {
+      await mkdir('tmp/desktop', { recursive: true });
+      const windows = desktop.windows();
+      console.error('Launch windows:', JSON.stringify(await Promise.all(windows.map(async view => ({ url: view.url(), title: await view.title() })))));
+      for (const [index, view] of windows.entries()) await view.screenshot({ path: `tmp/desktop/layout-launch-failure-${index}.png` });
+      throw new Error('Main window did not load');
+    }
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   const page = desktop.windows().find(view => view.url() === 'ada://app/index.html');
