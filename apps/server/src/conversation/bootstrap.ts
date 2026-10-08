@@ -4,7 +4,6 @@ import identity from '../../../../resources/prompts/identity.md';
 import { randomUUID } from 'node:crypto';
 import { attachmentContext } from './attachments.ts';
 import { interpretationTools } from './tools.ts';
-import { knowledgeForModel } from '../knowledge/presentation.ts';
 import type { ChatMessage } from '../models/request.ts';
 import type { Persistence } from '../persistence.ts';
 import type { ModelService } from '../models/service.ts';
@@ -28,7 +27,6 @@ export async function conversationBootstrap({ persistence, models, retrieval, sh
   const query = { text: job.content, ...(job.targetId ? { taskId: job.targetId } : {}) };
   const knowledge = await persistence.search('query', retrieval ? await retrieval.query(query, signal) : query);
   const model = models.state().configuration.selected;
-  const presentedKnowledge = model === 'local/model' ? knowledge : knowledgeForModel(knowledge);
   const sharedScreen = screen?.state() ?? null;
   let sharedScreenFrame: Record<string, unknown> | null = null;
   const visual: ChatMessage[] = [];
@@ -55,5 +53,5 @@ export async function conversationBootstrap({ persistence, models, retrieval, sh
     }
   }
   return { id: randomUUID(), model, sessionId: 'conversation-main', toolChoice: 'required',
-    messages: [{ role: 'system', content: `${instructions}\n${identity}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId, attachments: attachments.files }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen, sharedScreenFrame, memoryInsights, tasks, holds, history, followUps, knowledge: presentedKnowledge }) }, ...visual], tools: interpretationTools };
+    messages: [{ role: 'system', content: `${instructions}\n${identity}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId, attachments: attachments.files }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen, sharedScreenFrame, memoryInsights, tasks, holds, history, followUps, knowledge }) }, ...visual], tools: interpretationTools };
 }

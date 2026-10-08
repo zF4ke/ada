@@ -1,6 +1,7 @@
 import Ajv from 'ajv';
 import { ModelError, ToolProposalError, object } from './json.ts';
 import type { ToolSchema } from './request.ts';
+import { toolSchemaIssues } from './tool-schema-issues.ts';
 
 export type StreamedToolCall = { id: string; name: string; arguments: string };
 export type ValidatedToolProposal = { id: string; name: string; arguments: Record<string, unknown> };
@@ -23,7 +24,7 @@ export function validateToolProposals(calls: StreamedToolCall[], finish: string,
       const validate = validators.get(call.name);
       if (!validate) throw new ToolProposalError({ kind: 'unknown_tool', tool, issues: [] });
       if (!validate(args)) throw new ToolProposalError({ kind: 'schema', tool,
-        issues: (validate.errors ?? []).slice(0, 16).map(error => ({ path: error.instancePath.slice(0, 512), schema: error.schemaPath.slice(0, 512), keyword: error.keyword, message: (error.message ?? 'Schema mismatch.').slice(0, 512) })) });
+        issues: toolSchemaIssues(validate.errors, validate.schema, args) });
       tools.push({ id: call.id, name: call.name, arguments: args });
     }
   } else if (!refusal && finish === 'stop' && calls.length) throw new ModelError('invalid_tool', 'Tools arrived without a tool-call termination.');

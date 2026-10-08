@@ -3,6 +3,7 @@ import type { ChatMessage, ToolSchema } from './request.ts';
 import { readChatCompletions } from './chat-completions-stream.ts';
 import type { ModelStreamEvent } from './stream.ts';
 import { compileToolValidators } from './tool-proposals.ts';
+import { modelResponse } from './connection.ts';
 
 type ChatCompletionsRequest = { model: string; messages: ChatMessage[]; tools?: ToolSchema[]; toolChoice?: 'required' };
 type ChatCompletionsOptions = {
@@ -27,15 +28,16 @@ export async function* chatCompletions(transport: typeof fetch, request: ChatCom
     const { reasoning, ...continuation } = message;
     return { ...continuation, reasoning_content: reasoning };
   }) : request.messages;
-  const response = await transport(options.url, {
+  const response = await modelResponse(transport, options.url, {
     method: 'POST', headers: options.headers,
     body: JSON.stringify({ model: request.model, messages, ...options.parameters,
       ...(request.tools?.length ? { tools: options.providerTools?.(request.tools) ?? request.tools } : {}),
       ...(request.toolChoice && options.sendToolChoice !== false ? { tool_choice: request.toolChoice } : {}),
       stream: true, stream_options: { include_usage: true } }),
     signal, redirect: 'error',
-  }).catch(error => {
+  }, signal).catch(error => {
     if (signal.aborted) throw error;
+    if (error instanceof ModelError) throw error;
     throw new ModelError('connection_lost', options.connectionMessage, true);
   });
   if (!response.ok) {

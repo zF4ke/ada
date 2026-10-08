@@ -22,6 +22,23 @@ async function fixture() {
 }
 const capture = (store: ConversationStore, origin: 'owner' | 'import', text: string) => store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin, text } });
 
+test('review lists omit retained model messages while keeping the outcome and canonical task intact', async () => {
+  const f = await fixture();
+  try {
+    capture(f.store, 'owner', 'Remember the project preference.');
+    const task = f.store.reviews.schedule('fixture')!;
+    const continuation = { version: 1, messages: [{ role: 'tool', content: 'Large retained tool evidence'.repeat(1000) }], result: { summary: 'Reviewed the preference.', details: 'Retained outcome details' } };
+    const db = new Database(f.path);
+    try { db.prepare('UPDATE task SET continuation=? WHERE task_id=?').run(JSON.stringify(continuation), task.id); }
+    finally { db.close(); }
+    const presented = f.store.reviews.state().jobs[0]!.task!;
+    assert.deepEqual(JSON.parse(JSON.stringify(presented.continuation)), { result: { summary: 'Reviewed the preference.' } });
+    assert.equal(presented.id, task.id);
+    assert.deepEqual(f.store.work.task(task.id)!.continuation, continuation);
+    assert.ok(JSON.stringify(presented).length < JSON.stringify(f.store.work.task(task.id)).length / 10);
+  } finally { await f.close(); }
+});
+
 test('schema 16 installations upgrade without losing owner work or applying review migration twice', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada automatic review ')), path = join(directory, 'ada.sqlite');
   const previous = new Database(path); vector.load(previous);

@@ -200,7 +200,7 @@ for (const physicalLocalChange of [false, true]) test(`active review settles bef
     else selected = 'codex/gpt-6.1-sol';
     await persistence.saveModelConfiguration(configuration());
     const transition = work.followSelectedReviewModel();
-    await wait(() => settling);
+    await wait(() => settling && aborted);
     assert.equal(aborted, true); assert.equal((await persistence.work('task', review.id))?.model, 'local/model');
     assert.equal(calls.length, 1, 'The new provider must wait for old provider persistence to finish.');
     if (physicalLocalChange) local = { ...local, model: 'fixture-final' };

@@ -17,7 +17,13 @@ export const conversationContextPolicy = {
   minimumRetryFraction: 0.25,
   // Omission markers keep a bounded sample of exact record identities.
   maximumOmissionReferences: 8,
+  // Capacity permits larger exact inputs; ordinary conversation starts with a smaller working set.
+  preferredInputTokens: 24 * 1024,
+  maximumBootstrapKnowledgeBytes: 16 * 1024,
+  maximumToolResultBytes: 16 * 1024,
 } as const;
+
+export const memoryReviewContextPolicy = { preferredInputTokens: 32 * 1024 } as const;
 
 /** Count output and template reserves before projecting optional input records. */
 export function conversationInputTokens(contextTokens: number, outputTokens: number): number {
@@ -31,14 +37,16 @@ export function conversationInputBytes(contextTokens: number, outputTokens: numb
 }
 
 export function bootstrapKnowledgeBytes(contextTokens: number): number {
-  return Math.max(conversationContextPolicy.minimumKnowledgeBytes,
-    Math.floor(contextTokens * conversationContextPolicy.bootstrapKnowledgeFraction));
+  return Math.min(conversationContextPolicy.maximumBootstrapKnowledgeBytes,
+    Math.max(conversationContextPolicy.minimumKnowledgeBytes,
+      Math.floor(contextTokens * conversationContextPolicy.bootstrapKnowledgeFraction)));
 }
 
-export function interpreterToolResultBytes(contextTokens: number | undefined, resultCount: number): number | undefined {
-  if (!contextTokens) return undefined;
+export function interpreterToolResultBytes(contextTokens: number | undefined, resultCount: number): number {
+  const count = Math.max(1, resultCount);
   return Math.max(conversationContextPolicy.minimumToolResultBytes,
-    Math.floor(contextTokens * conversationContextPolicy.toolResultFraction / resultCount));
+    Math.floor(Math.min(conversationContextPolicy.maximumToolResultBytes,
+      contextTokens ? contextTokens * conversationContextPolicy.toolResultFraction : conversationContextPolicy.maximumToolResultBytes) / count));
 }
 
 export function nextOptionalContextFraction(current: number): number | undefined {

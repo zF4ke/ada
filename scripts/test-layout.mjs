@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { verifyModelPicker } from './verify-model-picker.mjs';
 import { verifyUiPolish } from './verify-ui-polish.mjs';
 import { verifyConversationControls } from './verify-conversation-controls.mjs';
+import { verifyModelReasoning } from './verify-model-reasoning.mjs';
 
 // Use the actual renderer and native window against an unavailable-model server.
 // This isolates the two reported layout failures from external provider availability.
@@ -103,6 +104,9 @@ const server = createServer((request, response) => {
   else if (process.argv.includes('--ui-polish') && ['/v1/schedules', '/v1/schedules/reminders'].includes(path)) response.end(JSON.stringify({ items: [], nextCursor: null, reminders: [], nextReminderCursor: null }));
   else if (path === '/v1/conversation/context') response.end(JSON.stringify({ model: modelState.configuration.selected, contextTokens: 32000, outputReserve: 4096, inputBudget: 24000,
     request: { id: 'fixture-context', commandId: noteId, status: 'finished', inputTokens: 900, counting: 'reported', historySources: 1, followUpSources: 0, omitted: false } }));
+  else if (path === '/v1/conversation/progress') response.end(JSON.stringify(conversation.handling.filter(item => item.status === 'interpreting').map(item => ({
+    commandId: item.commandId, phase: 'retrieving', toolName: 'search_knowledge', attemptNumber: 2,
+    startedAt: new Date(Date.now() - 20000).toISOString(), updatedAt: new Date().toISOString() }))));
   else if (path === '/v1/conversation') response.end(JSON.stringify(conversation));
   else if (path === '/v1/conversation/page') {
     let body = ''; request.on('data', chunk => { body += chunk; });
@@ -303,6 +307,14 @@ try {
     await audit(page, 'conversation-controls');
     assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), [], 'Accessibility violations; see tmp/desktop/accessibility.json');
     console.log('Native conversation Stop, context, dismissed history and flat retry passed.');
+  } else if (process.argv.includes('--model-reasoning')) {
+    modelsAvailable = true;
+    modelState.catalog.push({ id: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', observedAt: new Date().toISOString(), modalities: ['text'],
+      reasoning: { supportedEfforts: ['low', 'high', 'max'] }, intelligence: null,
+      endpoints: [{ provider: 'fixture', name: 'Fixture', contextLength: 1048576, parameters: ['tools', 'reasoning', 'reasoning_effort'],
+        price: { input: .0000001, output: .0000002, baseFree: false, other: {} } }] });
+    await verifyModelReasoning({ page, modelState, audit });
+    assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), [], 'Accessibility violations; see tmp/desktop/accessibility.json');
   } else if (process.argv.includes('--model-picker')) {
     modelsAvailable = true;
     modelState.catalog.push({ id: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', observedAt: new Date().toISOString(), modalities: ['text'], endpoints: [], intelligence: null,

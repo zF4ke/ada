@@ -41,15 +41,18 @@ export type LocalModelDiscovery = { models: string[]; details?: LocalModelInfo[]
 export type ZenPolicy = { revision: string; text: string; observedAt: string; source: string };
 export const embeddingCandidate = 'openai/text-embedding-3-small';
 export type Price = { input: number | null; output: number | null; baseFree: boolean; other: Record<string, number | null> };
-export type ModelEndpoint = { provider: string; name: string; price: Price; parameters: string[]; contextLength: number };
+export type ModelEndpoint = { provider: string; name: string; price: Price; parameters: string[]; contextLength: number; maxOutputTokens?: number };
 export type IntelligenceScore = { value: number; benchmark: string; version: string | null; reasoning: string | null; modelRevision: string; source: string; observedAt: string };
 export type ModelMetadata = {
   id: string; name: string; observedAt: string; modalities: string[]; endpoints: ModelEndpoint[];
   intelligence: IntelligenceScore | null; error?: string;
+  reasoning?: { supportedEfforts: string[] | null };
   errorCode?: 'model_unavailable' | 'route_unavailable';
   router?: { kind: 'free-models'; price: Price; parameters: string[] };
 };
-export type ModelRoute = { model: string; providers: string[]; charging: 'free' | 'paid' | 'subscription' | 'local'; effort?: CodexEffort; routing?: 'free-models' };
+export const modelReasoningEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type ModelReasoningEffort = typeof modelReasoningEfforts[number];
+export type ModelRoute = { model: string; providers: string[]; charging: 'free' | 'paid' | 'subscription' | 'local'; effort?: CodexEffort; reasoningEffort?: ModelReasoningEffort; routing?: 'free-models' };
 export type ModelConfiguration = {
   version: 1;
   selected: string;
@@ -69,6 +72,7 @@ export type ModelAttempt = {
   status: 'running' | 'complete' | 'limited' | 'refused' | 'failed' | 'interrupted';
   text: string; usage: ModelUsage; error?: string; continuation?: Record<string, unknown>;
   finishReason?: string; nativeFinishReason?: string;
+  progress?: { phase: 'waiting' | 'reasoning' | 'responding' | 'tool-proposal'; updatedAt: string };
   accountingPending?: boolean;
   accounting?: { attempts: number; nextLookupAt: string; error?: string; conflict?: boolean; confirmations?: number };
   failure?: { code: string; retryable: boolean; retryAfterMs?: number; toolFailure?: ToolFailure };

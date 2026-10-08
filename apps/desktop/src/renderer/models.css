@@ -111,8 +111,8 @@
 .embedding-problems { border-color: #efb5a326 !important; }
 .embedding-problems .nested-setting-title > .ui-icon { color: var(--text-danger); }
 .embedding-problem-list { padding-left: 10px; border-left: 1px solid #f4aaa42b; }
-.embedding-advanced .select-trigger { border-color: #d7e5e21c; background: #111619; }
-.embedding-advanced .select-trigger:hover:enabled, .embedding-advanced .select-trigger[data-state=open] { background: #161d20; }
+.embedding-advanced .select-trigger { border-color: var(--border-menu); background: var(--surface-field); }
+.embedding-advanced .select-trigger:hover:enabled, .embedding-advanced .select-trigger[data-state=open] { background: var(--control-hover); }
 .embedding-rebuild { margin-top: var(--space-4) !important; }
 .embedding-settings .inline-notice { margin: 12px 0; }
 @media (max-width: 500px) {

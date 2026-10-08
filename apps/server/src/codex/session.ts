@@ -4,6 +4,7 @@ import type { CodexEffort } from '../../../../packages/protocol/src/models.ts';
 import type { ToolSchema } from '../models/request.ts';
 import Ajv from 'ajv';
 import { codexErrorCode } from './errors.ts';
+import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
 export type CodexInput = { type: 'text'; text: string } | { type: 'image'; url: string; detail?: 'auto' | 'low' | 'high' } | { type: 'localImage'; path: string; detail?: 'auto' | 'low' | 'high' };
 
 // These are per-thread overrides; Ada never edits the owner's Codex settings.
@@ -66,12 +67,16 @@ export class CodexSession {
       }
     }
     if (method === 'thread/compacted') this.compacted = true;
+    if (method.startsWith('item/reasoning/')) this.progress?.('reasoning');
     if (method === 'item/agentMessage/delta' && typeof params.itemId === 'string' && typeof params.delta === 'string') {
+      this.progress?.('responding');
       this.texts.set(params.itemId, (this.texts.get(params.itemId) ?? '') + params.delta);
     }
     if (method === 'item/started' || method === 'item/completed') {
       const item = record(params.item);
       if (typeof item.type === 'string') this.itemTypes.add(item.type);
+      if (item.type === 'reasoning') this.progress?.('reasoning');
+      if (item.type === 'dynamicToolCall') this.progress?.('tool-proposal');
       if (item.type === 'contextCompaction') this.compacted = true;
       if (item.type === 'agentMessage' && typeof item.id === 'string' && typeof item.text === 'string') this.texts.set(item.id, item.text);
     }
@@ -88,7 +93,7 @@ export class CodexSession {
       if (turn.id === this.activeTurn) this.waiter?.resolve(result);
     }
   };
-  constructor(private readonly client: CodexClient, private readonly model = requestedCodexModel) {
+  constructor(private readonly client: CodexClient, private readonly model = requestedCodexModel, private readonly progress?: (phase: NonNullable<ModelAttempt['progress']>['phase']) => void) {
     client.on('notification', this.notification); client.on('disconnect', this.onDisconnect);
   }
   start(cwd: string, instructions: string, tools: ToolSchema[], handler: ToolHandler, ephemeral = false) { return this.open(cwd, instructions, tools, handler, undefined, ephemeral); }
@@ -105,6 +110,7 @@ export class CodexSession {
     const validators = new Map(tools.map(tool => [tool.function.name, new Ajv({ strict: false }).compile(tool.function.parameters)]));
     this.client.onRequest(async (method, params) => {
       if (this.closed || method !== 'item/tool/call' || params.threadId !== this.threadId || typeof params.turnId !== 'string' || typeof params.callId !== 'string' || typeof params.tool !== 'string' || params.namespace || params.turnId !== this.activeTurn) throw new Error('Unowned Codex request.');
+      this.progress?.('tool-proposal');
       const validate = validators.get(params.tool), args = record(params.arguments);
       if (!validate || !validate(args)) return { contentItems: [{ type: 'inputText', text: 'The tool request did not match an available tool.' }], success: false };
       const key = `${params.turnId}:${params.callId}`, fingerprint = JSON.stringify({ name: params.tool, args });

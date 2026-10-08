@@ -118,6 +118,7 @@ async function main() {
   ipcMain.handle('ada:retry-input', (event, id: string) => { guard(event); return conversation.retryInput(id); });
   ipcMain.handle('ada:stop-input', (event, id: string) => { guard(event); return conversation.stopInput(id); });
   ipcMain.handle('ada:conversation-context', event => { guard(event); return conversation.conversationContext(); });
+  ipcMain.handle('ada:conversation-progress', event => { guard(event); return conversation.conversationProgress(); });
   ipcMain.handle('ada:dismissed-conversation', (event, before?: number) => { guard(event); return conversation.dismissedConversation(before); });
   ipcMain.handle('ada:inspect-input', (event, id: string) => { guard(event); return conversation.inspectInput(id); });
   ipcMain.handle('ada:knowledge-neighborhood', (event, id: string, revision?: string, after?: number) => { guard(event); return conversation.knowledgeNeighborhood(id, revision, after); });

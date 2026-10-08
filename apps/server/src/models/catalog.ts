@@ -19,17 +19,20 @@ export function isFree(endpoint: ModelEndpoint) {
 }
 export function parseMetadata(id: string, catalog: unknown, endpointData: unknown, now = new Date().toISOString()): ModelMetadata {
   const model = object(catalog), detail = object(endpointData), architecture = object(model.architecture);
+  const reasoning = model.reasoning && typeof model.reasoning === 'object' ? object(model.reasoning) : undefined;
   const endpoints = (Array.isArray(detail.endpoints) ? detail.endpoints : []).filter(value => Number(object(value).status ?? 0) >= 0).map(value => {
     const endpoint = object(value);
     if (typeof endpoint.tag !== 'string' || !endpoint.tag) throw new ModelError('metadata_invalid', 'Provider identity is missing.');
     return { provider: endpoint.tag, name: String(endpoint.name ?? endpoint.tag), price: parsePrice(endpoint.pricing),
-      parameters: strings(endpoint.supported_parameters), contextLength: number(endpoint.context_length) ?? 0 };
+      parameters: strings(endpoint.supported_parameters), contextLength: number(endpoint.context_length) ?? 0,
+      ...(Number.isSafeInteger(endpoint.max_completion_tokens) && Number(endpoint.max_completion_tokens) > 0 ? { maxOutputTokens: Number(endpoint.max_completion_tokens) } : {}) };
   });
   // Missing benchmark version/reasoning stays unknown; it is not inferred from a related model.
   const benchmarks = model.benchmarks ? object(model.benchmarks) : {};
   const aa = benchmarks.artificial_analysis ? object(benchmarks.artificial_analysis) : {};
   const score = number(aa.intelligence_index);
   return { id, name: String(model.name ?? id), observedAt: now, modalities: strings(architecture.input_modalities), endpoints,
+    ...(reasoning && (reasoning.supported_efforts === null || Array.isArray(reasoning.supported_efforts)) ? { reasoning: { supportedEfforts: reasoning.supported_efforts === null ? null : strings(reasoning.supported_efforts) } } : {}),
     intelligence: score === null ? null : { value: score, benchmark: 'Artificial Analysis Intelligence Index via OpenRouter',
       version: typeof aa.version === 'string' ? aa.version : null, reasoning: typeof aa.reasoning === 'string' ? aa.reasoning : null,
       modelRevision: String(model.canonical_slug ?? id), source: `${api}/models`, observedAt: now } };

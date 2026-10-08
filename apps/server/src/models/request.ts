@@ -1,6 +1,8 @@
 import Ajv from 'ajv';
 import { ModelError, object } from './json.ts';
 import { leadingModelInstructions } from './message-instructions.ts';
+import type { ModelGeneration } from './generation-policy.ts';
+import { modelReasoningEfforts, type ModelReasoningEffort } from '../../../../packages/protocol/src/models.ts';
 
 export type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string; detail?: 'auto' | 'low' | 'high' } };
 export type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
@@ -22,6 +24,13 @@ function contentPart(value: unknown): ContentPart {
 
 export function parseModelRequest(raw: unknown) {
   const input = object(raw);
+  let generation: ModelGeneration | undefined;
+  if (input.generation !== undefined) {
+    const value = object(input.generation);
+    if (value.maxOutputTokens !== undefined && (!Number.isSafeInteger(value.maxOutputTokens) || Number(value.maxOutputTokens) < 1) ||
+        value.reasoningEffort !== undefined && !modelReasoningEfforts.includes(value.reasoningEffort as ModelReasoningEffort)) throw invalid();
+    generation = { ...(value.maxOutputTokens !== undefined ? { maxOutputTokens: Number(value.maxOutputTokens) } : {}), ...(value.reasoningEffort ? { reasoningEffort: value.reasoningEffort as ModelReasoningEffort } : {}) };
+  }
   if (input.sessionId !== undefined && (typeof input.sessionId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(input.sessionId))) throw invalid();
   if (input.toolChoice !== undefined && input.toolChoice !== 'required') throw invalid();
   if (typeof input.id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(input.id) ||
@@ -82,5 +91,5 @@ export function parseModelRequest(raw: unknown) {
   });
   if (input.toolChoice === 'required' && !tools.length) throw invalid();
   return { id: input.id, model: input.model, messages: leadingModelInstructions(messages), tools, ...(typeof input.sessionId === 'string' ? { sessionId: input.sessionId } : {}),
-    ...(input.toolChoice === 'required' ? { toolChoice: 'required' as const } : {}) };
+    ...(input.toolChoice === 'required' ? { toolChoice: 'required' as const } : {}), ...(generation ? { generation } : {}) };
 }

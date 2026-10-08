@@ -1,7 +1,10 @@
 import { ModelError } from './json.ts';
 
+export const streamPolicy = { idleTimeoutMs: 120_000, maximumFrameCharacters: 4_000_000 } as const;
+
 /** Incremental UTF-8 and SSE framing, including CRLF, comments and multiline data. */
-export async function* readSse(body: ReadableStream<Uint8Array>, signal?: AbortSignal): AsyncGenerator<string> {
+export async function* readSse(body: ReadableStream<Uint8Array>, signal?: AbortSignal,
+  policy: { idleTimeoutMs: number } = streamPolicy): AsyncGenerator<string> {
   const reader = body.getReader();
   const cancel = () => { void reader.cancel().catch(() => undefined); };
   signal?.addEventListener('abort', cancel, { once: true });
@@ -10,12 +13,15 @@ export async function* readSse(body: ReadableStream<Uint8Array>, signal?: AbortS
   try {
     for (;;) {
       signal?.throwIfAborted();
-      const chunk = await reader.read();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const chunk = await Promise.race([reader.read(), new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new ModelError('stream_idle', 'The provider stopped sending response data. Your input and completed tool results are retained.', true)), policy.idleTimeoutMs);
+      })]).finally(() => clearTimeout(timer));
       signal?.throwIfAborted();
       buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
       // EOF proves a pending CR is a complete line ending, not half a CRLF.
       if (chunk.done && buffer.endsWith('\r')) buffer += '\n';
-      if (buffer.length > 4_000_000) throw new ModelError('invalid_stream', 'Provider frame exceeded the transport limit.');
+      if (buffer.length > streamPolicy.maximumFrameCharacters) throw new ModelError('invalid_stream', 'Provider frame exceeded the transport limit.');
       let end: number;
       while ((end = buffer.search(/[\r\n]/)) !== -1) {
         // A CR at the edge may be the first half of CRLF.
@@ -26,7 +32,7 @@ export async function* readSse(body: ReadableStream<Uint8Array>, signal?: AbortS
         if (line === '') { if (data.length) yield data.join('\n'); data = []; frameSize = 0; }
         else if (line.startsWith('data:')) {
           frameSize += line.length;
-          if (frameSize > 4_000_000) throw new ModelError('invalid_stream', 'Provider frame exceeded the transport limit.');
+          if (frameSize > streamPolicy.maximumFrameCharacters) throw new ModelError('invalid_stream', 'Provider frame exceeded the transport limit.');
           data.push(line.slice(5).replace(/^ /, ''));
         }
       }

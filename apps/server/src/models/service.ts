@@ -17,6 +17,8 @@ import { AccountingReconciler } from './accounting.ts';
 import { supportsAccounting } from './accounting-store.ts';
 import type { ModelContextLimits } from './context-limits.ts';
 import { admitFreeRouter } from './free-router.ts';
+import { routeGeneration } from './generation-policy.ts';
+import { AttemptProgress } from './attempt-progress.ts';
 
 export { defaultConfiguration, validateConfiguration } from './configuration.ts';
 import { defaultConfiguration, validateConfiguration, retainLocalModelSettings } from './configuration.ts';
@@ -113,7 +115,10 @@ export class ModelService extends EventEmitter {
       return current ? { contextLength: current.contextLength, maxOutputTokens: current.maxOutputTokens } : {};
     }
     const contextLength = await this.contextWindow(model);
-    return { contextLength };
+    const route = this.configuration.routes.find(route => route.model === model);
+    const endpoints = this.state().catalog.find(entry => entry.id === model)?.endpoints.filter(endpoint => route?.providers.includes(endpoint.provider));
+    const outputLimits = endpoints?.flatMap(endpoint => endpoint.maxOutputTokens ? [endpoint.maxOutputTokens] : []) ?? [];
+    return { contextLength, ...(outputLimits.length ? { maxOutputTokens: Math.min(...outputLimits) } : {}) };
   }
   configure(raw: unknown) { return this.changeConfiguration(() => this.configureNow(raw)); }
   previewConfigurationRestore(raw: unknown) {
@@ -139,6 +144,7 @@ export class ModelService extends EventEmitter {
       if (!metadata || metadata.error || route.providers.some(provider => !metadata.endpoints.some(endpoint => endpoint.provider === provider && (route.charging !== 'free' || isFree(endpoint))))) {
         throw new ModelError('metadata_unavailable', 'Refresh model information before changing its route.');
       }
+      routeGeneration(undefined, metadata, route);
     }
     if (configuration.zenPolicy !== this.configuration.zenPolicy && configuration.zenPolicy !== undefined) {
       await this.zen.catalog.admit(configuration.zenPolicy, { tools: false, images: false });
@@ -181,7 +187,7 @@ export class ModelService extends EventEmitter {
     if (this.storageFailed) throw new ModelError('storage_unavailable', 'Model attempt storage is unavailable. Restart Ada after checking local storage.');
     const input = parseModelRequest(raw);
     const { messages, tools } = input;
-    const fingerprint = createHash('sha256').update(JSON.stringify({ model: input.model, messages, tools: tools ?? [], ...(input.sessionId ? { sessionId: input.sessionId } : {}), ...(input.toolChoice ? { toolChoice: input.toolChoice } : {}) })).digest('hex');
+    const fingerprint = createHash('sha256').update(JSON.stringify({ model: input.model, messages, tools: tools ?? [], ...(input.sessionId ? { sessionId: input.sessionId } : {}), ...(input.toolChoice ? { toolChoice: input.toolChoice } : {}), ...(input.generation ? { generation: input.generation } : {}) })).digest('hex');
     const previous = await this.persistence.modelAttempt(input.id);
     if (previous) return (await this.persistence.beginModelAttempt(previous, fingerprint)).attempt;
     signal.throwIfAborted();
@@ -202,11 +208,13 @@ export class ModelService extends EventEmitter {
     const provider = usingLocal || usingZen || usingCodex || usingCli ? {} : await this.catalog.admit(configuration, input.model, capabilities);
     signal.throwIfAborted();
     const metadata = (usingLocal ? localMetadata(configuration.local) : undefined) ?? codexMetadata ?? cliMetadata ?? evidence?.metadata ?? this.catalog.read().find(model => model.id === input.model)!;
+    const generation = usingLocal || usingCodex || usingCli ? input.generation : routeGeneration(input.generation, metadata, route);
     const { attempt, created } = await this.persistence.beginModelAttempt({ id: input.id, model: input.model, startedAt: new Date().toISOString(), status: 'running', text: '', usage: { ...unknownUsage(), ...(usingCodex ? { billing: 'subscription' as const } : {}) }, route: { configuration: route, metadata, ...(usingLocal ? { local: configuration.local } : {}), ...(evidence ? { policy: evidence.policy } : {}) } }, fingerprint);
     if (!created) return attempt;
+    attempt.progress = { phase: 'waiting', updatedAt: attempt.startedAt };
     const controller = new AbortController();
     const combined = AbortSignal.any([signal, controller.signal]);
-    const events = usingLocal ? this.local.chat(configuration.local!, { messages, tools, toolChoice: input.toolChoice }, combined) : usingCodex ? this.codex.adapter.chat({ model: codexModelName(input.model), effort: route.effort ?? 'medium', messages, tools, toolChoice: input.toolChoice }, combined) : usingCli ? this.cli.chat({ model: input.model, messages, tools }, key, combined) : usingZen ? this.zen.adapter.chat({ model: input.model, messages, tools, attemptId: input.id, sessionId: input.sessionId ?? input.id }, key, combined) : this.adapter.chat({ model: input.model, messages, tools, provider, toolChoice: input.toolChoice }, key, combined);
+    const events = usingLocal ? this.local.chat(configuration.local!, { messages, tools, toolChoice: input.toolChoice, generation: input.generation }, combined) : usingCodex ? this.codex.adapter.chat({ model: codexModelName(input.model), effort: route.effort ?? 'medium', messages, tools, toolChoice: input.toolChoice }, combined) : usingCli ? this.cli.chat({ model: input.model, messages, tools }, key, combined) : usingZen ? this.zen.adapter.chat({ model: input.model, messages, tools, attemptId: input.id, sessionId: input.sessionId ?? input.id, generation }, key, combined) : this.adapter.chat({ model: input.model, messages, tools, provider, toolChoice: input.toolChoice, generation }, key, combined);
     const done = this.run(attempt, events, combined, usingZen)
       .catch(() => { this.storageFailed = true; })
       .finally(() => this.active.delete(attempt.id));
@@ -214,6 +222,7 @@ export class ModelService extends EventEmitter {
     return attempt;
   }
   private async run(attempt: ModelAttempt, events: AsyncGenerator<ModelStreamEvent>, signal: AbortSignal, usingZen: boolean) {
+    const progress = new AttemptProgress(attempt);
     try {
       signal.throwIfAborted();
       if (usingZen && attempt.route?.policy?.revision !== this.configuration.zenPolicy) throw new ModelError('data_policy', 'Zen data use changed before dispatch.');
@@ -247,7 +256,7 @@ export class ModelService extends EventEmitter {
           attempt.accountingPending = supportsAccounting(attempt);
           if (event.status === 'complete' && attempt.text) this.verified.add(attempt.model);
         }
-        await this.persistence.saveModelAttempt(attempt); this.emit('attempt', structuredClone(attempt));
+        if (progress.observe(event)) { await this.persistence.saveModelAttempt(attempt); this.emit('attempt', structuredClone(attempt)); }
       }
     } catch (error) {
       attempt.status = signal.aborted ? 'interrupted' : 'failed';

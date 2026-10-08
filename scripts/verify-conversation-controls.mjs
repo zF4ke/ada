@@ -11,6 +11,9 @@ export async function verifyConversationControls(page, { conversation, eventClie
   };
   publish({ status: 'interpreting', stopped: undefined, error: undefined });
   await page.locator('.thinking-row').first().waitFor();
+  await page.locator('.thinking-row').first().getByText('Reading memory', { exact: true }).waitFor();
+  await page.locator('.thinking-row .reply-elapsed').first().waitFor();
+  await page.screenshot({ path: `${directory}/reply-progress.png` });
   await page.locator('.thinking-row').first().getByRole('button', { name: 'Stop reply' }).click();
   await page.getByText('Reply stopped', { exact: true }).waitFor();
   assert.equal(conversation.handling[0].stopped, true);

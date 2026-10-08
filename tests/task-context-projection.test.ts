@@ -5,6 +5,18 @@ import { fitTaskContext, smallerTaskContextFraction } from '../apps/server/src/w
 import { conversationInputBytes } from '../apps/server/src/models/context-budget.ts';
 import type { ChatMessage } from '../apps/server/src/models/request.ts';
 
+for (const contextLength of [undefined, 1048576]) test(`automatic review working context stays bounded independent of capacity: ${contextLength}`, () => {
+  const goal = 'Review the eight original source records.';
+  const request = { messages: [{ role: 'user' as const, content: goal }, { role: 'user' as const, content: JSON.stringify({
+    clock: { now: 'fixture' }, originalRequest: { text: goal }, knowledge: { candidates: Array.from({ length: 12 }, (_, index) => ({
+      recordId: `source-${index}`, revisionId: `revision-${index}`, kind: 'source', content: { kind: 'source', text: 'Original evidence. '.repeat(5000) } })) } }) }], tools: [] };
+  const original = JSON.stringify(request), projected = fitTaskContext(request, { contextLength, maxOutputTokens: 16384 }, 1, undefined, 32 * 1024);
+  assert.ok(Buffer.byteLength(JSON.stringify(projected)) <= 64 * 1024);
+  assert.equal(projected.messages[0]!.content, goal);
+  assert.deepEqual(JSON.parse(projected.messages[1]!.content as string).originalRequest, { text: goal });
+  assert.equal(JSON.stringify(request), original);
+});
+
 test('large tool evidence gets an exact durable receipt without mutating native groups', () => {
   const operationId = randomUUID();
   const call: ChatMessage = { role: 'assistant', content: null, reasoning: 'Keep native reasoning.', local: { baseUrl: 'http://127.0.0.1:1234/v1', model: 'fixture' },

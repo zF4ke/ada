@@ -1,7 +1,7 @@
 import type { parseModelRequest } from '../models/request.ts';
 import { boundConversationContext } from './context.ts';
 import { boundedInterpreterToolResult } from './tool-result.ts';
-import { bootstrapKnowledgeBytes, nextOptionalContextFraction } from '../models/context-budget.ts';
+import { bootstrapKnowledgeBytes, nextOptionalContextFraction, conversationContextPolicy, interpreterToolResultBytes } from '../models/context-budget.ts';
 
 type Request = ReturnType<typeof parseModelRequest>;
 function bootstrap(request: Request) {
@@ -17,11 +17,20 @@ function bootstrap(request: Request) {
 export function fitInterpretationContext(request: Request, window: number | undefined, output: number): Request {
   const context = bootstrap(request);
   const fraction = context?.value.contextBudget?.optionalFraction ?? 1;
-  if (window && request.model === 'local/model' && context?.value.knowledge) {
-    context.value.knowledge = boundedInterpreterToolResult('search_knowledge', context.value.knowledge, bootstrapKnowledgeBytes(window));
+  if (context?.value.knowledge) {
+    context.value.knowledge = boundedInterpreterToolResult('search_knowledge', context.value.knowledge,
+      window ? bootstrapKnowledgeBytes(window) : conversationContextPolicy.maximumBootstrapKnowledgeBytes);
     request = { ...request, messages: request.messages.map((message, index) => index === context.index ? { ...message, content: JSON.stringify(context.value) } : message) };
   }
-  return boundConversationContext(request, window, output, { optionalFraction: fraction });
+  const calls = new Map(request.messages.flatMap(message => message.tool_calls?.map(call => [call.id, call.function.name] as const) ?? []));
+  request = { ...request, messages: request.messages.map(message => {
+    const name = message.tool_call_id && calls.get(message.tool_call_id);
+    if (message.role !== 'tool' || !name || typeof message.content !== 'string') return message;
+    try { return { ...message, content: JSON.stringify(boundedInterpreterToolResult(name, JSON.parse(message.content), interpreterToolResultBytes(window, 1))) }; }
+    catch (error) { if (error instanceof SyntaxError) return message; throw error; }
+  }) };
+  return boundConversationContext(request, window, output, { optionalFraction: fraction,
+    preferredInputTokens: conversationContextPolicy.preferredInputTokens });
 }
 
 /** Context rejection permits two smaller inference requests, without replaying tools. */

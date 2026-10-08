@@ -83,6 +83,8 @@ if(m.method==='thread/start') {
 if(m.method==='turn/start') {
  global.start=m;
  send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}});
+ send({method:'item/reasoning/textDelta',params:{threadId:'thread',turnId:'foreign-turn',delta:'stale private text'}});
+ send({method:'item/reasoning/textDelta',params:{threadId:'thread',turnId:'turn',delta:'private text'}});
  send({id:1,method:'item/tool/call',params:{threadId:'thread',turnId:'foreign-turn',callId:'foreign',tool:'probe',arguments:{value:'no'}}});
  send({id:2,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'invalid',tool:'probe',arguments:{value:123}}});
  send({id:3,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'same',tool:'probe',arguments:{value:'yes'}}});
@@ -96,13 +98,15 @@ if(m.id===4 && m.result) {
  reply(global.start,{turn:{id:'turn'}});
 }
 `);
-  const session = new CodexSession(f.client); let calls = 0;
+  const phases: string[] = [];
+  const session = new CodexSession(f.client, 'gpt-6-astra', phase => phases.push(phase)); let calls = 0;
   try {
     await f.client.initialize();
     await session.start(f.directory, 'Fixture instructions.', [{ type: 'function', function: { name: 'probe', description: 'Fixture', parameters: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false } } }], async () => { calls++; return { ok: true }; });
     const result = await session.run('Fixture request.');
     assert.equal(calls, 1); assert.equal(result.text, 'done'); assert.equal(result.usage.totalTokens, 11);
     assert.equal(result.usage.cost, null); assert.equal(result.status, 'completed');
+    assert.deepEqual(phases, ['reasoning', 'tool-proposal', 'tool-proposal', 'tool-proposal']);
   } finally { await session.close(); await f.close(); }
 });
 

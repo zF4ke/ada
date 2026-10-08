@@ -31,6 +31,8 @@ import { selfChangeToolNames } from '../self-change/tools.ts';
 import { contextHistoryForModel, knowledgeForModel, knowledgeToolResultForModel } from '../knowledge/presentation.ts';
 import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
 import { retryableFailure, modelRetryDelay, unclassifiedConnectionFailure, restartedInference } from '../models/retry.ts';
+import { waitForModelAttempt } from '../models/wait.ts';
+import { memoryReviewContextPolicy } from '../models/context-budget.ts';
 
 type Continuation = {
   reviewRoute?: ReviewRouteBinding;
@@ -352,7 +354,9 @@ export class WorkCoordinator extends EventEmitter {
     const contextTools = knowledgeToolsForOffer(offer);
     const offeredTools = current ? [...workTools, ...contextTools, knowledgeWriteTool, consolidationTool, ...(task.purpose === 'memory-review' ? [memoryInsightTool] : []), ...delegationTools] : [...contextTools, ...workTools.filter(tool => tool.function.name === 'read_task_history')];
     const tools = task.purpose === 'memory-review' ? offeredTools.filter(tool => memoryReviewAdapters.has(tool.function.name)) : offeredTools;
-    const limits = await this.models.contextLimits?.(task.model);
+    const capacity = await this.models.contextLimits?.(task.model);
+    const preferredInputTokens = task.purpose === 'memory-review' ? memoryReviewContextPolicy.preferredInputTokens : undefined;
+    const limits = capacity;
     const window = limits?.contextLength ?? await this.models.contextWindow?.(task.model);
     const configuration = this.models.state?.().configuration;
     const measurementScope = { model: task.model, route: configuration?.routes.find(route => route.model === task.model),
@@ -362,7 +366,7 @@ export class WorkCoordinator extends EventEmitter {
     if (compact) messages[0] = { ...messages[0]!, content: `${messages[0]!.content}\n${handoffInstructions}` };
     const fullRequest = { model: task.model, messages, tools: compact ? [compactContextTool] : tools, sessionId: task.id, toolChoice: 'required' as const };
     let request: typeof fullRequest;
-    try { request = fitTaskContext(fullRequest, limits, state.contextFraction, messageRatio); }
+    try { request = fitTaskContext(fullRequest, limits, state.contextFraction, messageRatio, preferredInputTokens); }
     catch (error) {
       if (!(error instanceof ModelError) || error.code !== 'input_limit') throw error;
       await this.advance(claim, 'waiting', { ...state, blocked: true }, error.message); return;
@@ -412,11 +416,7 @@ export class WorkCoordinator extends EventEmitter {
       }
       try {
         await this.persistence.work('markSent', claim, attempt.id); signal.throwIfAborted();
-        result = await this.models.invoke({ ...admittedRequest, id: attempt.id }, signal);
-        while (result.status === 'running') {
-          await delay(30, undefined, { signal }); // Poll committed attempt state; no additional model call.
-          result = await this.models.attempt(attempt.id) ?? result;
-        }
+        result = await waitForModelAttempt(this.models, await this.models.invoke({ ...admittedRequest, id: attempt.id }, signal), signal);
       } catch (error) {
         result = { id: attempt.id, model: task.model, startedAt: attempt.admittedAt, endedAt: new Date().toISOString(),
           status: signal.aborted ? 'interrupted' : 'failed', text: '', usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' },
@@ -434,7 +434,7 @@ export class WorkCoordinator extends EventEmitter {
     if (result?.failure?.code === 'input_limit' && limits) {
       const fraction = smallerTaskContextFraction(state.contextFraction);
       if (fraction !== undefined) {
-        const smaller = fitTaskContext(fullRequest, limits, fraction, messageRatio);
+        const smaller = fitTaskContext(fullRequest, limits, fraction, messageRatio, preferredInputTokens);
         if (Buffer.byteLength(JSON.stringify(smaller)) < Buffer.byteLength(JSON.stringify(admittedRequest))) {
           await this.advance(claim, 'ready', { ...state, step: randomUUID(), contextFraction: fraction }); return;
         }

@@ -1,13 +1,15 @@
 import Ajv from 'ajv';
+import { toolSchemaIssues } from './tool-schema-issues.ts';
 import type { ModelUsage } from '../../../../packages/protocol/src/models.ts';
 import { ModelError, ToolProposalError, number, object } from './json.ts';
 import type { ChatMessage, ToolSchema } from './request.ts';
 import { readSse } from './sse.ts';
 import { unknownUsage, type ModelStreamEvent } from './stream.ts';
+import type { ModelGeneration } from './generation-policy.ts';
 
 type Item = Record<string, unknown>;
 type StreamedItem = { id: string; type: unknown; name?: unknown; callId?: unknown; arguments: string; done?: Item };
-type Request = { model: string; messages: ChatMessage[]; tools?: ToolSchema[]; attemptId: string; sessionId: string };
+type Request = { model: string; messages: ChatMessage[]; tools?: ToolSchema[]; attemptId: string; sessionId: string; generation?: ModelGeneration };
 const invalid = (message: string) => new ModelError('invalid_stream', message);
 const text = (value: unknown): string => { if (typeof value !== 'string') throw invalid('Zen returned invalid response text.'); return value; };
 
@@ -101,6 +103,7 @@ export class Zen {
       method: 'POST', redirect: 'error', signal,
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'User-Agent': 'Ada/0.1', 'x-opencode-client': 'ada', 'x-opencode-request': request.attemptId, 'x-opencode-session': request.sessionId },
       body: JSON.stringify({ model: request.model, stream: true, store: false, input,
+        ...(request.generation ? { max_output_tokens: request.generation.maxOutputTokens } : {}),
         ...(request.tools?.length ? { tools: request.tools.map(tool => ({ type: 'function', ...tool.function })) } : {}) }),
     }).catch(error => { if (signal.aborted) throw error; throw new ModelError('connection_lost', 'Zen could not connect. Ada will retry.', true); });
     if (!response.ok) throw await httpError(response);
@@ -155,10 +158,13 @@ export class Zen {
           if (current?.done && JSON.stringify(current.done) !== JSON.stringify(item)) throw invalid('Zen changed a completed item.');
           if (kind.endsWith('.done') && current?.arguments && current.arguments !== item.arguments) throw invalid('Zen changed streamed tool arguments.');
           items.set(Number(index), { id: String(item.id), type: item.type, name: item.name, callId: item.call_id, arguments: current?.arguments ?? '', ...(kind.endsWith('.done') ? { done: item } : {}) });
+          if (item.type === 'reasoning') yield { kind: 'progress', phase: 'reasoning' };
+          if (item.type === 'function_call') yield { kind: 'progress', phase: 'tool-proposal' };
         } else if (kind === 'response.function_call_arguments.delta') {
           const item = items.get(Number(frame.output_index));
           if (!item || item.id !== frame.item_id || item.type !== 'function_call' || item.done) throw invalid('Zen sent arguments for an unknown or completed call.');
           item.arguments += text(frame.delta);
+          yield { kind: 'progress', phase: 'tool-proposal' };
           if (item.arguments.length > 4_000_000) throw invalid('Tool arguments exceeded the transport limit.');
         } else if (kind === 'response.output_text.delta') {
           const item = items.get(Number(frame.output_index));
@@ -187,7 +193,7 @@ export class Zen {
       if (item.status !== 'completed' || callIds.has(call)) throw new ToolProposalError({ kind: 'identity', tool, issues: [] });
       if (!validate) throw new ToolProposalError({ kind: 'unknown_tool', tool, issues: [] });
       if (!validate(args)) throw new ToolProposalError({ kind: 'schema', tool,
-        issues: (validate.errors ?? []).slice(0, 16).map(error => ({ path: error.instancePath.slice(0, 512), schema: error.schemaPath.slice(0, 512), keyword: error.keyword, message: (error.message ?? 'Schema mismatch.').slice(0, 512) })) });
+        issues: toolSchemaIssues(validate.errors, validate.schema, args) });
       callIds.add(call); tools.push({ id: call, name: String(item.name), arguments: args });
     }
     const limited = terminalType === 'response.incomplete';

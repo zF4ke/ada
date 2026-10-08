@@ -8,6 +8,7 @@ import { chatCompletions } from './chat-completions.ts';
 import { localResponseError, localStreamError } from './local-error.ts';
 import type { ChatMessage, ToolSchema } from './request.ts';
 import type { ModelStreamEvent } from './stream.ts';
+import type { ModelGeneration } from './generation-policy.ts';
 
 
 export function validateLocalConfiguration(raw: unknown): LocalModelConfiguration {
@@ -40,7 +41,7 @@ export class LocalModels {
   }
   inspect(baseUrl: string, signal?: AbortSignal): Promise<LocalModelDiscovery> { return this.discovery.inspect(baseUrl, signal); }
   contextLength(baseUrl: string, model: string, signal?: AbortSignal) { return this.discovery.contextLength(baseUrl, model, signal); }
-  async *chat(configuration: LocalModelConfiguration, request: { messages: ChatMessage[]; tools?: ToolSchema[]; toolChoice?: 'required' }, signal: AbortSignal): AsyncGenerator<ModelStreamEvent> {
+  async *chat(configuration: LocalModelConfiguration, request: { messages: ChatMessage[]; tools?: ToolSchema[]; toolChoice?: 'required'; generation?: ModelGeneration }, signal: AbortSignal): AsyncGenerator<ModelStreamEvent> {
     const checked = validateLocalConfiguration(configuration);
     if (request.messages.some(message => message.local && (message.local.baseUrl !== checked.baseUrl || message.local.model !== checked.model))) {
       throw new ModelError('continuation_mismatch', 'Rebuild context before changing the local model or server.');
@@ -51,7 +52,7 @@ export class LocalModels {
     signal.throwIfAborted();
     const events = chatCompletions(this.transport, { ...request, messages, model: instance }, signal, {
       url: `${checked.baseUrl}/chat/completions`, headers: { 'Content-Type': 'application/json' },
-      parameters: { max_tokens: checked.maxOutputTokens, ...localGenerationParameters(checked.generationProfile) }, reasoningContent: true,
+      parameters: { max_tokens: Math.min(checked.maxOutputTokens, request.generation?.maxOutputTokens ?? Infinity), ...localGenerationParameters(checked.generationProfile) }, reasoningContent: true,
       connectionMessage: 'The local model server could not connect. Start it and check the port.',
       disconnectedMessage: 'The local model server disconnected before completion.',
       responseError: localResponseError,

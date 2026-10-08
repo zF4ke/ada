@@ -5,6 +5,7 @@ import type { KnowledgeStore } from './store.ts';
 import type { WorkStore } from '../work/store.ts';
 import { ReviewPolicy, reviewScheduling } from './review-policy.ts';
 import { revisitSeeds } from './review-revisit.ts';
+import { presentTask } from '../work/presentation.ts';
 import type { MemoryReviewConfiguration, MemoryReviewSeed } from '../../../../packages/protocol/src/memory-reviews.ts';
 
 export const memoryReviewAdapters = new Set(['model', 'select_knowledge', 'search_knowledge', 'inspect_knowledge',
@@ -50,7 +51,10 @@ export class MemoryReviewJobs {
       FROM memory_review_job j WHERE (? IS NULL OR j.rowid<?) ORDER BY j.rowid DESC LIMIT 21`).all(before ?? null, before ?? null) as
       { cursor: number; id: string; taskId: string; triggerSequence: number; seeds: string; createdAt: string }[];
     return { enabled: Boolean(cursor.enabled), sequence: cursor.sequence, policy: new ReviewPolicy(this.db).read().policy, cadence: new ReviewPolicy(this.db).cadence(Boolean(cursor.enabled)),
-      jobs: rows.slice(0, 20).map(row => ({ ...row, seeds: JSON.parse(row.seeds) as Seed[], task: this.work.task(row.taskId), budget: this.work.reviewBudget(row.taskId) ?? undefined })),
+      jobs: rows.slice(0, 20).map(row => {
+        const task = this.work.task(row.taskId);
+        return { ...row, seeds: JSON.parse(row.seeds) as Seed[], task: task ? presentTask(task) : undefined, budget: this.work.reviewBudget(row.taskId) ?? undefined };
+      }),
       nextCursor: rows.length > 20 ? rows[19]!.cursor : null };
   }
   /** Polling applies quiet-time deadlines; explicit scheduling remains available for storage fixtures. */

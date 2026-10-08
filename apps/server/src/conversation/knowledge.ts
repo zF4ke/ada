@@ -6,7 +6,8 @@ import { knowledgeProposalSchema, prepareKnowledgeChanges } from '../knowledge/c
 
 export const interpretationKnowledgeSchema = { ...knowledgeProposalSchema, minItems: 0,
   items: { ...knowledgeProposalSchema.items, properties: { ...knowledgeProposalSchema.items.properties,
-    consequenceIndex: { type: 'integer', minimum: 0, maximum: 63 },
+    consequenceIndex: { type: 'integer', minimum: 0, maximum: 63,
+      description: 'Required when content.kind is statement. The zero-based index of its note or tentative consequence in this response. Never point to a reply. The statement and consequence must cite the same source span.' },
   } },
 };
 const validate = new Ajv({ strict: true }).compile(interpretationKnowledgeSchema);

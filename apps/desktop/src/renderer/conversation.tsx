@@ -7,6 +7,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { Snapshot, LocalState } from '../../../../packages/protocol/src/index.ts';
 import { Icon, MessageRow } from './design-system/components.tsx';
 import { StopReply } from './reply-control.tsx';
+import { ReplyProgress } from './reply-progress.tsx';
 import './conversation.css';
 
 function TaskMessages({ task }: { task: Task }) {
@@ -46,7 +47,7 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
       <AnimatePresence>{!history && handling && ['pending', 'interpreting'].includes(handling.status) && <motion.li key="thinking" className="thinking-row"
         initial={{ height: reduced ? 'auto' : 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: reduced ? 'auto' : 0, opacity: 0 }}
         transition={{ duration: reduced ? 0 : .18 }}>
-        <div><span className="reply-activity" role="status"><span className="thinking-mark" aria-hidden="true"><Icon name="spark" /></span><span className="thinking-label">{handling.status === 'pending' ? 'Waiting…' : 'Thinking…'}</span></span><StopReply commandId={message.commandId} /></div>
+        <div><ReplyProgress commandId={message.commandId} pending={handling.status === 'pending'} /><StopReply commandId={message.commandId} /></div>
       </motion.li>}</AnimatePresence>
       {handling?.consequences.map((item, index) => item.kind === 'start' ? <li className="task-start-response" key={index}>
         <Icon name="tasks" /><span><small>Ada started a task</small>{item.goal}</span>

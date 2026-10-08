@@ -47,15 +47,18 @@ function knowledgeReferences(value: unknown) {
 }
 
 /** Keep native call groups and durable evidence exact; project only model-facing results. */
-export function fitTaskContext<T extends Request>(request: T, limits: ModelContextLimits | undefined, fraction = 1, messageRatio?: number): T {
-  if (!limits?.contextLength) return request;
+export function fitTaskContext<T extends Request>(request: T, limits: ModelContextLimits | undefined, fraction = 1, messageRatio?: number,
+  preferredInputTokens?: number): T {
+  if (!limits?.contextLength && !preferredInputTokens) return request;
+  const contextLength = limits?.contextLength ?? Number.POSITIVE_INFINITY;
   if (!Number.isFinite(messageRatio) || !messageRatio || messageRatio <= 0) messageRatio = undefined;
-  const output = limits.maxOutputTokens ?? modelBudgetDefaults.outputReserveTokens;
+  const output = limits?.maxOutputTokens ?? modelBudgetDefaults.outputReserveTokens;
   const fixedBytes = bytes({ ...request, messages: [] }) - 2;
   // Schemas and request options are unmeasured. Calibration cannot discount new tools.
-  const budget = messageRatio === undefined ? conversationInputBytes(limits.contextLength, output)
-    : fixedBytes + Math.max(0, (conversationInputTokens(limits.contextLength, output) - fixedBytes * conversationContextPolicy.estimatedTokensPerByte) / messageRatio);
-  if (fraction === 1 && bytes(request) <= budget) return request;
+  const budget = messageRatio === undefined ? conversationInputBytes(contextLength, output)
+    : fixedBytes + Math.max(0, (conversationInputTokens(contextLength, output) - fixedBytes * conversationContextPolicy.estimatedTokensPerByte) / messageRatio);
+  const preferredBudget = preferredInputTokens ? preferredInputTokens / conversationContextPolicy.estimatedTokensPerByte : budget;
+  if (fraction === 1 && bytes(request) <= Math.min(budget, preferredBudget)) return request;
   const fail = () => new ModelError('input_limit', 'The model context cannot fit the task goal, instructions, native calls and tool schemas. Load a larger context or choose a smaller task or model output allowance. Retained evidence has not been changed.');
   const parsed = request.messages.map(payload);
   const calls = new Map(request.messages.flatMap(message => message.tool_calls?.map(call => [call.id, call.function.name] as const) ?? []));
@@ -79,7 +82,8 @@ export function fitTaskContext<T extends Request>(request: T, limits: ModelConte
   });
   const mandatoryBytes = bytes({ ...request, messages: skeleton });
   if (mandatoryBytes > budget) throw fail();
-  const optionalBudget = Math.max(0, budget - mandatoryBytes) * fraction;
+  const workingBudget = Math.max(mandatoryBytes, Math.min(budget, preferredBudget));
+  const optionalBudget = Math.max(0, workingBudget - mandatoryBytes) * fraction;
   const previewBudget = Math.max(1, Math.floor(optionalBudget * policy.maximumPreviewFraction));
   const messages = request.messages.map((message, i) => {
     const value = parsed[i];
@@ -104,7 +108,7 @@ export function fitTaskContext<T extends Request>(request: T, limits: ModelConte
   });
   // Many small receipts can together exceed the allowance. Their full results remain durable.
   let projected = { ...request, messages };
-  if (bytes(projected) > budget) projected = { ...request, messages: skeleton };
+  if (bytes(projected) > workingBudget) projected = { ...request, messages: skeleton };
   if (bytes(projected) > budget) throw fail();
   return projected;
 }

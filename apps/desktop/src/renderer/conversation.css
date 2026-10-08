@@ -27,6 +27,7 @@
 .thinking-mark { display: grid; flex: 0 0 18px; width: 18px; height: 20px; place-items: center; color: var(--text-success); }
 .thinking-mark .ui-icon { width: 16px; height: 16px; animation: thinking-spark 2.8s ease-in-out infinite; }
 .thinking-label { color: var(--text-muted); }
+.reply-elapsed { color: var(--text-muted); font-variant-numeric: tabular-nums; opacity: .8; }
 @keyframes thinking-spark { 0%, 100% { opacity: .62; transform: rotate(-10deg) scale(.9); filter: drop-shadow(0 0 0 transparent); } 48% { opacity: 1; transform: rotate(12deg) scale(1.08); filter: drop-shadow(0 0 5px #a4e9d690); } }
 @keyframes thinking-sheen { 0%, 15% { background-position: 100% 0; } 70%, 100% { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .thinking-mark .ui-icon, .thinking-label { animation: none; } .thinking-label { background: none; -webkit-text-fill-color: currentColor; } }

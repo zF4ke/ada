@@ -35,7 +35,10 @@ export async function* readChatCompletions(body: ReadableStream<Uint8Array>, sig
       if (id && id !== frame.id) throw new ModelError('invalid_stream', 'The provider changed response identity.');
       if (!id) { id = frame.id; yield { kind: 'identity', id }; }
     }
-    if (frame.usage) yield { kind: 'usage', usage: parseUsage(frame.usage) };
+    if (frame.usage) {
+      const usage = parseUsage(frame.usage);
+      yield { kind: 'usage', usage: { ...usage, ...(usage.inputTokens !== null ? { inputScope: 'request' as const } : {}) } };
+    }
     const choices = frame.choices;
     if (!Array.isArray(choices)) continue;
     for (const value of choices) {
@@ -50,6 +53,7 @@ export async function* readChatCompletions(body: ReadableStream<Uint8Array>, sig
       if (typeof delta.refusal === 'string') refusal += delta.refusal;
       if (typeof delta.reasoning === 'string') reasoningText += delta.reasoning;
       if (options.reasoningContent && typeof delta.reasoning_content === 'string') reasoningText += delta.reasoning_content;
+      if (delta.reasoning || options.reasoningContent && delta.reasoning_content || Array.isArray(delta.reasoning_details) && delta.reasoning_details.length) yield { kind: 'progress', phase: 'reasoning' };
       // OpenRouter documents continuation as the complete, ordered chunk sequence.
       if (Array.isArray(delta.reasoning_details)) reasoning.push(...delta.reasoning_details);
       for (const rawCall of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
@@ -63,6 +67,7 @@ export async function* readChatCompletions(body: ReadableStream<Uint8Array>, sig
         if (typeof fn.arguments === 'string') current.arguments += fn.arguments;
         if (current.arguments.length > 4_000_000) throw new ModelError('invalid_stream', 'Tool arguments exceeded the transport limit.');
         calls.set(Number(index), current);
+        yield { kind: 'progress', phase: 'tool-proposal' };
       }
       if (typeof choice.finish_reason === 'string') {
         if (finish && finish !== choice.finish_reason) throw new ModelError('invalid_stream', 'Conflicting termination reasons.');

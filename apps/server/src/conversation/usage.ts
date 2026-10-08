@@ -10,7 +10,8 @@ export type ContextRequest = { commandId: string; active: boolean; request: Retu
 /** Never expose source text or tool arguments in the desktop usage endpoint. */
 export function conversationUsage(model: string, limits: ModelContextLimits, latest?: ContextRequest): ConversationContext {
   const contextTokens = limits.contextLength ?? null;
-  const outputReserve = limits.maxOutputTokens ?? modelBudgetDefaults.outputReserveTokens;
+  const outputReserve = (latest?.request.model === model ? latest.request.generation?.maxOutputTokens : undefined)
+    ?? limits.maxOutputTokens ?? modelBudgetDefaults.outputReserveTokens;
   const state: ConversationContext = { model, contextTokens, outputReserve,
     inputBudget: contextTokens === null ? null : Math.max(0, Math.floor(conversationInputTokens(contextTokens, outputReserve))), request: null };
   if (!latest || latest.request.model !== model) return state;

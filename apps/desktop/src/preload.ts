@@ -62,6 +62,7 @@ const bridge: DesktopBridge = {
   retryInput: id => ipcRenderer.invoke('ada:retry-input', id),
   stopInput: id => ipcRenderer.invoke('ada:stop-input', id),
   conversationContext: () => ipcRenderer.invoke('ada:conversation-context'),
+  conversationProgress: () => ipcRenderer.invoke('ada:conversation-progress'),
   dismissedConversation: before => ipcRenderer.invoke('ada:dismissed-conversation', before),
   inspectInput: id => ipcRenderer.invoke('ada:inspect-input', id),
   knowledgeNeighborhood: (id, revision, after) => ipcRenderer.invoke('ada:knowledge-neighborhood', id, revision, after),

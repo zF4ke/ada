@@ -18,14 +18,15 @@ function reference(value: unknown): ObjectValue | undefined {
 
 /** Keep source and tool authority exact; optional retained records have explicit omissions. */
 export function boundConversationContext<T extends Request>(request: T, window: number | undefined, maxOutputTokens: number,
-  options: { optionalFraction?: number } = {}): T {
-  if (!window || !Number.isFinite(window) || window <= 0) return request;
+  options: { optionalFraction?: number; preferredInputTokens?: number } = {}): T {
+  if ((!window || !Number.isFinite(window) || window <= 0) && !options.preferredInputTokens) return request;
   if (options.optionalFraction !== undefined && (typeof options.optionalFraction !== 'number' || !Number.isFinite(options.optionalFraction))) {
     throw new ModelError('invalid_configuration', 'The conversation context budget fraction must be a finite number.');
   }
   const fraction = Math.max(0, Math.min(1, options.optionalFraction ?? 1));
-  const byteBudget = conversationInputBytes(window, maxOutputTokens);
-  if (fraction === 1 && bytes(request) <= byteBudget) return request;
+  const byteBudget = window ? conversationInputBytes(window, maxOutputTokens) : Number.POSITIVE_INFINITY;
+  const preferredBytes = options.preferredInputTokens ? options.preferredInputTokens / conversationContextPolicy.estimatedTokensPerByte : byteBudget;
+  if (fraction === 1 && bytes(request) <= Math.min(byteBudget, preferredBytes)) return request;
   const index = request.messages.findIndex(message => {
     if (message.role !== 'user' || typeof message.content !== 'string') return false;
     try { return Boolean(object(JSON.parse(message.content))?.currentSource); } catch { return false; }
@@ -34,7 +35,7 @@ export function boundConversationContext<T extends Request>(request: T, window: 
   if (index < 0) { if (bytes(request) > byteBudget) throw fail(); return request; }
   const source = JSON.parse(request.messages[index]!.content as string) as ObjectValue;
   const projectedFraction = object(source.contextBudget)?.projectedFraction;
-  if (typeof projectedFraction === 'number' && Number.isFinite(projectedFraction) && projectedFraction >= 0 && projectedFraction <= fraction && bytes(request) <= byteBudget) return request;
+  if (typeof projectedFraction === 'number' && Number.isFinite(projectedFraction) && projectedFraction >= 0 && projectedFraction <= fraction && bytes(request) <= Math.min(byteBudget, preferredBytes)) return request;
   const target = object(source.currentSource)?.targetId;
   const projections: Projection[] = [];
   const add = (field: string, values: unknown[], resolver: string, apply: Projection['apply'], pinned = new Set<number>()) => {
@@ -105,7 +106,7 @@ export function boundConversationContext<T extends Request>(request: T, window: 
   let result = render();
   const mandatoryBytes = bytes(result);
   if (mandatoryBytes > byteBudget) throw fail();
-  const limit = mandatoryBytes + (byteBudget - mandatoryBytes) * fraction;
+  const limit = mandatoryBytes + Math.max(0, Math.min(byteBudget, preferredBytes) - mandatoryBytes) * fraction;
   // Prefer recent continuation evidence, then guidance, retrieval candidates and history.
   for (let i = optionalGroups.length - 1; i >= 0; i--) {
     keptGroups.add(i); const candidate = render();

@@ -91,6 +91,7 @@ export type DesktopBridge = {
   retryInput(id: string): Promise<void>;
   stopInput(id: string): Promise<void>;
   conversationContext(): Promise<import('./conversation-context.ts').ConversationContext>;
+  conversationProgress(): Promise<import('./conversation-progress.ts').ConversationProgress[]>;
   dismissedConversation(before?: number): Promise<Snapshot>;
   inspectInput(id: string): Promise<InputKnowledge>;
   knowledgeNeighborhood(id: string, revision?: string, after?: number): Promise<KnowledgeNeighborhood>;

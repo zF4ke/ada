@@ -1,4 +1,5 @@
 import { conversationBootstrap } from './bootstrap.ts';
+import { interpretationValidationDiagnostic } from './validation-diagnostic.ts';
 export { interpretationTools, scheduleSpecSchema } from './tools.ts';
 import toolCorrection from '../../../../resources/prompts/tool-correction.md';
 import missingTool from '../../../../resources/prompts/missing-tool.md';
@@ -21,8 +22,10 @@ import { modelBudgetDefaults, type ModelContextLimits } from '../models/context-
 import { modelRepairPolicy, semanticRepairExhausted } from '../models/repair-policy.ts';
 import { InterpretationControl } from './control.ts';
 import { conversationUsage } from './usage.ts';
+import { InterpretationProgress } from './progress.ts';
+import { waitForModelAttempt } from '../models/wait.ts';
 
-type Models = Pick<ModelService, 'state' | 'invoke' | 'attempt'> & Partial<Pick<ModelService, 'contextWindow' | 'contextLimits'>>;
+type Models = Pick<ModelService, 'state' | 'invoke' | 'attempt'> & Partial<Pick<ModelService, 'contextWindow' | 'contextLimits' | 'settle'>>;
 /** Serial interpretation preserves conversational order. Task execution remains independent. */
 export class ConversationInterpreter extends EventEmitter {
   private lifetime = new AbortController();
@@ -31,6 +34,7 @@ export class ConversationInterpreter extends EventEmitter {
   private dirty = false;
   private suspended = false;
   private retryPause?: AbortController;
+  private activity = new InterpretationProgress();
   constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly work: Pick<WorkCoordinator, 'refresh'> & Partial<Pick<WorkCoordinator, 'yieldToConversation'>>,
     private readonly retrieval?: Pick<SemanticIndex, 'query'>, private readonly sharedScreen?: Pick<import('../work/shared-screen.ts').SharedScreen, 'state' | 'observe'>,
     private readonly retryDelay = (attempt: number) => Math.min(60_000, 500 * 2 ** Math.min(Math.max(attempt - 1, 0), 7))) { super(); }
@@ -48,6 +52,7 @@ export class ConversationInterpreter extends EventEmitter {
     const model = this.models.state().configuration.selected;
     return conversationUsage(model, await this.contextLimits(model), await this.persistence.interpretation('contextRequest'));
   }
+  async progress() { return this.activity.read(id => this.models.attempt(id)); }
   async stop(commandId: string) {
     const handling = await this.persistence.interpretation('stop', commandId);
     if (handling.stopped) this.control.stop(commandId);
@@ -61,12 +66,14 @@ export class ConversationInterpreter extends EventEmitter {
       let job = await this.persistence.interpretation('next');
       while (job && !this.lifetime.signal.aborted && !this.suspended) {
         const scope = this.control.begin(job.commandId);
+        this.activity.stage(job, 'preparing');
         try {
           if ((await this.persistence.interpretation('get', job.commandId))?.stopped) this.control.stop(job.commandId);
           scope.signal.throwIfAborted();
           await this.work.yieldToConversation?.();
           scope.signal.throwIfAborted();
           if (job.retryAt) {
+            this.activity.stage(job, 'retrying');
             await this.waitUntilRetry(job.retryAt);
             if (this.suspended) return;
           }
@@ -78,25 +85,30 @@ export class ConversationInterpreter extends EventEmitter {
           }
           await this.step(job);
         } catch (error) { if (!scope.signal.aborted && !this.suspended) throw error; }
-        finally { scope.close(); }
+        finally {
+          scope.close();
+          const handling = await this.persistence.interpretation('get', job.commandId);
+          if (!handling || !['pending', 'interpreting'].includes(handling.status)) this.activity.clear(job.commandId);
+        }
         job = await this.persistence.interpretation('next');
       }
     } while (this.dirty && !this.lifetime.signal.aborted && !this.suspended);
   }
   private async step(job: InterpretationJob) {
     try {
-      const fitted = await this.fitContext(job.request!);
+      // A dispatched attempt has an immutable fingerprint. Recovery consumes its
+      // recorded result before preparing a different projection or generation policy.
+      const recorded = await this.models.attempt(job.attemptId!);
+      const fitted = recorded ? job.request! : await this.fitContext(job.request!);
       this.control.signal.throwIfAborted();
-      if (JSON.stringify(fitted.messages) !== JSON.stringify(job.request!.messages)) {
+      if (JSON.stringify(fitted) !== JSON.stringify(job.request!)) {
         await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...fitted, id: randomUUID() });
         this.emit('change'); return;
       }
-      let result = await this.models.invoke(job.request!, this.control.signal);
-      while (result.status === 'running') {
-        await delay(30, undefined, { signal: this.control.signal });
-        result = await this.models.attempt(job.attemptId!) ?? result;
-      }
+      this.activity.stage(job, 'waiting');
+      const result = await waitForModelAttempt(this.models, await this.models.invoke(job.request!, this.control.signal), this.control.signal);
       this.control.signal.throwIfAborted();
+      this.activity.stage(job, 'validating');
       if (result.status === 'failed' && result.failure?.code === 'input_limit' && await this.shrinkContext(job)) return;
       if (result.status === 'failed' && (result.failure?.toolFailure || result.failure?.code === 'invalid_tool')) {
         await this.correct(job, result.failure?.toolFailure ?? { kind: 'invalid_tool' }); return;
@@ -118,10 +130,8 @@ export class ConversationInterpreter extends EventEmitter {
         if (result.tools.length !== 1) { await this.correct(job, { kind: 'mixed-interpretation-and-retrieval', instruction: 'Gather context first, then return interpret_input alone. No consequence was applied.' }); return; }
         try { await this.persistence.interpretation('commit', job.commandId, job.attemptId!, commit.arguments.consequences, commit.arguments.knowledge); }
         catch (error) {
-          if (error instanceof Error && error.message === 'invalid_input' && await this.correct(job, {
-            kind: 'source-or-knowledge-validation', rejected: commit.arguments, sourceLength: job.content.length,
-            spans: spanDiagnostics(job.content, commit.arguments.consequences),
-          })) return;
+          if (error instanceof Error && error.message === 'invalid_input' && await this.correct(job,
+            interpretationValidationDiagnostic(error, job.content, commit.arguments))) return;
           throw error;
         }
         await this.work.refresh();
@@ -130,6 +140,7 @@ export class ConversationInterpreter extends EventEmitter {
         const window = await this.contextWindow(job.request!.model);
         const resultBytes = interpreterToolResultBytes(window, result.tools.length);
         for (const tool of result.tools) {
+          this.activity.stage(job, 'retrieving', tool.name);
           let value;
           if (tool.name === 'inspect_task_progress') {
             const task = await this.persistence.work('task', tool.arguments.taskId as string);
@@ -184,7 +195,8 @@ export class ConversationInterpreter extends EventEmitter {
   }
   private async fitContext(request: NonNullable<InterpretationJob['request']>) {
     const limits = await this.contextLimits(request.model);
-    return fitInterpretationContext(request, limits.contextLength, limits.maxOutputTokens ?? modelBudgetDefaults.outputReserveTokens);
+    const outputReserve = request.generation?.maxOutputTokens ?? limits.maxOutputTokens ?? modelBudgetDefaults.outputReserveTokens;
+    return fitInterpretationContext(request, limits.contextLength, outputReserve);
   }
   private async shrinkContext(job: InterpretationJob) {
     const limits = await this.contextLimits(job.request!.model);
@@ -198,6 +210,7 @@ export class ConversationInterpreter extends EventEmitter {
     return true;
   }
   private async repeat(job: InterpretationJob, prompt?: string, diagnostic?: unknown, wait?: number) {
+    this.activity.stage(job, prompt ? 'correcting' : 'retrying');
     const selected = this.models.state().configuration.selected;
     const repairs = selected === job.request!.model ? job.request!.semanticRepairs ?? 0 : 0;
     if (prompt && semanticRepairExhausted(repairs)) throw new Error(`The model could not produce a valid interpretation after ${modelRepairPolicy.maximumConsecutiveRepairs} correction calls. Your input is retained. Choose another model or retry after correcting its configuration.`);
@@ -226,15 +239,4 @@ export class ConversationInterpreter extends EventEmitter {
   async suspend() { this.suspended = true; this.retryPause?.abort(); await this.running; }
   resumeScheduling() { this.suspended = false; this.kick(); }
   async close() { this.lifetime.abort(); await this.running; }
-}
-
-/** Suggest positions only for an exact, unique quotation. Never repair or commit model meaning. */
-function spanDiagnostics(source: string, raw: unknown) {
-  if (!Array.isArray(raw)) return [];
-  return raw.slice(0, 64).flatMap((item, index) => {
-    const span = item?.span;
-    if (!span || typeof span.quote !== 'string' || !span.quote || source.slice(span.start, span.end) === span.quote) return [];
-    const start = source.indexOf(span.quote), unique = start >= 0 && source.indexOf(span.quote, start + 1) === -1;
-    return [{ consequenceIndex: index, exactQuoteFound: start >= 0, ...(unique ? { exactSpan: { start, end: start + span.quote.length } } : {}) }];
-  });
 }

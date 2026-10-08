@@ -344,6 +344,8 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         answer(response, 200, await persistence.snapshot({ limit: 100 }));
       } else if (request.method === 'GET' && url.pathname === '/v1/conversation/context') {
         answer(response, 200, await services.interpreter.context());
+      } else if (request.method === 'GET' && url.pathname === '/v1/conversation/progress') {
+        answer(response, 200, await services.interpreter.progress());
       } else if (request.method === 'POST' && url.pathname === '/v1/conversation/page') {
         answer(response, 200, await persistence.snapshot(await readJson(request, 4_000_000) as import('../../../packages/protocol/src/index.ts').ConversationPageRequest));
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/input') {

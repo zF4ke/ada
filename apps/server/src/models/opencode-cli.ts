@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import Ajv from 'ajv';
+import { toolSchemaIssues } from './tool-schema-issues.ts';
 import { ModelError, ToolProposalError, object } from './json.ts';
 import type { ChatMessage, ToolSchema } from './request.ts';
 import { unknownUsage, type ModelStreamEvent } from './stream.ts';
@@ -169,7 +170,7 @@ function validateCalls(rawCalls: unknown[], tools: ToolSchema[]): ParsedCall[] {
     if (!validate) throw new ToolProposalError({ kind: 'unknown_tool', tool: value.name, issues: [] });
     if (!validate(value.arguments)) {
       throw new ToolProposalError({ kind: 'schema', tool: value.name,
-        issues: (validate.errors ?? []).slice(0, 16).map(error => ({ path: error.instancePath.slice(0, 512), schema: error.schemaPath.slice(0, 512), keyword: error.keyword, message: (error.message ?? 'Schema mismatch.').slice(0, 512) })) });
+        issues: toolSchemaIssues(validate.errors, validate.schema, value.arguments) });
     }
     return { id: `cli-call-${randomUUID()}-${n}`, name: value.name, args: value.arguments as Record<string, unknown> };
   });

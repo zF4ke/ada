@@ -124,6 +124,14 @@ export class ConversationClient extends EventEmitter {
     if (connection !== this.connection) throw new Error('The server changed while context usage was loading.');
     return value;
   }
+  async conversationProgress(): Promise<import('../../../packages/protocol/src/conversation-progress.ts').ConversationProgress[]> {
+    const connection = this.connection;
+    const response = await this.request('/v1/conversation/progress');
+    if (!response.ok) throw new Error('Reply progress is unavailable.');
+    const value = await response.json();
+    if (connection !== this.connection) throw new Error('The server changed while reply progress was loading.');
+    return value;
+  }
   async dismissedConversation(before?: number): Promise<Snapshot> {
     const connection = this.connection;
     const response = await this.request('/v1/conversation/page', { method: 'POST', headers: { 'Content-Type': 'application/json' },

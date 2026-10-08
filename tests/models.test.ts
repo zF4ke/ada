@@ -53,6 +53,7 @@ test('fragmented UTF-8, comments, repeated finish and accounting frames retain o
   assert.equal(result.find(event => event.kind === 'text')?.text, 'Café 日本語');
   const observations = result.filter(event => event.kind === 'usage');
   assert.equal(observations.at(-1)?.usage.cost, .001);
+  assert.equal(observations.at(-1)?.usage.inputScope, 'request', 'Chat usage counts this request, so the context wheel can use reported tokens.');
   assert.equal(result.at(-1)?.kind, 'result');
 });
 test('HTTP 200 errors, abrupt EOF and output limits do not become successful complete output', async () => {
@@ -308,6 +309,31 @@ async function finished(service: ModelService, id: string) {
   throw new Error('Model fixture did not finish.');
 }
 
+test('explicit cloud output limits reach dispatch while token writes are coalesced and final text survives', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada models ')), persistence = new Persistence(join(directory, 'ada.sqlite'));
+  await persistence.ready;
+  let writes = 0;
+  const save = persistence.saveModelAttempt.bind(persistence);
+  persistence.saveModelAttempt = async attempt => { writes++; return save(attempt); };
+  const adapter = new OpenRouter(async (url, options) => {
+    if (String(url).includes('/generation?')) return Response.json({ data: { id: 'gen-one', native_tokens_prompt: 10, native_tokens_completion: 1000, total_cost: 0 } });
+    const body = JSON.parse(String(options?.body));
+    assert.equal(body.max_tokens, 8192); assert.equal(body.reasoning, undefined);
+    return stream([...Array.from({ length: 1000 }, () => frame({ content: 'x' })), frame({}, 'stop'), { choices: [], usage: { prompt_tokens: 10, completion_tokens: 1000, cost: 0 } }]);
+  });
+  const service = new ModelService(persistence, directory, fixtureCatalog(), adapter, new ModelCredentials(directory, 'fixture-key'));
+  try {
+    await service.initialize(false);
+    const id = randomUUID();
+    await service.invoke({ id, model: modelChoices[0].id, messages: [{ role: 'user', content: 'Hello' }], generation: { maxOutputTokens: 8192 } });
+    await service.settle(id);
+    const attempt = await service.attempt(id);
+    assert.equal(attempt?.status, 'complete'); assert.equal(attempt?.text, 'x'.repeat(1000));
+    assert.equal(attempt?.progress?.phase, 'responding');
+    assert.ok(writes < 30, `Expected batched writes, observed ${writes}`);
+  } finally { await service.close(); await persistence.close(); await removeTemporary(directory); }
+});
+
 test('durable attempts deduplicate concurrent delivery, reconcile usage and recover interrupted work without replay', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada models '));
   const persistence = new Persistence(join(directory, 'ada.sqlite'));
@@ -336,7 +362,7 @@ test('durable attempts deduplicate concurrent delivery, reconcile usage and reco
     assert.equal(calls, 1);
     const result = await service.attempt(request.id);
     assert.equal(result?.text, 'Reply'); assert.equal(result?.status, 'complete');
-    assert.deepEqual(result?.usage, { inputTokens: 10, outputTokens: 2, cost: 0, accounting: 'observed', native: { prompt_tokens: 10, completion_tokens: 2, cost: 0 } });
+    assert.deepEqual(result?.usage, { inputTokens: 10, outputTokens: 2, cost: 0, accounting: 'observed', native: { prompt_tokens: 10, completion_tokens: 2, cost: 0 }, inputScope: 'request' });
     assert.deepEqual(result?.route?.configuration, defaultFreeRoute());
     assert.deepEqual(await service.invoke(request), result);
     await assert.rejects(() => service.invoke({ ...request, messages: [{ role: 'user', content: 'Changed' }] }), /conflict/);

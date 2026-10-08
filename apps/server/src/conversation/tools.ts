@@ -21,7 +21,7 @@ export const interpretationTools: ToolSchema[] = [
   { type: 'function', function: { name: 'inspect_task_progress', description: 'Read a task’s current status, waiting reason, recent progress and result. Use this to answer status questions while work continues. Progress is an observation, not verified completion.', parameters: {
     type: 'object', additionalProperties: false, properties: { taskId: string }, required: ['taskId'],
   } } },
-  { type: 'function', function: { name: 'interpret_input', description: 'Commit the meanings of the current source together. This is your final response, with zero or more consequences.', parameters: {
+  { type: 'function', function: { name: 'interpret_input', description: 'Finish handling the current source. For an ordinary answer, supply a reply consequence with text and the exact source span. Knowledge is optional; do not create memory records for routine questions or every reply. Notes and durable owner guidance can be retained without a reply.', parameters: {
     type: 'object', additionalProperties: false, required: ['consequences'], properties: { consequences: { type: 'array', maxItems: 64, items: { oneOf: [...Object.entries(kinds).map(([kind, properties]) => ({
       type: 'object', additionalProperties: false, required: ['kind', 'span', ...Object.keys(properties)], properties: { kind: { const: kind }, span, ...properties },
     })), ...['pause', 'resume', 'cancel', 'edit'].map(action => ({ type: 'object', additionalProperties: false,

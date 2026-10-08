@@ -11,6 +11,7 @@ import { requestedCodexModel } from './discovery.ts';
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
 import type { CodexEffort, ToolFailure } from '../../../../packages/protocol/src/models.ts';
 import type { ModelStreamEvent } from '../models/stream.ts';
+import { progressStream } from '../models/progress-stream.ts';
 
 type Request = { model?: string; effort?: CodexEffort; messages: ChatMessage[]; tools?: ToolSchema[]; toolChoice?: 'required' };
 type Response = { text: string; actions: { name: string; arguments: Record<string, unknown> }[] };
@@ -30,7 +31,8 @@ export class CodexProposals {
     const cwd = join(this.directory, 'codex-workspace');
     await mkdir(cwd, { recursive: true });
     const model = request.model ?? requestedCodexModel;
-    const client = await this.launch(cwd), session = new CodexSession(client, model);
+    let reportProgress: (phase: 'reasoning' | 'responding' | 'tool-proposal') => void = () => undefined;
+    const client = await this.launch(cwd), session = new CodexSession(client, model, phase => { if (phase !== 'waiting') reportProgress(phase); });
     const close = () => { void session.close().catch(() => {}); };
     signal.addEventListener('abort', close, { once: true });
     let response: Response | undefined;
@@ -67,7 +69,7 @@ export class CodexProposals {
       signal.throwIfAborted();
       // Opaque provider reasoning is never translated into ordinary messages.
       let imageIndex = 0;
-      const messages = [];
+      const messages: Record<string, unknown>[] = [];
       for (const [messageIndex, message] of request.messages.entries()) {
         const { role, content, tool_calls, tool_call_id, refusal } = message;
         const parts = [];
@@ -90,13 +92,13 @@ export class CodexProposals {
       }
       signal.throwIfAborted();
       // Stable definitions precede history and clock-bearing data so they share a cacheable prefix.
-      const turn = await session.run([{ type: 'text', text: JSON.stringify({ tools: request.tools ?? [], ...(request.toolChoice ? { toolChoice: request.toolChoice } : {}), messages }) }, ...images], request.effort ?? 'medium')
+      const turn = yield* progressStream(report => { reportProgress = report; return session.run([{ type: 'text', text: JSON.stringify({ tools: request.tools ?? [], ...(request.toolChoice ? { toolChoice: request.toolChoice } : {}), messages }) }, ...images], request.effort ?? 'medium')
         .catch(error => {
           if (!signal.aborted && error instanceof CodexRpcError && error.code === -32602 && /input.*length|length.*input/i.test(error.detail ?? ''))
             throw new ModelError('codex_input_limit', 'Codex rejected the request input length. Rebuild a smaller context from retained evidence.', true);
           if (!signal.aborted && error instanceof Error && /Codex disconnected/.test(error.message)) throw new ModelError('codex_disconnected', 'Codex disconnected before the response completed. Ada will retry.', true);
           throw error;
-        });
+        }); });
       if (turn.contextWindow) this.observedCapacity(turn.contextWindow, model);
       yield { kind: 'usage', usage: { inputTokens: turn.usage.inputTokens, outputTokens: turn.usage.outputTokens, cost: null, accounting: 'unknown', billing: 'subscription' } };
       signal.throwIfAborted();
