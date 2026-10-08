@@ -6,13 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Persistence } from '../apps/server/src/persistence.ts';
 import { contextPressure } from '../apps/server/src/work/context.ts';
-import { LocalModels } from '../apps/server/src/models/local.ts';
+import { loadedLocalRuntime } from './fixtures/loaded-local-runtime.ts';
 
 test('local usage frames explicitly identify single-request input token measurements', async () => {
-  const local = new LocalModels(async () => new Response([
+  const local = loadedLocalRuntime(async () => new Response([
     { id: 'context-measurement', choices: [{ index: 0, delta: { content: 'Measured' }, finish_reason: 'stop' }] },
     { choices: [], usage: { prompt_tokens: 17331, completion_tokens: 20 } },
-  ].map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } }));
+  ].map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } }), 'test');
   const observations: { inputTokens: number | null; inputScope?: string }[] = [];
   for await (const event of local.chat({ baseUrl: 'http://127.0.0.1:1234/v1', model: 'test', contextLength: 32768, maxOutputTokens: 2048, images: false },
     { messages: [{ role: 'user', content: 'Measure this request' }] }, new AbortController().signal)) {

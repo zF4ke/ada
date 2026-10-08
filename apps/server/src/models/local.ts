@@ -2,6 +2,7 @@ import { localChoice, type LocalModelConfiguration, type LocalModelDiscovery, ty
 import { localGenerationProfiles, localGenerationParameters, type LocalGenerationProfile } from '../../../../packages/protocol/src/local-generation.ts';
 import { localModelLimits } from '../../../../packages/protocol/src/local-model-settings.ts';
 import { LocalDiscovery, normalizeLocalEndpoint } from './local-discovery.ts';
+import { readLmStudioLoadingPolicy, type LocalLoadingPolicy } from './local-loading-policy.ts';
 import { ModelError, object } from './json.ts';
 import { chatCompletions } from './chat-completions.ts';
 import { localResponseError, localStreamError } from './local-error.ts';
@@ -33,7 +34,7 @@ export function localMetadata(configuration?: LocalModelConfiguration): ModelMet
 /** Direct inference only. Ada validates and executes the returned proposals. */
 export class LocalModels {
   private readonly discovery: LocalDiscovery;
-  constructor(private readonly transport: typeof fetch = fetch) { this.discovery = new LocalDiscovery(transport); }
+  constructor(private readonly transport: typeof fetch = fetch, private readonly loadingPolicy: LocalLoadingPolicy = readLmStudioLoadingPolicy) { this.discovery = new LocalDiscovery(transport); }
   async discover(baseUrl: string, signal?: AbortSignal): Promise<string[]> {
     return (await this.inspect(baseUrl, signal)).models;
   }
@@ -45,7 +46,10 @@ export class LocalModels {
       throw new ModelError('continuation_mismatch', 'Rebuild context before changing the local model or server.');
     }
     const messages = request.messages.map(({ local: _local, ...message }) => message);
-    const events = chatCompletions(this.transport, { ...request, messages, model: checked.model }, signal, {
+    const instance = await this.discovery.requireLoaded(checked.baseUrl, checked.model, signal);
+    if (!await this.loadingPolicy(checked.baseUrl, signal)) throw new ModelError('local_loading_forbidden', 'Turn off JIT model loading in LM Studio and manually load the selected model. Ada will not load models automatically.');
+    signal.throwIfAborted();
+    const events = chatCompletions(this.transport, { ...request, messages, model: instance }, signal, {
       url: `${checked.baseUrl}/chat/completions`, headers: { 'Content-Type': 'application/json' },
       parameters: { max_tokens: checked.maxOutputTokens, ...localGenerationParameters(checked.generationProfile) }, reasoningContent: true,
       connectionMessage: 'The local model server could not connect. Start it and check the port.',

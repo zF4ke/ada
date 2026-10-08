@@ -127,4 +127,28 @@ export class LocalDiscovery {
     this.cache.delete(baseUrl);
     this.revisions.set(baseUrl, ++this.revision);
   }
+  async requireLoaded(baseUrl: string, model: string, signal: AbortSignal): Promise<string> {
+    baseUrl = normalizeLocalEndpoint(baseUrl);
+    signal.throwIfAborted();
+    let value: unknown;
+    try {
+      value = await this.get(`${new URL(baseUrl).origin}/api/v1/models`, signal);
+      parseLmStudioModels(value);
+    } catch {
+      signal.throwIfAborted();
+      throw new ModelError('local_loading_forbidden', 'Ada cannot verify a loaded local model. Manually load it in LM Studio before retrying.');
+    }
+    signal.throwIfAborted();
+    const candidates: string[] = [];
+    for (const raw of record(value).models as unknown[]) {
+      const entry = record(raw);
+      if (entry.type !== 'llm') continue;
+      const instances = (entry.loaded_instances as unknown[]).map(raw => String(record(raw).id));
+      const exact = instances.filter(id => id === model);
+      if (exact.length) candidates.push(...exact);
+      else if (entry.key === model && instances.length === 1) candidates.push(instances[0]!);
+    }
+    if (candidates.length !== 1) throw new ModelError('local_loading_forbidden', 'Manually load the selected model in LM Studio and select its exact loaded instance. Ada will not load it.');
+    return candidates[0]!;
+  }
 }

@@ -59,7 +59,11 @@ This installs genuine `opencode-ai@1.18.33` under `%LOCALAPPDATA%/Ada/tools/open
 
 ## Configure a local model
 
-Start LM Studio's local server on the PC running Ada's server. In the model picker's Settings tab, find Local server and enter `http://127.0.0.1:1234/v1`. Ada discovers models when that tab opens; **Find models** refreshes the list. Choose the returned model or loaded alias, set an output limit below its loaded context, then save. Ada accepts HTTP loopback endpoints at `127.0.0.1` or `[::1]`; a remote desktop interface still connects to the model on its Ada server host. The route does not use OpenCode or require a provider API key.
+Start LM Studio's local server on the PC running Ada's server. Turn off **Just in Time Model Loading** in LM Studio's server settings, then manually load the model you want to keep resident. Ada never loads a model, including during tests or background review. In the model picker's Settings tab, find Local server and enter `http://127.0.0.1:1234/v1`. Ada discovers models when that tab opens; **Find models** refreshes the list. Choose the returned model or loaded alias, set an output limit below its loaded context, then save. Ada accepts HTTP loopback endpoints at `127.0.0.1` or `[::1]`; a remote desktop interface still connects to the model on its Ada server host. The route does not use OpenCode or require a provider API key.
+
+Before every inference request, Ada reads fresh loaded-instance inventory and verifies disabled JIT for the matching server port. An unloaded, ambiguous or unverified model cannot receive an inference request. Generic compatible runtimes without this loading-policy evidence are currently refused. Missing or enabled JIT settings require manual setup; Ada never changes those settings. LM Studio documents that [inference can trigger JIT loading](https://lmstudio.ai/docs/developer/core/ttl-and-auto-evict) and that [the compatibility model list can include downloaded models](https://lmstudio.ai/docs/developer/openai-compat/models), so list membership alone cannot authorize inference.
+
+The current policy check reads LM Studio's private local configuration file. It is a conservative compatibility guard, not an atomic lease on the running server: keep JIT disabled while using Ada, and do not change that policy during a request. A future LM Studio change may make the policy unverifiable, in which case Ada refuses inference. The native SDK's loaded-only handles were considered, but its [raw-tool schema](https://github.com/lmstudio-ai/lmstudio-js/blob/main/packages/lms-shared-types/src/llm/LLMToolUseSetting.ts) currently drops unsupported root fields; Ada keeps the complete native tool schemas on the existing transport.
 
 Load the model in LM Studio before inference. When LM Studio reports the loaded context, Ada displays that value read-only and uses it for budgeting. Its advertised maximum is not the loaded window. Reload the model in LM Studio to change that window. Unloaded models and runtimes without loaded metadata retain the manual context field. Ada never reduces your maximum output setting automatically; lower it explicitly if a smaller loaded window cannot fit it.
 
@@ -88,14 +92,14 @@ Context, output and image controls are directly visible. Use model selects a new
 
 Local settings are saved independently for each exact server URL and model ID. Returning to a saved model restores its manual context fallback, maximum output, image setting and generation profile. The runtime's current loaded window takes precedence over that fallback. An unseen model starts with explicit defaults instead of inheriting another model's limits. Conversation projection and task compaction use the same active model limits and reserve output plus template overhead before allocating input. Oversized task receipts become inspectable previews; their full durable results remain available through paged task history. Context rejection permits at most two smaller projections without rerunning tools. Repeated unusable tool output permits three correction calls before an actionable failure; transient connection retries remain separate.
 
-On this desktop, the quick reload is:
+For an explicitly requested manual load, after turning off JIT in LM Studio:
 
 ```powershell
 lms server start --port 1234
 lms load qwen/qwen3.5-9b --identifier ada-qwen35-9b --gpu 0.7 --context-length 32768 --parallel 1 --no-speculative-draft-mtp -y
 ```
 
-Ada already retains the Qwen 3.5 generation profile, 32K context and 2,048 output limit. The explicit LM Studio load stays resident until unloaded or the process exits. If launching from an Electron-based coding environment, clear inherited `ELECTRON_RUN_AS_NODE` before starting LM Studio.
+Ada already retains the Qwen 3.5 generation profile, 32K context and 2,048 output limit. These commands are manual setup, never a background or test action. The explicit LM Studio load stays resident until unloaded or the process exits. If launching from an Electron-based coding environment, clear inherited `ELECTRON_RUN_AS_NODE` before starting LM Studio.
 
 ## Costs
 

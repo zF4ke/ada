@@ -15,3 +15,7 @@ Use a single root `CONTEXT.md` and `docs/adr/`. Before exploring the codebase, r
 ### Model prompts
 
 Keep reusable model instructions in `resources/prompts/*.md` and import them as text. Before adding or changing a prompt, read `resources/prompts/README.md`. Keep the shared writing guidance in one file rather than copying it into each prompt.
+
+### Local model testing
+
+Use fake servers for local-model protocol tests and read-only inventory for hardware inspection. Never load local models or start real local inference automatically, including tests, UI checks and background qualification. The owner loads models manually in LM Studio. Do not enable or bypass just-in-time loading to make a check pass.

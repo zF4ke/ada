@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { parseModelRequest, type ChatMessage } from '../apps/server/src/models/request.ts';
-import { LocalModels } from '../apps/server/src/models/local.ts';
+import { loadedLocalRuntime } from './fixtures/loaded-local-runtime.ts';
 
 test('semantic correction survives a local template requiring one leading system message', async () => {
   const messages: ChatMessage[] = [{ role: 'system', content: 'Interpret the current source.' },
@@ -10,12 +10,12 @@ test('semantic correction survives a local template requiring one leading system
     { role: 'user', content: JSON.stringify({ toolValidationFailure: { kind: 'invalid-source-span' } }) }];
   const original = structuredClone(messages);
   const request = parseModelRequest({ id: randomUUID(), model: 'local/model', messages });
-  const local = new LocalModels(async (_url, init) => {
+  const local = loadedLocalRuntime(async (_url, init) => {
     const sent = JSON.parse(String(init?.body));
     const rejected = sent.messages.some((message: ChatMessage, index: number) => message.role === 'system' && index !== 0);
     return new Response(rejected ? 'data: {"error":{"message":"Jinja Exception: System message must be at the beginning."}}\n\n' :
       'data: {"id":"correction","choices":[{"index":0,"delta":{"content":"Corrected"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
-  });
+  }, 'fixture');
   const events = [];
   for await (const event of local.chat({ baseUrl: 'http://127.0.0.1:1234/v1', model: 'fixture', contextLength: 8192, maxOutputTokens: 2048, images: false }, request, new AbortController().signal)) events.push(event);
   assert.equal(events.at(-1)?.kind, 'result');

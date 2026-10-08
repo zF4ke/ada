@@ -29,6 +29,9 @@ export async function startRuntime(persistence: Persistence, dataDirectory: stri
     indexing = new SemanticIndex(persistence, models); if (suspended) await indexing.suspend(); await indexing.initialize();
     work = new WorkCoordinator(persistence, models, new LocalTools(dataDirectory, undefined, undefined, new ScreenTools(undefined, undefined, sharedScreen), checkpoints), undefined, undefined, indexing, new ImageInspector(persistence, dataDirectory, models));
     work.on('change', changed); if (suspended) await work.suspend(); await work.initialize();
+    models.on('configuration', () => {
+      void work!.followSelectedReviewModel().catch(() => { /* The coordinator records and emits its storage fault. */ });
+    });
     interpreter = new ConversationInterpreter(persistence, models, work, indexing, sharedScreen);
     interpreter.on('change', changed); if (suspended) await interpreter.suspend(); interpreter.kick();
     reviews = new MemoryReviewScheduler(persistence, () => !probe && models.state().configured ? models.state().configuration.selected : undefined, () => work!.refresh(), changed);

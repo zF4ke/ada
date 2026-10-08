@@ -3,6 +3,7 @@ import { parseOwnerQuestion, type OwnerQuestion } from '../../../../packages/pro
 import handoffInstructions from '../../../../resources/prompts/context-handoff.md';
 import responseCorrection from '../../../../resources/prompts/work-response-correction.md';
 import { compactContextTool, contextHandoff, contextPressure } from './context.ts';
+import { reviewRouteBinding, reviewRouteChanged, reviewRoutesDiffer, type ReviewRouteBinding } from './review-route.ts';
 import { TaskContextMeasurements } from './context-calibration.ts';
 import { fitTaskContext, smallerTaskContextFraction, semanticRepairMessage } from './context-projection.ts';
 import { semanticRepairExhausted } from '../models/repair-policy.ts';
@@ -32,6 +33,7 @@ import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
 import { retryableFailure, modelRetryDelay, unclassifiedConnectionFailure, restartedInference } from '../models/retry.ts';
 
 type Continuation = {
+  reviewRoute?: ReviewRouteBinding;
   version: 1; step: string; stage: 'model' | 'tools'; messages: ChatMessage[];
   proposals?: NonNullable<ModelAttempt['tools']>; modelAttemptId?: string;
   ownerQuestion?: string; ownerQuestionId?: string; ownerQuestionMode?: OwnerQuestion['mode']; ownerQuestionOptions?: OwnerQuestion['options']; blocked?: boolean; resources?: boolean; result?: unknown;
@@ -47,7 +49,7 @@ type Continuation = {
   coordinationCursor?: number;
   coordinationLoaded?: boolean;
 };
-type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state' | 'contextWindow' | 'contextLimits'>>;
+type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state' | 'contextWindow' | 'contextLimits' | 'settle'>>;
 
 export function retryableModelResult(result: ModelAttempt) {
   if (result.status === 'complete') return !result.tools?.length;
@@ -64,11 +66,13 @@ function continuation(task: Task): Continuation | undefined {
 /** Schedules triggered tasks. It does not initiate autonomous work or infer conversation meaning. */
 export class WorkCoordinator extends EventEmitter {
   private readonly contextMeasurements = new TaskContextMeasurements();
-  private readonly active = new Map<string, { claim: TaskClaim; abort: AbortController; done: Promise<void> }>();
+  private readonly active = new Map<string, { claim: TaskClaim; abort: AbortController; done: Promise<void>; reviewRoute?: ReviewRouteBinding }>();
   private pumping = false;
   private dirty = false;
   private closed = false;
   private suspended = false;
+  private reviewModelChange?: Promise<void>;
+  private reviewModelDirty = false;
   private failure?: Error;
   constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly tools: LocalTools,
     private readonly concurrency = 4, private readonly retryDelay = (number: number) => Math.min(60_000, 500 * 2 ** Math.min(number - 1, 7)) + Math.floor(Math.random() * 250),
@@ -133,9 +137,47 @@ export class WorkCoordinator extends EventEmitter {
       const reasons = activation?.decision.reviews.filter(review => review.disposition === 'uncertain').map(review => review.reason) ?? [];
       if (activation?.ready && reasons.length && task.waitReason === reasons.join('\n')) await this.persistence.work('wake', task.id, task.revision);
     }
-    this.kick();
+    await this.followSelectedReviewModel();
   }
   snapshot() { return this.persistence.work('snapshot'); }
+  followSelectedReviewModel(): Promise<void> {
+    this.reviewModelDirty = true;
+    if (this.reviewModelChange) return this.reviewModelChange;
+    this.reviewModelChange = this.changeReviewModel().catch(error => {
+      this.failure = error instanceof Error ? error : new Error('Memory review route transition failed.');
+      for (const running of this.active.values()) running.abort.abort();
+      this.emit('fault', this.failure); throw this.failure;
+    }).finally(() => {
+      this.reviewModelChange = undefined; this.emit('change'); this.kick();
+    });
+    return this.reviewModelChange;
+  }
+  private async changeReviewModel() {
+    while (this.reviewModelDirty && !this.closed) {
+      this.reviewModelDirty = false;
+      const configuration = this.models.state?.().configuration;
+      const selected = configuration?.selected;
+      if (!selected) return;
+      const route = reviewRouteBinding(selected, configuration?.local);
+      const settling: Promise<void>[] = [];
+      const providerAttempts: string[] = [];
+      for (const [id, running] of this.active) {
+        const task = await this.persistence.work('task', id);
+        if (task?.purpose === 'memory-review' && (reviewRouteChanged(task, route) || Boolean(running.reviewRoute && reviewRoutesDiffer(running.reviewRoute, route)))) {
+          const saved = continuation(task);
+          const attempt = saved?.stage === 'model' ? await this.persistence.work('operation', id, `model:${saved.step}`) : undefined;
+          if (attempt) providerAttempts.push(attempt.id);
+          running.abort.abort(); settling.push(running.done);
+        }
+      }
+      await Promise.all(settling);
+      await Promise.all(providerAttempts.map(id => this.models.settle?.(id)));
+      const current = this.models.state?.().configuration.selected;
+      if (!current || this.closed) return;
+      for (const task of await this.persistence.work('followReviewModel', current)) this.contextMeasurements.forget(task.id);
+      if (this.models.state?.().configuration.selected !== current) this.reviewModelDirty = true;
+    }
+  }
   /** Release review inference before the foreground interpreter starts using the same model. */
   async yieldToConversation() {
     const reviews = [] as Promise<void>[];
@@ -146,6 +188,7 @@ export class WorkCoordinator extends EventEmitter {
     await Promise.all(reviews);
   }
   async refresh() {
+    await this.followSelectedReviewModel();
     if (await this.persistence.work('reviewBlocked')) await this.yieldToConversation();
     for (const [id, running] of this.active) {
       const current = await this.persistence.work('task', id);
@@ -170,7 +213,7 @@ export class WorkCoordinator extends EventEmitter {
     await this.cleanBrowsers(); await this.wakeChildren(); this.emit('change'); this.kick(); return changed;
   }
   private kick() {
-    if (this.closed || this.suspended || this.failure) return;
+    if (this.closed || this.suspended || this.failure || this.reviewModelChange) return;
     this.dirty = true;
     if (this.pumping) return;
     this.pumping = true;
@@ -178,11 +221,14 @@ export class WorkCoordinator extends EventEmitter {
       .finally(() => { this.pumping = false; if (this.dirty && !this.closed && !this.failure) this.kick(); });
   }
   private async pump() {
-    while (this.dirty && !this.closed && !this.suspended) {
+    while (this.dirty && !this.closed && !this.suspended && !this.reviewModelChange) {
       this.dirty = false;
-      while (this.active.size < this.concurrency && !this.closed && !this.suspended) {
+      while (this.active.size < this.concurrency && !this.closed && !this.suspended && !this.reviewModelChange) {
+        const selected = this.models.state?.().configuration.selected;
+        if (selected) for (const task of await this.persistence.work('followReviewModel', selected)) this.contextMeasurements.forget(task.id);
         const claim = await this.persistence.work('claim', [...this.active.keys()]);
         if (!claim) break;
+        if (this.reviewModelChange) { await this.persistence.work('abandon', claim); break; }
         if (this.suspended) { await this.persistence.work('abandon', claim); break; }
         const abort = new AbortController();
         if (this.closed) abort.abort();
@@ -209,7 +255,8 @@ export class WorkCoordinator extends EventEmitter {
           catch (error) { this.failure = error instanceof Error ? error : new Error('Task storage failed.'); this.emit('fault', this.failure); }
           finally { this.active.delete(claim.taskId); this.emit('change'); this.kick(); }
         });
-        this.active.set(claim.taskId, { claim, abort, done });
+        const configuration = this.models.state?.().configuration;
+        this.active.set(claim.taskId, { claim, abort, done, ...(configuration ? { reviewRoute: reviewRouteBinding(configuration.selected, configuration.local) } : {}) });
         this.emit('change');
       }
     }
@@ -227,10 +274,12 @@ export class WorkCoordinator extends EventEmitter {
   private async step(claim: TaskClaim, signal: AbortSignal) {
     const task = (await this.persistence.work('task', claim.taskId))!;
     signal.throwIfAborted();
+    const configuration = this.models.state?.().configuration;
+    if (task.purpose === 'memory-review' && configuration && reviewRouteChanged(task, reviewRouteBinding(configuration.selected, configuration.local))) return;
     const saved = continuation(task);
     if (!saved || saved.browserOwner) this.tools.resumeBrowserOwner(task.id);
     if (!saved || saved.blocked && saved.stage === 'model') {
-      await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages: saved?.messages ?? [] }); return;
+      await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages: saved?.messages ?? [], ...(task.purpose === 'memory-review' && configuration ? { reviewRoute: reviewRouteBinding(configuration.selected, configuration.local) } : {}) }); return;
     }
     const state = { ...saved, resources: undefined, children: undefined, joinChildren: undefined, browserOwner: undefined };
     if (state.directToolkit) { await this.directToolkitStep(task, claim, state, signal); return; }
@@ -676,6 +725,7 @@ export class WorkCoordinator extends EventEmitter {
     this.suspended = true;
     while (this.pumping) await delay(5);
     await Promise.all([...this.active.values()].map(entry => entry.done));
+    await this.reviewModelChange;
     if (this.failure) throw this.failure;
   }
   resumeScheduling() { this.suspended = false; this.kick(); }
@@ -685,6 +735,7 @@ export class WorkCoordinator extends EventEmitter {
     // A claim already being fetched is allowed to return, then gets an aborted worker.
     while (this.pumping) await delay(5);
     await Promise.allSettled([...this.active.values()].map(entry => entry.done));
+    if (this.reviewModelChange) await Promise.allSettled([this.reviewModelChange]);
     await this.tools.close();
   }
 }

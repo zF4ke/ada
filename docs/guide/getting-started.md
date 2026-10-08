@@ -37,8 +37,8 @@ The packaged build supports Windows x64. Linux and mobile clients are not implem
 
 Open the model selector beneath the message input. Choose an available route, connect its account, then use **Test selected model**. Account discovery, catalog metadata and successful inference are separate checks.
 
-- **OpenRouter:** enter your API key. The initial model is a specifically enabled free model, not a random free router. Paid models are deliberate choices. No paid fallback is enabled when the free route fails.
-- **Codex:** sign in through Codex, then check the connection in Ada. Choose GPT-6.1-Sol, GPT-6-Astra, GPT-6-Sol, or GPT-6-Luna. Ada discovers exact model availability through the app-server and preserves your selection for dispatch. Use Test selected model to check access on your account.
+- **OpenRouter:** enter your API key. Free models uses OpenRouter's compatible free-model pool with verified zero prices and no paid fallback. Paid models are deliberate choices. The picker shows the pool's varying intelligence and context capacity as unknown.
+- **Codex:** sign in through Codex, then check the connection in Ada. Choose GPT-6.1-Sol, GPT-6-Astra or GPT-6-Luna. Ada discovers exact model availability through the app-server and preserves your selection for dispatch. Use Test selected model to check access on your account.
 - **OpenCode:** the genuine CLI provides the tested free Muse Spark route. Ada mediates its proposed actions and blocks the CLI's built-in effects. Direct Zen API access still rejects Ada with a client eligibility error. See [model access and its experimental boundary](models.md).
 
 A saved input remains on this PC if the server connection drops. Ada keeps reconnecting and sends queued input with its original identity. The server retries interrupted model calls and unusable output for conversation and tasks, with a delay of up to one minute between attempts. Each model call is recorded separately and may use more tokens or incur another charge. Authentication, quota, and model access errors still need you to fix the route.

@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { loadedLocalRuntime } from './fixtures/loaded-local-runtime.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -83,7 +84,7 @@ test('switching local models persists each budget and restart restores the activ
 
 test('local generation profile leaves server defaults untouched unless explicitly selected', async () => {
   for (const generationProfile of [undefined, 'server'] as const) {
-    const local = new LocalModels(async (_url, options) => {
+    const local = loadedLocalRuntime(async (_url, options) => {
       const body = JSON.parse(String(options?.body));
       for (const field of ['temperature', 'top_p', 'top_k', 'presence_penalty', 'repeat_penalty']) assert.equal(body[field], undefined);
       assert.equal(body.generationProfile, undefined);
@@ -94,7 +95,7 @@ test('local generation profile leaves server defaults untouched unless explicitl
 });
 
 test('local generation profile sends exact Qwen3.5 native parameters with unchanged tools', async () => {
-  const local = new LocalModels(async (_url, options) => {
+  const local = loadedLocalRuntime(async (_url, options) => {
     const body = JSON.parse(String(options?.body));
     for (const [field, expected] of Object.entries({ temperature: 1, top_p: .95, top_k: 20, presence_penalty: 1.5, repeat_penalty: 1 })) assert.equal(body[field], expected);
     assert.equal(body.generationProfile, undefined); assert.equal(body.model, configuration.model); assert.deepEqual(body.tools, [tool]); assert.equal(body.tool_choice, 'required');
@@ -107,7 +108,7 @@ test('local generation profile sends exact Qwen3.5 native parameters with unchan
 
 test('local native tools use the exact schema, split arguments and private thinking continuation', async () => {
   let requests = 0;
-  const local = new LocalModels(async (url, options) => {
+  const local = loadedLocalRuntime(async (url, options) => {
     assert.equal(String(url), `${configuration.baseUrl}/chat/completions`);
     const headers = new Headers(options?.headers); assert.equal(headers.has('authorization'), false); assert.equal(options?.redirect, 'error');
     const body = JSON.parse(String(options?.body));
@@ -127,17 +128,17 @@ test('local native tools use the exact schema, split arguments and private think
 });
 
 test('local malformed proposals, partial responses and cancellation never produce admitted tools', async () => {
-  for (const args of ['{"id":2}', '{"id":', '{"id":"ok","extra":true}']) await assert.rejects(collect(new LocalModels(async () => stream([frame({ tool_calls: [{ index: 0, id: 'bad', function: { name: 'read_note', arguments: args } }] }), frame({}, 'tool_calls')]))));
-  await assert.rejects(collect(new LocalModels(async () => stream([frame({ content: 'Partial' }), frame({}, 'stop')], false))), /before completion/);
-  await assert.rejects(collect(new LocalModels(async () => stream([frame({ tool_calls: [{ index: 0, id: 'bad', function: { name: 'unknown', arguments: '{}' } }] }), frame({}, 'tool_calls')]))));
+  for (const args of ['{"id":2}', '{"id":', '{"id":"ok","extra":true}']) await assert.rejects(collect(loadedLocalRuntime(async () => stream([frame({ tool_calls: [{ index: 0, id: 'bad', function: { name: 'read_note', arguments: args } }] }), frame({}, 'tool_calls')]))));
+  await assert.rejects(collect(loadedLocalRuntime(async () => stream([frame({ content: 'Partial' }), frame({}, 'stop')], false))), /before completion/);
+  await assert.rejects(collect(loadedLocalRuntime(async () => stream([frame({ tool_calls: [{ index: 0, id: 'bad', function: { name: 'unknown', arguments: '{}' } }] }), frame({}, 'tool_calls')]))));
   const controller = new AbortController(); controller.abort();
-  await assert.rejects(collect(new LocalModels(async () => stream([frame({}, 'stop')])), undefined, controller.signal));
-  await assert.rejects(collect(new LocalModels(async () => { throw new Error('Must not dispatch'); }), [{ role: 'assistant', content: 'Old', local: { baseUrl: configuration.baseUrl, model: 'different-model' } }]), /context|connector/i);
+  await assert.rejects(collect(loadedLocalRuntime(async () => stream([frame({}, 'stop')])), undefined, controller.signal));
+  await assert.rejects(collect(loadedLocalRuntime(async () => { throw new Error('Must not dispatch'); }), [{ role: 'assistant', content: 'Old', local: { baseUrl: configuration.baseUrl, model: 'different-model' } }]), /context|connector/i);
 });
 
 test('the real consolidation union reaches local inference and still validates branch arguments', async () => {
   const args = { action: 'undo', recordId: randomUUID(), revisionId: randomUUID(), rationale: 'Qualification' };
-  const local = new LocalModels(async (_url, options) => {
+  const local = loadedLocalRuntime(async (_url, options) => {
     const request = JSON.parse(String(options?.body));
     // LM Studio rejects a function whose root properties object is absent.
     assert.deepEqual(request.tools[0].function.parameters.properties, {});
@@ -153,7 +154,7 @@ test('durable local service works without cloud credentials or accounting lookup
   let cloudCalls = 0, localCalls = 0;
   const forbidden = async () => { cloudCalls++; throw new Error('Cloud must not be contacted'); };
   const service = new ModelService(persistence, directory, new ModelCatalog(forbidden), new OpenRouter(forbidden), new ModelCredentials(directory, ''), undefined, undefined,
-    new LocalModels(async () => { localCalls++; return stream([frame({ content: 'Local reply' }), frame({}, 'stop')]); }));
+    loadedLocalRuntime(async () => { localCalls++; return stream([frame({ content: 'Local reply' }), frame({}, 'stop')]); }));
   try {
     await service.initialize(false);
     await service.configure({ ...defaultConfiguration(), selected: localChoice.id, local: configuration, routes: [{ model: localChoice.id, providers: ['local'], charging: 'local' }] });

@@ -80,13 +80,13 @@ test('local context rejection invalidates cached loaded metadata before the next
   let observations = 0;
   const local = new LocalModels(async url => String(url).endsWith('/chat/completions')
     ? Response.json({ error: { type: 'exceed_context_size_error' } }, { status: 400 })
-    : Response.json(metadata([loaded('alias', ++observations === 1 ? 32768 : 8192)])));
+    : Response.json(metadata([loaded('alias', ++observations === 1 ? 32768 : 8192)])), async () => true);
   assert.equal(await local.contextLength(endpoint, 'alias'), 32768);
   await assert.rejects(async () => {
     for await (const _event of local.chat({ baseUrl: endpoint, model: 'alias', contextLength: 32768, maxOutputTokens: 2048, images: false },
       { messages: [{ role: 'user', content: 'A test' }] }, new AbortController().signal)) { /* Rejection yields no result. */ }
   }, { code: 'input_limit' });
-  assert.equal(await local.contextLength(endpoint, 'alias'), 8192); assert.equal(observations, 2);
+  assert.equal(await local.contextLength(endpoint, 'alias'), 8192); assert.equal(observations, 3);
 });
 
 test('service resolves actual loaded context and owner output settings for the current model after awaited discovery', async () => {

@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { localResponseError } from '../apps/server/src/models/local-error.ts';
-import { LocalModels } from '../apps/server/src/models/local.ts';
+import { loadedLocalRuntime } from './fixtures/loaded-local-runtime.ts';
 import { OpenRouter } from '../apps/server/src/models/openrouter.ts';
 import type { ModelStreamEvent } from '../apps/server/src/models/stream.ts';
 
+const loadedLocal = (transport: typeof fetch) => loadedLocalRuntime(transport, 'test');
 const engineContextError = { type: 'exceed_context_size_error', message: 'The request (55001 tokens) exceeds the available context size (32768 tokens). PRIVATE_PROVIDER_DETAIL' };
 
 test('local streamed template rejection becomes a private non-retryable request-format failure', async () => {
@@ -12,7 +13,7 @@ test('local streamed template rejection becomes a private non-retryable request-
   for (const error of [templateError,
     { message: `Engine protocol predict request returned 400: ${JSON.stringify({ error: templateError })}` },
     { message: `Engine protocol predict request returned 400: ${JSON.stringify({ error: { message: templateError.message } })}` }]) {
-    const local = new LocalModels(async () => new Response(`data: ${JSON.stringify({ error })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } }));
+    const local = loadedLocal(async () => new Response(`data: ${JSON.stringify({ error })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } }));
     await assert.rejects(async () => {
       for await (const _event of local.chat({ baseUrl: 'http://127.0.0.1:1234/v1', model: 'test', contextLength: 32768, maxOutputTokens: 2048, images: false },
         { messages: [{ role: 'user', content: 'A test' }] }, new AbortController().signal)) { /* A template rejection cannot produce a result. */ }
@@ -38,7 +39,7 @@ test('local SSE engine context rejection is actionable and retains partial outpu
     { message: `Engine protocol predict request returned 400: ${JSON.stringify({ error: { type: 'exceed_context_size_error', message: 'PRIVATE_PROVIDER_DETAIL' } })}` },
     { message: engineContextError.message }]) {
     const frames = [{ id: 'partial', choices: [{ index: 0, delta: { content: 'Partial' }, finish_reason: null }] }, { error }];
-    const local = new LocalModels(async () => new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } }));
+    const local = loadedLocal(async () => new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } }));
     const events: ModelStreamEvent[] = [];
     await assert.rejects(async () => {
       for await (const event of local.chat({ baseUrl: 'http://127.0.0.1:1234/v1', model: 'test', contextLength: 32768, maxOutputTokens: 2048, images: false },
@@ -99,7 +100,7 @@ test('LM Studio structured schema errors identify runtime compatibility without 
 });
 
 test('local transport reads context error evidence before cancelling its response', async () => {
-  const local = new LocalModels(async () => Response.json({ error: { code: 'context_length_exceeded' } }, { status: 400 }));
+  const local = loadedLocal(async () => Response.json({ error: { code: 'context_length_exceeded' } }, { status: 400 }));
   await assert.rejects(async () => {
     for await (const _event of local.chat({ baseUrl: 'http://127.0.0.1:1234/v1', model: 'test', contextLength: 8192, maxOutputTokens: 2048, images: false },
       { messages: [{ role: 'user', content: 'A test' }] }, new AbortController().signal)) { /* The server rejects before streaming. */ }

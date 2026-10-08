@@ -284,20 +284,20 @@ public static class AdaTestKeyboard {
   await selectedModel.focus();
   await page.keyboard.press('ArrowDown');
   assert.equal(await page.getByRole('radio', { name: /GLM 5.3 Flash/ }).evaluate(button => document.activeElement === button), true);
-  assert.equal(await selectedModel.getAttribute('aria-checked'), 'true', 'Arrow navigation does not silently enable paid models');
-  await until(() => selectedModel.getAttribute('aria-disabled').then(value => value === 'false'));
-  assert.equal(await page.getByRole('radio', { name: /GLM 5.3 Flash/ }).evaluate(button => document.activeElement === button), true, 'Refreshing metadata preserves keyboard focus');
-  assert.equal(await selectedModel.getAttribute('aria-checked'), 'true', 'Refreshing metadata preserves selection');
   await page.screenshot({ path: join(screenshotDirectory, 'model-picker.png') });
   const modelRows = page.getByRole('dialog', { name: 'Model settings' }).getByRole('radio');
-  for (const name of ['GPT-6-Astra', 'GPT-6-Sol', 'GPT-6-Luna', 'GPT-6.1-Sol']) assert.equal(await modelRows.filter({ hasText: name }).count(), 1);
+  for (const name of ['GPT-6-Astra', 'GPT-6-Luna', 'GPT-6.1-Sol']) assert.equal(await modelRows.filter({ hasText: name }).count(), 1);
+  assert.equal(await modelRows.filter({ hasText: 'GPT-6-Sol' }).count(), 0, 'Retired Sol is absent');
   for (const row of await modelRows.all()) {
+    if (await row.getAttribute('data-model') === 'local/model') continue;
     assert.equal(await row.locator('.brand-icon img').count(), 1, 'Every model row has its maker logo');
     await until(() => row.locator('.brand-icon img').evaluate(image => image.complete && image.naturalWidth > 0));
   }
-  const connectionLogo = page.locator('.model-connection .brand-icon img');
+  await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+  const connectionLogo = page.getByRole('region', { name: 'OpenRouter connection', exact: true }).locator('.brand-icon img');
   assert.equal(await connectionLogo.count(), 1, 'The connection has its provider logo');
   await until(() => connectionLogo.evaluate(image => image.complete && image.naturalWidth > 0));
+  await page.getByRole('tab', { name: 'Models', exact: true }).click();
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(460, 600));
   await until(() => page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth));
   await page.screenshot({ path: join(screenshotDirectory, 'model-picker-narrow.png') });

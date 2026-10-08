@@ -300,6 +300,7 @@ export class ModelService extends EventEmitter {
     return running;
   }
   cancel(id: string) { this.active.get(id)?.controller.abort(); }
+  async settle(id: string) { await this.active.get(id)?.done; }
   async close() {
     this.lifetime.abort();
     await this.accounting.close();

@@ -13,6 +13,7 @@ const digest = (scope: TaskMeasurementScope) => createHash('sha256').update(JSON
 /** Recent exact-request usage calibrates messages only. New tool schemas always keep the fallback estimate. */
 export class TaskContextMeasurements {
   private readonly tasks = new Map<string, { key: string; samples: { at: number; ratio: number }[] }>();
+  forget(taskId: string) { this.tasks.delete(taskId); }
   ratio(taskId: string, scope: TaskMeasurementScope, now = Date.now()): number | undefined {
     if (scope.route?.routing === 'free-models') { this.tasks.delete(taskId); return undefined; }
     const item = this.tasks.get(taskId);

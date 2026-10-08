@@ -6,7 +6,8 @@ import { validateDelegation } from './delegation.ts';
 import Ajv from 'ajv';
 import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
 import { ReviewPolicy } from '../knowledge/review-policy.ts';
-import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
+import { canFollowReviewModel, reviewModelContinuation, reviewRoutePolicy, reviewRouteBinding, reviewRouteChanged } from './review-route.ts';
+import type { ModelAttempt, ModelConfiguration } from '../../../../packages/protocol/src/models.ts';
 import { modelRetryDelay, unclassifiedConnectionFailure, restartedInference } from '../models/retry.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { toolkitTools } from '../toolkit/tools.ts';
@@ -67,10 +68,10 @@ export class WorkStore {
       .run(randomUUID(), event.lastInsertRowid, task.updatedAt);
     this.db.prepare("INSERT INTO pending_delivery(delivery_id,event_sequence,destination) VALUES(?,?,'desktop')").run(randomUUID(), event.lastInsertRowid);
   }
-  private change(task: Task, kind: string, patch: Partial<Pick<Task, 'goal' | 'intent' | 'status' | 'continuation' | 'generation' | 'waitReason'>>) {
+  private change(task: Task, kind: string, patch: Partial<Pick<Task, 'model' | 'goal' | 'intent' | 'status' | 'continuation' | 'generation' | 'waitReason'>>) {
     const next = { ...task, ...patch, revision: task.revision + 1, updatedAt: new Date().toISOString() };
-    this.db.prepare(`UPDATE task SET goal=?,intent=?,status=?,continuation=?,worker_generation=?,wait_reason=?,revision=?,updated_at=? WHERE task_id=? AND revision=?`)
-      .run(next.goal, next.intent, next.status, JSON.stringify(next.continuation), next.generation, next.waitReason, next.revision, next.updatedAt, task.id, task.revision);
+    this.db.prepare(`UPDATE task SET model=?,goal=?,intent=?,status=?,continuation=?,worker_generation=?,wait_reason=?,revision=?,updated_at=? WHERE task_id=? AND revision=?`)
+      .run(next.model, next.goal, next.intent, next.status, JSON.stringify(next.continuation), next.generation, next.waitReason, next.revision, next.updatedAt, task.id, task.revision);
     this.record(next, kind); return next;
   }
   private hasUnreleased(id: string) {
@@ -175,6 +176,29 @@ export class WorkStore {
     })();
   }
   reviewBlocked() { return new ReviewPolicy(this.db).ownerActive(); }
+  followReviewModel(model: string): Task[] {
+    if (typeof model !== 'string' || !model || model.length > 256) invalid('Invalid selected review model.');
+    return this.db.transaction(() => {
+      const settings = this.db.prepare('SELECT enabled FROM memory_review_cursor WHERE id=1').get() as { enabled: number };
+      if (!settings.enabled) return [];
+      const configuration = this.selectedReviewConfiguration();
+      const selected = reviewRouteBinding(configuration?.selected ?? model, configuration?.local);
+      const tasks = this.db.prepare("SELECT t.task_id AS id FROM memory_review_job j JOIN task t ON t.task_id=j.task_id WHERE t.purpose='memory-review' AND t.intent='run' AND t.status IN ('ready','waiting') AND t.worker_generation IS NULL").all() as { id: string }[];
+      const changed: Task[] = [];
+      for (const { id } of tasks) {
+        const task = this.requireTask(id);
+        if (this.hasUnreleased(id) || this.db.prepare('SELECT 1 FROM control_hold WHERE task_id=?').get(id)) continue;
+        const result = this.latestReviewModel(id);
+        if (!reviewRouteChanged(task, selected, result) || !canFollowReviewModel(task, result)) continue;
+        const operations = this.db.prepare(`SELECT o.operation_id AS operationId,o.adapter,a.outcome FROM operation o JOIN operation_attempt a USING(operation_id)
+          WHERE o.task_id=? AND o.adapter<>'model' AND a.outcome='succeeded' AND a.released=1 ORDER BY a.rowid DESC LIMIT ?`).all(id, reviewRoutePolicy.retainedOperationLimit) as { operationId: string; adapter: string; outcome: string }[];
+        this.db.prepare('DELETE FROM active_knowledge WHERE task_id=?').run(id);
+        changed.push(this.change(task, 'task.review-model-changed', { model: selected.model, status: 'ready', waitReason: null,
+          continuation: reviewModelContinuation(task, selected, operations) }));
+      }
+      return changed;
+    })();
+  }
   reviewBudget(taskId: string) {
     if (this.requireTask(taskId).purpose !== 'memory-review') return null;
     const count = this.db.prepare(`SELECT count(*) AS n FROM operation_attempt a JOIN operation o USING(operation_id)
@@ -461,10 +485,23 @@ export class WorkStore {
       return true;
     })();
   }
+  private selectedReviewConfiguration() {
+    const row = this.db.prepare('SELECT value FROM model_configuration WHERE singleton=1').get() as { value: string } | undefined;
+    return row ? JSON.parse(row.value) as ModelConfiguration : undefined;
+  }
+  private latestReviewModel(taskId: string): ModelAttempt | undefined {
+    const row = this.db.prepare("SELECT a.result FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=? AND o.adapter='model' AND a.result IS NOT NULL ORDER BY a.rowid DESC LIMIT 1").get(taskId) as { result: string } | undefined;
+    return row ? JSON.parse(row.result) as ModelAttempt : undefined;
+  }
+  private requireReviewSelection(task: Task) {
+    if (task.purpose !== 'memory-review') return;
+    const selected = this.selectedReviewConfiguration();
+    if (selected && reviewRouteChanged(task, reviewRouteBinding(selected.selected, selected.local), this.latestReviewModel(task.id))) conflict('The selected model changed before this review action could start.');
+  }
   retry(claim: TaskClaim, previousId: string, attemptId: string) {
     if (!uuid(attemptId)) invalid('Invalid retry identity.');
     return this.db.transaction(() => {
-      this.current(claim);
+      this.requireReviewSelection(this.current(claim));
       const previous = this.attempt(previousId) ?? conflict('Unknown previous attempt.');
       const existing = this.attempt(attemptId);
       if (existing) {
@@ -496,7 +533,7 @@ export class WorkStore {
         if (previous.operationId !== operation.id) conflict('The attempt identity belongs to another operation.');
         return { attempt: previous, created: false };
       }
-      this.current(claim);
+      this.requireReviewSelection(this.current(claim));
       // Retrying belongs to the coordinator. This admission never invents a replacement attempt.
       const budget = this.reviewBudget(claim.taskId);
       if (operation.adapter === 'model' && budget && budget.used >= budget.limit) invalid('This automatic review reached its batch call limit.');
@@ -511,7 +548,7 @@ export class WorkStore {
   }
   markSent(claim: TaskClaim, attemptId: string) {
     return this.db.transaction(() => {
-      this.current(claim);
+      this.requireReviewSelection(this.current(claim));
       const attempt = this.attempt(attemptId) ?? conflict('Unknown attempt.');
       if (attempt.taskId !== claim.taskId || attempt.taskRevision !== claim.revision || attempt.generation !== claim.generation || attempt.outcome !== 'pending') conflict('The attempt does not belong to this claim.');
       const operation = this.db.prepare('SELECT activation_id AS id FROM operation WHERE operation_id=?').get(attempt.operationId) as { id: string | null };
