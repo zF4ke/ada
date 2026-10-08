@@ -176,6 +176,11 @@ export class Zen {
           if (!item || item.id !== frame.item_id || item.type !== 'message' || item.done) throw invalid('Zen sent text for an unknown or completed message.');
           const delta = text(frame.delta); streamed += delta;
           if (delta) yield { kind: 'text', text: delta };
+        } else if (kind === 'response.reasoning_text.delta' || kind === 'response.reasoning_summary_text.delta') {
+          const item = items.get(Number(frame.output_index));
+          if (!item || item.id !== frame.item_id || item.type !== 'reasoning' || item.done) throw invalid('Zen sent thinking for an unknown or completed reasoning item.');
+          const delta = text(frame.delta);
+          if (delta) yield { kind: 'thinking', text: delta, thinkingKind: kind === 'response.reasoning_summary_text.delta' ? 'summary' : 'reasoning' };
         } else if (typeof kind !== 'string' || !/^response\.(?:content_part\.(?:added|done)|output_text\.done|function_call_arguments\.done|refusal\.(?:delta|done)|reasoning(?:_summary)?(?:_text|_part)?\.(?:added|delta|done))$/.test(kind)) {
           throw invalid('Zen returned an unsupported event.');
         }

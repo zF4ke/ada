@@ -11,7 +11,7 @@ import { requestedCodexModel } from './discovery.ts';
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
 import type { CodexEffort, ToolFailure } from '../../../../packages/protocol/src/models.ts';
 import type { ModelStreamEvent } from '../models/stream.ts';
-import { progressStream } from '../models/progress-stream.ts';
+import { progressStream, type ModelProgressReport } from '../models/progress-stream.ts';
 
 type Request = { model?: string; effort?: CodexEffort; messages: ChatMessage[]; tools?: ToolSchema[]; toolChoice?: 'required' };
 type Response = { text: string; actions: { name: string; arguments: Record<string, unknown> }[] };
@@ -31,8 +31,8 @@ export class CodexProposals {
     const cwd = join(this.directory, 'codex-workspace');
     await mkdir(cwd, { recursive: true });
     const model = request.model ?? requestedCodexModel;
-    let reportProgress: (phase: 'reasoning' | 'responding' | 'tool-proposal') => void = () => undefined;
-    const client = await this.launch(cwd), session = new CodexSession(client, model, phase => { if (phase !== 'waiting') reportProgress(phase); });
+    let reportProgress: ModelProgressReport = () => undefined;
+    const client = await this.launch(cwd), session = new CodexSession(client, model, (phase, thinking) => reportProgress(phase, thinking));
     const close = () => { void session.close().catch(() => {}); };
     signal.addEventListener('abort', close, { once: true });
     let response: Response | undefined;

@@ -6,7 +6,7 @@ import type { KnowledgeChange, KnowledgeContent, KnowledgeLink, SourceContent } 
 
 const text = { type: 'string', minLength: 1, maxLength: 200_000 }, uuid = { type: 'string', pattern: '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$' };
 const shape = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: 'object', additionalProperties: false, required, properties });
-const scope = shape({ mode: { enum: ['global', 'contextual', 'unknown'] }, basis: { enum: ['explicit', 'inferred'] }, description: { type: 'string', maxLength: 64_000 }, entities: { type: 'array', uniqueItems: true, items: text },
+const scope = shape({ mode: { enum: ['global', 'contextual', 'unknown'], description: 'Required. Whether the statement applies generally, in a specific context, or has unknown scope. This is separate from the statement mode.' }, basis: { enum: ['explicit', 'inferred'] }, description: { type: 'string', maxLength: 64_000 }, entities: { type: 'array', uniqueItems: true, items: text },
   targets: { ...shape({ taskIds: { type: 'array', minItems: 1, uniqueItems: true, items: uuid }, applications: { type: 'array', minItems: 1, uniqueItems: true, items: text } }, []), minProperties: 1 },
 }, ['mode', 'basis', 'description', 'entities']);
 const ajv = new Ajv({ strict: true, allErrors: false });

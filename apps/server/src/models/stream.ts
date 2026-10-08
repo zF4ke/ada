@@ -1,6 +1,7 @@
 import type { ModelUsage } from '../../../../packages/protocol/src/models.ts';
 
 export type ModelStreamEvent =
+  | { kind: 'thinking'; text: string; thinkingKind: 'reasoning' | 'summary'; truncated?: boolean }
   | { kind: 'progress'; phase: 'reasoning' | 'responding' | 'tool-proposal' }
   | { kind: 'identity'; id: string }
   | { kind: 'text'; text: string }

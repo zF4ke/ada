@@ -319,7 +319,7 @@ test('explicit cloud output limits reach dispatch while token writes are coalesc
     if (String(url).includes('/generation?')) return Response.json({ data: { id: 'gen-one', native_tokens_prompt: 10, native_tokens_completion: 1000, total_cost: 0 } });
     const body = JSON.parse(String(options?.body));
     assert.equal(body.max_tokens, 8192); assert.equal(body.reasoning, undefined);
-    return stream([...Array.from({ length: 1000 }, () => frame({ content: 'x' })), frame({}, 'stop'), { choices: [], usage: { prompt_tokens: 10, completion_tokens: 1000, cost: 0 } }]);
+    return stream([frame({ reasoning_details: [{ type: 'reasoning.encrypted', data: 'opaque-secret' }, { type: 'reasoning.summary', summary: 'Visible thinking', signature: 'signature-secret' }] }), ...Array.from({ length: 1000 }, () => frame({ content: 'x' })), frame({}, 'stop'), { choices: [], usage: { prompt_tokens: 10, completion_tokens: 1000, cost: 0 } }]);
   });
   const service = new ModelService(persistence, directory, fixtureCatalog(), adapter, new ModelCredentials(directory, 'fixture-key'));
   try {
@@ -330,6 +330,7 @@ test('explicit cloud output limits reach dispatch while token writes are coalesc
     const attempt = await service.attempt(id);
     assert.equal(attempt?.status, 'complete'); assert.equal(attempt?.text, 'x'.repeat(1000));
     assert.equal(attempt?.progress?.phase, 'responding');
+    assert.deepEqual(attempt?.thinking, { text: 'Visible thinking', kind: 'summary' });
     assert.ok(writes < 30, `Expected batched writes, observed ${writes}`);
   } finally { await service.close(); await persistence.close(); await removeTemporary(directory); }
 });
@@ -488,19 +489,19 @@ test('conversation keeps correcting rejected proposals with recorded costs and n
       const deadline = Date.now() + 5000;
       for (;;) {
         const handling = await persistence.interpretation('get', commandId);
-        if (correctionSucceeds ? handling?.status === 'handled' : calls >= 3 && attempts.size >= 3 && [...attempts.values()].every(attempt => attempt.status !== 'running')) break;
+        if (correctionSucceeds ? handling?.status === 'handled' : handling?.status === 'failed') break;
         if (Date.now() > deadline) throw new Error('Correction did not reach its terminal state.');
         await new Promise(resolve => setTimeout(resolve, 10));
       }
       if (!correctionSucceeds) await interpreter.suspend();
-      assert.equal(calls, correctionSucceeds ? 2 : 3); assert.equal(attempts.size, calls);
+      assert.equal(calls, correctionSucceeds ? 2 : 4); assert.equal(attempts.size, calls);
       assert.equal([...attempts.values()].reduce((sum, value) => sum + (value.usage.cost ?? 0), 0), calls * .001);
       const first = [...attempts.values()][0]!;
       assert.equal(first.status, 'failed'); assert.equal(first.failure?.toolFailure?.kind, 'schema'); assert.equal(first.tools, undefined);
       assert.deepEqual((await persistence.modelAttempt(first.id))?.failure, first.failure);
       assert.equal((await persistence.work('snapshot')).tasks.length, 0);
       interpreter.kick(); await interpreter.close();
-      assert.equal(calls, correctionSucceeds ? 2 : 3);
+      assert.equal(calls, correctionSucceeds ? 2 : 4);
     } finally { await interpreter.close(); await service.close(); await persistence.close(); await removeTemporary(directory); }
   }
 });

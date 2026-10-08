@@ -30,7 +30,7 @@ import { toolkitToolNames } from '../toolkit/tools.ts';
 import { selfChangeToolNames } from '../self-change/tools.ts';
 import { contextHistoryForModel, knowledgeForModel, knowledgeToolResultForModel } from '../knowledge/presentation.ts';
 import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
-import { retryableFailure, modelRetryDelay, unclassifiedConnectionFailure, restartedInference } from '../models/retry.ts';
+import { retryableFailure, modelRetryDelay, unclassifiedConnectionFailure, restartedInference, connectionRetryDelay, modelRetryPolicy } from '../models/retry.ts';
 import { waitForModelAttempt } from '../models/wait.ts';
 import { memoryReviewContextPolicy } from '../models/context-budget.ts';
 
@@ -44,7 +44,7 @@ type Continuation = {
   offerId?: string;
   directToolkit?: import('../../../../packages/protocol/src/toolkit.ts').ToolkitAction;
   browserOwner?: string;
-  modelFailures?: number;
+  transportFailures?: number;
   semanticRepairs?: number;
   contextFraction?: number;
   modelCorrection?: { code: string; diagnostic?: NonNullable<ModelAttempt['failure']>['toolFailure'] };
@@ -58,6 +58,11 @@ export function retryableModelResult(result: ModelAttempt) {
   if (restartedInference(result)) return true;
   return result.status === 'failed' && (unclassifiedConnectionFailure(result) || retryableFailure(result.failure) || Boolean(result.failure?.toolFailure) ||
     ['codex_response', 'connection_lost', 'incomplete_stream', 'codex_disconnected', 'invalid_tool', 'invalid_stream'].includes(result.failure?.code ?? ''));
+}
+
+function semanticModelCorrection(result: ModelAttempt) {
+  return result.status === 'complete' || Boolean(result.failure?.toolFailure) ||
+    ['codex_response', 'invalid_tool', 'codex_input_limit'].includes(result.failure?.code ?? '');
 }
 
 function continuation(task: Task): Continuation | undefined {
@@ -77,7 +82,7 @@ export class WorkCoordinator extends EventEmitter {
   private reviewModelDirty = false;
   private failure?: Error;
   constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly tools: LocalTools,
-    private readonly concurrency = 4, private readonly retryDelay = (number: number) => Math.min(60_000, 500 * 2 ** Math.min(number - 1, 7)) + Math.floor(Math.random() * 250),
+    private readonly concurrency = 4, private readonly retryDelay = (number: number) => connectionRetryDelay(number) + Math.floor(Math.random() * modelRetryPolicy.taskJitterMs),
     private readonly retrieval?: Pick<SemanticIndex, 'query'>, private readonly images?: ImageInspector) { super(); }
 
   async initialize() {
@@ -124,7 +129,8 @@ export class WorkCoordinator extends EventEmitter {
           const retry = retryableModelResult(result);
           await this.persistence.work('observe', {
             id: randomUUID(), attemptId: attempt.id, outcome: retry ? 'failed' : result.status === 'complete' ? 'succeeded' : 'failed', released: true, result,
-            ...(retry ? { retryAt: new Date(Date.now() + modelRetryDelay(result.failure, this.retryDelay(attempt.number))).toISOString() } : {}),
+            ...(retry ? { retryAt: new Date(Date.now() + modelRetryDelay(result.failure,
+              semanticModelCorrection(result) ? 0 : this.retryDelay(attempt.number + (continuation(task)?.transportFailures ?? 0)))).toISOString() } : {}),
           });
         }
         // Missing model records may precede dispatch or follow an unrecorded request. Keep the uncertainty.
@@ -392,23 +398,23 @@ export class WorkCoordinator extends EventEmitter {
     while (attempt.outcome === 'pending' || attempt.outcome === 'failed' && attempt.retryAt && result && retryableModelResult(result)) {
       if (attempt.outcome === 'failed') {
         if (await checkReviewBudget()) return;
-        const eligibleAt = Date.parse(attempt.retryAt!);
+        const eligibleAt = result && semanticModelCorrection(result) ? Date.parse(attempt.endedAt ?? result.endedAt ?? attempt.admittedAt) + modelRetryDelay(result.failure, 0) : Date.parse(attempt.retryAt!);
         while (!this.suspended && Date.now() < eligibleAt) await delay(Math.min(250, eligibleAt - Date.now()), undefined, { signal });
         // A failed, released inference is a safe boundary. Keep its deadline and work;
         // maintenance must not wait for an unbounded retry chain or pause the task.
         if (this.suspended) { await this.advance(claim, 'ready', state); return; }
-        if (result && (result.status === 'complete' || result.failure?.toolFailure || ['codex_response', 'invalid_tool', 'codex_input_limit'].includes(result.failure?.code ?? ''))) {
+        if (result && semanticModelCorrection(result)) {
           if (semanticRepairExhausted(state.semanticRepairs ?? 0)) {
             await this.advance(claim, 'waiting', { ...state, blocked: true }, semanticRepairMessage); return;
           }
-          await this.advance(claim, 'ready', { ...state, step: randomUUID(), modelFailures: (state.modelFailures ?? 0) + 1,
+          await this.advance(claim, 'ready', { ...state, step: randomUUID(), transportFailures: 0,
             semanticRepairs: (state.semanticRepairs ?? 0) + 1,
             modelCorrection: { code: result.failure?.code ?? 'missing_tool', ...(result.failure?.toolFailure ? { diagnostic: result.failure.toolFailure } : {}) } });
           return;
         }
         if (attempt.generation !== claim.generation || attempt.taskRevision !== claim.revision) {
           // Restarted inference needs a current admission. Keep the old failure and its deadline intact.
-          await this.advance(claim, 'ready', { ...state, step: randomUUID(), modelFailures: (state.modelFailures ?? 0) + attempt.number });
+          await this.advance(claim, 'ready', { ...state, step: randomUUID(), transportFailures: (state.transportFailures ?? 0) + attempt.number });
           return;
         }
         attempt = (await this.persistence.work('retry', claim, attempt.id, randomUUID())).attempt;
@@ -424,7 +430,8 @@ export class WorkCoordinator extends EventEmitter {
           ...(!signal.aborted && error instanceof ModelError ? { failure: { code: error.code, retryable: error.retryable, ...(error.retryAfterMs === undefined ? {} : { retryAfterMs: error.retryAfterMs }) } } : {}) };
       }
       const retry: boolean = !signal.aborted && retryableModelResult(result);
-      const wait: number = retry ? modelRetryDelay(result.failure, this.retryDelay(attempt.number + (state.modelFailures ?? 0))) : 0;
+      const wait: number = retry ? modelRetryDelay(result.failure,
+        semanticModelCorrection(result) ? 0 : this.retryDelay(attempt.number + (state.transportFailures ?? 0))) : 0;
       attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: retry ? 'failed' : result.status === 'complete' ? 'succeeded' : signal.aborted ? 'cancelled' : 'failed',
         result, released: true, ...(retry ? { retryAt: new Date(Date.now() + wait).toISOString() } : {}) });
       if (!retry) break;
@@ -449,7 +456,7 @@ export class WorkCoordinator extends EventEmitter {
     if (!proposals.length) {
       await this.advance(claim, 'waiting', { ...state, blocked: true, result: result.text }, result.text || 'The model returned no actionable result.'); return;
     }
-    await this.advance(claim, 'ready', { ...state, modelCorrection: undefined, modelFailures: 0, semanticRepairs: 0, stage: 'tools', messages: [...state.messages, result.continuation as ChatMessage], proposals, modelAttemptId: result.id });
+    await this.advance(claim, 'ready', { ...state, modelCorrection: undefined, transportFailures: 0, semanticRepairs: 0, stage: 'tools', messages: [...state.messages, result.continuation as ChatMessage], proposals, modelAttemptId: result.id });
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];

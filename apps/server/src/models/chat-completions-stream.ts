@@ -3,6 +3,7 @@ import { ModelError, number, object } from './json.ts';
 import { readSse } from './sse.ts';
 import type { ModelStreamEvent } from './stream.ts';
 import { validateToolProposals, type compileToolValidators } from './tool-proposals.ts';
+import { visibleThinking } from './visible-thinking.ts';
 
 export function parseUsage(value: unknown): ModelUsage {
   const raw = object(value), cost = number(raw.cost);
@@ -54,6 +55,8 @@ export async function* readChatCompletions(body: ReadableStream<Uint8Array>, sig
       if (typeof delta.reasoning === 'string') reasoningText += delta.reasoning;
       if (options.reasoningContent && typeof delta.reasoning_content === 'string') reasoningText += delta.reasoning_content;
       if (delta.reasoning || options.reasoningContent && delta.reasoning_content || Array.isArray(delta.reasoning_details) && delta.reasoning_details.length) yield { kind: 'progress', phase: 'reasoning' };
+      const thinking = visibleThinking(delta, options.reasoningContent);
+      if (thinking) yield { kind: 'thinking', text: thinking.text, thinkingKind: thinking.kind };
       // OpenRouter documents continuation as the complete, ordered chunk sequence.
       if (Array.isArray(delta.reasoning_details)) reasoning.push(...delta.reasoning_details);
       for (const rawCall of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {

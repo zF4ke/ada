@@ -20,7 +20,16 @@
 .task-target > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .task-target .icon-button { flex-shrink: 0; width: 24px; height: 24px; margin-left: auto; }
 .thinking-row { overflow: hidden; border-top: 1px solid var(--border-divider); }
-.thinking-row > div { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 52px; padding: var(--space-2) var(--space-6); font-size: var(--text-status-size); line-height: 20px; }
+.thinking-row > div { display: flex; width: 100%; align-items: flex-start; justify-content: space-between; gap: var(--space-3); min-height: 52px; padding: var(--space-2) var(--space-6); font-size: var(--text-status-size); line-height: 20px; }
+.thinking-row .reply-control { flex: none; margin-top: 2px; }
+.reply-progress { flex: 1; min-width: 0; }
+.reply-progress > .reply-activity { min-height: 36px; }
+.reply-thinking > .disclosure-trigger { width: fit-content; max-width: 100%; min-height: 36px; justify-content: flex-start; gap: 8px; padding: 0; }
+.reply-thinking > .disclosure-trigger:hover { background: transparent; }
+.reply-thinking .disclosure-content { padding: 0 0 12px 24px; }
+.reply-thinking-text { max-height: 240px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-body); font-size: var(--text-status-size); line-height: var(--line-body); user-select: text; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+.reply-thinking-limit { display: block; margin-top: 8px; color: var(--text-muted); }
+.reply-retry-reason { margin: 0 0 8px 24px; color: var(--text-muted); font-size: var(--text-status-size); line-height: var(--line-body); overflow-wrap: anywhere; }
 .reply-activity { display: inline-flex; align-items: center; gap: var(--space-2); }
 .reply-control { display: inline-flex; align-items: center; gap: var(--space-2); }
 .reply-control small { color: var(--text-warning); }

@@ -30,7 +30,7 @@ function waitingResponse(request: Invocation): ModelAttempt {
 }
 const proposal = (name: string, args: Record<string, unknown>): Proposal => ({ id: randomUUID(), name,
   arguments: name === 'finish_task' ? { outcome: 'completed', ...args } : args });
-async function fixture(respond: (request: Invocation, signal?: AbortSignal) => Promise<ModelAttempt>, retryDelay = () => 5, contextWindow?: number, browsers?: BrowserTools, contextLimits?: { contextLength: number; maxOutputTokens: number }) {
+async function fixture(respond: (request: Invocation, signal?: AbortSignal) => Promise<ModelAttempt>, retryDelay: (attempt: number) => number = () => 5, contextWindow?: number, browsers?: BrowserTools, contextLimits?: { contextLength: number; maxOutputTokens: number }) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada coordinator '));
   const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
   const attempts = new Map<string, ModelAttempt>(), faults: unknown[] = [];
@@ -672,6 +672,25 @@ test('task rate-limit Retry-After survives coordinator restart without changing 
     assert.notEqual(attempts[0]!.generation, attempts[1]!.generation);
     assert.equal(attempts[0]!.retryAt, retryAt); assert.deepEqual(f.faults, []);
   } finally { await restored?.close(); await f.close(); }
+});
+
+test('semantic task corrections are immediate and reset transport backoff', async () => {
+  let calls = 0;
+  const backoffNumbers: number[] = [];
+  const f = await fixture(async request => {
+    calls++;
+    if (calls === 1 || calls === 3) return { ...response(request, []), status: 'failed', failure: { code: 'connection_lost', retryable: true }, continuation: undefined };
+    return response(request, calls === 2 ? [] : [proposal('finish_task', { summary: 'Recovered.', evidence: [], files: [] })]);
+  }, number => { backoffNumbers.push(number); return 0; });
+  try {
+    const command = start('Repair without artificial correction delays.'); await f.work.command(command);
+    await until(async () => (await f.work.snapshot()).tasks[0]?.status === 'completed');
+    assert.equal(calls, 4); assert.deepEqual(backoffNumbers, [1, 1]);
+    const semantic = (await f.persistence.work('attempts', command.taskId)).find(attempt => (attempt.result as ModelAttempt | null)?.status === 'complete' && attempt.outcome === 'failed');
+    assert.ok(semantic?.retryAt);
+    assert.ok(Date.parse(semantic.retryAt) <= Date.parse(semantic.endedAt!) + 10);
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
 });
 
 test('a task repairs empty model output within its correction budget', { timeout: 15000 }, async () => {

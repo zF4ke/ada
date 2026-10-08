@@ -46,6 +46,7 @@ async function waitForStableViewport(page) {
 const directory = await mkdtemp(join(tmpdir(), 'Ada layout '));
 const instanceId = randomUUID(), token = randomBytes(32).toString('hex');
 let modelsAvailable = false, accountingPolls = 0, indexingRetries = 0;
+let conversationProgressOverride = {};
 let searchConfigured = false;
 let checkpointEntries = [];
 let runtimeRestorations = 0;
@@ -106,7 +107,7 @@ const server = createServer((request, response) => {
     request: { id: 'fixture-context', commandId: noteId, status: 'finished', inputTokens: 900, counting: 'reported', historySources: 1, followUpSources: 0, omitted: false } }));
   else if (path === '/v1/conversation/progress') response.end(JSON.stringify(conversation.handling.filter(item => item.status === 'interpreting').map(item => ({
     commandId: item.commandId, phase: 'retrieving', toolName: 'search_knowledge', attemptNumber: 2,
-    startedAt: new Date(Date.now() - 20000).toISOString(), updatedAt: new Date().toISOString() }))));
+    startedAt: new Date(Date.now() - 20000).toISOString(), updatedAt: new Date().toISOString(), ...conversationProgressOverride }))));
   else if (path === '/v1/conversation') response.end(JSON.stringify(conversation));
   else if (path === '/v1/conversation/page') {
     let body = ''; request.on('data', chunk => { body += chunk; });
@@ -303,7 +304,7 @@ try {
   if (process.argv.includes('--conversation-controls')) {
     await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(460, 620));
     await waitForStableViewport(page);
-    await verifyConversationControls(page, { conversation, eventClients, directory: 'tmp/desktop' });
+    await verifyConversationControls(page, { conversation, eventClients, directory: 'tmp/desktop', setProgress: progress => { conversationProgressOverride = progress; } });
     await audit(page, 'conversation-controls');
     assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), [], 'Accessibility violations; see tmp/desktop/accessibility.json');
     console.log('Native conversation Stop, context, dismissed history and flat retry passed.');

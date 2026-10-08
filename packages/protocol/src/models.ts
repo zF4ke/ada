@@ -76,6 +76,7 @@ export type ModelUsage = { inputTokens: number | null; outputTokens: number | nu
 export type ToolFailure = { kind: 'json' | 'schema' | 'unknown_tool' | 'identity'; tool: string;
   issues: { path: string; schema: string; keyword: string; message: string }[] };
 export type ModelAttempt = {
+  thinking?: { text: string; kind: 'reasoning' | 'summary'; truncated?: boolean };
   id: string; model: string; startedAt: string; endedAt?: string; providerId?: string; servedModel?: string;
   status: 'running' | 'complete' | 'limited' | 'refused' | 'failed' | 'interrupted';
   text: string; usage: ModelUsage; error?: string; continuation?: Record<string, unknown>;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 /** Exercise the real desktop bridge, paging and live events in the native fixture. */
-export async function verifyConversationControls(page, { conversation, eventClients, directory }) {
+export async function verifyConversationControls(page, { conversation, eventClients, directory, setProgress }) {
   const pin = page.getByRole('button', { name: 'Keep Ada open while using other windows' });
   if (await pin.count()) await pin.click();
   const source = conversation.messages[0];
@@ -17,6 +17,30 @@ export async function verifyConversationControls(page, { conversation, eventClie
   await page.locator('.thinking-row .reply-elapsed').first().waitFor();
   await page.locator('.thinking-row').first().scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${directory}/reply-progress.png` });
+  setProgress({ phase: 'reasoning', thinking: { text: 'Check the saved note before answering.', kind: 'summary' } });
+  const thinking = page.locator('.thinking-row').first().getByRole('button', { name: /Thinking/ });
+  await thinking.waitFor();
+  assert.equal(await thinking.getAttribute('aria-expanded'), 'false');
+  await thinking.click();
+  await page.getByText('Check the saved note before answering.', { exact: true }).waitFor();
+  setProgress({ phase: 'reasoning', thinking: { text: 'Check the saved note before answering.\nCompare its date with the current request.', kind: 'summary' } });
+  await page.getByText('Check the saved note before answering.\nCompare its date with the current request.', { exact: true }).waitFor();
+  assert.equal(await thinking.getAttribute('aria-expanded'), 'true', 'Provider text updates preserve the open reader');
+  await page.screenshot({ path: `${directory}/reply-thinking-expanded.png` });
+  await thinking.click();
+  await page.locator('.reply-thinking-text').waitFor({ state: 'detached' });
+  setProgress({ phase: 'retrying', retryAt: new Date(Date.now() + 43000).toISOString(), retryReason: 'correction' });
+  await page.getByText('The response did not match the required format. Ada is correcting it.', { exact: true }).waitFor();
+  assert.match(await page.locator('.thinking-row .reply-elapsed').first().textContent(), /^in \d+s$/);
+  await page.screenshot({ path: `${directory}/reply-retry-reason.png` });
+  assert.equal(await page.locator('.reply-thinking').count(), 1, 'The latest provider thinking remains inspectable while retrying');
+  publish({ status: 'handled' });
+  await page.locator('.thinking-row').first().waitFor({ state: 'detached' });
+  setProgress({ phase: 'waiting' });
+  publish({ status: 'interpreting' });
+  await page.locator('.thinking-row').first().getByText('Waiting for model', { exact: true }).waitFor();
+  assert.equal(await page.locator('.reply-thinking').count(), 0, 'No thinking disclosure is invented when the provider sends none');
+  setProgress({});
   await page.locator('.thinking-row').first().getByRole('button', { name: 'Stop reply' }).click();
   await page.getByText('Reply stopped', { exact: true }).waitFor();
   assert.equal(conversation.handling[0].stopped, true);

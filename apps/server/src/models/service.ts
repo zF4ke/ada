@@ -19,6 +19,7 @@ import type { ModelContextLimits } from './context-limits.ts';
 import { admitFreeRouter } from './free-router.ts';
 import { routeGeneration } from './generation-policy.ts';
 import { AttemptProgress } from './attempt-progress.ts';
+import { appendThinking } from './visible-thinking.ts';
 
 export { defaultConfiguration, validateConfiguration } from './configuration.ts';
 import { defaultConfiguration, validateConfiguration, retainLocalModelSettings } from './configuration.ts';
@@ -231,6 +232,7 @@ export class ModelService extends EventEmitter {
       for await (const event of events) {
         if (event.kind === 'identity') attempt.providerId = event.id;
         if (event.kind === 'text') attempt.text += event.text;
+        if (event.kind === 'thinking') attempt.thinking = appendThinking(attempt.thinking, { text: event.text, kind: event.thinkingKind, ...(event.truncated ? { truncated: true } : {}) });
         if (event.kind === 'usage') {
           attempt.usage = mergeUsage(attempt.usage, event.usage);
           if (usingZen && event.usage.cost !== null && event.usage.cost > 0) {

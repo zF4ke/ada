@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ConversationProgress } from '../../../../packages/protocol/src/conversation-progress.ts';
 import { Icon } from './design-system/components.tsx';
+import { Disclosure } from './design-system/disclosure.tsx';
 
 const POLL_INTERVAL_MS = 1000;
 const ELAPSED_VISIBLE_MS = 4000;
@@ -9,6 +10,12 @@ const phaseLabels: Record<ConversationProgress['phase'], string> = {
   responding: 'Writing reply', 'tool-proposal': 'Preparing an action', retrieving: 'Reading memory',
   validating: 'Checking response', correcting: 'Correcting response', retrying: 'Waiting to retry',
 };
+const retryLabels = {
+  correction: 'The response did not match the required format. Ada is correcting it.',
+  rate_limited: 'The provider is limiting requests.',
+  connection: 'The provider request failed temporarily.',
+  missing_tool: 'The model did not return the required action.',
+} satisfies Record<NonNullable<ConversationProgress['retryReason']>, string>;
 
 function elapsedLabel(milliseconds: number): string {
   const seconds = Math.floor(milliseconds / 1000);
@@ -27,7 +34,8 @@ export function ReplyProgress({ commandId, pending }: { commandId: string; pendi
       reading = true;
       try {
         const items = await window.ada.conversationProgress();
-        if (alive) setProgress(items.find(item => item.commandId === commandId));
+        const next = items.find(item => item.commandId === commandId);
+        if (alive) setProgress(previous => next ? { ...next, thinking: next.thinking ?? previous?.thinking } : previous);
       } catch { /* Connection recovery owns failures. Keep the pending indication. */ }
       finally { reading = false; }
     };
@@ -40,11 +48,19 @@ export function ReplyProgress({ commandId, pending }: { commandId: string; pendi
   const retryAt = progress?.retryAt ? Date.parse(progress.retryAt) : NaN;
   const retrySeconds = Number.isFinite(retryAt) ? Math.max(0, Math.ceil((retryAt - clock) / 1000)) : 0;
   const label = progress ? phaseLabels[progress.phase] : pending ? 'Waiting for Ada' : 'Waiting for model';
-  const detail = progress?.phase === 'retrying' && retrySeconds > 0 ? `in ${retrySeconds}s`
+  const detail = progress?.phase === 'retrying' ? retrySeconds > 0 ? `in ${retrySeconds}s` : 'now'
     : elapsed >= ELAPSED_VISIBLE_MS ? elapsedLabel(elapsed) : undefined;
-  return <span className="reply-activity">
+  const activity = <span className="reply-activity">
     <span className="thinking-mark" aria-hidden="true"><Icon name="spark" /></span>
     <span className="thinking-label" role="status">{label}</span>
     {detail && <span className="reply-elapsed" aria-label={progress?.phase === 'retrying' ? `Retry ${detail}` : `${detail} elapsed`}>{detail}</span>}
   </span>;
+  return <div className="reply-progress">
+    {progress?.thinking?.text ? <Disclosure className="reply-thinking" title={activity}>
+      <div className="reply-thinking-text" role="region" aria-label={progress.thinking.kind === 'summary' ? 'Provider thinking summary' : 'Provider thinking'}>{progress.thinking.text}</div>
+      {progress.thinking.truncated && <small className="reply-thinking-limit">Only part of the provider's thinking is shown.</small>}
+    </Disclosure> : activity}
+    {progress?.retryReason && (progress.phase === 'retrying' || ['correction', 'missing_tool'].includes(progress.retryReason)) &&
+      <p className="reply-retry-reason">{retryLabels[progress.retryReason]}</p>}
+  </div>;
 }

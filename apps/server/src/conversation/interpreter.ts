@@ -14,7 +14,7 @@ import type { ChatMessage } from '../models/request.ts';
 import type { WorkCoordinator } from '../work/coordinator.ts';
 import type { InterpretationJob } from './store.ts';
 import type { SemanticIndex } from '../knowledge/indexer.ts';
-import { retryableFailure, modelRetryDelay, restartedInference } from '../models/retry.ts';
+import { retryableFailure, modelRetryDelay, restartedInference, connectionRetryDelay } from '../models/retry.ts';
 import { fitInterpretationContext, shrinkInterpretationContext } from './context-policy.ts';
 import { boundedInterpreterToolResult } from './tool-result.ts';
 import { interpreterToolResultBytes } from '../models/context-budget.ts';
@@ -37,7 +37,7 @@ export class ConversationInterpreter extends EventEmitter {
   private activity = new InterpretationProgress();
   constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly work: Pick<WorkCoordinator, 'refresh'> & Partial<Pick<WorkCoordinator, 'yieldToConversation'>>,
     private readonly retrieval?: Pick<SemanticIndex, 'query'>, private readonly sharedScreen?: Pick<import('../work/shared-screen.ts').SharedScreen, 'state' | 'observe'>,
-    private readonly retryDelay = (attempt: number) => Math.min(60_000, 500 * 2 ** Math.min(Math.max(attempt - 1, 0), 7))) { super(); }
+    private readonly retryDelay = connectionRetryDelay) { super(); }
   kick() {
     if (this.lifetime.signal.aborted || this.suspended) return;
     this.dirty = true;
@@ -114,7 +114,9 @@ export class ConversationInterpreter extends EventEmitter {
         await this.correct(job, result.failure?.toolFailure ?? { kind: 'invalid_tool' }); return;
       }
       if (restartedInference(result) || result.status === 'failed' && retryableFailure(result.failure)) {
-        await this.repeat(job, undefined, undefined, modelRetryDelay(result.failure, this.retryDelay(job.attemptNumber))); return;
+        const failures = (job.request!.connectionFailures ?? 0) + 1;
+        await this.repeat(job, undefined, undefined, modelRetryDelay(result.failure, this.retryDelay(failures)),
+          result.failure?.code === 'rate_limited' ? 'rate_limited' : 'connection'); return;
       }
       if (result.status !== 'complete' || !result.tools?.length || !result.continuation) {
         if ((result.status === 'complete' && !result.tools?.length || result.status === 'failed' && result.failure?.code === 'codex_response') && job.request!.toolChoice === 'required') {
@@ -167,7 +169,8 @@ export class ConversationInterpreter extends EventEmitter {
           const presented = resultBytes ? boundedInterpreterToolResult(tool.name, value, resultBytes) : knowledgeToolResultForModel(tool.name, value);
           messages.push({ role: 'tool', tool_call_id: tool.id, content: JSON.stringify(presented) });
         }
-        await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(), messages, semanticRepairs: 0 });
+        await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(), messages,
+          semanticRepairs: 0, connectionFailures: 0, retryReason: undefined });
       }
       this.emit('change');
     } catch (error) {
@@ -210,7 +213,8 @@ export class ConversationInterpreter extends EventEmitter {
     await this.repeat(job, toolCorrection, diagnostic);
     return true;
   }
-  private async repeat(job: InterpretationJob, prompt?: string, diagnostic?: unknown, wait?: number) {
+  private async repeat(job: InterpretationJob, prompt?: string, diagnostic?: unknown, wait?: number,
+    retryReason?: import('../../../../packages/protocol/src/conversation-progress.ts').ConversationProgress['retryReason']) {
     this.activity.stage(job, prompt ? 'correcting' : 'retrying');
     const selected = this.models.state().configuration.selected;
     const repairs = selected === job.request!.model ? job.request!.semanticRepairs ?? 0 : 0;
@@ -219,9 +223,11 @@ export class ConversationInterpreter extends EventEmitter {
     const messages = prompt ? job.request!.messages.slice(0, prior < 0 ? undefined : prior) : job.request!.messages;
     await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(),
       model: selected, semanticRepairs: prompt ? repairs + 1 : repairs,
+      connectionFailures: prompt || selected !== job.request!.model ? 0 : (job.request!.connectionFailures ?? 0) + 1,
+      retryReason: prompt ? prompt === missingTool ? 'missing_tool' : 'correction' : retryReason,
       messages: [...messages, ...(prompt ? [{ role: 'system' as const, content: prompt }] : []),
         ...(diagnostic === undefined ? [] : [{ role: 'user' as const, content: JSON.stringify({ toolValidationFailure: diagnostic }) }])] },
-      new Date(Date.now() + (wait ?? this.retryDelay(job.attemptNumber))).toISOString());
+      wait ? new Date(Date.now() + wait).toISOString() : undefined);
     this.emit('change');
     // Startup resumes this persisted deadline before issuing another call.
   }

@@ -13,7 +13,7 @@ import { modelRepairPolicy } from '../apps/server/src/models/repair-policy.ts';
 import { compileToolValidators, validateToolProposals } from '../apps/server/src/models/tool-proposals.ts';
 import { ToolProposalError } from '../apps/server/src/models/json.ts';
 
-test('native consequence correction commits the answer once without adding memory or tasks', async () => {
+for (const priorAttempts of [0, 9]) test(`native consequence correction runs immediately and commits once after ${priorAttempts} prior attempts`, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'ada-interpretation-repair-'));
   const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
   const configuration = defaultConfiguration(), validators = compileToolValidators(interpretationTools);
@@ -46,9 +46,21 @@ test('native consequence correction commits the answer once without adding memor
       }
     },
   };
-  const interpreter = new ConversationInterpreter(persistence, models, { refresh: async () => {} }, undefined, undefined, () => 1);
+  const interpreter = new ConversationInterpreter(persistence, models, { refresh: async () => {} }, undefined, undefined,
+    () => { assert.fail('A schema correction must not use connection backoff.'); });
   try {
-    await persistence.accept(source); interpreter.kick();
+    await persistence.accept(source);
+    if (priorAttempts) {
+      let request = parseModelRequest({ id: randomUUID(), model: configuration.selected, toolChoice: 'required',
+        messages: [{ role: 'user', content: source.content }], tools: interpretationTools });
+      await persistence.interpretation('prepare', source.commandId, request);
+      for (let index = 1; index < priorAttempts; index++) {
+        const next = { ...request, id: randomUUID() };
+        await persistence.interpretation('continue', source.commandId, request.id, next);
+        request = next;
+      }
+    }
+    interpreter.kick();
     const deadline = Date.now() + 5000;
     let handling;
     do { handling = await persistence.interpretation('get', source.commandId); await new Promise(resolve => setTimeout(resolve, 10)); }

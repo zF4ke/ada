@@ -99,7 +99,8 @@ if(m.id===4 && m.result) {
 }
 `);
   const phases: string[] = [];
-  const session = new CodexSession(f.client, 'gpt-6-astra', phase => phases.push(phase)); let calls = 0;
+  const thinking: string[] = [];
+  const session = new CodexSession(f.client, 'gpt-6-astra', (phase, visible) => { phases.push(phase); if (visible) thinking.push(visible.text); }); let calls = 0;
   try {
     await f.client.initialize();
     await session.start(f.directory, 'Fixture instructions.', [{ type: 'function', function: { name: 'probe', description: 'Fixture', parameters: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false } } }], async () => { calls++; return { ok: true }; });
@@ -107,6 +108,7 @@ if(m.id===4 && m.result) {
     assert.equal(calls, 1); assert.equal(result.text, 'done'); assert.equal(result.usage.totalTokens, 11);
     assert.equal(result.usage.cost, null); assert.equal(result.status, 'completed');
     assert.deepEqual(phases, ['reasoning', 'tool-proposal', 'tool-proposal', 'tool-proposal']);
+    assert.deepEqual(thinking, ['private text']);
   } finally { await session.close(); await f.close(); }
 });
 
