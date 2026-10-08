@@ -113,6 +113,10 @@ Embedding configuration is separate. Meaning indexing can incur its own calls; i
 
 ## Failure handling
 
+OpenRouter requests use the native automatic tool-selection default. Some endpoints advertise tool support but reject the explicit `required` tool-choice value. Ada retains its required-tool intent in the saved request and enforces it in the conversation and task workflows; plain text cannot substitute for an admitted tool proposal. Missing proposals receive recorded correction attempts. Optional plugin and service-tier fields are omitted unless a feature needs them.
+
+Provider failures distinguish unsupported capabilities, unavailable routes, context limits, authentication, credits and rate limits. Diagnostic classification reads a bounded error body and never exposes provider text or echoed inputs. Rate limits and temporary failures retain recorded retry guidance; Ada does not silently change your selected provider or billing route.
+
 OpenRouter providers differ in the JSON Schema keywords accepted for tool generation. Ada omits `uniqueItems` from OpenRouter's provider-facing schemas because Liquid rejects that keyword. The original schemas still validate every returned proposal before admission, so duplicate items remain invalid. This translation does not change saved tool contracts or local-model schemas.
 
 Malformed streaming frames, unfinished tool arguments, refusals, limits and post-HTTP-200 errors cannot become executable tool proposals. Conversation and task processing retry dropped connections and unusable output with separate recorded attempts and a capped delay. Another attempt can use more tokens or incur another charge. Authentication, quota and eligibility failures have distinct explanations and may need you to change the route. An interrupted call may have unknown usage even if no usable reply arrived.

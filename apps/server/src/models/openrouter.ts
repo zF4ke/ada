@@ -2,6 +2,7 @@ import type { ModelUsage } from '../../../../packages/protocol/src/models.ts';
 import { ModelError, object } from './json.ts';
 import { chatCompletions } from './chat-completions.ts';
 import { openRouterTools } from './openrouter-tool-schema.ts';
+import { openRouterError, openRouterStreamError } from './openrouter-error.ts';
 import { parseUsage } from './chat-completions-stream.ts';
 export { parseUsage } from './chat-completions-stream.ts';
 import type { ChatMessage, ToolSchema } from './request.ts';
@@ -18,15 +19,6 @@ function sumEmbeddingUsage(usages: ModelUsage[]): ModelUsage {
   const cost = sum('cost');
   return { inputTokens: sum('inputTokens'), outputTokens: sum('outputTokens'), cost, accounting: cost === null ? 'unknown' : 'observed' };
 }
-function responseError(status: number, retryAfter: string | null = null): ModelError {
-  const seconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : null;
-  const date = retryAfter ? Date.parse(retryAfter) : NaN;
-  const parsedDelay = seconds !== null ? seconds * 1000 : Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
-  const delay = parsedDelay !== undefined && Number.isSafeInteger(parsedDelay) ? parsedDelay : undefined;
-  const code = status === 401 || status === 403 ? 'authentication' : status === 402 ? 'credit_exhausted' : status === 429 ? 'rate_limited' : 'provider_error';
-  return new ModelError(code, status === 401 || status === 403 ? 'Check your OpenRouter API key.' : status === 402 ? 'OpenRouter credits are unavailable.' : status === 429 ? 'This route is rate limited. Ada will retry automatically.' : `The model provider returned HTTP ${status}.`, status >= 500 || status === 429, delay);
-}
-
 /** A direct model transport. Produces tool proposals and never executes them. */
 export class OpenRouter {
   constructor(private readonly transport: typeof fetch = fetch) {}
@@ -35,18 +27,20 @@ export class OpenRouter {
     yield* chatCompletions(this.transport, request, signal, {
       url: 'https://openrouter.ai/api/v1/chat/completions',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-OpenRouter-Title': 'Ada' },
-      parameters: { provider: request.provider, plugins: [], service_tier: 'default' },
+      parameters: { provider: request.provider },
       connectionMessage: 'OpenRouter could not connect. Ada will retry.',
       disconnectedMessage: 'OpenRouter disconnected before the response completed. Ada will retry.',
-      responseError,
+      responseError: (_status, _retryAfter, response) => openRouterError(response),
       providerTools: openRouterTools,
+      sendToolChoice: false,
+      streamError: openRouterStreamError,
     });
   }
   async usage(id: string, key: string, signal: AbortSignal) {
     const response = await this.transport(`https://openrouter.ai/api/v1/generation?id=${encodeURIComponent(id)}`, {
       headers: { Authorization: `Bearer ${key}` }, redirect: 'error', signal,
     });
-    if (!response.ok) throw responseError(response.status, response.headers.get('retry-after'));
+    if (!response.ok) throw await openRouterError(response);
     const data = object(object(await response.json()).data);
     if (data.id !== id) throw new ModelError('invalid_accounting', 'Usage did not match this model response.');
     return parseUsage({ prompt_tokens: data.native_tokens_prompt ?? data.tokens_prompt,
@@ -61,7 +55,7 @@ export class OpenRouter {
         method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-OpenRouter-Title': 'Ada' },
         body: JSON.stringify({ model: request.model, input, dimensions: request.dimensions, encoding_format: 'float', provider: request.provider }), signal, redirect: 'error',
       });
-      if (!response.ok) throw responseError(response.status);
+      if (!response.ok) throw await openRouterError(response);
       const body = object(await response.json());
       const responseModel = body.model;
       const acceptedModels = new Set([request.model, request.model.split('/').at(-1)]);

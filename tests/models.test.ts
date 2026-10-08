@@ -45,7 +45,7 @@ test('fragmented UTF-8, comments, repeated finish and accounting frames retain o
   const adapter = new OpenRouter(async (_url, options) => {
     const request = JSON.parse(String(options?.body));
     assert.equal(request.tools, undefined); assert.equal(request.tool_choice, undefined);
-    assert.deepEqual(request.plugins, []); assert.equal(request.service_tier, 'default');
+    assert.equal(request.plugins, undefined); assert.equal(request.service_tier, undefined);
     return stream([frame({ content: 'Café 日本語' }), frame({}, 'stop'), { ...frame({}, 'stop'), usage }, { choices: [], usage }]);
   });
   const result = await collect(adapter);
@@ -102,18 +102,20 @@ test('OpenRouter omits provider-unsupported uniqueness keywords while enforcing 
   assert.equal(tools[0]!.function.parameters.properties.ids.uniqueItems, true);
 });
 
-test('interpretation requests require a tool call from OpenRouter', async () => {
+test('OpenRouter uses native automatic tool selection while preserving Ada required-tool intent', async () => {
   const tool = { type: 'function' as const, function: { name: 'interpret_input', description: 'Commit interpretation', parameters: { type: 'object' } } };
   const request = parseModelRequest({ id: randomUUID(), model: modelChoices[0].id, messages: [{ role: 'user', content: 'Fixture' }], tools: [tool], toolChoice: 'required' });
+  let sent: Record<string, unknown> = {};
   const adapter = new OpenRouter(async (_url, options) => {
-    const body = JSON.parse(String(options?.body));
-    assert.equal(body.tool_choice, 'required');
-    assert.equal(body.toolChoice, undefined);
+    sent = JSON.parse(String(options?.body));
     return stream([frame({ tool_calls: [{ index: 0, id: 'call-one', function: { name: 'interpret_input', arguments: '{}' } }] }), frame({}, 'tool_calls')]);
   });
   const events: ModelStreamEvent[] = [];
   for await (const event of adapter.chat({ model: request.model, messages: request.messages, tools: request.tools, toolChoice: request.toolChoice, provider: {} }, 'fixture-key', new AbortController().signal)) events.push(event);
   assert.equal(events.at(-1)?.kind, 'result');
+  assert.equal(sent.tool_choice, undefined);
+  assert.equal(sent.toolChoice, undefined);
+  assert.equal(request.toolChoice, 'required');
   assert.throws(() => parseModelRequest({ id: randomUUID(), model: modelChoices[0].id, messages: [{ role: 'user', content: 'Fixture' }], toolChoice: 'required' }));
 });
 test('invalid tool diagnostics identify the failing schema path without exposing argument values', async () => {

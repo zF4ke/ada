@@ -45,6 +45,8 @@ test('router admission refreshes pricing and refuses missing, changed or unclass
   raw = { ...entry, pricing: undefined };
   await assert.rejects(catalog.admit(configuration, entry.id, { tools: true, images: false }), error => error instanceof ModelError && error.code === 'metadata_unavailable');
   raw = { ...entry, supported_parameters: ['tools'] };
+  await catalog.admit(configuration, entry.id, { tools: true, images: false });
+  raw = { ...entry, supported_parameters: ['tool_choice'] };
   await assert.rejects(catalog.admit(configuration, entry.id, { tools: true, images: false }), error => error instanceof ModelError && error.code === 'capability_unavailable');
 });
 

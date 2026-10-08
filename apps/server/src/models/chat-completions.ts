@@ -15,6 +15,7 @@ type ChatCompletionsOptions = {
   streamError?: (error: unknown) => ModelError | undefined;
   reasoningContent?: boolean;
   providerTools?: (tools: ToolSchema[]) => ToolSchema[];
+  sendToolChoice?: boolean;
 };
 
 /** Direct inference produces proposals. Ada admits and executes them separately. */
@@ -30,7 +31,7 @@ export async function* chatCompletions(transport: typeof fetch, request: ChatCom
     method: 'POST', headers: options.headers,
     body: JSON.stringify({ model: request.model, messages, ...options.parameters,
       ...(request.tools?.length ? { tools: options.providerTools?.(request.tools) ?? request.tools } : {}),
-      ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}),
+      ...(request.toolChoice && options.sendToolChoice !== false ? { tool_choice: request.toolChoice } : {}),
       stream: true, stream_options: { include_usage: true } }),
     signal, redirect: 'error',
   }).catch(error => {

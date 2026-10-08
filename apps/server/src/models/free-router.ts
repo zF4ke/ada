@@ -16,7 +16,7 @@ export function admitFreeRouter(route: ModelRoute, metadata: ModelMetadata, capa
   if (!price.baseFree || price.input !== 0 || price.output !== 0 || Object.values(price.other).some(value => value !== 0)) {
     throw new ModelError('price_changed', 'The free models router is no longer verified free. Your work is retained.');
   }
-  if (capabilities.tools && (!parameters.includes('tools') || !parameters.includes('tool_choice')) || capabilities.images && !metadata.modalities.includes('image')) {
+  if (capabilities.tools && !parameters.includes('tools') || capabilities.images && !metadata.modalities.includes('image')) {
     throw new ModelError('capability_unavailable', 'The free models router does not currently support this request.');
   }
   return { allow_fallbacks: false, require_parameters: true,
