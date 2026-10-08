@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { EngineState } from '../apps/server/src/self-change/engine-state.ts';
 import { EnginePackages } from '../apps/server/src/self-change/engine-packages.ts';
 import { processEnvironment } from '../apps/server/src/work/process.ts';
-import goalTemplate from '../resources/prompts/installed-self-change-evaluation.md';
+import goalTemplate from '../resources/prompts/tests/installed-self-change-evaluation.md';
 import type { WorkSnapshot, TaskProgress } from '../packages/protocol/src/work.ts';
 
 type Connection = { port: number; token: string; pid: number };

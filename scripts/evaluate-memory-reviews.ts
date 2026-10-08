@@ -12,9 +12,9 @@ import type { ModelAttempt } from '../packages/protocol/src/models.ts';
 import type { KnowledgeDecision } from '../packages/protocol/src/activation.ts';
 import type { ChatMessage } from '../apps/server/src/models/request.ts';
 import knowledgePrompt from '../resources/prompts/knowledge.md';
-import selectionPrompt from '../resources/prompts/context-selection-evaluation.md';
-import answerPrompt from '../resources/prompts/context-answer-evaluation.md';
-import correctionPrompt from '../resources/prompts/context-selection-correction.md';
+import selectionPrompt from '../resources/prompts/tests/context-selection-evaluation.md';
+import answerPrompt from '../resources/prompts/tests/context-answer-evaluation.md';
+import correctionPrompt from '../resources/prompts/tests/context-selection-correction.md';
 
 declare const __ADA_BUILD__: unknown;
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');

@@ -7,13 +7,13 @@ import { codexChoice, isCodexModel, type ModelAttempt } from '../packages/protoc
 import type { KnowledgeDecision, KnowledgeActivation } from '../packages/protocol/src/activation.ts';
 import type { ChatMessage } from '../apps/server/src/models/request.ts';
 import { knowledgeToolsForOffer } from '../apps/server/src/knowledge/tools.ts';
-import directPrompt from '../resources/prompts/context-selection-evaluation.md';
-import assemblerPrompt from '../resources/prompts/context-assembler-evaluation.md';
-import answerPrompt from '../resources/prompts/context-answer-evaluation.md';
+import directPrompt from '../resources/prompts/tests/context-selection-evaluation.md';
+import assemblerPrompt from '../resources/prompts/tests/context-assembler-evaluation.md';
+import answerPrompt from '../resources/prompts/tests/context-answer-evaluation.md';
 import knowledgePrompt from '../resources/prompts/knowledge.md';
 import { knowledgeForModel } from '../apps/server/src/knowledge/presentation.ts';
 import { retrievalPolicy } from '../apps/server/src/knowledge/search.ts';
-import missingToolPrompt from '../resources/prompts/context-selection-correction.md';
+import missingToolPrompt from '../resources/prompts/tests/context-selection-correction.md';
 
 declare const __ADA_BUILD__: unknown;
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');

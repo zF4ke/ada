@@ -7,9 +7,9 @@ import { ModelService } from '../apps/server/src/models/service.ts';
 import { WorkCoordinator } from '../apps/server/src/work/coordinator.ts';
 import { LocalTools } from '../apps/server/src/work/tools.ts';
 import { codexChoice, codexChoices } from '../packages/protocol/src/models.ts';
-import fileFixture from '../resources/prompts/task-file-fixture.md';
-import toolkitFixture from '../resources/prompts/task-toolkit-fixture.md';
-import delegatedToolkitFixture from '../resources/prompts/task-delegated-toolkit-fixture.md';
+import fileFixture from '../resources/prompts/tests/task-file-fixture.md';
+import toolkitFixture from '../resources/prompts/tests/task-toolkit-fixture.md';
+import delegatedToolkitFixture from '../resources/prompts/tests/task-delegated-toolkit-fixture.md';
 
 async function main() {
   if (!process.argv.includes('--live')) { console.log('Add --live to run one isolated task through Codex subscription access.'); return; }

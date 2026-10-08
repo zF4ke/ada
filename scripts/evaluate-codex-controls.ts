@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { launchCodex, CodexRpcError } from '../apps/server/src/codex/client.ts';
 import { CodexSession } from '../apps/server/src/codex/session.ts';
-import instructions from '../resources/prompts/codex-boundary-check.md';
+import instructions from '../resources/prompts/tests/codex-boundary-check.md';
 
 async function main() {
   if (!process.argv.includes('--live')) { console.log('Add --live to run synthetic subscription control checks.'); return; }

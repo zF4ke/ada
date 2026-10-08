@@ -1,5 +1,5 @@
-import historyQuestion from '../resources/prompts/screen-history-conformance.md';
-import question from '../resources/prompts/screen-chat-conformance.md';
+import historyQuestion from '../resources/prompts/tests/screen-history-conformance.md';
+import question from '../resources/prompts/tests/screen-chat-conformance.md';
 import { createCanvas } from '@napi-rs/canvas';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';

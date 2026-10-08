@@ -1,4 +1,4 @@
-import question from '../resources/prompts/image-conformance.md';
+import question from '../resources/prompts/tests/image-conformance.md';
 import { readFile, writeFile, mkdir, mkdtemp } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
