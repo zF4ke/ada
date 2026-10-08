@@ -56,7 +56,7 @@ export function ReplyProgress({ commandId, pending }: { commandId: string; pendi
     {detail && <span className="reply-elapsed" aria-label={progress?.phase === 'retrying' ? `Retry ${detail}` : `${detail} elapsed`}>{detail}</span>}
   </span>;
   return <div className="reply-progress">
-    {progress?.thinking?.text ? <Disclosure className="reply-thinking" title={activity}>
+    {progress?.thinking?.text ? <Disclosure className="reply-thinking" title={activity} triggerLabel={`${label}${detail ? `, ${detail}` : ''}`}>
       <div className="reply-thinking-text" role="region" aria-label={progress.thinking.kind === 'summary' ? 'Provider thinking summary' : 'Provider thinking'}>{progress.thinking.text}</div>
       {progress.thinking.truncated && <small className="reply-thinking-limit">Only part of the provider's thinking is shown.</small>}
     </Disclosure> : activity}

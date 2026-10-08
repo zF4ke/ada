@@ -19,7 +19,13 @@ export async function verifyConversationControls(page, { conversation, eventClie
   await page.screenshot({ path: `${directory}/reply-progress.png` });
   setProgress({ phase: 'reasoning', thinking: { text: 'Check the saved note before answering.', kind: 'summary' } });
   const thinking = page.locator('.thinking-row').first().getByRole('button', { name: /Thinking/ });
-  await thinking.waitFor();
+  try { await thinking.waitFor({ timeout: 8000 }); }
+  catch (error) {
+    console.error('Thinking fixture state', await page.evaluate(async () => ({ hidden: document.hidden,
+      progress: await window.ada.conversationProgress(), row: document.querySelector('.thinking-row')?.innerHTML })));
+    await page.screenshot({ path: `${directory}/reply-thinking-failure.png` });
+    throw error;
+  }
   assert.equal(await thinking.getAttribute('aria-expanded'), 'false');
   await thinking.click();
   await page.getByText('Check the saved note before answering.', { exact: true }).waitFor();

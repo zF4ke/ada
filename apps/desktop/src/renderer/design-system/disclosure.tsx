@@ -22,16 +22,17 @@ function DisclosureBody({ id, children }: { id: string; children: ReactNode }) {
 }
 
 /** One disclosure treatment for settings and evidence, including its exit. */
-export function Disclosure({ title, children, className = '', open: controlled, onOpenChange, defaultOpen = false, triggerRef }: {
+export function Disclosure({ title, children, className = '', open: controlled, onOpenChange, defaultOpen = false, triggerRef, triggerLabel }: {
   title: ReactNode; children: ReactNode; className?: string; open?: boolean; defaultOpen?: boolean;
   triggerRef?: Ref<HTMLButtonElement>;
+  triggerLabel?: string;
   onOpenChange?(open: boolean): void;
 }) {
   const [local, setLocal] = useState(defaultOpen);
   const open = controlled ?? local;
   const id = useId();
   return <section className={`disclosure ${className}`} data-open={open}>
-    <button ref={triggerRef} type="button" className="disclosure-trigger" aria-expanded={open} aria-controls={id}
+    <button ref={triggerRef} type="button" className="disclosure-trigger" aria-expanded={open} aria-controls={id} aria-label={triggerLabel}
       onClick={() => { setLocal(!open); onOpenChange?.(!open); }}>
       <span>{title}</span><Icon name="chevron" />
     </button>
