@@ -59,10 +59,10 @@ export async function openSetup() {
         const exe = join(target, 'Ada.exe');
         const start = join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Ada');
         await mkdir(start, { recursive: true });
-        if (components.client && !shell.writeShortcutLink(join(start, 'Ada.lnk'), { target: exe, cwd: target, icon: exe })) throw new Error('Could not create the Start menu shortcut.');
+        if (components.client && !shell.writeShortcutLink(join(start, 'Ada.lnk'), { target: exe, cwd: target, icon: exe, iconIndex: 0, appUserModelId: 'Ada.Desktop' })) throw new Error('Could not create the Start menu shortcut.');
         if (components.server && !shell.writeShortcutLink(join(start, 'Ada Server.lnk'), { target: exe, args: '--ada-server-manager', cwd: target, icon: exe })) throw new Error('Could not create the server shortcut.');
         if (!shell.writeShortcutLink(join(start, 'Uninstall Ada.lnk'), { target: join(target, 'Uninstall.exe') })) throw new Error('Could not create the uninstall shortcut.');
-        if (components.client && !shell.writeShortcutLink(join(app.getPath('desktop'), 'Ada.lnk'), { target: exe, cwd: target, icon: exe })) throw new Error('Could not create the desktop shortcut.');
+        if (components.client && !shell.writeShortcutLink(join(app.getPath('desktop'), 'Ada.lnk'), { target: exe, cwd: target, icon: exe, iconIndex: 0, appUserModelId: 'Ada.Desktop' })) throw new Error('Could not create the desktop shortcut.');
         const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Ada';
         for (const [name, value] of Object.entries({ DisplayName: `Ada ${version}`, UninstallString: join(target, 'Uninstall.exe'), InstallLocation: target, DisplayIcon: exe, DisplayVersion: version, Publisher: 'Ada', NoModify: '1', NoRepair: '1' })) {
           await run('reg.exe', ['ADD', key, '/v', name, '/t', 'REG_SZ', '/d', value, '/f'], { windowsHide: true });
