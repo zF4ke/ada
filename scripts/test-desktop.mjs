@@ -14,16 +14,23 @@ const env = { ...process.env, ADA_DATA_DIR: dataDirectory };
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.OPENROUTER_API_KEY;
 let desktop;
+let desktopProcess;
 let rail;
 let lastServerPid;
 const descriptor = async () => JSON.parse(await readFile(join(dataDirectory, 'connection.json'), 'utf8'));
-const launch = () => electron.launch({ executablePath, env, timeout: 30_000 });
+const launch = async () => {
+  const launched = await electron.launch({ executablePath, env, timeout: 30_000 });
+  desktopProcess = launched.process();
+  return launched;
+};
 async function closeDesktop() {
   if (!desktop) return;
   const running = desktop;
   desktop = undefined;
+  const child = desktopProcess;
+  if (child.exitCode !== null || child.signalCode !== null) return;
   // Observe actual process exit; the application intentionally keeps a detached server.
-  const exited = new Promise(resolveExit => running.process().once('exit', resolveExit));
+  const exited = new Promise(resolveExit => child.once('exit', resolveExit));
   const heldOpen = await running.evaluate(({ app, BrowserWindow }) => {
     const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
     app.quit();
@@ -33,7 +40,7 @@ async function closeDesktop() {
   });
   assert.equal(heldOpen, true, 'Repeated quit/close must wait for pending persistence');
   let forced = false;
-  const timer = setTimeout(() => { forced = true; running.process().kill(); }, 10_000);
+  const timer = setTimeout(() => { forced = true; child.kill(); }, 10_000);
   try { await exited; } finally { clearTimeout(timer); }
   assert.equal(forced, false, 'Desktop must exit without forced termination');
 }
@@ -139,6 +146,7 @@ try {
   await until(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').isAlwaysOnTop()));
   await page.getByRole('button', { name: 'Resume hiding when focus changes' }).click();
   await page.locator('.model-trigger').click();
+  await page.locator('#model-tab-settings').click();
   await page.getByRole('button', { name: 'Record shortcut to open Ada' }).click();
   await page.getByRole('button', { name: 'Record shortcut to open Ada' }).evaluate(button => button.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', altKey: true, bubbles: true })));
   await until(() => page.evaluate(async () => (await window.ada.state()).local.shortcut === 'Alt+Space'));

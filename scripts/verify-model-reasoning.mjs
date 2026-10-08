@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 
 export async function verifyModelReasoning({ page, modelState, audit }) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const model = 'z-ai/glm-5.3-flash';
   assert.deepEqual(modelState.catalog.find(entry => entry.id === model)?.reasoning?.supportedEfforts, ['low', 'high', 'max']);
   const pin = page.getByRole('button', { name: 'Keep Ada open while using other windows' });
@@ -13,7 +14,8 @@ export async function verifyModelReasoning({ page, modelState, audit }) {
   await reasoning.waitFor();
   await reasoning.click();
   assert.deepEqual(await page.getByRole('option').allTextContents(), ['Provider default', 'Low', 'High', 'Maximum']);
-  await page.getByRole('option', { name: 'High', exact: true }).click();
+  await page.getByRole('option', { name: 'High', exact: true }).focus();
+  await page.keyboard.press('Enter');
   await page.waitForFunction(async model => (await window.ada.models()).configuration.routes.find(route => route.model === model)?.reasoningEffort === 'high', model);
   await page.getByRole('listbox').waitFor({ state: 'detached' });
   await mkdir('tmp/desktop', { recursive: true });
