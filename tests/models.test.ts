@@ -84,6 +84,24 @@ test('tool arguments are assembled and schema checked without running any tools'
     await assert.rejects(() => collect(new OpenRouter(async () => stream([frame({ tool_calls: [{ index: 0, id: 'call-one', function: { name: 'read_note', arguments: args } }] }), frame({}, 'tool_calls')])), tools));
   }
 });
+test('OpenRouter omits provider-unsupported uniqueness keywords while enforcing the original contract', async () => {
+  const tools = [{ type: 'function' as const, function: { name: 'choose', description: 'Choose distinct IDs', parameters: {
+    type: 'object', properties: { ids: { type: 'array', uniqueItems: true, items: { type: 'string' } },
+      uniqueItems: { type: 'boolean' } }, required: ['ids'], additionalProperties: false,
+  } } }];
+  for (const ids of [['one', 'two'], ['one', 'one']]) {
+    const adapter = new OpenRouter(async (_url, options) => {
+      const sent = JSON.parse(String(options?.body)).tools[0].function.parameters;
+      assert.equal(sent.properties.ids.uniqueItems, undefined, 'Liquid rejects this keyword before inference');
+      assert.deepEqual(sent.properties.uniqueItems, { type: 'boolean' }, 'A property named uniqueItems remains intact');
+      return stream([frame({ tool_calls: [{ index: 0, id: 'choice', function: { name: 'choose', arguments: JSON.stringify({ ids }) } }] }), frame({}, 'tool_calls')]);
+    });
+    if (ids[0] === ids[1]) await assert.rejects(() => collect(adapter, tools), /tool/i);
+    else assert.equal((await collect(adapter, tools)).at(-1)?.kind, 'result');
+  }
+  assert.equal(tools[0]!.function.parameters.properties.ids.uniqueItems, true);
+});
+
 test('interpretation requests require a tool call from OpenRouter', async () => {
   const tool = { type: 'function' as const, function: { name: 'interpret_input', description: 'Commit interpretation', parameters: { type: 'object' } } };
   const request = parseModelRequest({ id: randomUUID(), model: modelChoices[0].id, messages: [{ role: 'user', content: 'Fixture' }], tools: [tool], toolChoice: 'required' });

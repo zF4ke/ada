@@ -1,6 +1,7 @@
 import type { ModelUsage } from '../../../../packages/protocol/src/models.ts';
 import { ModelError, object } from './json.ts';
 import { chatCompletions } from './chat-completions.ts';
+import { openRouterTools } from './openrouter-tool-schema.ts';
 import { parseUsage } from './chat-completions-stream.ts';
 export { parseUsage } from './chat-completions-stream.ts';
 import type { ChatMessage, ToolSchema } from './request.ts';
@@ -38,6 +39,7 @@ export class OpenRouter {
       connectionMessage: 'OpenRouter could not connect. Ada will retry.',
       disconnectedMessage: 'OpenRouter disconnected before the response completed. Ada will retry.',
       responseError,
+      providerTools: openRouterTools,
     });
   }
   async usage(id: string, key: string, signal: AbortSignal) {

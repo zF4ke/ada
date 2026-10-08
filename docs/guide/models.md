@@ -113,4 +113,6 @@ Embedding configuration is separate. Meaning indexing can incur its own calls; i
 
 ## Failure handling
 
+OpenRouter providers differ in the JSON Schema keywords accepted for tool generation. Ada omits `uniqueItems` from OpenRouter's provider-facing schemas because Liquid rejects that keyword. The original schemas still validate every returned proposal before admission, so duplicate items remain invalid. This translation does not change saved tool contracts or local-model schemas.
+
 Malformed streaming frames, unfinished tool arguments, refusals, limits and post-HTTP-200 errors cannot become executable tool proposals. Conversation and task processing retry dropped connections and unusable output with separate recorded attempts and a capped delay. Another attempt can use more tokens or incur another charge. Authentication, quota and eligibility failures have distinct explanations and may need you to change the route. An interrupted call may have unknown usage even if no usable reply arrived.
