@@ -10,7 +10,7 @@ import { defaultConfiguration } from '../apps/server/src/models/service.ts';
 import { parseModelRequest } from '../apps/server/src/models/request.ts';
 import type { ModelAttempt } from '../packages/protocol/src/models.ts';
 
-for (const rejectFirst of [false, true]) test(`local interpretation bounds retained context and recovers a provider limit: ${rejectFirst}`, async () => {
+for (const { rejectFirst, explicitOutput } of [{ rejectFirst: false }, { rejectFirst: true }, { rejectFirst: true, explicitOutput: 128 }]) test(`local interpretation bounds context and recovers with its requested output reserve: ${rejectFirst}/${explicitOutput ?? 'default'}`, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada interpretation context '));
   const persistence = new Persistence(join(directory, 'ada.sqlite'));
   await persistence.ready;
@@ -23,9 +23,11 @@ for (const rejectFirst of [false, true]) test(`local interpretation bounds retai
   const models = {
     state: () => ({ configured: true, configuration, catalog: [], embeddingMetadata: null, liveVerified: [] }),
     contextWindow: async () => 32768,
+    contextLimits: async () => ({ contextLength: 32768, maxOutputTokens: explicitOutput ? 32700 : 2048 }),
     attempt: async () => undefined,
     invoke: async (raw: unknown): Promise<ModelAttempt> => {
       const request = parseModelRequest(raw);
+      assert.equal(request.generation?.maxOutputTokens, explicitOutput, 'Recovery retains the explicit allowance and adds no default ceiling.');
       const bytes = Buffer.byteLength(JSON.stringify({ messages: request.messages, tools: request.tools }));
       sizes.push(bytes);
       assert.deepEqual(JSON.parse(request.messages[1]!.content as string).currentSource, currentSource);
@@ -42,6 +44,7 @@ for (const rejectFirst of [false, true]) test(`local interpretation bounds retai
   try {
     await persistence.accept(source);
     await persistence.interpretation('prepare', source.commandId, parseModelRequest({ id: randomUUID(), model: 'local/model', toolChoice: 'required',
+      ...(explicitOutput ? { generation: { maxOutputTokens: explicitOutput } } : {}),
       messages: [{ role: 'system', content: 'Interpret this exact source. '.repeat(400) }, { role: 'user', content: JSON.stringify({ currentSource,
         history: { items: Array.from({ length: 12 }, (_, sequence) => ({ commandId: randomUUID(), sequence, content: 'Old evidence. '.repeat(800) })), nextCursor: 10, direction: 'before' },
         tasks: [], holds: [], knowledge: { guidance: [], candidates: [] }, followUps: { items: [], nextCursor: null, direction: 'after' } }) }], tools: interpretationTools }));

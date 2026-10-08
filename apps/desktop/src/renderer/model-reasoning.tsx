@@ -1,4 +1,4 @@
-import { codexEffortsFor, isCodexModel, isLocalModel, modelReasoningEfforts, type CodexEffort, type ModelReasoningEffort, type ModelRoute, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { codexEffortsFor, isCodexModel, isLocalModel, modelReasoningEffortsFor, type CodexEffort, type ModelReasoningEffort, type ModelRoute, type ModelState } from '../../../../packages/protocol/src/models.ts';
 import { SelectField } from './design-system/select.tsx';
 
 const labels: Record<ModelReasoningEffort, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Maximum' };
@@ -10,12 +10,8 @@ export function ModelReasoning({ state, busy, save }: { state: ModelState; busy:
   if (!route || isLocalModel(selected)) return null;
   const codex = isCodexModel(selected);
   const metadata = state.catalog.find(model => model.id === selected);
-  const endpoints = metadata?.endpoints.filter(endpoint => route.providers.includes(endpoint.provider)) ?? [];
-  const advertised = metadata?.reasoning?.supportedEfforts;
-  const supportsEffort = advertised !== undefined && endpoints.length > 0 &&
-    endpoints.every(endpoint => endpoint.parameters.includes('reasoning') && endpoint.parameters.includes('reasoning_effort'));
-  const efforts = modelReasoningEfforts.filter(effort => advertised === null ? ['low', 'medium', 'high'].includes(effort) : advertised?.includes(effort));
-  if (!codex && (!supportsEffort || !efforts.length)) return null;
+  const efforts = modelReasoningEffortsFor(metadata, route);
+  if (!codex && !efforts.length) return null;
   const options = codex ? codexEffortsFor(selected).map(value => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1) })) :
     [{ value: providerDefault, label: 'Provider default' }, ...efforts.map(value => ({ value, label: labels[value] }))];
   function change(value: string) {

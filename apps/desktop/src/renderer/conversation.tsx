@@ -29,7 +29,7 @@ function HandlingError({ id, message, stopped = false }: { id: string; message?:
     catch { setError('Could not retry. Check the connection and try again.'); }
     finally { setRetrying(false); }
   }
-  return <li className={`handling-error ${stopped ? 'reply-stopped' : ''}`} role={stopped ? 'status' : 'alert'}><Icon name={stopped ? 'stop' : 'alert'} /><span>{stopped ? 'Reply stopped' : message}{error && <small>{error}</small>}</span><button className="text-button" disabled={retrying} onClick={() => void retry()}>Retry</button></li>;
+  return <li className={`handling-error ${stopped ? 'reply-stopped' : ''}`}><Icon name={stopped ? 'stop' : 'alert'} /><span role={stopped ? 'status' : 'alert'}>{stopped ? 'Reply stopped' : message}{error && <small>{error}</small>}</span><button className="text-button" disabled={retrying} onClick={() => void retry()}>Retry</button></li>;
 }
 
 export function Conversation({ snapshot, dismissed, onDismiss, onInspect, history = false, onRestore, controls }: { controls?: LocalState['controls']; snapshot: Snapshot; dismissed: Set<string>; onDismiss?(id: string): void; onInspect(id: string): void; history?: boolean; onRestore?(id: string): void }) {

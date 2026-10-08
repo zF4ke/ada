@@ -1,5 +1,6 @@
 import Ajv from 'ajv';
 import { toolSchemaIssues } from './tool-schema-issues.ts';
+import { modelResponse, modelConnectionPolicy } from './connection.ts';
 import type { ModelUsage } from '../../../../packages/protocol/src/models.ts';
 import { ModelError, ToolProposalError, number, object } from './json.ts';
 import type { ChatMessage, ToolSchema } from './request.ts';
@@ -94,18 +95,22 @@ async function httpError(response: Response) {
 
 /** Native Responses transport. It proposes validated tools; Ada alone executes them. */
 export class Zen {
-  constructor(private readonly transport: typeof fetch = fetch, private readonly accountingDrainMs = 1500) {}
+  constructor(private readonly transport: typeof fetch = fetch, private readonly accountingDrainMs = 1500,
+    private readonly responseHeadersTimeoutMs: number = modelConnectionPolicy.responseHeadersTimeoutMs) {}
   async *chat(request: Request, key: string, signal: AbortSignal): AsyncGenerator<ModelStreamEvent> {
     const input = zenInput(request);
     const validators = new Map((request.tools ?? []).map(tool => [tool.function.name, new Ajv({ strict: false, allErrors: true }).compile(tool.function.parameters)]));
     signal.throwIfAborted();
-    const response = await this.transport('https://opencode.ai/zen/v1/responses', {
+    const response = await modelResponse(this.transport, 'https://opencode.ai/zen/v1/responses', {
       method: 'POST', redirect: 'error', signal,
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'User-Agent': 'Ada/0.1', 'x-opencode-client': 'ada', 'x-opencode-request': request.attemptId, 'x-opencode-session': request.sessionId },
       body: JSON.stringify({ model: request.model, stream: true, store: false, input,
         ...(request.generation ? { max_output_tokens: request.generation.maxOutputTokens } : {}),
         ...(request.tools?.length ? { tools: request.tools.map(tool => ({ type: 'function', ...tool.function })) } : {}) }),
-    }).catch(error => { if (signal.aborted) throw error; throw new ModelError('connection_lost', 'Zen could not connect. Ada will retry.', true); });
+    }, signal, this.responseHeadersTimeoutMs).catch(error => {
+      if (signal.aborted || error instanceof ModelError) throw error;
+      throw new ModelError('connection_lost', 'Zen could not connect. Ada will retry.', true);
+    });
     if (!response.ok) throw await httpError(response);
     if (!response.body || !response.headers.get('content-type')?.includes('text/event-stream')) { await response.body?.cancel(); throw invalid('Zen did not return an event stream.'); }
     let id: string | undefined, streamed = '', terminal: Item | undefined, terminalType = '', cost: string | undefined, invalidAccounting = false;

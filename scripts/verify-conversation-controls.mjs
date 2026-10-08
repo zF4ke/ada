@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 
 /** Exercise the real desktop bridge, paging and live events in the native fixture. */
 export async function verifyConversationControls(page, { conversation, eventClients, directory }) {
+  const pin = page.getByRole('button', { name: 'Keep Ada open while using other windows' });
+  if (await pin.count()) await pin.click();
   const source = conversation.messages[0];
   let revision = conversation.handling[0].revision;
   const publish = patch => {
@@ -13,6 +15,7 @@ export async function verifyConversationControls(page, { conversation, eventClie
   await page.locator('.thinking-row').first().waitFor();
   await page.locator('.thinking-row').first().getByText('Reading memory', { exact: true }).waitFor();
   await page.locator('.thinking-row .reply-elapsed').first().waitFor();
+  await page.locator('.thinking-row').first().scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${directory}/reply-progress.png` });
   await page.locator('.thinking-row').first().getByRole('button', { name: 'Stop reply' }).click();
   await page.getByText('Reply stopped', { exact: true }).waitFor();

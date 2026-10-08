@@ -8,6 +8,7 @@ import { OpenRouter } from '../apps/server/src/models/openrouter.ts';
 import { progressStream } from '../apps/server/src/models/progress-stream.ts';
 import { defaultConfiguration, validateConfiguration } from '../apps/server/src/models/configuration.ts';
 import { modelChoices, modelReasoningEfforts } from '../packages/protocol/src/models.ts';
+import { modelReasoningEffortsFor } from '../packages/protocol/src/models.ts';
 import type { ModelAttempt, ModelMetadata, ModelRoute } from '../packages/protocol/src/models.ts';
 
 const route: ModelRoute = { model: 'fixture/model', charging: 'paid', providers: ['fixture'] };
@@ -51,6 +52,17 @@ test('generation validation permits reasoning without a ceiling and rejects inva
   assert.deepEqual(parseModelRequest({ ...request, generation: { reasoningEffort: 'max' } }).generation, { reasoningEffort: 'max' });
   assert.deepEqual(parseModelRequest({ ...request, generation: { maxOutputTokens: 4000 } }).generation, { maxOutputTokens: 4000 });
   for (const maxOutputTokens of [0, -1, 1.5, Infinity]) assert.throws(() => parseModelRequest({ ...request, generation: { maxOutputTokens } }));
+});
+
+test('unrestricted gateway effort metadata exposes all native levels while mandatory thinking excludes None', () => {
+  const reasoning = structuredClone(metadata);
+  reasoning.reasoning = { supportedEfforts: null };
+  reasoning.endpoints[0]!.parameters.push('reasoning', 'reasoning_effort');
+  assert.deepEqual(modelReasoningEffortsFor(reasoning, route), [...modelReasoningEfforts]);
+  reasoning.reasoning.mandatory = true;
+  assert.deepEqual(modelReasoningEffortsFor(reasoning, route), modelReasoningEfforts.filter(effort => effort !== 'none'));
+  assert.throws(() => routeGeneration(undefined, reasoning, { ...route, reasoningEffort: 'none' }), /do not advertise/);
+  assert.deepEqual(modelReasoningEffortsFor(reasoning, { ...route, providers: ['fixture', 'missing'] }), []);
 });
 
 test('native OpenRouter keeps defaults absent and serializes owner reasoning without an output ceiling', async () => {

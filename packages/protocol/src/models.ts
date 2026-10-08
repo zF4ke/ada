@@ -46,13 +46,21 @@ export type IntelligenceScore = { value: number; benchmark: string; version: str
 export type ModelMetadata = {
   id: string; name: string; observedAt: string; modalities: string[]; endpoints: ModelEndpoint[];
   intelligence: IntelligenceScore | null; error?: string;
-  reasoning?: { supportedEfforts: string[] | null };
+  reasoning?: { supportedEfforts: string[] | null; mandatory?: boolean };
   errorCode?: 'model_unavailable' | 'route_unavailable';
   router?: { kind: 'free-models'; price: Price; parameters: string[] };
 };
 export const modelReasoningEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ModelReasoningEffort = typeof modelReasoningEfforts[number];
 export type ModelRoute = { model: string; providers: string[]; charging: 'free' | 'paid' | 'subscription' | 'local'; effort?: CodexEffort; reasoningEffort?: ModelReasoningEffort; routing?: 'free-models' };
+/** Keep the picker and dispatch on the same advertised model and provider capabilities. */
+export function modelReasoningEffortsFor(metadata: ModelMetadata | undefined, route: ModelRoute): ModelReasoningEffort[] {
+  if (!metadata?.reasoning) return [];
+  const endpoints = metadata.endpoints.filter(endpoint => route.providers.includes(endpoint.provider));
+  if (!endpoints.length || endpoints.length !== route.providers.length || endpoints.some(endpoint => !endpoint.parameters.includes('reasoning') || !endpoint.parameters.includes('reasoning_effort'))) return [];
+  const advertised = metadata.reasoning.supportedEfforts;
+  return modelReasoningEfforts.filter(effort => (advertised === null || advertised.includes(effort)) && !(effort === 'none' && metadata.reasoning!.mandatory));
+}
 export type ModelConfiguration = {
   version: 1;
   selected: string;

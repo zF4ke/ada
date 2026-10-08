@@ -33,6 +33,21 @@ test('Zen connection failures remain retryable after a dropped request', async (
   await assert.rejects(() => collect(adapter), error => error instanceof ModelError && error.code === 'connection_lost' && error.retryable);
 });
 
+test('Zen releases a silent response-header wait with the shared recoverable deadline', async () => {
+  let aborted = false;
+  const transport: typeof fetch = async (_url, init) => new Promise((_resolve, reject) => {
+    init!.signal!.addEventListener('abort', () => { aborted = true; reject(new Error('Fixture connection aborted')); }, { once: true });
+  });
+  const controller = new AbortController();
+  const pending = collect(new Zen(transport, 1500, 20), request(), controller.signal);
+  const escape = setTimeout(() => controller.abort(), 500);
+  try {
+    await assert.rejects(pending, error => error instanceof ModelError && error.code === 'connection_timeout' && error.retryable);
+    assert.equal(aborted, true);
+    assert.equal(controller.signal.aborted, false, 'The connection deadline must not depend on owner cancellation.');
+  } finally { clearTimeout(escape); controller.abort(); await pending.catch(() => undefined); }
+});
+
 test('Zen replays native reasoning and interleaved tool calls, retaining exact USD accounting', async () => {
   const reasoning = { id: 'reason-one', type: 'reasoning', summary: [], encrypted_content: 'opaque-native-state' };
   const first = call('first'), second = call('second', '{"id":"other"}');

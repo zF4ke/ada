@@ -32,7 +32,8 @@ export function parseMetadata(id: string, catalog: unknown, endpointData: unknow
   const aa = benchmarks.artificial_analysis ? object(benchmarks.artificial_analysis) : {};
   const score = number(aa.intelligence_index);
   return { id, name: String(model.name ?? id), observedAt: now, modalities: strings(architecture.input_modalities), endpoints,
-    ...(reasoning && (reasoning.supported_efforts === null || Array.isArray(reasoning.supported_efforts)) ? { reasoning: { supportedEfforts: reasoning.supported_efforts === null ? null : strings(reasoning.supported_efforts) } } : {}),
+    ...(reasoning && (reasoning.supported_efforts === null || Array.isArray(reasoning.supported_efforts)) ? { reasoning: { supportedEfforts: reasoning.supported_efforts === null ? null : strings(reasoning.supported_efforts),
+      ...(typeof reasoning.mandatory === 'boolean' ? { mandatory: reasoning.mandatory } : {}) } } : {}),
     intelligence: score === null ? null : { value: score, benchmark: 'Artificial Analysis Intelligence Index via OpenRouter',
       version: typeof aa.version === 'string' ? aa.version : null, reasoning: typeof aa.reasoning === 'string' ? aa.reasoning : null,
       modelRevision: String(model.canonical_slug ?? id), source: `${api}/models`, observedAt: now } };
@@ -41,6 +42,7 @@ export class ModelCatalog {
   private entries: ModelMetadata[] = [];
   private embeddingEntry: ModelMetadata | null = null;
   private refreshing?: Promise<ModelMetadata[]>;
+  private admissions = new Map<string, Promise<ModelMetadata>>();
   constructor(private readonly transport: typeof fetch = fetch) {}
   read() { return structuredClone(this.entries); }
   readEmbedding() { return structuredClone(this.embeddingEntry); }
@@ -60,22 +62,47 @@ export class ModelCatalog {
   private async load() {
     const data = await this.get('/models');
     if (!Array.isArray(data)) throw new ModelError('metadata_invalid', 'Invalid model catalog.');
-    this.entries = await Promise.all(modelChoices.map(async choice => {
-      try {
-        const raw = data.find(value => object(value).id === choice.id);
-        if (!raw) return { id: choice.id, name: choice.name, observedAt: new Date().toISOString(), modalities: [], endpoints: [], intelligence: null,
-          errorCode: 'model_unavailable' as const, error: modelUnavailable };
-        if (choice.id === freeRouterChoice.id) return freeRouterMetadata(object(raw), parsePrice(object(raw).pricing));
-        const detail = object(await this.get(`/models/${choice.id}/endpoints`));
-        if (!Array.isArray(detail.endpoints)) throw new ModelError('metadata_invalid', 'Invalid model provider information.');
-        const metadata = parseMetadata(choice.id, raw, detail);
-        return metadata.endpoints.length ? metadata : { ...metadata, errorCode: 'route_unavailable' as const, error: routeUnavailable };
-      } catch {
-        const prior = this.entries.find(entry => entry.id === choice.id);
-        return { ...(prior ?? { id: choice.id, name: choice.name, observedAt: '', modalities: [], endpoints: [], intelligence: null }), errorCode: undefined, error: 'Metadata unavailable' };
-      }
-    }));
+    this.entries = await Promise.all(modelChoices.map(choice => this.loadChoice(choice, data)));
     return this.read();
+  }
+  private async loadChoice(choice: typeof modelChoices[number], data: unknown[]): Promise<ModelMetadata> {
+    try {
+      const raw = data.find(value => object(value).id === choice.id);
+      if (!raw) return { id: choice.id, name: choice.name, observedAt: new Date().toISOString(), modalities: [], endpoints: [], intelligence: null,
+        errorCode: 'model_unavailable' as const, error: modelUnavailable };
+      if (choice.id === freeRouterChoice.id) return freeRouterMetadata(object(raw), parsePrice(object(raw).pricing));
+      const detail = object(await this.get(`/models/${choice.id}/endpoints`));
+      if (!Array.isArray(detail.endpoints)) throw new ModelError('metadata_invalid', 'Invalid model provider information.');
+      const metadata = parseMetadata(choice.id, raw, detail);
+      return metadata.endpoints.length ? metadata : { ...metadata, errorCode: 'route_unavailable' as const, error: routeUnavailable };
+    } catch {
+      const prior = this.entries.find(entry => entry.id === choice.id);
+      return { ...(prior ?? { id: choice.id, name: choice.name, observedAt: '', modalities: [], endpoints: [], intelligence: null }), errorCode: undefined, error: 'Metadata unavailable' };
+    }
+  }
+  /** Verify only the admitted model. Unrelated endpoints and embeddings do not delay inference. */
+  private refreshAdmission(model: string): Promise<ModelMetadata> {
+    const current = this.admissions.get(model);
+    if (current) return current;
+    const pending = (async () => {
+      const choice = modelChoices.find(choice => choice.id === model);
+      if (!choice) throw new ModelError('model_disabled', 'Enable this model before using it.');
+      let metadata: ModelMetadata;
+      try {
+        const data = await this.get('/models');
+        if (!Array.isArray(data)) throw new ModelError('metadata_invalid', 'Invalid model catalog.');
+        metadata = await this.loadChoice(choice, data);
+      } catch {
+        metadata = { ...(this.entries.find(entry => entry.id === model) ?? { id: model, name: choice.name, observedAt: '', modalities: [], endpoints: [], intelligence: null }),
+          errorCode: undefined, error: 'Metadata unavailable' };
+      }
+      const index = this.entries.findIndex(entry => entry.id === model);
+      if (index < 0) this.entries.push(metadata);
+      else this.entries[index] = metadata;
+      return structuredClone(metadata);
+    })().finally(() => { this.admissions.delete(model); });
+    this.admissions.set(model, pending);
+    return pending;
   }
   private async loadEmbedding() {
     try {
@@ -91,8 +118,7 @@ export class ModelCatalog {
     const route = configuration.routes.find(route => route.model === model);
     if (!route || !route.providers.length && route.routing !== 'free-models') throw new ModelError('model_disabled', 'Enable this model before using it.');
     // Refresh before admission; a failed refresh never authorizes from old zero prices.
-    await this.refresh();
-    const metadata = this.entries.find(entry => entry.id === model);
+    const metadata = await this.refreshAdmission(model);
     if (metadata?.errorCode) throw new ModelError(metadata.errorCode, metadata.error!);
     if (!metadata || metadata.error || Date.now() - Date.parse(metadata.observedAt) > metadataLifetime) throw new ModelError('metadata_unavailable', 'Current route pricing could not be verified.');
     if (route.routing === 'free-models') return admitFreeRouter(route, metadata, capabilities);

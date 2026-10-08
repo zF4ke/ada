@@ -200,7 +200,8 @@ export class ConversationInterpreter extends EventEmitter {
   }
   private async shrinkContext(job: InterpretationJob) {
     const limits = await this.contextLimits(job.request!.model);
-    const fitted = shrinkInterpretationContext(job.request!, limits.contextLength, limits.maxOutputTokens ?? modelBudgetDefaults.outputReserveTokens);
+    const outputReserve = job.request!.generation?.maxOutputTokens ?? limits.maxOutputTokens ?? modelBudgetDefaults.outputReserveTokens;
+    const fitted = shrinkInterpretationContext(job.request!, limits.contextLength, outputReserve);
     if (!fitted) return false;
     await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...fitted, id: randomUUID() });
     this.emit('change'); return true;
