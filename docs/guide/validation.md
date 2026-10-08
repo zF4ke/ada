@@ -2,6 +2,14 @@
 
 ## Current checks
 
+The October 8 update passed typecheck, build and 657 source tests. The run excluded the Windows screen-capture and coordinate-input case to avoid moving the owner's mouse or typing on their desktop. After the final change added three eligible provider-route failure codes, all 155 affected tests passed again against the rebuilt package. Local protocol tests used fake servers and sent no real local inference requests.
+
+The final `release/Ada-oct8-release` package records source commit `dd8480fc161c8e12374e0356055b38f05aabad99`. Its isolated login matrix passed cold, warm, concurrent, paused, uninstalled and invalid-storage cases in 8.46 seconds. Native conversation checks passed Stop, dismissed-history restoration, context details, flat retry warnings and accessibility assertions. The final visual inspection confirmed equal warning gutters and the context wheel immediately beside Send. Earlier native checks of the unchanged frontend covered provider settings, model selection, Memory, devices, costs, task recovery, narrow windows, keyboard navigation and reduced motion.
+
+The [system audit](../research/system-design-audit-2026-10-08.md), [memory audit](../research/system-memory-audit-2026-10-08.md) and [free-route qualification](../research/openrouter-free-route-2026-10-08.md) distinguish fault-test coverage from live model outcomes. A genuine free-router conversation completed at observed cost zero, and a GPT-6.1-Sol contradiction review completed with accepted evidence-backed operations. Local review completion and long-term memory usefulness remain unverified.
+
+## Earlier checks
+
 The integrated 0.6.1 source run on 30 September 2026 passed all 452 tests, including native Windows input and interrupted toolkit recovery. After a Unicode validation correction, all six commit-history regressions passed against fresh real Git repositories. Typecheck and build passed. Independent Standards and Spec reviews covered the entire codebase and found no unresolved blocking source defects after corrections. Their [reports](review.md) record coverage and limits. Source tests and the Windows fixtures below establish specific behavior; physical-PC and live-model acceptance remain separate.
 
 | Area | Evidence |
