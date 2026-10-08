@@ -10,6 +10,8 @@ The [system audit](../research/system-design-audit-2026-10-08.md), [memory audit
 
 ## Earlier checks
 
+Owner installation of the October 8 package completed. Authenticated health reported the expected build without runtime failure or maintenance. Preservation checks confirmed all 59 saved inputs, encrypted provider credentials and local model settings survived. The former local review was observed running on the migrated free router with its evidence and consumed call allowance retained. LM Studio was left untouched during installation.
+
 The integrated 0.6.1 source run on 30 September 2026 passed all 452 tests, including native Windows input and interrupted toolkit recovery. After a Unicode validation correction, all six commit-history regressions passed against fresh real Git repositories. Typecheck and build passed. Independent Standards and Spec reviews covered the entire codebase and found no unresolved blocking source defects after corrections. Their [reports](review.md) record coverage and limits. Source tests and the Windows fixtures below establish specific behavior; physical-PC and live-model acceptance remain separate.
 
 | Area | Evidence |
