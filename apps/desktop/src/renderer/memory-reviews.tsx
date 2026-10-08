@@ -3,6 +3,7 @@ import type { MemoryReviews as Reviews } from '../../../../packages/protocol/src
 import { Icon, IconButton, InlineNotice, TextButton } from './design-system/components.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
 import { TaskProgress } from './task-progress.tsx';
+import { MemoryReviewPolicySettings } from './memory-review-policy.tsx';
 
 function ReviewRow({ job, refresh }: { job: Reviews['jobs'][number]; refresh(): void }) {
   const [error, setError] = useState<string>();
@@ -11,12 +12,14 @@ function ReviewRow({ job, refresh }: { job: Reviews['jobs'][number]; refresh(): 
   const active = !['completed', 'failed', 'stopped'].includes(task.status);
   const result = (task.continuation as { result?: { summary?: string } } | null)?.result;
   return <li className="memory-review-row">
-    <Disclosure title={<><Icon name="connections" /><span>{job.seeds.length} {job.seeds.length === 1 ? 'record' : 'records'}</span><small>{task.intent === 'pause' ? 'Paused' : task.status === 'completed' ? 'Reviewed' : task.status === 'running' ? 'Reviewing' : task.status === 'failed' ? 'Needs review' : task.status === 'stopped' ? 'Stopped' : 'Queued'}</small></>}>
-      <p className="revision-note">{[...new Set(job.seeds.map(seed => ({ 'new-source': 'New memories', import: 'Imported material', feedback: 'Later feedback', outcome: 'Recorded outcome', 'changed-source': 'Changed source' })[seed.reason]))].join(', ')}</p>
+    <Disclosure title={<><Icon name="connections" /><span>{job.seeds.length} {job.seeds.length === 1 ? 'record' : 'records'}</span><small>{task.intent === 'pause' ? 'Paused' : task.status === 'completed' ? 'Reviewed' : task.status === 'running' ? 'Reviewing' : task.status === 'waiting' ? 'Needs attention' : task.status === 'failed' ? 'Call limit or failure' : task.status === 'stopped' ? 'Stopped' : 'Queued'}</small></>}>
+      <p className="revision-note">{[...new Set(job.seeds.map(seed => ({ 'new-source': 'New memories', import: 'Imported material', feedback: 'Later feedback', outcome: 'Recorded outcome', 'changed-source': 'Changed source', revisit: 'Retained evidence' })[seed.reason]))].join(', ')}</p>
       {result?.summary && <p>{result.summary}</p>}
+      {task.waitReason && task.waitReason !== result?.summary && <InlineNotice tone="warning">{task.waitReason}</InlineNotice>}
+      {job.budget && <p className="revision-note">{job.budget.used} of {job.budget.limit} model calls used.</p>}
       <TaskProgress taskId={task.id} active={task.status === 'running'} />
       {active && <IconButton icon="stop" label="Stop this memory review" onClick={() => { void window.ada.controlTask(task.id, task.revision, 'stop').then(refresh).catch(() => setError('Could not stop this review.')); }} />}
-      {(task.intent === 'pause' || task.status === 'failed') && <TextButton icon="play" onClick={() => { void window.ada.controlTask(task.id, task.revision, 'resume').then(refresh).catch(() => setError('Could not resume this review.')); }}>Continue review</TextButton>}
+      {(task.intent === 'pause' || task.status === 'failed' || task.status === 'waiting') && <TextButton icon="play" onClick={() => { void window.ada.controlTask(task.id, task.revision, 'resume').then(refresh).catch(() => setError('Could not resume this review.')); }}>Continue review</TextButton>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     </Disclosure>
   </li>;
@@ -34,8 +37,15 @@ export function MemoryReviews({ ready = true, connectionEpoch = 0 }: { ready?: b
     void read(); return () => { alive = false; clearTimeout(timer); };
   }, [before, refresh, ready, connectionEpoch]);
   return <section className="memory-review-settings" aria-label="Memory review" aria-busy={!ready || !value && !error}>
-    <p className="revision-note">Reviews new evidence between your tasks. Each model call uses the selected route and records its usage.</p>
-    {value && <TextButton icon={value.enabled ? 'pause' : 'play'} onClick={() => { void window.ada.configureMemoryReviews(!value.enabled).then(setValue).catch(() => setError('Could not change memory review settings.')); }}>{value.enabled ? 'Pause automatic review' : 'Enable automatic review'}</TextButton>}
+    <header><h3>Background memory review</h3>
+      {value && <TextButton icon={value.enabled ? 'pause' : 'play'} onClick={() => { void window.ada.configureMemoryReviews(!value.enabled).then(setValue).catch(() => setError('Could not change memory review settings.')); }}>{value.enabled ? 'Pause reviews' : 'Enable reviews'}</TextButton>}
+    </header>
+    <p className="revision-note memory-review-status">{value?.cadence?.state === 'blocked' ? 'A review needs attention. Continue or stop it below to unblock the queue.' : value?.cadence?.state === 'owner-active' ? 'Waiting for your conversation and tasks.' : value?.cadence?.state === 'reviewing' ? 'Reviewing evidence. Your next message takes priority.' : value?.enabled === false ? 'Automatic review is paused.' : 'Reviews changed evidence while you are idle and revisits retained evidence periodically.'}</p>
+    {value?.policy && <>
+      <p className="revision-note">At least {value.policy.minimumIntervalSeconds} seconds between batches, after {value.policy.idleSeconds} seconds of chat inactivity. Revisit every {value.policy.revisitIntervalSeconds / 3600} hours. Up to {value.policy.maxTriggers} records and {value.policy.maxModelCalls} model calls per batch, on the selected route.</p>
+      {value.cadence && <p className="revision-note">{value.cadence.pendingRecords} queued records. {Date.parse(value.cadence.nextRevisitAt) <= Date.now() ? 'Retained evidence is due for a check when the queue clears.' : `Next retained-evidence check: ${new Date(value.cadence.nextRevisitAt).toLocaleString()}.`}</p>}
+      <MemoryReviewPolicySettings policy={value.policy} saved={setValue} />
+    </>}
     {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     {ready && !value && !error && <p className="revision-note" role="status">Loading reviews…</p>}
     <ul className="memory-review-list">{value?.jobs.map(job => <ReviewRow key={job.id} job={job} refresh={() => setRefresh(value => value + 1)} />)}</ul>

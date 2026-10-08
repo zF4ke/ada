@@ -1,6 +1,6 @@
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
 import { ModelError } from '../models/json.ts';
-import { conversationInputBytes, nextOptionalContextFraction } from '../models/context-budget.ts';
+import { conversationInputBytes, conversationInputTokens, conversationContextPolicy, nextOptionalContextFraction } from '../models/context-budget.ts';
 import { boundedModelToolResult } from '../knowledge/model-preview.ts';
 import { modelBudgetDefaults, type ModelContextLimits } from '../models/context-limits.ts';
 import { modelRepairPolicy } from '../models/repair-policy.ts';
@@ -47,9 +47,14 @@ function knowledgeReferences(value: unknown) {
 }
 
 /** Keep native call groups and durable evidence exact; project only model-facing results. */
-export function fitTaskContext<T extends Request>(request: T, limits: ModelContextLimits | undefined, fraction = 1): T {
+export function fitTaskContext<T extends Request>(request: T, limits: ModelContextLimits | undefined, fraction = 1, messageRatio?: number): T {
   if (!limits?.contextLength) return request;
-  const budget = conversationInputBytes(limits.contextLength, limits.maxOutputTokens ?? modelBudgetDefaults.outputReserveTokens);
+  if (!Number.isFinite(messageRatio) || !messageRatio || messageRatio <= 0) messageRatio = undefined;
+  const output = limits.maxOutputTokens ?? modelBudgetDefaults.outputReserveTokens;
+  const fixedBytes = bytes({ ...request, messages: [] }) - 2;
+  // Schemas and request options are unmeasured. Calibration cannot discount new tools.
+  const budget = messageRatio === undefined ? conversationInputBytes(limits.contextLength, output)
+    : fixedBytes + Math.max(0, (conversationInputTokens(limits.contextLength, output) - fixedBytes * conversationContextPolicy.estimatedTokensPerByte) / messageRatio);
   if (fraction === 1 && bytes(request) <= budget) return request;
   const fail = () => new ModelError('input_limit', 'The model context cannot fit the task goal, instructions, native calls and tool schemas. Load a larger context or choose a smaller task or model output allowance. Retained evidence has not been changed.');
   const parsed = request.messages.map(payload);

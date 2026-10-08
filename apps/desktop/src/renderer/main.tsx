@@ -22,6 +22,9 @@ import { ModelPicker } from './models.tsx';
 import { Tasks } from './tasks.tsx';
 import { ScheduledWork } from './scheduled-work.tsx';
 import { Conversation } from './conversation.tsx';
+import { ContextIndicator } from './context-indicator.tsx';
+import { DismissedMessages } from './dismissed-messages.tsx';
+import { StopReply } from './reply-control.tsx';
 import { KnowledgeInspector } from './knowledge.tsx';
 import { Panel } from './design-system/panel.tsx';
 
@@ -52,6 +55,8 @@ function App() {
     return () => { alive = false; unsubscribe(); };
   }, []);
   const [modelsOpen, setModelsOpen] = useState(false);
+  const [showDismissed, setShowDismissed] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   const [inspected, setInspected] = useState<string>();
   const [inspectedRevision, setInspectedRevision] = useState<string>();
   const [inspectionOpen, setInspectionOpen] = useState(false);
@@ -99,7 +104,9 @@ function App() {
   }, []);
   const count = (state?.snapshot.messages.length ?? 0) + (state?.local.outbox.length ?? 0) + (state?.snapshot.handling?.reduce((sum, item) => sum + item.consequences.length, 0) ?? 0);
   const dismissed = new Set(state?.local.dismissed ?? []);
-  useContentSize(root, field, draft, `${count}/${dismissed.size}/${state?.snapshot.sequence ?? 0}`, screenSharing.open ? 'screen' : modelsOpen ? 'models' : inspected ? 'knowledge' : destination === 'conversation' ? undefined : destination, Boolean(screenSharing.share));
+  const activeReply = state?.snapshot.handling?.find(item => ['pending', 'interpreting'].includes(item.status) && !item.deleted);
+  const conversationRevision = (state?.snapshot.handling ?? []).map(item => `${item.commandId}/${item.revision}`).join(',');
+  useContentSize(root, field, draft, `${count}/${dismissed.size}/${state?.snapshot.sequence ?? 0}`, screenSharing.open ? 'screen' : modelsOpen ? 'models' : inspected ? 'knowledge' : destination === 'conversation' ? showDismissed ? 'history' : undefined : destination, Boolean(screenSharing.share), contextOpen);
   const target = state?.snapshot.tasks?.find(task => task.id === state.local.draftTargetId);
   async function targetTask(id?: string) {
     try { await window.ada.targetTask(id); navigate('conversation'); field.current?.focus(); }
@@ -156,7 +163,8 @@ function App() {
         </div>
         <div className="composer-actions">
           <span className="sr-only" role="status">{error ? 'Draft not saved' : saving ? 'Saving draft…' : draft ? 'Draft saved' : ''}</span>
-          <IconButton icon="send" label="Save message" variant="primary" type="submit" disabled={(!draft.trim() && !attachments.items.length) || attachments.busy || submitting || !state} />
+          <div className="reply-actions"><ContextIndicator connected={Boolean(serverReady)} epoch={state?.connectionEpoch ?? 0} revision={conversationRevision} onOpenChange={setContextOpen} />
+          {activeReply && !draft.trim() && !attachments.items.length ? <StopReply commandId={activeReply.commandId} compact /> : <IconButton icon="send" label="Save message" variant="primary" type="submit" disabled={(!draft.trim() && !attachments.items.length) || attachments.busy || submitting || !state} />}</div>
           <span className="control-divider" />
           <IconButton icon="close" label="Hide Ada" onClick={() => void window.ada.hide()} />
         </div>
@@ -164,7 +172,7 @@ function App() {
       {target && <div className="task-target"><Icon name="reply" /><span>{target.goal}</span><IconButton icon="close" label="Clear task target" onClick={() => void targetTask()} /></div>}
       <ModelPicker closeRevision={closeModels} connected={state?.connection === 'connected'} shortcut={state?.local.shortcut} onOpenChange={open => { setModelsOpen(open); if (open) { setInspected(undefined); screenSharing.close(); } }} trailing={<>{screenSharing.control}<IconButton icon="pin" className="pin-toggle" label={state?.local.keepOpen ? 'Resume hiding when focus changes' : 'Keep Ada open while using other windows'} aria-pressed={Boolean(state?.local.keepOpen)} onClick={() => {
         void window.ada.setKeepOpen(!state?.local.keepOpen).catch(() => setError('Could not change the window setting.'));
-      }} />{state?.snapshot.messages.some(message => !dismissed.has(message.commandId)) && <IconButton icon="trash" label="Dismiss all messages" onClick={() => {
+      }} />{(dismissed.size > 0 || showDismissed) && <IconButton icon="history" label={showDismissed ? 'Show conversation' : 'Show dismissed messages'} aria-pressed={showDismissed} onClick={() => setShowDismissed(value => !value)} />}{!showDismissed && state?.snapshot.messages.some(message => !dismissed.has(message.commandId)) && <IconButton icon="trash" label="Dismiss all messages" onClick={() => {
         void window.ada.dismissAllInputs().catch(() => setError('Could not dismiss messages. Try again.'));
       }} />}</>} />
       {screenSharing.panel}
@@ -185,7 +193,7 @@ function App() {
       if (historyAnchor.current || state?.snapshot.history?.awayFromLatest) { follow.current = false; return; }
       const view = scroll.current; if (view) follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 50;
     }}>
-      <div className="conversation-content">
+      {showDismissed ? <DismissedMessages dismissed={dismissed} revision={conversationRevision} epoch={state?.connectionEpoch ?? 0} onInspect={inspect} /> : <div className="conversation-content">
       {state?.snapshot.history && <div className="history-actions">
       {state?.snapshot.history?.olderCursor && <button className="text-button history-load" disabled={loadingHistory} onClick={() => {
         const view = scroll.current, top = view?.scrollTop ?? 0, height = view?.scrollHeight ?? 0;
@@ -205,7 +213,7 @@ function App() {
         {state?.local.outbox.filter(entry => !state.snapshot.messages.some(message => message.commandId === entry.command.commandId)).map(entry =>
           <MessageRow pending key={entry.command.commandId} metadata={entry.error ?? 'Waiting to send'}>{entry.command.content}<AttachmentChips items={entry.command.attachments} /></MessageRow>)}
       </ol>
-      </div>
+      </div>}
     </div>
   </main>;
 }

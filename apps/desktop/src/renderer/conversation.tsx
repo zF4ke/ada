@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Task, TaskProgress } from '../../../../packages/protocol/src/work.ts';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { Snapshot, LocalState } from '../../../../packages/protocol/src/index.ts';
-import { Icon, InlineNotice, MessageRow } from './design-system/components.tsx';
+import { Icon, MessageRow } from './design-system/components.tsx';
+import { StopReply } from './reply-control.tsx';
 import './conversation.css';
 
 function TaskMessages({ task }: { task: Task }) {
@@ -19,7 +20,7 @@ function TaskMessages({ task }: { task: Task }) {
   return <>{items.slice().reverse().map(item => <li className="ada-response task-interim-response" key={item.at}><span className="response-author">Ada</span><p>{item.text}</p></li>)}</>;
 }
 
-function HandlingError({ id, message }: { id: string; message?: string }) {
+function HandlingError({ id, message, stopped = false }: { id: string; message?: string; stopped?: boolean }) {
   const [retrying, setRetrying] = useState(false), [error, setError] = useState<string>();
   async function retry() {
     setRetrying(true); setError(undefined);
@@ -27,7 +28,7 @@ function HandlingError({ id, message }: { id: string; message?: string }) {
     catch { setError('Could not retry. Check the connection and try again.'); }
     finally { setRetrying(false); }
   }
-  return <li className="handling-error"><InlineNotice tone="danger"><span>{message}{error && <small>{error}</small>}</span><button disabled={retrying} onClick={() => void retry()}>Retry</button></InlineNotice></li>;
+  return <li className={`handling-error ${stopped ? 'reply-stopped' : ''}`} role={stopped ? 'status' : 'alert'}><Icon name={stopped ? 'stop' : 'alert'} /><span>{stopped ? 'Reply stopped' : message}{error && <small>{error}</small>}</span><button className="text-button" disabled={retrying} onClick={() => void retry()}>Retry</button></li>;
 }
 
 export function Conversation({ snapshot, dismissed, onDismiss, onInspect, history = false, onRestore, controls }: { controls?: LocalState['controls']; snapshot: Snapshot; dismissed: Set<string>; onDismiss?(id: string): void; onInspect(id: string): void; history?: boolean; onRestore?(id: string): void }) {
@@ -42,10 +43,10 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
         <span className="sr-only">Saved</span><Icon name="check" />
         <time dateTime={message.receivedAt}>{new Date(message.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
       </>}>{message.content}<AttachmentChips items={message.attachments} /></MessageRow>
-      <AnimatePresence>{!history && handling?.status === 'interpreting' && <motion.li key="thinking" className="thinking-row"
+      <AnimatePresence>{!history && handling && ['pending', 'interpreting'].includes(handling.status) && <motion.li key="thinking" className="thinking-row"
         initial={{ height: reduced ? 'auto' : 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: reduced ? 'auto' : 0, opacity: 0 }}
         transition={{ duration: reduced ? 0 : .18 }}>
-        <div role="status"><span className="thinking-mark" aria-hidden="true"><Icon name="spark" /></span><span className="thinking-label">Thinking…</span></div>
+        <div><span className="reply-activity" role="status"><span className="thinking-mark" aria-hidden="true"><Icon name="spark" /></span><span className="thinking-label">{handling.status === 'pending' ? 'Waiting…' : 'Thinking…'}</span></span><StopReply commandId={message.commandId} /></div>
       </motion.li>}</AnimatePresence>
       {handling?.consequences.map((item, index) => item.kind === 'start' ? <li className="task-start-response" key={index}>
         <Icon name="tasks" /><span><small>Ada started a task</small>{item.goal}</span>
@@ -57,6 +58,7 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
         return <li className="task-finish-response" data-status={task.status} key={task.id}><Icon name={task.status === 'failed' ? 'alert' : 'check'} /><span><small>{task.status === 'failed' ? 'Task could not finish' : 'Task finished'}</small>{result?.summary ?? task.waitReason ?? task.goal}</span></li>;
       })}
       {!history && handling?.status === 'failed' && <HandlingError id={message.commandId} message={handling.error} />}
+      {!history && handling?.stopped && <HandlingError id={message.commandId} stopped />}
     </ol></motion.li>;
   })}
     {!history && snapshot.tasks?.filter(task => taskQuestion(task)).map(task =>

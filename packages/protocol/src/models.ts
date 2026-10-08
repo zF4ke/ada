@@ -1,7 +1,8 @@
 import type { LocalGenerationProfile } from './local-generation.ts';
 
+export const freeRouterChoice = { id: 'openrouter/free', name: 'Free models', free: true } as const;
 export const modelChoices = [
-  { id: 'qwen/qwen3.8-27b:free', name: 'Qwen 3.8 27B', free: true },
+  freeRouterChoice,
   { id: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', free: false },
   { id: 'deepseek/deepseek-v4-flash-0731', name: 'DeepSeek V4 Flash 0731', free: false },
   { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', free: false },
@@ -10,13 +11,15 @@ export const modelChoices = [
   { id: 'xiaomi/mimo-v2.6-flash', name: 'MiMo V2.6 Flash', free: false },
   { id: 'meta/muse-spark-1.3-contributor', name: 'Muse Spark 1.3 Contributor', free: false },
 ] as const;
+export function defaultFreeRoute(): ModelRoute {
+  return { model: freeRouterChoice.id, providers: [], charging: 'free', routing: 'free-models' };
+}
 export const zenChoice = { id: 'muse-spark-1.3-contributor-free', name: 'Muse Spark 1.3', free: true } as const;
 export const cliChoice = { id: 'opencode/muse-spark-1.3-contributor-free', name: 'Muse Spark 1.3 via CLI', free: true } as const;
 export function isCliModel(model: string) { return model === cliChoice.id; }
 export const codexChoice = { id: 'codex/gpt-6-astra', name: 'GPT-6-Astra', free: false } as const;
-export const codexChoices = [codexChoice,
-  { id: 'codex/gpt-6.1-sol', name: 'GPT-6.1-Sol', free: false },
-  { id: 'codex/gpt-6-sol', name: 'GPT-6-Sol', free: false },
+export const codexSolChoice = { id: 'codex/gpt-6.1-sol', name: 'GPT-6.1-Sol', free: false } as const;
+export const codexChoices = [codexChoice, codexSolChoice,
   { id: 'codex/gpt-6-luna', name: 'GPT-6-Luna', free: false },
 ] as const;
 export function isCodexModel(model: string) { return codexChoices.some(choice => choice.id === model); }
@@ -43,11 +46,14 @@ export type IntelligenceScore = { value: number; benchmark: string; version: str
 export type ModelMetadata = {
   id: string; name: string; observedAt: string; modalities: string[]; endpoints: ModelEndpoint[];
   intelligence: IntelligenceScore | null; error?: string;
+  errorCode?: 'model_unavailable' | 'route_unavailable';
+  router?: { kind: 'free-models'; price: Price; parameters: string[] };
 };
+export type ModelRoute = { model: string; providers: string[]; charging: 'free' | 'paid' | 'subscription' | 'local'; effort?: CodexEffort; routing?: 'free-models' };
 export type ModelConfiguration = {
   version: 1;
   selected: string;
-  routes: { model: string; providers: string[]; charging: 'free' | 'paid' | 'subscription' | 'local'; effort?: CodexEffort }[];
+  routes: ModelRoute[];
   local?: LocalModelConfiguration;
   localModels?: LocalModelConfiguration[];
   embedding: { model: string; dimensions: number; generation: string; providers: string[] } | null;
@@ -59,7 +65,7 @@ export type ModelUsage = { inputTokens: number | null; outputTokens: number | nu
 export type ToolFailure = { kind: 'json' | 'schema' | 'unknown_tool' | 'identity'; tool: string;
   issues: { path: string; schema: string; keyword: string; message: string }[] };
 export type ModelAttempt = {
-  id: string; model: string; startedAt: string; endedAt?: string; providerId?: string;
+  id: string; model: string; startedAt: string; endedAt?: string; providerId?: string; servedModel?: string;
   status: 'running' | 'complete' | 'limited' | 'refused' | 'failed' | 'interrupted';
   text: string; usage: ModelUsage; error?: string; continuation?: Record<string, unknown>;
   finishReason?: string; nativeFinishReason?: string;

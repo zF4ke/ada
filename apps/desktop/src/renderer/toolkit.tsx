@@ -31,10 +31,10 @@ export function Application({ application, state, bridge = window.ada, floating 
     {!floating && <IconButton icon="window" label={`Open ${application.name} in a window`} onClick={() => { void window.ada.pinApplication(application.application).catch(() => setPinError('Could not open the app window.')); }} />}</div>
     {pinError && <InlineNotice tone="danger">{pinError}</InlineNotice>}
     {application.hasView ? <><ToolkitView key={application.releaseId} application={application} busy={busy} operation={operation} run={runAction} bridge={bridge} /><Disclosure title="Data"><ToolkitData value={application.state} /></Disclosure></> : <ToolkitData value={application.state} />}
-    <Disclosure title="Actions"><div className="toolkit-actions">
+    {application.actions.length > 0 && <section className="toolkit-actions" aria-label="App actions"><h3>Actions</h3>
       <SelectField label="Action" icon="spark" value={selected} options={application.actions.map(item => ({ value: item.name, label: fieldLabel(item.name) }))} onChange={setSelected} disabled={busy} />
       {action && <ToolkitForm key={`${application.releaseId}/${selected}`} schema={action.input} label={fieldLabel(action.name)} busy={busy} run={input => runAction(action.name, input)} />}
-    </div></Disclosure>
+    </section>}
     {busy && <p className="toolkit-status" role="status"><Icon name="clock" />{active ? 'Running' : 'Waiting to send'}<button className="toolkit-secondary" onClick={() => void bridge.navigate('tasks')}>View task</button></p>}
     {!busy && failed && <InlineNotice tone="danger">The action did not complete. <button onClick={() => void bridge.navigate('tasks')}>View task</button></InlineNotice>}
     {pending?.find(item => item.error) && <InlineNotice tone="danger">{pending.find(item => item.error)!.error}</InlineNotice>}

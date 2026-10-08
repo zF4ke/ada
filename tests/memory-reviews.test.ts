@@ -9,12 +9,13 @@ import { join, dirname, resolve, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ConversationStore } from '../apps/server/src/store.ts';
 import { KnowledgeStore } from '../apps/server/src/knowledge/store.ts';
+import { ReviewPolicy } from '../apps/server/src/knowledge/review-policy.ts';
 import { openTaskCount, TaskAttention } from '../apps/desktop/src/task-attention.ts';
 
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), 'Ada automatic review ')), path = join(directory, 'ada.sqlite');
   let store = new ConversationStore(path);
-  return { get store() { return store; }, reopen() { store.close(); store = new ConversationStore(path); store.work.recover(); }, async close() {
+  return { path, get store() { return store; }, reopen() { store.close(); store = new ConversationStore(path); store.work.recover(); }, async close() {
     store.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada automatic review '));
     await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   } };
@@ -87,17 +88,17 @@ test('automatic review calls are bounded across restart and only explicit contin
   try {
     capture(f.store, 'import', 'Batch evidence.'); const review = f.store.reviews.schedule('fixture')!, claim = f.store.work.claim()!;
     let last = '';
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 16; i++) {
       const attempt = f.store.work.admit(claim, { id: randomUUID(), effectKey: randomUUID(), adapter: 'model', request: {}, resources: [] }, randomUUID()).attempt;
       f.store.work.markSent(claim, attempt.id);
       f.store.work.observe({ id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true, result: {}, retryAt: new Date(0).toISOString() });
       last = attempt.id;
     }
-    assert.deepEqual(f.store.work.reviewBudget(review.id), { used: 80, limit: 80 });
+    assert.deepEqual(f.store.work.reviewBudget(review.id), { used: 16, limit: 16 });
     assert.throws(() => f.store.work.admit(claim, { id: randomUUID(), effectKey: randomUUID(), adapter: 'model', request: {}, resources: [] }, randomUUID()), /batch call limit/);
     assert.throws(() => f.store.work.retry(claim, last, randomUUID()), /batch call limit/);
     f.store.work.advance(claim, 'failed', { blocked: true, result: { summary: 'Batch allowance reached.' } }, null);
-    f.reopen(); assert.equal(f.store.work.reviewBudget(review.id)?.used, 80);
+    f.reopen(); assert.equal(f.store.work.reviewBudget(review.id)?.used, 16);
     capture(f.store, 'import', 'Later evidence.'); assert.ok(f.store.reviews.schedule('fixture'), 'A finished batch must not strand later evidence.');
     f.store.work.apply({ kind: 'resume', commandId: randomUUID(), taskId: review.id, revision: f.store.work.task(review.id)!.revision });
     assert.equal(f.store.work.reviewBudget(review.id)?.used, 0);
@@ -182,6 +183,7 @@ test('source changes trigger review; owner work takes priority and erasure remov
 test('large import histories drain exact trigger revisions in bounded batches without repeating committed work', { timeout: 60000 }, async () => {
   const f = await fixture();
   try {
+    f.store.reviews.configure({ policy: { ...f.store.reviews.state().policy, maxTriggers: 20 } });
     const expected = new Set<string>();
     for (let index = 0; index < 1000; index++) expected.add(capture(f.store, 'import', `Imported evidence ${index}.`).revisionId);
     const seen = new Set<string>(); let batches = 0;
@@ -214,4 +216,93 @@ test('an automatic correction cannot trigger another review of its own interpret
     f.store.work.advance(claim, 'completed', { result: { summary: 'Kept uncertainty.' } }, null);
     assert.equal(f.store.reviews.schedule('fixture'), undefined); assert.equal(f.store.reviews.state().jobs[0]?.taskId, review.id);
   } finally { await f.close(); }
+});
+
+
+test('production polling retains pending evidence, waits for foreground input, and preserves cadence across restart', async () => {
+  const f = await fixture();
+  try {
+    const now = Date.now();
+    capture(f.store, 'owner', 'First evidence.');
+    const first = f.store.reviews.poll('local/fixture', now)!;
+    assert.equal(first.model, 'local/fixture');
+    const claim = f.store.work.claim()!;
+    f.store.work.advance(claim, 'completed', { result: { summary: 'Fixture review.' } }, null);
+    capture(f.store, 'owner', 'Second evidence.');
+    assert.equal(f.store.reviews.poll('local/fixture', now + 119000), undefined);
+    assert.equal(f.store.reviews.state().cadence.pendingRecords, 1);
+    f.reopen();
+    const second = f.store.reviews.poll('local/fixture', now + 120000)!;
+    assert.ok(second); assert.equal(f.store.reviews.seeds(second.id).length, 1);
+    f.store.accept({ version: 1, commandId: randomUUID(), conversationId: 'main', content: 'Foreground message.' });
+    assert.equal(f.store.work.claim(), undefined, 'A pending conversation must prevent background inference.');
+    assert.equal(f.store.reviews.state().cadence.state, 'owner-active');
+  } finally { await f.close(); }
+});
+
+test('periodic revisits rotate current retained evidence and never create empty inference batches', async () => {
+  const f = await fixture();
+  try {
+    const now = Date.now();
+    f.store.reviews.configure({ policy: { ...f.store.reviews.state().policy, maxTriggers: 1 } });
+    assert.equal(f.store.reviews.poll('local/fixture', now + 86400001), undefined);
+    assert.equal(f.store.reviews.state().jobs.length, 0);
+    const next = Date.parse(f.store.reviews.state().cadence.nextRevisitAt);
+    assert.ok(next > now + 86400001, 'An empty due check advances its durable deadline without a model call.');
+    const sources = [capture(f.store, 'owner', 'Retained decision one.'), capture(f.store, 'owner', 'Retained decision two.')];
+    for (let index = 0; index < 2; index++) {
+      const job = f.store.reviews.schedule('local/fixture')!, claim = f.store.work.claim()!;
+      f.store.work.advance(claim, 'completed', { result: { summary: 'No change.' } }, null);
+      assert.ok(job);
+    }
+    f.reopen();
+    const first = f.store.reviews.poll('local/fixture', next + 1)!, seed = f.store.reviews.seeds(first.id)[0]!;
+    assert.equal(seed.reason, 'revisit'); assert.ok(sources.some(source => source.revisionId === seed.revisionId));
+    f.store.work.advance(f.store.work.claim()!, 'completed', { result: { summary: 'Unchanged evidence remains unchanged.' } }, null);
+    assert.equal(f.store.reviews.poll('local/fixture', next + 86400000), undefined);
+    const second = f.store.reviews.poll('local/fixture', next + 86400002)!;
+    assert.notEqual(f.store.reviews.seeds(second.id)[0]!.recordId, seed.recordId, 'The daily sample rotates rather than repeatedly reviewing the same first record.');
+  } finally { await f.close(); }
+});
+
+test('blocked review exposes the queue and needs explicit continuation rather than automatic call storms', async () => {
+  const f = await fixture();
+  try {
+    const now = Date.now(); capture(f.store, 'owner', 'Evidence.');
+    const review = f.store.reviews.poll('local/fixture', now)!, claim = f.store.work.claim()!;
+    f.store.work.advance(claim, 'waiting', { blocked: true, stage: 'model' }, 'Provider interrupted the response.');
+    capture(f.store, 'owner', 'Later evidence.');
+    for (let index = 1; index <= 20; index++) assert.equal(f.store.reviews.poll('local/fixture', now + index * 86400000), undefined);
+    assert.equal(f.store.reviews.state().jobs.length, 1);
+    assert.equal(f.store.reviews.state().cadence.state, 'blocked');
+    assert.equal(f.store.reviews.state().cadence.pendingRecords, 1);
+    f.reopen(); const task = f.store.work.task(review.id)!;
+    f.store.work.apply({ kind: 'resume', commandId: randomUUID(), taskId: task.id, revision: task.revision });
+    assert.equal(f.store.work.task(task.id)!.status, 'ready');
+    assert.throws(() => f.store.reviews.configure({ policy: { ...f.store.reviews.state().policy, maxModelCalls: 0 } }), /supported range/);
+    assert.equal(f.store.reviews.state().policy.maxModelCalls, 16);
+  } finally { await f.close(); }
+});
+
+
+test('quiet review polling uses indexed pending-input checks and the latest accepted row on a large input archive', async () => {
+  const f = await fixture();
+  let db: Database.Database | undefined;
+  try {
+    const source = capture(f.store, 'owner', 'Structural archive fixture.');
+    db = new Database(f.path); const connection = db;
+    const insert = db.prepare('INSERT INTO input_command(command_id,conversation_id,source_revision_id,fingerprint,received_at,handling,interpretation_revision_id) VALUES(?,?,?,?,?,?,NULL)');
+    db.transaction(() => {
+      for (let index = 0; index < 10000; index++) insert.run(randomUUID(), 'main', source.revisionId, 'fixture', '2020-01-01T00:00:00.000Z', 'handled');
+    })();
+    const plan = db.prepare("EXPLAIN QUERY PLAN SELECT 1 FROM input_command WHERE handling IN ('pending','interpreting') LIMIT 1").all() as { detail: string }[];
+    assert.ok(plan.some(row => row.detail.includes('input_command_pending')), 'Quiet polling must use the small partial index, not scan retained conversation.');
+    const policy = new ReviewPolicy(db), started = performance.now();
+    for (let index = 0; index < 1000; index++) { assert.equal(policy.ownerActive(), false); policy.deadline(); }
+    console.log(JSON.stringify({ archivedInputs: 10000, quietChecks: 1000, quietMilliseconds: Math.round(performance.now() - started) }));
+    const commandId = randomUUID(); insert.run(commandId, 'main', source.revisionId, 'fixture', '2019-01-01T00:00:00.000Z', 'pending');
+    assert.equal(policy.ownerActive(), true);
+    connection.prepare("UPDATE input_command SET handling='handled' WHERE command_id=?").run(commandId);
+    assert.equal(policy.deadline(), Date.parse('2019-01-01T00:00:00.000Z') + 30000, 'Inactivity follows the latest accepted row even after a clock correction.');
+  } finally { db?.close(); await f.close(); }
 });

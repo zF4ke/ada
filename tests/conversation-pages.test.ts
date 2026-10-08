@@ -90,10 +90,17 @@ test('100, 1000 and 10000 inputs use bounded stable conversation pages with matc
     assert.equal(new Set([...page.messages, ...older.messages].map(message => message.commandId)).size, 200);
     const excluded = saved.slice(-120).map(message => message.commandId), filtered = store.snapshot({ limit: 100, excluded });
     assert.equal(filtered.messages.length, 100); assert.ok(filtered.messages.every(message => !excluded.includes(message.commandId)));
+    const dismissed = store.snapshot({ limit: 100, included: excluded });
+    assert.equal(dismissed.messages.length, 100); assert.ok(dismissed.messages.every(message => excluded.includes(message.commandId)));
+    assert.equal(store.snapshot({ limit: 100, included: [] }).messages.length, 0);
+    const earlierDismissed = store.snapshot({ limit: 100, included: excluded, before: dismissed.history!.olderCursor! });
+    assert.equal(earlierDismissed.messages.length, 20);
+    assert.ok(earlierDismissed.messages.every(message => !dismissed.messages.some(recent => recent.commandId === message.commandId)));
     const doomed = older.messages[20]!, root = store.knowledge.input(doomed.commandId)!.source.recordId;
     const deletion = store.deletionPlan([root]); store.eraseKnowledge(randomUUID(), [root], deletion.fingerprint);
     assert.equal(store.snapshot({ limit: 100, before }).messages.some(message => message.commandId === doomed.commandId), false);
     assert.throws(() => store.snapshot({ limit: 101 }), /Invalid conversation page/);
+    assert.throws(() => store.snapshot({ limit: 100, included: [1] as never }), /Invalid conversation page/);
     assert.throws(() => store.snapshot(null as never), /Invalid conversation page/);
     console.log(JSON.stringify({ conversationPages: metrics }));
   } finally { store.close(); await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }

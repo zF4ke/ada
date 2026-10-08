@@ -1,3 +1,4 @@
+import { currentStorageSchema } from '../../../packages/protocol/src/storage-schema.ts';
 import { KnowledgeExperience } from './knowledge/experience.ts';
 import { KnowledgeDeletion } from './knowledge/deletion.ts';
 import { CheckpointRestoration } from './restore.ts';
@@ -74,7 +75,7 @@ export class ConversationStore {
         throw new Error('The loaded storage engine does not match the verified runtime.');
       }
       const version = Number(this.database.pragma('user_version', { simple: true }));
-      if (version > 19) throw new Error('This database requires a newer Ada version.');
+      if (version > currentStorageSchema) throw new Error('This database requires a newer Ada version.');
       if (version === 0) this.database.transaction(() => {
         this.database.exec(migration);
         this.database.prepare('INSERT INTO schema_version VALUES (1,?)').run(new Date().toISOString());
@@ -181,6 +182,11 @@ export class ConversationStore {
         this.database.pragma('user_version = 19');
         this.database.prepare('INSERT INTO schema_version VALUES (19,?)').run(new Date().toISOString());
       })();
+      if (version < 20) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-20.sql'), 'utf8'));
+        this.database.pragma('user_version = 20');
+        this.database.prepare('INSERT INTO schema_version VALUES (20,?)').run(new Date().toISOString());
+      })();
       this.insights = new MemoryInsights(this.database, this.knowledge, this.context, this.work);
       this.accounting = new AccountingStore(this.database);
       this.indexing = new KnowledgeIndex(this.database, this.search);
@@ -209,12 +215,14 @@ export class ConversationStore {
 
   snapshot(page?: import('../../../packages/protocol/src/index.ts').ConversationPageRequest): Snapshot {
     if (page !== undefined && (!page || typeof page !== 'object' || !Number.isInteger(page.limit) || page.limit < 1 || page.limit > 100 || page.before !== undefined && (!Number.isSafeInteger(page.before) || page.before < 1) ||
-      page.excluded !== undefined && (!Array.isArray(page.excluded) || page.excluded.length > 50_000 || page.excluded.some(id => typeof id !== 'string' || id.length > 64)))) throw new CommandError('invalid_input', 'Invalid conversation page.');
+      [page.excluded, page.included].some(ids => ids !== undefined && (!Array.isArray(ids) || ids.length > 50_000 || ids.some(id => typeof id !== 'string' || id.length > 64))))) throw new CommandError('invalid_input', 'Invalid conversation page.');
     return this.database.transaction((): Snapshot => {
       if (page) {
         const rows = this.database.prepare(`${eventQuery} WHERE e.kind='input.accepted' AND p.deleted_at IS NULL AND e.sequence<?
-          AND c.command_id NOT IN (SELECT value FROM json_each(?)) ORDER BY e.sequence DESC LIMIT ?`)
-          .all(page.before ?? Number.MAX_SAFE_INTEGER, JSON.stringify(page.excluded ?? []), page.limit + 1) as InputAcceptedEvent[];
+          AND c.command_id NOT IN (SELECT value FROM json_each(?))
+          AND (? IS NULL OR c.command_id IN (SELECT value FROM json_each(?))) ORDER BY e.sequence DESC LIMIT ?`)
+          .all(page.before ?? Number.MAX_SAFE_INTEGER, JSON.stringify(page.excluded ?? []), page.included === undefined ? null : 1,
+            JSON.stringify(page.included ?? []), page.limit + 1) as InputAcceptedEvent[];
         const more = rows.length > page.limit, messages = rows.slice(0, page.limit).reverse().map(decodeInput);
         const handling = (this.database.prepare('SELECT value FROM input_handling WHERE command_id IN (SELECT value FROM json_each(?)) ORDER BY rowid')
           .all(JSON.stringify(messages.map(message => message.commandId))) as { value: string }[]).map(row => JSON.parse(row.value));

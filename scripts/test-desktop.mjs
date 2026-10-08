@@ -278,9 +278,9 @@ public static class AdaTestKeyboard {
   }), true);
   await page.screenshot({ path: join(screenshotDirectory, 'narrow-history.png') });
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(680, 500));
-  await page.getByRole('button', { name: 'Qwen 3.8 27B', exact: false }).click();
+  await page.getByRole('button', { name: 'Free models', exact: false }).click();
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
-  const selectedModel = page.getByRole('radio', { name: /Qwen 3.8 27B/ });
+  const selectedModel = page.getByRole('radio', { name: /Free models/ });
   await selectedModel.focus();
   await page.keyboard.press('ArrowDown');
   assert.equal(await page.getByRole('radio', { name: /GLM 5.3 Flash/ }).evaluate(button => document.activeElement === button), true);
@@ -304,7 +304,7 @@ public static class AdaTestKeyboard {
   await page.keyboard.press('Escape');
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
   const taskConnection = await descriptor();
-  const command = { commandId: randomUUID(), taskId: randomUUID(), kind: 'start', goal: 'Verify task controls', model: 'qwen/qwen3.8-27b:free' };
+  const command = { commandId: randomUUID(), taskId: randomUUID(), kind: 'start', goal: 'Verify task controls', model: 'openrouter/free' };
   const started = await fetch(`http://127.0.0.1:${taskConnection.port}/v1/tasks/command`, { method: 'POST',
     headers: { Authorization: `Bearer ${taskConnection.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(command) });
   assert.equal(started.status, 200);

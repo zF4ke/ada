@@ -1,7 +1,7 @@
 import { useLayoutEffect, type RefObject } from 'react';
 
 /** Measure intrinsic content, never the animated window, to avoid resize feedback. */
-export function useContentSize(root: RefObject<HTMLElement | null>, field: RefObject<HTMLTextAreaElement | null>, draft: string, contentRevision: string, openPanel?: 'screen' | 'models' | 'knowledge' | 'history' | 'costs' | 'tasks' | 'recovery' | 'toolkit' | 'memory' | 'devices', compact = false) {
+export function useContentSize(root: RefObject<HTMLElement | null>, field: RefObject<HTMLTextAreaElement | null>, draft: string, contentRevision: string, openPanel?: 'screen' | 'models' | 'knowledge' | 'history' | 'costs' | 'tasks' | 'recovery' | 'toolkit' | 'memory' | 'devices', compact = false, contextOpen = false) {
   useLayoutEffect(() => {
     if (!field.current) return;
     field.current.style.height = '0px';
@@ -39,18 +39,17 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
         }, 0);
         const panel = element.querySelector(openPanel === 'screen' ? '.screen-share-content' : openPanel === 'devices' ? '.devices-content' : openPanel === 'memory' ? '.memory-browser' : openPanel === 'toolkit' ? '.toolkit-content' : openPanel === 'recovery' ? '.recovery-content' : openPanel === 'costs' ? '.costs-content' : openPanel === 'tasks' ? '.tasks-view-content' : openPanel === 'knowledge' ? '.knowledge-panel-content' : openPanel === 'history' ? '.dismissed-panel-content' : '.model-panel-content');
         const messages = element.querySelector('.conversation-content');
-        const finalThinking = messages?.querySelector('.messages > .conversation-turn:last-child .thinking-row:last-child');
-        // Stretch centers activity in available space, but is not new intrinsic content.
-        const activityStretch = finalThinking ? Math.max(0, finalThinking.getBoundingClientRect().height - 84) : 0;
         const navigation = openPanel === 'models' ? element.querySelector('.model-panel-navigation')?.getBoundingClientRect().height ?? 0 : 0;
-        const height = chrome + notices + (openPanel ? Math.min((panel?.scrollHeight ?? 0) + navigation, 440) + 1 : Math.max(0, (messages?.scrollHeight ?? 0) - activityStretch));
+        const body = openPanel ? Math.min((panel?.scrollHeight ?? 0) + navigation, 440) + 1 : messages?.scrollHeight ?? 0;
+        const context = contextOpen ? (element.querySelector('.context-detail')?.getBoundingClientRect().height ?? 0) + 24 : 0;
+        const height = chrome + notices + Math.max(body, context);
         void window.ada.fitContent(height, motion.matches, `${contentRevision}/${openPanel ?? 'conversation'}`).catch(() => undefined);
       });
     };
     const observer = new ResizeObserver(measure);
     const observe = () => {
       observer.disconnect();
-      element.querySelectorAll('.composer, .model-bar, .screen-share-content, .model-panel-navigation, .model-panel-content, .model-panel [role=tabpanel], .knowledge-panel-content, .dismissed-panel-content, .costs-content, .tasks-view-content, .recovery-content, .toolkit-content, .memory-browser, .devices-content, .conversation-content, .compose-area > .inline-notice, .task-target, .screen-share-status, .connection-progress').forEach(child => observer.observe(child));
+      element.querySelectorAll('.composer, .model-bar, .context-detail, .screen-share-content, .model-panel-navigation, .model-panel-content, .model-panel [role=tabpanel], .knowledge-panel-content, .dismissed-panel-content, .costs-content, .tasks-view-content, .recovery-content, .toolkit-content, .memory-browser, .devices-content, .conversation-content, .compose-area > .inline-notice, .task-target, .screen-share-status, .connection-progress').forEach(child => observer.observe(child));
       measure();
     };
     const changes = new MutationObserver(observe);
@@ -59,5 +58,5 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
     motion.addEventListener('change', measure);
     measure();
     return () => { changes.disconnect(); observer.disconnect(); cancelAnimationFrame(frame); motion.removeEventListener('change', measure); };
-  }, [root, openPanel, contentRevision, compact]);
+  }, [root, openPanel, contentRevision, compact, contextOpen]);
 }

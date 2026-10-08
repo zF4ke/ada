@@ -1,3 +1,4 @@
+import { supportsHomeStorageSchema } from '../../../packages/protocol/src/storage-schema.ts';
 import Database from 'better-sqlite3';
 import * as vector from 'sqlite-vec';
 import { createHash, randomUUID } from 'node:crypto';
@@ -65,7 +66,7 @@ function database(path: string, readonly = true) {
   try {
     vector.load(db); db.pragma('foreign_keys=ON');
     if (db.pragma('integrity_check', { simple: true }) !== 'ok' || (db.pragma('foreign_key_check') as unknown[]).length) throw new Error('The migrated database failed integrity checks.');
-    if (![18, 19].includes(Number(db.pragma('user_version', { simple: true })))) throw new Error('Update both servers before moving this database.');
+    if (!supportsHomeStorageSchema(Number(db.pragma('user_version', { simple: true })))) throw new Error('Update both servers before moving this database.');
     return db;
   } catch (error) { db.close(); throw error; }
 }
@@ -152,7 +153,7 @@ export async function verifyHomeServer(bundle: string): Promise<HomeMigration> {
   bundle = await realpath(resolve(bundle)); await directory(bundle);
   const text = await readFile(join(bundle, 'manifest.json'), 'utf8'); if (Buffer.byteLength(text) > 32 * 1024 * 1024) throw new Error('The transfer manifest is too large.');
   const value = JSON.parse(text) as HomeMigration;
-  if (value.version !== 1 || !uuid.test(value.id) || typeof value.sourceDirectory !== 'string' || !isAbsolute(value.sourceDirectory) || ![18, 19].includes(value.schema) || !Array.isArray(value.files) || value.files.length > 250_000 ||
+  if (value.version !== 1 || !uuid.test(value.id) || typeof value.sourceDirectory !== 'string' || !isAbsolute(value.sourceDirectory) || !supportsHomeStorageSchema(value.schema) || !Array.isArray(value.files) || value.files.length > 250_000 ||
       !Number.isSafeInteger(value.tasks) || value.tasks < 0 || !Number.isSafeInteger(value.records) || value.records < 0 ||
       (value.sourceCommit !== undefined && (typeof value.sourceCommit !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value.sourceCommit))) ||
       !Array.isArray(value.credentials) || value.credentials.some(name => !['openrouter', 'zen', 'serper'].includes(name)) || !Number.isFinite(Date.parse(value.createdAt))) throw new Error('Invalid Ada home transfer.');

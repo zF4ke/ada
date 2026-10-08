@@ -16,6 +16,7 @@ import type { ModelStreamEvent } from './stream.ts';
 import { AccountingReconciler } from './accounting.ts';
 import { supportsAccounting } from './accounting-store.ts';
 import type { ModelContextLimits } from './context-limits.ts';
+import { admitFreeRouter } from './free-router.ts';
 
 export { defaultConfiguration, validateConfiguration } from './configuration.ts';
 import { defaultConfiguration, validateConfiguration, retainLocalModelSettings } from './configuration.ts';
@@ -53,7 +54,9 @@ export class ModelService extends EventEmitter {
   }
   async initialize(discoverAccount = true) {
     await this.codex.adapter.recoverImages();
-    this.configuration = retainLocalModelSettings(validateConfiguration(await this.persistence.modelConfiguration() ?? defaultConfiguration()));
+    const saved = await this.persistence.modelConfiguration();
+    this.configuration = retainLocalModelSettings(validateConfiguration(saved ?? defaultConfiguration()));
+    if (saved && JSON.stringify(saved) !== JSON.stringify(this.configuration)) await this.persistence.saveModelConfiguration(this.configuration);
     await this.persistence.recoverModelAttempts();
     const charge = await this.persistence.unreviewedModelCharge(zenChoice.id);
     if (charge) this.configuration.zenCharge = { attemptId: charge.id, cost: charge.usage.costDecimal ?? String(charge.usage.cost), observedAt: charge.endedAt ?? charge.startedAt };
@@ -132,6 +135,7 @@ export class ModelService extends EventEmitter {
       // Choosing an already enabled route works offline. Dispatch still checks fresh evidence.
       if (JSON.stringify(this.configuration.routes.find(prior => prior.model === route.model)) === JSON.stringify(route)) continue;
       const metadata = isLocalModel(route.model) ? localMetadata(configuration.local) : this.state().catalog.find(entry => entry.id === route.model);
+      if (route.routing === 'free-models' && metadata && !metadata.error) admitFreeRouter(route, metadata, { tools: false, images: false });
       if (!metadata || metadata.error || route.providers.some(provider => !metadata.endpoints.some(endpoint => endpoint.provider === provider && (route.charging !== 'free' || isFree(endpoint))))) {
         throw new ModelError('metadata_unavailable', 'Refresh model information before changing its route.');
       }
@@ -238,6 +242,7 @@ export class ModelService extends EventEmitter {
         }
         if (event.kind === 'result') {
           attempt.status = event.status; attempt.continuation = event.continuation; attempt.tools = event.tools;
+          if (event.servedModel) attempt.servedModel = event.servedModel;
           attempt.finishReason = event.finishReason; attempt.nativeFinishReason = event.nativeFinishReason;
           attempt.accountingPending = supportsAccounting(attempt);
           if (event.status === 'complete' && attempt.text) this.verified.add(attempt.model);

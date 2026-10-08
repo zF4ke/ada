@@ -1,4 +1,5 @@
 import type { Persistence } from '../persistence.ts';
+import { reviewScheduling } from './review-policy.ts';
 
 /** Review scheduling shares owner task controls and yields while owner work can run. */
 export class MemoryReviewScheduler {
@@ -13,12 +14,12 @@ export class MemoryReviewScheduler {
     this.timer = setTimeout(() => {
       this.timer = undefined;
       this.running = this.tick().finally(() => { this.running = undefined; this.start(); });
-    }, 5000);
+    }, reviewScheduling.pollMilliseconds);
   }
   private async tick() {
     const model = this.model(); if (!model || this.closed || this.suspended) return;
     try {
-      if (await this.persistence.reviews('schedule', model)) { await this.refresh(); this.changed(); }
+      if (await this.persistence.reviews('poll', model)) { await this.refresh(); this.changed(); }
     } catch {
       // The durable cursor and task receipt remain; a temporary storage failure retries on the next tick.
     }

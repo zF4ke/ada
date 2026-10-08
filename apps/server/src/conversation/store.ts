@@ -31,6 +31,15 @@ export class InterpretationStore {
     return row ? JSON.parse(row.value) : undefined;
   }
   snapshot(): Handling[] { return (this.db.prepare('SELECT value FROM input_handling ORDER BY rowid').all() as { value: string }[]).map(row => JSON.parse(row.value)); }
+  contextRequest(): import('./usage.ts').ContextRequest | undefined {
+    const row = this.db.prepare(`SELECT a.command_id AS commandId,a.request,h.status,m.value AS attempt FROM interpretation_attempt a
+      JOIN input_handling h USING(command_id) JOIN input_command c USING(command_id)
+      JOIN knowledge_revision r ON r.revision_id=c.source_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
+      LEFT JOIN model_attempt m USING(attempt_id) WHERE p.deleted_at IS NULL ORDER BY a.rowid DESC LIMIT 1`)
+      .get() as { commandId: string; request: string; status: string; attempt: string | null } | undefined;
+    return row ? { commandId: row.commandId, request: JSON.parse(row.request), active: row.status === 'interpreting',
+      ...(row.attempt ? { attempt: JSON.parse(row.attempt) } : {}) } : undefined;
+  }
   next(): InterpretationJob | undefined {
     const row = this.db.prepare(`${inputQuery} WHERE h.status IN ('pending','interpreting') ORDER BY c.rowid LIMIT 1`).get() as Omit<InterpretationJob, 'request'> & { request: string | null } | undefined;
     return row ? { ...row, request: row.request ? JSON.parse(row.request) : null } : undefined;
@@ -68,9 +77,19 @@ export class InterpretationStore {
   retry(commandId: string, retryAt?: string) {
     return this.db.transaction(() => {
       const prior = this.get(commandId);
-      if (!prior || prior.status !== 'failed' || prior.deleted) throw new CommandError('conflict', 'Only retained failed interpretation can be retried.');
+      if (!prior || prior.status !== 'failed' && !prior.stopped || prior.deleted) throw new CommandError('conflict', 'Only retained failed or stopped interpretation can be retried.');
       this.db.prepare('UPDATE input_handling SET attempt_id=NULL WHERE command_id=?').run(commandId);
-      return this.change(commandId, { status: 'pending', error: undefined, retryAt });
+      return this.change(commandId, { status: 'pending', error: undefined, retryAt, stopped: undefined });
+    })();
+  }
+  stop(commandId: string) {
+    return this.db.transaction(() => {
+      const prior = this.get(commandId);
+      if (!prior || prior.deleted) throw new CommandError('conflict', 'Unknown retained input.');
+      if (!['pending', 'interpreting'].includes(prior.status)) return prior;
+      this.db.prepare("UPDATE interpretation_attempt SET status='failed',error=? WHERE attempt_id=(SELECT attempt_id FROM input_handling WHERE command_id=?) AND status='prepared'")
+        .run('The owner stopped this reply.', commandId);
+      return this.change(commandId, { status: 'handled', stopped: true, error: undefined, retryAt: undefined });
     })();
   }
   recoverConflicts() {

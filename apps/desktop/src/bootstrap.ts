@@ -7,6 +7,7 @@ import { DesktopEngine } from './engine-selection.ts';
 import { startBackupCleanup } from './setup/backup-cleanup.ts';
 import { readInstallationSync } from './installation.ts';
 import { desktopRole } from './launch-role.ts';
+import { startBackgroundServer } from './start-server.ts';
 
 const isSetup = process.argv.includes('--ada-setup');
 const directory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
@@ -58,6 +59,7 @@ async function boot() {
 if (isSetup) void import('./setup/main.ts').then(({ openSetup }) => openSetup());
 else if (ownsInstance) {
   void startBackupCleanup(process.execPath, directory).catch(error => console.warn('Ada backup cleanup could not start:', error));
-  void boot();
+  if (isServerStart && !process.argv.includes('--ada-engine-desktop')) void startBackgroundServer(directory);
+  else void boot();
 }
 else app.quit();

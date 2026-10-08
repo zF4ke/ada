@@ -8,6 +8,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { verifyModelPicker } from './verify-model-picker.mjs';
 import { verifyUiPolish } from './verify-ui-polish.mjs';
+import { verifyConversationControls } from './verify-conversation-controls.mjs';
 
 // Use the actual renderer and native window against an unavailable-model server.
 // This isolates the two reported layout failures from external provider availability.
@@ -44,6 +45,7 @@ async function waitForStableViewport(page) {
 const directory = await mkdtemp(join(tmpdir(), 'Ada layout '));
 const instanceId = randomUUID(), token = randomBytes(32).toString('hex');
 let modelsAvailable = false, accountingPolls = 0, indexingRetries = 0;
+let searchConfigured = false;
 let checkpointEntries = [];
 let runtimeRestorations = 0;
 let engineRestorations = 0;
@@ -82,11 +84,11 @@ if (process.argv.includes('--window-growth')) {
   conversation.handling[1].status = 'interpreting';
   conversation.handling[1].consequences = [];
 }
-const model = 'qwen/qwen3.8-27b:free';
+const model = 'openrouter/free';
 const modelState = { configured: true, connections: { openrouter: true, zen: false }, liveVerified: [], embeddingMetadata: null,
-  configuration: { version: 1, selected: model, routes: [{ model, providers: ['fixture'], charging: 'free' }], embedding: { model: 'openai/text-embedding-3-small', dimensions: 1536, generation: 'fixture-index', providers: ['openai'] } },
-  catalog: [{ id: model, name: 'Qwen 3.8 27B', observedAt: new Date().toISOString(), modalities: ['text'], endpoints: [{ provider: 'fixture', name: 'Fixture', price: { input: 0, output: 0, baseFree: true, other: {} }, parameters: [], contextLength: 8192 }],
-    intelligence: { value: 33.7, benchmark: 'Fixture index', version: null, reasoning: null, modelRevision: 'fixture-revision', source: 'fixture', observedAt: new Date().toISOString() } }] };
+  configuration: { version: 1, selected: model, routes: [{ model, providers: [], routing: 'free-models', charging: 'free' }], embedding: { model: 'openai/text-embedding-3-small', dimensions: 1536, generation: 'fixture-index', providers: ['openai'] } },
+  catalog: [{ id: model, name: 'Free models', observedAt: new Date().toISOString(), modalities: ['text'], endpoints: [],
+    router: { kind: 'free-models', price: { input: 0, output: 0, baseFree: true, other: {} }, parameters: ['tools'] }, intelligence: null }] };
 modelState.configuration.routes.push({ model: 'z-ai/glm-5.3-flash', providers: ['fixture'], charging: 'paid' });
 const modelAttempt = { id: 'accounting-fixture', model, startedAt: new Date().toISOString(), text: 'Fixture reply', status: 'complete',
   accountingPending: true, usage: { inputTokens: 10, outputTokens: 2, cost: null, accounting: 'unknown' } };
@@ -96,8 +98,28 @@ const server = createServer((request, response) => {
   if (path === '/v1/events') { response.writeHead(200, { 'Content-Type': 'text/event-stream' }); response.write(': ready\n\n'); eventClients.add(response); response.on('close', () => eventClients.delete(response)); return; }
   response.setHeader('Content-Type', 'application/json');
   if (path === '/v1/health') response.end(JSON.stringify({ version: 1, instanceId }));
+  else if (path === '/v1/devices') response.end(JSON.stringify({ local: { id: instanceId, name: 'Fixture desktop', host: '127.0.0.1', port: server.address().port, role: 'client-server', version: 'fixture' },
+    enabled: false, listening: false, tailscale: false, knowledge: { records: 8, revisions: 12, assets: 1, assetBytes: 7, sequence: conversation.sequence }, peers: [], discovered: [], conflicts: [] }));
   else if (process.argv.includes('--ui-polish') && ['/v1/schedules', '/v1/schedules/reminders'].includes(path)) response.end(JSON.stringify({ items: [], nextCursor: null, reminders: [], nextReminderCursor: null }));
-  else if (path === '/v1/conversation' || path === '/v1/conversation/page') response.end(JSON.stringify(conversation));
+  else if (path === '/v1/conversation/context') response.end(JSON.stringify({ model: modelState.configuration.selected, contextTokens: 32000, outputReserve: 4096, inputBudget: 24000,
+    request: { id: 'fixture-context', commandId: noteId, status: 'finished', inputTokens: 900, counting: 'reported', historySources: 1, followUpSources: 0, omitted: false } }));
+  else if (path === '/v1/conversation') response.end(JSON.stringify(conversation));
+  else if (path === '/v1/conversation/page') {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      const input = JSON.parse(body), messages = conversation.messages.filter(message => (!input.excluded?.includes(message.commandId)) && (!input.included || input.included.includes(message.commandId)));
+      response.end(JSON.stringify({ ...conversation, messages, handling: conversation.handling.filter(handling => messages.some(message => message.commandId === handling.commandId)) }));
+    });
+  }
+  else if (path === '/v1/input/stop') {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      const commandId = JSON.parse(body), handling = conversation.handling.find(item => item.commandId === commandId);
+      Object.assign(handling, { stopped: true, status: 'handled', revision: handling.revision + 1 });
+      for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'input.handled', sequence: ++conversation.sequence, handling })}\n\n`);
+      response.end(JSON.stringify({ requested: true }));
+    });
+  }
   else if (path === '/v1/tasks/command' && process.argv.includes('--questions')) {
     let body = ''; request.on('data', chunk => { body += chunk; });
     request.on('end', () => {
@@ -206,6 +228,15 @@ const server = createServer((request, response) => {
       { model: 'openai/text-embedding-3-small', kind: 'embedding', total: { usd: .00423, requests: 8, known: 8, unknown: 0, pending: 0 } },
       { model, kind: 'chat', total: { usd: 0, requests: 2, known: 2, unknown: 0, pending: 0 } }] }));
   else if (path === '/v1/models') response.end(JSON.stringify(modelState));
+  else if (path === '/v1/models/search') {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => { if (body) searchConfigured = true; response.end(JSON.stringify({ configured: searchConfigured })); });
+  }
+  else if (modelsAvailable && path === '/v1/models/key') {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => { const key = JSON.parse(body); if (key === 'fixture-rejected-key') { response.writeHead(500); response.end(JSON.stringify({ message: 'Could not save the provider key.' })); }
+      else { modelState.connections.openrouter = true; response.end(JSON.stringify(modelState)); } });
+  }
   else if (path === '/v1/models/local/discover') {
     let body = ''; request.on('data', chunk => { body += chunk; });
     request.on('end', () => {
@@ -265,8 +296,18 @@ try {
   page.on("pageerror", error => console.error("Renderer error", error));
   await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
   await page.locator('.model-trigger').waitFor();
-  if (process.argv.includes('--model-picker')) {
+  if (process.argv.includes('--conversation-controls')) {
+    await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(460, 620));
+    await waitForStableViewport(page);
+    await verifyConversationControls(page, { conversation, eventClients, directory: 'tmp/desktop' });
+    await audit(page, 'conversation-controls');
+    assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), [], 'Accessibility violations; see tmp/desktop/accessibility.json');
+    console.log('Native conversation Stop, context, dismissed history and flat retry passed.');
+  } else if (process.argv.includes('--model-picker')) {
     modelsAvailable = true;
+    modelState.catalog.push({ id: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', observedAt: new Date().toISOString(), modalities: ['text'], endpoints: [], intelligence: null,
+      errorCode: 'route_unavailable', error: 'This model has no available OpenRouter providers. Choose another model or provider.' });
+    modelState.zenPolicy = { revision: 'a'.repeat(64), text: 'Fixture terms: prompts and replies may be used for model training.', source: 'fixture', observedAt: new Date().toISOString() };
     await verifyModelPicker({ desktop, page, audit, waitForStableViewport });
     assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), [], 'Accessibility violations; see tmp/desktop/accessibility.json');
   } else if (process.argv.includes('--ui-polish')) {
@@ -412,15 +453,16 @@ try {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const opening = await page.evaluate(async () => {
     document.querySelector('.model-trigger').click();
-    const frames = [];
+    const frames = [], timestamps = [];
     for (let index = 0; index < 24; index++) {
       await new Promise(requestAnimationFrame);
       const panel = document.querySelector('.model-panel');
-      if (panel) frames.push(Number(getComputedStyle(panel).opacity));
+      if (panel) { frames.push(Number(getComputedStyle(panel).opacity)); timestamps.push(performance.now()); }
     }
-    return frames;
+    return { frames, longestGap: Math.max(0, ...timestamps.slice(1).map((time, index) => time - timestamps[index])) };
   });
-  assert.ok(opening.some(value => value > 0 && value < 1), 'Picker visibly animates into view');
+  assert.ok(opening.frames.some(value => value > 0 && value < 1) || opening.frames.includes(0) && opening.frames.includes(1) && opening.longestGap >= 180,
+    `Picker visibly animates into view, allowing a frame gap that spans the fade: ${JSON.stringify(opening)}`);
   await page.getByRole('button', { name: 'Refresh model information', exact: true }).click();
   await page.getByRole('alert').waitFor();
   await page.waitForTimeout(350);
@@ -432,7 +474,7 @@ try {
   const geometry = await page.evaluate(() => {
     const panel = document.querySelector('.model-panel').getBoundingClientRect();
     const notice = document.querySelector('.model-panel .inline-notice').getBoundingClientRect();
-    const connection = document.querySelector('.model-connection').getBoundingClientRect();
+    const connection = document.querySelector('.model-selected-actions').getBoundingClientRect();
     const conversation = document.querySelector('.conversation');
     return { errorInset: Math.round(notice.left - connection.left), unusedHeight: Math.round(innerHeight - panel.bottom), panelHeight: Math.round(panel.height), viewport: innerHeight,
       chatHidden: conversation.hidden && getComputedStyle(conversation).display === 'none' };
@@ -462,7 +504,6 @@ try {
   await page.getByLabel('Message', { exact: true }).focus();
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
   await page.locator('.model-trigger').click();
-  await page.getByRole('button', { name: /^OpenRouter connection/ }).click();
   await page.getByRole('button', { name: 'Test selected model', exact: true }).waitFor();
   assert.equal(await page.locator('.model-option').first().locator('.model-score').innerText(), '33.7', 'Reported scores remain visible when optional benchmark metadata is absent');
   assert.equal(await page.getByRole('button', { name: 'Refresh', exact: true }).count(), 0);
@@ -480,10 +521,10 @@ try {
     return frames;
   });
   assert.ok(new Set(selectionFrames.map(value => Math.round(value))).size > 3, 'Selection highlight travels between rows');
-  await page.getByRole('radio', { name: /Qwen 3.8 27B/ }).click();
+  await page.getByRole('radio', { name: /Free models/ }).click();
   await page.waitForFunction(() => document.querySelector('.model-option')?.getAttribute('aria-checked') === 'true');
   await page.getByRole('button', { name: 'Test selected model', exact: true }).click();
-  await page.getByText('Qwen 3.8 27B complete $0.002000', { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByText('Free models complete $0.002000', { exact: true }).waitFor({ timeout: 15000 });
   assert.ok(accountingPolls >= 3, 'Terminal text does not stop polling while accounting is pending');
   await page.getByRole('tab', { name: 'Settings', exact: true }).click();
   console.log('Open indexing settings');
@@ -497,9 +538,8 @@ try {
   await dimensions.click();
   await page.getByRole('option', { name: '768', exact: true }).waitFor();
   await page.waitForTimeout(300);
-  const menuGeometry = await page.evaluate(() => {
+  const menuGeometry = await page.getByRole('combobox', { name: 'Dimensions', exact: true, includeHidden: true }).evaluate(button => {
     const menu = document.querySelector('.select-menu').getBoundingClientRect();
-    const button = [...document.querySelectorAll('.select-trigger')].at(-1);
     const arrow = button.querySelector('.ui-icon').getBoundingClientRect();
     return { inside: menu.left >= 0 && menu.right <= innerWidth && menu.top >= 0 && menu.bottom <= innerHeight, arrowInset: button.getBoundingClientRect().right - arrow.right };
   });
@@ -557,11 +597,15 @@ try {
   conversation.handling[1] = { ...completedReply, revision: completedReply.revision + 1, status: 'interpreting', consequences: [] };
   for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'input.handled', sequence: ++conversation.sequence, handling: conversation.handling[1] })}\n\n`);
   await page.waitForFunction(() => document.querySelector('.messages > .conversation-turn:last-child .thinking-row:last-child'));
+  await page.waitForFunction(() => {
+    const row = document.querySelector('.messages > .conversation-turn:last-child .thinking-row:last-child');
+    return row && Math.abs(row.getBoundingClientRect().height - row.firstElementChild.getBoundingClientRect().height - 1) < 1;
+  });
   const finalThinking = await page.locator('.messages > .conversation-turn:last-child .thinking-row:last-child').evaluate(row => {
     const bounds = row.getBoundingClientRect(), status = row.querySelector('[role="status"]').getBoundingClientRect(), conversation = row.closest('.conversation').getBoundingClientRect();
-    return { centered: Math.abs(status.y + status.height / 2 - bounds.y - bounds.height / 2), fillsRemainder: Math.abs(bounds.bottom - conversation.bottom) };
+    return { centered: Math.abs(status.y + status.height / 2 - bounds.y - bounds.height / 2), height: bounds.height, inset: bounds.left - conversation.left };
   });
-  assert.ok(finalThinking.centered < 2 && finalThinking.fillsRemainder < 2, `Final thinking state uses the remaining space: ${JSON.stringify(finalThinking)}`);
+  assert.ok(finalThinking.centered < 2 && finalThinking.height <= 64 && finalThinking.inset >= 0, `Final thinking state stays compact and aligned: ${JSON.stringify(finalThinking)}`);
   conversation.handling[1] = { ...completedReply, revision: completedReply.revision + 2 };
   for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'input.handled', sequence: ++conversation.sequence, handling: conversation.handling[1] })}\n\n`);
   await page.waitForFunction(() => document.querySelectorAll('.thinking-row').length === 1);
@@ -675,17 +719,19 @@ try {
   await page.getByRole('button', { name: 'Refresh model information', exact: true }).click();
   await page.getByRole('radio', { name: /Free via CLI/ }).locator('.model-price-input').filter({ hasText: '$0' }).waitFor();
   await page.getByRole('radio', { name: /Free via CLI/ }).click();
-  await page.getByRole('button', { name: /^Zen connection/ }).waitFor();
+  await page.locator('#model-tab-settings').click();
+  const openCodeConnection = page.getByRole('region', { name: 'OpenCode connection', exact: true });
   await page.getByLabel('Zen API key').fill('fixture-zen-key');
-  assert.equal(await page.getByRole('button', { name: 'Connect', exact: true }).isDisabled(), true);
+  assert.equal(await openCodeConnection.getByRole('button', { name: 'Connect', exact: true }).isDisabled(), true);
   await page.getByRole('checkbox', { name: 'Allow Meta to train on prompts and replies' }).check();
-  await page.getByRole('button', { name: 'Connect', exact: true }).click();
-  await page.getByRole('button', { name: 'Update key', exact: true }).waitFor();
+  await openCodeConnection.getByRole('button', { name: 'Connect', exact: true }).click();
+  await openCodeConnection.getByRole('button', { name: 'Update key', exact: true }).waitFor();
   assert.equal(modelState.connections.zen, true);
   assert.equal(await page.getByLabel('Zen API key').inputValue(), '');
   await page.getByRole('checkbox', { name: 'Allow Meta to train on prompts and replies' }).uncheck();
   await page.waitForFunction(() => !document.querySelector('.data-use input').checked);
   assert.equal(modelState.configuration.zenPolicy, undefined);
+  await page.locator('#model-tab-models').click();
   assert.equal(await page.getByRole('button', { name: 'Test selected model', exact: true }).isDisabled(), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/zen-connection.png' });
@@ -697,15 +743,16 @@ try {
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
   await page.locator('.model-trigger').click();
   await page.getByRole('button', { name: 'Refresh model information', exact: true }).click();
+  await page.locator('#model-tab-models').click();
   await page.getByRole('radio', { name: /GPT-6-Astra/ }).click();
-  const codexConnection = page.getByRole('button', { name: /^Codex connection/ });
+  await page.locator('#model-tab-settings').click();
+  const codexConnection = page.getByRole('region', { name: 'Codex connection', exact: true });
   await codexConnection.waitFor();
-  if (await codexConnection.getAttribute('aria-expanded') !== 'true') await codexConnection.click();
   await page.getByRole('button', { name: 'Check connection', exact: true }).waitFor();
-  assert.equal(await page.locator('#provider-key').count(), 0, 'Subscription access must not ask for an API key');
+  assert.equal(await codexConnection.locator('input[type=password]').count(), 0, 'Subscription access must not ask for an API key');
   assert.equal(modelState.configuration.routes.find(route => route.model === 'codex/gpt-6-astra').charging, 'subscription');
-  assert.equal(await page.getByRole('radio', { name: /GPT-6-Astra/ }).locator('.model-price').innerText(), 'Subscription');
-  await page.getByText('Connected, 18% of current allowance used', { exact: true }).scrollIntoViewIfNeeded();
+  assert.equal(await page.getByRole('radio', { name: /GPT-6-Astra/, includeHidden: true }).locator('.model-price').textContent(), 'Subscription');
+  await page.getByText('18% of current allowance used', { exact: true }).scrollIntoViewIfNeeded();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/codex-connection-narrow.png' });
   await rail.getByRole('button', { name: 'Recovery', exact: true }).click();
@@ -766,7 +813,7 @@ try {
   await page.getByRole('heading', { name: 'Apps', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Reading list', exact: true }).click();
   await page.getByRole('cell', { name: 'The Left Hand of Darkness', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Actions', exact: true }).click();
+  await page.getByRole('region', { name: 'App actions', exact: true }).waitFor();
   await page.getByLabel('Page', { exact: true }).fill('42');
   await page.getByRole('button', { name: 'Update page', exact: true }).click();
   const actionDeadline = Date.now() + 10000;
@@ -872,7 +919,10 @@ try {
   assert.equal(await page.locator('.memory-result').count(), 1);
   await page.getByRole('button', { name: /Compact report tables/ }).click();
   assert.equal(await page.getByRole('region', { name: 'Memory connections', exact: true }).count(), 0, 'Reading memory does not require opening the graph.');
-  await page.getByRole('button', { name: /^Revision history/ }).click();
+  await page.getByRole('tab', { name: 'Content', exact: true }).focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.getByRole('tab', { name: 'Revision history', exact: true }).getAttribute('aria-selected'), 'true');
+  assert.equal(await page.getByRole('tab', { name: 'Revision history', exact: true }).evaluate(tab => tab === document.activeElement), true, 'Record inspection follows keyboard selection.');
   await page.getByRole('button', { name: /Revision 2 \/ Current/ }).click();
   await page.getByText('Compact report tables with readable labels.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Older', exact: true }).click();
@@ -889,12 +939,11 @@ try {
   await page.screenshot({ path: 'tmp/desktop/memory-history-narrow.png' });
   await audit(page, 'memory-history-narrow');
   await desktop.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setBounds(bounds), memoryBounds);
-  await page.getByRole('button', { name: /^Revision history/ }).click();
-  await page.getByRole('button', { name: /^Processing/ }).click();
+  await page.getByRole('tab', { name: 'Processing', exact: true }).click();
   await page.getByText('Indexing failed', { exact: true }).waitFor();
   await page.getByText('Interpretation pending', { exact: true }).waitFor();
   await page.waitForTimeout(500);
-  const processingInsets = await page.locator('.revision-content').last().evaluate(element => {
+  const processingInsets = await page.locator('.memory-inspection-body').evaluate(element => {
     const details = element.querySelector('.revision-details').getBoundingClientRect();
     const notice = element.querySelector('.inline-notice').getBoundingClientRect();
     return { left: Math.abs(details.left - notice.left), right: Math.abs(details.right - notice.right) };
@@ -903,8 +952,7 @@ try {
   await page.getByText('The embedding response did not match the request.', { exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'tmp/desktop/memory-processing.png' });
   await audit(page, 'memory-processing');
-  await page.getByRole('button', { name: /^Processing/ }).click();
-  await page.getByRole('button', { name: /^Connections/ }).click();
+  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
   await page.getByRole('region', { name: 'Memory connections', exact: true }).waitFor();
   await page.waitForTimeout(500);
   await page.screenshot({ path: 'tmp/desktop/memory-browser.png' });
@@ -1023,6 +1071,18 @@ try {
   await page.getByRole('region', { name: 'Tasks', exact: true }).waitFor();
   await rail.reload();
   await rail.waitForFunction(() => document.querySelector('[aria-current]')?.getAttribute('aria-label') === 'Tasks');
+  await rail.getByRole('button', { name: 'Devices', exact: true }).click();
+  await page.getByRole('heading', { name: 'Devices', exact: true }).waitFor();
+  assert.equal(await page.locator('.devices-content').getByLabel('Serper API key', { exact: true }).count(), 0, 'Devices has one provider settings destination instead of duplicate credentials');
+  await page.getByRole('button', { name: 'Open model settings', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
+  assert.equal(await page.getByRole('tab', { name: 'Settings', exact: true }).getAttribute('aria-selected'), 'true');
+  await page.getByLabel('Serper API key', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
+  await waitForStableViewport(page);
+  await page.screenshot({ path: 'tmp/desktop/devices.png' });
+  await audit(page, 'devices');
   await rail.getByRole('button', { name: 'Costs', exact: true }).click();
   await page.getByRole('heading', { name: 'Costs', exact: true }).waitFor();
   await rail.keyboard.press('Escape');

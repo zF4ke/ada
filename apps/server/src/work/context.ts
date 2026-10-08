@@ -1,11 +1,12 @@
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
 import { conversationContextPolicy, conversationInputTokens } from '../models/context-budget.ts';
 import { modelBudgetDefaults } from '../models/context-limits.ts';
+import { estimatedTaskInputTokens, taskMeasurementPolicy } from './context-calibration.ts';
 
 const taskContextPolicy = {
   // Sparse measured requests still need a floor and a margin for later input.
-  minimumMeasuredTokensPerByte: 0.25,
-  measuredTokenMargin: 1.25,
+  minimumMeasuredTokensPerByte: taskMeasurementPolicy.minimumTokensPerMessageByte,
+  measuredTokenMargin: taskMeasurementPolicy.measuredTokenMargin,
   // A handoff must discard at least 30% of working history to justify another call.
   maximumHandoffFraction: 0.7,
   maximumNoteCharacters: 18000,
@@ -23,13 +24,13 @@ export const compactContextTool: ToolSchema = { type: 'function', function: { na
   } },
 } };
 
-export function contextPressure(request: { messages: ChatMessage[]; tools: ToolSchema[] }, window: number | undefined, observations: { bytes: number; tokens: number; scope?: string | null }[], maxOutputTokens: number = modelBudgetDefaults.outputReserveTokens) {
+export function contextPressure(request: { messages: ChatMessage[]; tools: ToolSchema[] }, window: number | undefined, observations: { bytes: number; tokens: number; scope?: string | null }[], maxOutputTokens: number = modelBudgetDefaults.outputReserveTokens, messageRatio?: number) {
   if (!window || !Number.isFinite(window) || window <= 0) return false;
   // Only explicitly measured single-request usage may calibrate context size.
   // Billing totals can include several internal turns or repair calls.
   const ratios = observations.filter(item => item.scope === 'request' && Number.isFinite(item.bytes) && Number.isFinite(item.tokens) && item.bytes > 0 && item.tokens > 0).map(item => item.tokens / item.bytes);
   const ratio = ratios.length ? Math.max(taskContextPolicy.minimumMeasuredTokensPerByte, ...ratios) * taskContextPolicy.measuredTokenMargin : conversationContextPolicy.estimatedTokensPerByte;
-  return Buffer.byteLength(JSON.stringify(request)) * ratio > conversationInputTokens(window, maxOutputTokens);
+  return (messageRatio === undefined ? Buffer.byteLength(JSON.stringify(request)) * ratio : estimatedTaskInputTokens(request, messageRatio)) > conversationInputTokens(window, maxOutputTokens);
 }
 
 export function contextHandoff(args: Record<string, unknown>, previous: ChatMessage[]): ChatMessage {

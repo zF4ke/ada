@@ -17,6 +17,7 @@ import { EnginePackages } from '../apps/server/src/self-change/engine-packages.t
 import { EngineState } from '../apps/server/src/self-change/engine-state.ts';
 import type { Connection } from '../packages/protocol/src/index.ts';
 import type { KnowledgeRevision } from '../packages/protocol/src/knowledge.ts';
+import { currentStorageSchema } from '../packages/protocol/src/storage-schema.ts';
 
 const evaluator = `import {readFile} from 'node:fs/promises';
 const observed=Number(await readFile('value.txt','utf8'));
@@ -275,14 +276,14 @@ test('runtime staging binds packaged bytes to the evaluated source and rejects l
   } finally { await f.close(); }
 });
 
-async function releaseFixture(f: Awaited<ReturnType<typeof fixture>>, entry = 'exports.startServer=()=>{};') {
+async function releaseFixture(f: Awaited<ReturnType<typeof fixture>>, entry = 'exports.startServer=()=>{};', schema = currentStorageSchema) {
   const id = randomUUID(), prepared = await f.candidates.create(f.taskId, id, f.input, signal, authorize);
   await f.candidates.evaluate(id, randomUUID(), 'baseline', signal, authorize);
   await writeFile(join(prepared.candidate, 'value.txt'), '2');
   await f.candidates.evaluate(id, randomUUID(), 'candidate', signal, authorize);
   const qualified = await f.candidates.qualify(id, signal, authorize), packaged = join(prepared.candidate, 'release', 'server');
   await mkdir(packaged, { recursive: true });
-  await writeFile(join(packaged, 'runtime.json'), JSON.stringify({ protocol: 1, schema: 19, build: { version: 'fixture', commit: qualified.sourceCommit, sourceHash: qualified.buildSourceHash, node: process.version } }));
+  await writeFile(join(packaged, 'runtime.json'), JSON.stringify({ protocol: 1, schema, build: { version: 'fixture', commit: qualified.sourceCommit, sourceHash: qualified.buildSourceHash, node: process.version } }));
   await writeFile(join(packaged, 'runtime-entry.cjs'), entry);
   const releases = new RuntimeReleases(f.directory), sealed = await releases.stage(id, randomUUID(), 'release/server', signal, authorize);
   return { releases, reference: { id: sealed.id, hash: sealed.hash } };
@@ -478,6 +479,26 @@ test('the default host loads a sealed CommonJS entry and recovers an interrupted
   } finally { await host?.close(); await persistence?.close(); await f.close(); }
 });
 
+test('an incompatible runtime schema is rejected before candidate loading and leaves the current server available', { timeout: 30000 }, async () => {
+  const f = await fixture(); let host: RuntimeHost | undefined;
+  try {
+    const { releases, reference } = await releaseFixture(f, undefined, currentStorageSchema - 1);
+    let candidateLoads = 0, publications = 0;
+    host = new RuntimeHost(f.directory, startServer, async () => { publications++; }, () => { candidateLoads++; return startServer; });
+    const running = await host.start();
+    const request = { id: randomUUID(), taskId: null, target: reference, expected: null, mode: 'adopt' as const,
+      reason: 'Verify migration is required before incompatible activation.', createdAt: new Date().toISOString() };
+    await releases.request(request);
+    await until(async () => Boolean((await releases.switches())[0]?.result));
+    const result = (await releases.switches())[0]!.result!;
+    assert.equal(result.status, 'failed'); assert.match(result.error!, /requires a data migration/);
+    assert.equal(candidateLoads, 0); assert.equal(publications, 1); assert.equal(await releases.selection(), null);
+    const response = await fetch(`http://127.0.0.1:${running.connection.port}/v1/health`, {
+      headers: { Authorization: `Bearer ${running.connection.token}` } });
+    assert.equal(response.status, 200);
+  } finally { await host?.close(); await f.close(); }
+});
+
 test('a candidate startup failure resumes the previous runtime and retains a failed deployment record', { timeout: 30000 }, async () => {
   const f = await fixture(); let host: RuntimeHost | undefined, persistence: Persistence | undefined;
   try {
@@ -490,7 +511,7 @@ test('a candidate startup failure resumes the previous runtime and retains a fai
     const running = await host.start(); assert.equal(await running.switchReady(request.taskId, request.id), 'ready', JSON.stringify(await persistence.work('attempt', request.id)));
     await releases.request({ ...request, target: reference, expected: null, mode: 'adopt' });
     await until(async () => (await releases.switches())[0]?.result?.status === 'failed');
-    assert.equal(publications, 2); assert.equal(await releases.selection(), null);
+    assert.equal(publications, 2, JSON.stringify((await releases.switches())[0]?.result)); assert.equal(await releases.selection(), null);
     assert.match((await releases.switches())[0]?.result?.error, /Synthetic startup regression/);
     assert.equal((await persistence.work('task', request.taskId))?.intent, 'run');
     await releases.request({ ...cancelled, target: reference, expected: null, mode: 'adopt' });

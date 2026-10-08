@@ -1,9 +1,10 @@
-import { modelChoices, allModelChoices, zenChoice, cliChoice, isCodexModel, codexEffortsFor, embeddingCandidate, isLocalModel, localChoice, type ModelConfiguration } from '../../../../packages/protocol/src/models.ts';
+import { modelChoices, defaultFreeRoute, freeRouterChoice, allModelChoices, cliChoice, isCodexModel, codexEffortsFor, embeddingCandidate, isLocalModel, localChoice, type ModelConfiguration } from '../../../../packages/protocol/src/models.ts';
 import { ModelError, object, strings } from './json.ts';
 import { validateLocalConfiguration } from './local.ts';
 import { localModelSettingsKey, localModelLimits, saveLocalModelSettings } from '../../../../packages/protocol/src/local-model-settings.ts';
+import { migrateModelConfiguration } from './configuration-migrations.ts';
 export function defaultConfiguration(): ModelConfiguration {
-  return { version: 1, selected: modelChoices[0].id, routes: [{ model: modelChoices[0].id, providers: ['modelrun/fp4'], charging: 'free' }], embedding: null };
+  return { version: 1, selected: modelChoices[0].id, routes: [defaultFreeRoute()], embedding: null };
 }
 /** Migrate the single local entry and preserve saved per-model settings for older callers. */
 export function retainLocalModelSettings(configuration: ModelConfiguration, previous?: ModelConfiguration): ModelConfiguration {
@@ -14,19 +15,17 @@ export function retainLocalModelSettings(configuration: ModelConfiguration, prev
   return profiles.length || configuration.localModels ? { ...configuration, localModels: profiles } : configuration;
 }
 export function validateConfiguration(raw: unknown): ModelConfiguration {
-  const value = object(raw);
-  // The direct Zen row left the picker; saved Zen free routes become the CLI free route for the same model.
-  for (const route of Array.isArray(value.routes) ? value.routes : []) {
-    const entry = object(route);
-    if (entry.model === zenChoice.id) { entry.model = cliChoice.id; entry.providers = ['opencodecli']; entry.charging = 'free'; }
-  }
-  if (value.selected === zenChoice.id) value.selected = cliChoice.id;
+  const value = migrateModelConfiguration(raw);
   if (value.version !== 1 || typeof value.selected !== 'string' || !Array.isArray(value.routes)) throw new ModelError('invalid_configuration', 'Invalid model settings.');
   const identities = new Set<string>();
   const routes = value.routes.map(raw => {
     const route = object(raw), choice = allModelChoices.find(choice => choice.id === route.model);
+    const router = choice?.id === freeRouterChoice.id;
+    if (router ? route.routing !== 'free-models' || !Array.isArray(route.providers) || route.providers.length !== 0 : route.routing !== undefined) {
+      throw new ModelError('invalid_configuration', 'Choose the exact free router or an explicit provider route.');
+    }
     if (!choice || identities.has(choice.id) || route.charging !== (isLocalModel(choice.id) ? 'local' : isCodexModel(choice.id) ? 'subscription' : choice.free ? 'free' : 'paid') || !Array.isArray(route.providers) ||
-      !route.providers.length || !route.providers.every(value => typeof value === 'string' && /^[a-z0-9./_-]+$/i.test(value)) || new Set(route.providers).size !== route.providers.length) {
+      !router && !route.providers.length || !route.providers.every(value => typeof value === 'string' && /^[a-z0-9./_-]+$/i.test(value)) || new Set(route.providers).size !== route.providers.length) {
       throw new ModelError('invalid_configuration', 'Choose an available model and explicit provider route.');
     }
     identities.add(choice.id);
@@ -35,6 +34,7 @@ export function validateConfiguration(raw: unknown): ModelConfiguration {
     if (isCodexModel(choice.id) && (route.providers.length !== 1 || route.providers[0] !== 'codex')) throw new ModelError('invalid_configuration', 'Use the exact Codex subscription route.');
     if (route.effort !== undefined && (!isCodexModel(choice.id) || !codexEffortsFor(choice.id).includes(route.effort as never))) throw new ModelError('invalid_configuration', 'This reasoning level is unavailable for the selected model.');
     return { model: choice.id, providers: strings(route.providers), charging: isLocalModel(choice.id) ? 'local' as const : isCodexModel(choice.id) ? 'subscription' as const : choice.free ? 'free' as const : 'paid' as const,
+      ...(router ? { routing: 'free-models' as const } : {}),
       ...(route.effort ? { effort: route.effort as import('../../../../packages/protocol/src/models.ts').CodexEffort } : {}) };
   });
   const local = value.local === undefined ? undefined : validateLocalConfiguration(value.local);

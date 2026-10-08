@@ -14,14 +14,17 @@ import { RuntimeReleases } from '../apps/server/src/self-change/releases.ts';
 for (const fail of [false, true]) test(`standalone engine handoff ${fail ? 'recovers a failed startup once' : 'resumes the actual server'} without overlapping coordinators`, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada engine handoff ')), state = new EngineState(directory), id = randomUUID();
   let ready: EngineReady | null = null;
+  let old: Awaited<ReturnType<typeof startServer>> | undefined;
   try {
-    const old = await startServer(directory, { suspended: true });
+    old = await startServer(directory, { suspended: true });
     const input = { version: 1, conversationId: 'main', commandId: randomUUID(), content: 'Keep this owner input across engine changes.' };
     old.resumeRuntime();
     const posted = await fetch(`http://127.0.0.1:${old.connection.port}/v1/input`, { method: 'POST', headers: { Authorization: `Bearer ${old.connection.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
     assert.equal(posted.status, 200);
-    const checkpoint = await old.prepareRuntimeSwitch().catch(async () => { old.resumeRuntime(); return old.prepareRuntimeSwitch(); });
+    const current = old;
+    const checkpoint = await current.prepareRuntimeSwitch().catch(async () => { current.resumeRuntime(); return current.prepareRuntimeSwitch(); });
     await old.close();
+    old = undefined;
     const entry = join(directory, 'entry.cjs');
     await writeFile(entry, `${fail ? "if(process.argv[5]==='candidate')throw new Error('authored startup failure');" : ''}require(${JSON.stringify(resolve('dist/server/main.cjs'))});`);
     const installed = { node: process.execPath, server: entry, desktop: resolve('release/Ada-verification/Ada.exe') };
@@ -71,6 +74,7 @@ for (const fail of [false, true]) test(`standalone engine handoff ${fail ? 'reco
       assert.equal(await readFile(join(directory, 'restored-module.txt'), 'utf8'), 'previous active code');
     }
   } finally {
+    await old?.close();
     if (!ready) {
       ready = await state.read<EngineReady>(state.path(id, 'previous-ready.json')) ?? await state.read<EngineReady>(state.path(id, 'candidate-ready.json'));
     }

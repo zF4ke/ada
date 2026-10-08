@@ -10,17 +10,22 @@ import { engineDelay, type EngineCommand, type EngineReady } from './self-change
 import { routeEngineStartup } from './self-change/engine-startup.ts';
 import { readInstallation } from '../../desktop/src/installation.ts';
 import { assertHomeAvailable } from './home-availability.ts';
+import { startupReporter, startupFailure } from './startup-status.ts';
 import { Persistence } from './persistence.ts';
 import { recoverToolkitRuns } from './toolkit/runs.ts';
 
+const reportStartup = startupReporter(process.argv[2], process.argv.slice(3));
 async function main() {
   process.env.ADA_ENABLE_DEVICES = '1';
   const directory = process.argv[2];
   if (!directory) throw new Error('A local data directory is required.');
   await mkdir(resolve(directory), { recursive: true });
   const dataDirectory = await realpath(resolve(directory));
+  await reportStartup('checking-home');
   await assertHomeAvailable(dataDirectory);
-  process.env.ADA_SERVER_ROLE = (await readInstallation(dataDirectory)).components.client ? 'client-server' : 'server';
+  const installation = await readInstallation(dataDirectory);
+  if (installation.serverPaused || !installation.components.server) throw new Error('Ada Server is stopped. Start it from the server manager.');
+  process.env.ADA_SERVER_ROLE = installation.components.client ? 'client-server' : 'server';
   const engineState = new EngineState(dataDirectory);
   const handoffId = process.argv[3] === '--engine-handoff' ? process.argv[4] : undefined;
   let awaitingHandoff = Boolean(handoffId);
@@ -33,8 +38,9 @@ async function main() {
     ownership.once('error', reject);
     ownership.listen(String.raw`\\.\pipe\ada-${name}`, accept);
   });
+  await reportStartup('opening-storage');
   const recovery = new Persistence(join(dataDirectory, 'ada.sqlite'));
-  try { await recovery.ready; await recoverToolkitRuns(dataDirectory, recovery); }
+  try { await recovery.ready; await reportStartup('recovering-work'); await recoverToolkitRuns(dataDirectory, recovery); }
   finally { await recovery.close(); }
   const descriptor = join(dataDirectory, 'connection.json');
   const side = process.argv[5], nonce = process.argv[6];
@@ -45,6 +51,7 @@ async function main() {
     if (!handoff || !['starting', 'restoring'].includes(handoff.phase)) throw new Error('The engine handoff is not awaiting a coordinator.');
   }
   const publish = async (server: Awaited<ReturnType<typeof startServer>>) => {
+    await reportStartup('listening');
     await engineState.write(descriptor, server.connection);
   };
   const engineHost = new EngineHost(dataDirectory, { node: process.execPath, server: __filename, desktop: resolve(__dirname, '../../Ada.exe') }, async server => {
@@ -55,7 +62,8 @@ async function main() {
     if (handoffId && awaitingHandoff) await engineState.write(engineState.path(handoffId, `${side}-ready.json`), { handoffId, side, nonce, connection: server.connection } as EngineReady);
     else await publish(server);
   }, undefined, server => engineHost.poll(server), () => void shutdown());
-  const server = await host.start({ suspended: Boolean(handoffId), initialOnly: Boolean(handoffId) && side === 'candidate' && !handoff?.startup });
+  await reportStartup('starting-runtime');
+  const server = await host.start({ suspended: true, initialOnly: Boolean(handoffId) && side === 'candidate' && !handoff?.startup });
   const shutdown = async () => {
     await host.close();
     await unlink(descriptor).catch(() => undefined);
@@ -63,6 +71,11 @@ async function main() {
   };
   process.once('SIGTERM', () => void shutdown());
   process.once('SIGINT', () => void shutdown());
+  if (!handoffId) {
+    await assertHomeAvailable(dataDirectory);
+    if ((await readInstallation(dataDirectory)).serverPaused) { await shutdown(); throw new Error('Ada Server is stopped. Start it from the server manager.'); }
+    host.resume();
+  }
   if (handoffId) {
     const until = Date.now() + 120_000;
     while (Date.now() < until) {
@@ -80,4 +93,4 @@ async function main() {
     if (awaitingHandoff) { await shutdown(); throw new Error('The engine handoff did not confirm activation.'); }
   }
 }
-main().catch(error => { console.error(error instanceof Error ? error.message : 'Server startup failed.'); process.exit(1); });
+main().catch(async error => { await reportStartup('failed', startupFailure(error)).catch(() => undefined); console.error(error instanceof Error ? error.message : 'Server startup failed.'); process.exit(1); });

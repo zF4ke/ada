@@ -179,7 +179,7 @@ if(m.id===72 && m.result) send({method:'turn/completed',params:{threadId:'thread
   } finally { await f.close(); }
 });
 
-for (const model of ['gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna']) test(`Codex proposals preserve ${model} through discovery, thread creation and turn dispatch`, async () => {
+for (const model of ['gpt-6.1-sol', 'gpt-6-luna']) test(`Codex proposals preserve ${model} through discovery, thread creation and turn dispatch`, async () => {
   const f = await fixture(ready.replaceAll('gpt-6-astra', model).replace("if(m.method==='thread/start') reply", `if(m.method==='thread/start' && m.params.model!=='${model}') process.exit(5);\nif(m.method==='thread/start') reply`) + `
 if(m.method==='turn/start') {
  if(m.params.model!=='${model}') process.exit(6);
@@ -207,18 +207,18 @@ if(m.id===7 && m.result) {
 });
 
 test('Codex availability belongs to the selected model, not the presence of Astra', async () => {
-  const f = await fixture(ready.replaceAll('gpt-6-astra', 'gpt-6-sol'));
+  const f = await fixture(ready.replaceAll('gpt-6-astra', 'gpt-6.1-sol'));
   try {
     await f.client.initialize();
     const route = new CodexRoute(f.directory, async () => f.client);
     await route.refresh();
     assert.equal(route.state().available, true);
-    assert.equal(route.read().find(model => model.id === 'codex/gpt-6-sol')?.endpoints.length, 1);
+    assert.equal(route.read().find(model => model.id === 'codex/gpt-6.1-sol')?.endpoints.length, 1);
     for (const id of ['codex/gpt-6-astra', 'codex/gpt-6-luna']) {
       assert.equal(route.read().find(model => model.id === id)?.endpoints.length, 0);
       assert.match(route.read().find(model => model.id === id)?.error ?? '', /not available/);
     }
-    assert.equal(route.contextWindow('codex/gpt-6-sol'), undefined);
+    assert.equal(route.contextWindow('codex/gpt-6.1-sol'), undefined);
   } finally { await f.close(); }
 });
 

@@ -9,7 +9,7 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 - `toolkit-development.md` defines how task-built programs expose state, actions, and verification checks.
 - `context-handoff.md` requests a task handoff when working history approaches the selected route's context window.
 - `knowledge.md` explains how task context is selected and revised.
-- `memory-review.md` directs bounded automatic review from changed evidence, imports, feedback and recorded outcomes.
+- `memory-review.md` directs bounded automatic review from changed evidence, imports, feedback, recorded outcomes and periodic retained-evidence samples. It replaces the owner-task instructions for autonomous reviews; shared identity, knowledge and writing guidance still apply.
 - `writing.md` contains the owner's current writing preferences. Conversation replies and task summaries share it. Later applicable owner guidance can revise the style.
 - `codex-conformance.md` directs the isolated Codex subscription protocol check.
 - `codex-boundary-check.md` directs synthetic built-in-tool and compaction checks in a disposable directory.

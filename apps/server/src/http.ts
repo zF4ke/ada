@@ -307,9 +307,8 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         const page = await persistence.reviews('state', url.searchParams.has('before') ? Number(url.searchParams.get('before')) : undefined);
         answer(response, 200, { ...page, jobs: page.jobs.map(job => ({ ...job, ...(job.task ? { task: presentTask(job.task) } : {}) })) });
       } else if (request.method === 'POST' && url.pathname === '/v1/knowledge/reviews') {
-        const value = await read() as { enabled?: unknown };
-        if (!value || Object.keys(value).some(key => key !== 'enabled') || typeof value.enabled !== 'boolean') throw new ModelError('invalid_request', 'Choose whether memory review is enabled.');
-        const page = await persistence.reviews('setEnabled', value.enabled);
+        const value = await read() as import('../../../packages/protocol/src/memory-reviews.ts').MemoryReviewConfiguration;
+        const page = await persistence.reviews('configure', value);
         answer(response, 200, { ...page, jobs: page.jobs.map(job => ({ ...job, ...(job.task ? { task: presentTask(job.task) } : {}) })) });
         await services.work.refresh(); changes.emit('commit');
       } else if (request.method === 'GET' && url.pathname === '/v1/models/search') {
@@ -343,6 +342,8 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         services.models.cancel(id); answer(response, 200, { requested: true });
       } else if (request.method === 'GET' && url.pathname === '/v1/conversation') {
         answer(response, 200, await persistence.snapshot({ limit: 100 }));
+      } else if (request.method === 'GET' && url.pathname === '/v1/conversation/context') {
+        answer(response, 200, await services.interpreter.context());
       } else if (request.method === 'POST' && url.pathname === '/v1/conversation/page') {
         answer(response, 200, await persistence.snapshot(await readJson(request, 4_000_000) as import('../../../packages/protocol/src/index.ts').ConversationPageRequest));
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/input') {
@@ -386,6 +387,10 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         const commandId = await read();
         if (typeof commandId !== 'string') throw new CommandError('invalid_input', 'Invalid input identity.');
         await services.interpreter.retry(commandId); answer(response, 200, { requested: true });
+      } else if (request.method === 'POST' && url.pathname === '/v1/input/stop') {
+        const commandId = await read();
+        if (typeof commandId !== 'string') throw new CommandError('invalid_input', 'Invalid input identity.');
+        await services.interpreter.stop(commandId); answer(response, 200, { requested: true });
       } else if (request.method === 'POST' && url.pathname === '/v1/input') {
         if (request.headers['content-type'] !== 'application/json') { answer(response, 415, { error: 'content_type' }); return; }
         const chunks: Buffer[] = [];

@@ -19,6 +19,7 @@
 .toolkit-view { margin: 12px 0 20px; min-width: 0; }
 .toolkit-view iframe { display: block; width: 100%; border: 0; color-scheme: dark; background: transparent; }
 .toolkit-actions { display: grid; gap: 16px; padding: 12px 4px; }
+.toolkit-actions h3 { margin: 0; color: var(--text-muted); font-size: 12px; font-weight: 500; }
 .toolkit-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 16px; min-width: 0; }
 .toolkit-field { display: grid; gap: 8px; color: var(--text-muted); font-size: 12px; }
 .toolkit-field input, .toolkit-field textarea { width: 100%; box-sizing: border-box; min-height: 36px; border: 1px solid var(--border-divider); background: var(--surface-field); border-radius: var(--radius-control); color: var(--text-body); padding: 8px 12px; font: inherit; font-size: 13px; }

@@ -1,3 +1,4 @@
+import { currentStorageSchema } from '../packages/protocol/src/storage-schema.ts';
 import { build } from 'esbuild';
 import { mkdir, copyFile, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
@@ -21,7 +22,7 @@ await build({ bundle: true, platform: 'node', target: 'node24', format: 'esm', l
 try { await copyFile('resources/schema-change.json', 'dist/server/schema-change.json'); }
 catch (error) { if (error.code !== 'ENOENT') throw error; await rm('dist/server/schema-change.json', { force: true }); }
 await build({ ...common, format: 'esm', entryPoints: ['apps/server/src/document-worker.ts'], outfile: 'dist/server/document-worker.mjs', external: ['pdfjs-dist/*', '@napi-rs/canvas'] });
-await writeFile('dist/server/runtime.json', JSON.stringify({ protocol: 1, schema: 19, build: identity }));
+await writeFile('dist/server/runtime.json', JSON.stringify({ protocol: 1, schema: currentStorageSchema, build: identity }));
 await buildNative();
 await mkdir('dist/desktop/renderer', { recursive: true });
 await writeFile('dist/desktop/desktop.json', JSON.stringify({ protocol: 1, electron: JSON.parse(await readFile('node_modules/electron/package.json', 'utf8')).version, build: identity }));
@@ -63,6 +64,7 @@ await copyFile('apps/server/src/migration-16.sql', 'dist/server/migration-16.sql
 await copyFile('apps/server/src/migration-17.sql', 'dist/server/migration-17.sql');
 await copyFile('apps/server/src/migration-18.sql', 'dist/server/migration-18.sql');
 await copyFile('apps/server/src/migration-19.sql', 'dist/server/migration-19.sql');
+await copyFile('apps/server/src/migration-20.sql', 'dist/server/migration-20.sql');
 await copyFile('apps/desktop/src/renderer/index.html', 'dist/desktop/renderer/index.html');
 await mkdir('dist/desktop/assets', { recursive: true });
 for (const name of ['ada.png', 'ada.ico', 'tray.png']) await copyFile(`apps/desktop/assets/${name}`, `dist/desktop/assets/${name}`);
@@ -102,6 +104,7 @@ if (tests.length) {
   await copyFile('apps/server/src/migration-17.sql', 'dist/tests/migration-17.sql');
   await copyFile('apps/server/src/migration-18.sql', 'dist/tests/migration-18.sql');
   await copyFile('apps/server/src/migration-19.sql', 'dist/tests/migration-19.sql');
+  await copyFile('apps/server/src/migration-20.sql', 'dist/tests/migration-20.sql');
 }
 
 await build({ ...common, entryPoints: ['scripts/evaluate-conversation.ts'], outfile: 'dist/tests/evaluate-conversation.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
@@ -117,6 +120,7 @@ await build({ ...common, entryPoints: ['scripts/check-codex.ts'], outfile: 'dist
 await build({ ...common, entryPoints: ['scripts/test-opencode-boundary.ts'], outfile: 'dist/tests/test-opencode-boundary.cjs' });
 await build({ ...common, entryPoints: ['scripts/test-local-model.ts'], outfile: 'dist/tests/test-local-model.cjs' });
 await build({ ...common, entryPoints: ['scripts/evaluate-local-task.ts'], outfile: 'dist/tests/evaluate-local-task.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await build({ ...common, entryPoints: ['scripts/evaluate-memory-review.ts'], outfile: 'dist/tests/evaluate-memory-review.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/test-opencode-boundary-extended.ts'], outfile: 'dist/tests/test-opencode-boundary-extended.cjs', external: ['@napi-rs/canvas'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-codex.ts'], outfile: 'dist/tests/evaluate-codex.cjs' });
 await build({ ...common, entryPoints: ['scripts/evaluate-codex-controls.ts'], outfile: 'dist/tests/evaluate-codex-controls.cjs' });

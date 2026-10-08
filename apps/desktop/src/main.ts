@@ -116,6 +116,9 @@ async function main() {
   ipcMain.handle('ada:submit', (event, text: string, targetTaskId?: string, attachments?: import('../../../packages/protocol/src/attachments.ts').Attachment[]) => { guard(event); return conversation.submit(text, targetTaskId, attachments); });
   ipcMain.handle('ada:target-task', (event, id?: string) => { guard(event); return conversation.targetTask(id); });
   ipcMain.handle('ada:retry-input', (event, id: string) => { guard(event); return conversation.retryInput(id); });
+  ipcMain.handle('ada:stop-input', (event, id: string) => { guard(event); return conversation.stopInput(id); });
+  ipcMain.handle('ada:conversation-context', event => { guard(event); return conversation.conversationContext(); });
+  ipcMain.handle('ada:dismissed-conversation', (event, before?: number) => { guard(event); return conversation.dismissedConversation(before); });
   ipcMain.handle('ada:inspect-input', (event, id: string) => { guard(event); return conversation.inspectInput(id); });
   ipcMain.handle('ada:knowledge-neighborhood', (event, id: string, revision?: string, after?: number) => { guard(event); return conversation.knowledgeNeighborhood(id, revision, after); });
   ipcMain.handle('ada:knowledge-graph-search', (event, query: string, kind?: string, after?: number) => { guard(event); return conversation.knowledgeGraphSearch(query, kind, after); });
@@ -123,7 +126,7 @@ async function main() {
   ipcMain.handle('ada:knowledge-history', (event, id: string, before?: number) => { guard(event); return conversation.knowledgeHistory(id, before); });
   ipcMain.handle('ada:knowledge-processing', (event, id: string) => { guard(event); return conversation.knowledgeProcessing(id); });
   ipcMain.handle('ada:memory-reviews', (event, before?: number) => { guard(event); return conversation.memoryReviews(before); });
-  ipcMain.handle('ada:memory-review-configure', (event, enabled: boolean) => { guard(event); return conversation.memoryReviews(undefined, enabled); });
+  ipcMain.handle('ada:memory-review-configure', (event, configuration: boolean | import('../../../packages/protocol/src/memory-reviews.ts').MemoryReviewConfiguration) => { guard(event); return conversation.memoryReviews(undefined, configuration); });
   ipcMain.handle('ada:schedules', (event, before?: number, includeFinished?: boolean) => { guard(event); return conversation.schedules(before, includeFinished); });
   ipcMain.handle('ada:schedule-control', (event, command: import('../../../packages/protocol/src/schedules.ts').ScheduleControl) => { guard(event); return conversation.controlSchedule(command); });
   ipcMain.handle('ada:reminder-acknowledge', (event, id: string) => { guard(event); return conversation.acknowledgeReminder(id); });

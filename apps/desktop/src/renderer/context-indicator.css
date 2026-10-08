@@ -1,0 +1,11 @@
+.context-indicator { position: relative; flex: none; }
+.context-trigger svg { width: 24px; height: 24px; fill: none; stroke-width: 2; }
+.context-track { stroke: var(--border-menu); }
+.context-fill { stroke: var(--text-success); transform: rotate(-90deg); transform-origin: center; stroke-linecap: round; }
+.context-detail { position: absolute; top: 100%; right: var(--space-6); z-index: 8; width: min(320px, calc(100vw - 48px)); padding: var(--space-4); background: var(--surface-opaque); border: 1px solid var(--border-menu); border-radius: var(--radius-control); box-shadow: var(--shadow-menu); color: var(--text-body); font-size: var(--text-status-size); line-height: var(--line-body); }
+.context-detail strong { font-weight: 500; }
+.context-detail dl { margin: var(--space-3) 0; }
+.context-detail dl > div { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-1) 0; }
+.context-detail dt, .context-footnote { color: var(--text-muted); }
+.context-detail dd { margin: 0; font-variant-numeric: tabular-nums; }
+.context-detail p { margin: var(--space-3) 0 0; }

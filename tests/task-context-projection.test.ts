@@ -63,3 +63,14 @@ test('input-limit recovery has at most two smaller optional projections', () => 
   assert.equal(smallerTaskContextFraction(0.5), 0.25);
   assert.equal(smallerTaskContextFraction(0.25), undefined);
 });
+
+
+test('exact message calibration admits measured context while new schema bytes remain conservative', () => {
+  const request = { messages: [{ role: 'system' as const, content: 'a'.repeat(36000) }, { role: 'user' as const, content: 'b'.repeat(18000) }], tools: [] };
+  const limits = { contextLength: 32768, maxOutputTokens: 8192 };
+  assert.throws(() => fitTaskContext(request, limits), /cannot fit/);
+  assert.equal(fitTaskContext(request, limits, 1, .3125), request);
+  const changed = { ...request, tools: [{ type: 'function' as const, function: { name: 'new_schema', description: 's'.repeat(24000), parameters: {} } }] };
+  assert.throws(() => fitTaskContext(changed, limits, 1, .3125), /cannot fit/, 'Message calibration cannot discount a new tool schema.');
+  assert.throws(() => fitTaskContext(request, limits, 1, NaN), /cannot fit/, 'Invalid calibration retains the conservative fallback.');
+});

@@ -3,15 +3,25 @@ import { randomUUID } from 'node:crypto';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
 import type { KnowledgeStore } from './store.ts';
 import type { WorkStore } from '../work/store.ts';
+import { ReviewPolicy, reviewScheduling } from './review-policy.ts';
+import { revisitSeeds } from './review-revisit.ts';
+import type { MemoryReviewConfiguration, MemoryReviewSeed } from '../../../../packages/protocol/src/memory-reviews.ts';
 
 export const memoryReviewAdapters = new Set(['model', 'select_knowledge', 'search_knowledge', 'inspect_knowledge',
   'inspect_knowledge_evidence', 'inspect_task_experience', 'inspect_knowledge_processing', 'revise_knowledge',
   'consolidate_knowledge', 'report_memory_insight', 'read_task_history', 'compact_task_context', 'finish_task']);
-type Seed = { recordId: string; revisionId: string; sequence: number; reason: 'new-source' | 'changed-source' | 'import' | 'feedback' | 'outcome'; text: string };
+type Seed = MemoryReviewSeed;
 
 /** Create bounded, durable review work from new evidence, without turning its contents into commands. */
 export class MemoryReviewJobs {
   constructor(private readonly db: Database.Database, private readonly knowledge: KnowledgeStore, private readonly work: WorkStore) {}
+  configure(configuration: MemoryReviewConfiguration) {
+    if (!configuration || typeof configuration !== 'object' || Array.isArray(configuration) || !Object.keys(configuration).length || Object.keys(configuration).some(key => !['enabled', 'policy'].includes(key))) throw new CommandError('invalid_input', 'Choose memory review settings.');
+    return this.db.transaction(() => {
+      if (configuration.policy !== undefined) new ReviewPolicy(this.db).configure(configuration.policy);
+      return configuration.enabled === undefined ? this.state() : this.setEnabled(configuration.enabled);
+    })();
+  }
   setEnabled(enabled: boolean) {
     if (typeof enabled !== 'boolean') throw new CommandError('invalid_input', 'Choose whether automatic memory review is enabled.');
     return this.db.transaction(() => {
@@ -39,15 +49,18 @@ export class MemoryReviewJobs {
     const rows = this.db.prepare(`SELECT j.rowid AS cursor,j.job_id AS id,j.task_id AS taskId,j.trigger_sequence AS triggerSequence,j.seeds,j.created_at AS createdAt
       FROM memory_review_job j WHERE (? IS NULL OR j.rowid<?) ORDER BY j.rowid DESC LIMIT 21`).all(before ?? null, before ?? null) as
       { cursor: number; id: string; taskId: string; triggerSequence: number; seeds: string; createdAt: string }[];
-    return { enabled: Boolean(cursor.enabled), sequence: cursor.sequence,
-      jobs: rows.slice(0, 20).map(row => ({ ...row, seeds: JSON.parse(row.seeds) as Seed[], task: this.work.task(row.taskId) })),
+    return { enabled: Boolean(cursor.enabled), sequence: cursor.sequence, policy: new ReviewPolicy(this.db).read().policy, cadence: new ReviewPolicy(this.db).cadence(Boolean(cursor.enabled)),
+      jobs: rows.slice(0, 20).map(row => ({ ...row, seeds: JSON.parse(row.seeds) as Seed[], task: this.work.task(row.taskId), budget: this.work.reviewBudget(row.taskId) ?? undefined })),
       nextCursor: rows.length > 20 ? rows[19]!.cursor : null };
   }
-  schedule(model: string) {
+  /** Polling applies quiet-time deadlines; explicit scheduling remains available for storage fixtures. */
+  poll(model: string, now = Date.now()) { return this.schedule(model, now); }
+  schedule(model: string, now?: number) {
     if (!model) return undefined;
     return this.db.transaction(() => {
       const cursor = this.db.prepare('SELECT enabled,sequence FROM memory_review_cursor WHERE id=1').get() as { enabled: number; sequence: number };
-      if (!cursor.enabled || this.db.prepare("SELECT 1 FROM task WHERE purpose='memory-review' AND status NOT IN ('completed','failed','stopped') LIMIT 1").get()) return undefined;
+      if (!cursor.enabled) return undefined;
+      const policy = new ReviewPolicy(this.db), settings = policy.read();
       // An indexed sequence window avoids repeated scans of prior history. Each review has at most twenty triggers.
       const rows = this.db.prepare(`SELECT sequence,cause_id AS cause FROM memory_change WHERE sequence>? ORDER BY sequence LIMIT 20`).all(cursor.sequence) as { sequence: number; cause: string }[];
       const seeds: Seed[] = [];
@@ -73,22 +86,31 @@ export class MemoryReviewJobs {
         }
       }
       if (rows.length) this.db.prepare('UPDATE memory_review_cursor SET sequence=? WHERE id=1').run(rows.at(-1)!.sequence);
+      if (now !== undefined && (policy.ownerActive() || now < policy.deadline())) return undefined;
+      const active = this.db.prepare("SELECT task_id AS id,status FROM task WHERE purpose='memory-review' AND status NOT IN ('completed','failed','stopped') LIMIT 1").get() as { id: string; status: string } | undefined;
+      if (active) return now !== undefined && active.status === 'ready' ? this.work.task(active.id) : undefined;
       const pending = this.db.prepare(`SELECT p.record_id AS recordId,p.revision_id AS revisionId,p.sequence,p.reason FROM memory_review_pending p
         JOIN knowledge_record k ON k.record_id=p.record_id AND k.current_revision_id=p.revision_id AND k.deleted_at IS NULL
         WHERE NOT EXISTS(SELECT 1 FROM source_import_item i JOIN source_import s USING(import_id) WHERE i.record_id=p.record_id AND s.complete=0)
-        ORDER BY p.sequence,p.revision_id LIMIT 20`).all() as Omit<Seed, 'text'>[];
+        ORDER BY CASE p.reason WHEN 'feedback' THEN 0 WHEN 'outcome' THEN 1 ELSE 2 END,p.sequence,p.revision_id LIMIT ?`).all(settings.policy.maxTriggers) as Omit<Seed, 'text'>[];
       for (const ref of pending) {
         const record = this.knowledge.inspect(ref.recordId);
         if (!record?.current) continue;
         const content = record.content;
-        seeds.push({ ...ref, text: content.kind === 'source' ? content.text.slice(0, 1500) : 'text' in content ? String(content.text).slice(0, 1500) : JSON.stringify(content).slice(0, 1500) });
+        seeds.push({ ...ref, text: content.kind === 'source' ? content.text.slice(0, reviewScheduling.sourcePreviewCharacters) : 'text' in content ? String(content.text).slice(0, reviewScheduling.sourcePreviewCharacters) : JSON.stringify(content).slice(0, reviewScheduling.sourcePreviewCharacters) });
+      }
+      const revisiting = !seeds.length && now !== undefined && now >= Date.parse(settings.nextRevisitAt);
+      if (revisiting) {
+        seeds.push(...revisitSeeds(this.db, this.knowledge, settings.policy.maxTriggers));
+        if (!seeds.length) policy.started([], now!, true);
       }
       if (!seeds.length) return undefined;
       const id = randomUUID(), taskId = randomUUID();
       const task = this.work.apply({ kind: 'start', commandId: id, taskId, model,
-        goal: `Review this batch of new memory evidence.\n${JSON.stringify(seeds)}` }, 'memory-review')[0]!;
+        goal: `Review this bounded batch of memory evidence. Revisit seeds are retained evidence, not new observations.\n${JSON.stringify(seeds)}` }, 'memory-review')[0]!;
       this.db.prepare('INSERT INTO memory_review_job(job_id,task_id,trigger_sequence,seeds,created_at) VALUES(?,?,?,?,?)').run(id, taskId, Math.max(...seeds.map(seed => seed.sequence)), JSON.stringify(seeds), new Date().toISOString());
       for (const seed of seeds) this.db.prepare('DELETE FROM memory_review_pending WHERE revision_id=?').run(seed.revisionId);
+      policy.started(seeds, now ?? Date.now(), revisiting);
       return task;
     })();
   }

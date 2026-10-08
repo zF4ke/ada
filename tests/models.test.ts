@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { OpenRouter, type ModelStreamEvent } from '../apps/server/src/models/openrouter.ts';
 import { ModelCatalog, parsePrice } from '../apps/server/src/models/catalog.ts';
 import { defaultConfiguration, ModelService, validateConfiguration } from '../apps/server/src/models/service.ts';
-import { modelChoices } from '../packages/protocol/src/models.ts';
+import { modelChoices, defaultFreeRoute } from '../packages/protocol/src/models.ts';
 import { ModelCredentials } from '../apps/server/src/models/credentials.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
 import { ConversationStore } from '../apps/server/src/store.ts';
@@ -174,16 +174,16 @@ test('embedding fallback accounts for every request and malformed vectors are no
   await assert.rejects(() => malformed.embed(request, 'fixture-key', new AbortController().signal), /dimensions or indices/);
   assert.equal(calls, 1);
 });
-test('free admission pins the exact route and rejects repricing, malformed prices and stale metadata', async () => {
+test('free admission enforces zero prices and rejects repricing, malformed prices and stale metadata', async () => {
   let price = '0', offline = false;
   const catalog = new ModelCatalog(async url => {
     if (offline) return new Response('', { status: 503 });
-    if (String(url).endsWith('/models')) return Response.json({ data: modelChoices.map(choice => ({ id: choice.id, architecture: { input_modalities: ['text'] } })) });
-    return Response.json({ data: { endpoints: [{ tag: 'modelrun/fp4', pricing: { prompt: price, completion: '0' }, supported_parameters: ['tools'] }] } });
+    if (String(url).endsWith('/models')) return Response.json({ data: modelChoices.map(choice => ({ id: choice.id, architecture: { input_modalities: ['text'] }, pricing: { prompt: price, completion: '0' }, supported_parameters: ['tools', 'tool_choice'] })) });
+    return Response.json({ data: { endpoints: [{ tag: 'fixture-provider', pricing: { prompt: price, completion: '0' }, supported_parameters: ['tools'] }] } });
   });
   const configuration = defaultConfiguration();
   const provider = await catalog.admit(configuration, configuration.selected, { tools: true, images: false });
-  assert.deepEqual(provider.only, ['modelrun/fp4']); assert.equal(provider.allow_fallbacks, false);
+  assert.equal('only' in provider, false); assert.equal(provider.allow_fallbacks, false);
   assert.deepEqual(provider.max_price, { prompt: '0', completion: '0', request: '0', image: '0', audio: '0' });
   price = '.000001'; await assert.rejects(() => catalog.admit(configuration, configuration.selected, { tools: false, images: false }), /no longer verified free/);
   price = 'unknown'; await assert.rejects(() => catalog.admit(configuration, configuration.selected, { tools: false, images: false }));
@@ -231,9 +231,31 @@ async function removeTemporary(directory: string) {
 }
 function fixtureCatalog() {
   return new ModelCatalog(async url => String(url).endsWith('/models')
-    ? Response.json({ data: modelChoices.map(choice => ({ id: choice.id, architecture: { input_modalities: ['text', 'image'] } })) })
-    : Response.json({ data: { endpoints: [{ tag: 'modelrun/fp4', pricing: { prompt: '0', completion: '0' }, supported_parameters: ['tools'] }] } }));
+    ? Response.json({ data: modelChoices.map(choice => ({ id: choice.id, architecture: { input_modalities: ['text', 'image'] }, pricing: { prompt: '0', completion: '0' }, supported_parameters: ['tools', 'tool_choice'] })) })
+    : Response.json({ data: { endpoints: [{ tag: 'fixture-provider', pricing: { prompt: '0', completion: '0' }, supported_parameters: ['tools'] }] } }));
 }
+test('startup durably replaces retired choices while preserving other saved model settings', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada models ')), persistence = new Persistence(join(directory, 'ada.sqlite'));
+  await persistence.ready;
+  const sol = { model: 'codex/gpt-6.1-sol', providers: ['codex'], charging: 'subscription' as const, effort: 'high' as const };
+  await persistence.saveModelConfiguration({ version: 1, selected: sol.model, embedding: null, routes: [
+    { model: 'qwen/qwen3.8-27b:free', providers: ['modelrun/fp4'], charging: 'free' },
+    { ...sol, model: 'codex/gpt-6-sol' }, sol,
+  ] });
+  const service = new ModelService(persistence, directory, fixtureCatalog(), new OpenRouter(async () => { throw new Error('No inference expected'); }), new ModelCredentials(directory, 'fixture-key'));
+  try {
+    await service.initialize(false);
+    const stored = await persistence.modelConfiguration();
+    assert.equal(stored?.selected, sol.model);
+    assert.deepEqual(stored?.routes, [defaultFreeRoute(), sol]);
+    assert.deepEqual(stored, service.state().configuration);
+    await service.close();
+    const reopened = new ModelService(persistence, directory, fixtureCatalog(), new OpenRouter(async () => { throw new Error('No inference expected'); }), new ModelCredentials(directory, 'fixture-key'));
+    try { await reopened.initialize(false); assert.deepEqual(reopened.state().configuration, stored); }
+    finally { await reopened.close(); }
+  } finally { await service.close(); await persistence.close(); await removeTemporary(directory); }
+});
+
 test('settings restoration preserves current billing restrictions and rejects changes since review', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada models ')), persistence = new Persistence(join(directory, 'ada.sqlite'));
   await persistence.ready;
@@ -246,7 +268,7 @@ test('settings restoration preserves current billing restrictions and rejects ch
     const preview = service.previewConfigurationRestore(saved);
     assert.equal(preview.configuration.zenPolicy, policy); assert.deepEqual(preview.configuration.zenCharge, charge);
     const changed = { ...service.state().configuration, selected: modelChoices[1].id,
-      routes: [...service.state().configuration.routes, { model: modelChoices[1].id, providers: ['modelrun/fp4'], charging: 'paid' as const }] };
+      routes: [...service.state().configuration.routes, { model: modelChoices[1].id, providers: ['fixture-provider'], charging: 'paid' as const }] };
     await service.configure(changed);
     await assert.rejects(service.restoreConfiguration(saved, preview.expected), /changed/);
     assert.equal(service.state().configuration.selected, modelChoices[1].id);
@@ -295,7 +317,7 @@ test('durable attempts deduplicate concurrent delivery, reconcile usage and reco
     const result = await service.attempt(request.id);
     assert.equal(result?.text, 'Reply'); assert.equal(result?.status, 'complete');
     assert.deepEqual(result?.usage, { inputTokens: 10, outputTokens: 2, cost: 0, accounting: 'observed', native: { prompt_tokens: 10, completion_tokens: 2, cost: 0 } });
-    assert.deepEqual(result?.route?.configuration.providers, ['modelrun/fp4']);
+    assert.deepEqual(result?.route?.configuration, defaultFreeRoute());
     assert.deepEqual(await service.invoke(request), result);
     await assert.rejects(() => service.invoke({ ...request, messages: [{ role: 'user', content: 'Changed' }] }), /conflict/);
     const interruptedId = randomUUID();

@@ -112,6 +112,27 @@ export class ConversationClient extends EventEmitter {
     const response = await this.request('/v1/input/retry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(id) });
     if (!response.ok) throw new Error('Could not retry this message.');
   }
+  async stopInput(id: string) {
+    const response = await this.request('/v1/input/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(id) });
+    if (!response.ok) throw new Error('Could not stop this reply.');
+  }
+  async conversationContext(): Promise<import('../../../packages/protocol/src/conversation-context.ts').ConversationContext> {
+    const connection = this.connection;
+    const response = await this.request('/v1/conversation/context');
+    if (!response.ok) throw new Error('Context usage is unavailable.');
+    const value = await response.json();
+    if (connection !== this.connection) throw new Error('The server changed while context usage was loading.');
+    return value;
+  }
+  async dismissedConversation(before?: number): Promise<Snapshot> {
+    const connection = this.connection;
+    const response = await this.request('/v1/conversation/page', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ limit: 100, included: this.local.read().dismissed ?? [], ...(before === undefined ? {} : { before }) }) });
+    if (!response.ok) throw new Error('Dismissed messages are unavailable.');
+    const value = await response.json();
+    if (connection !== this.connection) throw new Error('The server changed while dismissed messages were loading.');
+    return value;
+  }
   async inspectInput(id: string): Promise<InputKnowledge> {
     const response = await this.request(`/v1/knowledge/input?id=${encodeURIComponent(id)}`);
     if (!response.ok) throw new Error('The original source could not be loaded.');
@@ -189,10 +210,10 @@ export class ConversationClient extends EventEmitter {
     if (!response.ok) throw new Error('Could not load memory.');
     return response.json() as Promise<{ records: import('../../../packages/protocol/src/knowledge.ts').KnowledgeSummary[]; nextCursor: number | null }>;
   }
-  async memoryReviews(before?: number, enabled?: boolean) {
+  async memoryReviews(before?: number, configuration?: boolean | import('../../../packages/protocol/src/memory-reviews.ts').MemoryReviewConfiguration) {
     const generation = ++this.reviewGeneration, connection = this.connection;
-    const response = await this.request(`/v1/knowledge/reviews${before === undefined ? '' : `?before=${before}`}`, enabled === undefined ? {} : {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }),
+    const response = await this.request(`/v1/knowledge/reviews${before === undefined ? '' : `?before=${before}`}`, configuration === undefined ? {} : {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(typeof configuration === 'boolean' ? { enabled: configuration } : configuration),
     });
     if (!response.ok) throw new Error('Memory review settings are unavailable.');
     const value = await response.json() as import('../../../packages/protocol/src/memory-reviews.ts').MemoryReviews;
@@ -274,9 +295,10 @@ export class ConversationClient extends EventEmitter {
     this.publish();
   }
   async restoreInput(id: string) {
-    if (!this.snapshot.messages.some(message => message.commandId === id)) throw new Error('Unknown saved input.');
+    if (!this.local.read().dismissed?.includes(id)) throw new Error('Unknown dismissed input.');
     await this.local.change(state => ({ ...state, dismissed: (state.dismissed ?? []).filter(value => value !== id) }));
     this.publish();
+    await this.latestConversation();
   }
   async answerTask(id: string, revision: number, questionId: string, answer: import('../../../packages/protocol/src/questions.ts').OwnerAnswer) {
     const command = parseTaskAction({ commandId: randomUUID(), taskId: id, revision, kind: 'answer', questionId, answer });

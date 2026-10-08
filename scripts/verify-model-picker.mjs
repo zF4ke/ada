@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { verifyLocalModelDiscovery } from './verify-local-model-discovery.mjs';
+import { verifyProviderConnections } from './verify-provider-connections.mjs';
 
 export async function verifyModelPicker({ desktop, page, audit, waitForStableViewport }) {
   await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
@@ -8,6 +9,19 @@ export async function verifyModelPicker({ desktop, page, audit, waitForStableVie
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.locator('.model-trigger').click();
   await page.locator('.model-option').first().waitFor();
+  assert.equal(await page.locator('[data-model="codex/gpt-6.1-sol"]').count(), 1, 'Current Sol is selectable');
+  assert.equal(await page.locator('[data-model="codex/gpt-6-sol"]').count(), 0, 'Retired Sol is absent from the picker');
+  const free = page.locator('[data-model="openrouter/free"]');
+  assert.equal(await free.locator('.model-price-input').innerText(), '$0');
+  assert.equal(await free.locator('.model-price-output').innerText(), '$0');
+  assert.equal(await free.locator('.model-score').innerText(), 'Unscored', 'Variable router never borrows a model score');
+  assert.equal(await free.getByRole('combobox').count(), 0, 'Virtual router has no synthetic provider picker');
+  assert.equal(await free.locator('.model-price-input').getAttribute('title').then(title => title.includes('fixture')), false, 'Verified router price does not invent a provider');
+  const unavailable = page.locator('[data-model="z-ai/glm-5.3-flash"]');
+  assert.equal(await unavailable.locator('.model-price-combined').innerText(), 'Unavailable', 'Confirmed missing routes differ from unpublished prices');
+  assert.match(await unavailable.locator('.model-price-combined').getAttribute('title'), /Choose another model or provider/);
+  const unknown = page.locator('.model-option').filter({ has: page.locator('.model-price-combined', { hasText: 'Not published' }) }).first();
+  assert.ok(await unknown.count(), 'A model with unknown pricing is not labeled unavailable');
   await mkdir('tmp/desktop', { recursive: true });
   await page.locator('#model-tab-settings').click();
   await page.waitForFunction(() => {
@@ -19,8 +33,8 @@ export async function verifyModelPicker({ desktop, page, audit, waitForStableVie
     const panel = document.querySelector('.model-panel'), body = document.querySelector('.model-panel-scroll'), content = document.querySelector('.model-panel-content');
     return { panelHeight: panel.clientHeight, contentHeight: content.scrollHeight, bodyHeight: body.clientHeight };
   });
-  assert.ok(settingsFit.panelHeight < 440, 'Short settings fit their intrinsic height');
-  assert.ok(settingsFit.bodyHeight <= settingsFit.contentHeight + 2, 'Short settings have no empty footer');
+  assert.ok(settingsFit.bodyHeight <= settingsFit.contentHeight + 2, 'Settings scroll their real content without an empty footer');
+  await verifyProviderConnections(page, audit, desktop);
   await page.screenshot({ path: 'tmp/desktop/model-picker-native-settings-fit.png' });
   await page.locator('#model-tab-models').click();
   for (const width of [720, 380, 320]) {
@@ -64,6 +78,7 @@ export async function verifyModelPicker({ desktop, page, audit, waitForStableVie
   await page.locator('.model-trigger').click();
   assert.equal(await page.locator('.model-panel-scroll').evaluate(body => body.scrollTop), position, 'Closing preserves scroll');
   await page.getByRole('radio', { name: /Local model/ }).click();
+  await page.locator('#model-tab-settings').click();
   await page.getByLabel('Model ID', { exact: true }).fill('draft-local-model');
   await page.getByRole('radio', { name: 'Qwen 3.5 recommended', exact: true }).check();
   assert.equal(await page.getByRole('button', { name: 'Context and images', exact: true }).count(), 0, 'Context settings are direct controls rather than another disclosure');
@@ -86,6 +101,7 @@ export async function verifyModelPicker({ desktop, page, audit, waitForStableVie
   assert.equal(await page.getByLabel('Loaded context tokens', { exact: true }).inputValue(), '40960', 'Normalized endpoints restore their model draft');
   await page.locator('#model-tab-settings').click();
   await page.locator('#model-tab-models').click();
+  await page.locator('#model-tab-settings').click();
   assert.equal(await page.getByLabel('Model ID', { exact: true }).inputValue(), 'draft-local-model', 'Tabs preserve local drafts');
   assert.equal(await page.getByRole('radio', { name: 'Qwen 3.5 recommended', exact: true }).isChecked(), true, 'Tabs preserve generation drafts');
   await page.getByRole('button', { name: 'Use model', exact: true }).click();
@@ -118,7 +134,7 @@ export async function verifyModelPicker({ desktop, page, audit, waitForStableVie
   await page.waitForFunction(() => getComputedStyle(document.querySelector('#model-panel-settings')).opacity === '1');
   assert.equal(await page.locator('#model-panel-settings').evaluate(panel => getComputedStyle(panel).transform), 'none');
   await audit(page, 'model-picker-settings');
-  await page.locator('#model-tab-models').click();
+  await page.locator('#model-tab-settings').click();
   await audit(page, 'model-picker-local-draft');
   await page.screenshot({ path: 'tmp/desktop/model-picker-native-local.png' });
   console.log('Native picker widths, fixed header, tab motion, keyboard, scroll restoration, per-model drafts, restored settings and reduced motion passed.');

@@ -18,6 +18,7 @@ button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px
 textarea { flex: 1; min-width: 0; display: block; resize: none; border: 0; outline: none; background: transparent; padding: var(--space-1) 0; font-size: var(--text-input-size); line-height: var(--line-input); color: var(--text-primary); caret-color: var(--caret); scrollbar-width: thin; scrollbar-color: var(--scroll-thumb-composer) transparent; }
 textarea::placeholder { color: var(--text-placeholder); }
 .composer-actions { display: flex; align-items: center; gap: 10px; height: var(--control-size); }
+.reply-actions { display: flex; align-items: center; gap: var(--space-1); }
 .control-divider { height: var(--icon-size); width: 1px; background: var(--border-divider); }
 .conversation { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow-y: auto; overflow-anchor: none; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
 .conversation[hidden] { display: none; }

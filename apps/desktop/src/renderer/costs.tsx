@@ -2,13 +2,12 @@ import { useEffect, useState } from 'react';
 import type { AccountingHistory, CostSummary, CostTotal } from '../../../../packages/protocol/src/costs.ts';
 import { allModelChoices } from '../../../../packages/protocol/src/models.ts';
 import { ModelBrandIcon } from './design-system/brand-icon.tsx';
-import { InlineNotice } from './design-system/components.tsx';
+import { Icon, InlineNotice } from './design-system/components.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
-import { Icon } from './design-system/components.tsx';
 import './costs.css';
 
 const money = (value: number) => value > 0 && value < .000001 ? '<$0.000001' : `$${value.toLocaleString(undefined, { minimumFractionDigits: value === 0 ? 0 : 2, maximumFractionDigits: 6 })}`;
-function amount(total: CostTotal) { return total.known ? money(total.usd) : total.subscription === total.requests && total.requests > 0 ? 'Subscription' : total.requests ? '—' : money(0); }
+function amount(total: CostTotal) { return total.known ? money(total.usd) : total.subscription === total.requests && total.requests > 0 ? 'Subscription' : total.requests ? 'Unknown' : money(0); }
 function missing(total: CostTotal) {
   return [total.pending ? `${total.pending} pending` : '', total.unknown ? `${total.unknown} with unknown cost` : '', total.unsupported ? `${total.unsupported} without provider accounting` : '', total.conflicts ? `${total.conflicts} conflicting reports` : '', total.subscription ? `${total.subscription} via subscription` : ''].filter(Boolean).join(', ');
 }
@@ -64,13 +63,13 @@ export function Costs({ ready = true, connectionEpoch = 0 }: { ready?: boolean; 
           <span>{row.total.requests.toLocaleString()}</span><span className="costs-amount">{amount(row.total)}</span>
         </li>)}</ul>
         <p className="costs-coverage">Recorded by Ada since {new Date(summary.since!).toLocaleDateString()}.{summary.total.pending || summary.total.unknown ? ' Unreported charges are excluded.' : ''}{error ? ' Updates unavailable.' : ''}</p>
-        {!!summary.recent?.length && <Disclosure title={<span className="accounting-title"><Icon name="history" />Recent requests</span>} className="accounting-requests">{summary.recent.map(request => <Disclosure key={request.id}
+        {!!summary.recent?.length && <section className="accounting-requests" aria-label="Recent requests"><h3 className="accounting-title"><Icon name="history" />Recent requests</h3>{summary.recent.map(request => <Disclosure key={request.id}
           title={<span className="accounting-title"><span>{allModelChoices.find(choice => choice.id === request.model)?.name ?? request.model}</span><small>{request.conflict ? 'Conflicting reports' : request.pending ? 'Updating cost' : request.cost === null ? 'Unknown' : money(request.cost)}</small></span>}>
-          <p className="costs-coverage">{new Date(request.startedAt).toLocaleString()} · {request.providers.join(', ') || 'Provider not recorded'}</p>
+          <p className="costs-coverage">{new Date(request.startedAt).toLocaleString()}. {request.providers.join(', ') || 'Provider not recorded'}</p>
           {request.pending && <p className="costs-coverage">Ada checks again automatically. This does not repeat the model request.</p>}
           {request.conflict && <InlineNotice tone="warning">Provider reports disagree. This request is excluded from the recorded total.</InlineNotice>}
           <AccountingEvidence id={request.id} ready={ready} connectionEpoch={connectionEpoch} />
-        </Disclosure>)}</Disclosure>}
+        </Disclosure>)}</section>}
       </>}
     </>}
   </div>;

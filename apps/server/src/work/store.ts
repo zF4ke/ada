@@ -5,6 +5,7 @@ import { CommandError } from '../../../../packages/protocol/src/index.ts';
 import { validateDelegation } from './delegation.ts';
 import Ajv from 'ajv';
 import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
+import { ReviewPolicy } from '../knowledge/review-policy.ts';
 import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
 import { modelRetryDelay, unclassifiedConnectionFailure, restartedInference } from '../models/retry.ts';
 import { isDeepStrictEqual } from 'node:util';
@@ -173,11 +174,12 @@ export class WorkStore {
       return changed;
     })();
   }
+  reviewBlocked() { return new ReviewPolicy(this.db).ownerActive(); }
   reviewBudget(taskId: string) {
     if (this.requireTask(taskId).purpose !== 'memory-review') return null;
     const count = this.db.prepare(`SELECT count(*) AS n FROM operation_attempt a JOIN operation o USING(operation_id)
       JOIN memory_review_job j ON j.task_id=o.task_id WHERE o.task_id=? AND o.adapter='model' AND a.rowid>j.budget_after_row`).get(taskId) as { n: number };
-    return { used: count.n, limit: 80 };
+    return { used: count.n, limit: new ReviewPolicy(this.db).read().policy.maxModelCalls };
   }
   snapshot(includeReviews = true): WorkSnapshot {
     return this.db.transaction(() => ({
@@ -346,7 +348,9 @@ export class WorkStore {
         AND NOT EXISTS(SELECT 1 FROM control_hold h WHERE h.task_id=t.task_id)
         AND NOT EXISTS(SELECT 1 FROM task_dependency d JOIN task p ON p.task_id=d.prerequisite_id WHERE d.task_id=t.task_id AND p.status<>'completed')
         AND NOT EXISTS(SELECT 1 FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=t.task_id AND (a.released=0 OR a.outcome IN ('pending','uncertain')))
-        AND (t.purpose='owner' OR NOT EXISTS(SELECT 1 FROM task p WHERE p.purpose='owner' AND p.intent='run' AND p.status IN ('ready','running','recovering')))
+        AND (t.purpose='owner' OR (NOT EXISTS(SELECT 1 FROM task p WHERE p.purpose='owner' AND p.intent='run' AND p.status IN ('ready','running','recovering'))
+          AND NOT EXISTS(SELECT 1 FROM input_command WHERE handling IN ('pending','interpreting'))
+          AND NOT EXISTS(SELECT 1 FROM (SELECT received_at FROM input_command ORDER BY rowid DESC LIMIT 1) i,memory_review_policy r WHERE julianday(i.received_at)+json_extract(r.settings,'$.idleSeconds')/86400.0>julianday('now'))))
         ORDER BY CASE t.purpose WHEN 'owner' THEN 0 ELSE 1 END,t.updated_at,t.created_at,t.task_id LIMIT 1`).get(JSON.stringify(excluded)) as { id: string } | undefined;
       if (!candidate) return undefined;
       const task = this.change(this.requireTask(candidate.id), 'task.claimed', { status: 'running', generation: randomUUID(), waitReason: null });

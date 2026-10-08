@@ -1,11 +1,9 @@
+import { taskInstructions } from './instructions.ts';
 import { parseOwnerQuestion, type OwnerQuestion } from '../../../../packages/protocol/src/questions.ts';
-import writing from '../../../../resources/prompts/writing.md';
-import knowledgeInstructions from '../../../../resources/prompts/knowledge.md';
-import instructions from '../../../../resources/prompts/work.md';
-import identity from '../../../../resources/prompts/identity.md';
 import handoffInstructions from '../../../../resources/prompts/context-handoff.md';
 import responseCorrection from '../../../../resources/prompts/work-response-correction.md';
 import { compactContextTool, contextHandoff, contextPressure } from './context.ts';
+import { TaskContextMeasurements } from './context-calibration.ts';
 import { fitTaskContext, smallerTaskContextFraction, semanticRepairMessage } from './context-projection.ts';
 import { semanticRepairExhausted } from '../models/repair-policy.ts';
 import { EventEmitter } from 'node:events';
@@ -14,7 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { persistenceDetail, type Persistence } from '../persistence.ts';
 import type { ModelService } from '../models/service.ts';
 import type { ChatMessage } from '../models/request.ts';
-import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
+import { isLocalModel, type ModelAttempt } from '../../../../packages/protocol/src/models.ts';
 import { ModelError } from '../models/json.ts';
 import type { Task, TaskCommand, TaskClaim, Resource } from '../../../../packages/protocol/src/work.ts';
 import { LocalTools, workTools } from './tools.ts';
@@ -29,7 +27,6 @@ import { ImageInspector, imageResult } from './images.ts';
 import { screenToolNames } from './screen.ts';
 import { toolkitToolNames } from '../toolkit/tools.ts';
 import { selfChangeToolNames } from '../self-change/tools.ts';
-import memoryReviewInstructions from '../../../../resources/prompts/memory-review.md';
 import { contextHistoryForModel, knowledgeForModel, knowledgeToolResultForModel } from '../knowledge/presentation.ts';
 import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
 import { retryableFailure, modelRetryDelay, unclassifiedConnectionFailure, restartedInference } from '../models/retry.ts';
@@ -66,6 +63,7 @@ function continuation(task: Task): Continuation | undefined {
 
 /** Schedules triggered tasks. It does not initiate autonomous work or infer conversation meaning. */
 export class WorkCoordinator extends EventEmitter {
+  private readonly contextMeasurements = new TaskContextMeasurements();
   private readonly active = new Map<string, { claim: TaskClaim; abort: AbortController; done: Promise<void> }>();
   private pumping = false;
   private dirty = false;
@@ -138,7 +136,17 @@ export class WorkCoordinator extends EventEmitter {
     this.kick();
   }
   snapshot() { return this.persistence.work('snapshot'); }
+  /** Release review inference before the foreground interpreter starts using the same model. */
+  async yieldToConversation() {
+    const reviews = [] as Promise<void>[];
+    for (const [id, running] of this.active) {
+      const task = await this.persistence.work('task', id);
+      if (task?.purpose === 'memory-review') { running.abort.abort(); reviews.push(running.done); }
+    }
+    await Promise.all(reviews);
+  }
   async refresh() {
+    if (await this.persistence.work('reviewBlocked')) await this.yieldToConversation();
     for (const [id, running] of this.active) {
       const current = await this.persistence.work('task', id);
       if (!current || current.intent !== 'run' || current.revision !== running.claim.revision) running.abort.abort();
@@ -154,6 +162,7 @@ export class WorkCoordinator extends EventEmitter {
   async command(command: TaskCommand) {
     if (this.closed || this.failure) throw new Error('Task scheduling is unavailable.');
     const changed = await this.persistence.work('apply', command);
+    if (await this.persistence.work('reviewBlocked')) await this.yieldToConversation();
     if (command.kind !== 'start') for (const task of changed) {
       const running = this.active.get(task.id), current = await this.persistence.work('task', task.id);
       if (running && current && (current.intent !== 'run' || current.revision !== running.claim.revision)) running.abort.abort();
@@ -283,23 +292,28 @@ export class WorkCoordinator extends EventEmitter {
       if (!(error instanceof Error) || !['context_stale', 'conflict'].includes(error.message)) throw error;
       // The offer supplies the material to reconsider.
     }
+    const memoryReviewBudget = task.purpose === 'memory-review' ? await this.persistence.work('reviewBudget', task.id) : undefined;
     const previousMemoryInsights = task.purpose === 'memory-review' ? await this.persistence.insights('recent', task.id) : undefined;
     if (previousMemoryInsights) await this.persistence.context('expose', claim, previousMemoryInsights);
     const changedEvidence = current ? undefined : await this.persistence.context('changeEvidence', offer.id);
     if (changedEvidence) await this.persistence.context('expose', claim, changedEvidence);
-    const messages: ChatMessage[] = [{ role: 'system', content: `${instructions}\n${identity}\n${knowledgeInstructions}\n${writing}${task.purpose === 'memory-review' ? `\n${memoryReviewInstructions}` : ''}` }, { role: 'user', content: task.goal }, ...contextHistoryForModel(state.messages),
+    const messages: ChatMessage[] = [{ role: 'system', content: taskInstructions(task.purpose) }, { role: 'user', content: task.goal }, ...contextHistoryForModel(state.messages),
       ...(state.modelCorrection ? [{ role: 'system' as const, content: responseCorrection }, { role: 'user' as const, content: JSON.stringify({ modelResponseFailure: state.modelCorrection }) }] : []),
-      { role: 'user', content: JSON.stringify(knowledgeForModel({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, adaDevelopment: await this.tools.developmentContext(task.id), availableVisionModels: this.images?.available(task.model) ?? [], previousMemoryInsights, knowledge: current ? { activation } : { knowledgeOffer: offer, changedEvidence }, originalRequest: offer.source })) }];
+      { role: 'user', content: JSON.stringify(knowledgeForModel({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, adaDevelopment: await this.tools.developmentContext(task.id), availableVisionModels: this.images?.available(task.model) ?? [], previousMemoryInsights, memoryReviewBudget, knowledge: current ? { activation } : { knowledgeOffer: offer, changedEvidence }, originalRequest: offer.source })) }];
     const contextTools = knowledgeToolsForOffer(offer);
     const offeredTools = current ? [...workTools, ...contextTools, knowledgeWriteTool, consolidationTool, ...(task.purpose === 'memory-review' ? [memoryInsightTool] : []), ...delegationTools] : [...contextTools, ...workTools.filter(tool => tool.function.name === 'read_task_history')];
     const tools = task.purpose === 'memory-review' ? offeredTools.filter(tool => memoryReviewAdapters.has(tool.function.name)) : offeredTools;
     const limits = await this.models.contextLimits?.(task.model);
     const window = limits?.contextLength ?? await this.models.contextWindow?.(task.model);
-    const compact = state.messages.length > 1 && contextPressure({ messages, tools }, window, await this.persistence.work('contextUsage', task.id), limits?.maxOutputTokens);
+    const configuration = this.models.state?.().configuration;
+    const measurementScope = { model: task.model, route: configuration?.routes.find(route => route.model === task.model),
+      local: isLocalModel(task.model) ? configuration?.local : undefined, limits, messages };
+    const messageRatio = this.contextMeasurements.ratio(task.id, measurementScope);
+    const compact = state.messages.length > 1 && contextPressure({ messages, tools }, window, [], limits?.maxOutputTokens, messageRatio);
     if (compact) messages[0] = { ...messages[0]!, content: `${messages[0]!.content}\n${handoffInstructions}` };
     const fullRequest = { model: task.model, messages, tools: compact ? [compactContextTool] : tools, sessionId: task.id, toolChoice: 'required' as const };
     let request: typeof fullRequest;
-    try { request = fitTaskContext(fullRequest, limits, state.contextFraction); }
+    try { request = fitTaskContext(fullRequest, limits, state.contextFraction, messageRatio); }
     catch (error) {
       if (!(error instanceof ModelError) || error.code !== 'input_limit') throw error;
       await this.advance(claim, 'waiting', { ...state, blocked: true }, error.message); return;
@@ -366,18 +380,21 @@ export class WorkCoordinator extends EventEmitter {
         result, released: true, ...(retry ? { retryAt: new Date(Date.now() + wait).toISOString() } : {}) });
       if (!retry) break;
     }
+    if (result) this.contextMeasurements.record(task.id, measurementScope, { id: attempt.id, messages: admittedRequest.messages }, result);
     signal.throwIfAborted();
     if (result?.failure?.code === 'input_limit' && limits) {
       const fraction = smallerTaskContextFraction(state.contextFraction);
       if (fraction !== undefined) {
-        const smaller = fitTaskContext(fullRequest, limits, fraction);
+        const smaller = fitTaskContext(fullRequest, limits, fraction, messageRatio);
         if (Buffer.byteLength(JSON.stringify(smaller)) < Buffer.byteLength(JSON.stringify(admittedRequest))) {
           await this.advance(claim, 'ready', { ...state, step: randomUUID(), contextFraction: fraction }); return;
         }
       }
     }
     if (attempt.outcome !== 'succeeded' || !result?.continuation) {
-      await this.advance(claim, 'waiting', { ...state, blocked: true }, result?.error ?? 'The model did not produce a complete continuation.'); return;
+      await this.advance(claim, 'waiting', { ...state, blocked: true }, result?.status === 'limited'
+        ? 'The model reached its output token limit before completing a tool call. Check its output limit and generation settings, then continue this work.'
+        : result?.error ?? 'The model did not produce a complete continuation.'); return;
     }
     const proposals = result.tools ?? [];
     if (!proposals.length) {

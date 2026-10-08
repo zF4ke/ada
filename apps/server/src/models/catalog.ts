@@ -1,8 +1,11 @@
-import { modelChoices, embeddingCandidate, type ModelMetadata, type ModelEndpoint, type Price, type ModelConfiguration } from '../../../../packages/protocol/src/models.ts';
+import { modelChoices, freeRouterChoice, embeddingCandidate, type ModelMetadata, type ModelEndpoint, type Price, type ModelConfiguration } from '../../../../packages/protocol/src/models.ts';
 import { ModelError, number, object, strings } from './json.ts';
+import { freeRouterMetadata, admitFreeRouter } from './free-router.ts';
 
 const api = 'https://openrouter.ai/api/v1';
 export const metadataLifetime = 15 * 60_000;
+const modelUnavailable = 'This model is currently unavailable on OpenRouter. Select another model in Settings.';
+const routeUnavailable = 'No provider is currently serving this model on OpenRouter. Select another model in Settings.';
 export function parsePrice(value: unknown): Price {
   const raw = object(value);
   const discount = raw.discount === undefined ? 0 : number(raw.discount);
@@ -41,7 +44,7 @@ export class ModelCatalog {
   refresh(): Promise<ModelMetadata[]> {
     if (this.refreshing) return this.refreshing;
     this.refreshing = Promise.all([this.load(), this.loadEmbedding()]).then(([models]) => models).catch(error => {
-      this.entries = modelChoices.map(choice => ({ ...(this.entries.find(entry => entry.id === choice.id) ?? { id: choice.id, name: choice.name, observedAt: '', modalities: [], endpoints: [], intelligence: null }), error: 'Metadata unavailable' }));
+      this.entries = modelChoices.map(choice => ({ ...(this.entries.find(entry => entry.id === choice.id) ?? { id: choice.id, name: choice.name, observedAt: '', modalities: [], endpoints: [], intelligence: null }), errorCode: undefined, error: 'Metadata unavailable' }));
       throw error;
     }).finally(() => { this.refreshing = undefined; });
     return this.refreshing;
@@ -57,11 +60,16 @@ export class ModelCatalog {
     this.entries = await Promise.all(modelChoices.map(async choice => {
       try {
         const raw = data.find(value => object(value).id === choice.id);
-        if (!raw) throw new Error('Missing model.');
-        return parseMetadata(choice.id, raw, await this.get(`/models/${choice.id}/endpoints`));
+        if (!raw) return { id: choice.id, name: choice.name, observedAt: new Date().toISOString(), modalities: [], endpoints: [], intelligence: null,
+          errorCode: 'model_unavailable' as const, error: modelUnavailable };
+        if (choice.id === freeRouterChoice.id) return freeRouterMetadata(object(raw), parsePrice(object(raw).pricing));
+        const detail = object(await this.get(`/models/${choice.id}/endpoints`));
+        if (!Array.isArray(detail.endpoints)) throw new ModelError('metadata_invalid', 'Invalid model provider information.');
+        const metadata = parseMetadata(choice.id, raw, detail);
+        return metadata.endpoints.length ? metadata : { ...metadata, errorCode: 'route_unavailable' as const, error: routeUnavailable };
       } catch {
         const prior = this.entries.find(entry => entry.id === choice.id);
-        return { ...(prior ?? { id: choice.id, name: choice.name, observedAt: '', modalities: [], endpoints: [], intelligence: null }), error: 'Metadata unavailable' };
+        return { ...(prior ?? { id: choice.id, name: choice.name, observedAt: '', modalities: [], endpoints: [], intelligence: null }), errorCode: undefined, error: 'Metadata unavailable' };
       }
     }));
     return this.read();
@@ -78,11 +86,13 @@ export class ModelCatalog {
   }
   async admit(configuration: ModelConfiguration, model: string, capabilities: { tools: boolean; images: boolean }) {
     const route = configuration.routes.find(route => route.model === model);
-    if (!route || !route.providers.length) throw new ModelError('model_disabled', 'Enable this model before using it.');
+    if (!route || !route.providers.length && route.routing !== 'free-models') throw new ModelError('model_disabled', 'Enable this model before using it.');
     // Refresh before admission; a failed refresh never authorizes from old zero prices.
     await this.refresh();
     const metadata = this.entries.find(entry => entry.id === model);
+    if (metadata?.errorCode) throw new ModelError(metadata.errorCode, metadata.error!);
     if (!metadata || metadata.error || Date.now() - Date.parse(metadata.observedAt) > metadataLifetime) throw new ModelError('metadata_unavailable', 'Current route pricing could not be verified.');
+    if (route.routing === 'free-models') return admitFreeRouter(route, metadata, capabilities);
     if (capabilities.images && !metadata.modalities.includes('image')) throw new ModelError('capability_unavailable', 'This model does not support images.');
     const endpoints = metadata.endpoints.filter(endpoint => route.providers.includes(endpoint.provider));
     if (endpoints.length !== route.providers.length || endpoints.some(endpoint => capabilities.tools && !endpoint.parameters.includes('tools'))) {

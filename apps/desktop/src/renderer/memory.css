@@ -15,6 +15,11 @@
 .memory-result[aria-expanded=true] > .ui-icon:last-child { transform: rotate(180deg); }
 .memory-pagination { display: flex; justify-content: space-between; gap: 16px; margin-top: 16px; }
 .memory-browser > .disclosure { margin-top: 20px; }
+.memory-inspection-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 12px; }
+.memory-inspection-tabs button { padding: 8px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-muted); font: inherit; font-size: 12px; }
+.memory-inspection-tabs button:hover, .memory-inspection-tabs button[aria-selected=true] { background: var(--control-hover); color: var(--text-primary); }
+.memory-inspection-tabs button:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+.memory-inspection-body { min-width: 0; }
 .memory-imports p, .memory-imports small { color: var(--text-muted); line-height: 1.6; }
 .memory-imports ul { list-style: none; padding: 0; margin: 0; }
 .memory-imports li { display: grid; gap: 8px; padding: 16px 0; }

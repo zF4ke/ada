@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+
+/** Exercise the real desktop bridge, paging and live events in the native fixture. */
+export async function verifyConversationControls(page, { conversation, eventClients, directory }) {
+  const source = conversation.messages[0];
+  let revision = conversation.handling[0].revision;
+  const publish = patch => {
+    revision = Math.max(revision, conversation.handling[0].revision) + 1;
+    conversation.handling[0] = { ...conversation.handling[0], ...patch, revision };
+    for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'input.handled', sequence: ++conversation.sequence, handling: conversation.handling[0] })}\n\n`);
+  };
+  publish({ status: 'interpreting', stopped: undefined, error: undefined });
+  await page.locator('.thinking-row').first().waitFor();
+  await page.locator('.thinking-row').first().getByRole('button', { name: 'Stop reply' }).click();
+  await page.getByText('Reply stopped', { exact: true }).waitFor();
+  assert.equal(conversation.handling[0].stopped, true);
+  assert.equal(conversation.messages[0].content, source.content, 'Stop preserves the original source');
+  await page.screenshot({ path: `${directory}/reply-stopped.png` });
+
+  const controls = await page.locator('.reply-actions').evaluate(element => {
+    const wheel = element.querySelector('.context-trigger').getBoundingClientRect();
+    const send = element.querySelector(':scope > .icon-button').getBoundingClientRect();
+    return { wheelRight: wheel.right, sendLeft: send.left };
+  });
+  assert.ok(controls.sendLeft - controls.wheelRight >= 0 && controls.sendLeft - controls.wheelRight <= 5,
+    'Context wheel sits immediately left of Send with a compact shared gap');
+
+  await page.getByRole('button', { name: /context used|Context usage/ }).click();
+  await page.getByRole('region', { name: 'Conversation context' }).waitFor();
+  const detail = await page.locator('.context-detail').boundingBox();
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  assert.ok(detail.x >= 16 && detail.x + detail.width <= viewport.width - 16 && detail.y + detail.height <= viewport.height,
+    'Context details fit inside the native window, including an almost empty conversation');
+  await page.screenshot({ path: `${directory}/context-usage.png` });
+  await page.getByRole('button', { name: /context used|Context usage/ }).press('Escape');
+  assert.equal(await page.locator('.context-detail').count(), 0);
+
+  await page.locator(`[data-command-id="${source.commandId}"]`).getByRole('button', { name: 'Dismiss saved input' }).click();
+  await page.getByRole('button', { name: 'Show dismissed messages' }).click();
+  await page.getByRole('region', { name: 'Dismissed messages' }).getByText(source.content, { exact: true }).waitFor();
+  await page.screenshot({ path: `${directory}/dismissed-messages.png` });
+  await page.getByRole('button', { name: 'Restore to conversation' }).click();
+  await page.getByText('No dismissed messages.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Show conversation', exact: true }).click();
+  await page.locator(`[data-command-id="${source.commandId}"]`).waitFor();
+
+  publish({ status: 'failed', stopped: undefined, error: 'The local model server returned HTTP 400. Check its loaded model and server settings.' });
+  await page.locator('.handling-error').getByText('The local model server returned HTTP 400. Check its loaded model and server settings.', { exact: true }).waitFor();
+  await page.evaluate(() => Promise.all(document.getAnimations().filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {}))));
+  const notice = await page.locator('.handling-error').evaluate(element => {
+    const style = getComputedStyle(element);
+    return { radius: style.borderRadius, background: style.backgroundColor, padding: [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft] };
+  });
+  assert.equal(notice.radius, '0px');
+  assert.ok(notice.padding.every(value => value === '24px'), 'Failure copy uses equal gutters');
+  await page.screenshot({ path: `${directory}/flat-retry.png` });
+  publish({ status: 'handled', error: undefined });
+}

@@ -7,6 +7,7 @@ import openrouter from './brands/openrouter.svg';
 import meta from './brands/meta-color.svg';
 import opencode from './brands/opencode.svg';
 import openai from './brands/openai.svg';
+import nvidia from './brands/nvidia-color.svg';
 import { Icon } from './components.tsx';
 import './brand-icon.css';
 
@@ -20,6 +21,7 @@ const brands = {
   meta: { image: meta, label: 'Meta', monochrome: false },
   opencode: { image: opencode, label: 'OpenCode Zen', monochrome: true },
   openai: { image: openai, label: 'OpenAI', monochrome: true },
+  nvidia: { image: nvidia, label: 'NVIDIA', monochrome: false },
 } as const;
 type Brand = keyof typeof brands;
 function knownBrand(value: string): value is Brand { return Object.hasOwn(brands, value); }

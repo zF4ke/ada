@@ -1,16 +1,16 @@
 {
-  "reverse": [
-    "DROP TABLE memory_insight_receipt",
-    "DROP TABLE memory_insight_reference",
-    "DROP TABLE memory_insight"
-  ],
-  "to": 19,
-  "from": 18,
+  "version": 1,
+  "from": 19,
+  "to": 20,
   "forward": [
-    "CREATE TABLE memory_insight (\n  sequence INTEGER PRIMARY KEY AUTOINCREMENT,\n  insight_id TEXT NOT NULL UNIQUE,\n  task_id TEXT NOT NULL REFERENCES task(task_id),\n  kind TEXT NOT NULL CHECK(kind IN ('contradiction','question','connection')),\n  text TEXT NOT NULL,\n  fingerprint TEXT NOT NULL UNIQUE,\n  created_at TEXT NOT NULL\n)",
-    "CREATE TABLE memory_insight_reference (\n  insight_id TEXT NOT NULL REFERENCES memory_insight(insight_id) ON DELETE CASCADE,\n  role TEXT NOT NULL CHECK(role IN ('evidence','trigger')),\n  record_id TEXT NOT NULL REFERENCES knowledge_record(record_id),\n  revision_id TEXT NOT NULL REFERENCES knowledge_revision(revision_id),\n  PRIMARY KEY(insight_id,role,record_id)\n)",
-    "CREATE INDEX memory_insight_record ON memory_insight_reference(record_id,insight_id)",
-    "CREATE TABLE memory_insight_receipt (\n  insight_id TEXT NOT NULL REFERENCES memory_insight(insight_id) ON DELETE CASCADE,\n  client_id TEXT NOT NULL,\n  kind TEXT NOT NULL CHECK(kind IN ('notified','dismissed')),\n  created_at TEXT NOT NULL,\n  PRIMARY KEY(insight_id,client_id,kind)\n)"
+    "CREATE TABLE memory_review_policy (\n  id INTEGER PRIMARY KEY CHECK(id=1),\n  settings TEXT NOT NULL CHECK(json_valid(settings)),\n  last_started_at TEXT,\n  next_revisit_at TEXT NOT NULL\n) STRICT",
+    "INSERT INTO memory_review_policy VALUES(1,\n  '{\"minimumIntervalSeconds\":120,\"idleSeconds\":30,\"revisitIntervalSeconds\":86400,\"maxTriggers\":8,\"maxModelCalls\":16}',\n  NULL,'1970-01-02T00:00:00.000Z')",
+    "CREATE TABLE memory_review_visit (\n  record_id TEXT PRIMARY KEY REFERENCES knowledge_record(record_id),\n  revision_id TEXT NOT NULL REFERENCES knowledge_revision(revision_id),\n  last_queued_at TEXT NOT NULL\n) STRICT",
+    "CREATE INDEX input_command_pending ON input_command(handling) WHERE handling IN ('pending','interpreting')"
   ],
-  "version": 1
+  "reverse": [
+    "DROP INDEX input_command_pending",
+    "DROP TABLE memory_review_visit",
+    "DROP TABLE memory_review_policy"
+  ]
 }

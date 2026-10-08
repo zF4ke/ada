@@ -14,13 +14,17 @@ export async function* readChatCompletions(body: ReadableStream<Uint8Array>, sig
   validators: ReturnType<typeof compileToolValidators>; reasoningContent?: boolean; disconnectedMessage: string;
   streamError?: (error: unknown) => ModelError | undefined;
 }): AsyncGenerator<ModelStreamEvent> {
-  let id: string | undefined, text = '', refusal = '', reasoningText = '', finish: string | undefined, nativeFinish: string | undefined, done = false;
+  let id: string | undefined, servedModel: string | undefined, text = '', refusal = '', reasoningText = '', finish: string | undefined, nativeFinish: string | undefined, done = false;
   const reasoning: unknown[] = [];
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
   try { for await (const data of readSse(body, signal)) {
     if (data === '[DONE]') { done = true; break; }
     let frame: Record<string, unknown>;
     try { frame = object(JSON.parse(data)); } catch { throw new ModelError('invalid_stream', 'The provider sent an invalid event.'); }
+    if (typeof frame.model === 'string' && frame.model.length > 0 && frame.model.length <= 256) {
+      if (servedModel && servedModel !== frame.model) throw new ModelError('invalid_stream', 'The provider changed model identity.');
+      servedModel = frame.model;
+    }
     if (frame.error) {
       const classified = options.streamError?.(frame.error);
       if (classified) throw classified;
@@ -71,6 +75,7 @@ export async function* readChatCompletions(body: ReadableStream<Uint8Array>, sig
   if (!['stop', 'tool_calls', 'length', 'content_filter'].includes(finish)) throw new ModelError('invalid_stream', 'Unsupported response termination.');
   const tools = validateToolProposals([...calls.values()], finish, refusal, options.validators);
   yield { kind: 'result', status: refusal || finish === 'content_filter' ? 'refused' : finish === 'length' ? 'limited' : 'complete', tools, finishReason: finish, nativeFinishReason: nativeFinish,
+    ...(servedModel ? { servedModel } : {}),
     continuation: { role: 'assistant', content: text || null, ...(refusal ? { refusal } : {}),
       ...(reasoningText ? { reasoning: reasoningText } : {}),
       ...(reasoning.length ? { reasoning_details: reasoning } : {}),

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { localChoice, type LocalModelConfiguration, type LocalModelDiscovery, type ModelState } from '../../../../packages/protocol/src/models.ts';
 import { localModelDefaults, localModelSettingsFor, localModelSettingsKey, saveLocalModelSettings } from '../../../../packages/protocol/src/local-model-settings.ts';
 import { loadedLocalContext, localModelRuntimeSettings } from '../../../../packages/protocol/src/local-model-runtime-settings.ts';
@@ -6,7 +6,7 @@ import { Icon, InlineNotice } from './design-system/components.tsx';
 import { LocalModelSuggestions } from './local-model-suggestions.tsx';
 import { LocalModelOptions } from './local-model-options.tsx';
 
-export function LocalModelSettings({ state, busy, save, refresh, visible, testing, test }: { state: ModelState; busy: boolean; visible: boolean; testing: boolean; test(): void;
+export function LocalModelSettings({ state, busy, save, refresh, visible, testing, test, result }: { state: ModelState; busy: boolean; visible: boolean; testing: boolean; test(): void; result?: ReactNode;
   save(configuration: ModelState['configuration']): void; refresh(baseUrl: string): Promise<LocalModelDiscovery> }) {
   const [draft, setDraft] = useState<LocalModelConfiguration>(state.configuration.local ?? localModelDefaults());
   const draftProfiles = useRef(state.configuration.localModels ?? []);
@@ -63,5 +63,6 @@ export function LocalModelSettings({ state, busy, save, refresh, visible, testin
       <div className="local-model-actions">{(!active || changed) && <button className="text-button" type="submit" disabled={busy || !draft.model.trim()}><Icon name="model" />{active ? 'Save changes' : 'Use model'}</button>}
         <button className="text-button" type="button" disabled={busy || testing || !active || changed} title={!active || changed ? 'Save this model before testing.' : undefined} onClick={test}><Icon name="play" />{testing ? 'Testing model...' : 'Test model'}</button></div>
     </form>
+    {result}
   </section>;
 }

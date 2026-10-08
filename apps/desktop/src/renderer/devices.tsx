@@ -7,7 +7,7 @@ import { Panel } from './design-system/panel.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
 import { Dialog } from './design-system/dialog.tsx';
 import './devices.css';
-import { WebSearchSettings } from './web-search-settings.tsx';
+import { openModelSettings } from './model-settings-events.ts';
 import adaLogo from '../../assets/ada.svg';
 
 const roles = { 'client-server': 'Client and server', server: 'Server', client: 'Client' };
@@ -154,7 +154,7 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
         {management && <>{management.components.server && <div className="device-setting"><div><h3>Start server at login</h3><p>Keep tasks and sync running when the client is closed.</p></div><Toggle label="Start server at login" checked={management.serverAtLogin} disabled={busy} onChange={value => void settings('serverAtLogin', value)} /></div>}{management.components.client && <div className="device-setting"><div><h3>Start client at login</h3><p>Make Ada available from the tray.</p></div><Toggle label="Start client at login" checked={management.clientAtLogin} disabled={busy} onChange={value => void settings('clientAtLogin', value)} /></div>}
           {!compact && <div className="device-storage"><Icon name="group" /><div><h3>Data location</h3><p>{management.dataDirectory}</p></div><TextButton icon="arrow" onClick={() => void window.ada.revealData()}>Open folder</TextButton></div>}
         </>}
-        {!compact && management?.serverRunning && <WebSearchSettings />}
+        {management?.serverRunning && <div className="device-setting"><div><h3>Provider connections</h3><p>{compact ? 'Manage model keys, web search and local runtime settings.' : "Open Ada's model picker and choose Settings to manage provider keys."}</p></div>{compact && <TextButton icon="model" onClick={openModelSettings}>Open model settings</TextButton>}</div>}
         {!compact && management?.components.server && <section className="device-transfer" aria-labelledby="device-transfer-title">
           <h2 id="device-transfer-title">Move this server</h2>
           <p>Transfer memory, tasks, files, and history to a new PC. Use knowledge sync to keep two servers.</p>

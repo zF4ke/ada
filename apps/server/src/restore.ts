@@ -1,3 +1,4 @@
+import { currentStorageSchema, minimumCheckpointStorageSchema } from '../../../packages/protocol/src/storage-schema.ts';
 import Database from 'better-sqlite3';
 import { CommandError } from '../../../packages/protocol/src/index.ts';
 import type { RestoreResult } from '../../../packages/protocol/src/recovery.ts';
@@ -18,7 +19,7 @@ export class CheckpointRestoration {
     const checkpoint = new Database(path, { readonly: true, fileMustExist: true });
     try {
       const version = Number(checkpoint.pragma('user_version', { simple: true }));
-      if (version < 11 || version > 19) throw new CommandError('conflict', 'This checkpoint needs a compatible runtime.');
+      if (version < minimumCheckpointStorageSchema || version > currentStorageSchema) throw new CommandError('conflict', 'This checkpoint needs a compatible runtime.');
       const changes = checkpoint.prepare('SELECT sequence,change_id AS id FROM memory_change ORDER BY sequence').all() as { sequence: number; id: string }[];
       const current = this.db.prepare('SELECT change_id AS id FROM memory_change WHERE sequence=?');
       for (const change of changes) if ((current.get(change.sequence) as { id: string } | undefined)?.id !== change.id) throw new CommandError('conflict', 'This checkpoint belongs to a different memory history.');

@@ -10,19 +10,23 @@
 .task-finish-response > span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .task-finish-response small { display: block; margin-bottom: 2px; color: var(--text-success); font-size: var(--text-meta-size); }
 .task-finish-response[data-status=failed] > .ui-icon, .task-finish-response[data-status=failed] small { color: var(--text-warning); }
-.handling-error { margin: var(--space-3) var(--space-6); }
-.message:has(+ .handling-error) { padding-bottom: 0; }
-.handling-error .inline-notice { margin: 0; }
+.handling-error { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-6); color: var(--text-warning); font-size: var(--text-status-size); line-height: var(--line-body); }
+.handling-error > .ui-icon { width: 16px; height: 16px; flex: none; }
+.handling-error > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.handling-error > button { flex: none; }
+.reply-stopped { color: var(--text-muted); }
 .handling-error small { display: block; margin-top: var(--space-2); font-size: inherit; }
 .task-target { display: flex; align-items: center; gap: var(--space-2); margin: 0 var(--space-6) var(--space-3); color: var(--text-muted); font-size: var(--text-meta-size); }
 .task-target > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .task-target .icon-button { flex-shrink: 0; width: 24px; height: 24px; margin-left: auto; }
 .thinking-row { overflow: hidden; border-top: 1px solid var(--border-divider); }
-.thinking-row:last-child { display: flex; flex: 1 0 84px; align-items: center; }
-.thinking-row > div { display: flex; width: 100%; align-items: center; gap: 9px; min-height: 42px; padding: 10px var(--space-6); font-size: var(--text-status-size); line-height: 20px; }
+.thinking-row > div { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 52px; padding: var(--space-2) var(--space-6); font-size: var(--text-status-size); line-height: 20px; }
+.reply-activity { display: inline-flex; align-items: center; gap: var(--space-2); }
+.reply-control { display: inline-flex; align-items: center; gap: var(--space-2); }
+.reply-control small { color: var(--text-warning); }
 .thinking-mark { display: grid; flex: 0 0 18px; width: 18px; height: 20px; place-items: center; color: var(--text-success); }
 .thinking-mark .ui-icon { width: 16px; height: 16px; animation: thinking-spark 2.8s ease-in-out infinite; }
-.thinking-label { color: #a8b4b3; background: linear-gradient(100deg, #a8b4b3 30%, #effff8 50%, #a8b4b3 70%); background-size: 250% 100%; background-position: 100% 0; background-clip: text; -webkit-text-fill-color: transparent; animation: thinking-sheen 2.8s ease-in-out infinite; }
+.thinking-label { color: var(--text-muted); }
 @keyframes thinking-spark { 0%, 100% { opacity: .62; transform: rotate(-10deg) scale(.9); filter: drop-shadow(0 0 0 transparent); } 48% { opacity: 1; transform: rotate(12deg) scale(1.08); filter: drop-shadow(0 0 5px #a4e9d690); } }
 @keyframes thinking-sheen { 0%, 15% { background-position: 100% 0; } 70%, 100% { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .thinking-mark .ui-icon, .thinking-label { animation: none; } .thinking-label { background: none; -webkit-text-fill-color: currentColor; } }
@@ -32,10 +36,5 @@
 
 .conversation-turn { list-style: none; }
 .turn-messages { list-style: none; padding: 0; margin: 0; }
-/* The final activity row uses spare viewport space through the nested turn. */
-.conversation-content:has(.conversation-turn:last-child .thinking-row:last-child),
-.messages:has(> .conversation-turn:last-child .thinking-row:last-child) { flex: 1 0 auto; }
-.conversation-turn:last-child:has(.thinking-row:last-child),
-.conversation-turn:last-child:has(.thinking-row:last-child) > .turn-messages { display: flex; flex: 1 0 auto; flex-direction: column; }
 .history-load { margin: 8px var(--space-6) 12px; border: 0; background: transparent; color: var(--text-muted); }
 .history-actions { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; background: var(--surface-panel); }

@@ -155,16 +155,16 @@ test('an automatic review that keeps inspecting stops its batch while later evid
     await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import', text: 'New automatic review evidence.' } });
     const review = (await f.persistence.reviews('schedule', 'fixture'))!;
     const claim = (await f.persistence.work('claim'))!;
-    // Resume near the persisted limit. Storage coverage verifies all eighty admissions;
+    // Resume near the persisted limit. Storage coverage verifies the configured admissions;
     // this test checks the coordinator's last calls and terminal transition.
-    for (let index = 0; index < 77; index++) {
+    for (let index = 0; index < 13; index++) {
       const { attempt } = await f.persistence.work('admit', claim, { id: randomUUID(), effectKey: randomUUID(), adapter: 'model', request: {}, resources: [] }, randomUUID());
       await f.persistence.work('markSent', claim, attempt.id);
       await f.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true, result: {}, retryAt: new Date(0).toISOString() });
     }
     await f.persistence.work('abandon', claim); await f.work.refresh();
     await until(async () => (await f.persistence.work('task', review.id))?.status === 'failed');
-    assert.equal(calls, 3); assert.deepEqual(await f.persistence.work('reviewBudget', review.id), { used: 80, limit: 80 });
+    assert.equal(calls, 3); assert.deepEqual(await f.persistence.work('reviewBudget', review.id), { used: 16, limit: 16 });
     assert.equal((await f.persistence.work('task', review.id))?.waitReason?.includes('batch limit'), true);
     assert.deepEqual(f.faults, []);
     await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import', text: 'Later independent evidence.' } });
@@ -1268,4 +1268,74 @@ test('restart reconciles interrupted model inference and Ada continues without r
     assert.equal((await persistence.modelAttempt(attempt.id))?.text, 'Partial retained evidence');
     assert.equal((await persistence.work('attempts', task.id)).filter(item => item.adapter === 'run_shell').length, 0);
   } finally { await work.close(); await persistence.close(); await rm(directory, { recursive: true, force: true }); }
+});
+
+
+test('foreground conversation cancels and settles background review inference before returning its GPU slot', { timeout: 15000 }, async () => {
+  let running = false, released = false, observedBudget: unknown;
+  const f = await fixture(async (request, signal) => {
+    observedBudget = JSON.parse(request.messages.at(-1)!.content as string).memoryReviewBudget;
+    running = true;
+    await new Promise<void>(resolve => { if (signal?.aborted) resolve(); else signal?.addEventListener('abort', () => resolve(), { once: true }); });
+    await new Promise(resolve => setTimeout(resolve, 25));
+    released = true;
+    return { ...response(request, []), status: 'interrupted', error: 'Foreground input interrupted this fixture.' };
+  });
+  try {
+    await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Background evidence.' } });
+    const review = (await f.persistence.reviews('poll', 'local/fixture'))!;
+    await f.work.refresh(); await until(async () => running);
+    assert.deepEqual(observedBudget, { used: 0, limit: 16 });
+    await f.persistence.accept({ version: 1, commandId: randomUUID(), conversationId: 'main', content: 'Foreground fixture input.' });
+    await f.work.yieldToConversation();
+    assert.equal(released, true, 'Yield must await model settlement before foreground inference starts.');
+    const task = (await f.persistence.work('task', review.id))!;
+    assert.equal(task.intent, 'run'); assert.equal(task.status, 'ready');
+    const attempts = await f.persistence.work('attempts', review.id);
+    assert.equal(attempts.filter(attempt => attempt.adapter === 'model').length, 1);
+    assert.equal(attempts.find(attempt => attempt.adapter === 'model')?.released, true);
+    assert.equal(await f.persistence.work('claim'), undefined);
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
+
+test('output-limited inference blocks with actionable settings guidance and does not retry partial tools', async () => {
+  let calls = 0;
+  const f = await fixture(async request => { calls++; return { ...response(request, []), status: 'limited', finishReason: 'length', text: 'Partial response.' }; });
+  try {
+    const command = start('Output limit fixture'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting');
+    const task = (await f.persistence.work('task', command.taskId))!;
+    assert.match(task.waitReason!, /output token limit/); assert.match(task.waitReason!, /generation settings/);
+    assert.equal(calls, 1); assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
+
+test('purpose-specific reviews can select evidence and reach the full native tool offer within the loaded window', async () => {
+  let calls = 0, reachedInsightTool = false;
+  const f = await fixture(async request => {
+    calls++;
+    const block = JSON.parse(request.messages.at(-1)!.content as string) as { knowledge: { knowledgeOffer?: KnowledgeOffer } };
+    const offer = block.knowledge.knowledgeOffer;
+    if (offer) {
+      const answer = response(request, [proposal('select_knowledge', { offerId: offer.id,
+        selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Review the supplied current evidence.' })),
+        exclusions: [], reviews: offer.changes.map(change => ({ sequence: change.sequence, disposition: 'applicable', reason: 'Current batch evidence.' })), gaps: [] })]);
+      return { ...answer, usage: { ...answer.usage, inputTokens: Math.ceil(Buffer.byteLength(JSON.stringify(request.messages)) / 4), inputScope: 'request' } };
+    }
+    reachedInsightTool = Boolean(request.tools?.some(tool => tool.function.name === 'report_memory_insight'));
+    assert.ok(reachedInsightTool, 'Projection must admit the complete post-selection review tool offer.');
+    const system = request.messages[0]!.content; assert.ok(typeof system === 'string');
+    assert.ok(system.includes('native finish_task tool alone'));
+    assert.ok(!system.includes('The task goal is the owner'));
+    return response(request, [proposal('finish_task', { summary: 'No change in this protocol fixture.', files: [], evidence: [] })]);
+  }, () => 5, 32768, undefined, { contextLength: 32768, maxOutputTokens: 8192 });
+  try {
+    await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Review this retained source.' } });
+    const review = (await f.persistence.reviews('schedule', 'fixture'))!; await f.work.refresh();
+    await until(async () => (await f.persistence.work('task', review.id))?.status === 'completed');
+    assert.equal(calls, 2); assert.equal(reachedInsightTool, true); assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
 });

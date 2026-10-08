@@ -10,13 +10,19 @@ The OpenRouter roster includes the chosen free default and the owner's affordabl
 
 [DeepSeek V4.1 Flash](https://openrouter.ai/deepseek/deepseek-v4.1-flash) and [MiMo V2.6 Flash](https://openrouter.ai/xiaomi/mimo-v2.6-flash) have current OpenRouter endpoints advertising native tools and tool choice. Both are paid routes and require deliberate enabling. Catalog support does not establish live Ada qualification or account eligibility; prices come from the chosen endpoint's refreshed metadata.
 
-The Codex subscription choices are GPT-6.1-Sol, GPT-6-Astra, GPT-6-Sol, and GPT-6-Luna. Each choice keeps its own identity, discovered image capability, and observed context capacity. An unavailable model stays unavailable even when another model on the account works.
+The Codex subscription choices are GPT-6.1-Sol, GPT-6-Astra and GPT-6-Luna. Saved GPT-6-Sol routes migrate to 6.1-Sol, preserving an existing 6.1-Sol reasoning setting. Each choice keeps its own identity, discovered image capability and observed context capacity. An unavailable model stays unavailable even when another model on the account works.
 
 The picker stores a reasoning level for each enabled Codex model. Astra and Sol offer Low through Ultra; Luna offers Low through Max. Medium is the default. Ada sends the selected level on each Codex turn. Other model routes keep their provider defaults.
 
 Enable the models/providers you want, select the default and deliberately choose overrides where offered. Ada never enables a new route simply because another fails. There is no preset spend cap on owner-triggered work. Automatic memory review uses the selected route in bounded batches; external autonomous work is disabled.
 
+The free default is OpenRouter's explicit `openrouter/free` router, shown as Free models. The unavailable Qwen 3.8 27B free selection migrates to it. OpenRouter chooses a compatible free model per request; Ada records the actual served identity when the response supplies it. This route has no fixed intelligence score or observed context capacity. Ada checks fresh zero-price metadata and sends zero-price ceilings without a paid fallback. A real Ada conversation completed at an observed $0 on 8 October; a completed memory-review batch on this free router remains unqualified. See the [free-route research](../research/openrouter-free-route-2026-10-08.md).
+
 ## Reading the picker
+
+Settings contains all provider connections in one place, regardless of the selected model. OpenRouter and OpenCode/Zen accept API keys; Codex shows its sign-in requirement; Serper supplies web search. Local server settings are in the same tab. Saving a key does not enable a model route or change your selected model. Failed saves keep the entered key for retry, and stored secrets are never displayed.
+
+Environment setup in Settings shows `OPENROUTER_API_KEY`, `OPENCODE_API_KEY` and `SERPER_API_KEY`. Saved keys take precedence over these environment values. Set variables on the PC running Ada's server and restart the server to pick them up. Codex needs a supported account signed in through its app or CLI on that PC. LM Studio needs a loaded model and a running loopback server. Opening Settings does not make an inference request.
 
 Rows show maker/provider icons, name, intelligence evidence and prices. Paid prices use input/output amounts per million tokens. Free, local, subscription, stale and unknown states are distinct. Refresh model information deliberately with the refresh control. Opening the picker does not repeatedly refresh prices in the background.
 
@@ -53,7 +59,7 @@ This installs genuine `opencode-ai@1.18.33` under `%LOCALAPPDATA%/Ada/tools/open
 
 ## Configure a local model
 
-Start LM Studio's local server on the PC running Ada's server. In the model picker, open Local server and enter `http://127.0.0.1:1234/v1`. Ada discovers models when the local form opens; **Find models** refreshes that list. Choose the returned model or loaded alias, set an output limit below its loaded context, then save. Ada accepts HTTP loopback endpoints at `127.0.0.1` or `[::1]`; a remote desktop interface still connects to the model on its Ada server host. The route does not use OpenCode or require a provider API key.
+Start LM Studio's local server on the PC running Ada's server. In the model picker's Settings tab, find Local server and enter `http://127.0.0.1:1234/v1`. Ada discovers models when that tab opens; **Find models** refreshes the list. Choose the returned model or loaded alias, set an output limit below its loaded context, then save. Ada accepts HTTP loopback endpoints at `127.0.0.1` or `[::1]`; a remote desktop interface still connects to the model on its Ada server host. The route does not use OpenCode or require a provider API key.
 
 Load the model in LM Studio before inference. When LM Studio reports the loaded context, Ada displays that value read-only and uses it for budgeting. Its advertised maximum is not the loaded window. Reload the model in LM Studio to change that window. Unloaded models and runtimes without loaded metadata retain the manual context field. Ada never reduces your maximum output setting automatically; lower it explicitly if a smaller loaded window cannot fit it.
 

@@ -1,3 +1,4 @@
+import { currentStorageSchema, minimumCheckpointStorageSchema } from '../../../packages/protocol/src/storage-schema.ts';
 import Database from 'better-sqlite3';
 import * as vector from 'sqlite-vec';
 import { createHash, randomUUID } from 'node:crypto';
@@ -41,7 +42,7 @@ function databaseContents(path: string) {
     const foreignKeys = db.pragma('foreign_key_check') as unknown[];
     if (db.pragma('integrity_check', { simple: true }) !== 'ok' || foreignKeys.length) throw new Error('The checkpoint database failed integrity checks.');
     const schema = Number(db.pragma('user_version', { simple: true }));
-    if (schema < 11 || schema > 19) throw new Error('The checkpoint schema requires a different Ada version.');
+    if (schema < minimumCheckpointStorageSchema || schema > currentStorageSchema) throw new Error('The checkpoint schema requires a different Ada version.');
     const imports = schema >= 12 ? "SELECT asset_hash FROM source_import WHERE source_path<>''" : 'SELECT asset_hash FROM source_import';
     const assets = db.prepare(`SELECT hash,bytes FROM managed_asset WHERE hash IN (
       SELECT hash FROM knowledge_asset UNION ${imports}

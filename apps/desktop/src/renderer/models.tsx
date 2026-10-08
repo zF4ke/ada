@@ -1,21 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { allModelChoices as modelChoices, localChoice, isCodexModel, isLocalModel, codexEffortsFor, type CodexEffort, type ModelAttempt, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { allModelChoices as modelChoices, cliChoice, localChoice, isCodexModel, isLocalModel, codexEffortsFor, type CodexEffort, type ModelAttempt, type ModelState } from '../../../../packages/protocol/src/models.ts';
 import { Icon, InlineNotice } from './design-system/components.tsx';
 import { ModelBrandIcon } from './design-system/brand-icon.tsx';
 import { EmbeddingSettings } from './embedding-settings.tsx';
 import { Panel } from './design-system/panel.tsx';
 import { SelectField } from './design-system/select.tsx';
 import { selectModelRoute } from './model-selection.ts';
-import { WebSearchSettings } from './web-search-settings.tsx';
 import './models.css';
 
 import { ModelPanelTabs, type ModelPanelView } from './model-panel-tabs.tsx';
 import { ModelList } from './model-list.tsx';
-import { ModelConnection } from './model-connection.tsx';
+import { ModelConnections } from './model-connection.tsx';
 import { ModelShortcut } from './model-shortcut.tsx';
 import { LocalModelSettings } from './local-model-settings.tsx';
-import { onModelSettingsChanged } from './model-settings-events.ts';
+import { onModelSettingsChanged, onOpenModelSettings } from './model-settings-events.ts';
+import { ModelTestResult } from './model-test-result.tsx';
 
 export function ModelPicker({ connected, onOpenChange, trailing, closeRevision = 0, shortcut }: { closeRevision?: number; connected: boolean; onOpenChange(open: boolean): void; trailing?: ReactNode; shortcut?: string }) {
   const [view, setView] = useState<ModelPanelView>('models');
@@ -62,6 +62,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
     return () => { alive = false; clearTimeout(timer); unsubscribe(); refreshModels.current = undefined; };
   }, [connected]);
   useEffect(() => { toggle(false); }, [closeRevision]);
+  useEffect(() => onOpenModelSettings(() => { changeView('settings'); toggle(true); }), []);
   useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = tabScroll.current[view]; }, [view, open]);
   useEffect(() => {
     if (!open) return;
@@ -106,7 +107,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
   }
   async function select(id: string) {
     if (!state || busy) return;
-    if (isLocalModel(id) && !state.configuration.local) { setLocalSetup(true); return; }
+    if (isLocalModel(id) && !state.configuration.local) { setLocalSetup(true); changeView('settings'); return; }
     setLocalSetup(false);
     await action(async () => {
       const result = await selectModelRoute(state, id, () => window.ada.models(true), configuration => window.ada.configureModels(configuration));
@@ -124,22 +125,23 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       <div className="model-panel-scroll" ref={scroll}><div className="model-panel-content">
       <motion.div initial={false} animate={tabAnimation('models')} transition={tabTransition} role="tabpanel" id="model-panel-models" aria-labelledby="model-tab-models" hidden={view !== 'models'}>
       <ModelList state={state} busy={busy} select={id => void select(id)} />
+      {selected === 'openrouter/free' && <p className="model-router-detail setting-detail">OpenRouter chooses an available free model. Tool support and zero pricing are checked.</p>}
       {isCodex && state && <div className="model-setting"><SelectField label="Reasoning" icon="spark" value={selectedRoute?.effort ?? 'medium'} disabled={busy}
         options={codexEffortsFor(selected).map(value => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1), icon: 'spark' as const }))}
         onChange={value => void action(async () => setState(await window.ada.configureModels({ ...state.configuration,
           routes: state.configuration.routes.map(route => route.model === selected ? { ...route, effort: value as CodexEffort } : route) })))} /></div>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
-      <div hidden={!isLocal && !localSetup}>{state && <LocalModelSettings key={JSON.stringify([state.configuration.local, state.configuration.localModels])} state={state} busy={busy} visible={isLocal || localSetup} refresh={baseUrl => window.ada.localModels(baseUrl)}
-        testing={attempt?.status === 'running'} test={() => void action(async () => setAttempt(await window.ada.testModel(localChoice.id)))}
-        save={configuration => void action(async () => { setState(await window.ada.configureModels(configuration)); setLocalSetup(false); })} />}</div>
-      <div hidden={isLocal || localSetup}>{state && <ModelConnection state={state} busy={busy} testing={attempt?.status === 'running'} setState={setState} action={action}
-        test={() => void action(async () => setAttempt(await window.ada.testModel(selected)))} />}</div>
-      {attempt && <div className="model-test-output model-test-result" role="status"><p>{attempt.text || attempt.error || (typeof attempt.continuation?.refusal === 'string' ? attempt.continuation.refusal : attempt.status === 'running' ? 'Connecting…' : 'No text returned.')}</p><small>{modelChoices.find(choice => choice.id === attempt.model)?.name} {attempt.status}{attempt.error && attempt.text ? `: ${attempt.error}` : ''} {isLocalModel(attempt.model) ? 'No API fee' : isCodexModel(attempt.model) ? 'Subscription' : attempt.usage.cost === null ? 'Cost unknown' : `$${attempt.usage.cost.toFixed(6)}`}</small>{attempt.status === 'running' && <button className="text-button" onClick={() => void window.ada.cancelModel(attempt.id)}><Icon name="stop" />Stop</button>}</div>}
+      {!isLocal && !localSetup && <div className="model-selected-actions"><button className="text-button" disabled={busy || attempt?.status === 'running' || selected === cliChoice.id && !state?.configuration.zenPolicy} onClick={() => void action(async () => setAttempt(await window.ada.testModel(selected)))}><Icon name="play" />Test selected model</button></div>}
+      <ModelTestResult attempt={attempt?.model === localChoice.id ? undefined : attempt} />
       </motion.div>
       <motion.div initial={false} animate={tabAnimation('settings')} transition={tabTransition} role="tabpanel" id="model-panel-settings" aria-labelledby="model-tab-settings" hidden={view !== 'settings'}>
+      {state && <ModelConnections state={state} busy={busy} setState={setState} action={action} />}
+      {state && <LocalModelSettings key={JSON.stringify([state.configuration.local, state.configuration.localModels])} state={state} busy={busy} visible={view === 'settings'} refresh={baseUrl => window.ada.localModels(baseUrl)}
+        result={<ModelTestResult attempt={attempt?.model === localChoice.id ? attempt : undefined} />}
+        testing={attempt?.status === 'running'} test={() => void action(async () => setAttempt(await window.ada.testModel(localChoice.id)))}
+        save={configuration => void action(async () => { setState(await window.ada.configureModels(configuration)); setLocalSetup(false); })} />}
       {state && <EmbeddingSettings configuration={state.configuration} metadata={state.embeddingMetadata} busy={busy}
         onChange={embedding => void action(async () => setState(await window.ada.configureModels({ ...state.configuration, embedding })))} />}
-      <WebSearchSettings />
       <ModelShortcut shortcut={shortcut} busy={busy} />
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
       </motion.div>

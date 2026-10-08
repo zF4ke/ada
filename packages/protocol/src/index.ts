@@ -29,7 +29,7 @@ export type Receipt = {
 export type InputAcceptedEvent = Receipt & { kind: 'input.accepted'; content: string; attachments?: Attachment[]; deleted?: true };
 export type ConversationEvent = InputAcceptedEvent | HandlingEvent | { sequence: number; kind: 'task.changed'; task: Task };
 export type Snapshot = { version: 1; sequence: number; messages: InputAcceptedEvent[]; tasks?: Task[]; handling?: Handling[]; deletedInputs?: string[]; history?: { olderCursor: number | null; pageSize: number; awayFromLatest?: boolean } };
-export type ConversationPageRequest = { limit: number; before?: number; excluded?: string[] };
+export type ConversationPageRequest = { limit: number; before?: number; excluded?: string[]; included?: string[] };
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
 export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number; host?: string };
 export type PendingInput = { command: InputCommand; error?: string };
@@ -89,6 +89,9 @@ export type DesktopBridge = {
   pasteFiles(): Promise<Attachment[]>;
   targetTask(id?: string): Promise<void>;
   retryInput(id: string): Promise<void>;
+  stopInput(id: string): Promise<void>;
+  conversationContext(): Promise<import('./conversation-context.ts').ConversationContext>;
+  dismissedConversation(before?: number): Promise<Snapshot>;
   inspectInput(id: string): Promise<InputKnowledge>;
   knowledgeNeighborhood(id: string, revision?: string, after?: number): Promise<KnowledgeNeighborhood>;
   knowledgeGraphSearch(query: string, kind?: string, after?: number): Promise<import('./knowledge.ts').KnowledgeGraphPage>;
@@ -98,7 +101,7 @@ export type DesktopBridge = {
   memoryInsights(after?: number): Promise<import('./memory-insights.ts').MemoryInsightPage>;
   dismissMemoryInsight(id: string): Promise<void>;
   memoryReviews(before?: number): Promise<import('./memory-reviews.ts').MemoryReviews>;
-  configureMemoryReviews(enabled: boolean): Promise<import('./memory-reviews.ts').MemoryReviews>;
+  configureMemoryReviews(configuration: boolean | import('./memory-reviews.ts').MemoryReviewConfiguration): Promise<import('./memory-reviews.ts').MemoryReviews>;
   schedules(before?: number, includeFinished?: boolean): Promise<import('./schedules.ts').SchedulePage>;
   controlSchedule(command: import('./schedules.ts').ScheduleControl): Promise<import('./schedules.ts').Schedule>;
   acknowledgeReminder(id: string): Promise<import('./schedules.ts').ScheduleOccurrence[]>;

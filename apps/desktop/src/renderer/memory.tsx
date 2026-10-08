@@ -1,14 +1,12 @@
 import { useEffect, useState } from 'react';
-import { type KnowledgeSummary, type KnowledgeRevision } from '../../../../packages/protocol/src/knowledge.ts';
-import { KnowledgeNeighborhoodView } from './knowledge-neighborhood.tsx';
+import { type KnowledgeSummary } from '../../../../packages/protocol/src/knowledge.ts';
 import { Icon, IconButton, InlineNotice, TextButton, type IconName } from './design-system/components.tsx';
 import { SelectField } from './design-system/select.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
 import { Imports } from './imports.tsx';
-import { KnowledgeHistory, RevisionContent } from './knowledge-history.tsx';
 import { AnimatePresence } from 'motion/react';
 import { Panel } from './design-system/panel.tsx';
-import { KnowledgeProcessing } from './knowledge-processing.tsx';
+import { MemoryInspection } from './memory-inspection.tsx';
 import { MemoryReviews } from './memory-reviews.tsx';
 import { KnowledgeExplorer } from './knowledge-explorer.tsx';
 import './memory.css';
@@ -43,10 +41,7 @@ export function Memory({ sequence, ready = true, connectionEpoch = 0 }: { sequen
         <Icon name={icons[record.kind]!} /><span><span className="memory-result-label">{record.label}</span><small>{kinds.find(item => item.value === record.kind)?.label}{record.status === 'superseded' ? ' / Superseded' : record.needsReview ? ' / Review pending' : ''}</small></span><Icon name="chevron" />
       </button>
       <AnimatePresence>{selected === record.recordId && <Panel key={record.recordId} className="memory-record-details">
-        <MemoryDetail id={record.recordId} revision={record.revisionId} ready={ready} connectionEpoch={connectionEpoch} />
-        <Disclosure title="Revision history"><KnowledgeHistory recordId={record.recordId} sequence={sequence} ready={ready} connectionEpoch={connectionEpoch} /></Disclosure>
-        <Disclosure title="Processing"><KnowledgeProcessing recordId={record.recordId} ready={ready} connectionEpoch={connectionEpoch} /></Disclosure>
-        <Disclosure title="Connections"><KnowledgeNeighborhoodView rootId={record.recordId} sequence={sequence} ready={ready} connectionEpoch={connectionEpoch} /></Disclosure>
+        <MemoryInspection id={record.recordId} revision={record.revisionId} sequence={sequence} ready={ready} connectionEpoch={connectionEpoch} />
       </Panel>}</AnimatePresence>
     </li>)}</ul>
     {Boolean(previous.length || value?.nextCursor !== null && value) && <nav className="memory-pagination" aria-label="Memory pages">
@@ -57,15 +52,4 @@ export function Memory({ sequence, ready = true, connectionEpoch = 0 }: { sequen
     <Disclosure title={<><Icon name="connections" />Explore connections</>}><KnowledgeExplorer sequence={sequence} ready={ready} connectionEpoch={connectionEpoch} /></Disclosure>
     <Disclosure title={<><Icon name="connections" />Memory review</>}><MemoryReviews ready={ready} connectionEpoch={connectionEpoch} /></Disclosure>
   </section>;
-}
-
-function MemoryDetail({ id, revision, ready, connectionEpoch }: { id: string; revision: string; ready: boolean; connectionEpoch: number }) {
-  const [record, setRecord] = useState<KnowledgeRevision>(), [error, setError] = useState<string>();
-  useEffect(() => {
-    let alive = true;
-    setError(undefined); if (!ready) return;
-    void window.ada.knowledgeRecord(id, revision).then(value => { if (alive) setRecord(value); }, () => { if (alive) setError('Could not load this record.'); });
-    return () => { alive = false; };
-  }, [id, revision, ready, connectionEpoch]);
-  return error ? <InlineNotice tone="danger">{error}</InlineNotice> : record ? <RevisionContent record={record} /> : ready ? <p role="status">Loading record…</p> : null;
 }

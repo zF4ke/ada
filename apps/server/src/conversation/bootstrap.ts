@@ -1,0 +1,59 @@
+import writing from '../../../../resources/prompts/writing.md';
+import instructions from '../../../../resources/prompts/conversation.md';
+import identity from '../../../../resources/prompts/identity.md';
+import { randomUUID } from 'node:crypto';
+import { attachmentContext } from './attachments.ts';
+import { interpretationTools } from './tools.ts';
+import { knowledgeForModel } from '../knowledge/presentation.ts';
+import type { ChatMessage } from '../models/request.ts';
+import type { Persistence } from '../persistence.ts';
+import type { ModelService } from '../models/service.ts';
+import type { SemanticIndex } from '../knowledge/indexer.ts';
+import type { SharedScreen } from '../work/shared-screen.ts';
+import type { InterpretationJob } from './store.ts';
+
+type Services = { persistence: Persistence; models: Pick<ModelService, 'state'>;
+  retrieval?: Pick<SemanticIndex, 'query'>; sharedScreen?: Pick<SharedScreen, 'state' | 'observe'> };
+
+/** Assemble retained context separately from interpretation scheduling and commits. */
+export async function conversationBootstrap({ persistence, models, retrieval, sharedScreen: screen }: Services,
+  job: InterpretationJob, signal: AbortSignal): Promise<NonNullable<InterpretationJob['request']>> {
+  const history = await persistence.interpretation('history', job.commandId);
+  const followUps = await persistence.interpretation('history', job.commandId, '', undefined, 'after');
+  const tasks = (await persistence.work('snapshot')).tasks.filter(task => task.purpose !== 'memory-review')
+    .map(({ id, goal, revision, intent, status, waitReason }) => ({ id, goal, revision, intent, status, waitReason }));
+  const holds = await persistence.interpretation('holds');
+  const memoryInsights = await persistence.insights('recent');
+  const source = await persistence.knowledge('input', job.commandId);
+  const query = { text: job.content, ...(job.targetId ? { taskId: job.targetId } : {}) };
+  const knowledge = await persistence.search('query', retrieval ? await retrieval.query(query, signal) : query);
+  const model = models.state().configuration.selected;
+  const presentedKnowledge = model === 'local/model' ? knowledge : knowledgeForModel(knowledge);
+  const sharedScreen = screen?.state() ?? null;
+  let sharedScreenFrame: Record<string, unknown> | null = null;
+  const visual: ChatMessage[] = [];
+  const attachments = await attachmentContext(source?.source.content.kind === 'source' ? source.source.content.attachments ?? [] : [],
+    Boolean(models.state().catalog.find(item => item.id === model && !item.error)?.modalities.includes('image')));
+  visual.push(...attachments.messages);
+  if (sharedScreen) {
+    const metadata = models.state().catalog.find(item => item.id === model);
+    if (!metadata?.modalities.includes('image') || metadata.error) sharedScreenFrame = { status: 'unsupported', reason: 'The selected model has no available image input.' };
+    else try {
+        const observed = await screen!.observe(signal, true);
+      if (observed.share.id !== sharedScreen.id) throw new Error('The shared source changed before capture.');
+      const { frame } = observed;
+      sharedScreenFrame = { status: 'attached', presentedAt: frame.presentedAt, width: frame.width, height: frame.height };
+      const frames = [...(frame.history ?? []), frame];
+      sharedScreenFrame.frames = frames.map((image, index) => ({ presentedAt: image.presentedAt, latest: index === frames.length - 1 }));
+      visual.push({ role: 'user', content: frames.flatMap((image, index) => [
+        { type: 'text' as const, text: JSON.stringify({ screenFrame: index + 1, presentedAt: image.presentedAt, latest: index === frames.length - 1 }) },
+        { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${image.jpeg}`, detail: 'high' as const } },
+      ]) });
+    } catch (error) {
+      signal.throwIfAborted();
+      sharedScreenFrame = { status: 'unavailable', reason: error instanceof Error ? error.message : 'A fresh screen frame was unavailable.' };
+    }
+  }
+  return { id: randomUUID(), model, sessionId: 'conversation-main', toolChoice: 'required',
+    messages: [{ role: 'system', content: `${instructions}\n${identity}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId, attachments: attachments.files }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen, sharedScreenFrame, memoryInsights, tasks, holds, history, followUps, knowledge: presentedKnowledge }) }, ...visual], tools: interpretationTools };
+}
