@@ -102,6 +102,20 @@ test('questions, semantic blocks and exhausted terminal batches do not resume on
   }
 });
 
+test('changing connectors recovers credential, billing and rate-limit blocks without granting more calls', async () => {
+  for (const code of ['credentials_unavailable', 'billing_review', 'rate_limited']) {
+    const f = await fixture();
+    try {
+      const claim = f.store.work.claim()!; releasedCall(f.store, claim, code);
+      f.store.work.advance(claim, 'waiting', { version: 1, stage: 'model', blocked: true, messages: [] }, 'The current route is blocked.');
+      assert.deepEqual(f.store.work.followReviewModel('local/model'), [], 'The same blocked route must not retry automatically.');
+      const task = f.store.work.followReviewModel('openrouter/free')[0]!;
+      assert.equal(task.status, 'ready'); assert.equal(task.model, 'openrouter/free');
+      assert.deepEqual(f.store.work.reviewBudget(task.id), { used: 1, limit: 16 });
+    } finally { await f.close(); }
+  }
+});
+
 test('persisted selection atomically blocks stale review admission and dispatch but allows settlement', async () => {
   const f = await fixture();
   try {

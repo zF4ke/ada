@@ -19,3 +19,5 @@ Keep reusable model instructions in `resources/prompts/*.md` and import them as 
 ### Local model testing
 
 Use fake servers for local-model protocol tests and read-only inventory for hardware inspection. Never load local models or start real local inference automatically, including tests, UI checks and background qualification. The owner loads models manually in LM Studio. Do not enable or bypass just-in-time loading to make a check pass.
+
+Read inventory through `GET /api/v1/models` only while the owner's server is already running. Avoid `lms ps` for inspection because it can start LM Studio's daemon. An unavailable server stays unavailable during checks.

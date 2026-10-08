@@ -6,7 +6,7 @@ import type { Task } from '../../../../packages/protocol/src/work.ts';
 export const reviewRoutePolicy = { retainedOperationLimit: 32 } as const;
 
 const routeFailures = new Set(['model_disabled', 'model_unavailable', 'route_unavailable', 'metadata_unavailable', 'price_changed',
-  'authentication', 'eligibility', 'capability_unavailable', 'credit_exhausted', 'unsupported_route', 'provider_error',
+  'authentication', 'credentials_unavailable', 'billing_review', 'rate_limited', 'eligibility', 'capability_unavailable', 'credit_exhausted', 'unsupported_route', 'provider_error',
   'connection_lost', 'incomplete_stream', 'local_unavailable', 'local_model_unloaded', 'local_loading_forbidden', 'not_configured', 'codex_disconnected', 'input_limit', 'output_limit', 'continuation_mismatch']);
 
 export type ReviewRouteBinding = { model: string; local?: Pick<LocalModelConfiguration, 'baseUrl' | 'model'> };
