@@ -23,9 +23,9 @@ export async function verifiedDownload(spec, target, retained = [], download = f
     if (bytes && valid(bytes)) return path === target ? bytes : publish(bytes);
   }
   const response = await download(spec.url, { signal: AbortSignal.timeout(60_000) });
-  if (!response.ok) throw new Error(`Git download failed: HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`Build tool download failed: HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
-  if (!valid(bytes)) throw new Error('Git download differs from the official release digest.');
+  if (!valid(bytes)) throw new Error('Build tool download differs from the official release digest.');
   return publish(bytes);
 }
 

@@ -3,6 +3,7 @@ import { join, resolve, relative, dirname, basename } from 'node:path';
 import { createRequire } from 'node:module';
 import { rcedit } from 'rcedit';
 import { bundleDevelopment } from './bundle-development.mjs';
+import { bundleSearch } from './bundle-search.mjs';
 
 if (process.platform !== 'win32' || process.arch !== 'x64' || process.version !== 'v24.21.0') {
   throw new Error('Package with the verified Windows x64 Node 24.21.0 runtime.');
@@ -45,6 +46,7 @@ await mkdir(join(appDirectory, 'licenses'), { recursive: true });
 await copyFile('apps/desktop/src/renderer/design-system/brands/LICENSE', join(appDirectory, 'licenses/lobe-icons.txt'));
 await cp('dist/server', join(root, 'resources/server'), { recursive: true, filter: runtimeFiles });
 await copyFile(process.execPath, join(root, 'resources/server/node.exe'));
+await bundleSearch(join(root, 'resources/server'));
 const copied = new Set();
 async function copyDependency(name) {
   if (copied.has(name)) return;

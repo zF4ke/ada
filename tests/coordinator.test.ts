@@ -37,15 +37,51 @@ async function fixture(respond: (request: Invocation, signal?: AbortSignal) => P
   const models = { async invoke(raw: unknown, signal?: AbortSignal) { const request = raw as Invocation; const result = await respond(request, signal); attempts.set(request.id, result); return result; },
     async attempt(id: string) { return attempts.get(id); }, cancel() {}, async contextWindow() { return contextWindow; },
     ...(contextLimits ? { async contextLimits() { return contextLimits; } } : {}) };
-  const work = new WorkCoordinator(persistence, models, new LocalTools(directory, new WindowsProcess(resolve('dist/server/AdaJob.exe')), browsers), 4, retryDelay);
+  const tools = new LocalTools(directory, new WindowsProcess(resolve('dist/server/AdaJob.exe')), browsers);
+  const work = new WorkCoordinator(persistence, models, tools, 4, retryDelay);
   work.on('fault', error => faults.push(error)); await work.initialize();
-  return { directory, persistence, work, faults, async close() {
+  return { directory, persistence, work, tools, faults, async close() {
     await work.close(); await persistence.close();
     assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada coordinator '));
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   } };
 }
 const start = (goal: string): TaskCommand => ({ commandId: randomUUID(), kind: 'start', taskId: randomUUID(), goal, model: 'fixture' });
+
+test('idle maintenance receives completed tasks and authorizes only released completed work', async () => {
+  const f = await fixture(async request => response(request, [proposal('finish_task', { summary: 'Finished', files: [], evidence: [] })]));
+  try {
+    let inspected = false;
+    f.tools.cleanupChanges = async (tasks, authorize) => {
+      const completed = tasks.find(task => task.status === 'completed');
+      if (completed) {
+        assert.equal(await authorize(completed.id), true);
+        assert.equal(await authorize(randomUUID()), false);
+        inspected = true;
+      }
+      return { removed: [], skipped: [], errors: [] };
+    };
+    await f.work.command(start('Complete the fixture without external effects.'));
+    await until(async () => inspected);
+  } finally { await f.close(); }
+});
+
+for (const boundary of ['suspend', 'close'] as const) test(`${boundary} waits for idle cleanup to release its persistence use`, async () => {
+  const f = await fixture(async request => response(request, []));
+  let release!: () => void;
+  try {
+    let entered = false, completed = false;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    f.tools.cleanupChanges = async () => { entered = true; await pending; return { removed: [], skipped: [], errors: [] }; };
+    await f.work.refresh();
+    await until(async () => entered);
+    const stop = f.work[boundary]().then(() => { completed = true; });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(completed, false);
+    release(); await stop;
+    assert.equal(completed, true);
+  } finally { release?.(); await f.close(); }
+});
 
 test('invalid completion evidence returns bounded usable operation IDs without another history scan', async () => {
   let phase = 0, observed = '';

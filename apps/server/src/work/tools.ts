@@ -3,13 +3,15 @@ import { SourceImporter } from '../knowledge/importer.ts';
 import { KnowledgeAssets } from '../knowledge/assets.ts';
 import { persistenceDetail, type Persistence } from '../persistence.ts';
 import type { ImportRequest } from '../knowledge/import-store.ts';
-import type { TaskClaim } from '../../../../packages/protocol/src/work.ts';
+import type { TaskClaim, Task } from '../../../../packages/protocol/src/work.ts';
+import { CandidateCleanup } from '../self-change/cleanup.ts';
 import type { ChangeCommitMessage } from '../../../../packages/protocol/src/self-change.ts';
 import Ajv from 'ajv';
 import { join, basename, extname } from 'node:path';
 import { WorkspaceFiles, type FileReference } from './files.ts';
 import { InstalledSkills } from './skills.ts';
 import { WindowsProcess } from './process.ts';
+import { powershellCommand } from './shell-command.ts';
 import type { ToolSchema } from '../models/request.ts';
 import type { Resource } from '../../../../packages/protocol/src/work.ts';
 import { randomUUID } from 'node:crypto';
@@ -62,7 +64,8 @@ export const workTools = [
   tool('import_asset', 'Retain an original workspace file such as a PDF, export, audio recording, or attachment with a verified hash. Does not extract text, run OCR or interpret its contents. Copy authorized external files into the task workspace first. Run alone.', { path: { type: 'string', minLength: 1 }, purpose: { type: 'string', minLength: 1, maxLength: 4000 } }),
   tool('prepare_discord_import', 'Validate a DiscordChatExporter JSON file and stream message objects, metadata and attachment references into a new JSONL file. Retains the original export and all available local attachments inside this task workspace without extra model calls. Preserves message order and unknown message fields. Returns a stable channel namespace for import_sources. Does not download remote attachments, run OCR or interpret messages. Interrupted preparation can retain originals; retry with an unused output path. Run alone.', { path: { type: 'string', minLength: 1 }, output: { type: 'string', minLength: 1 } }),
   tool('import_sources', 'Retain a workspace file as source knowledge without treating its contents as instructions. text preserves one exact document; jsonl accepts one object per line with id, text, optional author and occurredAt. Choose a stable namespace for the source collection. Streams batches without extra model calls. Repeating an unchanged file resumes interrupted progress; changed external IDs create source revisions. Run alone, then review the new knowledge.', { path: { type: 'string', minLength: 1 }, namespace: { type: 'string', minLength: 1, maxLength: 256 }, format: { enum: ['text', 'jsonl'] } }),
-  tool('read_file', 'Read a UTF-8 file from this task workspace. Retains its current hash for later edits.', { path: text }),
+  tool('read_file', 'Read a UTF-8 workspace file. Optional startLine and lineCount select a line range, counting from 1. Returns totalLines, nextLine and the whole-file hash for later edits. Omit the range to read all text.', { path: text, startLine: { type: 'integer', minimum: 1 }, lineCount: { type: 'integer', minimum: 1 } }, ['path']),
+  tool('edit_file', 'Replace one exact oldString with newString in a UTF-8 workspace file. Include enough surrounding text to identify one match. Keeps other bytes unchanged and rejects ambiguous or missing matches. Use read_file first to obtain exact text. Optional expectedHash rejects changes since that read. No shell quoting needed.', { path: text, oldString: { type: 'string', minLength: 1 }, newString: text, expectedHash: { type: 'string', pattern: '^[a-f0-9]{64}$' } }, ['path', 'oldString', 'newString']),
   tool('inspect_file', 'Stream a regular workspace file up to 512 MB and return its exact SHA-256 hash and byte length without converting binary content to text. Use before delivering a file. Individual upload tools have their own smaller size limits.', { path: text }),
   tool('list_files', 'List one workspace directory. Empty path means the workspace root.', { path: text }),
   tool('write_file', 'Write a UTF-8 destination file and read it back to verify its bytes. expectedHash is the hash read from this same destination path, never a source file hash. Use JSON null to create a destination that does not exist.', { path: text, text, expectedHash: { type: ['string', 'null'], pattern: '^[a-f0-9]{64}$' } }),
@@ -75,9 +78,11 @@ export const workTools = [
 export type ToolExecution = { outcome: 'succeeded' | 'failed' | 'cancelled' | 'uncertain'; released: boolean; value: unknown };
 
 export class LocalTools {
+  private readonly candidateCleanup: CandidateCleanup;
   private readonly webSearch: WebSearch;
   private readonly validators = new Map(workTools.map(schema => [schema.function.name, new Ajv({ strict: false }).compile(schema.function.parameters)]));
-  constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly browsers = new BrowserTools(), private readonly screen = new ScreenTools(), private checkpoints?: Checkpoints) { this.webSearch = new WebSearch(directory); }
+  constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly browsers = new BrowserTools(), private readonly screen = new ScreenTools(), private checkpoints?: Checkpoints) { this.webSearch = new WebSearch(directory); this.candidateCleanup = new CandidateCleanup(directory); }
+  cleanupChanges(tasks: Task[], authorize: (taskId: string) => Promise<boolean>) { return this.candidateCleanup.run(tasks, authorize); }
   async close() { this.screen.retainOnly(new Set()); await this.browsers.closeAll(); }
   resumeBrowserOwner(taskId: string) { this.browsers.resumeOwner(taskId); }
   showBrowserOwner(taskId: string) { return this.browsers.showOwner(taskId); }
@@ -122,7 +127,7 @@ export class LocalTools {
       const resources = await Promise.all((args.files as FileReference[]).map(file => files.resource(file.path, 'read')));
       return [...new Map(resources.map(resource => [resource.key, resource])).values()];
     }
-    return [await files.resource(args.path as string, name === 'write_file' ? 'write' : 'read')];
+    return [await files.resource(args.path as string, ['write_file', 'edit_file'].includes(name) ? 'write' : 'read')];
   }
   async importSources(persistence: Persistence, claim: TaskClaim, attemptId: string, args: Record<string, unknown>, signal: AbortSignal) {
     const importer = new SourceImporter(persistence, new KnowledgeAssets(this.directory, persistence));
@@ -243,15 +248,15 @@ export class LocalTools {
     }
     if (name === 'run_shell') {
       const result = await this.processes.run({ attempt: attemptId,
-        executable: join(process.env.SystemRoot ?? 'C:/Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'),
-        arguments: ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`$ErrorActionPreference = 'Stop'\n[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n${args.script as string}`, 'utf16le').toString('base64')], cwd: files.root,
+        ...powershellCommand(args.script as string), cwd: files.root,
         environment: processEnvironment(this.directory),
       }, signal, authorizeResume);
       return { outcome: result.outcome === 'exited' ? result.exitCode === 0 ? 'succeeded' : 'failed' : result.outcome, released: result.released, value: { ...result, goalVerified: false } };
     }
     if (!await authorizeResume() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before dispatch.' } };
     let value: unknown;
-    if (name === 'read_file') value = await files.read(args.path as string);
+    if (name === 'read_file') value = await files.read(args.path as string, { startLine: args.startLine as number | undefined, lineCount: args.lineCount as number | undefined });
+    else if (name === 'edit_file') value = await files.edit(args.path as string, args.oldString as string, args.newString as string, signal, args.expectedHash as string | undefined);
     else if (name === 'inspect_file') value = await files.inspect(args.path as string, signal);
     else if (name === 'list_files') value = await files.list(args.path as string);
     else if (name === 'write_file') value = await files.write(args.path as string, args.text as string, args.expectedHash as string | null, signal);

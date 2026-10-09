@@ -402,14 +402,14 @@ export class WorkStore {
       FROM operation o JOIN operation_attempt a USING(operation_id)
       WHERE o.task_id=? AND o.adapter IN ('model','prepare_self_change','evaluate_self_change',
         'stage_self_change','request_runtime_change','finish_task','ask_owner','delegate_task',
-        'write_file','screen_observe','inspect_image','report_task_progress')
+        'write_file','edit_file','screen_observe','inspect_image','report_task_progress')
       AND a.attempt_number=(SELECT max(attempt_number) FROM operation_attempt WHERE operation_id=o.operation_id)
       ORDER BY o.rowid DESC LIMIT 80`).all(taskId) as { adapter: string; outcome: string; at: string; retryAt: string | null; text: string | null }[];
     const labels: Record<string, string> = {
       prepare_self_change: 'Prepared an app change', evaluate_self_change: 'Checked the app change',
       stage_self_change: 'Packaged the app change', request_runtime_change: 'Applied the app change',
       finish_task: 'Finished the task', ask_owner: 'Asked for your input', delegate_task: 'Started a subtask',
-      write_file: 'Edited a file', screen_observe: 'Inspected the shared screen', inspect_image: 'Inspected an image',
+      write_file: 'Edited a file', edit_file: 'Edited a file', screen_observe: 'Inspected the shared screen', inspect_image: 'Inspected an image',
     };
     const items: import('../../../../packages/protocol/src/work.ts').TaskProgress = [], narratives: string[] = [];
     const hasMilestones = rows.some(row => row.outcome === 'succeeded' && Boolean(labels[row.adapter]));

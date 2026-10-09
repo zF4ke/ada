@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { link, lstat, mkdir, open, readdir, readFile, realpath, rename, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Resource } from '../../../../packages/protocol/src/work.ts';
+import { replaceFileText, selectFileLines, type FileLineRange } from './file-edit.ts';
 
 export type FileReference = { path: string; hash: string; bytes: number };
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -27,12 +28,18 @@ export class WorkspaceFiles {
     const path = await this.path(name, true);
     return { key: `local/fs/${path.replaceAll('\\', '/').toLowerCase().replace(/\/$/, '')}`, mode };
   }
-  async read(name: string) {
+  async read(name: string, range?: FileLineRange) {
     const path = await this.path(name), stat = await lstat(path);
     if (!stat.isFile()) throw new Error('This path is not a file.');
     if (stat.size > 4_000_000) throw new Error('This file needs a chunked reader.');
     const bytes = await readFile(path);
-    return { path: name, hash: digest(bytes), bytes: bytes.length, text: new TextDecoder('utf8', { fatal: true }).decode(bytes) };
+    return { path: name, hash: digest(bytes), bytes: bytes.length, ...selectFileLines(new TextDecoder('utf8', { fatal: true }).decode(bytes), range) };
+  }
+  async edit(name: string, oldString: string, newString: string, signal: AbortSignal, expectedHash?: string): Promise<FileReference> {
+    signal.throwIfAborted();
+    const current = await this.read(name);
+    if (expectedHash !== undefined && expectedHash !== current.hash) throw new Error('The file changed. Read its current contents before editing.');
+    return this.write(name, replaceFileText(current.text, oldString, newString), current.hash, signal);
   }
   private async bytes(name: string, signal?: AbortSignal) {
     signal?.throwIfAborted();

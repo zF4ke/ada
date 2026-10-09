@@ -5,6 +5,7 @@ import { boundedModelToolResult } from '../knowledge/model-preview.ts';
 import { modelOutputReserve, type ModelContextLimits } from '../models/context-limits.ts';
 import { modelRepairPolicy } from '../models/repair-policy.ts';
 import { contextPressure } from './context.ts';
+import { omittedTaskReceipt, projectTaskHistory } from './history-projection.ts';
 
 type Request = { messages: ChatMessage[]; tools: ToolSchema[]; generation?: { maxOutputTokens?: number } };
 export type TaskContextPlan<T> = { compact: false; request: T } | { compact: true };
@@ -24,23 +25,12 @@ export function planTaskContext<T extends Request>(request: T, limits: ModelCont
 const policy = {
   // A quarter of remaining input is enough for one preview while leaving other receipts room.
   maximumPreviewFraction: 0.25,
-  maximumReceiptStringCharacters: 256,
 } as const;
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 const object = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 function payload(message: ChatMessage) {
   if (typeof message.content !== 'string') return undefined;
   try { return object(JSON.parse(message.content)); } catch { return undefined; }
-}
-function omittedReceipt(value: Record<string, unknown>) {
-  if (typeof value.operationId !== 'string') return undefined;
-  const result = object(value.result), summary: Record<string, unknown> = {};
-  for (const key of ['path', 'hash', 'bytes', 'exitCode', 'truncated']) {
-    const item = result?.[key];
-    if (typeof item === 'number' || typeof item === 'boolean' || typeof item === 'string' && item.length <= policy.maximumReceiptStringCharacters) summary[key] = item;
-  }
-  return { operationId: value.operationId, outcome: value.outcome, result: summary, resultOmitted: true,
-    originalBytes: bytes(value), retrieval: { tool: 'read_task_history', operationId: value.operationId, offset: 0 } };
 }
 
 function knowledgeReferences(value: unknown) {
@@ -64,6 +54,7 @@ function knowledgeReferences(value: unknown) {
 /** Keep native call groups and durable evidence exact; project only model-facing results. */
 export function fitTaskContext<T extends Request>(request: T, limits: ModelContextLimits | undefined, fraction = 1, messageRatio?: number,
   preferredInputTokens?: number): T {
+  request = projectTaskHistory(request);
   const recoveringUnknownCapacity = !limits?.contextLength && !preferredInputTokens && fraction < 1;
   if (!limits?.contextLength && !preferredInputTokens && !recoveringUnknownCapacity) return request;
   const contextLength = limits?.contextLength ?? Number.POSITIVE_INFINITY;
@@ -82,7 +73,7 @@ export function fitTaskContext<T extends Request>(request: T, limits: ModelConte
   const skeleton = request.messages.map((message, i) => {
     const value = parsed[i];
     if (!value) return message;
-    const receipt = message.role === 'tool' && omittedReceipt(value);
+    const receipt = message.role === 'tool' && omittedTaskReceipt(value);
     if (receipt) return { ...message, content: JSON.stringify(receipt) };
     if (message.role === 'tool' && message.tool_call_id && bytes(value) > budget * policy.maximumPreviewFraction) {
       const name = calls.get(message.tool_call_id);

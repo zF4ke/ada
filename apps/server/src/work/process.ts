@@ -11,9 +11,14 @@ export type ProcessOutcome = {
 };
 type JobEvent = { kind: string; channel?: string; data?: string; exitCode?: number; cancelled?: boolean; released?: boolean; activeProcesses?: number; message?: string };
 
-export function processEnvironment(directory?: string): Record<string, string> {
+export function processEnvironment(directory?: string, runtimeDirectory = __dirname): Record<string, string> {
   const allowed = new Set(['systemroot', 'windir', 'systemdrive', 'comspec', 'path', 'pathext', 'temp', 'tmp', 'userprofile', 'appdata', 'localappdata', 'programfiles', 'programfiles(x86)', 'programdata']);
   const environment = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => allowed.has(entry[0].toLowerCase()) && typeof entry[1] === 'string'));
+  const searchTools = join(runtimeDirectory, 'tools', 'ripgrep');
+  if (existsSync(join(searchTools, 'rg.exe'))) {
+    const key = Object.keys(environment).find(key => key.toLowerCase() === 'path') ?? 'PATH';
+    environment[key] = [searchTools, environment[key] ?? ''].join(delimiter);
+  }
   if (directory) {
     environment.ADA_DATA_DIR = resolve(directory);
     const tools = join(directory, 'development', 'toolchain');

@@ -35,6 +35,7 @@ import { waitForModelAttempt } from '../models/wait.ts';
 import { rejectedToolFeedback } from '../models/tool-feedback.ts';
 import { CompletionEvidenceError, validateCompletionEvidence } from './completion-evidence.ts';
 import { memoryReviewContextPolicy } from '../models/context-budget.ts';
+import { candidateCleanupPolicy } from '../self-change/cleanup.ts';
 
 type Continuation = {
   reviewRoute?: ReviewRouteBinding;
@@ -83,9 +84,15 @@ export class WorkCoordinator extends EventEmitter {
   private reviewModelChange?: Promise<void>;
   private reviewModelDirty = false;
   private failure?: Error;
+  private cleanup?: Promise<void>;
+  private readonly cleanupTimer: ReturnType<typeof setInterval>;
   constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly tools: LocalTools,
     private readonly concurrency = 4, private readonly retryDelay = (number: number) => connectionRetryDelay(number) + Math.floor(Math.random() * modelRetryPolicy.taskJitterMs),
-    private readonly retrieval?: Pick<SemanticIndex, 'query'>, private readonly images?: ImageInspector) { super(); }
+    private readonly retrieval?: Pick<SemanticIndex, 'query'>, private readonly images?: ImageInspector) {
+    super();
+    this.cleanupTimer = setInterval(() => this.cleanCompletedChanges(), candidateCleanupPolicy.intervalMs);
+    this.cleanupTimer.unref();
+  }
 
   async initialize() {
     await this.persistence.work('recover');
@@ -237,7 +244,7 @@ export class WorkCoordinator extends EventEmitter {
     if (this.pumping) return;
     this.pumping = true;
     void this.pump().catch(error => { this.failure = error instanceof Error ? error : new Error('Task scheduling failed.'); this.emit('fault', this.failure); })
-      .finally(() => { this.pumping = false; if (this.dirty && !this.closed && !this.failure) this.kick(); });
+      .finally(() => { this.pumping = false; if (this.dirty && !this.closed && !this.failure) this.kick(); else this.cleanCompletedChanges(); });
   }
   private async pump() {
     while (this.dirty && !this.closed && !this.suspended && !this.reviewModelChange) {
@@ -731,6 +738,20 @@ export class WorkCoordinator extends EventEmitter {
     const tasks = await this.persistence.work('schedulingTasks');
     await this.tools.retainBrowsers(new Set(tasks.filter(task => task.intent === 'run' && !['completed', 'failed', 'stopped'].includes(task.status)).map(task => task.id)));
   }
+  private cleanCompletedChanges() {
+    if (this.closed || this.suspended || this.pumping || this.active.size || this.cleanup || !this.tools.cleanupChanges) return;
+    this.cleanup = (async () => {
+      const snapshot = await this.persistence.work('snapshot');
+      await this.tools.cleanupChanges(snapshot.tasks, async id => {
+        if (this.closed || this.suspended || this.active.size) return false;
+        const task = await this.persistence.work('task', id);
+        if (!task || !(task.status === 'completed' || task.status === 'stopped' && task.intent === 'stop') || task.generation) return false;
+        const attempts = await this.persistence.work('attempts', id);
+        const current = await this.persistence.work('task', id);
+        return current?.revision === task.revision && !this.closed && !this.suspended && !this.active.size && attempts.every(attempt => attempt.released);
+      });
+    })().catch(() => { /* Cleanup failure must not interrupt task scheduling. */ }).finally(() => { this.cleanup = undefined; });
+  }
   private async wakeChildren() {
     const tasks = await this.persistence.work('schedulingTasks');
     for (const task of tasks) if (task.joinChildren) {
@@ -743,6 +764,7 @@ export class WorkCoordinator extends EventEmitter {
   /** Finish current steps without starting another. Owner controls remain writable. */
   async suspend() {
     this.suspended = true;
+    await this.cleanup;
     while (this.pumping) await delay(5);
     await Promise.all([...this.active.values()].map(entry => entry.done));
     await this.reviewModelChange;
@@ -751,11 +773,13 @@ export class WorkCoordinator extends EventEmitter {
   resumeScheduling() { this.suspended = false; this.kick(); }
   async close() {
     this.closed = true;
+    clearInterval(this.cleanupTimer);
     for (const entry of this.active.values()) entry.abort.abort();
     // A claim already being fetched is allowed to return, then gets an aborted worker.
     while (this.pumping) await delay(5);
     await Promise.allSettled([...this.active.values()].map(entry => entry.done));
     if (this.reviewModelChange) await Promise.allSettled([this.reviewModelChange]);
+    await this.cleanup;
     await this.tools.close();
   }
 }
