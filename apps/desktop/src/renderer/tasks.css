@@ -32,3 +32,10 @@
 @media (max-width: 520px) { .task-row .disclosure-trigger { gap: var(--space-2); } .task-status { max-width: 92px; overflow: hidden; text-overflow: ellipsis; } }
 @media (prefers-reduced-motion: reduce) { .task-row .disclosure-trigger > .ui-icon:last-child { transition: none; } }
 .task-elapsed { color: var(--text-muted); font-size: var(--text-status-size); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.task-controls .icon-button, .task-detail > .icon-button { background: var(--surface-field); border-color: var(--border-divider); }
+.task-controls .icon-button:hover:enabled, .task-detail > .icon-button:hover:enabled { background: var(--control-hover); border-color: var(--selection-border); color: var(--text-link); }
+.task-detail > .disclosure { margin-top: var(--space-2); }
+.task-detail > .disclosure > .disclosure-trigger { background: var(--surface-field); border: 1px solid var(--border-divider); color: var(--text-muted); }
+.task-detail > .disclosure > .disclosure-trigger:hover { background: var(--control-hover); border-color: var(--selection-border); color: var(--text-link); }
+.task-controls .icon-button:disabled { background: var(--control-disabled); border-color: var(--control-disabled-border); }
