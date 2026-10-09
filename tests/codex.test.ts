@@ -5,7 +5,7 @@ import { join, resolve, dirname, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { CodexClient, CodexRpcError, record, resolveCodexCommand } from '../apps/server/src/codex/client.ts';
 import { discoverCodex } from '../apps/server/src/codex/discovery.ts';
-import { CodexSession } from '../apps/server/src/codex/session.ts';
+import { CodexSession, codexToolNamespace } from '../apps/server/src/codex/session.ts';
 import { CodexProposals } from '../apps/server/src/codex/proposal.ts';
 import { CodexRoute } from '../apps/server/src/codex/route.ts';
 import { validateConfiguration } from '../apps/server/src/models/service.ts';
@@ -85,12 +85,16 @@ if(m.method==='turn/start') {
  send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}});
  send({method:'item/reasoning/textDelta',params:{threadId:'thread',turnId:'foreign-turn',delta:'stale private text'}});
  send({method:'item/reasoning/textDelta',params:{threadId:'thread',turnId:'turn',delta:'private text'}});
- send({id:1,method:'item/tool/call',params:{threadId:'thread',turnId:'foreign-turn',callId:'foreign',tool:'probe',arguments:{value:'no'}}});
- send({id:2,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'invalid',tool:'probe',arguments:{value:123}}});
- send({id:3,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'same',tool:'probe',arguments:{value:'yes'}}});
- send({id:4,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'same',tool:'probe',arguments:{value:'yes'}}});
+ send({id:1,method:'item/tool/call',params:{threadId:'thread',turnId:'foreign-turn',callId:'foreign',namespace:'${codexToolNamespace}',tool:'probe',arguments:{value:'no'}}});
+ send({id:2,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'invalid',namespace:'${codexToolNamespace}',tool:'probe',arguments:{value:123}}});
+ send({id:5,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'foreign-namespace',namespace:'unowned',tool:'probe',arguments:{value:'no'}}});
+ send({id:6,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'default-namespace',tool:'probe',arguments:{value:'no'}}});
+ send({id:3,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'same',namespace:'${codexToolNamespace}',tool:'probe',arguments:{value:'yes'}}});
+ send({id:4,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'same',namespace:'${codexToolNamespace}',tool:'probe',arguments:{value:'yes'}}});
 }
+if([5,6].includes(m.id) && m.error) global.unowned=(global.unowned||0)+1;
 if(m.id===4 && m.result) {
+ if(global.unowned!==2) process.exit(8);
  send({method:'item/agentMessage/delta',params:{threadId:'thread',turnId:'foreign-turn',itemId:'wrong',delta:'stale'}});
  send({method:'item/completed',params:{threadId:'thread',turnId:'turn',item:{type:'agentMessage',id:'answer',text:'done'}}});
  send({method:'thread/tokenUsage/updated',params:{threadId:'thread',turnId:'turn',tokenUsage:{total:{inputTokens:9,outputTokens:2,totalTokens:11},last:{inputTokens:4,outputTokens:1,totalTokens:5}}}});
@@ -149,16 +153,17 @@ if(m.method==='config/read') reply(m,{config:{}});
 if(m.method==='thread/start') reply(m,{thread:{id:'thread',ephemeral:m.params.ephemeral,path:null},model:'gpt-6-astra',modelProvider:'openai',sandbox:{type:'readOnly'}});
 `;
 
-test('Codex exposes native functions directly even when model metadata requires code mode and records proposals without executing them', async () => {
+test('Codex registers reserved shell names in its owned namespace and exposes native functions directly', async () => {
   const f = await fixture(ready.replace("if(m.method==='thread/start') reply", `if(m.method==='thread/start') {
  const mode=m.params.config['features.code_mode'];
- if(!mode || mode.enabled!==false || JSON.stringify(mode.direct_only_tool_namespaces)!=='["functions"]' || m.params.config['features.code_mode_only_strict_3p_tools']!==false || m.params.config['features.code_mode_host']!==false) process.exit(6);
- if(m.params.dynamicTools.length!==1 || m.params.dynamicTools[0].name!=='probe') process.exit(7);
+ if(!mode || mode.enabled!==false || JSON.stringify(mode.direct_only_tool_namespaces)!=='${JSON.stringify([codexToolNamespace])}' || m.params.config['features.code_mode_only_strict_3p_tools']!==false || m.params.config['features.code_mode_host']!==false) process.exit(6);
+ const namespace=m.params.dynamicTools[0];
+ if(m.params.dynamicTools.length!==1 || namespace.type!=='namespace' || namespace.name!=='${codexToolNamespace}' || namespace.tools.length!==1 || namespace.tools[0].name!=='exec_command') process.exit(7);
 }
 if(m.method==='thread/start') reply`) + `
 if(m.method==='turn/start') {
  send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}}); reply(m,{turn:{id:'turn'}});
- send({id:71,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'native-call',tool:'probe',arguments:{value:'observed'}}});
+ send({id:71,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'native-call',namespace:'${codexToolNamespace}',tool:'exec_command',arguments:{value:'observed'}}});
 }
 if(m.id===71 && m.result) {
  const receipt=JSON.parse(m.result.contentItems[0].text);
@@ -170,10 +175,10 @@ if(m.id===71 && m.result) {
     await f.client.initialize();
     const adapter = new CodexProposals(f.directory, async () => f.client), events: ModelStreamEvent[] = [];
     for await (const event of adapter.chat({ messages: [{ role: 'user', content: 'Fixture' }], toolChoice: 'required', tools: [{ type: 'function', function: {
-      name: 'probe', description: 'Fixture', parameters: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false },
+      name: 'exec_command', description: 'Fixture', parameters: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false },
     } }] }, new AbortController().signal)) events.push(event);
     const result = events.find(event => event.kind === 'result');
-    assert.deepEqual(result?.tools, [{ id: 'native-call', name: 'probe', arguments: { value: 'observed' } }]);
+    assert.deepEqual(result?.tools, [{ id: 'native-call', name: 'exec_command', arguments: { value: 'observed' } }]);
     assert.equal(events.some(event => event.kind === 'text'), false);
     assert.equal(result?.continuation?.content, null);
   } finally { await f.close(); }
@@ -198,11 +203,11 @@ test('Codex accepts a corrected proposal after rejecting invalid arguments in th
 if(m.method==='turn/start') {
  send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}});
  reply(m,{turn:{id:'turn'}});
- send({id:71,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'bad',tool:'probe',arguments:{value:123}}});
+ send({id:71,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'bad',namespace:'${codexToolNamespace}',tool:'probe',arguments:{value:123}}});
 }
 if(m.id===71 && m.result) {
  if(m.result.success!==false || !m.result.contentItems[0].text.includes('/value') || !m.result.contentItems[0].text.includes('string')) process.exit(8);
- send({id:72,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'corrected',tool:'probe',arguments:{value:'corrected'}}});
+ send({id:72,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'corrected',namespace:'${codexToolNamespace}',tool:'probe',arguments:{value:'corrected'}}});
 }
 if(m.id===72 && m.result) send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});`);
   try {
@@ -320,10 +325,10 @@ if(m.method==='turn/start') {
  const input=JSON.parse(m.params.input[0].text); if(input.tools) process.exit(3);
  send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}});
  reply(m,{turn:{id:'turn'}});
- send({id:7,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'proposal',tool:'write_file',arguments:${JSON.stringify(candidate)}}});
+ send({id:7,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'proposal',namespace:'${codexToolNamespace}',tool:'write_file',arguments:${JSON.stringify(candidate)}}});
 }
 if(m.id===7 && m.result) {
- if(['duplicate','different'].includes('${mode}')) send({id:8,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'${mode === 'duplicate' ? 'proposal' : 'second'}',tool:'write_file',arguments:${JSON.stringify(mode === 'different' ? { path: 'other.txt', content: 'second independent native proposal' } : candidate)}}});
+ if(['duplicate','different'].includes('${mode}')) send({id:8,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'${mode === 'duplicate' ? 'proposal' : 'second'}',namespace:'${codexToolNamespace}',tool:'write_file',arguments:${JSON.stringify(mode === 'different' ? { path: 'other.txt', content: 'second independent native proposal' } : candidate)}}});
  else {
   send({method:'item/completed',params:{threadId:'thread',turnId:'turn',item:{type:'${mode === 'builtin' ? 'commandExecution' : 'dynamicToolCall'}'}}});
   send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});

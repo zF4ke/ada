@@ -7,6 +7,8 @@ import { codexErrorCode } from './errors.ts';
 import type { ModelProgressReport } from '../models/progress-stream.ts';
 export type CodexInput = { type: 'text'; text: string } | { type: 'image'; url: string; detail?: 'auto' | 'low' | 'high' } | { type: 'localImage'; path: string; detail?: 'auto' | 'low' | 'high' };
 
+export const codexToolNamespace = 'ada';
+
 // These are per-thread overrides; Ada never edits the owner's Codex settings.
 export const minimalCodexConfig: RpcObject = {
   'features.shell_tool': false, 'features.unified_exec': false, 'features.shell_snapshot': false,
@@ -15,7 +17,7 @@ export const minimalCodexConfig: RpcObject = {
   'features.memories': false, 'features.goals': false, 'features.computer_use': false,
   'features.browser_use': false, 'features.browser_use_external': false, 'features.in_app_browser': false,
   'features.image_generation': false, 'features.view_image': false, 'features.code_mode_host': false,
-  'features.code_mode': { enabled: false, direct_only_tool_namespaces: ['functions'] },
+  'features.code_mode': { enabled: false, direct_only_tool_namespaces: [codexToolNamespace] },
   'features.code_mode_only_strict_3p_tools': false,
   'features.skill_search': false, 'features.skill_mcp_dependency_install': false,
   'skills.include_instructions': false, 'web_search': 'disabled', 'project_doc_max_bytes': 0,
@@ -114,7 +116,7 @@ export class CodexSession {
     const overrides = { ...minimalCodexConfig, ...Object.fromEntries(servers.map(name => [`mcp_servers.${name}.enabled`, false])) };
     const validators = new Map(tools.map(tool => [tool.function.name, new Ajv({ strict: false }).compile(tool.function.parameters)]));
     this.client.onRequest(async (method, params) => {
-      if (this.closed || method !== 'item/tool/call' || params.threadId !== this.threadId || typeof params.turnId !== 'string' || typeof params.callId !== 'string' || typeof params.tool !== 'string' || params.namespace || params.turnId !== this.activeTurn) throw new Error('Unowned Codex request.');
+      if (this.closed || method !== 'item/tool/call' || params.threadId !== this.threadId || typeof params.turnId !== 'string' || typeof params.callId !== 'string' || typeof params.tool !== 'string' || params.namespace !== codexToolNamespace || params.turnId !== this.activeTurn) throw new Error('Unowned Codex request.');
       this.progress?.('tool-proposal');
       const validate = validators.get(params.tool), args = record(params.arguments);
       if (!validate || !validate(args)) {
@@ -140,7 +142,8 @@ export class CodexSession {
     });
     const started = record(await this.client.request(resumeId ? 'thread/resume' : 'thread/start', { cwd, model: this.model, modelProvider: 'openai',
       ...(resumeId ? { threadId: resumeId } : { ephemeral, allowProviderModelFallback: false, environments: [], selectedCapabilityRoots: [],
-        dynamicTools: tools.map(tool => ({ type: 'function', name: tool.function.name, description: tool.function.description, inputSchema: tool.function.parameters })) }),
+        dynamicTools: tools.length ? [{ type: 'namespace', name: codexToolNamespace, description: 'Ada tools. Calls record proposals for Ada to admit and execute after this turn.',
+          tools: tools.map(tool => ({ type: 'function', name: tool.function.name, description: tool.function.description, inputSchema: tool.function.parameters })) }] : [] }),
       // Codex only proposes actions through Ada's native functions. Ada admits and executes them with its own tools.
       // A read-only Codex sandbox also tells the model it cannot propose Ada's write operations.
       sandbox: 'danger-full-access', approvalPolicy: 'never', baseInstructions: instructions, developerInstructions: '', config: overrides,
