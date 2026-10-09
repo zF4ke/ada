@@ -65,7 +65,7 @@ export class EnginePackages {
   }
   async stage(proposalId: string, id: string, packagePath: string, signal: AbortSignal, authorize: () => Promise<boolean>, commitMessage?: ChangeCommitMessage | null) {
     const candidates = new ChangeCandidates(this.directory, this.processes), qualified = await candidates.qualify(proposalId, signal, authorize, commitMessage);
-    await requireCurrentBase(this.directory, qualified.proposal.base);
+    await requireCurrentBase(this.directory, qualified.proposal.base, qualified.proposal.id);
     const candidate = await realpath(join(qualified.proposal.workspace, 'candidate'));
     const source = await realpath(resolve(candidate, packagePath)), inside = relative(candidate, source);
     if (!inside || inside.startsWith('..') || isAbsolute(inside)) throw new Error('Choose a complete package inside the evaluated candidate.');
@@ -96,7 +96,7 @@ export class EnginePackages {
     if (JSON.stringify(files) !== JSON.stringify(after)) throw new Error('The engine package changed during its startup check.');
     const current = await candidates.qualify(proposalId, signal, authorize);
     if (current.evaluation.id !== qualified.evaluation.id) throw new Error('The evaluation changed during engine staging.');
-    await requireCurrentBase(this.directory, qualified.proposal.base);
+    await requireCurrentBase(this.directory, qualified.proposal.base, qualified.proposal.id);
     const manifest: EngineManifest = { version: 1, id, proposalId, evaluationId: qualified.evaluation.id, createdAt: new Date().toISOString(),
       sourceCommit: qualified.sourceCommit, sourceHash: qualified.evaluation.sourceHash, base: qualified.proposal.base,
       platform: 'win32', arch: 'x64', protocol: 1, schema: runtime.schema, build: runtime.build, electron: desktop.electron, files };

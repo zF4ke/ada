@@ -120,7 +120,10 @@ export class EngineState {
     if (!sameRelease(selected?.current ?? null, request.expected)) throw new Error('The selected engine changed. Read runtime_state again.');
     if (sameRelease(request.target, request.expected)) throw new Error('That engine is already active.');
     if (request.mode === 'adopt' && !request.target || request.mode === 'restore' && (!selected || !sameRelease(selected.previous, request.target))) throw new Error('Choose an evaluated engine package, or the previous selection for restoration.');
-    if (request.mode === 'adopt') await requireCurrentBase(resolve(this.root, '..'), (await sourceManifest(resolve(this.root, '..'), 'engine-releases', request.target!)).base);
+    if (request.mode === 'adopt') {
+      const source = await sourceManifest(resolve(this.root, '..'), 'engine-releases', request.target!);
+      await requireCurrentBase(resolve(this.root, '..'), source.base, source.proposalId);
+    }
     await this.write(path, request, true);
     return { id: request.id, requested: true, deployed: false };
   }

@@ -41,7 +41,7 @@ export class RuntimeReleases {
   private path(id: string) { if (!uuid.test(id)) throw new Error('Invalid runtime release.'); return join(this.root, id); }
   async stage(proposalId: string, releaseId: string, packagePath: string, signal: AbortSignal, authorize: () => Promise<boolean>, commitMessage?: ChangeCommitMessage | null) {
     const candidates = new ChangeCandidates(this.directory), qualified = await candidates.qualify(proposalId, signal, authorize, commitMessage);
-    await requireCurrentBase(this.directory, qualified.proposal.base);
+    await requireCurrentBase(this.directory, qualified.proposal.base, qualified.proposal.id);
     const candidateRoot = await realpath(join(qualified.proposal.workspace, 'candidate')), source = await realpath(resolve(candidateRoot, packagePath));
     const within = relative(candidateRoot, source);
     if (!within || within.startsWith('..') || isAbsolute(within)) throw new Error('Stage a packaged server from inside the evaluated candidate.');
@@ -92,7 +92,7 @@ export class RuntimeReleases {
     }
     const current = await candidates.qualify(proposalId, signal, authorize);
     if (current.evaluation.id !== qualified.evaluation.id) throw new Error('The candidate evaluation changed while staging.');
-    await requireCurrentBase(this.directory, qualified.proposal.base);
+    await requireCurrentBase(this.directory, qualified.proposal.base, qualified.proposal.id);
     const release: RuntimeRelease = { version: 1, id: releaseId, proposalId, evaluationId: qualified.evaluation.id, createdAt: new Date().toISOString(), sourceHash: qualified.evaluation.sourceHash,
       sourceCommit: qualified.sourceCommit, base: qualified.proposal.base, metadata, files };
     await write(join(staging, 'release.json'), release); signal.throwIfAborted(); await rename(staging, destination);
@@ -155,7 +155,7 @@ export class RuntimeReleases {
     if (request.mode === 'adopt' && !request.target) throw new Error('Choose a staged release.');
     if (request.target) {
       const target = await this.verify(request.target);
-      if (request.mode === 'adopt') await requireCurrentBase(this.directory, target.release.base);
+      if (request.mode === 'adopt') await requireCurrentBase(this.directory, target.release.base, target.release.proposalId);
     }
     try { await publish(join(folder, `${request.id}.json`), request); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; return this.request(request); }

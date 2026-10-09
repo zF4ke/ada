@@ -112,7 +112,7 @@ export class ChangeCandidates {
     await mkdir(workspace, { recursive: true });
     await this.git(repository, ['worktree', 'add', '--detach', join(workspace, 'baseline'), baselineCommit], signal, authorize);
     await this.git(repository, ['worktree', 'add', '-b', `ada/change-${id}`, join(workspace, 'candidate'), baselineCommit], signal, authorize);
-    await requireCurrentBase(this.directory, base);
+    await requireCurrentBase(this.directory, base, proposal.id);
     return { proposal, baseline: join(workspace, 'baseline'), candidate: join(workspace, 'candidate') };
   }
   async inspect(id: string) {

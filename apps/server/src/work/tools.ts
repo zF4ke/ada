@@ -5,6 +5,7 @@ import { persistenceDetail, type Persistence } from '../persistence.ts';
 import type { ImportRequest } from '../knowledge/import-store.ts';
 import type { TaskClaim, Task } from '../../../../packages/protocol/src/work.ts';
 import { CandidateCleanup } from '../self-change/cleanup.ts';
+import { selfChangeRecovery } from '../self-change/recovery-feedback.ts';
 import type { ChangeCommitMessage } from '../../../../packages/protocol/src/self-change.ts';
 import Ajv from 'ajv';
 import { join, basename, extname } from 'node:path';
@@ -272,7 +273,8 @@ export class LocalTools {
         return { outcome: evaluation.outcome === 'passed' ? 'succeeded' : evaluation.outcome, released: evaluation.released, value: evaluation };
       } catch (error) {
         const released = !(error instanceof ChangeExecutionError) || error.released;
-        return { outcome: !released ? 'uncertain' : signal.aborted ? 'cancelled' : 'failed', released, value: { error: persistenceDetail(error, 'Self-change operation failed.') } };
+        return { outcome: !released ? 'uncertain' : signal.aborted ? 'cancelled' : 'failed', released,
+          value: selfChangeRecovery(error, name) ?? { error: persistenceDetail(error, 'Self-change operation failed.') } };
       }
     }
     if (name === 'exec_command') {

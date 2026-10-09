@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ChangeBase, ReleaseReference } from '../../../../packages/protocol/src/self-change.ts';
 import { buildIdentity } from '../build-identity.ts';
+import { ChangeBaseError } from './base-error.ts';
 
 async function selected(directory: string, folder: string): Promise<ReleaseReference | null> {
   try { return JSON.parse(await readFile(join(directory, folder, 'active.json'), 'utf8')).current ?? null; }
@@ -31,10 +32,10 @@ export async function runningSource(directory: string) {
   return { base: { runtime, engine, sourceHash } satisfies ChangeBase, manifest };
 }
 
-export async function requireCurrentBase(directory: string, base?: ChangeBase) {
+export async function requireCurrentBase(directory: string, base?: ChangeBase, proposalId?: string) {
   const current = (await runningSource(directory)).base;
   const same = (a: ReleaseReference | null | undefined, b: ReleaseReference | null) => a === null && b === null || Boolean(a && b && a.id === b.id && a.hash === b.hash);
   if (!base || !same(base.runtime, current.runtime) || !same(base.engine, current.engine) || base.sourceHash !== current.sourceHash) {
-    throw new Error('The change base has changed or was not recorded. Use rebase_self_change to carry this candidate onto the running source, resolve any conflicts, then evaluate and package the new candidate. Reading runtime_state and changing expected does not update a candidate.');
+    throw new ChangeBaseError(current, base, proposalId);
   }
 }
