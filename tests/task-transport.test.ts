@@ -19,6 +19,27 @@ async function fixture() {
   } };
 }
 
+test('task events retain revision-specific running anchors and fixed final durations', async () => {
+  const f = await fixture();
+  try {
+    const id = randomUUID();
+    f.store.work.apply({ commandId: randomUUID(), kind: 'start', taskId: id, goal: 'Clock fixture', model: 'fixture' });
+    const claim = f.store.work.claim()!;
+    f.store.work.advance(claim, 'completed', { version: 1, messages: [], result: { summary: 'Done', files: [] } }, null);
+    const times = ['2026-10-09T10:00:00Z', '2026-10-09T10:00:01Z', '2026-10-09T10:00:06Z'];
+    const transitions = f.db.prepare('SELECT revision FROM task_transition WHERE task_id=? ORDER BY revision').all(id) as { revision: number }[];
+    assert.equal(transitions.length, 3);
+    transitions.forEach((row, index) => f.db.prepare('UPDATE task_transition SET committed_at=? WHERE task_id=? AND revision=?').run(times[index], id, row.revision));
+    const events = f.store.events(0).filter(event => event.kind === 'task.changed' && event.task.id === id);
+    assert.equal(events.length, 3);
+    const tasks = events.map(event => event.kind === 'task.changed' ? event.task : assert.fail());
+    assert.equal(tasks[0]!.activeMs, 0); assert.equal(tasks[0]!.activeSince, null);
+    assert.equal(tasks[1]!.activeMs, 0); assert.equal(tasks[1]!.activeSince, times[1]);
+    assert.equal(tasks[2]!.activeMs, 5000); assert.equal(tasks[2]!.activeSince, null);
+    assert.equal(f.store.snapshot().tasks!.find(task => task.id === id)!.activeMs, 5000);
+  } finally { await f.close(); }
+});
+
 test('100 and 1000 completed task histories send compact task state without losing task identities or timers', async () => {
   const f = await fixture();
   try {
