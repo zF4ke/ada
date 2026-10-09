@@ -59,10 +59,10 @@ function AttachmentChip({ item, onRemove, onPreview, open }: { item: Attachment;
   return <span className={`attachment-chip ${preview ? 'attachment-image' : ''}`} onClick={() => onPreview(item, preview)}>
     {preview && <img className="attachment-backdrop" src={preview} alt="" />}
     <button type="button" className="attachment-name" aria-label={`${item.name}, ${Math.max(1, Math.round(item.bytes / 1024))} KB${preview ? ', preview' : ''}`}
-      aria-expanded={open} onClick={() => onPreview(item, preview)}>
+      aria-expanded={open} onClick={event => { event.stopPropagation(); onPreview(item, preview); }}>
       <Icon name={preview ? 'image' : 'document'} /><span>{item.name}</span>
     </button>
-    {onRemove && <button type="button" className="attachment-remove" aria-label={`Remove ${item.name}`} onClick={() => onRemove(item.id)}><Icon name="close" /></button>}
+    {onRemove && <button type="button" className="attachment-remove" aria-label={`Remove ${item.name}`} onClick={event => { event.stopPropagation(); onRemove(item.id); }}><Icon name="close" /></button>}
   </span>;
 }
 

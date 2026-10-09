@@ -1,3 +1,4 @@
+import claude from './brands/claude-color.svg';
 import qwen from './brands/qwen-color.svg';
 import zai from './brands/zai.svg';
 import deepseek from './brands/deepseek-color.svg';
@@ -12,6 +13,7 @@ import { Icon } from './components.tsx';
 import './brand-icon.css';
 
 const brands = {
+  anthropic: { image: claude, label: 'Claude', monochrome: false },
   qwen: { image: qwen, label: 'Qwen', monochrome: false },
   'z-ai': { image: zai, label: 'Z.ai', monochrome: true },
   deepseek: { image: deepseek, label: 'DeepSeek', monochrome: false },
