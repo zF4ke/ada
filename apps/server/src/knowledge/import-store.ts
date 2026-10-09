@@ -5,6 +5,7 @@ import type { TaskClaim } from '../../../../packages/protocol/src/work.ts';
 import type { SourceContent } from '../../../../packages/protocol/src/knowledge.ts';
 import type { KnowledgeStore } from './store.ts';
 import type { WorkStore } from '../work/store.ts';
+import type { KnowledgeSearch } from './search.ts';
 
 export type ImportRequest = { path: string; namespace: string; format: 'text' | 'jsonl' };
 export type ImportProgress = ImportRequest & { id: string; taskId: string; hash: string; bytes: number; offset: number; ordinal: number; complete: boolean };
@@ -12,9 +13,10 @@ export type ImportItem = { start: number; end: number; source: SourceContent };
 const invalid = (message: string): never => { throw new CommandError('invalid_input', message); };
 const conflict = (message: string): never => { throw new CommandError('conflict', message); };
 
-/** Source capture and the resume cursor share a transaction. No imported text becomes an owner command. */
+/** Source capture, text projection and the resume cursor share a transaction. */
 export class KnowledgeImportStore {
-  constructor(private readonly db: Database.Database, private readonly knowledge: KnowledgeStore, private readonly work: WorkStore) {}
+  constructor(private readonly db: Database.Database, private readonly knowledge: KnowledgeStore, private readonly work: WorkStore,
+    private readonly search: Pick<KnowledgeSearch, 'synchronize'>) {}
   list(after = 0): import('../../../../packages/protocol/src/imports.ts').SourceImports {
     if (!Number.isSafeInteger(after) || after < 0) invalid('Invalid import cursor.');
     const rows = this.db.prepare(`SELECT rowid AS cursor,import_id AS id,task_id AS taskId,source_path AS path,namespace,
@@ -72,6 +74,9 @@ export class KnowledgeImportStore {
         cursor = item.end;
       }
       this.db.prepare('UPDATE source_import SET next_offset=?,next_ordinal=?,complete=? WHERE import_id=?').run(end, job.ordinal + items.length, Number(complete), job.id);
+      // Keep lexical search current even when embeddings are disabled. A failed
+      // projection rolls back this page, so a resumed import cannot skip its text.
+      this.search.synchronize();
       return this.get(job.id)!;
     })();
   }

@@ -125,7 +125,7 @@ export class ConversationStore {
         this.database.prepare('INSERT INTO schema_version VALUES (9,?)').run(new Date().toISOString());
         this.database.pragma('user_version = 9');
       })();
-      this.importing = new KnowledgeImportStore(this.database, this.knowledge, this.work);
+      this.importing = new KnowledgeImportStore(this.database, this.knowledge, this.work, this.search);
       if (version < 10) this.database.transaction(() => {
         this.database.exec(readFileSync(join(__dirname, 'migration-10.sql'), 'utf8'));
         this.database.prepare('INSERT INTO schema_version VALUES (10,?)').run(new Date().toISOString());

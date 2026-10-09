@@ -55,6 +55,10 @@ test('streaming import preserves source order, author, time and exact text witho
       assert.equal(JSON.parse(rows[0]!.metadata).occurredAt, input[0]!.occurredAt);
       assert.equal((db.prepare('SELECT count(*) AS n FROM input_command').get() as { n: number }).n, 0);
       assert.equal((db.prepare('SELECT count(*) AS n FROM task').get() as { n: number }).n, 1);
+      assert.equal((db.prepare('SELECT count(*) AS n FROM knowledge_search_record').get() as { n: number }).n, 140,
+        'Committed imports are searchable without an embedding service or a later search request.');
+      assert.equal((db.prepare('SELECT coverage_sequence AS n FROM knowledge_search_state').get() as { n: number }).n,
+        (db.prepare('SELECT max(sequence) AS n FROM memory_change').get() as { n: number }).n);
       assert.deepEqual(db.pragma('foreign_key_check'), []);
     } finally { db.close(); }
     const repeatedAttempt = await f.admit(), again = await f.importer.run(f.claim, repeatedAttempt, request, f.files, new AbortController().signal);
@@ -103,6 +107,10 @@ test('restart reconciles partial imports and resumes committed batches without d
       assert.equal((recovered?.result as { progress: { ordinal: number } }).progress.ordinal, 64);
       const partial = (await reopened.importing('list')).imports[0]!;
       assert.equal(partial.sources, 64); assert.equal(partial.complete, false); assert.ok(partial.offset < partial.bytes);
+      const indexed = new Database(f.path);
+      try { assert.equal((indexed.prepare('SELECT count(*) AS n FROM knowledge_search_record').get() as { n: number }).n, 64,
+        'A restart after one committed page keeps its text index current.'); }
+      finally { indexed.close(); }
       const claim = (await reopened.work('claim', []))!, next = randomUUID();
       await reopened.work('admit', claim, { id: randomUUID(), effectKey: next, adapter: 'import_sources', request, resources: [] }, next);
       const importer = new SourceImporter(reopened, new KnowledgeAssets(f.directory, reopened));
@@ -126,6 +134,20 @@ test('source writes and cursor roll back together; duplicate external IDs cannot
       assert.deepEqual(db.prepare('SELECT next_offset,next_ordinal FROM source_import').get(), { next_offset: 0, next_ordinal: 0 });
     } finally { db.close(); }
   } finally { await f.close(); }
+});
+
+test('a text projection failure rolls back sources and the import cursor', async () => {
+  const f = await fixture();
+  await writeFile(join(f.files.root, request.path), JSON.stringify(source(1)));
+  const db = new Database(f.path);
+  try {
+    db.exec(`CREATE TRIGGER fixture_index_failure BEFORE INSERT ON knowledge_search_record
+      BEGIN SELECT RAISE(ABORT,'fixture projection failure'); END`);
+    await assert.rejects(f.importer.run(f.claim, await f.admit(), request, f.files, new AbortController().signal));
+    assert.equal((db.prepare('SELECT count(*) AS n FROM knowledge_record').get() as { n: number }).n, 0);
+    assert.equal((db.prepare('SELECT count(*) AS n FROM knowledge_search_record').get() as { n: number }).n, 0);
+    assert.deepEqual(db.prepare('SELECT next_offset,next_ordinal FROM source_import').get(), { next_offset: 0, next_ordinal: 0 });
+  } finally { db.close(); await f.close(); }
 });
 
 test('explicit stop rejects a batch even if its bytes were already parsed', async () => {
