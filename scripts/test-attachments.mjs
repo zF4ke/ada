@@ -15,7 +15,7 @@ const server = createServer(async (request, response) => {
   const url = new URL(request.url, 'http://localhost');
   const answer = value => { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(value)); };
   if (url.pathname === '/v1/health') return answer({ version: 1, instanceId });
-  if (url.pathname === '/v1/conversation') return answer({ version: 1, sequence: messages.length, messages });
+  if (url.pathname === '/v1/conversation' || url.pathname === '/v1/conversation/page') return answer({ version: 1, sequence: messages.length, messages });
   if (url.pathname === '/v1/events') { response.writeHead(200, { 'Content-Type': 'text/event-stream' }); response.write(': ready\n\n'); return; }
   let body = ''; for await (const chunk of request) body += chunk;
   if (url.pathname === '/v1/input') {
@@ -55,7 +55,17 @@ try {
   assert.equal(saved.local.draftAttachments.length, 2);
   await page.reload(); await page.waitForSelector('.composer .attachment-image');
   assert.equal(await page.locator('#input').inputValue(), 'Review these attachments');
-  await page.locator('.composer .attachment-name').first().hover();
+  const imageButton = page.locator('.composer .attachment-image .attachment-name').first();
+  await imageButton.hover();
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('.attachment-preview').count(), 0, 'Hover must not open the preview');
+  for (const target of [imageButton.locator('span'), imageButton.locator('svg'), imageButton]) {
+    await target.click();
+    await page.waitForSelector('.attachment-preview img');
+    await target.click();
+    assert.equal(await page.locator('.attachment-preview').count(), 0, 'A second click must close the preview');
+  }
+  await imageButton.click({ position: { x: 2, y: 2 } });
   await page.waitForSelector('.attachment-preview img');
   await new Promise(resolve => setTimeout(resolve, 500));
   const geometry = await page.locator('.attachment-preview').evaluate(node => ({ bottom: node.getBoundingClientRect().bottom, height: innerHeight }));
@@ -84,6 +94,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.composer .attachment-chip').length === 3 && !document.querySelector('.attachment-saving'));
   await page.getByRole('button', { name: 'Save message', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('.composer .attachment-chip').length === 0 && document.querySelectorAll('.messages .attachment-chip').length === 3);
+  await page.waitForFunction(() => window.ada.state().then(state => state.local.outbox.length === 0));
   assert.equal(messages[0].attachments.length, 3);
   assert.equal((await readFile(messages[0].attachments[1].path)).toString(), 'Copied from Explorer');
   console.log('Attachment drop, preview geometry, draft reload, text paste, image paste, Explorer paste, removal and send passed.');
