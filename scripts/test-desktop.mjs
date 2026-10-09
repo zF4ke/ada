@@ -9,6 +9,9 @@ import { execFileSync } from 'node:child_process';
 const dataDirectory = await mkdtemp(join(tmpdir(), 'Ada desktop café '));
 const screenshotDirectory = resolve('tmp/desktop');
 await mkdir(screenshotDirectory, { recursive: true });
+// The owner installation can stay open with its own global shortcut.
+await mkdir(join(dataDirectory, 'desktop'), { recursive: true });
+await writeFile(join(dataDirectory, 'desktop/input.json'), JSON.stringify({ version: 1, draft: '', outbox: [], shortcut: 'Control+Alt+Shift+F11' }));
 const executablePath = resolve(process.env.ADA_PACKAGE_DIR ?? 'release/Ada', 'Ada.exe');
 const env = { ...process.env, ADA_DATA_DIR: dataDirectory };
 delete env.ELECTRON_RUN_AS_NODE;
@@ -148,11 +151,11 @@ try {
   await page.locator('.model-trigger').click();
   await page.locator('#model-tab-settings').click();
   await page.getByRole('button', { name: 'Record shortcut to open Ada' }).click();
-  await page.getByRole('button', { name: 'Record shortcut to open Ada' }).evaluate(button => button.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', altKey: true, bubbles: true })));
-  await until(() => page.evaluate(async () => (await window.ada.state()).local.shortcut === 'Alt+Space'));
-  assert.equal(await desktop.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Alt+Space')), true);
+  await page.getByRole('button', { name: 'Record shortcut to open Ada' }).evaluate(button => button.dispatchEvent(new KeyboardEvent('keydown', { key: 'F12', code: 'F12', ctrlKey: true, altKey: true, shiftKey: true, bubbles: true })));
+  await until(() => page.evaluate(async () => (await window.ada.state()).local.shortcut === 'Control+Alt+Shift+F12'));
+  assert.equal(await desktop.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Control+Alt+Shift+F12')), true);
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').hide());
-  const shortcutProbe = join(dataDirectory, 'alt-space.ps1');
+  const shortcutProbe = join(dataDirectory, 'fixture-shortcut.ps1');
   await writeFile(shortcutProbe, `Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -160,21 +163,25 @@ public static class AdaTestKeyboard {
   [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
 }
 '@
+[AdaTestKeyboard]::keybd_event(0x11,0,0,[UIntPtr]::Zero)
 [AdaTestKeyboard]::keybd_event(0x12,0,0,[UIntPtr]::Zero)
-[AdaTestKeyboard]::keybd_event(0x20,0,0,[UIntPtr]::Zero)
-[AdaTestKeyboard]::keybd_event(0x20,0,2,[UIntPtr]::Zero)
+[AdaTestKeyboard]::keybd_event(0x10,0,0,[UIntPtr]::Zero)
+[AdaTestKeyboard]::keybd_event(0x7B,0,0,[UIntPtr]::Zero)
+[AdaTestKeyboard]::keybd_event(0x7B,0,2,[UIntPtr]::Zero)
+[AdaTestKeyboard]::keybd_event(0x10,0,2,[UIntPtr]::Zero)
 [AdaTestKeyboard]::keybd_event(0x12,0,2,[UIntPtr]::Zero)
+[AdaTestKeyboard]::keybd_event(0x11,0,2,[UIntPtr]::Zero)
 `);
   execFileSync('powershell.exe', ['-NoProfile', '-File', shortcutProbe]);
   await until(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').isVisible()));
-  console.log('Alt+Space opened Ada from the desktop.');
+  console.log('The isolated global shortcut opened Ada from the desktop.');
   await page.getByRole('button', { name: 'Record shortcut to open Ada' }).click();
   await page.getByRole('button', { name: 'Record shortcut to open Ada' }).evaluate(button => button.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', metaKey: true, bubbles: true })));
   await page.getByText('Windows-key shortcuts are reserved by Windows. Use Ctrl or Alt.', { exact: true }).waitFor();
   await page.keyboard.press('Control+Alt+F9');
   await until(() => page.evaluate(async () => (await window.ada.state()).local.shortcut === 'Control+Alt+F9'));
   assert.equal(await desktop.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Control+Alt+F9')), true);
-  await page.evaluate(() => window.ada.setShortcut('Control+Shift+Space'));
+  await page.evaluate(() => window.ada.setShortcut('Control+Alt+Shift+F11'));
   await page.getByLabel('Message', { exact: true }).focus();
   assert.equal(await page.evaluate(async () => (await window.ada.state()).snapshot.messages.length), 1);
   process.kill(firstConnection.pid);
