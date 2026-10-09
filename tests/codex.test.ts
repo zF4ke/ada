@@ -121,7 +121,7 @@ test('transport disconnect rejects pending requests instead of reporting a succe
 test('cancelling a pending Codex proposal closes its session and publishes no executable result', async () => {
   const f = await fixture(ready + `if(m.method==='turn/start') {
     const payload=JSON.parse(m.params.input[0].text);
-    if(Object.keys(payload)[0]!=='tools') process.exit(9);
+    if(!payload.messages || payload.tools) process.exit(9);
     send({method:'turn/started',params:{threadId:'thread',turn:{id:'pending'}}});
     reply(m,{turn:{id:'pending'}});
   }
@@ -149,6 +149,36 @@ if(m.method==='config/read') reply(m,{config:{}});
 if(m.method==='thread/start') reply(m,{thread:{id:'thread',ephemeral:m.params.ephemeral,path:null},model:'gpt-6-astra',modelProvider:'openai',sandbox:{type:'readOnly'}});
 `;
 
+test('Codex exposes native functions directly even when model metadata requires code mode and records proposals without executing them', async () => {
+  const f = await fixture(ready.replace("if(m.method==='thread/start') reply", `if(m.method==='thread/start') {
+ const mode=m.params.config['features.code_mode'];
+ if(!mode || mode.enabled!==false || JSON.stringify(mode.direct_only_tool_namespaces)!=='["functions"]' || m.params.config['features.code_mode_only_strict_3p_tools']!==false || m.params.config['features.code_mode_host']!==false) process.exit(6);
+ if(m.params.dynamicTools.length!==1 || m.params.dynamicTools[0].name!=='probe') process.exit(7);
+}
+if(m.method==='thread/start') reply`) + `
+if(m.method==='turn/start') {
+ send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}}); reply(m,{turn:{id:'turn'}});
+ send({id:71,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'native-call',tool:'probe',arguments:{value:'observed'}}});
+}
+if(m.id===71 && m.result) {
+ const receipt=JSON.parse(m.result.contentItems[0].text);
+ if(receipt.executed!==false || receipt.recorded!==true) process.exit(8);
+ send({method:'item/completed',params:{threadId:'thread',turnId:'turn',item:{type:'agentMessage',id:'claim',text:'I executed the probe.'}}});
+ send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});
+}`);
+  try {
+    await f.client.initialize();
+    const adapter = new CodexProposals(f.directory, async () => f.client), events: ModelStreamEvent[] = [];
+    for await (const event of adapter.chat({ messages: [{ role: 'user', content: 'Fixture' }], toolChoice: 'required', tools: [{ type: 'function', function: {
+      name: 'probe', description: 'Fixture', parameters: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false },
+    } }] }, new AbortController().signal)) events.push(event);
+    const result = events.find(event => event.kind === 'result');
+    assert.deepEqual(result?.tools, [{ id: 'native-call', name: 'probe', arguments: { value: 'observed' } }]);
+    assert.equal(events.some(event => event.kind === 'text'), false);
+    assert.equal(result?.continuation?.content, null);
+  } finally { await f.close(); }
+});
+
 test('Codex input-length rejection requests rebuilt context without leaking provider detail', async () => {
   const f = await fixture(ready + `if(m.method==='turn/start') send({id:m.id,error:{code:-32602,message:'Invalid input length. PRIVATE_PROVIDER_DETAIL'}});`);
   try {
@@ -168,11 +198,11 @@ test('Codex accepts a corrected proposal after rejecting invalid arguments in th
 if(m.method==='turn/start') {
  send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}});
  reply(m,{turn:{id:'turn'}});
- send({id:71,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'bad',tool:'ada_response',arguments:{text:'',actions:[{name:'probe',arguments:{value:123}}]}}});
+ send({id:71,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'bad',tool:'probe',arguments:{value:123}}});
 }
 if(m.id===71 && m.result) {
  if(m.result.success!==false || !m.result.contentItems[0].text.includes('/value') || !m.result.contentItems[0].text.includes('string')) process.exit(8);
- send({id:72,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'corrected',tool:'ada_response',arguments:{text:'',actions:[{name:'probe',arguments:{value:'corrected'}}]}}});
+ send({id:72,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'corrected',tool:'probe',arguments:{value:'corrected'}}});
 }
 if(m.id===72 && m.result) send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});`);
   try {
@@ -192,9 +222,7 @@ if(m.method==='turn/start') {
  if(m.params.effort!=='high') process.exit(8);
  send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}});
  reply(m,{turn:{id:'turn'}});
- send({id:7,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'proposal',tool:'ada_response',arguments:{text:'Selected model response',actions:[]}}});
-}
-if(m.id===7 && m.result) {
+ send({method:'item/completed',params:{threadId:'thread',turnId:'turn',item:{type:'agentMessage',id:'answer',text:'Selected model response'}}});
  send({method:'thread/tokenUsage/updated',params:{threadId:'thread',turnId:'turn',tokenUsage:{modelContextWindow:123456,total:{inputTokens:9,outputTokens:2,totalTokens:11}}}});
  send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});
 }`);
@@ -245,9 +273,9 @@ test('Codex attaches retained image bytes natively and removes temporary copies 
     if(input[0].text.includes('base64') || !input[0].text.includes('Ada image 1, message 0')) process.exit(4);
     send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}});
     reply(m,{turn:{id:'turn'}});
-    send({id:7,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'proposal',tool:'ada_response',arguments:{text:'Observed',actions:[]}}});
-  }
-  if(m.id===7 && m.result) send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});`);
+    send({method:'item/completed',params:{threadId:'thread',turnId:'turn',item:{type:'agentMessage',id:'answer',text:'Observed'}}});
+    send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});
+  }`);
   try {
     await f.client.initialize();
     const adapter = new CodexProposals(f.directory, async () => f.client), events: ModelStreamEvent[] = [];
@@ -283,18 +311,19 @@ test('compaction handles completion both before and after acknowledgement', asyn
   }
 });
 
-test('Codex proposals preserve the first valid response without executing it and reject invalid submissions or built-ins', async () => {
+test('Codex native proposals preserve call identities, parallel actions and arguments without executing them', async () => {
   for (const mode of ['valid', 'invalid', 'duplicate', 'different', 'builtin']) {
-    const candidate = { text: 'Proposed', actions: [{ name: 'write_file', arguments: { path: 'result.txt', content: mode === 'invalid' ? 123 : 'Ada fixture' } }] };
+    const candidate = { path: 'result.txt', content: mode === 'invalid' ? 123 : 'Ada fixture' };
     const f = await fixture(ready + `
 if(m.method==='turn/start') {
  if(m.params.model!=='gpt-6-astra') process.exit(2);
+ const input=JSON.parse(m.params.input[0].text); if(input.tools) process.exit(3);
  send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}});
  reply(m,{turn:{id:'turn'}});
- send({id:7,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'proposal',tool:'ada_response',arguments:${JSON.stringify(candidate)}}});
+ send({id:7,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'proposal',tool:'write_file',arguments:${JSON.stringify(candidate)}}});
 }
 if(m.id===7 && m.result) {
- if(['duplicate','different'].includes('${mode}')) send({id:8,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'second',tool:'ada_response',arguments:${JSON.stringify(mode === 'different' ? { text: 'Ignore this later proposal', actions: [{ name: 'write_file', arguments: { path: 'other.txt', content: 'must not replace the first proposal' } }] } : candidate)}}});
+ if(['duplicate','different'].includes('${mode}')) send({id:8,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'${mode === 'duplicate' ? 'proposal' : 'second'}',tool:'write_file',arguments:${JSON.stringify(mode === 'different' ? { path: 'other.txt', content: 'second independent native proposal' } : candidate)}}});
  else {
   send({method:'item/completed',params:{threadId:'thread',turnId:'turn',item:{type:'${mode === 'builtin' ? 'commandExecution' : 'dynamicToolCall'}'}}});
   send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});
@@ -309,7 +338,9 @@ if(m.id===8 && m.result) send({method:'turn/completed',params:{threadId:'thread'
       else {
         await run();
         const result = events.find(event => event.kind === 'result');
-        assert.equal(result?.tools[0]?.name, 'write_file'); assert.equal(result?.tools[0]?.arguments.content, 'Ada fixture');
+        assert.equal(result?.tools[0]?.id, 'proposal'); assert.equal(result?.tools[0]?.arguments.content, 'Ada fixture');
+        assert.equal(result?.tools.length, mode === 'different' ? 2 : 1);
+        if (mode === 'different') assert.equal(result?.tools[1]?.arguments.path, 'other.txt');
         const usage = events.find(event => event.kind === 'usage');
         assert.equal(usage?.usage.billing, 'subscription'); assert.equal(usage?.usage.cost, null);
       }
@@ -319,23 +350,32 @@ if(m.id===8 && m.result) send({method:'turn/completed',params:{threadId:'thread'
   }
 });
 
-test('Codex rejects an empty response when Ada requires a tool', async () => {
+for (const text of ['Plain answer', JSON.stringify({ text: '', actions: [{ name: 'interpret_input', arguments: { consequences: [] } }] })]) test('Codex requires native calls and never parses assistant text as executable actions', async () => {
   const f = await fixture(ready + `
 if(m.method==='turn/start') {
  const request=JSON.parse(m.params.input[0].text);
  if(request.toolChoice!=='required') process.exit(4);
  send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}});
  reply(m,{turn:{id:'turn'}});
- send({id:7,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'proposal',tool:'ada_response',arguments:{text:'Plain answer',actions:[]}}});
-}
-if(m.id===7) send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});`);
+ send({method:'item/completed',params:{threadId:'thread',turnId:'turn',item:{type:'agentMessage',id:'answer',text:${JSON.stringify(text)}}}});
+ send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});
+}`);
   try {
     await f.client.initialize();
     const adapter = new CodexProposals(f.directory, async () => f.client);
     const tool = { type: 'function' as const, function: { name: 'interpret_input', description: 'Interpret', parameters: { type: 'object', properties: { consequences: { type: 'array' } }, required: ['consequences'] } } };
     const run = async () => { for await (const _event of adapter.chat({ messages: [{ role: 'user', content: 'Fixture' }], tools: [tool], toolChoice: 'required' }, new AbortController().signal)) {} };
-    await assert.rejects(run, /valid Ada response/);
+    await assert.rejects(run, /valid native Ada tool proposal/);
   } finally { await f.close(); }
+});
+
+test('Codex rejects a required tool request with no offered tools before launching a model', async () => {
+  let launches = 0;
+  const adapter = new CodexProposals('unused', async () => { launches++; throw new Error('Must not launch.'); });
+  await assert.rejects(async () => {
+    for await (const _event of adapter.chat({ messages: [], toolChoice: 'required' }, new AbortController().signal)) {}
+  }, /must offer at least one tool/);
+  assert.equal(launches, 0);
 });
 
 test('Codex authentication and transient failures remain distinguishable without retaining provider secrets', () => {

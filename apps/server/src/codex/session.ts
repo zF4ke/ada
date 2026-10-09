@@ -1,6 +1,6 @@
 import { CodexClient, record, type RpcObject } from './client.ts';
 import { discoverCodex, requestedCodexModel } from './discovery.ts';
-import type { CodexEffort } from '../../../../packages/protocol/src/models.ts';
+import type { CodexEffort, ToolFailure } from '../../../../packages/protocol/src/models.ts';
 import type { ToolSchema } from '../models/request.ts';
 import Ajv from 'ajv';
 import { codexErrorCode } from './errors.ts';
@@ -15,6 +15,8 @@ export const minimalCodexConfig: RpcObject = {
   'features.memories': false, 'features.goals': false, 'features.computer_use': false,
   'features.browser_use': false, 'features.browser_use_external': false, 'features.in_app_browser': false,
   'features.image_generation': false, 'features.view_image': false, 'features.code_mode_host': false,
+  'features.code_mode': { enabled: false, direct_only_tool_namespaces: ['functions'] },
+  'features.code_mode_only_strict_3p_tools': false,
   'features.skill_search': false, 'features.skill_mcp_dependency_install': false,
   'skills.include_instructions': false, 'web_search': 'disabled', 'project_doc_max_bytes': 0,
 };
@@ -95,7 +97,8 @@ export class CodexSession {
       if (turn.id === this.activeTurn) this.waiter?.resolve(result);
     }
   };
-  constructor(private readonly client: CodexClient, private readonly model = requestedCodexModel, private readonly progress?: ModelProgressReport) {
+  constructor(private readonly client: CodexClient, private readonly model = requestedCodexModel, private readonly progress?: ModelProgressReport,
+    private readonly rejectedTool?: (failure: ToolFailure) => void) {
     client.on('notification', this.notification); client.on('disconnect', this.onDisconnect);
   }
   start(cwd: string, instructions: string, tools: ToolSchema[], handler: ToolHandler, ephemeral = false) { return this.open(cwd, instructions, tools, handler, undefined, ephemeral); }
@@ -114,7 +117,13 @@ export class CodexSession {
       if (this.closed || method !== 'item/tool/call' || params.threadId !== this.threadId || typeof params.turnId !== 'string' || typeof params.callId !== 'string' || typeof params.tool !== 'string' || params.namespace || params.turnId !== this.activeTurn) throw new Error('Unowned Codex request.');
       this.progress?.('tool-proposal');
       const validate = validators.get(params.tool), args = record(params.arguments);
-      if (!validate || !validate(args)) return { contentItems: [{ type: 'inputText', text: 'The tool request did not match an available tool.' }], success: false };
+      if (!validate || !validate(args)) {
+        const failure: ToolFailure = { kind: validate ? 'schema' : 'unknown_tool', tool: params.tool.slice(0, 64), issues: validate ? (validate.errors ?? []).slice(0, 16).map(error => ({
+          path: error.instancePath.slice(0, 512), schema: error.schemaPath.slice(0, 512), keyword: error.keyword, message: (error.message ?? 'Schema mismatch.').slice(0, 512),
+        })) : [] };
+        this.rejectedTool?.(failure);
+        return { contentItems: [{ type: 'inputText', text: `No action was recorded or executed. Correct the native tool request using an available function. Validation: ${JSON.stringify(failure)}` }], success: false };
+      }
       const key = `${params.turnId}:${params.callId}`, fingerprint = JSON.stringify({ name: params.tool, args });
       const prior = this.toolCalls.get(key);
       if (prior) {
@@ -132,7 +141,7 @@ export class CodexSession {
     const started = record(await this.client.request(resumeId ? 'thread/resume' : 'thread/start', { cwd, model: this.model, modelProvider: 'openai',
       ...(resumeId ? { threadId: resumeId } : { ephemeral, allowProviderModelFallback: false, environments: [], selectedCapabilityRoots: [],
         dynamicTools: tools.map(tool => ({ type: 'function', name: tool.function.name, description: tool.function.description, inputSchema: tool.function.parameters })) }),
-      // Codex only proposes actions through ada_response. Ada admits and executes them with its own tools.
+      // Codex only proposes actions through Ada's native functions. Ada admits and executes them with its own tools.
       // A read-only Codex sandbox also tells the model it cannot propose Ada's write operations.
       sandbox: 'danger-full-access', approvalPolicy: 'never', baseInstructions: instructions, developerInstructions: '', config: overrides,
     }));
