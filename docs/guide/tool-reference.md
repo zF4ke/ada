@@ -1137,7 +1137,7 @@ Tool: `finish_task`
 
 Availability: Core schema, offered during normal execution when eligible.
 
-Finish with a concise summary. Use ask_owner when an owner answer can resolve a blocker. Otherwise set outcome to blocked if the requested result was not achieved, and explain why. List delivered files with observed hashes and byte lengths. Cite earlier operation IDs for checks supporting completion. Empty files/evidence are allowed for a purely textual answer.
+Finish with a plain summary for the owner: what changed and what it means, naming the actual work or notes. Put verification operation IDs in evidence, not in ordinary prose. Use ask_owner when an owner answer can resolve a blocker. Otherwise set outcome to blocked if the requested result was not achieved, and explain why. List delivered files with observed hashes and byte lengths. Empty files/evidence are allowed for a purely textual answer.
 
 <details><summary>Exact input schema</summary>
 
@@ -3909,7 +3909,7 @@ Merge redundant statement or relationship interpretations with the same scope, a
 
 Tool: `finish_task`
 
-Finish with a concise summary. Use ask_owner when an owner answer can resolve a blocker. Otherwise set outcome to blocked if the requested result was not achieved, and explain why. List delivered files with observed hashes and byte lengths. Cite earlier operation IDs for checks supporting completion. Empty files/evidence are allowed for a purely textual answer.
+Finish with a plain summary for the owner: what changed and what it means, naming the actual work or notes. Put verification operation IDs in evidence, not in ordinary prose. Use ask_owner when an owner answer can resolve a blocker. Otherwise set outcome to blocked if the requested result was not achieved, and explain why. List delivered files with observed hashes and byte lengths. Empty files/evidence are allowed for a purely textual answer.
 
 <details><summary>Exact input schema</summary>
 
