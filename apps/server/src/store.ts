@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { CommandError, parseInput, type InputAcceptedEvent, type ConversationEvent, type InputCommand, type RuntimeInfo, type Snapshot } from '../../../packages/protocol/src/index.ts';
 import type { ModelAttempt, ModelConfiguration } from '../../../packages/protocol/src/models.ts';
 import { WorkStore } from './work/store.ts';
-import { desktopTaskSnapshot, presentTask, taskActiveTime } from './work/presentation.ts';
+import { desktopTaskSnapshot, presentTask } from './work/presentation.ts';
+import { taskClock } from './work/task-clock.ts';
 import { InterpretationStore } from './conversation/store.ts';
 import { KnowledgeStore } from './knowledge/store.ts';
 import { KnowledgeSearch } from './knowledge/search.ts';
@@ -243,10 +244,9 @@ export class ConversationStore {
   events(after: number): ConversationEvent[] {
     const rows = this.database.prepare(`SELECT e.sequence,e.kind,e.command_id AS commandId,coalesce(t.value,e.value) AS value FROM client_event e
       LEFT JOIN task_transition t ON t.sequence=e.task_event_sequence WHERE e.sequence>? ORDER BY e.sequence LIMIT 100`).all(after) as { sequence: number; kind: string; commandId: string | null; value: string | null }[];
-    const clocks = this.database.prepare("SELECT json_extract(value,'$.status') AS status,json_extract(value,'$.intent') AS intent,committed_at AS at FROM task_transition WHERE task_id=? AND revision<=? ORDER BY revision");
     const taskEvent = (value: string) => {
       const task = JSON.parse(value);
-      return presentTask({ ...task, ...taskActiveTime(clocks.all(task.id, task.revision) as Parameters<typeof taskActiveTime>[0]) });
+      return presentTask({ ...task, ...taskClock(this.database, task.id, task.revision) });
     };
     return rows.map(row => row.kind === 'task.changed' ? { kind: 'task.changed', sequence: row.sequence, task: taskEvent(row.value!) } :
       row.kind === 'input.handled' ? { kind: 'input.handled', sequence: row.sequence, handling: JSON.parse(row.value!) } :

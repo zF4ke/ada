@@ -104,79 +104,82 @@ export class WorkCoordinator extends EventEmitter {
 
   async initialize() {
     await this.persistence.work('recover');
-    for (const task of (await this.persistence.work('snapshot')).tasks) {
-      for (const attempt of await this.persistence.work('attempts', task.id)) {
-        if (attempt.outcome === 'uncertain' && attempt.adapter === 'exec_command') {
-          const result = await this.tools.recoverShell(attempt.id);
-          if (result) await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id,
-            outcome: result.outcome, released: result.released, result: result.value });
-          continue;
-        }
-        if (attempt.outcome === 'uncertain' && attempt.adapter === 'create_checkpoint') {
-          const result = await this.tools.recoverCheckpoint(this.persistence, attempt.id);
-          await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: result.outcome, released: result.released, result: result.value });
-          continue;
-        }
-        if (attempt.outcome === 'uncertain' && attempt.adapter === 'inspect_image') {
-          const model = await this.models.attempt(attempt.id);
-          if (model && model.status !== 'running') {
-            const result = imageResult(model);
-            await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: result.outcome, released: result.released, result: result.value });
-          }
-          continue;
-        }
-        if (attempt.outcome === 'uncertain' && attempt.adapter === 'copy_task_artifact') {
-          try {
-            const args = attempt.request as { taskId: string; revision: number; path: string; hash: string; bytes: number; destination: string };
-            const reference = await this.persistence.work('relatedArtifact', task.id, args.taskId, args.revision, args.path, args.hash, args.bytes);
-            await this.tools.workspace(args.taskId).verifyLarge(reference, new AbortController().signal);
-            const value = await this.tools.workspace(task.id).verifyLarge({ ...reference, path: args.destination }, new AbortController().signal);
-            await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'succeeded', released: true, result: { ...value, sourceTaskId: args.taskId, sourceRevision: args.revision, recovered: true } });
-          } catch {
-            await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true, result: { error: 'No verified artifact transfer survived restart. Reconsider the operation.' } });
-          }
-          continue;
-        }
-        if (attempt.outcome === 'uncertain' && attempt.adapter === 'discover_tools') {
-          // Exposure and its successful receipt commit together. An unfinished discovery added no tools.
-          await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
-            result: { error: 'Tool discovery was interrupted before its result was committed. Discover the needed tools again.' } });
-          continue;
-        }
-        if (attempt.outcome === 'uncertain' && delegationToolNames.has(attempt.adapter)) {
-          // Coordination mutations and their observations share one transaction.
-          // An unfinished receipt therefore has no committed child effect.
-          await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
-            result: { error: 'Coordination was interrupted before a result was committed. Reconsider the operation.' } }); continue;
-        }
-        if (attempt.outcome === 'uncertain' && attempt.adapter === 'import_sources') {
-          await this.persistence.importing('recover', attempt.id); continue;
-        }
-        if (attempt.outcome !== 'uncertain' || attempt.adapter !== 'model') continue;
-        let result = await this.models.attempt(attempt.id);
-        const model = (attempt.request as { model?: unknown } | null)?.model;
-        // Direct connectors only propose actions. An absent inference record cannot
-        // justify retaining an execution claim forever or inventing a tool result.
-        if (!result && typeof model === 'string' && !isCliModel(model) && (allModelChoices.some(choice => choice.id === model) || model === zenChoice.id)) {
-          result = { id: attempt.id, model, startedAt: attempt.admittedAt, endedAt: new Date().toISOString(), status: 'interrupted', text: '',
-            usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' },
-            error: 'The server restarted before this inference had a retained model result. No proposed actions are assumed to have completed.',
-            failure: { code: 'server_restarted', retryable: true } };
-        }
-        if (result && result.status !== 'running') {
-          const retry = retryableModelResult(result);
-          await this.persistence.work('observe', {
-            id: randomUUID(), attemptId: attempt.id, outcome: retry ? 'failed' : result.status === 'complete' ? 'succeeded' : 'failed', released: true, result,
-            ...(retry ? { retryAt: new Date(Date.now() + modelRetryDelay(result.failure,
-              semanticModelCorrection(result) ? 0 : this.retryDelay(attempt.number + (continuation(task)?.transportFailures ?? 0)))).toISOString() } : {}),
-          });
-        }
-        // External execution routes and unknown connectors still require reconciliation.
+    for (const attempt of await this.persistence.work('unsettledAttempts')) {
+      const task = await this.persistence.work('task', attempt.taskId);
+      if (!task) continue;
+      if (attempt.outcome === 'uncertain' && attempt.adapter === 'exec_command') {
+        const result = await this.tools.recoverShell(attempt.id);
+        if (result) await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id,
+          outcome: result.outcome, released: result.released, result: result.value });
+        continue;
       }
+      if (attempt.outcome === 'uncertain' && attempt.adapter === 'create_checkpoint') {
+        const result = await this.tools.recoverCheckpoint(this.persistence, attempt.id);
+        await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: result.outcome, released: result.released, result: result.value });
+        continue;
+      }
+      if (attempt.outcome === 'uncertain' && attempt.adapter === 'inspect_image') {
+        const model = await this.models.attempt(attempt.id);
+        if (model && model.status !== 'running') {
+          const result = imageResult(model);
+          await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: result.outcome, released: result.released, result: result.value });
+        }
+        continue;
+      }
+      if (attempt.outcome === 'uncertain' && attempt.adapter === 'copy_task_artifact') {
+        try {
+          const args = attempt.request as { taskId: string; revision: number; path: string; hash: string; bytes: number; destination: string };
+          const reference = await this.persistence.work('relatedArtifact', task.id, args.taskId, args.revision, args.path, args.hash, args.bytes);
+          await this.tools.workspace(args.taskId).verifyLarge(reference, new AbortController().signal);
+          const value = await this.tools.workspace(task.id).verifyLarge({ ...reference, path: args.destination }, new AbortController().signal);
+          await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'succeeded', released: true, result: { ...value, sourceTaskId: args.taskId, sourceRevision: args.revision, recovered: true } });
+        } catch {
+          await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true, result: { error: 'No verified artifact transfer survived restart. Reconsider the operation.' } });
+        }
+        continue;
+      }
+      if (attempt.outcome === 'uncertain' && attempt.adapter === 'discover_tools') {
+        // Exposure and its successful receipt commit together. An unfinished discovery added no tools.
+        await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
+          result: { error: 'Tool discovery was interrupted before its result was committed. Discover the needed tools again.' } });
+        continue;
+      }
+      if (attempt.outcome === 'uncertain' && delegationToolNames.has(attempt.adapter)) {
+        // Coordination mutations and their observations share one transaction.
+        // An unfinished receipt therefore has no committed child effect.
+        await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
+          result: { error: 'Coordination was interrupted before a result was committed. Reconsider the operation.' } }); continue;
+      }
+      if (attempt.outcome === 'uncertain' && attempt.adapter === 'import_sources') {
+        await this.persistence.importing('recover', attempt.id); continue;
+      }
+      if (attempt.outcome !== 'uncertain' || attempt.adapter !== 'model') continue;
+      let result = await this.models.attempt(attempt.id);
+      const model = (attempt.request as { model?: unknown } | null)?.model;
+      // Direct connectors only propose actions. An absent inference record cannot
+      // justify retaining an execution claim forever or inventing a tool result.
+      if (!result && typeof model === 'string' && !isCliModel(model) && (allModelChoices.some(choice => choice.id === model) || model === zenChoice.id)) {
+        result = { id: attempt.id, model, startedAt: attempt.admittedAt, endedAt: new Date().toISOString(), status: 'interrupted', text: '',
+          usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' },
+          error: 'The server restarted before this inference had a retained model result. No proposed actions are assumed to have completed.',
+          failure: { code: 'server_restarted', retryable: true } };
+      }
+      if (result && result.status !== 'running') {
+        const retry = retryableModelResult(result);
+        await this.persistence.work('observe', {
+          id: randomUUID(), attemptId: attempt.id, outcome: retry ? 'failed' : result.status === 'complete' ? 'succeeded' : 'failed', released: true, result,
+          ...(retry ? { retryAt: new Date(Date.now() + modelRetryDelay(result.failure,
+            semanticModelCorrection(result) ? 0 : this.retryDelay(attempt.number + (continuation(task)?.transportFailures ?? 0)))).toISOString() } : {}),
+        });
+      }
+      // External execution routes and unknown connectors still require reconciliation.
     }
     await this.persistence.work('recoverRateLimits');
     // Older runtimes suspended tasks merely for uncertain relevance. Recover only that exact cause.
-    for (const task of (await this.snapshot()).tasks) {
+    for (const scheduled of await this.persistence.work('schedulingTasks')) {
+      if (scheduled.intent !== 'run' || scheduled.status !== 'waiting') continue;
+      const task = await this.persistence.work('task', scheduled.id);
+      if (!task) continue;
       const saved = continuation(task);
       if (task.intent !== 'run' || task.status !== 'waiting' || !saved?.blocked || saved.stage !== 'model' || saved.ownerQuestion) continue;
       const activation = await this.persistence.context('current', task.id);

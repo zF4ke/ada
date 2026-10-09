@@ -102,9 +102,8 @@ export async function recoverToolkitRuns(data: string, persistence: Persistence,
       }
     } catch { /* Unknown ownership or blocked removal remains fenced. */ }
   }
-  for (const task of (await persistence.work('snapshot')).tasks) for (const attempt of await persistence.work('attempts', task.id)) {
-    if (attempt.released || !['register_toolkit', 'toolkit_action'].includes(attempt.adapter) || !['pending', 'uncertain'].includes(attempt.outcome)) continue;
-    const remaining = await runs(data, task.id).catch(() => undefined);
+  for (const attempt of await persistence.work('unsettledAttempts', ['register_toolkit', 'toolkit_action'], true)) {
+    const remaining = await runs(data, attempt.taskId).catch(() => undefined);
     if (!remaining || remaining.some(run => run.attemptId === attempt.id) || !released.has(attempt.id) && !legacyClean) continue;
     // A legacy attempt has no mapping. Global helper quiescence is required too.
     if (!released.has(attempt.id) && !await probe.legacyIdle().catch(() => false)) continue;

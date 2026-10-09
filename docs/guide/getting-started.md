@@ -6,7 +6,7 @@ Ada runs on Windows x64. The client is the conversation interface; a separate se
 
 ## Install and connect
 
-Download `Ada-Setup-0.6.3.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest). Choose Client + Server for independent use, Server for a host, or Client to connect to a host over Tailscale. Setup includes Node and the native helpers. Updates detect installed components and preserve data.
+Download `Ada-Setup-0.6.4.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest). Choose Client + Server for independent use, Server for a host, or Client to connect to a host over Tailscale. Setup includes Node and the native helpers. Updates detect installed components and preserve data.
 
 For a desktop and laptop that can each work offline, install both components on each PC. Pair their servers through Devices. [Devices and sync](../devices.md) covers the connection code, periodic sync, startup, and conflict review.
 

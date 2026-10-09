@@ -12,7 +12,7 @@ import { modelRetryDelay, unclassifiedConnectionFailure, restartedInference } fr
 import { isDeepStrictEqual } from 'node:util';
 import { toolkitTools } from '../toolkit/tools.ts';
 import { readTaskHistory, type HistoryQuery } from './history.ts';
-import { taskActiveTime } from './presentation.ts';
+import { taskClock } from './task-clock.ts';
 import { liveShellEffect, liveShellEffectSql } from './shell-effect.ts';
 import { projectTaskProgress, taskProgressPolicy, type ProgressAttempt } from './task-progress.ts';
 import { registeredDeferredTools, resolveToolDiscovery } from './tool-catalog.ts';
@@ -51,8 +51,7 @@ export class WorkStore {
   task(id: string): Task | undefined {
     const row = this.db.prepare(`${taskQuery} WHERE task_id=?`).get(id) as Omit<Task, 'continuation' | 'dependencies'> & { continuation: string } | undefined;
     if (!row) return undefined;
-    const transitions = this.db.prepare("SELECT json_extract(value,'$.status') AS status,json_extract(value,'$.intent') AS intent,committed_at AS at FROM task_transition WHERE task_id=? ORDER BY revision").all(id) as { status: Task['status']; intent: Task['intent']; at: string }[];
-    return { ...row, ...taskActiveTime(transitions), continuation: JSON.parse(row.continuation), dependencies: (this.db.prepare('SELECT prerequisite_id AS id FROM task_dependency WHERE task_id=? ORDER BY prerequisite_id').all(id) as { id: string }[]).map(row => row.id) };
+    return { ...row, ...taskClock(this.db, id, row.revision), continuation: JSON.parse(row.continuation), dependencies: (this.db.prepare('SELECT prerequisite_id AS id FROM task_dependency WHERE task_id=? ORDER BY prerequisite_id').all(id) as { id: string }[]).map(row => row.id) };
   }
   runtimeSwitchReady(taskId: string, attemptId: string, request?: unknown, adapter = 'request_runtime_change'): 'ready' | 'waiting' | 'rejected' {
     const attempt = this.attempt(attemptId), task = this.task(taskId);
@@ -407,6 +406,13 @@ export class WorkStore {
   attempts(taskId: string): WorkAttempt[] {
     return (this.db.prepare('SELECT a.attempt_id AS id FROM operation_attempt a JOIN operation o USING(operation_id) WHERE o.task_id=? ORDER BY a.admitted_at,a.attempt_number').all(taskId) as { id: string }[]).map(row => this.attempt(row.id)!);
   }
+  /** Startup reconciles uncertain effects without reading successful model histories. */
+  unsettledAttempts(adapters?: string[], unreleasedOnly = false): WorkAttempt[] {
+    return (this.db.prepare(`SELECT a.attempt_id AS id FROM operation_attempt a JOIN operation o USING(operation_id)
+      WHERE a.outcome IN ('pending','uncertain') AND (?=0 OR a.released=0)
+      AND (? IS NULL OR o.adapter IN (SELECT value FROM json_each(?))) ORDER BY a.admitted_at,a.attempt_number`)
+      .all(unreleasedOnly ? 1 : 0, adapters ? 1 : null, JSON.stringify(adapters ?? [])) as { id: string }[]).map(row => this.attempt(row.id)!);
+  }
   discoveredTools(taskId: string) { this.requireTask(taskId); return discoveredToolNames(this.db, taskId); }
   discoverTools(claim: TaskClaim, attemptId: string) {
     return this.db.transaction(() => {
@@ -605,8 +611,8 @@ export class WorkStore {
         (SELECT a.attempt_id FROM operation_attempt a JOIN operation o USING(operation_id) WHERE ${liveShellEffectSql})`).run();
       this.db.prepare("UPDATE operation_attempt SET outcome='uncertain' WHERE outcome='pending'").run();
       this.db.prepare("UPDATE resource_claim SET state='reconciling'").run();
-      for (const task of this.snapshot().tasks) {
-        if (terminal(task)) continue;
+      for (const { id } of this.db.prepare("SELECT task_id AS id FROM task WHERE status NOT IN ('completed','failed','stopped')").all() as { id: string }[]) {
+        const task = this.requireTask(id);
         const unsettled = task.intent === 'stop' ? this.hasCleanupPending(task.id) : this.hasUnreleased(task.id);
         if (unsettled) this.change(task, 'task.recovery', { generation: null, status: 'recovering', waitReason: 'Reconciling previous execution.' });
         else if (task.generation || task.intent === 'stop' && task.status === 'recovering') this.change(task, 'task.recovery', { generation: null, status: task.intent === 'run' ? 'ready' : task.intent === 'stop' ? 'stopped' : 'waiting', waitReason: null });
@@ -616,7 +622,8 @@ export class WorkStore {
   recoverRateLimits() {
     return this.db.transaction(() => {
       let recovered = 0;
-      for (const task of this.snapshot().tasks) {
+      for (const { id } of this.db.prepare("SELECT task_id AS id FROM task WHERE intent='run' AND status='waiting' AND worker_generation IS NULL").all() as { id: string }[]) {
+        const task = this.requireTask(id);
         const state = task.continuation as { stage?: string; step?: string; blocked?: boolean; ownerQuestion?: string } | null;
         if (task.intent !== 'run' || task.status !== 'waiting' || task.generation || state?.stage !== 'model' || !state.blocked || !state.step ||
           state.ownerQuestion || this.hasUnreleased(task.id) || this.db.prepare('SELECT 1 FROM control_hold WHERE task_id=?').get(task.id)) continue;

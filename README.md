@@ -29,7 +29,7 @@ Previews use example data.
 
 ## Install
 
-1. Download `Ada-Setup-0.6.3.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest).
+1. Download `Ada-Setup-0.6.4.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest).
 2. Run Setup. Choose **Client + Server** for an independent installation, **Server** for a host, or **Client** to connect to another PC.
 3. Open Ada and connect a model. Open **Ada Server** to manage the server, startup, and paired devices.
 
@@ -41,7 +41,11 @@ Knowledge and attached files sync. Tasks, model credentials, and machine setting
 
 Replacing a PC? [Move its server home](docs/guide/moving-server.md) to carry task history and source commits too.
 
-## What's new in 0.6.3
+## What's new in 0.6.4
+
+Startup reconciles unsettled operations without loading every completed task. Timer reads use the journal's existing clock anchors instead of parsing accumulated working history. Older entries still use the original calculation. [Diagnosis and checks](docs/research/harness-efficiency-pipelines-2026-10-09.md#startup-and-task-clock-follow-up).
+
+## Earlier changes in 0.6.3
 
 - Reference-first memory discovery, indexed evidence traversal and lightweight dispatch checks. A selective 100,000-memory fixture retained its exception and original evidence with under 7 KB of model input. [Measured results and limits](docs/research/harness-efficiency-pipelines-2026-10-09.md).
 - Focused working context, useful shell waits and source qualification before packaging. Ada's independently completed task-spacing and timer fixes are integrated.

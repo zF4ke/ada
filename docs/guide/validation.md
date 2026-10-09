@@ -2,6 +2,10 @@
 
 ## Current checks
 
+The 0.6.4 startup follow-up passed typecheck and 120 focused coordinator, task, transport and toolkit checks. Seven final targeted checks cover clock anchors, pause/resume/wait/stop, malformed and legacy fallback, revision-specific events, compact transport and released uncertain effects on stopped tasks. The new clock regression failed before the fix because reads reparsed every retained transition.
+
+Read-only verification compared all 32 current owner timers with the original history calculation. Every result matched. Clock-anchor reads took 695 ms; the warmed full-history comparison took 9.04 seconds. Earlier startup diagnostics measured repeated task snapshots at roughly 24 seconds each. These are separate runs, not a controlled end-to-end speed comparison. [Startup diagnosis](../research/harness-efficiency-pipelines-2026-10-09.md#startup-and-task-clock-follow-up).
+
 The October 9 retrieval and context redesign passed typecheck, build and the 39 focused retrieval, activation, statement-reuse and schema-migration checks. A repeated-capture regression reproduced 26,380 statement preparations for 1,000 records before reuse. The corrected path reuses fixed statements on one database connection. Query-plan verification prevents reading one original from scanning the whole source corpus. Migration 21's indexes upgrade and reverse without changing retained evidence.
 
 The growing-store fixture preserves a rare qualification, original evidence, imported-source boundaries and action invalidation after new guidance or Stop. At 10,000 records, working input fell from 168,291 to 6,868 bytes, query median from 1,191 to 29.8 ms and dispatch median from 1,757 to 1.53 ms. At 100,000 records it offered five candidates with 6,877 input bytes, a 492 ms query median and a 1.47 ms dispatch median. These are five-query deterministic lexical medians on this machine, not an embedding-recall or general model-accuracy claim. [Retained results and investigation](../research/harness-efficiency-pipelines-2026-10-09.md).
