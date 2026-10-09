@@ -10,6 +10,7 @@ export const modelChoices = [
   { id: 'xiaomi/mimo-v2.6-pro', name: 'MiMo V2.6 Pro', free: false },
   { id: 'xiaomi/mimo-v2.6-flash', name: 'MiMo V2.6 Flash', free: false },
   { id: 'meta/muse-spark-1.3-contributor', name: 'Muse Spark 1.3 Contributor', free: false },
+  { id: 'anthropic/claude-haiku-5.5', name: 'Claude Haiku 5.5', free: false },
 ] as const;
 export function defaultFreeRoute(): ModelRoute {
   return { model: freeRouterChoice.id, providers: [], charging: 'free', routing: 'free-models' };
@@ -60,7 +61,8 @@ export function modelRouteProviders(metadata: ModelMetadata | undefined, route: 
 export function modelReasoningEffortsFor(metadata: ModelMetadata | undefined, route: ModelRoute): ModelReasoningEffort[] {
   if (!metadata?.reasoning) return [];
   const providers = modelRouteProviders(metadata, route);
-  const endpoints = metadata.endpoints.filter(endpoint => providers.includes(endpoint.provider));
+  const matched = metadata.endpoints.filter(endpoint => providers.includes(endpoint.provider));
+  const endpoints = [...new Map(matched.map(endpoint => [endpoint.provider, endpoint])).values()];
   const supported = endpoints.filter(endpoint => endpoint.parameters.includes('reasoning') && endpoint.parameters.includes('reasoning_effort'));
   if (!supported.length || route.providerSelection !== 'automatic' && (endpoints.length !== providers.length || supported.length !== endpoints.length)) return [];
   const advertised = metadata.reasoning.supportedEfforts;

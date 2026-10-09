@@ -49,17 +49,17 @@ export function useAttachments(report: (message: string) => void) {
   };
 }
 
-function AttachmentChip({ item, onRemove, onPreview }: { item: Attachment; onRemove?(id: string): void; onPreview(item: Attachment, image: string | null): void }) {
+function AttachmentChip({ item, onRemove, onPreview, open }: { item: Attachment; onRemove?(id: string): void; onPreview(item: Attachment, image: string | null): void; open: boolean }) {
   const [preview, setPreview] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     if (item.mediaType.startsWith('image/')) void window.ada.attachmentPreview(item).then(value => { if (alive) setPreview(value); }).catch(() => {});
     return () => { alive = false; };
   }, [item.id]);
-  return <span className={`attachment-chip ${preview ? 'attachment-image' : ''}`} onMouseEnter={() => onPreview(item, preview)}>
+  return <span className={`attachment-chip ${preview ? 'attachment-image' : ''}`} onClick={() => onPreview(item, preview)}>
     {preview && <img className="attachment-backdrop" src={preview} alt="" />}
     <button type="button" className="attachment-name" aria-label={`${item.name}, ${Math.max(1, Math.round(item.bytes / 1024))} KB${preview ? ', preview' : ''}`}
-      onFocus={() => onPreview(item, preview)} onClick={() => onPreview(item, preview)}>
+      aria-expanded={open} onClick={() => onPreview(item, preview)}>
       <Icon name={preview ? 'image' : 'document'} /><span>{item.name}</span>
     </button>
     {onRemove && <button type="button" className="attachment-remove" aria-label={`Remove ${item.name}`} onClick={() => onRemove(item.id)}><Icon name="close" /></button>}
@@ -68,16 +68,14 @@ function AttachmentChip({ item, onRemove, onPreview }: { item: Attachment; onRem
 
 export function AttachmentChips({ items = [], onRemove }: { items?: Attachment[]; onRemove?(id: string): void }) {
   const [preview, setPreview] = useState<{ item: Attachment; image: string } | null>(null);
-  const leave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(leave.current), []);
   const visible = preview && items.some(item => item.id === preview.item.id) ? preview : null;
   if (!items.length) return null;
-  return <span className="attachment-region" onMouseEnter={() => clearTimeout(leave.current)}
-    onMouseLeave={() => { leave.current = setTimeout(() => setPreview(null), 120); }}
+  return <span className="attachment-region"
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setPreview(null); }}
     onKeyDown={event => { if (event.key === 'Escape' && preview) { event.preventDefault(); event.stopPropagation(); setPreview(null); } }}>
     <span className="attachment-chips" aria-label="Attachments">{items.map(item => <AttachmentChip key={item.id} item={item} onRemove={onRemove}
-      onPreview={(item, image) => { clearTimeout(leave.current); setPreview(image ? { item, image } : null); }} />)}</span>
-    {visible && <span className="attachment-preview"><img src={visible.image} alt={visible.item.name} /><span>{visible.item.name}</span></span>}
+      open={visible?.item.id === item.id}
+      onPreview={(item, image) => { setPreview(current => current?.item.id === item.id ? null : image ? { item, image } : null); }} />)}</span>
+    {visible && <span className="attachment-preview" key={visible.item.id}><img src={visible.image} alt={visible.item.name} /><span>{visible.item.name}</span></span>}
   </span>;
 }
