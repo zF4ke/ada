@@ -1,6 +1,7 @@
 import Ajv from 'ajv';
 import { toolSchemaIssues } from './tool-schema-issues.ts';
 import { modelResponse, modelConnectionPolicy } from './connection.ts';
+import { reportedToolNameIssues, retainRejectedToolContinuation } from './rejected-tool-continuation.ts';
 import type { ModelUsage } from '../../../../packages/protocol/src/models.ts';
 import { ModelError, ToolProposalError, number, object } from './json.ts';
 import type { ChatMessage, ToolSchema } from './request.ts';
@@ -194,22 +195,27 @@ export class Zen {
     signal.throwIfAborted();
     if (!terminal || !id || !validated) throw new ModelError('incomplete_stream', 'Zen ended before completion. Partial output is retained.', true);
     const { output, display } = validated;
-    const tools: Extract<ModelStreamEvent, { kind: 'result' }>['tools'] = [], callIds = new Set<string>();
-    if (terminalType === 'response.completed' && !display.refusal) for (const item of output) if (item.type === 'function_call') {
-      let args: Item;
-      const tool = String(item.name).slice(0, 64);
-      try { args = object(JSON.parse(String(item.arguments))); } catch { throw new ToolProposalError({ kind: 'json', tool, issues: [] }); }
-      const validate = validators.get(String(item.name)), call = String(item.call_id);
-      if (item.status !== 'completed' || callIds.has(call)) throw new ToolProposalError({ kind: 'identity', tool, issues: [] });
-      if (!validate) throw new ToolProposalError({ kind: 'unknown_tool', tool, issues: [] });
-      if (!validate(args)) throw new ToolProposalError({ kind: 'schema', tool,
-        issues: toolSchemaIssues(validate.errors, validate.schema, args) });
-      callIds.add(call); tools.push({ id: call, name: String(item.name), arguments: args });
-    }
     const limited = terminalType === 'response.incomplete';
+    const continuation = { role: 'assistant', content: display.content || null, ...(display.refusal ? { refusal: display.refusal } : {}), native: { connector: 'zen', model: request.model, output,
+      ...((limited || display.refusal) && output.some(item => item.type === 'function_call') ? { replayable: false } : {}) } };
+    const tools: Extract<ModelStreamEvent, { kind: 'result' }>['tools'] = [], callIds = new Set<string>();
+    try {
+      if (terminalType === 'response.completed' && !display.refusal) for (const item of output) if (item.type === 'function_call') {
+        let args: Item;
+        const tool = String(item.name).slice(0, 64);
+        try { args = object(JSON.parse(String(item.arguments))); } catch { throw new ToolProposalError({ kind: 'json', tool, issues: [] }); }
+        const validate = validators.get(String(item.name)), call = String(item.call_id);
+        if (item.status !== 'completed' || callIds.has(call)) throw new ToolProposalError({ kind: 'identity', tool, issues: [] });
+        if (!validate) throw new ToolProposalError({ kind: 'unknown_tool', tool, issues: reportedToolNameIssues(String(item.name)) });
+        if (!validate(args)) throw new ToolProposalError({ kind: 'schema', tool,
+          issues: toolSchemaIssues(validate.errors, validate.schema, args) });
+        callIds.add(call); tools.push({ id: call, name: String(item.name), arguments: args });
+      }
+    } catch (error) {
+      throw retainRejectedToolContinuation(error, continuation, output.filter(item => item.type === 'function_call').map(item => ({ id: String(item.call_id ?? ''), name: String(item.name ?? '') })));
+    }
     const reason = limited ? String(object(terminal.incomplete_details ?? {}).reason ?? 'incomplete') : tools.length ? 'tool_calls' : 'stop';
     yield { kind: 'result', status: limited ? 'limited' : display.refusal ? 'refused' : 'complete', finishReason: limited ? 'length' : display.refusal ? 'content_filter' : reason, nativeFinishReason: reason, tools,
-      continuation: { role: 'assistant', content: display.content || null, ...(display.refusal ? { refusal: display.refusal } : {}), native: { connector: 'zen', model: request.model, output,
-        ...((limited || display.refusal) && output.some(item => item.type === 'function_call') ? { replayable: false } : {}) } } };
+      continuation };
   }
 }

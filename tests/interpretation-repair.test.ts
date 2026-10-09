@@ -31,6 +31,11 @@ for (const priorAttempts of [0, 9]) test(`native consequence correction runs imm
       const call = { id: 'native-call', name: 'interpret_input', arguments: JSON.stringify(arguments_) };
       try {
         if (calls > 1) {
+          const rejected = request.messages.find(message => message.role === 'assistant' && message.tool_calls?.[0]?.id === 'native-call');
+          assert.equal(rejected?.tool_calls?.[0]?.function.arguments, JSON.stringify({ consequences: [{ kind: 'reply', span, meaning: 'Answer' }] }));
+          const receipt = request.messages.find(message => message.role === 'tool' && message.tool_call_id === 'native-call');
+          assert.ok(receipt && typeof receipt.content === 'string');
+          assert.equal(JSON.parse(receipt.content).error.code, 'invalid_tool');
           const diagnostic = request.messages.find(message => message.role === 'user' && typeof message.content === 'string' && message.content.includes('toolValidationFailure'));
           assert.ok(diagnostic && typeof diagnostic.content === 'string');
           const issues = JSON.parse(diagnostic.content).toolValidationFailure.issues as { message: string }[];
@@ -42,7 +47,8 @@ for (const priorAttempts of [0, 9]) test(`native consequence correction runs imm
           tool_calls: [{ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } }] } };
       } catch (error) {
         if (!(error instanceof ToolProposalError)) throw error;
-        return { ...result, status: 'failed', failure: { code: 'invalid_tool', retryable: false, toolFailure: error.toolFailure } };
+        return { ...result, status: 'failed', failure: { code: 'invalid_tool', retryable: false, toolFailure: error.toolFailure },
+          continuation: { role: 'assistant', content: null, tool_calls: [{ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } }] } };
       }
     },
   };

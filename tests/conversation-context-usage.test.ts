@@ -9,7 +9,7 @@ const latest = (): ContextRequest => ({ commandId: 'owner-source', active: true,
 
 test('context usage separates provider counts from conservative estimates and never exposes retained text', () => {
   const request = latest();
-  const state = conversationUsage('local/model', { contextLength: 51200, maxOutputTokens: 4096 }, request);
+  const state = conversationUsage('local/model', { contextLength: 51200, maxOutputTokens: 4096, outputReserveTokens: 4096 }, request);
   assert.equal(state.inputBudget, conversationInputTokens(51200, 4096));
   assert.equal(state.request?.historySources, 1); assert.equal(state.request?.omitted, true);
   assert.equal(state.request?.counting, 'estimated');

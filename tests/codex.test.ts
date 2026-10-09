@@ -158,7 +158,7 @@ test('Codex input-length rejection requests rebuilt context without leaking prov
       for await (const _event of adapter.chat({ messages: [{ role: 'user', content: 'Fixture' }] }, new AbortController().signal)) {}
     }, (error: unknown) => {
       const value = error as { code: string; retryable: boolean; message: string };
-      return value.code === 'codex_input_limit' && value.retryable && !value.message.includes('PRIVATE_PROVIDER_DETAIL');
+      return value.code === 'input_limit' && !value.retryable && !value.message.includes('PRIVATE_PROVIDER_DETAIL');
     });
   } finally { await f.close(); }
 });

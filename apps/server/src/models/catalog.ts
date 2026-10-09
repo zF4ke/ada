@@ -46,6 +46,7 @@ export class ModelCatalog {
   constructor(private readonly transport: typeof fetch = fetch) {}
   read() { return structuredClone(this.entries); }
   readEmbedding() { return structuredClone(this.embeddingEntry); }
+  refreshModel(model: string): Promise<ModelMetadata> { return this.refreshAdmission(model); }
   refresh(): Promise<ModelMetadata[]> {
     if (this.refreshing) return this.refreshing;
     this.refreshing = Promise.all([this.load(), this.loadEmbedding()]).then(([models]) => models).catch(error => {
@@ -116,19 +117,24 @@ export class ModelCatalog {
   }
   async admit(configuration: ModelConfiguration, model: string, capabilities: { tools: boolean; images: boolean }) {
     const route = configuration.routes.find(route => route.model === model);
-    if (!route || !route.providers.length && route.routing !== 'free-models') throw new ModelError('model_disabled', 'Enable this model before using it.');
+    if (!route || !route.providers.length && route.routing !== 'free-models' && route.providerSelection !== 'automatic') throw new ModelError('model_disabled', 'Enable this model before using it.');
     // Refresh before admission; a failed refresh never authorizes from old zero prices.
     const metadata = await this.refreshAdmission(model);
     if (metadata?.errorCode) throw new ModelError(metadata.errorCode, metadata.error!);
     if (!metadata || metadata.error || Date.now() - Date.parse(metadata.observedAt) > metadataLifetime) throw new ModelError('metadata_unavailable', 'Current route pricing could not be verified.');
     if (route.routing === 'free-models') return admitFreeRouter(route, metadata, capabilities);
     if (capabilities.images && !metadata.modalities.includes('image')) throw new ModelError('capability_unavailable', 'This model does not support images.');
-    const endpoints = metadata.endpoints.filter(endpoint => route.providers.includes(endpoint.provider));
-    if (endpoints.length !== route.providers.length || endpoints.some(endpoint => capabilities.tools && !endpoint.parameters.includes('tools'))) {
+    const enabled = route.providerSelection === 'automatic' ? metadata.endpoints : route.providers.flatMap(provider => metadata.endpoints.filter(endpoint => endpoint.provider === provider));
+    const capable = enabled.filter(endpoint => !capabilities.tools || endpoint.parameters.includes('tools'));
+    if (!capable.length) {
       throw new ModelError('route_unavailable', 'The configured provider route does not support this request.');
     }
-    if (route.charging === 'free' && endpoints.some(endpoint => !isFree(endpoint))) throw new ModelError('price_changed', 'This route is no longer verified free. Your work is retained.');
-    return { only: route.providers, order: route.providers, allow_fallbacks: false, require_parameters: true,
+    const endpoints = capable.filter(endpoint => route.charging === 'free' ? isFree(endpoint) : endpoint.price.input !== null && endpoint.price.output !== null);
+    if (!endpoints.length) throw route.charging === 'free'
+      ? new ModelError('price_changed', 'This route is no longer verified free. Your work is retained.')
+      : new ModelError('metadata_unavailable', 'Current route pricing could not be verified.');
+    const providers = [...new Set(endpoints.map(endpoint => endpoint.provider))];
+    return { ...(route.providerSelection === 'automatic' ? { allow_fallbacks: true } : { only: providers, order: providers, allow_fallbacks: providers.length > 1 }), require_parameters: true,
       ...(route.charging === 'free' ? { max_price: { prompt: '0', completion: '0', request: '0', image: '0', audio: '0' } } : {}) };
   }
   async admitEmbedding(configuration: NonNullable<ModelConfiguration['embedding']>) {
@@ -138,9 +144,10 @@ export class ModelCatalog {
     }
     const detail = object(await this.get(`/models/${configuration.model}/endpoints`));
     const endpoints = Array.isArray(detail.endpoints) ? detail.endpoints.map(object) : [];
-    if (configuration.providers.some(provider => !endpoints.some(endpoint => endpoint.tag === provider && Number(endpoint.status ?? 0) >= 0 && number(object(endpoint.pricing).prompt) !== null))) {
+    const providers = configuration.providers.filter(provider => endpoints.some(endpoint => endpoint.tag === provider && Number(endpoint.status ?? 0) >= 0 && number(object(endpoint.pricing).prompt) !== null));
+    if (!providers.length) {
       throw new ModelError('embedding_unavailable', 'The configured embedding provider or pricing is unavailable.');
     }
-    return { only: configuration.providers, order: configuration.providers, allow_fallbacks: false, require_parameters: true };
+    return { only: providers, order: providers, allow_fallbacks: providers.length > 1, require_parameters: true };
   }
 }

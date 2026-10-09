@@ -2,10 +2,10 @@ import { taskInstructions } from './instructions.ts';
 import { parseOwnerQuestion, type OwnerQuestion } from '../../../../packages/protocol/src/questions.ts';
 import handoffInstructions from '../../../../resources/prompts/context-handoff.md';
 import responseCorrection from '../../../../resources/prompts/work-response-correction.md';
-import { compactContextTool, contextHandoff, contextPressure } from './context.ts';
+import { compactContextTool, contextHandoff } from './context.ts';
 import { reviewRouteBinding, reviewRouteChanged, reviewRoutesDiffer, type ReviewRouteBinding } from './review-route.ts';
 import { TaskContextMeasurements } from './context-calibration.ts';
-import { fitTaskContext, smallerTaskContextFraction, semanticRepairMessage } from './context-projection.ts';
+import { fitTaskContext, planTaskContext, smallerTaskContextFraction, semanticRepairMessage } from './context-projection.ts';
 import { semanticRepairExhausted } from '../models/repair-policy.ts';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
@@ -13,7 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { persistenceDetail, type Persistence } from '../persistence.ts';
 import type { ModelService } from '../models/service.ts';
 import type { ChatMessage } from '../models/request.ts';
-import { isLocalModel, type ModelAttempt } from '../../../../packages/protocol/src/models.ts';
+import { isLocalModel, isCliModel, allModelChoices, zenChoice, type ModelAttempt } from '../../../../packages/protocol/src/models.ts';
 import { ModelError } from '../models/json.ts';
 import type { Task, TaskCommand, TaskClaim, Resource } from '../../../../packages/protocol/src/work.ts';
 import { LocalTools, workTools } from './tools.ts';
@@ -32,6 +32,8 @@ import { contextHistoryForModel, knowledgeForModel, knowledgeToolResultForModel 
 import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
 import { retryableFailure, modelRetryDelay, unclassifiedConnectionFailure, restartedInference, connectionRetryDelay, modelRetryPolicy } from '../models/retry.ts';
 import { waitForModelAttempt } from '../models/wait.ts';
+import { rejectedToolFeedback } from '../models/tool-feedback.ts';
+import { CompletionEvidenceError, validateCompletionEvidence } from './completion-evidence.ts';
 import { memoryReviewContextPolicy } from '../models/context-budget.ts';
 
 type Continuation = {
@@ -124,7 +126,16 @@ export class WorkCoordinator extends EventEmitter {
           await this.persistence.importing('recover', attempt.id); continue;
         }
         if (attempt.outcome !== 'uncertain' || attempt.adapter !== 'model') continue;
-        const result = await this.models.attempt(attempt.id);
+        let result = await this.models.attempt(attempt.id);
+        const model = (attempt.request as { model?: unknown } | null)?.model;
+        // Direct connectors only propose actions. An absent inference record cannot
+        // justify retaining an execution claim forever or inventing a tool result.
+        if (!result && typeof model === 'string' && !isCliModel(model) && (allModelChoices.some(choice => choice.id === model) || model === zenChoice.id)) {
+          result = { id: attempt.id, model, startedAt: attempt.admittedAt, endedAt: new Date().toISOString(), status: 'interrupted', text: '',
+            usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' },
+            error: 'The server restarted before this inference had a retained model result. No proposed actions are assumed to have completed.',
+            failure: { code: 'server_restarted', retryable: true } };
+        }
         if (result && result.status !== 'running') {
           const retry = retryableModelResult(result);
           await this.persistence.work('observe', {
@@ -133,7 +144,7 @@ export class WorkCoordinator extends EventEmitter {
               semanticModelCorrection(result) ? 0 : this.retryDelay(attempt.number + (continuation(task)?.transportFailures ?? 0)))).toISOString() } : {}),
           });
         }
-        // Missing model records may precede dispatch or follow an unrecorded request. Keep the uncertainty.
+        // External execution routes and unknown connectors still require reconciliation.
       }
     }
     await this.persistence.work('recoverRateLimits');
@@ -362,18 +373,23 @@ export class WorkCoordinator extends EventEmitter {
     const tools = task.purpose === 'memory-review' ? offeredTools.filter(tool => memoryReviewAdapters.has(tool.function.name)) : offeredTools;
     const capacity = await this.models.contextLimits?.(task.model);
     const preferredInputTokens = task.purpose === 'memory-review' ? memoryReviewContextPolicy.preferredInputTokens : undefined;
+    const window = capacity?.contextLength ?? await this.models.contextWindow?.(task.model);
     const limits = capacity;
-    const window = limits?.contextLength ?? await this.models.contextWindow?.(task.model);
     const configuration = this.models.state?.().configuration;
     const measurementScope = { model: task.model, route: configuration?.routes.find(route => route.model === task.model),
       local: isLocalModel(task.model) ? configuration?.local : undefined, limits, messages };
     const messageRatio = this.contextMeasurements.ratio(task.id, measurementScope);
-    const compact = state.messages.length > 1 && contextPressure({ messages, tools }, window, [], limits?.maxOutputTokens, messageRatio);
-    if (compact) messages[0] = { ...messages[0]!, content: `${messages[0]!.content}\n${handoffInstructions}` };
-    const fullRequest = { model: task.model, messages, tools: compact ? [compactContextTool] : tools, sessionId: task.id, toolChoice: 'required' as const };
+    const fullRequest = { model: task.model, messages, tools, sessionId: task.id, toolChoice: 'required' as const };
     let request: typeof fullRequest;
-    try { request = fitTaskContext(fullRequest, limits, state.contextFraction, messageRatio, preferredInputTokens); }
-    catch (error) {
+    try {
+      const plan = planTaskContext(fullRequest, limits, { allowCompaction: state.messages.length > 1, pressureWindow: window,
+        optionalFraction: state.contextFraction, messageRatio, preferredInputTokens });
+      if (plan.compact) {
+        const handoffMessages = [...messages];
+        handoffMessages[0] = { ...handoffMessages[0]!, content: `${handoffMessages[0]!.content}\n${handoffInstructions}` };
+        request = fitTaskContext({ ...fullRequest, messages: handoffMessages, tools: [compactContextTool] }, limits, state.contextFraction, messageRatio, preferredInputTokens);
+      } else request = plan.request;
+    } catch (error) {
       if (!(error instanceof ModelError) || error.code !== 'input_limit') throw error;
       await this.advance(claim, 'waiting', { ...state, blocked: true }, error.message); return;
     }
@@ -408,6 +424,7 @@ export class WorkCoordinator extends EventEmitter {
             await this.advance(claim, 'waiting', { ...state, blocked: true }, semanticRepairMessage); return;
           }
           await this.advance(claim, 'ready', { ...state, step: randomUUID(), transportFailures: 0,
+            messages: [...state.messages, ...rejectedToolFeedback(result, result.failure?.toolFailure ?? { code: result.failure?.code ?? 'missing_tool' })],
             semanticRepairs: (state.semanticRepairs ?? 0) + 1,
             modelCorrection: { code: result.failure?.code ?? 'missing_tool', ...(result.failure?.toolFailure ? { diagnostic: result.failure.toolFailure } : {}) } });
           return;
@@ -618,12 +635,7 @@ export class WorkCoordinator extends EventEmitter {
             if (state.proposals!.length !== 1) throw new Error('Finish separately after all other tools have returned.');
             const evidence = proposal.arguments.evidence as string[];
             const history = await this.persistence.work('attempts', task.id);
-            if (evidence.some(id => !history.some(item => item.operationId === id && item.outcome === 'succeeded' && item.released))) {
-              const recent = history.filter(item => item.adapter !== 'model' && item.adapter !== 'finish_task' && item.outcome === 'succeeded' && item.released)
-                .slice(-8).map(item => ({ operationId: item.operationId, adapter: item.adapter }));
-              throw new Error(`Completion evidence must name observed successful operations from this task. Recent successful operations: ${JSON.stringify(recent)}. Cite only checks that support the result; read_task_history can retrieve their exact results by operationId.`);
-            }
-            if (history.some(item => ['write_file', 'run_shell', 'import_sources', 'browser_act', 'browser_open', 'browser_upload', 'browser_download', 'register_toolkit', 'toolkit_action', 'restore_toolkit'].includes(item.adapter)) && !evidence.length) throw new Error('Verify the produced result and cite the supporting operation before finishing.');
+            validateCompletionEvidence(history, evidence);
           }
           if (proposal.name === 'create_checkpoint') {
             if (state.proposals!.length !== 1) throw new Error('Create a checkpoint separately from other operations.');
@@ -680,7 +692,8 @@ export class WorkCoordinator extends EventEmitter {
             if (signal.aborted) return false;
             await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
           });
-        } catch (error) { execution = { outcome: signal.aborted ? 'cancelled' as const : 'failed' as const, released: true, value: { error: persistenceDetail(error, 'Tool execution failed.') } }; }
+        } catch (error) { execution = { outcome: signal.aborted ? 'cancelled' as const : 'failed' as const, released: true,
+          value: error instanceof CompletionEvidenceError ? error.feedback : { error: persistenceDetail(error, 'Tool execution failed.') } }; }
         attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: execution.outcome, released: execution.released, result: execution.value });
         if (execution.released) await this.wakeResources();
       }

@@ -1,7 +1,7 @@
 import type { ConversationContext } from '../../../../packages/protocol/src/conversation-context.ts';
 import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
 import type { ModelContextLimits } from '../models/context-limits.ts';
-import { modelBudgetDefaults } from '../models/context-limits.ts';
+import { modelOutputReserve } from '../models/context-limits.ts';
 import { conversationContextPolicy, conversationInputTokens } from '../models/context-budget.ts';
 import type { parseModelRequest } from '../models/request.ts';
 
@@ -10,8 +10,7 @@ export type ContextRequest = { commandId: string; active: boolean; request: Retu
 /** Never expose source text or tool arguments in the desktop usage endpoint. */
 export function conversationUsage(model: string, limits: ModelContextLimits, latest?: ContextRequest): ConversationContext {
   const contextTokens = limits.contextLength ?? null;
-  const outputReserve = (latest?.request.model === model ? latest.request.generation?.maxOutputTokens : undefined)
-    ?? limits.maxOutputTokens ?? modelBudgetDefaults.outputReserveTokens;
+  const outputReserve = modelOutputReserve(limits, latest?.request.model === model ? latest.request.generation?.maxOutputTokens : undefined);
   const state: ConversationContext = { model, contextTokens, outputReserve,
     inputBudget: contextTokens === null ? null : Math.max(0, Math.floor(conversationInputTokens(contextTokens, outputReserve))), request: null };
   if (!latest || latest.request.model !== model) return state;

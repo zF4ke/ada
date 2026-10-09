@@ -14,6 +14,7 @@ export class ModelError extends Error {
   constructor(readonly code: string, message: string, readonly retryable = false, readonly retryAfterMs?: number) { super(message); }
 }
 export class ToolProposalError extends ModelError {
+  rejectedContinuation?: Record<string, unknown>;
   constructor(readonly toolFailure: import('../../../../packages/protocol/src/models.ts').ToolFailure) {
     super('invalid_tool', 'The proposed tool did not match its schema. No tools were executed.');
   }

@@ -2,6 +2,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openRouterError, openRouterStreamError } from '../apps/server/src/models/openrouter-error.ts';
 
+test('typed availability failures can retry while missing resources and ambiguous routing failures cannot', async () => {
+  for (const [errorType, retryable] of [['provider_unavailable', true], ['provider_overloaded', true], ['not_found', false], ['invalid_request', false], ['unknown', false]] as const) {
+    const raw = { code: 404, message: 'private request details', metadata: { error_type: errorType } };
+    const error = await openRouterError(Response.json({ error: raw }, { status: 404, headers: { 'retry-after': '3' } }));
+    assert.equal(error.code, 'route_unavailable');
+    assert.equal(error.retryable, retryable);
+    assert.doesNotMatch(error.message, /private request/);
+    const streamed = openRouterStreamError(raw);
+    assert.equal(streamed?.retryable, retryable);
+  }
+});
+
 test('OpenRouter classifies tool support, schema and context failures without exposing provider text', async () => {
   for (const [status, message, code] of [
     [404, "No endpoints found that support the provided 'tool_choice' value", 'capability_unavailable'],

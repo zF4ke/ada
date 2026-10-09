@@ -72,13 +72,13 @@ test('switching local models persists each budget and restart restores the activ
     await service.configure({ ...service.state().configuration, selected: localChoice.id, routes: [route], local: configuration });
     const second = { ...configuration, model: 'gemma-q3', contextLength: 16384, maxOutputTokens: 8192 };
     await service.configure({ ...service.state().configuration, local: second });
-    assert.deepEqual(await service.contextLimits(localChoice.id), { contextLength: 16384, maxOutputTokens: 8192 });
+    assert.deepEqual(await service.contextLimits(localChoice.id), { contextLength: 16384, maxOutputTokens: 8192, outputReserveTokens: 8192 });
     assert.deepEqual(service.state().configuration.localModels?.map(profile => [profile.model, profile.contextLength, profile.maxOutputTokens]), [[configuration.model, 8192, 2048], ['gemma-q3', 16384, 8192]]);
     await service.close(); service = new ModelService(persistence, directory); await service.initialize(false);
-    assert.deepEqual(await service.contextLimits(localChoice.id), { contextLength: 16384, maxOutputTokens: 8192 });
+    assert.deepEqual(await service.contextLimits(localChoice.id), { contextLength: 16384, maxOutputTokens: 8192, outputReserveTokens: 8192 });
     const restored = localModelSettingsFor(configuration.baseUrl, configuration.model, service.state().configuration.localModels ?? []);
     await service.configure({ ...service.state().configuration, local: restored });
-    assert.deepEqual(await service.contextLimits(localChoice.id), { contextLength: 8192, maxOutputTokens: 2048 });
+    assert.deepEqual(await service.contextLimits(localChoice.id), { contextLength: 8192, maxOutputTokens: 2048, outputReserveTokens: 2048 });
   } finally { await service.close(); await persistence.close(); await rm(directory, { recursive: true, force: true }); }
 });
 

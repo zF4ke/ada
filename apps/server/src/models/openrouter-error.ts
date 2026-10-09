@@ -5,6 +5,8 @@ const maximumErrorReadMilliseconds = 2000;
 
 function categoryFromError(raw: unknown): string {
   const error = object(raw), metadata = object(error.metadata ?? {});
+  if (metadata.error_type === 'provider_unavailable' || metadata.error_type === 'provider_overloaded') return 'temporary_availability';
+  if (metadata.error_type === 'not_found') return 'missing_resource';
   const text = [error.message, metadata.raw].filter(value => typeof value === 'string').join('\n');
   if (Buffer.byteLength(text) > maximumErrorBytes) return '';
   if (/context.{0,30}(length|window|limit)|maximum.{0,20}(token|context)|too many tokens/i.test(text)) return 'input_limit';
@@ -46,6 +48,8 @@ export async function openRouterError(response: Response): Promise<ModelError> {
 }
 
 function classifiedError(status: number, category: string, delay?: number, streamed = false): ModelError {
+  if (category === 'temporary_availability') return new ModelError('route_unavailable', 'The provider is temporarily unavailable. Ada will retry automatically.', true,
+    delay !== undefined && Number.isSafeInteger(delay) ? delay : undefined);
   if ([400, 404, 413, 422].includes(status)) {
     if (category === 'input_limit' || status === 413) return new ModelError('input_limit', 'The provider cannot fit this request in its context window. Ada will rebuild a smaller context.');
     if (category === 'capability_unavailable') return new ModelError('capability_unavailable', 'The selected provider does not support this tool-call request. Choose another provider for this model.');

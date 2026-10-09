@@ -4,6 +4,7 @@ import { readSse } from './sse.ts';
 import type { ModelStreamEvent } from './stream.ts';
 import { validateToolProposals, type compileToolValidators } from './tool-proposals.ts';
 import { visibleThinking } from './visible-thinking.ts';
+import { retainRejectedToolContinuation } from './rejected-tool-continuation.ts';
 
 export function parseUsage(value: unknown): ModelUsage {
   const raw = object(value), cost = number(raw.cost);
@@ -81,11 +82,14 @@ export async function* readChatCompletions(body: ReadableStream<Uint8Array>, sig
   } } catch (error) { if (signal.aborted || error instanceof ModelError) throw error; throw new ModelError('connection_lost', options.disconnectedMessage, true); }
   if (!done || !id || !finish) throw new ModelError('incomplete_stream', 'The response ended before completion. Partial output is retained.', true);
   if (!['stop', 'tool_calls', 'length', 'content_filter'].includes(finish)) throw new ModelError('invalid_stream', 'Unsupported response termination.');
-  const tools = validateToolProposals([...calls.values()], finish, refusal, options.validators);
+  const continuation = { role: 'assistant', content: text || null, ...(refusal ? { refusal } : {}),
+    ...(reasoningText ? { reasoning: reasoningText } : {}),
+    ...(reasoning.length ? { reasoning_details: reasoning } : {}),
+    ...(calls.size ? { tool_calls: [...calls.values()].map(call => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } })) } : {}) };
+  let tools: ReturnType<typeof validateToolProposals>;
+  try { tools = validateToolProposals([...calls.values()], finish, refusal, options.validators); }
+  catch (error) { throw retainRejectedToolContinuation(error, continuation, [...calls.values()]); }
   yield { kind: 'result', status: refusal || finish === 'content_filter' ? 'refused' : finish === 'length' ? 'limited' : 'complete', tools, finishReason: finish, nativeFinishReason: nativeFinish,
     ...(servedModel ? { servedModel } : {}),
-    continuation: { role: 'assistant', content: text || null, ...(refusal ? { refusal } : {}),
-      ...(reasoningText ? { reasoning: reasoningText } : {}),
-      ...(reasoning.length ? { reasoning_details: reasoning } : {}),
-      ...(calls.size ? { tool_calls: [...calls.values()].map(call => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } })) } : {}) } };
+    continuation };
 }

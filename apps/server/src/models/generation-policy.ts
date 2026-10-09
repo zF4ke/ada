@@ -1,5 +1,5 @@
 import type { ModelMetadata, ModelRoute, ModelReasoningEffort } from '../../../../packages/protocol/src/models.ts';
-import { modelReasoningEffortsFor } from '../../../../packages/protocol/src/models.ts';
+import { modelReasoningEffortsFor, modelRouteProviders } from '../../../../packages/protocol/src/models.ts';
 import { ModelError } from './json.ts';
 
 export type ModelGeneration = { maxOutputTokens?: number; reasoningEffort?: ModelReasoningEffort };
@@ -8,7 +8,7 @@ export type ModelGeneration = { maxOutputTokens?: number; reasoningEffort?: Mode
 export function routeGeneration(generation: ModelGeneration | undefined, metadata: ModelMetadata, route: ModelRoute): ModelGeneration | undefined {
   const reasoningEffort = route.reasoningEffort ?? generation?.reasoningEffort;
   if (generation?.maxOutputTokens === undefined && reasoningEffort === undefined) return undefined;
-  const endpoints = metadata.endpoints.filter(endpoint => route.providers.includes(endpoint.provider));
+  const endpoints = metadata.endpoints.filter(endpoint => modelRouteProviders(metadata, route).includes(endpoint.provider));
   const limits = endpoints.flatMap(endpoint => endpoint.maxOutputTokens ? [endpoint.maxOutputTokens] : []);
   const supportsReasoning = reasoningEffort !== undefined && modelReasoningEffortsFor(metadata, route).includes(reasoningEffort);
   if (reasoningEffort !== undefined && !supportsReasoning) throw new ModelError('capability_unavailable', 'The selected model and provider route do not advertise support for this reasoning effort. Choose provider defaults or a supported effort.');

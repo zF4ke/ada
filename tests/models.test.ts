@@ -12,7 +12,7 @@ import { ModelCredentials } from '../apps/server/src/models/credentials.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
 import { ConversationStore } from '../apps/server/src/store.ts';
 import { parseModelRequest } from '../apps/server/src/models/request.ts';
-import { ModelError } from '../apps/server/src/models/json.ts';
+import { ModelError, ToolProposalError } from '../apps/server/src/models/json.ts';
 import { ConversationInterpreter } from '../apps/server/src/conversation/interpreter.ts';
 import type { ModelAttempt } from '../packages/protocol/src/models.ts';
 
@@ -129,6 +129,34 @@ test('invalid tool diagnostics identify the failing schema path without exposing
     const detail = JSON.stringify(error.toolFailure);
     assert.match(detail, /\/id/); assert.match(detail, /type/);
     assert.ok(!detail.includes('private fixture text'));
+    return true;
+  });
+});
+
+test('complete rejected native proposals preserve call identity and opaque reasoning for correction', async () => {
+  const tools = [{ type: 'function' as const, function: { name: 'read_note', description: 'Read a note', parameters: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'], additionalProperties: false } } }];
+  const reasoning = { type: 'reasoning.encrypted', data: 'opaque-fixture', index: 0 };
+  const adapter = new OpenRouter(async () => stream([frame({ reasoning_details: [reasoning], tool_calls: [{ index: 0, id: 'call-one', function: { name: 'read_note', arguments: '{"id":"fixture"}' } }] }), frame({}, 'tool_calls')]));
+  await assert.rejects(() => collect(adapter, tools), error => {
+    assert.ok(error instanceof ToolProposalError);
+    assert.ok('rejectedContinuation' in error);
+    const continuation = error.rejectedContinuation as { tool_calls: { id: string; function: { name: string; arguments: string } }[]; reasoning_details: unknown[] };
+    assert.equal(continuation.tool_calls[0]?.id, 'call-one');
+    assert.equal(continuation.tool_calls[0]?.function.arguments, '{"id":"fixture"}');
+    assert.deepEqual(continuation.reasoning_details, [reasoning]);
+    return true;
+  });
+});
+
+test('invalid native function names remain rejected with bounded name diagnostics and no replay', async () => {
+  const name = 'unavailable_tool'.repeat(20);
+  const adapter = new OpenRouter(async () => stream([frame({ tool_calls: [{ index: 0, id: 'call-one', function: { name, arguments: '{"secret":"private fixture"}' } }] }), frame({}, 'tool_calls')]));
+  await assert.rejects(() => collect(adapter, [{ type: 'function', function: { name: 'available', description: 'Fixture', parameters: { type: 'object' } } }]), error => {
+    assert.ok(error instanceof ToolProposalError);
+    assert.ok(error.toolFailure.issues.some(issue => issue.path === '/name' && issue.message.includes(name.slice(0, 100))));
+    assert.ok(error.toolFailure.issues.every(issue => issue.message.length <= 160));
+    assert.ok(!JSON.stringify(error.toolFailure).includes('private fixture'));
+    assert.ok(!('rejectedContinuation' in error) || !error.rejectedContinuation);
     return true;
   });
 });
@@ -308,6 +336,29 @@ async function finished(service: ModelService, id: string) {
   }
   throw new Error('Model fixture did not finish.');
 }
+
+test('model attempts retain rejected native continuation durably without admitting any tool', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada models ')), persistence = new Persistence(join(directory, 'ada.sqlite'));
+  await persistence.ready;
+  let calls = 0;
+  const adapter = new OpenRouter(async () => {
+    calls++;
+    return stream([frame({ tool_calls: [{ index: 0, id: 'call-one', function: { name: 'read_note', arguments: '{"id":5}' } }] }), frame({}, 'tool_calls')]);
+  });
+  const service = new ModelService(persistence, directory, fixtureCatalog(), adapter, new ModelCredentials(directory, 'fixture-key'));
+  const request = { id: randomUUID(), model: modelChoices[0].id, messages: [{ role: 'user', content: 'Fixture' }], tools: [{ type: 'function',
+    function: { name: 'read_note', description: 'Fixture', parameters: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } } } }] };
+  try {
+    await service.initialize(false); await service.invoke(request); await service.settle(request.id);
+    const attempt = (await service.attempt(request.id))!;
+    assert.equal(attempt.status, 'failed'); assert.equal(attempt.failure?.code, 'invalid_tool');
+    assert.equal(attempt.tools, undefined);
+    const continuation = attempt.continuation as { tool_calls: { id: string; function: { arguments: string } }[] };
+    assert.equal(continuation.tool_calls[0]?.id, 'call-one'); assert.equal(continuation.tool_calls[0]?.function.arguments, '{"id":5}');
+    assert.deepEqual((await service.invoke(request)).continuation, attempt.continuation);
+    assert.equal(calls, 1, 'Recovery consumes the retained failure without another inference call.');
+  } finally { await service.close(); await persistence.close(); await removeTemporary(directory); }
+});
 
 test('explicit cloud output limits reach dispatch while token writes are coalesced and final text survives', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada models ')), persistence = new Persistence(join(directory, 'ada.sqlite'));

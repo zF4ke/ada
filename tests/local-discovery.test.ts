@@ -109,7 +109,7 @@ test('service resolves actual loaded context and owner output settings for the c
       await service.configure({ ...service.state().configuration, local: { baseUrl: changedEndpoint ? 'http://127.0.0.1:4321/v1' : endpoint,
         model: 'new-alias', contextLength: 16384, maxOutputTokens: 8192, images: false } });
       release(Response.json(metadata([loaded('alias', 32768), loaded('new-alias', 4096)])));
-      assert.deepEqual(await limits, { contextLength: 4096, maxOutputTokens: 8192 });
+      assert.deepEqual(await limits, { contextLength: 4096, maxOutputTokens: 8192, outputReserveTokens: 8192 });
       assert.equal(await service.contextWindow(localChoice.id), 4096);
       assert.equal(calls, changedEndpoint ? 2 : 1);
       assert.equal((await service.discoverLocal({ baseUrl: endpoint })).baseUrl, endpoint);
@@ -127,11 +127,11 @@ test('offline metadata uses saved limits without substituting advertised maximum
     await service.initialize(false);
     await service.configure({ ...service.state().configuration, selected: localChoice.id, routes: [{ model: localChoice.id, providers: ['local'], charging: 'local' }],
       local: { baseUrl: endpoint, model: 'publisher/model', contextLength: 16384, maxOutputTokens: 2048, images: false } });
-    assert.deepEqual(await service.contextLimits(localChoice.id), { contextLength: 16384, maxOutputTokens: 2048 });
+    assert.deepEqual(await service.contextLimits(localChoice.id), { contextLength: 16384, maxOutputTokens: 2048, outputReserveTokens: 2048 });
     await service.configure({ ...service.state().configuration, local: { ...service.state().configuration.local!, model: randomUUID() } });
     assert.equal(await service.contextWindow(localChoice.id), 16384);
     offline = true;
     await service.configure({ ...service.state().configuration, local: { ...service.state().configuration.local!, baseUrl: 'http://127.0.0.1:4321/v1' } });
-    assert.deepEqual(await service.contextLimits(localChoice.id), { contextLength: 16384, maxOutputTokens: 2048 });
+    assert.deepEqual(await service.contextLimits(localChoice.id), { contextLength: 16384, maxOutputTokens: 2048, outputReserveTokens: 2048 });
   } finally { await service.close(); await persistence.close(); await rm(directory, { recursive: true, force: true }); }
 });

@@ -95,7 +95,7 @@ export class CodexProposals {
       const turn = yield* progressStream(report => { reportProgress = report; return session.run([{ type: 'text', text: JSON.stringify({ tools: request.tools ?? [], ...(request.toolChoice ? { toolChoice: request.toolChoice } : {}), messages }) }, ...images], request.effort ?? 'medium')
         .catch(error => {
           if (!signal.aborted && error instanceof CodexRpcError && error.code === -32602 && /input.*length|length.*input/i.test(error.detail ?? ''))
-            throw new ModelError('codex_input_limit', 'Codex rejected the request input length. Rebuild a smaller context from retained evidence.', true);
+            throw new ModelError('input_limit', 'Codex rejected the request input length. Rebuild a smaller context from retained evidence.');
           if (!signal.aborted && error instanceof Error && /Codex disconnected/.test(error.message)) throw new ModelError('codex_disconnected', 'Codex disconnected before the response completed. Ada will retry.', true);
           throw error;
         }); });

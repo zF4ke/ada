@@ -22,8 +22,8 @@ export function ModelList({ state, busy, select }: { state?: ModelState; busy: b
       }}>
         {modelChoices.map(choice => {
           const metadata = state?.catalog.find(model => model.id === choice.id);
-          const providers = state?.configuration.routes.find(route => route.model === choice.id)?.providers;
-          const shownEndpoints = metadata?.endpoints.filter(endpoint => providers ? providers.includes(endpoint.provider) : endpoint === metadata.endpoints[0]) ?? [];
+          const route = state?.configuration.routes.find(route => route.model === choice.id);
+          const shownEndpoints = metadata?.endpoints.filter(endpoint => route?.providerSelection === 'manual' ? route.providers.includes(endpoint.provider) : true) ?? [];
           const updated = metadata?.observedAt ? `Updated ${new Date(metadata.observedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : 'Pricing unavailable';
           const price = (side: 'input' | 'output') => metadata?.router ? routerTokenPrice(metadata.router.price, side) : modelTokenPrice(shownEndpoints, side);
           const inputPrice = price('input'), outputPrice = price('output');

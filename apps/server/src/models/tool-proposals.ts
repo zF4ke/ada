@@ -2,6 +2,7 @@ import Ajv from 'ajv';
 import { ModelError, ToolProposalError, object } from './json.ts';
 import type { ToolSchema } from './request.ts';
 import { toolSchemaIssues } from './tool-schema-issues.ts';
+import { reportedToolNameIssues } from './rejected-tool-continuation.ts';
 
 export type StreamedToolCall = { id: string; name: string; arguments: string };
 export type ValidatedToolProposal = { id: string; name: string; arguments: Record<string, unknown> };
@@ -22,7 +23,7 @@ export function validateToolProposals(calls: StreamedToolCall[], finish: string,
       let args: Record<string, unknown>;
       try { args = object(JSON.parse(call.arguments)); } catch { throw new ToolProposalError({ kind: 'json', tool, issues: [] }); }
       const validate = validators.get(call.name);
-      if (!validate) throw new ToolProposalError({ kind: 'unknown_tool', tool, issues: [] });
+      if (!validate) throw new ToolProposalError({ kind: 'unknown_tool', tool, issues: reportedToolNameIssues(call.name) });
       if (!validate(args)) throw new ToolProposalError({ kind: 'schema', tool,
         issues: toolSchemaIssues(validate.errors, validate.schema, args) });
       tools.push({ id: call.id, name: call.name, arguments: args });

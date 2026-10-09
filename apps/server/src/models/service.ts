@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { zenChoice, cliChoice, isCliModel, isCodexModel, codexModelName, isLocalModel, localChoice, type ModelAttempt, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { zenChoice, cliChoice, isCliModel, isCodexModel, codexModelName, isLocalModel, localChoice, modelRouteProviders, type ModelAttempt, type ModelState } from '../../../../packages/protocol/src/models.ts';
 import { CodexRoute } from '../codex/route.ts';
 import type { Persistence } from '../persistence.ts';
 import { ModelCatalog, isFree } from './catalog.ts';
@@ -90,16 +90,17 @@ export class ModelService extends EventEmitter {
   }
   async contextWindow(model: string): Promise<number | undefined> {
     const route = this.configuration.routes.find(route => route.model === model);
-    if (!route?.providers.length) return undefined;
+    if (!route || !route.providers.length && route.providerSelection !== 'automatic') return undefined;
     if (isLocalModel(model)) return (await this.contextLimits(model)).contextLength;
     if (isCodexModel(model)) return this.codex.contextWindow(model);
     if (isCliModel(model)) return 1048576;
     if (!this.state().catalog.find(entry => entry.id === model)?.endpoints.length) {
-      try { if (model === zenChoice.id) await this.zen.catalog.refresh(); else await this.catalog.refresh(); } catch { return undefined; }
+      try { if (model === zenChoice.id) await this.zen.catalog.refresh(); else await this.catalog.refreshModel(model); } catch { return undefined; }
     }
     const metadata = this.state().catalog.find(entry => entry.id === model);
-    const endpoints = metadata?.endpoints.filter(endpoint => route.providers.includes(endpoint.provider));
-    if (!endpoints?.length || endpoints.length !== route.providers.length || endpoints.some(endpoint => !Number.isFinite(endpoint.contextLength) || endpoint.contextLength <= 0)) return undefined;
+    const providers = modelRouteProviders(metadata, route);
+    const endpoints = metadata?.endpoints.filter(endpoint => providers.includes(endpoint.provider));
+    if (!endpoints?.length || endpoints.length !== providers.length || endpoints.some(endpoint => !Number.isFinite(endpoint.contextLength) || endpoint.contextLength <= 0)) return undefined;
     return Math.min(...endpoints.map(endpoint => endpoint.contextLength));
   }
   async contextLimits(model: string): Promise<ModelContextLimits> {
@@ -109,15 +110,17 @@ export class ModelService extends EventEmitter {
         if (!local) return {};
         const loaded = await this.local.contextLength(local.baseUrl, local.model, this.lifetime.signal);
         if (this.configuration.local === local && this.configuration.routes.some(route => route.model === model)) {
-          return { contextLength: loaded ?? local.contextLength, maxOutputTokens: local.maxOutputTokens };
+          return { contextLength: loaded ?? local.contextLength, maxOutputTokens: local.maxOutputTokens, outputReserveTokens: local.maxOutputTokens };
         }
       }
       const current = this.configuration.routes.some(route => route.model === model) ? this.configuration.local : undefined;
-      return current ? { contextLength: current.contextLength, maxOutputTokens: current.maxOutputTokens } : {};
+      return current ? { contextLength: current.contextLength, maxOutputTokens: current.maxOutputTokens, outputReserveTokens: current.maxOutputTokens } : {};
     }
     const contextLength = await this.contextWindow(model);
     const route = this.configuration.routes.find(route => route.model === model);
-    const endpoints = this.state().catalog.find(entry => entry.id === model)?.endpoints.filter(endpoint => route?.providers.includes(endpoint.provider));
+    const metadata = this.state().catalog.find(entry => entry.id === model);
+    const providers = route ? modelRouteProviders(metadata, route) : [];
+    const endpoints = metadata?.endpoints.filter(endpoint => providers.includes(endpoint.provider));
     const outputLimits = endpoints?.flatMap(endpoint => endpoint.maxOutputTokens ? [endpoint.maxOutputTokens] : []) ?? [];
     return { contextLength, ...(outputLimits.length ? { maxOutputTokens: Math.min(...outputLimits) } : {}) };
   }
@@ -265,7 +268,10 @@ export class ModelService extends EventEmitter {
       attempt.error = signal.aborted ? 'Stopped. Any partial output and known usage are retained.' : error instanceof ModelError ? error.message : 'The model connection failed. Partial output and known usage are retained.';
       if (!signal.aborted && error instanceof ModelError) attempt.failure = { code: error.code, retryable: error.retryable, ...(error.retryAfterMs === undefined ? {} : { retryAfterMs: error.retryAfterMs }) };
       else if (!signal.aborted) attempt.failure = { code: 'connection_lost', retryable: true };
-      if (!signal.aborted && error instanceof ToolProposalError) attempt.failure!.toolFailure = error.toolFailure;
+      if (!signal.aborted && error instanceof ToolProposalError) {
+        attempt.failure!.toolFailure = error.toolFailure;
+        if (error.rejectedContinuation) attempt.continuation = error.rejectedContinuation;
+      }
     } finally {
       attempt.endedAt = new Date().toISOString();
       attempt.accountingPending = supportsAccounting(attempt);

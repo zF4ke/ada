@@ -52,12 +52,17 @@ export type ModelMetadata = {
 };
 export const modelReasoningEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ModelReasoningEffort = typeof modelReasoningEfforts[number];
-export type ModelRoute = { model: string; providers: string[]; charging: 'free' | 'paid' | 'subscription' | 'local'; effort?: CodexEffort; reasoningEffort?: ModelReasoningEffort; routing?: 'free-models' };
+export type ModelRoute = { model: string; providers: string[]; charging: 'free' | 'paid' | 'subscription' | 'local'; effort?: CodexEffort; reasoningEffort?: ModelReasoningEffort; routing?: 'free-models'; providerSelection?: 'automatic' | 'manual' };
+export function modelRouteProviders(metadata: ModelMetadata | undefined, route: ModelRoute): string[] {
+  return route.providerSelection === 'automatic' ? [...new Set(metadata?.endpoints.map(endpoint => endpoint.provider) ?? [])] : route.providers;
+}
 /** Keep the picker and dispatch on the same advertised model and provider capabilities. */
 export function modelReasoningEffortsFor(metadata: ModelMetadata | undefined, route: ModelRoute): ModelReasoningEffort[] {
   if (!metadata?.reasoning) return [];
-  const endpoints = metadata.endpoints.filter(endpoint => route.providers.includes(endpoint.provider));
-  if (!endpoints.length || endpoints.length !== route.providers.length || endpoints.some(endpoint => !endpoint.parameters.includes('reasoning') || !endpoint.parameters.includes('reasoning_effort'))) return [];
+  const providers = modelRouteProviders(metadata, route);
+  const endpoints = metadata.endpoints.filter(endpoint => providers.includes(endpoint.provider));
+  const supported = endpoints.filter(endpoint => endpoint.parameters.includes('reasoning') && endpoint.parameters.includes('reasoning_effort'));
+  if (!supported.length || route.providerSelection !== 'automatic' && (endpoints.length !== providers.length || supported.length !== endpoints.length)) return [];
   const advertised = metadata.reasoning.supportedEfforts;
   return modelReasoningEfforts.filter(effort => (advertised === null || advertised.includes(effort)) && !(effort === 'none' && metadata.reasoning!.mandatory));
 }

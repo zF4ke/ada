@@ -2,10 +2,25 @@ import type { ChatMessage, ToolSchema } from '../models/request.ts';
 import { ModelError } from '../models/json.ts';
 import { conversationInputBytes, conversationInputTokens, conversationContextPolicy, nextOptionalContextFraction } from '../models/context-budget.ts';
 import { boundedModelToolResult } from '../knowledge/model-preview.ts';
-import { modelBudgetDefaults, type ModelContextLimits } from '../models/context-limits.ts';
+import { modelOutputReserve, type ModelContextLimits } from '../models/context-limits.ts';
 import { modelRepairPolicy } from '../models/repair-policy.ts';
+import { contextPressure } from './context.ts';
 
-type Request = { messages: ChatMessage[]; tools: ToolSchema[] };
+type Request = { messages: ChatMessage[]; tools: ToolSchema[]; generation?: { maxOutputTokens?: number } };
+export type TaskContextPlan<T> = { compact: false; request: T } | { compact: true };
+
+/** Optional evidence is projected before deciding whether native working history needs a handoff. */
+export function planTaskContext<T extends Request>(request: T, limits: ModelContextLimits | undefined,
+  options: { allowCompaction: boolean; pressureWindow?: number; optionalFraction?: number; messageRatio?: number; preferredInputTokens?: number }): TaskContextPlan<T> {
+  let projected: T;
+  try { projected = fitTaskContext(request, limits, options.optionalFraction, options.messageRatio, options.preferredInputTokens); }
+  catch (error) {
+    if (error instanceof ModelError && error.code === 'input_limit' && options.allowCompaction) return { compact: true };
+    throw error;
+  }
+  if (options.allowCompaction && contextPressure(projected, options.pressureWindow ?? limits?.contextLength, [], modelOutputReserve(limits, request.generation?.maxOutputTokens), options.messageRatio)) return { compact: true };
+  return { compact: false, request: projected };
+}
 const policy = {
   // A quarter of remaining input is enough for one preview while leaving other receipts room.
   maximumPreviewFraction: 0.25,
@@ -49,13 +64,15 @@ function knowledgeReferences(value: unknown) {
 /** Keep native call groups and durable evidence exact; project only model-facing results. */
 export function fitTaskContext<T extends Request>(request: T, limits: ModelContextLimits | undefined, fraction = 1, messageRatio?: number,
   preferredInputTokens?: number): T {
-  if (!limits?.contextLength && !preferredInputTokens) return request;
+  const recoveringUnknownCapacity = !limits?.contextLength && !preferredInputTokens && fraction < 1;
+  if (!limits?.contextLength && !preferredInputTokens && !recoveringUnknownCapacity) return request;
   const contextLength = limits?.contextLength ?? Number.POSITIVE_INFINITY;
   if (!Number.isFinite(messageRatio) || !messageRatio || messageRatio <= 0) messageRatio = undefined;
-  const output = limits?.maxOutputTokens ?? modelBudgetDefaults.outputReserveTokens;
+  const output = modelOutputReserve(limits, request.generation?.maxOutputTokens);
   const fixedBytes = bytes({ ...request, messages: [] }) - 2;
   // Schemas and request options are unmeasured. Calibration cannot discount new tools.
-  const budget = messageRatio === undefined ? conversationInputBytes(contextLength, output)
+  // A rejected request supplies a recovery ceiling, not an estimate of the router's model capacity.
+  const budget = recoveringUnknownCapacity ? bytes(request) : messageRatio === undefined ? conversationInputBytes(contextLength, output)
     : fixedBytes + Math.max(0, (conversationInputTokens(contextLength, output) - fixedBytes * conversationContextPolicy.estimatedTokensPerByte) / messageRatio);
   const preferredBudget = preferredInputTokens ? preferredInputTokens / conversationContextPolicy.estimatedTokensPerByte : budget;
   if (fraction === 1 && bytes(request) <= Math.min(budget, preferredBudget)) return request;

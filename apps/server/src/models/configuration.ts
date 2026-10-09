@@ -22,11 +22,16 @@ export function validateConfiguration(raw: unknown): ModelConfiguration {
   const routes = value.routes.map(raw => {
     const route = object(raw), choice = allModelChoices.find(choice => choice.id === route.model);
     const router = choice?.id === freeRouterChoice.id;
+    const automatic = Boolean(choice && modelChoices.some(model => model.id === choice.id) && !router);
+    if (route.providerSelection !== undefined && (!automatic || !['automatic', 'manual'].includes(String(route.providerSelection)))) {
+      throw new ModelError('invalid_configuration', 'Choose automatic routing or a manual provider selection for an OpenRouter model.');
+    }
+    const providerSelection = automatic ? route.providerSelection === 'manual' ? 'manual' as const : 'automatic' as const : undefined;
     if (router ? route.routing !== 'free-models' || !Array.isArray(route.providers) || route.providers.length !== 0 : route.routing !== undefined) {
       throw new ModelError('invalid_configuration', 'Choose the exact free router or an explicit provider route.');
     }
     if (!choice || identities.has(choice.id) || route.charging !== (isLocalModel(choice.id) ? 'local' : isCodexModel(choice.id) ? 'subscription' : choice.free ? 'free' : 'paid') || !Array.isArray(route.providers) ||
-      !router && !route.providers.length || !route.providers.every(value => typeof value === 'string' && /^[a-z0-9./_-]+$/i.test(value)) || new Set(route.providers).size !== route.providers.length) {
+      !router && providerSelection !== 'automatic' && !route.providers.length || !route.providers.every(value => typeof value === 'string' && /^[a-z0-9./_-]+$/i.test(value)) || new Set(route.providers).size !== route.providers.length) {
       throw new ModelError('invalid_configuration', 'Choose an available model and explicit provider route.');
     }
     identities.add(choice.id);
@@ -37,6 +42,7 @@ export function validateConfiguration(raw: unknown): ModelConfiguration {
     if (route.reasoningEffort !== undefined && (router || isLocalModel(choice.id) || isCodexModel(choice.id) || choice.id === cliChoice.id || !modelReasoningEfforts.includes(route.reasoningEffort as ModelReasoningEffort))) throw new ModelError('invalid_configuration', 'Choose a supported cloud reasoning effort for an explicit provider route.');
     return { model: choice.id, providers: strings(route.providers), charging: isLocalModel(choice.id) ? 'local' as const : isCodexModel(choice.id) ? 'subscription' as const : choice.free ? 'free' as const : 'paid' as const,
       ...(router ? { routing: 'free-models' as const } : {}),
+      ...(providerSelection ? { providerSelection, providers: providerSelection === 'automatic' ? [] : strings(route.providers) } : {}),
       ...(route.effort ? { effort: route.effort as import('../../../../packages/protocol/src/models.ts').CodexEffort } : {}),
       ...(route.reasoningEffort ? { reasoningEffort: route.reasoningEffort as ModelReasoningEffort } : {}) };
   });

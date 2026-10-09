@@ -18,12 +18,14 @@ import { retryableFailure, modelRetryDelay, restartedInference, connectionRetryD
 import { fitInterpretationContext, shrinkInterpretationContext } from './context-policy.ts';
 import { boundedInterpreterToolResult } from './tool-result.ts';
 import { interpreterToolResultBytes } from '../models/context-budget.ts';
-import { modelBudgetDefaults, type ModelContextLimits } from '../models/context-limits.ts';
+import { modelOutputReserve, type ModelContextLimits } from '../models/context-limits.ts';
 import { modelRepairPolicy, semanticRepairExhausted } from '../models/repair-policy.ts';
 import { InterpretationControl } from './control.ts';
 import { conversationUsage } from './usage.ts';
 import { InterpretationProgress } from './progress.ts';
 import { waitForModelAttempt } from '../models/wait.ts';
+import { rejectedToolFeedback, withoutCorrectionGuidance } from '../models/tool-feedback.ts';
+import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
 
 type Models = Pick<ModelService, 'state' | 'invoke' | 'attempt'> & Partial<Pick<ModelService, 'contextWindow' | 'contextLimits' | 'settle'>>;
 /** Serial interpretation preserves conversational order. Task execution remains independent. */
@@ -111,7 +113,7 @@ export class ConversationInterpreter extends EventEmitter {
       this.activity.stage(job, 'validating');
       if (result.status === 'failed' && result.failure?.code === 'input_limit' && await this.shrinkContext(job)) return;
       if (result.status === 'failed' && (result.failure?.toolFailure || result.failure?.code === 'invalid_tool')) {
-        await this.correct(job, result.failure?.toolFailure ?? { kind: 'invalid_tool' }); return;
+        await this.correct(job, result.failure?.toolFailure ?? { kind: 'invalid_tool' }, result); return;
       }
       if (restartedInference(result) || result.status === 'failed' && retryableFailure(result.failure)) {
         const failures = (job.request!.connectionFailures ?? 0) + 1;
@@ -129,11 +131,11 @@ export class ConversationInterpreter extends EventEmitter {
       }
       const commit = result.tools.find(tool => tool.name === 'interpret_input');
       if (commit) {
-        if (result.tools.length !== 1) { await this.correct(job, { kind: 'mixed-interpretation-and-retrieval', instruction: 'Gather context first, then return interpret_input alone. No consequence was applied.' }); return; }
+        if (result.tools.length !== 1) { await this.correct(job, { kind: 'mixed-interpretation-and-retrieval', instruction: 'Gather context first, then return interpret_input alone. No consequence was applied.' }, result); return; }
         try { await this.persistence.interpretation('commit', job.commandId, job.attemptId!, commit.arguments.consequences, commit.arguments.knowledge); }
         catch (error) {
           if (error instanceof Error && error.message === 'invalid_input' && await this.correct(job,
-            interpretationValidationDiagnostic(error, job.content, commit.arguments))) return;
+            interpretationValidationDiagnostic(error, job.content, commit.arguments), result)) return;
           throw error;
         }
         await this.work.refresh();
@@ -194,38 +196,37 @@ export class ConversationInterpreter extends EventEmitter {
   private async contextLimits(model: string): Promise<ModelContextLimits> {
     if (this.models.contextLimits) return this.models.contextLimits(model);
     const local = model === 'local/model' ? this.models.state().configuration.local : undefined;
-    return local ? { contextLength: local.contextLength, maxOutputTokens: local.maxOutputTokens } : { contextLength: await this.models.contextWindow?.(model) };
+    return local ? { contextLength: local.contextLength, maxOutputTokens: local.maxOutputTokens, outputReserveTokens: local.maxOutputTokens } : { contextLength: await this.models.contextWindow?.(model) };
   }
   private async fitContext(request: NonNullable<InterpretationJob['request']>) {
     const limits = await this.contextLimits(request.model);
-    const outputReserve = request.generation?.maxOutputTokens ?? limits.maxOutputTokens ?? modelBudgetDefaults.outputReserveTokens;
+    const outputReserve = modelOutputReserve(limits, request.generation?.maxOutputTokens);
     return fitInterpretationContext(request, limits.contextLength, outputReserve);
   }
   private async shrinkContext(job: InterpretationJob) {
     const limits = await this.contextLimits(job.request!.model);
-    const outputReserve = job.request!.generation?.maxOutputTokens ?? limits.maxOutputTokens ?? modelBudgetDefaults.outputReserveTokens;
+    const outputReserve = modelOutputReserve(limits, job.request!.generation?.maxOutputTokens);
     const fitted = shrinkInterpretationContext(job.request!, limits.contextLength, outputReserve);
     if (!fitted) return false;
     await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...fitted, id: randomUUID() });
     this.emit('change'); return true;
   }
-  private async correct(job: InterpretationJob, diagnostic: unknown) {
-    await this.repeat(job, toolCorrection, diagnostic);
+  private async correct(job: InterpretationJob, diagnostic: unknown, result?: ModelAttempt) {
+    await this.repeat(job, toolCorrection, diagnostic, undefined, undefined, result ? rejectedToolFeedback(result, diagnostic) : []);
     return true;
   }
   private async repeat(job: InterpretationJob, prompt?: string, diagnostic?: unknown, wait?: number,
-    retryReason?: import('../../../../packages/protocol/src/conversation-progress.ts').ConversationProgress['retryReason']) {
+    retryReason?: import('../../../../packages/protocol/src/conversation-progress.ts').ConversationProgress['retryReason'], feedback: ChatMessage[] = []) {
     this.activity.stage(job, prompt ? 'correcting' : 'retrying');
     const selected = this.models.state().configuration.selected;
     const repairs = selected === job.request!.model ? job.request!.semanticRepairs ?? 0 : 0;
     if (prompt && semanticRepairExhausted(repairs)) throw new Error(`The model could not produce a valid interpretation after ${modelRepairPolicy.maximumConsecutiveRepairs} correction calls. Your input is retained. Choose another model or retry after correcting its configuration.`);
-    const prior = job.request!.messages.findIndex(message => message.role === 'system' && (message.content === toolCorrection || message.content === missingTool));
-    const messages = prompt ? job.request!.messages.slice(0, prior < 0 ? undefined : prior) : job.request!.messages;
+    const messages = prompt ? withoutCorrectionGuidance(job.request!.messages, [toolCorrection, missingTool]) : job.request!.messages;
     await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(),
       model: selected, semanticRepairs: prompt ? repairs + 1 : repairs,
       connectionFailures: prompt || selected !== job.request!.model ? 0 : (job.request!.connectionFailures ?? 0) + 1,
       retryReason: prompt ? prompt === missingTool ? 'missing_tool' : 'correction' : retryReason,
-      messages: [...messages, ...(prompt ? [{ role: 'system' as const, content: prompt }] : []),
+      messages: [...messages, ...feedback, ...(prompt ? [{ role: 'system' as const, content: prompt }] : []),
         ...(diagnostic === undefined ? [] : [{ role: 'user' as const, content: JSON.stringify({ toolValidationFailure: diagnostic }) }])] },
       wait ? new Date(Date.now() + wait).toISOString() : undefined);
     this.emit('change');

@@ -30,7 +30,7 @@ function waitingResponse(request: Invocation): ModelAttempt {
 }
 const proposal = (name: string, args: Record<string, unknown>): Proposal => ({ id: randomUUID(), name,
   arguments: name === 'finish_task' ? { outcome: 'completed', ...args } : args });
-async function fixture(respond: (request: Invocation, signal?: AbortSignal) => Promise<ModelAttempt>, retryDelay: (attempt: number) => number = () => 5, contextWindow?: number, browsers?: BrowserTools, contextLimits?: { contextLength: number; maxOutputTokens: number }) {
+async function fixture(respond: (request: Invocation, signal?: AbortSignal) => Promise<ModelAttempt>, retryDelay: (attempt: number) => number = () => 5, contextWindow?: number, browsers?: BrowserTools, contextLimits?: { contextLength?: number; maxOutputTokens?: number }) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada coordinator '));
   const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
   const attempts = new Map<string, ModelAttempt>(), faults: unknown[] = [];
@@ -56,6 +56,8 @@ test('invalid completion evidence returns bounded usable operation IDs without a
       return response(request, [proposal('finish_task', { summary: 'Read file', files: [], evidence: ['invented-id'] })]);
     }
     const error = lastTool(request)!.result.error;
+    assert.equal(lastTool(request)!.result.code, 'invalid_completion_evidence');
+    assert.deepEqual(lastTool(request)!.result.successfulOperations, [{ operationId: observed, adapter: 'read_file' }]);
     assert.equal(typeof error, 'string');
     if (typeof error !== 'string') throw new Error('Missing completion rejection');
     assert.match(error, /Completion evidence must/);
@@ -473,7 +475,9 @@ test('model context limits create a durable handoff and earlier evidence can be 
     assert.equal(request.messages[1]?.content, 'Keep the original owner goal.');
     if (phase++ === 0) return response(request, [proposal('read_file', { path: 'evidence.txt' })]);
     if (phase === 2) {
-      assert.deepEqual(request.tools?.map(tool => tool.function.name), ['compact_task_context']);
+      assert.ok(request.tools?.some(tool => tool.function.name === 'compact_task_context'));
+      assert.ok(request.tools?.some(tool => tool.function.name === 'read_task_history'));
+      assert.ok(request.tools?.some(tool => tool.function.name === 'read_file'), 'Projected optional evidence must not hide normal task tools.');
       const previous = lastTool(request)!; operationId = previous.operationId;
       assert.equal(previous.resultOmitted, true);
       assert.deepEqual(previous.retrieval, { tool: 'read_task_history', operationId, offset: 0 });
@@ -498,6 +502,27 @@ test('model context limits create a durable handoff and earlier evidence can be 
     await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
     assert.equal(phase, 4); assert.deepEqual(f.faults, []);
     assert.equal((await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'read_file').length, 1);
+  } finally { await f.close(); }
+});
+
+test('Muse advertised output capacity preserves native task tools after an ordinary evidence read', async () => {
+  let calls = 0;
+  const f = await fixture(async request => {
+    calls++;
+    assert.ok(request.tools?.some(tool => tool.function.name === 'read_file'), 'Normal native tools must remain offered.');
+    if (calls === 1) return response(request, [proposal('read_file', { path: 'evidence.txt' })]);
+    const receipt = lastTool(request)!;
+    return response(request, [proposal('finish_task', { summary: 'Read the original evidence.', files: [], evidence: [receipt.operationId] })]);
+  }, () => 5, 1048576, undefined, { contextLength: 1048576, maxOutputTokens: 943718 });
+  try {
+    const command = { ...start('Read the retained evidence.'), model: 'meta/muse-spark-1.3-contributor' };
+    await mkdir(join(f.directory, 'workspaces', command.taskId), { recursive: true });
+    await writeFile(join(f.directory, 'workspaces', command.taskId, 'evidence.txt'), 'Original evidence. '.repeat(10000));
+    await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    const attempts = await f.persistence.work('attempts', command.taskId);
+    assert.equal(calls, 2); assert.equal(attempts.filter(attempt => attempt.adapter === 'compact_task_context').length, 0);
+    assert.deepEqual(f.faults, []);
   } finally { await f.close(); }
 });
 
@@ -728,7 +753,7 @@ test('persistent invalid task tools stop correction calls with retained progress
   } finally { await f.close(); }
 });
 
-test('task input-limit recovery projects durable evidence without replaying its tool', async () => {
+for (const limits of [{ contextLength: 65536, maxOutputTokens: 2048 }, {}]) test(`task input-limit recovery projects durable evidence without replaying its tool with ${'contextLength' in limits ? 'known' : 'unknown'} capacity`, async () => {
   let phase = 0, operationId = '';
   const f = await fixture(async request => {
     if (phase++ === 0) return response(request, [proposal('read_file', { path: 'evidence.txt' })]);
@@ -740,7 +765,7 @@ test('task input-limit recovery projects durable evidence without replaying its 
     }
     assert.equal(receipt.operationId, operationId); assert.equal(receipt.resultOmitted, true);
     return response(request, [proposal('finish_task', { summary: 'The original evidence is retained.', files: [], evidence: [operationId] })]);
-  }, () => 5, undefined, undefined, { contextLength: 65536, maxOutputTokens: 2048 });
+  }, () => 5, undefined, undefined, limits);
   try {
     const command = start('Read the evidence once.');
     await mkdir(join(f.directory, 'workspaces', command.taskId), { recursive: true });
@@ -786,6 +811,33 @@ test('task schema failures supply bounded correction feedback across provider ro
     const attempts = await f.persistence.work('attempts', command.taskId);
     assert.equal(attempts.filter(attempt => attempt.adapter === 'model').length, 3);
     assert.ok(attempts.every(attempt => ['model', 'finish_task'].includes(attempt.adapter)), 'Rejected actions never execute');
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
+test('task native correction retains each rejected batch and returns matching errors before recovery', async () => {
+  const requests: Invocation[] = [];
+  const f = await fixture(async request => {
+    requests.push(request);
+    const priorCalls = request.messages.filter(message => message.role === 'assistant').flatMap(message => message.tool_calls ?? []);
+    assert.equal(priorCalls.length, (requests.length - 1) * 2);
+    for (const call of priorCalls) {
+      assert.equal(call.function.arguments, '{"path":17}');
+      const receipt = request.messages.find(message => message.role === 'tool' && message.tool_call_id === call.id);
+      assert.ok(receipt && typeof receipt.content === 'string');
+      assert.equal(JSON.parse(receipt.content).error.code, 'invalid_tool');
+    }
+    if (requests.length > 2) return response(request, [proposal('finish_task', { summary: 'Recovered.', evidence: [], files: [] })]);
+    return { ...response(request, []), status: 'failed', failure: { code: 'invalid_tool', retryable: false,
+      toolFailure: { kind: 'schema', tool: 'read_file', issues: [] } }, continuation: { role: 'assistant', content: null,
+        reasoning_details: [{ type: 'reasoning.encrypted', data: 'opaque' }],
+        tool_calls: ['a', 'b'].map(id => ({ id: `${requests.length}-${id}`, type: 'function', function: { name: 'read_file', arguments: '{"path":17}' } })) } };
+  });
+  try {
+    const command = start('Correct native calls without executing rejected actions'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.equal(requests.length, 3);
+    assert.ok((await f.persistence.work('attempts', command.taskId)).every(attempt => ['model', 'finish_task'].includes(attempt.adapter)));
     assert.deepEqual(f.faults, []);
   } finally { await f.close(); }
 });
@@ -1289,6 +1341,53 @@ test('restart reconciles interrupted model inference and Ada continues without r
   } finally { await work.close(); await persistence.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
+
+for (const model of ['z-ai/glm-5.3-flash', 'codex/gpt-6.1-sol', 'local/model', 'opencode/muse-spark-1.3-contributor-free', 'external/agent']) test(`missing model record after restart releases only proposal-only inference: ${model}`, { timeout: 15000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada coordinator restart '));
+  let persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
+  const command = { ...start('Continue after the missing inference record'), model };
+  let work: WorkCoordinator | undefined, calls = 0;
+  try {
+    const task = (await persistence.work('apply', command))[0]!, initial = (await persistence.work('claim'))!;
+    const completed = (await persistence.work('admit', initial, { id: randomUUID(), effectKey: 'retained-read', adapter: 'read_file', request: { path: 'retained.txt' }, resources: [] }, randomUUID())).attempt;
+    await persistence.work('markSent', initial, completed.id);
+    await persistence.work('observe', { id: randomUUID(), attemptId: completed.id, outcome: 'succeeded', released: true, result: { content: 'Retained evidence' } });
+    const receipt = { role: 'tool' as const, tool_call_id: 'retained-call', content: JSON.stringify({ operationId: completed.operationId, result: { content: 'Retained evidence' } }) };
+    await persistence.work('advance', initial, 'ready', { version: 1, stage: 'model', step: 'missing-record', messages: [
+      { role: 'assistant', content: null, tool_calls: [{ id: 'retained-call', type: 'function', function: { name: 'read_file', arguments: '{"path":"retained.txt"}' } }] }, receipt,
+    ] }, null);
+    const active = (await persistence.work('claim'))!;
+    const inference = (await persistence.work('admit', active, { id: randomUUID(), effectKey: 'model:missing-record', adapter: 'model', request: { model, messages: [], tools: [] }, resources: [{ key: `model:${model}`, mode: 'write' }] }, randomUUID())).attempt;
+    await persistence.work('markSent', active, inference.id);
+    assert.equal(await persistence.modelAttempt(inference.id), undefined);
+    await persistence.close();
+    persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
+    work = new WorkCoordinator(persistence, {
+      async invoke(raw: unknown) {
+        calls++; const request = raw as Invocation;
+        assert.notEqual(request.id, inference.id);
+        assert.ok(request.messages.some(message => message.role === 'tool' && message.content === receipt.content));
+        return response(request, [proposal('finish_task', { summary: 'Recovered inference only.', files: [], evidence: [completed.operationId] })]);
+      },
+      async attempt(id: string) { return persistence.modelAttempt(id); }, cancel() {},
+    }, new LocalTools(directory), 1, () => 0);
+    const faults: unknown[] = []; work.on('fault', error => faults.push(error));
+    await work.initialize();
+    const direct = model !== 'opencode/muse-spark-1.3-contributor-free' && model !== 'external/agent';
+    if (direct) await until(async () => (await persistence.work('task', task.id))?.status === 'completed');
+    const attempts = await persistence.work('attempts', task.id), recovered = attempts.find(attempt => attempt.id === inference.id)!;
+    assert.equal(recovered.released, direct);
+    assert.equal(recovered.outcome, direct ? 'failed' : 'uncertain');
+    assert.equal(attempts.filter(attempt => attempt.adapter === 'read_file').length, 1);
+    assert.equal(calls, direct ? 1 : 0); assert.deepEqual(faults, []);
+    if (direct) assert.equal((recovered.result as ModelAttempt).usage.accounting, 'unknown');
+    else assert.equal((await persistence.work('task', task.id))?.status, 'recovering');
+  } finally {
+    await work?.close(); await persistence.close();
+    assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada coordinator restart '));
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test('foreground conversation cancels and settles background review inference before returning its GPU slot', { timeout: 15000 }, async () => {
   let running = false, released = false, observedBudget: unknown;

@@ -115,6 +115,25 @@ test('Zen returns schema diagnostics so task retries can correct the rejected pr
     (error: unknown) => error instanceof ToolProposalError && error.toolFailure.tool === 'read_note' && error.toolFailure.issues.some(issue => issue.path === '/id'));
 });
 
+test('Zen retains complete rejected native calls with opaque reasoning and their original identities', async () => {
+  const reasoning = { id: 'reason-one', type: 'reasoning', summary: [], encrypted_content: 'opaque-fixture' };
+  const rejected = call('one', '{"id":5}');
+  await assert.rejects(() => collect(new Zen(async () => stream([terminal([reasoning, rejected])]))), error => {
+    assert.ok(error instanceof ToolProposalError);
+    const continuation = error.rejectedContinuation as { native: { output: unknown[] } } | undefined;
+    assert.deepEqual(continuation?.native.output, [reasoning, rejected]);
+    return true;
+  });
+});
+
+test('Zen never replays rejected calls with duplicate native identities', async () => {
+  await assert.rejects(() => collect(new Zen(async () => stream([terminal([call('one'), { ...call('one'), id: 'other-item' }])]))), error => {
+    assert.ok(error instanceof ModelError);
+    assert.ok(!(error instanceof ToolProposalError) || !error.rejectedContinuation);
+    return true;
+  });
+});
+
 test('Zen rejects EOF, post-terminal errors, identity changes and unfinished output before publishing a result', async () => {
   for (const events of [[], [{ type: 'response.created', response: { id: 'unfinished' } }], [terminal(), { type: 'error', error: { message: 'secret' } }], [terminal(), terminal([message('changed')])], [{ type: 'response.created', response: { id: 'different' } }, terminal()], [terminal([{ ...message(), status: 'incomplete' }])], [{ type: 'response.output_item.added', output_index: 0, item: call('first') }, terminal([{ ...call('first'), call_id: 'changed', name: 'other' }])]]) {
     const observed: ModelStreamEvent[] = [];
