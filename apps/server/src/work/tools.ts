@@ -136,7 +136,7 @@ export class LocalTools {
     }
     if (name === 'list_skills' || name === 'read_skill') return [{ key: 'skills', mode: 'read' }];
     if (name === 'web_search') return [{ key: 'web/search', mode: 'read' }];
-    if (selfChangeToolNames.has(name)) return [{ key: 'local', mode: ['self_change_contract', 'prepare_self_change', 'rebase_self_change', 'evaluate_self_change', 'reassess_self_change', 'stage_self_change', 'request_runtime_change', 'stage_engine_change', 'request_engine_change'].includes(name) ? 'write' : 'read' }];
+    if (selfChangeToolNames.has(name)) return [{ key: 'local', mode: ['self_change_contract', 'prepare_self_change', 'rebase_self_change', 'evaluate_self_change', 'reassess_self_change', 'qualify_self_change', 'stage_self_change', 'request_runtime_change', 'stage_engine_change', 'request_engine_change'].includes(name) ? 'write' : 'read' }];
     if (toolkitToolNames.has(name)) return ['register_toolkit', 'toolkit_action', 'restore_toolkit'].includes(name)
       ? [{ key: 'local', mode: 'write' }, { key: 'toolkit', mode: 'write' }]
       : [{ key: 'toolkit', mode: 'read' }];
@@ -253,6 +253,7 @@ export class LocalTools {
         if (name === 'prepare_self_change') return { outcome: 'succeeded', released: true, value: await candidates.create(taskId, attemptId, args as Parameters<ChangeCandidates['create']>[2], signal, authorizeResume) };
         if (name === 'rebase_self_change') return { outcome: 'succeeded', released: true, value: await candidates.rebase(taskId, attemptId, args.id as string, signal, authorizeResume) };
         if (name === 'inspect_self_change') return { outcome: 'succeeded', released: true, value: await candidates.inspect(args.id as string) };
+        if (name === 'qualify_self_change') return { outcome: 'succeeded', released: true, value: await candidates.qualify(args.id as string, signal, authorizeResume, args.commitMessage as ChangeCommitMessage | null | undefined) };
         if (name === 'stage_self_change') return { outcome: 'succeeded', released: true, value: await new RuntimeReleases(this.directory).stage(args.id as string, attemptId, args.packagePath as string, signal, authorizeResume, args.commitMessage as ChangeCommitMessage | null | undefined) };
         if (name === 'stage_engine_change') return { outcome: 'succeeded', released: true, value: await new EnginePackages(this.directory, this.processes).stage(args.id as string, attemptId, args.packagePath as string, signal, authorizeResume, args.commitMessage as ChangeCommitMessage | null | undefined) };
         if (name === 'request_engine_change') {

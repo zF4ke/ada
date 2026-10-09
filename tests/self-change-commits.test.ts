@@ -74,6 +74,25 @@ test('old saved proposals and callers get a descriptive diff-based commit instea
   } finally { await f.close(); }
 });
 
+test('the qualification tool commits evaluated source before packaging and remains repeatable', async () => {
+  const f = await fixture(), tools = new LocalTools(f.directory, f.processes);
+  try {
+    const args = { id: f.id, commitMessage: { subject: 'Correct the requested value', body: 'Return the evaluated value before building its package.' } };
+    const result = await tools.execute(f.taskId, randomUUID(), 'qualify_self_change', args, signal, authorize);
+    assert.equal(result.outcome, 'succeeded');
+    const commit = f.git(f.prepared.candidate, 'rev-parse', 'HEAD');
+    assert.notEqual(commit, f.prepared.proposal.baselineCommit);
+    assert.equal(Reflect.get(result.value as object, 'sourceCommit'), commit);
+    assert.equal(f.git(f.prepared.candidate, 'status', '--porcelain'), '');
+    await tools.execute(f.taskId, randomUUID(), 'qualify_self_change', args, signal, authorize);
+    assert.equal(f.git(f.prepared.candidate, 'rev-parse', 'HEAD'), commit);
+    await writeFile(join(f.prepared.candidate, 'value.txt'), '3');
+    const changed = await tools.execute(f.taskId, randomUUID(), 'qualify_self_change', args, signal, authorize);
+    assert.equal(changed.outcome, 'failed');
+    assert.match(String(Reflect.get(changed.value as object, 'error')), /changed after its evaluation/);
+  } finally { await tools.close(); await f.close(); }
+});
+
 test('invalid commit subjects and binary controls fail before staging source, while shell syntax remains ordinary text', async () => {
   const f = await fixture();
   try {

@@ -2,7 +2,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { OwnedProcess, ProcessOutcome, ProcessRequest } from './process.ts';
 import { WindowsProcess } from './process.ts';
 
-export const shellSessionPolicy = { initialYieldMs: 10_000, pollYieldMs: 1_000, maxYieldMs: 30_000, outputCharacters: 16_000 } as const;
+export const shellSessionPolicy = { initialYieldMs: 10_000, pollYieldMs: 5_000, inputYieldMs: 250,
+  minimumEmptyYieldMs: 5_000, maxYieldMs: 30_000, outputCharacters: 16_000 } as const;
 export type ShellSessionResult = ProcessOutcome & { session: { id: string; state: 'running' | ProcessOutcome['outcome'] }; hasMoreOutput: boolean };
 type Session = { taskId: string; process: OwnedProcess; abort: AbortController; done: Promise<ProcessOutcome>; terminal?: ProcessOutcome; stdout: number; stderr: number };
 type WaitOptions = { yieldTimeMs?: number; signal?: AbortSignal };
@@ -41,10 +42,15 @@ export class ShellSessions {
 
   async write(taskId: string, id: string, chars: string, options: WaitOptions = {}): Promise<ShellSessionResult> {
     const session = this.get(taskId, id);
-    yieldTime(options.yieldTimeMs ?? shellSessionPolicy.pollYieldMs);
+    const requested = yieldTime(options.yieldTimeMs ?? (chars ? shellSessionPolicy.inputYieldMs : shellSessionPolicy.pollYieldMs));
+    // As in Codex, empty polls wait for evidence. Buffered output and completed jobs
+    // are immediately readable; actual stdin keeps its short interactive yield.
+    const buffered = session.process.snapshot();
+    const available = buffered.stdout.length > session.stdout || buffered.stderr.length > session.stderr;
+    const yieldTimeMs = session.terminal ? 0 : chars ? requested : available ? 0 : Math.max(shellSessionPolicy.minimumEmptyYieldMs, requested);
     if (options.signal?.aborted) session.abort.abort();
     else if (chars) session.process.write(chars);
-    return this.read(id, session, options);
+    return this.read(id, session, { ...options, yieldTimeMs });
   }
 
   async terminal(taskId: string, id: string): Promise<ShellSessionResult> {

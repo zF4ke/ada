@@ -15,6 +15,23 @@ async function fixture() {
     async close() { await sessions.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada shell sessions ')); await rm(directory, { recursive: true, force: true }); } };
 }
 
+test('empty short polls wait for terminal evidence instead of sending another empty model turn', async () => {
+  const outcome: ProcessOutcome = { outcome: 'exited', started: true, released: true, exitCode: 0,
+    stdout: 'finished', stderr: '', outputBytes: 8, truncated: false };
+  const sessions = new ShellSessions({ start() {
+    const done = new Promise<ProcessOutcome>(resolve => setTimeout(() => resolve(outcome), 100));
+    return { ready: Promise.resolve(), done, snapshot: () => ({ ...outcome, released: false, stdout: '' }), write() {}, cancel() {} };
+  } });
+  const task = randomUUID(), request = { attempt: randomUUID(), executable: process.execPath, arguments: [], cwd: resolve('.') };
+  try {
+    await sessions.start(task, request, async () => true, { yieldTimeMs: 0 });
+    const result = await sessions.write(task, request.attempt, '', { yieldTimeMs: 1 });
+    assert.equal(result.session.state, 'exited');
+    assert.equal(result.stdout, 'finished');
+    assert.equal(result.released, true);
+  } finally { await sessions.close(); }
+});
+
 test('native shell yields an owned job, accepts input and reports terminal proof with incremental output', { timeout: 15000 }, async () => {
   const f = await fixture();
   try {
