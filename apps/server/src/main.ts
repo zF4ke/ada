@@ -61,16 +61,21 @@ async function main() {
   const host = new RuntimeHost(dataDirectory, startServer, async server => {
     if (handoffId && awaitingHandoff) await engineState.write(engineState.path(handoffId, `${side}-ready.json`), { handoffId, side, nonce, connection: server.connection } as EngineReady);
     else await publish(server);
-  }, undefined, server => engineHost.poll(server), () => void shutdown());
+  }, undefined, server => engineHost.poll(server), () => shutdownAndExit());
+  let shuttingDown: Promise<void> | undefined;
+  const shutdown = () => shuttingDown ??= (async () => {
+    await host.close();
+    await unlink(descriptor).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    await new Promise<void>((accept, reject) => ownership.close(error => error ? reject(error) : accept()));
+  })();
+  const shutdownAndExit = async () => { await shutdown(); process.exit(0); };
+  const signalShutdown = () => {
+    shutdownAndExit().catch(error => { console.error(error instanceof Error ? error.message : 'Server shutdown failed.'); process.exit(1); });
+  };
   await reportStartup('starting-runtime');
   const server = await host.start({ suspended: true, initialOnly: Boolean(handoffId) && side === 'candidate' && !handoff?.startup });
-  const shutdown = async () => {
-    await host.close();
-    await unlink(descriptor).catch(() => undefined);
-    ownership.close();
-  };
-  process.once('SIGTERM', () => void shutdown());
-  process.once('SIGINT', () => void shutdown());
+  process.once('SIGTERM', signalShutdown);
+  process.once('SIGINT', signalShutdown);
   if (!handoffId) {
     await assertHomeAvailable(dataDirectory);
     if ((await readInstallation(dataDirectory)).serverPaused) { await shutdown(); throw new Error('Ada Server is stopped. Start it from the server manager.'); }
@@ -81,7 +86,7 @@ async function main() {
     while (Date.now() < until) {
       const command = await engineState.read<EngineCommand>(engineState.path(handoffId, `${side}-command.json`));
       if (command && command.nonce === nonce) {
-        if (command.action === 'close') { await shutdown(); return; }
+        if (command.action === 'close') { await shutdownAndExit(); return; }
         if (command.action === 'resume' && awaitingHandoff) { awaitingHandoff = false; host.resume(); await publish(server); }
       }
       if (!awaitingHandoff) {

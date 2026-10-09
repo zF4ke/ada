@@ -88,6 +88,35 @@ async function waitExit(child: import('node:child_process').ChildProcess, pid: n
   return child.exitCode !== null;
 }
 
+test('the server entry point exits after graceful cleanup even with a retained Node handle', async () => {
+  const f = await fixture();
+  const entry = resolve('dist/server/main.cjs');
+  const script = 'setInterval(() => {}, 1000); process.argv = [process.execPath, process.argv[1], process.argv[2]]; require(process.argv[1]);';
+  const child = (await import('node:child_process')).spawn(process.execPath, ['-e', script, entry, f.directory], { stdio: 'ignore', windowsHide: true });
+  try {
+    let record: { port: number; token: string } | null = null;
+    for (let waited = 0; waited < 30_000; waited += 100) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      try { record = JSON.parse(await readFile(join(f.directory, 'connection.json'), 'utf8')); break; }
+      catch { if (child.exitCode !== null) throw new Error('The server process exited during startup.'); }
+    }
+    assert.ok(record);
+    const response = await call(record.port, record.token, '/v1/shutdown', { confirm: true });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { stopping: true });
+    for (let waited = 0; child.exitCode === null && waited < 5_000; waited += 100) await new Promise(resolve => setTimeout(resolve, 100));
+    await assert.rejects(readFile(join(f.directory, 'connection.json')), { code: 'ENOENT' });
+    await assert.rejects(call(record.port, record.token, '/v1/health'), /fetch failed|ECONNREFUSED|other side closed/);
+    assert.equal(child.exitCode, 0, 'A drained server must release its process so the installer can replace its files.');
+  } finally {
+    if (child.exitCode === null) {
+      const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
+      child.kill(); await exited;
+    }
+    await f.close();
+  }
+});
+
 test('older server without a shutdown route has a distinct safe result', async () => {
   const f = await fixture();
   const token = 'a'.repeat(64), instanceId = 'legacy-instance';
