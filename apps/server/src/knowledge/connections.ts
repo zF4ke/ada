@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
 import type { KnowledgeLink } from '../../../../packages/protocol/src/knowledge.ts';
 import type { KnowledgeStore } from './store.ts';
+import { SqlStatements } from '../statements.ts';
 
 export const connectionPolicy = { maximumPage: 40, previewCharacters: 140 } as const;
 
@@ -11,7 +12,8 @@ export function knowledgeConnections(db: Database.Database, knowledge: Pick<Know
   if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > connectionPolicy.maximumPage) throw new CommandError('invalid_input', 'Invalid connection page.');
   const focus = knowledge.reference(recordId, revisionId);
   if (!focus) return undefined;
-  const rows = db.prepare(`SELECT l.rowid AS id,l.owner_revision_id AS ownerRevision,r.record_id AS ownerRecord,
+  const statements = new SqlStatements(db);
+  const rows = statements.prepare(`SELECT l.rowid AS id,l.owner_revision_id AS ownerRevision,r.record_id AS ownerRecord,
     l.target_record_id AS targetRecord,coalesce(l.target_revision_id,k.current_revision_id) AS targetRevision,l.role
     FROM knowledge_link l JOIN knowledge_revision r ON r.revision_id=l.owner_revision_id
     JOIN knowledge_record owner ON owner.record_id=r.record_id JOIN knowledge_record k ON k.record_id=l.target_record_id
@@ -20,7 +22,7 @@ export function knowledgeConnections(db: Database.Database, knowledge: Pick<Know
     .all(after, focus.revisionId, recordId, focus.revisionId, limit + 1) as
       { id: number; ownerRevision: string; ownerRecord: string; targetRevision: string; targetRecord: string; role: KnowledgeLink['role'] }[];
   const nodes = new Map<string, ReturnType<KnowledgeStore['reference']> & { label: string; preview: true }>();
-  const label = db.prepare(`SELECT substr(CASE WHEN k.kind='source' THEN p.inline_text ELSE
+  const label = statements.prepare(`SELECT substr(CASE WHEN k.kind='source' THEN p.inline_text ELSE
     coalesce(json_extract(p.inline_text,'$.text'),json_extract(p.inline_text,'$.relation'),json_extract(p.inline_text,'$.summary'),json_extract(p.inline_text,'$.name'),'') END,1,?) AS text
     FROM knowledge_revision r JOIN knowledge_record k USING(record_id) JOIN payload p ON p.payload_id=r.content_payload_id WHERE r.revision_id=?`);
   const add = (id: string, revision: string) => {

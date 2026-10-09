@@ -1,16 +1,17 @@
 {
   "version": 1,
-  "from": 19,
-  "to": 20,
+  "from": 20,
+  "to": 21,
   "forward": [
-    "CREATE TABLE memory_review_policy (\n  id INTEGER PRIMARY KEY CHECK(id=1),\n  settings TEXT NOT NULL CHECK(json_valid(settings)),\n  last_started_at TEXT,\n  next_revisit_at TEXT NOT NULL\n) STRICT",
-    "INSERT INTO memory_review_policy VALUES(1,\n  '{\"minimumIntervalSeconds\":120,\"idleSeconds\":30,\"revisitIntervalSeconds\":86400,\"maxTriggers\":8,\"maxModelCalls\":16}',\n  NULL,'1970-01-02T00:00:00.000Z')",
-    "CREATE TABLE memory_review_visit (\n  record_id TEXT PRIMARY KEY REFERENCES knowledge_record(record_id),\n  revision_id TEXT NOT NULL REFERENCES knowledge_revision(revision_id),\n  last_queued_at TEXT NOT NULL\n) STRICT",
-    "CREATE INDEX input_command_pending ON input_command(handling) WHERE handling IN ('pending','interpreting')"
+    "CREATE INDEX knowledge_link_target_revision ON knowledge_link(target_revision_id)",
+    "CREATE INDEX knowledge_review_revision ON knowledge_review(revision_id,reason,state)",
+    "CREATE INDEX knowledge_review_decision_cause ON knowledge_review_decision(cause_sequence,record_id,reason)",
+    "CREATE INDEX knowledge_record_live_statement ON knowledge_record(record_id,current_revision_id)\n  WHERE kind='statement' AND deleted_at IS NULL"
   ],
   "reverse": [
-    "DROP INDEX input_command_pending",
-    "DROP TABLE memory_review_visit",
-    "DROP TABLE memory_review_policy"
+    "DROP INDEX knowledge_record_live_statement",
+    "DROP INDEX knowledge_review_decision_cause",
+    "DROP INDEX knowledge_review_revision",
+    "DROP INDEX knowledge_link_target_revision"
   ]
 }

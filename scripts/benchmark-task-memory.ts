@@ -8,6 +8,8 @@ import { ConversationStore } from '../apps/server/src/store.ts';
 import { fitTaskContext } from '../apps/server/src/work/context-projection.ts';
 import { knowledgeForModel } from '../apps/server/src/knowledge/presentation.ts';
 import type { KnowledgeChange, KnowledgeRevision } from '../packages/protocol/src/knowledge.ts';
+import Database from 'better-sqlite3';
+import { KnowledgeStore } from '../apps/server/src/knowledge/store.ts';
 
 const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
 const capture = (store: ConversationStore, text: string) => store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text } });
@@ -26,9 +28,16 @@ async function main() {
   const sizes = requested ? requested.slice('--records='.length).split(',').map(Number) : [1000, 10000];
   assert.ok(sizes.length > 0 && sizes.every(size => Number.isSafeInteger(size) && size >= 100 && size <= 100000), 'Choose fixture sizes between 100 and 100000 records.');
   for (const records of sizes) {
-    const directory = await mkdtemp(join(tmpdir(), 'Ada task memory benchmark ')), store = new ConversationStore(join(directory, 'ada.sqlite'));
+    const directory = await mkdtemp(join(tmpdir(), 'Ada task memory benchmark ')), path = join(directory, 'ada.sqlite'), store = new ConversationStore(path);
     try {
-      for (let index = 0; index < records; index++) capture(store, `Unrelated transit observation ${index}. ${'Retained independent background. '.repeat(12)}`);
+      // Setup is not a retrieval measurement. Batch canonical fixture writes rather
+      // than timing one filesystem commit per distracting note.
+      const seedDb = new Database(path), seeder = new KnowledgeStore(seedDb), seededAt = performance.now();
+      try { seedDb.transaction(() => {
+        for (let index = 0; index < records; index++) seeder.capture({ id: randomUUID(), causeId: randomUUID(),
+          source: { kind: 'source', origin: 'owner', text: `Unrelated transit observation ${index}. ${'Retained independent background. '.repeat(12)}` } });
+      })(); } finally { seedDb.close(); }
+      console.log(JSON.stringify({ stage: 'fixture-seeded', records, setupMs: performance.now() - seededAt, rssBytes: process.memoryUsage().rss }));
       const original = capture(store, 'Use AMBER for synthetic reports.'), exception = capture(store, 'Verified synthetic reports use TEAL instead of AMBER.');
       const rule = interpretation(original, original.content.kind === 'source' ? original.content.text : '', true);
       const qualifier = interpretation(exception, exception.content.kind === 'source' ? exception.content.text : '', true);
@@ -68,7 +77,7 @@ async function main() {
       const dispatchReads = canonicalReads;
       const sample = { records, candidates: candidates.length, queryMedianMs: median(queryTimes), dispatchMedianMs: median(dispatchTimes),
         retrievalCanonicalReads: retrievalReads, dispatchCanonicalReads: dispatchReads,
-        inputBytes: Buffer.byteLength(JSON.stringify(request)), projectedBytes: Buffer.byteLength(JSON.stringify(projected)) };
+        inputBytes: Buffer.byteLength(JSON.stringify(request)), projectedBytes: Buffer.byteLength(JSON.stringify(projected)), rssBytes: process.memoryUsage().rss };
       samples.push(sample); console.log(JSON.stringify(sample));
       assert.throws(() => {
         capture(store, 'Change the synthetic label before the next action.'); store.context.assert(taskId, activation.id);

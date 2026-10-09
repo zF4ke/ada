@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import type { KnowledgeStore } from './store.ts';
+import { SqlStatements } from '../statements.ts';
 
 export type KnowledgeRef = { recordId: string; revisionId: string };
 export type ReferenceCandidate = { record: NonNullable<ReturnType<KnowledgeStore['reference']>>;
@@ -7,7 +8,8 @@ export type ReferenceCandidate = { record: NonNullable<ReturnType<KnowledgeStore
 type Neighbor = KnowledgeRef & { role: string; outbound: number };
 
 function eligibilitySql(checkDependencies: boolean) { return `SELECT k.record_id AS recordId,r.revision_id AS revisionId,k.kind,CASE WHEN k.kind<>'source' THEN p.inline_text END AS body
-  FROM knowledge_record k JOIN knowledge_revision r ON r.revision_id=k.current_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
+  FROM knowledge_record k JOIN knowledge_revision r ON r.revision_id=k.current_revision_id AND r.record_id=k.record_id
+    JOIN payload p ON p.payload_id=r.content_payload_id
   WHERE k.deleted_at IS NULL AND p.deleted_at IS NULL AND r.status<>'superseded' AND k.record_id NOT IN (SELECT record_id FROM knowledge_sync_uncertain) AND (r.valid_from IS NULL OR r.valid_from<=@at)
     AND (r.valid_until IS NULL OR r.valid_until>@at) ${checkDependencies ? 'AND r.revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)' : ''}
     AND CASE WHEN k.kind IN ('statement','relationship') AND json_extract(p.inline_text,'$.scope.basis')='explicit' THEN
@@ -16,31 +18,29 @@ function eligibilitySql(checkDependencies: boolean) { return `SELECT k.record_id
       ELSE 1 END`; }
 export const eligibleKnowledge = eligibilitySql(true);
 // Reference reads check only their actual dependencies through KnowledgeStore.reference.
-const referenceEligibility = eligibilitySql(false);
+export const referenceEligibility = eligibilitySql(false);
 
 /** Reference selection and required graph closure share the same eligibility rules as retrieval. */
 export class CandidateIndex {
-  private population?: Map<string, KnowledgeRef & { kind: string }>;
+  private readonly statements: SqlStatements;
   private readonly lookups = new Map<string, (KnowledgeRef & { kind: string }) | undefined>();
   private readonly adjacency = new Map<string, Neighbor[]>();
-  constructor(private readonly db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'reference'>,
-    private readonly filters: { at: string; taskId: string | null; application: string | null }) {}
-  get eligible() {
-    this.population ??= new Map((this.db.prepare(`WITH eligible AS (${eligibleKnowledge}) SELECT recordId,revisionId,kind FROM eligible`).all(this.filters) as
-      (KnowledgeRef & { kind: string })[]).map(ref => [ref.recordId, ref]));
-    return this.population;
+  constructor(db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'reference'>,
+    private readonly filters: { at: string; taskId: string | null; application: string | null }) { this.statements = new SqlStatements(db); }
+  get eligibleCount() {
+    return (this.statements.prepare(`WITH eligible AS (${eligibleKnowledge}) SELECT count(*) AS n FROM eligible`)
+      .get(this.filters) as { n: number }).n;
   }
-  private resolve(recordId: string) {
-    if (this.population) return this.population.get(recordId);
+  resolve(recordId: string) {
     if (!this.lookups.has(recordId)) {
-      const ref = this.db.prepare(`WITH eligible AS (${referenceEligibility}) SELECT recordId,revisionId,kind FROM eligible WHERE recordId=@recordId`)
+      const ref = this.statements.prepare(`WITH eligible AS (${referenceEligibility}) SELECT recordId,revisionId,kind FROM eligible WHERE recordId=@recordId`)
         .get({ ...this.filters, recordId }) as (KnowledgeRef & { kind: string }) | undefined;
       this.lookups.set(recordId, ref && this.knowledge.reference(ref.recordId, ref.revisionId) ? ref : undefined);
     }
     return this.lookups.get(recordId);
   }
   seeds(directIds: string[]) {
-    const guidance = this.db.prepare(`WITH eligible AS (${referenceEligibility}) SELECT recordId,revisionId FROM eligible
+    const guidance = this.statements.prepare(`WITH eligible AS (${referenceEligibility}) SELECT recordId,revisionId FROM eligible
       WHERE kind='statement' AND json_extract(body,'$.mode')='instruction' AND json_extract(body,'$.uncertainty')='asserted'`).all(this.filters) as KnowledgeRef[];
     const selected = new Map<string, { ref: KnowledgeRef; reasons: ReferenceCandidate['reasons'] }>();
     for (const id of directIds) { const ref = this.resolve(id); if (ref) selected.set(id, { ref, reasons: ['direct'] }); }
@@ -54,9 +54,11 @@ export class CandidateIndex {
   neighbors(ref: KnowledgeRef) {
     let rows = this.adjacency.get(ref.revisionId);
     if (!rows) {
-      rows = this.db.prepare(`SELECT k.record_id AS recordId,k.current_revision_id AS revisionId,l.role,l.owner_revision_id=@revision AS outbound FROM knowledge_link l
+      rows = this.statements.prepare(`SELECT k.record_id AS recordId,k.current_revision_id AS revisionId,l.role,l.owner_revision_id=@revision AS outbound FROM knowledge_link l
         JOIN knowledge_record k ON k.record_id=CASE WHEN l.owner_revision_id=@revision THEN l.target_record_id ELSE (SELECT record_id FROM knowledge_revision WHERE revision_id=l.owner_revision_id) END
-        WHERE l.owner_revision_id=@revision OR l.target_record_id=@record AND l.owner_revision_id IN (SELECT current_revision_id FROM knowledge_record WHERE deleted_at IS NULL)
+        WHERE l.owner_revision_id=@revision OR l.target_record_id=@record AND EXISTS (
+          SELECT 1 FROM knowledge_revision owner_revision JOIN knowledge_record owner ON owner.record_id=owner_revision.record_id
+          WHERE owner_revision.revision_id=l.owner_revision_id AND owner.current_revision_id=l.owner_revision_id AND owner.deleted_at IS NULL)
         ORDER BY CASE l.role WHEN 'challenges' THEN 0 WHEN 'qualifies' THEN 1 WHEN 'derived_from' THEN 2 WHEN 'supersedes' THEN 3 ELSE 4 END,k.record_id`).all({ revision: ref.revisionId, record: ref.recordId }) as Neighbor[];
       this.adjacency.set(ref.revisionId, rows);
     }

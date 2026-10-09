@@ -8,8 +8,9 @@ import Database from 'better-sqlite3';
 import * as vector from 'sqlite-vec';
 import { SchemaMigrations, parseSchemaMigration } from '../apps/server/src/self-change/schema-migrations.ts';
 import { ConversationStore } from '../apps/server/src/store.ts';
+import { currentStorageSchema } from '../packages/protocol/src/storage-schema.ts';
 
-const additive = { version: 1, from: 20, to: 21, forward: ['ALTER TABLE input_command ADD COLUMN migration_note TEXT'], reverse: ['ALTER TABLE input_command DROP COLUMN migration_note'] };
+const additive = { version: 1, from: currentStorageSchema, to: currentStorageSchema + 1, forward: ['ALTER TABLE input_command ADD COLUMN migration_note TEXT'], reverse: ['ALTER TABLE input_command DROP COLUMN migration_note'] };
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), 'Ada schema fixture ')), path = join(directory, 'ada.sqlite');
   const store = new ConversationStore(path);
@@ -19,21 +20,48 @@ async function fixture() {
 }
 const migrations = (plan: unknown = additive) => new SchemaMigrations(plan, db => vector.load(db));
 
-test('packaged review policy upgrades 19 to 20 and refuses to discard configured cadence or review visits', async () => {
+test('packaged memory indexes upgrade schema 20 reversibly and retain canonical evidence', async () => {
   const f = await fixture();
   try {
-    const descriptor = JSON.parse(await readFile(join(process.cwd(), 'resources/schema-change.json'), 'utf8'));
+    const descriptor = JSON.parse(await readFile('resources/schema-change.json', 'utf8'));
+    const older = new Database(f.path);
+    try {
+      older.exec(descriptor.reverse.join(';'));
+      older.pragma('user_version = 20'); older.prepare('DELETE FROM schema_version WHERE version=21').run();
+    } finally { older.close(); }
+    const runner = migrations(descriptor);
+    await runner.evaluate(f.path, 'forward'); await runner.apply(f.path, 'forward', randomUUID());
+    await runner.evaluate(f.path, 'reverse'); await runner.apply(f.path, 'reverse', randomUUID());
+    const upgraded = new ConversationStore(f.path);
+    try { assert.equal((upgraded.knowledge.browse().records[0]!.content as { text: string }).text, 'Keep this source and its original wording.'); }
+    finally { upgraded.close(); }
+    const check = new Database(f.path);
+    try {
+      assert.equal(check.pragma('user_version', { simple: true }), currentStorageSchema);
+      const indexes = check.prepare(`SELECT count(*) AS n FROM sqlite_schema WHERE type='index'
+        AND name IN ('knowledge_link_target_revision','knowledge_review_revision','knowledge_review_decision_cause','knowledge_record_live_statement')`).get() as { n: number };
+      assert.equal(indexes.n, 4);
+    } finally { check.close(); }
+  } finally { await f.close(); }
+});
+
+test('review policy upgrades 19 to 20 and refuses to discard configured cadence or review visits', async () => {
+  const f = await fixture();
+  try {
+    const descriptor = { version: 1, from: 19, to: 20,
+      forward: (await readFile('apps/server/src/migration-20.sql', 'utf8')).split(';').map(sql => sql.trim()).filter(Boolean),
+      reverse: ['DROP INDEX input_command_pending', 'DROP TABLE memory_review_visit', 'DROP TABLE memory_review_policy'] };
     const runner = migrations(descriptor);
     const older = new Database(f.path);
     try {
-      older.exec('DROP INDEX input_command_pending; DROP TABLE memory_review_visit; DROP TABLE memory_review_policy;');
-      older.pragma('user_version = 19'); older.prepare('DELETE FROM schema_version WHERE version=20').run();
+      older.exec('DROP INDEX knowledge_link_target_revision; DROP INDEX knowledge_review_revision; DROP INDEX knowledge_review_decision_cause; DROP INDEX knowledge_record_live_statement; DROP INDEX input_command_pending; DROP TABLE memory_review_visit; DROP TABLE memory_review_policy;');
+      older.pragma('user_version = 19'); older.prepare('DELETE FROM schema_version WHERE version>=20').run();
     } finally { older.close(); }
     await runner.evaluate(f.path, 'forward'); await runner.apply(f.path, 'forward', randomUUID());
     await runner.evaluate(f.path, 'reverse');
-    const store = new ConversationStore(f.path);
-    try { store.reviews.configure({ policy: { ...store.reviews.state().policy, maxModelCalls: 12 } }); }
-    finally { store.close(); }
+    const configured = new Database(f.path);
+    configured.prepare("UPDATE memory_review_policy SET settings=json_set(settings,'$.maxModelCalls',12)").run();
+    configured.close();
     await assert.rejects(runner.evaluate(f.path, 'reverse'), /roundtrip|retained|preserve/i);
     const check = new Database(f.path);
     try {
@@ -52,7 +80,7 @@ test('a populated Ada schema can migrate and return without rewriting retained k
     assert.equal((await runner.apply(f.path, 'forward', handoff)).repeated, true, 'Committed receipt resolves an interrupted external publication.');
     const live = new Database(f.path);
     try {
-      assert.equal(live.pragma('user_version', { simple: true }), 21);
+      assert.equal(live.pragma('user_version', { simple: true }), currentStorageSchema + 1);
       // This write arrived under the new version. Restoring code must preserve it.
       live.prepare('UPDATE payload SET inline_text=? WHERE inline_text=?').run('Later owner wording.', 'Keep this source and its original wording.');
     } finally { live.close(); }
@@ -66,12 +94,12 @@ test('a populated Ada schema can migrate and return without rewriting retained k
 test('lossy downgrade and reversible corruption fail without changing current data', async () => {
   const f = await fixture();
   try {
-    const plan = { version: 1, from: 20, to: 21, forward: ['ALTER TABLE payload ADD COLUMN annotation TEXT'], reverse: ['ALTER TABLE payload DROP COLUMN annotation'] };
+    const plan = { version: 1, from: currentStorageSchema, to: currentStorageSchema + 1, forward: ['ALTER TABLE payload ADD COLUMN annotation TEXT'], reverse: ['ALTER TABLE payload DROP COLUMN annotation'] };
     const runner = migrations(plan); await runner.apply(f.path, 'forward', randomUUID());
     const live = new Database(f.path); live.prepare("UPDATE payload SET annotation='New meaning unavailable in the old schema'").run(); live.close();
     await assert.rejects(runner.apply(f.path, 'reverse', randomUUID()), /roundtrip/);
     const check = new Database(f.path);
-    try { assert.equal(check.pragma('user_version', { simple: true }), 21); assert.equal((check.prepare('SELECT annotation FROM payload LIMIT 1').get() as { annotation: string }).annotation, 'New meaning unavailable in the old schema'); }
+    try { assert.equal(check.pragma('user_version', { simple: true }), currentStorageSchema + 1); assert.equal((check.prepare('SELECT annotation FROM payload LIMIT 1').get() as { annotation: string }).annotation, 'New meaning unavailable in the old schema'); }
     finally { check.close(); }
   } finally { await f.close(); }
   const g = await fixture();
@@ -90,7 +118,7 @@ test('migration statements cannot escape transaction ownership or leave partial 
     await assert.rejects(migrations({ ...additive, forward: [...additive.forward, 'UPDATE absent_table SET value=1'] }).apply(f.path, 'forward', randomUUID()), /absent_table/);
     await assert.rejects(migrations({ ...additive, forward: ['CREATE TABLE unexpected(value); COMMIT;'] }).apply(f.path, 'forward', randomUUID()), /more than one statement/);
     const db = new Database(f.path);
-    try { assert.equal(db.pragma('user_version', { simple: true }), 20); assert.equal(db.prepare("SELECT 1 FROM pragma_table_info('input_command') WHERE name='migration_note'").get(), undefined); }
+    try { assert.equal(db.pragma('user_version', { simple: true }), currentStorageSchema); assert.equal(db.prepare("SELECT 1 FROM pragma_table_info('input_command') WHERE name='migration_note'").get(), undefined); }
     finally { db.close(); }
   } finally { await f.close(); }
 });
@@ -104,7 +132,7 @@ test('migration cannot alter data through a recovery-receipt trigger', async () 
       reverse: ['DROP TRIGGER corrupt_receipt', ...additive.reverse] });
     await assert.rejects(runner.apply(f.path, 'forward', randomUUID()), /bookkeeping schema/);
     const db = new Database(f.path);
-    try { assert.equal(db.pragma('user_version', { simple: true }), 20); assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name='corrupt_receipt'").get(), undefined); }
+    try { assert.equal(db.pragma('user_version', { simple: true }), currentStorageSchema); assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name='corrupt_receipt'").get(), undefined); }
     finally { db.close(); }
   } finally { await f.close(); }
 });
@@ -119,7 +147,7 @@ test('recovery requires the evaluated schema identity and runtime failure preven
     const failing = new SchemaMigrations(additive, db => vector.load(db), expected, async () => { throw new Error('Runtime rejected copied data'); });
     await assert.rejects(failing.apply(f.path, 'forward', randomUUID()), /Runtime rejected/);
     const db = new Database(f.path);
-    try { assert.equal(db.pragma('user_version', { simple: true }), 20); db.exec('CREATE TABLE unreviewed(value TEXT)'); }
+    try { assert.equal(db.pragma('user_version', { simple: true }), currentStorageSchema); db.exec('CREATE TABLE unreviewed(value TEXT)'); }
     finally { db.close(); }
     await assert.rejects(runner.ensure(f.path, 'reverse', randomUUID(), true), /recovery identity/);
     await assert.rejects(runner.apply(f.path, 'forward', randomUUID()), /source schema/);

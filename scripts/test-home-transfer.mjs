@@ -41,7 +41,7 @@ try {
   await page.getByText('Transfer saved. This server stays stopped until you cancel the move.', { exact: true }).waitFor();
   const bundle = join(output, (await readdir(output)).find(name => /^Ada-home-[a-f0-9-]+$/.test(name)));
   const manifest = JSON.parse(await readFile(join(bundle, 'manifest.json'), 'utf8'));
-  assert.equal(manifest.schema, 20);
+  assert.equal(manifest.schema, 21);
   await page.getByRole('button', { name: 'Start server', exact: true }).click();
   await page.getByText(/This server's home was exported|This server’s home was exported/).waitFor();
   assert.equal(JSON.parse(await readFile(join(old, 'installation.json'), 'utf8')).serverPaused, true);

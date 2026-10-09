@@ -5,6 +5,7 @@ import type { InputKnowledge, KnowledgeBatch, KnowledgeContent, KnowledgeLink, K
 import { knowledgeLabel } from '../../../../packages/protocol/src/knowledge.ts';
 import { validateKnowledge, validateSource, type KnowledgeReviewDecision } from './content.ts';
 import { knowledgeConnections } from './connections.ts';
+import { SqlStatements } from '../statements.ts';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 function canonical(value: unknown): string {
@@ -20,13 +21,14 @@ export type SourceCapture = { id: string; causeId: string; source: SourceContent
 
 /** Owns canonical knowledge, evidence checks, revision conflicts, and change obligations. */
 export class KnowledgeStore {
-  constructor(private readonly db: Database.Database) {}
+  private readonly statements: SqlStatements;
+  constructor(private readonly db: Database.Database) { this.statements = new SqlStatements(db); }
   connections(recordId: string, revisionId?: string, after = 0, limit = 6) {
     return this.db.transaction(() => knowledgeConnections(this.db, this, recordId, revisionId, after, limit))();
   }
-  private syncAvailable() { return Boolean(this.db.prepare("SELECT 1 FROM sqlite_schema WHERE name='knowledge_sync_tombstone'").get()); }
+  private syncAvailable() { return Boolean(this.statements.prepare("SELECT 1 FROM sqlite_schema WHERE name='knowledge_sync_tombstone'").get()); }
   private accessible(revisionId: string) {
-    return !this.db.prepare(`WITH RECURSIVE dependencies(revision_id) AS (
+    return !this.statements.prepare(`WITH RECURSIVE dependencies(revision_id) AS (
       SELECT ? UNION SELECT coalesce(l.target_revision_id,k.current_revision_id)
         FROM dependencies d JOIN knowledge_link l ON l.owner_revision_id=d.revision_id
         JOIN knowledge_record k ON k.record_id=l.target_record_id
@@ -35,12 +37,12 @@ export class KnowledgeStore {
       WHERE r.revision_id IS NULL OR k.deleted_at IS NOT NULL OR p.payload_id IS NULL OR p.deleted_at IS NOT NULL LIMIT 1`).get(revisionId);
   }
   private requiresReview(recordId: string, revisionId: string) {
-    return Boolean(this.db.prepare("SELECT 1 FROM knowledge_review WHERE record_id=? AND revision_id=? AND reason='evidence-changed' AND state<>'complete' LIMIT 1").get(recordId, revisionId))
-      || this.syncAvailable() && Boolean(this.db.prepare('SELECT 1 FROM knowledge_sync_conflict WHERE record_id=?').get(recordId));
+    return Boolean(this.statements.prepare("SELECT 1 FROM knowledge_review WHERE record_id=? AND revision_id=? AND reason='evidence-changed' AND state<>'complete' LIMIT 1").get(recordId, revisionId))
+      || this.syncAvailable() && Boolean(this.statements.prepare('SELECT 1 FROM knowledge_sync_conflict WHERE record_id=?').get(recordId));
   }
   /** Validate exact identities and dependency accessibility without reading content or links. */
   reference(recordId: string, revisionId?: string) {
-    const row = this.db.prepare(`SELECT k.kind,k.current_revision_id AS currentId,r.record_id AS recordId,r.revision_id AS revisionId,r.status
+    const row = this.statements.prepare(`SELECT k.kind,k.current_revision_id AS currentId,r.record_id AS recordId,r.revision_id AS revisionId,r.status
       FROM knowledge_record k JOIN knowledge_revision r ON r.record_id=k.record_id JOIN payload p ON p.payload_id=r.content_payload_id
       WHERE k.record_id=? AND r.revision_id=coalesce(?,k.current_revision_id) AND k.deleted_at IS NULL AND p.deleted_at IS NULL`).get(recordId, revisionId ?? null) as
       { kind: KnowledgeRevision['kind']; currentId: string; recordId: string; revisionId: string; status: KnowledgeRevision['status'] } | undefined;
@@ -48,10 +50,10 @@ export class KnowledgeStore {
     const { currentId, ...reference } = row;
     return { ...reference, current: currentId === row.revisionId, needsReview: this.requiresReview(row.recordId, row.revisionId) };
   }
-  erasedRecords() { return (this.db.prepare(`SELECT record_id AS id FROM knowledge_erasure ${this.syncAvailable() ? 'UNION SELECT record_id FROM knowledge_sync_tombstone' : ''}`).all() as { id: string }[]).map(row => row.id); }
+  erasedRecords() { return (this.statements.prepare(`SELECT record_id AS id FROM knowledge_erasure ${this.syncAvailable() ? 'UNION SELECT record_id FROM knowledge_sync_tombstone' : ''}`).all() as { id: string }[]).map(row => row.id); }
   input(commandId: string): InputKnowledge | undefined {
     return this.db.transaction(() => {
-      const row = this.db.prepare(`SELECT r.record_id AS recordId,r.revision_id AS revisionId,h.value FROM input_command c
+      const row = this.statements.prepare(`SELECT r.record_id AS recordId,r.revision_id AS revisionId,h.value FROM input_command c
         JOIN knowledge_revision r ON r.revision_id=c.source_revision_id LEFT JOIN input_handling h USING(command_id) WHERE c.command_id=?`).get(commandId) as { recordId: string; revisionId: string; value: string | null } | undefined;
       if (!row) return undefined;
       const source = this.inspect(row.recordId, row.revisionId); if (!source) return undefined;
@@ -64,7 +66,7 @@ export class KnowledgeStore {
     })();
   }
   inspect(recordId: string, revisionId?: string): KnowledgeRevision | undefined {
-    const row = this.db.prepare(`SELECT k.kind,k.current_revision_id AS currentId,r.record_id AS recordId,r.revision_id AS revisionId,
+    const row = this.statements.prepare(`SELECT k.kind,k.current_revision_id AS currentId,r.record_id AS recordId,r.revision_id AS revisionId,
       r.revision_number AS number,r.base_revision_id AS baseRevisionId,r.change_sequence AS changeSequence,r.origin_kind AS origin,
       r.recorded_at AS recordedAt,r.valid_from AS validFrom,r.valid_until AS validUntil,r.status,p.inline_text AS body,r.attributes_json AS attributes
       FROM knowledge_record k JOIN knowledge_revision r ON r.record_id=k.record_id JOIN payload p ON p.payload_id=r.content_payload_id
@@ -75,7 +77,7 @@ export class KnowledgeStore {
     // revision here made indexing N independent sources repeat a corpus scan N times.
     if (!this.accessible(row.revisionId)) return undefined;
     const { currentId, body, attributes, ...record } = row;
-    const links = this.db.prepare(`SELECT target_record_id AS recordId,target_revision_id AS revisionId,role,
+    const links = this.statements.prepare(`SELECT target_record_id AS recordId,target_revision_id AS revisionId,role,
       span_start AS start,span_end AS end,span_quote AS quote FROM knowledge_link WHERE owner_revision_id=? ORDER BY ordinal`).all(row.revisionId) as
       { recordId: string; revisionId: string | null; role: KnowledgeLink['role']; start: number | null; end: number | null; quote: string | null }[];
     return { ...record, current: currentId === row.revisionId,
@@ -86,13 +88,13 @@ export class KnowledgeStore {
       needsReview: this.requiresReview(row.recordId, row.revisionId) };
   }
   history(recordId: string) {
-    return (this.db.prepare('SELECT revision_id AS id FROM knowledge_revision WHERE record_id=? ORDER BY revision_number').all(recordId) as { id: string }[])
+    return (this.statements.prepare('SELECT revision_id AS id FROM knowledge_revision WHERE record_id=? ORDER BY revision_number').all(recordId) as { id: string }[])
       .map(row => this.inspect(recordId, row.id)).filter((row): row is KnowledgeRevision => row !== undefined);
   }
   historyPage(recordId: string, before = 0, limit = 20) {
     if (!Number.isSafeInteger(before) || before < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) invalid('Invalid history page.');
     return this.db.transaction(() => {
-      const rows = this.db.prepare(`SELECT r.revision_id AS id,r.revision_number AS number FROM knowledge_revision r
+      const rows = this.statements.prepare(`SELECT r.revision_id AS id,r.revision_number AS number FROM knowledge_revision r
         JOIN knowledge_record k USING(record_id) WHERE r.record_id=? AND k.deleted_at IS NULL
         AND (?=0 OR r.revision_number<?) AND r.revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
         ORDER BY r.revision_number DESC LIMIT ?`).all(recordId, before, before, limit + 1) as { id: string; number: number }[];
@@ -103,15 +105,15 @@ export class KnowledgeStore {
   recordProcessing(recordId: string, generation?: string): import('../../../../packages/protocol/src/knowledge.ts').KnowledgeProcessing | undefined {
     return this.db.transaction(() => {
       const record = this.inspect(recordId); if (!record) return undefined;
-      const handled = this.db.prepare(`SELECT h.value FROM input_command c JOIN input_handling h USING(command_id) WHERE c.source_revision_id=?`).get(record.revisionId) as { value: string } | undefined;
+      const handled = this.statements.prepare(`SELECT h.value FROM input_command c JOIN input_handling h USING(command_id) WHERE c.source_revision_id=?`).get(record.revisionId) as { value: string } | undefined;
       const input = handled ? JSON.parse(handled.value) as { status: string; error?: string } : null;
-      const reviews = this.db.prepare(`SELECT reason,state,error FROM knowledge_review WHERE record_id=? AND revision_id=? AND state<>'complete' ORDER BY cause_sequence DESC`).all(recordId, record.revisionId) as { reason: string; state: string; error: string | null }[];
-      const projection = generation ? this.db.prepare('SELECT error FROM knowledge_segment_projection WHERE generation=? AND revision_id=?').get(generation, record.revisionId) as { error: string | null } | undefined : undefined;
-      const counts = generation ? this.db.prepare('SELECT count(*) AS segments,count(vector) AS indexed FROM knowledge_segment WHERE generation=? AND revision_id=?').get(generation, record.revisionId) as { segments: number; indexed: number } : { segments: 0, indexed: 0 };
-      const failures = generation ? this.db.prepare(`SELECT DISTINCT error FROM knowledge_embedding_batch b WHERE generation=? AND state='failed' AND error IS NOT NULL
+      const reviews = this.statements.prepare(`SELECT reason,state,error FROM knowledge_review WHERE record_id=? AND revision_id=? AND state<>'complete' ORDER BY cause_sequence DESC`).all(recordId, record.revisionId) as { reason: string; state: string; error: string | null }[];
+      const projection = generation ? this.statements.prepare('SELECT error FROM knowledge_segment_projection WHERE generation=? AND revision_id=?').get(generation, record.revisionId) as { error: string | null } | undefined : undefined;
+      const counts = generation ? this.statements.prepare('SELECT count(*) AS segments,count(vector) AS indexed FROM knowledge_segment WHERE generation=? AND revision_id=?').get(generation, record.revisionId) as { segments: number; indexed: number } : { segments: 0, indexed: 0 };
+      const failures = generation ? this.statements.prepare(`SELECT DISTINCT error FROM knowledge_embedding_batch b WHERE generation=? AND state='failed' AND error IS NOT NULL
         AND EXISTS (SELECT 1 FROM json_each(b.items) item WHERE json_extract(item.value,'$.revisionId')=?)`).all(generation, record.revisionId) as { error: string }[] : [];
       return { revisionId: record.revisionId, input: input ? { status: input.status, ...(input.error ? { error: input.error } : {}) } : null, reviews,
-        search: { lexical: Boolean(this.db.prepare('SELECT 1 FROM knowledge_search_record WHERE revision_id=?').get(record.revisionId)), generation: generation ?? null,
+        search: { lexical: Boolean(this.statements.prepare('SELECT 1 FROM knowledge_search_record WHERE revision_id=?').get(record.revisionId)), generation: generation ?? null,
           projected: Boolean(projection), ...counts, errors: [...new Set([...(projection?.error ? [projection.error] : []), ...failures.map(row => row.error)])] } };
     })();
   }
@@ -119,7 +121,7 @@ export class KnowledgeStore {
     if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 40) invalid('Invalid connection page.');
     return this.db.transaction(() => {
       const focus = this.inspect(recordId, revisionId); if (!focus) return undefined;
-      const rows = this.db.prepare(`SELECT l.rowid AS id,l.owner_revision_id AS ownerRevision,r.record_id AS ownerRecord,
+      const rows = this.statements.prepare(`SELECT l.rowid AS id,l.owner_revision_id AS ownerRevision,r.record_id AS ownerRecord,
         l.target_record_id AS targetRecord,coalesce(l.target_revision_id,k.current_revision_id) AS targetRevision,l.role
         FROM knowledge_link l JOIN knowledge_revision r ON r.revision_id=l.owner_revision_id
         JOIN knowledge_record owner ON owner.record_id=r.record_id JOIN knowledge_record k ON k.record_id=l.target_record_id
@@ -143,27 +145,27 @@ export class KnowledgeStore {
     if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) invalid('Invalid knowledge page.');
     if (typeof query !== 'string' || query.length > 500 || !['', 'source', 'statement', 'relationship', 'experience', 'asset', 'group'].includes(kind)) invalid('Invalid knowledge filter.');
     return this.db.transaction(() => {
-      const rows = this.db.prepare(`SELECT k.rowid AS cursor,k.record_id AS id,r.recorded_at AS savedAt FROM knowledge_record k
+      const rows = this.statements.prepare(`SELECT k.rowid AS cursor,k.record_id AS id,r.recorded_at AS savedAt FROM knowledge_record k
         JOIN knowledge_revision r ON r.revision_id=k.current_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
         WHERE k.deleted_at IS NULL AND k.current_revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
         AND (?='' OR k.kind=?) AND (?='' OR instr(lower(CASE WHEN k.kind='source' THEN p.inline_text ELSE coalesce(json_extract(p.inline_text,'$.text'),json_extract(p.inline_text,'$.description'),json_extract(p.inline_text,'$.summary'),json_extract(p.inline_text,'$.name') || ' ' || json_extract(p.inline_text,'$.purpose'),'') END),lower(?))>0)
-        AND (r.recorded_at < ? OR (r.recorded_at = ? AND k.rowid < ?)) ORDER BY r.recorded_at DESC,k.rowid DESC LIMIT ?`).all(kind, kind, query.trim(), query.trim(), after === 0 ? "9999-12-31T23:59:59.999Z" : (this.db.prepare("SELECT r.recorded_at AS savedAt FROM knowledge_record k JOIN knowledge_revision r ON r.revision_id=k.current_revision_id WHERE k.rowid=?").get(after) as { savedAt: string } | undefined)?.savedAt ?? "", after === 0 ? "9999-12-31T23:59:59.999Z" : (this.db.prepare("SELECT r.recorded_at AS savedAt FROM knowledge_record k JOIN knowledge_revision r ON r.revision_id=k.current_revision_id WHERE k.rowid=?").get(after) as { savedAt: string } | undefined)?.savedAt ?? "", after || Number.MAX_SAFE_INTEGER, limit + 1) as { cursor: number; id: string; savedAt: string }[];
+        AND (r.recorded_at < ? OR (r.recorded_at = ? AND k.rowid < ?)) ORDER BY r.recorded_at DESC,k.rowid DESC LIMIT ?`).all(kind, kind, query.trim(), query.trim(), after === 0 ? "9999-12-31T23:59:59.999Z" : (this.statements.prepare("SELECT r.recorded_at AS savedAt FROM knowledge_record k JOIN knowledge_revision r ON r.revision_id=k.current_revision_id WHERE k.rowid=?").get(after) as { savedAt: string } | undefined)?.savedAt ?? "", after === 0 ? "9999-12-31T23:59:59.999Z" : (this.statements.prepare("SELECT r.recorded_at AS savedAt FROM knowledge_record k JOIN knowledge_revision r ON r.revision_id=k.current_revision_id WHERE k.rowid=?").get(after) as { savedAt: string } | undefined)?.savedAt ?? "", after || Number.MAX_SAFE_INTEGER, limit + 1) as { cursor: number; id: string; savedAt: string }[];
       const page = rows.slice(0, limit);
       return { records: page.map(row => this.inspect(row.id)!), nextCursor: rows.length > limit ? page.at(-1)!.cursor : null };
     })();
   }
   private payload(body: string, mediaType = 'application/json') {
     const id = randomUUID();
-    this.db.prepare('INSERT INTO payload VALUES(?,?,?,NULL,?,?,NULL)').run(id, mediaType, body, hash(body), Buffer.byteLength(body)); return id;
+    this.statements.prepare('INSERT INTO payload VALUES(?,?,?,NULL,?,?,NULL)').run(id, mediaType, body, hash(body), Buffer.byteLength(body)); return id;
   }
   private change(causeId: string) {
-    return Number(this.db.prepare('INSERT INTO memory_change(change_id,cause_id,recorded_at) VALUES(?,?,?)').run(randomUUID(), causeId, new Date().toISOString()).lastInsertRowid);
+    return Number(this.statements.prepare('INSERT INTO memory_change(change_id,cause_id,recorded_at) VALUES(?,?,?)').run(randomUUID(), causeId, new Date().toISOString()).lastInsertRowid);
   }
   private publish(sequence: number, recordId: string, revisionId: string, review: boolean, interrupt = true) {
-    this.db.prepare('INSERT INTO knowledge_change_record VALUES(?,?,?)').run(sequence, recordId, revisionId);
-    if (review) this.db.prepare("INSERT INTO knowledge_review(cause_sequence,record_id,revision_id,reason) VALUES(?,?,?,'new-material')").run(sequence, recordId, revisionId);
-    if (interrupt) this.db.prepare(`INSERT OR IGNORE INTO knowledge_delivery(task_id,change_sequence) SELECT task_id,? FROM task WHERE status NOT IN ('completed','failed','stopped')`).run(sequence);
-    this.db.prepare(`WITH RECURSIVE affected(revision_id) AS (
+    this.statements.prepare('INSERT INTO knowledge_change_record VALUES(?,?,?)').run(sequence, recordId, revisionId);
+    if (review) this.statements.prepare("INSERT INTO knowledge_review(cause_sequence,record_id,revision_id,reason) VALUES(?,?,?,'new-material')").run(sequence, recordId, revisionId);
+    if (interrupt) this.statements.prepare(`INSERT OR IGNORE INTO knowledge_delivery(task_id,change_sequence) SELECT task_id,? FROM task WHERE status NOT IN ('completed','failed','stopped')`).run(sequence);
+    this.statements.prepare(`WITH RECURSIVE affected(revision_id) AS (
       SELECT l.owner_revision_id FROM knowledge_link l JOIN knowledge_revision r ON r.revision_id=l.owner_revision_id
         WHERE l.target_record_id=? AND l.role IN ('derived_from','supports','challenges','qualifies','supersedes')
         AND (l.target_revision_id<>? OR l.target_revision_id IS NULL AND r.change_sequence<?)
@@ -178,7 +180,9 @@ export class KnowledgeStore {
         JOIN knowledge_link l ON l.target_revision_id=a.revision_id OR l.target_revision_id IS NULL AND l.target_record_id=r.record_id
         WHERE l.role IN ('derived_from','supports','challenges','qualifies','supersedes')
     ) INSERT OR IGNORE INTO knowledge_review(cause_sequence,record_id,revision_id,reason)
-      SELECT ?,k.record_id,k.current_revision_id,'evidence-changed' FROM knowledge_record k JOIN affected a ON a.revision_id=k.current_revision_id
+      SELECT ?,k.record_id,k.current_revision_id,'evidence-changed' FROM affected a
+      CROSS JOIN knowledge_revision r ON r.revision_id=a.revision_id
+      CROSS JOIN knowledge_record k ON k.record_id=r.record_id AND k.current_revision_id=a.revision_id
       WHERE k.deleted_at IS NULL`).run(recordId, revisionId, sequence, revisionId, revisionId, sequence);
   }
   graphSearch(query = '', after = 0, kind = '', limit = 20): import('../../../../packages/protocol/src/knowledge.ts').KnowledgeGraphPage {
@@ -186,7 +190,7 @@ export class KnowledgeStore {
       !['', 'source', 'statement', 'relationship', 'experience', 'asset', 'group'].includes(kind)) invalid('Invalid connected memory search.');
     const tokens = [...new Set(query.match(/[\p{L}\p{N}\p{M}_]+/gu) ?? [])], expression = tokens.map(token => `"${token.replaceAll('"', '""')}"`).join(' AND ');
     return this.db.transaction(() => {
-      const rows = this.db.prepare(`SELECT k.rowid AS cursor,k.record_id AS id FROM knowledge_record k WHERE k.deleted_at IS NULL
+      const rows = this.statements.prepare(`SELECT k.rowid AS cursor,k.record_id AS id FROM knowledge_record k WHERE k.deleted_at IS NULL
         AND (@kind='' OR k.kind=@kind) AND (@after=0 OR k.rowid<@after) AND k.current_revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
         AND EXISTS(SELECT 1 FROM knowledge_link l JOIN knowledge_record owner ON owner.current_revision_id=l.owner_revision_id
           JOIN knowledge_record target ON target.record_id=l.target_record_id WHERE owner.deleted_at IS NULL AND target.deleted_at IS NULL
@@ -203,7 +207,7 @@ export class KnowledgeStore {
     if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 40) invalid('Invalid ability evidence page.');
     return this.db.transaction(() => {
       const group = this.inspect(recordId); if (!group || group.kind !== 'group') return undefined;
-      const rows = this.db.prepare(`SELECT l.rowid AS cursor,
+      const rows = this.statements.prepare(`SELECT l.rowid AS cursor,
         CASE WHEN l.owner_revision_id=@focus THEN l.target_record_id ELSE owner.record_id END AS id,
         CASE WHEN l.owner_revision_id=@focus THEN coalesce(l.target_revision_id,k.current_revision_id) ELSE l.owner_revision_id END AS revision,l.role
         FROM knowledge_link l JOIN knowledge_record k ON k.record_id=l.target_record_id JOIN knowledge_record owner ON owner.current_revision_id=l.owner_revision_id
@@ -224,7 +228,7 @@ export class KnowledgeStore {
         } catch { /* Plain outcome evidence remains available through its record. */ } }
         return [{ record: summarize(record), role: row.role, attribution: record.content.kind === 'experience' ? record.content.attribution : null, outcome }];
       });
-      const overlaps = this.db.prepare(`SELECT DISTINCT k.record_id AS id FROM knowledge_link own JOIN knowledge_link shared ON shared.target_record_id=own.target_record_id
+      const overlaps = this.statements.prepare(`SELECT DISTINCT k.record_id AS id FROM knowledge_link own JOIN knowledge_link shared ON shared.target_record_id=own.target_record_id
         JOIN knowledge_record k ON k.current_revision_id=shared.owner_revision_id WHERE own.owner_revision_id=? AND own.role='member'
         AND shared.role='member' AND k.kind='group' AND k.record_id<>? AND k.deleted_at IS NULL
         AND k.current_revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible) ORDER BY k.record_id LIMIT 12`).all(group.revisionId, recordId) as { id: string }[];
@@ -247,7 +251,7 @@ export class KnowledgeStore {
   importLinks(revisionId: string, content: KnowledgeRevision['content'], links: KnowledgeLink[]) {
     this.links(revisionId, links);
     if (content.kind !== 'source') this.meaning(content, links, revisionId);
-    if (this.db.prepare(`WITH RECURSIVE ancestors(id) AS (
+    if (this.statements.prepare(`WITH RECURSIVE ancestors(id) AS (
       SELECT target_revision_id FROM knowledge_link WHERE owner_revision_id=? AND role='derived_from'
       UNION SELECT l.target_revision_id FROM knowledge_link l JOIN ancestors a ON l.owner_revision_id=a.id WHERE l.role='derived_from'
     ) SELECT 1 FROM ancestors WHERE id=?`).get(revisionId, revisionId)) invalid('Derived evidence cannot be circular.');
@@ -256,12 +260,12 @@ export class KnowledgeStore {
     if (!validId(id)) invalid('Invalid knowledge command identity.');
     const fingerprint = hash(canonical(request));
     return this.db.transaction(() => {
-      const prior = this.db.prepare('SELECT fingerprint,result FROM knowledge_command WHERE command_id=?').get(id) as { fingerprint: string; result: string } | undefined;
+      const prior = this.statements.prepare('SELECT fingerprint,result FROM knowledge_command WHERE command_id=?').get(id) as { fingerprint: string; result: string } | undefined;
       if (prior) {
         if (prior.fingerprint !== fingerprint) conflict('That knowledge command has different content.');
         return (JSON.parse(prior.result) as { recordId: string; revisionId: string }[]).map(ref => this.inspect(ref.recordId, ref.revisionId) ?? conflict('The recorded knowledge was deleted.'));
       }
-      const result = apply(); this.db.prepare('INSERT INTO knowledge_command VALUES(?,?,?)').run(id, fingerprint, JSON.stringify(result.map(({ recordId, revisionId }) => ({ recordId, revisionId })))); return result;
+      const result = apply(); this.statements.prepare('INSERT INTO knowledge_command VALUES(?,?,?)').run(id, fingerprint, JSON.stringify(result.map(({ recordId, revisionId }) => ({ recordId, revisionId })))); return result;
     })();
   }
   /** A restore adds revisions and review obligations without rewriting execution history. */
@@ -272,14 +276,14 @@ export class KnowledgeStore {
       const restored: { recordId: string; revisionId: string; old: KnowledgeRevision }[] = [];
       for (const old of revisions) {
         if (old.kind === 'source' || old.content.kind === 'source') invalid('Original input is retained across restore.');
-        if (this.db.prepare('SELECT 1 FROM knowledge_erasure WHERE record_id=?').get(old.recordId)) conflict('Deleted memory cannot be restored.');
+        if (this.statements.prepare('SELECT 1 FROM knowledge_erasure WHERE record_id=?').get(old.recordId)) conflict('Deleted memory cannot be restored.');
         validateKnowledge(old.content, old.links);
-        const current = (this.db.prepare('SELECT current_revision_id AS id FROM knowledge_record WHERE record_id=?').get(old.recordId) as { id: string } | undefined) ?? conflict('Checkpoint history is missing from the current store.');
-        const number = (this.db.prepare('SELECT max(revision_number)+1 AS n FROM knowledge_revision WHERE record_id=?').get(old.recordId) as { n: number }).n;
+        const current = (this.statements.prepare('SELECT current_revision_id AS id FROM knowledge_record WHERE record_id=?').get(old.recordId) as { id: string } | undefined) ?? conflict('Checkpoint history is missing from the current store.');
+        const number = (this.statements.prepare('SELECT max(revision_number)+1 AS n FROM knowledge_revision WHERE record_id=?').get(old.recordId) as { n: number }).n;
         const revisionId = randomUUID();
-        this.db.prepare(`INSERT INTO knowledge_revision(revision_id,record_id,revision_number,base_revision_id,change_sequence,content_payload_id,origin_kind,status,recorded_at,valid_from,valid_until)
+        this.statements.prepare(`INSERT INTO knowledge_revision(revision_id,record_id,revision_number,base_revision_id,change_sequence,content_payload_id,origin_kind,status,recorded_at,valid_from,valid_until)
           VALUES(?,?,?,?,?,?,'inference',?,?,?,?)`).run(revisionId, old.recordId, number, current.id, sequence, this.payload(JSON.stringify(old.content)), old.status ?? 'current', now, old.validFrom, old.validUntil);
-        this.db.prepare('UPDATE knowledge_record SET current_revision_id=?,deleted_at=NULL WHERE record_id=?').run(revisionId, old.recordId);
+        this.statements.prepare('UPDATE knowledge_record SET current_revision_id=?,deleted_at=NULL WHERE record_id=?').run(revisionId, old.recordId);
         restored.push({ recordId: old.recordId, revisionId, old });
       }
       for (const item of restored) {
@@ -287,8 +291,8 @@ export class KnowledgeStore {
         this.meaning(item.old.content as KnowledgeContent, item.old.links, item.revisionId);
       }
       for (const recordId of withdrawn) {
-        const row = this.db.prepare('SELECT current_revision_id AS id FROM knowledge_record WHERE record_id=?').get(recordId) as { id: string };
-        this.db.prepare('UPDATE knowledge_record SET deleted_at=? WHERE record_id=?').run(now, recordId);
+        const row = this.statements.prepare('SELECT current_revision_id AS id FROM knowledge_record WHERE record_id=?').get(recordId) as { id: string };
+        this.statements.prepare('UPDATE knowledge_record SET deleted_at=? WHERE record_id=?').run(now, recordId);
         this.publish(sequence, recordId, row.id, false);
       }
       for (const item of restored) this.publish(sequence, item.recordId, item.revisionId, false);
@@ -308,22 +312,22 @@ export class KnowledgeStore {
     validateSource(source);
     if (!validId(request.causeId)) invalid('Invalid source cause identity.');
     return this.receipt(request.id, request, () => {
-      if (source.external && this.db.prepare('SELECT 1 FROM erased_source_identity WHERE namespace_hash=? AND external_id_hash=? UNION SELECT 1 FROM knowledge_sync_erased_identity WHERE namespace_hash=? AND external_id_hash=?').get(hash(source.external.namespace), hash(source.external.id), hash(source.external.namespace), hash(source.external.id))) conflict('That source identity was deleted.');
-      const identity = source.external ? this.db.prepare('SELECT record_id AS id FROM source_identity WHERE namespace=? AND external_id=?').get(source.external.namespace, source.external.id) as { id: string } | undefined : undefined;
+      if (source.external && this.statements.prepare('SELECT 1 FROM erased_source_identity WHERE namespace_hash=? AND external_id_hash=? UNION SELECT 1 FROM knowledge_sync_erased_identity WHERE namespace_hash=? AND external_id_hash=?').get(hash(source.external.namespace), hash(source.external.id), hash(source.external.namespace), hash(source.external.id))) conflict('That source identity was deleted.');
+      const identity = source.external ? this.statements.prepare('SELECT record_id AS id FROM source_identity WHERE namespace=? AND external_id=?').get(source.external.namespace, source.external.id) as { id: string } | undefined : undefined;
       const previous = identity ? this.inspect(identity.id) : undefined;
       if (identity && !previous) conflict('That source identity is no longer available.');
       if (previous?.origin !== undefined && previous.origin !== source.origin) invalid('A source cannot change its origin.');
       if (previous && canonical(previous.content) === canonical(source)) return [previous];
       if (previous && previous.revisionId !== request.baseRevisionId) conflict('The source changed. Reconsider the revision.');
-      if (previous && this.db.prepare('SELECT 1 FROM knowledge_sync_conflict WHERE record_id=?').get(previous.recordId)) conflict('Resolve the conflicting source versions in Devices first.');
+      if (previous && this.statements.prepare('SELECT 1 FROM knowledge_sync_conflict WHERE record_id=?').get(previous.recordId)) conflict('Resolve the conflicting source versions in Devices first.');
       if (!previous && request.baseRevisionId) conflict('There is no source revision to replace.');
       const recordId = previous?.recordId ?? randomUUID(), revisionId = randomUUID(), sequence = this.change(request.causeId), now = new Date().toISOString();
       const { text, kind, origin, ...metadata } = source;
-      if (!previous) this.db.prepare("INSERT INTO knowledge_record VALUES(?,'source',?,NULL)").run(recordId, revisionId);
-      this.db.prepare(`INSERT INTO knowledge_revision(revision_id,record_id,revision_number,base_revision_id,change_sequence,content_payload_id,origin_kind,status,recorded_at,attributes_json)
-        VALUES(?,?,?,?,?,?,?,'current',?,?)`).run(revisionId, recordId, (this.db.prepare('SELECT coalesce(max(revision_number),0)+1 AS n FROM knowledge_revision WHERE record_id=?').get(recordId) as { n: number }).n, previous?.revisionId ?? null, sequence, this.payload(text, 'text/plain'), origin, now, JSON.stringify(metadata));
-      this.db.prepare('UPDATE knowledge_record SET current_revision_id=? WHERE record_id=?').run(revisionId, recordId);
-      if (source.external && !identity) this.db.prepare('INSERT INTO source_identity VALUES(?,?,?)').run(source.external.namespace, source.external.id, recordId);
+      if (!previous) this.statements.prepare("INSERT INTO knowledge_record VALUES(?,'source',?,NULL)").run(recordId, revisionId);
+      this.statements.prepare(`INSERT INTO knowledge_revision(revision_id,record_id,revision_number,base_revision_id,change_sequence,content_payload_id,origin_kind,status,recorded_at,attributes_json)
+        VALUES(?,?,?,?,?,?,?,'current',?,?)`).run(revisionId, recordId, (this.statements.prepare('SELECT coalesce(max(revision_number),0)+1 AS n FROM knowledge_revision WHERE record_id=?').get(recordId) as { n: number }).n, previous?.revisionId ?? null, sequence, this.payload(text, 'text/plain'), origin, now, JSON.stringify(metadata));
+      this.statements.prepare('UPDATE knowledge_record SET current_revision_id=? WHERE record_id=?').run(revisionId, recordId);
+      if (source.external && !identity) this.statements.prepare('INSERT INTO source_identity VALUES(?,?,?)').run(source.external.namespace, source.external.id, recordId);
       // Fresh observations are passive evidence, often produced by another
       // task's browser/tool. Retain and index them without cancelling every
       // activation. Revisions, owner/import material and interpretations still
@@ -340,7 +344,7 @@ export class KnowledgeStore {
         const key = `${review.causeSequence}:${review.recordId}:${review.reason}`;
         if (reviewed.has(key) || !review.rationale?.trim()) invalid('A review needs one reasoned decision.');
         reviewed.add(key);
-        const pending = this.db.prepare("SELECT 1 FROM knowledge_review WHERE cause_sequence=? AND record_id=? AND revision_id=? AND reason=? AND state<>'complete'")
+        const pending = this.statements.prepare("SELECT 1 FROM knowledge_review WHERE cause_sequence=? AND record_id=? AND revision_id=? AND reason=? AND state<>'complete'")
           .get(review.causeSequence, review.recordId, review.revisionId, review.reason);
         if (!pending || this.inspect(review.recordId)?.revisionId !== review.revisionId) conflict('The processing review changed. Inspect the current queue.');
         if (review.reason === 'evidence-changed' && !batch.changes.some(change => change.recordId === review.recordId)) invalid('Changed evidence needs a revised interpretation, not an acknowledgment.');
@@ -352,7 +356,7 @@ export class KnowledgeStore {
         if (change.status !== undefined && !['current', 'superseded'].includes(change.status)) invalid('Invalid interpretation status.');
         const before = this.inspect(change.recordId);
         if (before ? before.revisionId !== change.baseRevisionId : change.baseRevisionId !== null) conflict('Knowledge changed. Reconsider against its current revision.');
-        if (this.db.prepare('SELECT 1 FROM knowledge_sync_conflict WHERE record_id=?').get(change.recordId)) conflict('Resolve the conflicting memory versions in Devices before revising this record.');
+        if (this.statements.prepare('SELECT 1 FROM knowledge_sync_conflict WHERE record_id=?').get(change.recordId)) conflict('Resolve the conflicting memory versions in Devices before revising this record.');
         if (before && before.kind !== change.content.kind) invalid('A record cannot change its kind.');
         for (const date of [change.validFrom, change.validUntil]) if (date !== undefined && !Number.isFinite(Date.parse(date))) invalid('Invalid knowledge validity time.');
         if (change.validFrom && change.validUntil && Date.parse(change.validFrom) > Date.parse(change.validUntil)) invalid('Invalid knowledge validity interval.');
@@ -372,7 +376,7 @@ export class KnowledgeStore {
         const signature = relationshipSignature(change), participant = change.links.find(link => link.role === 'participant');
         if (signatures.has(signature)) conflict('This batch repeats the same relationship. Keep one interpretation with its evidence.');
         signatures.add(signature);
-        const existing = participant ? this.db.prepare(`SELECT DISTINCT k.record_id AS id FROM knowledge_link l
+        const existing = participant ? this.statements.prepare(`SELECT DISTINCT k.record_id AS id FROM knowledge_link l
           JOIN knowledge_record k ON k.current_revision_id=l.owner_revision_id JOIN knowledge_revision r ON r.revision_id=k.current_revision_id
           WHERE l.target_record_id=? AND l.role='participant' AND k.kind='relationship' AND k.deleted_at IS NULL AND r.status<>'superseded'`)
           .all(participant.recordId) as { id: string }[] : [];
@@ -381,18 +385,18 @@ export class KnowledgeStore {
       }
       for (const change of batch.changes) {
         const previous = this.inspect(change.recordId);
-        if (!previous) this.db.prepare('INSERT INTO knowledge_record VALUES(?,?,?,NULL)').run(change.recordId, change.content.kind, change.revisionId);
-        this.db.prepare(`INSERT INTO knowledge_revision(revision_id,record_id,revision_number,base_revision_id,change_sequence,content_payload_id,origin_kind,status,recorded_at,valid_from,valid_until)
-          VALUES(?,?,?,?,?,?,'inference',?,?,?,?)`).run(change.revisionId, change.recordId, (this.db.prepare('SELECT coalesce(max(revision_number),0)+1 AS n FROM knowledge_revision WHERE record_id=?').get(change.recordId) as { n: number }).n, change.baseRevisionId, sequence, this.payload(JSON.stringify(change.content)), change.status ?? 'current', now,
+        if (!previous) this.statements.prepare('INSERT INTO knowledge_record VALUES(?,?,?,NULL)').run(change.recordId, change.content.kind, change.revisionId);
+        this.statements.prepare(`INSERT INTO knowledge_revision(revision_id,record_id,revision_number,base_revision_id,change_sequence,content_payload_id,origin_kind,status,recorded_at,valid_from,valid_until)
+          VALUES(?,?,?,?,?,?,'inference',?,?,?,?)`).run(change.revisionId, change.recordId, (this.statements.prepare('SELECT coalesce(max(revision_number),0)+1 AS n FROM knowledge_revision WHERE record_id=?').get(change.recordId) as { n: number }).n, change.baseRevisionId, sequence, this.payload(JSON.stringify(change.content)), change.status ?? 'current', now,
             change.validFrom ? new Date(change.validFrom).toISOString() : null, change.validUntil ? new Date(change.validUntil).toISOString() : null);
-        this.db.prepare('UPDATE knowledge_record SET current_revision_id=? WHERE record_id=?').run(change.revisionId, change.recordId);
+        this.statements.prepare('UPDATE knowledge_record SET current_revision_id=? WHERE record_id=?').run(change.revisionId, change.recordId);
       }
       for (const change of batch.changes) {
         this.links(change.revisionId, change.links);
         this.meaning(change.content, change.links, change.revisionId);
       }
       for (const change of batch.changes) {
-        if (this.db.prepare(`WITH RECURSIVE ancestors(id) AS (
+        if (this.statements.prepare(`WITH RECURSIVE ancestors(id) AS (
           SELECT target_revision_id FROM knowledge_link WHERE owner_revision_id=? AND role='derived_from'
           UNION SELECT l.target_revision_id FROM knowledge_link l JOIN ancestors a ON l.owner_revision_id=a.id WHERE l.role='derived_from'
         ) SELECT 1 FROM ancestors WHERE id=?`).get(change.revisionId, change.revisionId)) invalid('Derived evidence cannot be circular.');
@@ -403,9 +407,9 @@ export class KnowledgeStore {
       for (const review of reviews) {
         const current = this.inspect(review.recordId)!;
         if (review.reason === 'evidence-changed' && current.needsReview) conflict('The revised interpretation still cites changed evidence.');
-        this.db.prepare('INSERT INTO knowledge_review_decision VALUES(?,?,?,?,?,?,?,?)')
+        this.statements.prepare('INSERT INTO knowledge_review_decision VALUES(?,?,?,?,?,?,?,?)')
           .run(batch.id, review.causeSequence, review.recordId, review.reason, review.revisionId, current.revisionId, review.rationale, now);
-        this.db.prepare("UPDATE knowledge_review SET state='complete',error=NULL WHERE cause_sequence=? AND record_id=? AND reason=?")
+        this.statements.prepare("UPDATE knowledge_review SET state='complete',error=NULL WHERE cause_sequence=? AND record_id=? AND reason=?")
           .run(review.causeSequence, review.recordId, review.reason);
       }
       return batch.changes.map(change => this.inspect(change.recordId)!);
@@ -418,7 +422,7 @@ export class KnowledgeStore {
       const target = this.inspect(link.recordId, link.revisionId) ?? invalid('A knowledge reference does not exist or has been deleted.');
       if (link.span && (target.content.kind !== 'source' || link.span.end <= link.span.start || link.span.end > target.content.text.length || target.content.text.slice(link.span.start, link.span.end) !== link.span.quote)) invalid('Source evidence does not match the original span.');
       const identity = canonical(link); if (seen.has(identity)) invalid('Duplicate knowledge reference.'); seen.add(identity);
-      this.db.prepare('INSERT INTO knowledge_link VALUES(?,?,?,?,?,?,?,?)').run(revisionId, ordinal, link.recordId, link.revisionId ?? null, link.role, link.span?.start ?? null, link.span?.end ?? null, link.span?.quote ?? null);
+      this.statements.prepare('INSERT INTO knowledge_link VALUES(?,?,?,?,?,?,?,?)').run(revisionId, ordinal, link.recordId, link.revisionId ?? null, link.role, link.span?.start ?? null, link.span?.end ?? null, link.span?.quote ?? null);
     }
   }
   private meaning(content: KnowledgeContent, links: KnowledgeLink[], revisionId: string) {
@@ -429,42 +433,42 @@ export class KnowledgeStore {
         (!links.some(link => link.role === 'choice') || !links.some(link => link.role === 'feedback' || link.role === 'outcome'))) {
         invalid('Attribution must name the addressed choices and feedback or outcome evidence. Exposure alone is not support.');
       }
-      const archived = this.db.prepare("SELECT context FROM knowledge_sync_experience WHERE revision_id=? OR json_extract(context,'$.taskId')=? LIMIT 1").get(revisionId, content.taskId) as { context: string } | undefined;
-      if (!this.db.prepare('SELECT 1 FROM task WHERE task_id=?').get(content.taskId)) {
+      const archived = this.statements.prepare("SELECT context FROM knowledge_sync_experience WHERE revision_id=? OR json_extract(context,'$.taskId')=? LIMIT 1").get(revisionId, content.taskId) as { context: string } | undefined;
+      if (!this.statements.prepare('SELECT 1 FROM task WHERE task_id=?').get(content.taskId)) {
         const retained = archived ?? invalid('Experience requires an actual task.');
         const provenance = JSON.parse(retained.context) as { attempts: { id: string; outcome: string }[] };
         if (content.attempts.some(id => !provenance.attempts.some(attempt => attempt?.id === id && !['pending', 'uncertain'].includes(attempt.outcome)))) invalid('Experience requires observed attempts belonging to its original task.');
-        this.db.prepare('INSERT OR IGNORE INTO knowledge_sync_experience VALUES(?,?)').run(revisionId, retained.context);
+        this.statements.prepare('INSERT OR IGNORE INTO knowledge_sync_experience VALUES(?,?)').run(revisionId, retained.context);
         return;
       }
-      this.db.prepare('INSERT INTO knowledge_experience VALUES(?,?)').run(revisionId, content.taskId);
+      this.statements.prepare('INSERT INTO knowledge_experience VALUES(?,?)').run(revisionId, content.taskId);
       for (const id of content.attempts) {
-        if (!this.db.prepare(`SELECT 1 FROM operation_attempt a JOIN operation o USING(operation_id) WHERE a.attempt_id=? AND o.task_id=? AND a.outcome NOT IN ('pending','uncertain')`).get(id, content.taskId)) invalid('Experience requires observed attempts belonging to its task.');
-        this.db.prepare('INSERT INTO knowledge_experience_attempt VALUES(?,?)').run(revisionId, id);
+        if (!this.statements.prepare(`SELECT 1 FROM operation_attempt a JOIN operation o USING(operation_id) WHERE a.attempt_id=? AND o.task_id=? AND a.outcome NOT IN ('pending','uncertain')`).get(id, content.taskId)) invalid('Experience requires observed attempts belonging to its task.');
+        this.statements.prepare('INSERT INTO knowledge_experience_attempt VALUES(?,?)').run(revisionId, id);
       }
       this.experienceContext(revisionId, content);
     }
     if (content.kind === 'asset') {
-      const asset = this.db.prepare('SELECT bytes FROM managed_asset WHERE hash=?').get(content.hash) as { bytes: number } | undefined;
+      const asset = this.statements.prepare('SELECT bytes FROM managed_asset WHERE hash=?').get(content.hash) as { bytes: number } | undefined;
       if (!asset || asset.bytes !== content.bytes) invalid('The asset has not been staged and verified.');
-      this.db.prepare('INSERT INTO knowledge_asset VALUES(?,?)').run(revisionId, content.hash);
+      this.statements.prepare('INSERT INTO knowledge_asset VALUES(?,?)').run(revisionId, content.hash);
     }
     if (content.kind === 'group' && content.abilityEvidence === 'observed' && !links.some(link => link.role === 'supports' && this.inspect(link.recordId, link.revisionId)?.kind === 'experience')) invalid('An observed ability needs referenced experience.');
   }
   experienceContext(revisionId: string, content: Extract<KnowledgeContent, { kind: 'experience' }>): unknown {
     if (this.syncAvailable()) {
-      const saved = this.db.prepare('SELECT context FROM knowledge_sync_experience WHERE revision_id=?').get(revisionId) as { context: string } | undefined;
+      const saved = this.statements.prepare('SELECT context FROM knowledge_sync_experience WHERE revision_id=?').get(revisionId) as { context: string } | undefined;
       if (saved) return JSON.parse(saved.context);
     }
-    const task = this.db.prepare('SELECT goal,status,created_at AS createdAt FROM task WHERE task_id=?').get(content.taskId) as { goal: string; status: string; createdAt: string } | undefined;
-    const outcome = this.db.prepare(`SELECT p.inline_text AS body FROM knowledge_link l JOIN knowledge_revision r ON r.revision_id=l.target_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
+    const task = this.statements.prepare('SELECT goal,status,created_at AS createdAt FROM task WHERE task_id=?').get(content.taskId) as { goal: string; status: string; createdAt: string } | undefined;
+    const outcome = this.statements.prepare(`SELECT p.inline_text AS body FROM knowledge_link l JOIN knowledge_revision r ON r.revision_id=l.target_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
       WHERE l.owner_revision_id=? AND l.role='outcome' AND p.deleted_at IS NULL AND json_valid(p.inline_text) LIMIT 1`).get(revisionId) as { body: string } | undefined;
     if (task && outcome) {
       const original = JSON.parse(outcome.body) as { taskId?: string; goal?: string; recordedStatus?: string };
       if (original.taskId === content.taskId && typeof original.goal === 'string' && typeof original.recordedStatus === 'string') { task.goal = original.goal; task.status = original.recordedStatus; }
     }
-    const context = { taskId: content.taskId, task, attempts: content.attempts.map(id => this.db.prepare(`SELECT a.attempt_id AS id,o.adapter,a.outcome,a.ended_at AS endedAt FROM operation_attempt a JOIN operation o USING(operation_id) WHERE a.attempt_id=? AND o.task_id=?`).get(id, content.taskId)) };
-    if (this.syncAvailable()) this.db.prepare('INSERT OR IGNORE INTO knowledge_sync_experience VALUES(?,?)').run(revisionId, JSON.stringify(context));
+    const context = { taskId: content.taskId, task, attempts: content.attempts.map(id => this.statements.prepare(`SELECT a.attempt_id AS id,o.adapter,a.outcome,a.ended_at AS endedAt FROM operation_attempt a JOIN operation o USING(operation_id) WHERE a.attempt_id=? AND o.task_id=?`).get(id, content.taskId)) };
+    if (this.syncAvailable()) this.statements.prepare('INSERT OR IGNORE INTO knowledge_sync_experience VALUES(?,?)').run(revisionId, JSON.stringify(context));
     return context;
   }
   lineage(recordId: string, revisionId?: string) {
@@ -472,15 +476,16 @@ export class KnowledgeStore {
   }
   lineageReferences(recordId: string, revisionId?: string) {
     const record = this.reference(recordId, revisionId); if (!record) return [];
-    return (this.db.prepare(`WITH RECURSIVE evidence(id) AS (
+    return (this.statements.prepare(`WITH RECURSIVE evidence(id) AS (
       SELECT ? UNION SELECT l.target_revision_id FROM knowledge_link l JOIN evidence e ON l.owner_revision_id=e.id WHERE l.role='derived_from'
-    ) SELECT DISTINCT r.record_id AS recordId,r.revision_id AS revisionId FROM evidence e JOIN knowledge_revision r ON r.revision_id=e.id
-      JOIN knowledge_record k ON k.record_id=r.record_id WHERE k.kind='source' AND k.deleted_at IS NULL`).all(record.revisionId) as { recordId: string; revisionId: string }[])
+    ) SELECT DISTINCT r.record_id AS recordId,r.revision_id AS revisionId FROM evidence e
+      CROSS JOIN knowledge_revision r ON r.revision_id=e.id
+      CROSS JOIN knowledge_record k ON k.record_id=r.record_id WHERE k.kind='source' AND k.deleted_at IS NULL`).all(record.revisionId) as { recordId: string; revisionId: string }[])
       .filter(ref => Boolean(this.reference(ref.recordId, ref.revisionId)));
   }
   processing(after = 0, limit = 40) {
     if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) invalid('Invalid processing page.');
-    return this.db.prepare(`SELECT v.rowid AS cursor,v.cause_sequence AS causeSequence,v.record_id AS recordId,v.revision_id AS revisionId,v.reason,v.state,v.error
+    return this.statements.prepare(`SELECT v.rowid AS cursor,v.cause_sequence AS causeSequence,v.record_id AS recordId,v.revision_id AS revisionId,v.reason,v.state,v.error
       FROM knowledge_review v JOIN knowledge_record k ON k.record_id=v.record_id AND k.current_revision_id=v.revision_id
       JOIN knowledge_revision r ON r.revision_id=v.revision_id
       WHERE v.state<>'complete' AND v.rowid>? AND k.deleted_at IS NULL AND r.status<>'superseded' AND v.revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
@@ -488,10 +493,10 @@ export class KnowledgeStore {
   }
   registerAsset(asset: { hash: string; bytes: number; path: string }) {
     if (!/^[a-f0-9]{64}$/.test(asset.hash) || !Number.isSafeInteger(asset.bytes) || asset.bytes < 0 || !asset.path) invalid('Invalid verified asset.');
-    if (this.db.prepare("SELECT 1 FROM knowledge_deletion_job d,json_each(d.plan,'$.assetHashes') a WHERE d.state='files_pending' AND a.value=?").get(asset.hash)) conflict('This asset still has pending deletion work.');
-    const prior = this.db.prepare('SELECT bytes,path FROM managed_asset WHERE hash=?').get(asset.hash) as { bytes: number; path: string } | undefined;
+    if (this.statements.prepare("SELECT 1 FROM knowledge_deletion_job d,json_each(d.plan,'$.assetHashes') a WHERE d.state='files_pending' AND a.value=?").get(asset.hash)) conflict('This asset still has pending deletion work.');
+    const prior = this.statements.prepare('SELECT bytes,path FROM managed_asset WHERE hash=?').get(asset.hash) as { bytes: number; path: string } | undefined;
     if (prior && (prior.bytes !== asset.bytes || prior.path !== asset.path)) conflict('The asset identity has different bytes or storage.');
-    this.db.prepare('INSERT OR IGNORE INTO managed_asset VALUES(?,?,?,?)').run(asset.hash, asset.bytes, asset.path, new Date().toISOString());
+    this.statements.prepare('INSERT OR IGNORE INTO managed_asset VALUES(?,?,?,?)').run(asset.hash, asset.bytes, asset.path, new Date().toISOString());
   }
 }
 
