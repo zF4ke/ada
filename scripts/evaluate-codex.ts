@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { launchCodex, CodexRpcError } from '../apps/server/src/codex/client.ts';
 import { CodexSession } from '../apps/server/src/codex/session.ts';
+import { requestedCodexModel } from '../apps/server/src/codex/discovery.ts';
 import instructions from '../resources/prompts/tests/codex-conformance.md';
 
 async function main() {
@@ -11,7 +12,7 @@ async function main() {
   const directory = await mkdtemp(join(tmpdir(), 'Ada Codex conformance '));
   const client = await launchCodex(directory), session = new CodexSession(client), calls: { name: string; args: unknown }[] = [];
   let holding = false, reached: (() => void) | undefined, release: (() => void) | undefined;
-  const report: Record<string, unknown> = { at: new Date().toISOString(), directory, requested: 'gpt-6-astra' };
+  const report: Record<string, unknown> = { at: new Date().toISOString(), directory, requested: requestedCodexModel };
   const timeout = setTimeout(() => { void session.close(); }, 180_000);
   try {
     const started = await session.start(directory, instructions, [{ type: 'function', function: { name: 'ada_probe', description: 'Return a synthetic marker. Makes no filesystem or network changes.',

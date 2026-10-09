@@ -4,13 +4,14 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { launchCodex, CodexRpcError } from '../apps/server/src/codex/client.ts';
 import { CodexSession } from '../apps/server/src/codex/session.ts';
+import { requestedCodexModel } from '../apps/server/src/codex/discovery.ts';
 import instructions from '../resources/prompts/tests/codex-boundary-check.md';
 
 async function main() {
   if (!process.argv.includes('--live')) { console.log('Add --live to run synthetic subscription control checks.'); return; }
   const directory = await mkdtemp(join(tmpdir(), 'Ada Codex controls '));
   const client = await launchCodex(directory), session = new CodexSession(client);
-  const report: Record<string, unknown> = { at: new Date().toISOString(), directory, requested: 'gpt-6-astra' };
+  const report: Record<string, unknown> = { at: new Date().toISOString(), directory, requested: requestedCodexModel };
   const timer = setTimeout(() => { void session.close(); }, 180_000);
   try {
     report.start = await session.start(directory, instructions, [{ type: 'function', function: { name: 'ada_probe', description: 'Read a synthetic marker. Does not change files or use the network.', parameters: { type: 'object', properties: {}, additionalProperties: false } } }], async () => ({ marker: 'ADA_RETAINED_MARKER_73' }));
