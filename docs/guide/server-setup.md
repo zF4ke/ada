@@ -6,7 +6,7 @@ Ada can run a client and server together, a server with its management window, o
 
 ## Install on another Windows PC
 
-Download `Ada-Setup-0.6.2.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest) and run it on the other PC. Setup needs no admin rights. It installs the app under `%LOCALAPPDATA%\Ada\app`, adds Start Menu shortcuts, and registers an Apps & Features entry. Updates preserve your knowledge and task history. Uninstall removes the application and keeps its data in `%LOCALAPPDATA%\Ada`.
+Download `Ada-Setup-0.6.3.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest) and run it on the other PC. Setup needs no admin rights. It installs the app under `%LOCALAPPDATA%\Ada\app`, adds Start Menu shortcuts, and registers an Apps & Features entry. Updates preserve your knowledge and task history. Uninstall removes the application and keeps its data in `%LOCALAPPDATA%\Ada`.
 
 For a portable installation, copy the complete `release/Ada` folder and open `Ada.exe`. Keep `resources` and the other files next to the executable.
 

@@ -115,6 +115,10 @@ node dist/tests/evaluate-codex-task.cjs --live --delegated-toolkit
 
 Live flags spend the selected subscription allowance. No API fallback is implied. Keep each run's initial state, criteria, trace and results, including failures. See [validation status](validation.md) before generalizing from a passing fixture.
 
+## Measure memory scaling
+
+Run `node dist/tests/benchmark-task-memory.cjs --records=1000,10000,100000` after building to check selective retrieval, required evidence and dispatch at increasing store sizes. The benchmark uses disposable synthetic stores and no inference. It retains its measured JSON in `tmp/evaluations`. Cold index construction is measured separately from warm query medians. Compare the same fixture and preserve failed runs before changing the policy.
+
 ## Rebuild the manual and diagrams
 
 Markdown chapters remain the source for the reading document. Install `Markdown==3.8.2` for Python, then run `python scripts/build-manual-pdf.py` to regenerate `output/pdf/ada-manual.pdf`. The generator creates a cover, contents, cross-chapter links and full-width diagram canvases.

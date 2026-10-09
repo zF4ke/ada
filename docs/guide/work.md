@@ -56,6 +56,8 @@ Ada retains task observations independently of the model window. It projects ove
 
 New guidance can require a fresh context review before dispatch. Late model output cannot overrule a committed Stop or a newer task revision.
 
+Large initial knowledge offers use previews while preserving every offered identity, required dependency and change-review sequence. Successful tool results larger than 32 KiB can be shortened even when recent. Their exact operation IDs, outcome and retrieval path remain available. After at least eight native tool groups, an owner task above the preferred 64 Ki-token working input requests a durable handoff. Memory review uses a smaller 32 Ki-token working target. These are input-management targets, separate from the selected model's actual capacity and generation settings. This pass adds no output ceiling.
+
 ## Interrupted effects
 
 Some failures prove an action never began. Others leave its external result unknown. Ada does not blindly repeat a potentially completed effect. Adapter evidence, retained observations and resource cleanup determine what can continue. A checkpoint cannot unsend a message or undo another program's action.
@@ -70,4 +72,6 @@ Stop can settle after process cleanup is proven even when the original effect re
 
 A task can call `ask_owner` when a missing answer prevents progress. Ada shows the question in chat, sends a notification and keeps the task waiting without polling the model. Questions support free text, one choice or several choices. Choice questions always accept a written answer too. Send answer saves locally and resumes that task directly, preserving its goal and working context. Reconnection retries the same answer identity. Answer in chat opens the form from the task view. A failed task result remains distinct from a question awaiting an answer.
 
-Self-change candidates use an `ada/change-<id>` Git branch. Staging commits the evaluated changes for later inspection and diffs. Runtime adoption and merging with the development repository are separate operations.
+Command launches normally wait up to ten seconds for useful evidence. Empty `write_stdin` polls wait at least five seconds unless output or completion is already available. Sending actual input retains the shorter interactive wait. These waits reduce model calls spent checking an unchanged process.
+
+Self-change candidates use an `ada/change-<id>` Git branch. After a passing evaluation, `qualify_self_change` commits that exact source before packaging, so the build can identify its evaluated commit. Staging retains a compatibility path for earlier candidates. Runtime adoption and merging with the development repository are separate operations.

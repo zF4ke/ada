@@ -6,7 +6,7 @@ Generated from the actual schemas by `scripts/export-tool-reference.ts`. These a
 
 Use the guide pages for ordinary requests. This appendix provides exact names, purposes and input contracts for implementation work and debugging.
 
-This appendix describes 69 distinct task tools, including discover_tools and compact_task_context. The normal undiscovered catalog has 26 schemas before request-specific eligibility and context planning. Specialized schemas are loaded progressively; this catalog is not a promise that every tool is offered on every request.
+This appendix describes 70 distinct task tools, including discover_tools and compact_task_context. The normal undiscovered catalog has 26 schemas before request-specific eligibility and context planning. Specialized schemas are loaded progressively; this catalog is not a promise that every tool is offered on every request.
 
 Knowledge selection can offer only retrieval and task-history tools until an activation is ready. Automatic memory review uses its own restricted menu. When the context planner requests a history handoff, that request offers only compact_task_context. After a successful handoff, the task returns to its eligible catalog, preserving discovered tools. Conversation interpretation has a separate menu; shared names retain the descriptions used in that context.
 
@@ -19,7 +19,7 @@ Knowledge selection can offer only retrieval and task-history tools until an act
 | imports | Retain original files, images and structured message collections. | `import_asset`, `import_image`, `import_sources`, `prepare_discord_import` |
 | documents | Extract retained documents, render PDF pages and inspect images. | `extract_document`, `inspect_image`, `render_document_page` |
 | toolkit | Build, register, inspect and invoke the owner's personal programs. | `list_toolkit`, `register_toolkit`, `restore_toolkit`, `toolkit_action`, `toolkit_contract`, `toolkit_state` |
-| self-change | Inspect Ada's change contract, prepare and verify source changes, checkpoints and runtime adoption. | `create_checkpoint`, `evaluate_self_change`, `inspect_self_change`, `prepare_self_change`, `reassess_self_change`, `rebase_self_change`, `request_engine_change`, `request_runtime_change`, `runtime_state`, `self_change_contract`, `stage_engine_change`, `stage_self_change` |
+| self-change | Inspect Ada's change contract, prepare and verify source changes, checkpoints and runtime adoption. | `create_checkpoint`, `evaluate_self_change`, `inspect_self_change`, `prepare_self_change`, `qualify_self_change`, `reassess_self_change`, `rebase_self_change`, `request_engine_change`, `request_runtime_change`, `runtime_state`, `self_change_contract`, `stage_engine_change`, `stage_self_change` |
 | delegation | Create child tasks, coordinate related work and verify their artifacts. | `await_child_tasks`, `copy_task_artifact`, `delegate_task`, `inspect_child_tasks`, `inspect_task_coordination`, `read_child_file`, `send_task_message`, `steer_child_task` |
 
 ## Task execution
@@ -892,7 +892,7 @@ screen: Inspect and control the desktop with verified screen observations. Tools
 imports: Retain original files, images and structured message collections. Tools: import_asset, import_image, import_sources, prepare_discord_import.
 documents: Extract retained documents, render PDF pages and inspect images. Tools: extract_document, inspect_image, render_document_page.
 toolkit: Build, register, inspect and invoke the owner's personal programs. Tools: list_toolkit, register_toolkit, restore_toolkit, toolkit_action, toolkit_contract, toolkit_state.
-self-change: Inspect Ada's change contract, prepare and verify source changes, checkpoints and runtime adoption. Tools: create_checkpoint, evaluate_self_change, inspect_self_change, prepare_self_change, reassess_self_change, rebase_self_change, request_engine_change, request_runtime_change, runtime_state, self_change_contract, stage_engine_change, stage_self_change.
+self-change: Inspect Ada's change contract, prepare and verify source changes, checkpoints and runtime adoption. Tools: create_checkpoint, evaluate_self_change, inspect_self_change, prepare_self_change, qualify_self_change, reassess_self_change, rebase_self_change, request_engine_change, request_runtime_change, runtime_state, self_change_contract, stage_engine_change, stage_self_change.
 delegation: Create child tasks, coordinate related work and verify their artifacts. Tools: await_child_tasks, copy_task_artifact, delegate_task, inspect_child_tasks, inspect_task_coordination, read_child_file, send_task_message, steer_child_task.
 
 <details><summary>Exact input schema</summary>
@@ -923,7 +923,7 @@ delegation: Create child tasks, coordinate related work and verify their artifac
     "names": {
       "type": "array",
       "uniqueItems": true,
-      "maxItems": 43,
+      "maxItems": 44,
       "items": {
         "type": "string",
         "enum": [
@@ -951,6 +951,7 @@ delegation: Create child tasks, coordinate related work and verify their artifac
           "observe_shared_screen",
           "prepare_discord_import",
           "prepare_self_change",
+          "qualify_self_change",
           "read_child_file",
           "reassess_self_change",
           "rebase_self_change",
@@ -1406,7 +1407,7 @@ Tool: `inspect_knowledge`
 
 Availability: Core schema, offered during normal execution when eligible.
 
-Read an original or derived knowledge revision. Use an exact revision for evidence, or omit it for current understanding. Sources return exact UTF-16 passages with nextOffset. Supply start and optional end to read surrounding qualifications or continue; one read covers at most 64000 units. Call alone.
+Read an original or derived revision, using exact revisionId for evidence. Sources return UTF-16 passages with nextOffset; start/end read up to 64000 units. To discover connected interpretations and evidence, supply connectionsAfter: 0 instead of passage offsets, then page with nextCursor. Connection pages retain exact revision identities. Call alone.
 
 <details><summary>Exact input schema</summary>
 
@@ -1428,6 +1429,15 @@ Read an original or derived knowledge revision. Use an exact revision for eviden
     "end": {
       "type": "integer",
       "minimum": 0
+    },
+    "connectionsAfter": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "connectionLimit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 40
     }
   },
   "required": [
@@ -1801,6 +1811,57 @@ Retain a proposed benefit and fixed evaluation criteria, then create separate ba
     "uncertainty",
     "evaluator",
     "criteria"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+### qualify self change
+
+Tool: `qualify_self_change`
+
+Availability: Deferred self-change family. Load it through discover_tools before proposing it.
+
+Freeze and commit a passing evaluated candidate before building its deployment package. Returns the exact source commit and build source hash. Supply a readable commitMessage. Build and package this same unchanged candidate next, then stage it. Does not build, stage or activate a runtime. Run alone.
+
+<details><summary>Exact input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "commitMessage": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 16000
+        }
+      },
+      "required": [
+        "subject",
+        "body"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "id"
   ],
   "additionalProperties": false
 }
@@ -3975,7 +4036,7 @@ Finish with a plain summary for the owner: what changed and what it means, namin
 
 Tool: `inspect_knowledge`
 
-Read an original or derived knowledge revision. Use an exact revision for evidence, or omit it for current understanding. Sources return exact UTF-16 passages with nextOffset. Supply start and optional end to read surrounding qualifications or continue; one read covers at most 64000 units. Call alone.
+Read an original or derived revision, using exact revisionId for evidence. Sources return UTF-16 passages with nextOffset; start/end read up to 64000 units. To discover connected interpretations and evidence, supply connectionsAfter: 0 instead of passage offsets, then page with nextCursor. Connection pages retain exact revision identities. Call alone.
 
 <details><summary>Exact input schema</summary>
 
@@ -3997,6 +4058,15 @@ Read an original or derived knowledge revision. Use an exact revision for eviden
     "end": {
       "type": "integer",
       "minimum": 0
+    },
+    "connectionsAfter": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "connectionLimit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 40
     }
   },
   "required": [
@@ -4855,7 +4925,7 @@ Read sources before or after the current source and their handling. Search liter
 
 Tool: `inspect_knowledge`
 
-Read an original or derived knowledge revision. Use an exact revision for evidence, or omit it for current understanding. Sources return exact UTF-16 passages with nextOffset. Supply start and optional end to read surrounding qualifications or continue; one read covers at most 64000 units. Call alone.
+Read an original or derived revision, using exact revisionId for evidence. Sources return UTF-16 passages with nextOffset; start/end read up to 64000 units. To discover connected interpretations and evidence, supply connectionsAfter: 0 instead of passage offsets, then page with nextCursor. Connection pages retain exact revision identities. Call alone.
 
 <details><summary>Exact input schema</summary>
 
@@ -4877,6 +4947,15 @@ Read an original or derived knowledge revision. Use an exact revision for eviden
     "end": {
       "type": "integer",
       "minimum": 0
+    },
+    "connectionsAfter": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "connectionLimit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 40
     }
   },
   "required": [

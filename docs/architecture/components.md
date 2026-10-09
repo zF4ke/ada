@@ -24,6 +24,9 @@ Retrieval proposes candidates. The model selects exact revisions for a purpose, 
 | --- | --- |
 | Retained claims, links and revisions | [Knowledge store](../../apps/server/src/knowledge/store.ts) |
 | Text and meaning search | [Search](../../apps/server/src/knowledge/search.ts) |
+| Candidate references, scoped eligibility and required graph closure | [Candidate index](../../apps/server/src/knowledge/candidate-index.ts) |
+| Paged model discovery without repeated source bodies | [Connections](../../apps/server/src/knowledge/connections.ts) |
+| Transactional activation and reference-only dispatch checks | [Activation](../../apps/server/src/knowledge/activation.ts) |
 | Selected evidence and freshness | [Work context](../../apps/server/src/work/context.ts) |
 | Background reviews and delayed feedback | [Review jobs](../../apps/server/src/knowledge/review-jobs.ts) |
 | Review cadence, owner priority and bounded revisits | [Review scheduler](../../apps/server/src/knowledge/review-scheduler.ts), [policy](../../apps/server/src/knowledge/review-policy.ts), [revisit selection](../../apps/server/src/knowledge/review-revisit.ts) |
@@ -31,6 +34,8 @@ Retrieval proposes candidates. The model selects exact revisions for a purpose, 
 | Imported files and provenance | [Import store](../../apps/server/src/knowledge/import-store.ts) |
 
 Routine reviews are quiet. An insight must reference current selected evidence and actual review triggers. Chat dismissal and Windows notification receipts are independent; neither deletes the underlying knowledge.
+
+Search discovery and action validation have different costs. Discovery keeps an exact eligible-count aggregate and ranks matching references. Dispatch checks only the activation's references and current obligations. Shared [SQL statements](../../apps/server/src/statements.ts) reuse fixed templates with bound values on the owning database connection. Evidence traversal starts from the affected revisions, so inspecting one selected source does not scan every retained source. [Measured redesign and remaining costs](../research/harness-efficiency-pipelines-2026-10-09.md).
 
 A relationship revision owns participant links and original-source evidence with distinct roles. Evidence and task links alone do not create a semantic relationship. The review-to-storage-to-graph regression verifies accepted relationships after reopening persistence. Controlled native Codex reviews also retained scoped connections, preserved causal uncertainty and rejected duplicate corroboration. See the [October 9 quality evidence](../research/memory-review-quality-2026-10-09.md) for the measured cases and limits; this does not imply that the owner's historical graph contains relationship records.
 

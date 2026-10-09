@@ -27,6 +27,10 @@ Embedding generations never mix. Only valid vectors for the current source revis
 
 A separate context assembler was compared with acting-model selection. The latter remains the default; the recorded comparison did not establish a quality benefit sufficient to add another model pass.
 
+Discovery, selection and dispatch checks are separate stages. Search ranks reference candidates, expands required qualifications and original evidence, then loads the offered records. The acting model selects their exact revisions. Before an action, Ada checks those identities, dependencies and pending changes in one transaction. It does not repeat ranked retrieval or reload complete source bodies just to validate an action.
+
+Ordinary search starts with representatives from shared source ancestry. Two interpretations of one source can contain different facts, so omitted hits remain discoverable through specific searches, exact IDs and paged connections. Coverage records this filtering explicitly. Instructions, direct references and required qualifications bypass the representative limit. A shortened prompt never deletes the retained original or makes a preview authoritative. The [retrieval and context investigation](../research/harness-efficiency-pipelines-2026-10-09.md) records the implementation, scaling checks and remaining costs.
+
 ## Inspect without becoming the memory administrator
 
 Open **Memory** to browse or search. The list loads 40 short summaries per page. Previous and Next replace the visible page; opening a record fetches its full details. Conversation events do not reload the list. Use Refresh memory to see new records. Asset details include Show in Explorer for the stored local copy. Read the record first. Its disclosures show revisions, provenance, processing and optional connections. You do not need to inspect the graph in normal conversation.
@@ -67,7 +71,7 @@ Ask Ada to import an identified file. Task tools operate in their workspace; Ada
 
 PDF extraction retains document and page evidence. Scanned pages can be rendered for a vision model. Empty extraction is not proof of empty content. Missing or remote attachments remain explicit; parsing does not pretend to have downloaded them.
 
-Retries resume committed batches. Stable external IDs identify a source; identical text alone does not merge distinct occurrences. A changed export can revise an existing source without overwriting its earlier evidence.
+Retries resume committed batches. Each page commits its sources, text-search projection and resume cursor together, even without an embedding model. Import completion does not mean that interpretation or meaning indexing has finished. Stable external IDs identify a source; identical text alone does not merge distinct occurrences. A changed export can revise an existing source without overwriting its earlier evidence.
 
 ## Deletion and backups
 
