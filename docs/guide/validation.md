@@ -2,7 +2,7 @@
 
 ## Current checks
 
-The 0.6.2 documentation refresh passed typecheck and all 28 native Codex and tool-catalog tests. Current-source server-manager checks passed navigation, shared-settings guidance, blocked home transfers while running, narrow layouts and confirmed synchronization. README previews use freshly captured example data. Its rendered layout has no horizontal overflow, all preview images loaded, and the rebuilt 84-page manual passed version, date and rendered-page inspection. The release assets report their own final source identity; this documentation check did not replace the running owner installation.
+The 0.6.2 documentation refresh passed typecheck and all 28 native Codex and tool-catalog tests. Current-source server-manager checks passed navigation, shared-settings guidance, blocked home transfers while running, narrow layouts and confirmed synchronization. README previews use freshly captured example data. Its rendered layout has no horizontal overflow, all preview images loaded, and the rebuilt manual passed version, date and rendered-page inspection. The release assets report their own final source identity; this documentation check did not replace the running owner installation.
 
 The October 9 installed source `41ec210` passed normal build and typecheck. Its native Codex protocol suite passed all 24 tests, knowledge and graph checks passed all 14, and batch admission passed all four. An earlier focused core run passed 116 tests. The broad 799-test run passed 798; the remaining physical-screen input check was blocked by the foreground ownership guard. That run is not a full-suite pass. Local protocol checks used fake servers and did not load local models or invoke real local inference.
 
