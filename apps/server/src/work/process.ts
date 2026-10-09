@@ -1,15 +1,17 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { join, isAbsolute, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { existsSync } from 'node:fs';
 import { delimiter } from 'node:path';
 
-export type ProcessRequest = { attempt: string; executable: string; arguments: string[]; cwd: string; input?: Buffer; environment?: Record<string, string> };
+export type ProcessRequest = { attempt: string; executable: string; arguments: string[]; cwd: string; input?: Buffer; environment?: Record<string, string>; duplex?: boolean };
 export type ProcessOutcome = {
   outcome: 'exited' | 'cancelled' | 'uncertain' | 'failed'; started: boolean; released: boolean;
   exitCode: number | null; stdout: string; stderr: string; outputBytes: number; truncated: boolean; error?: string;
 };
 type JobEvent = { kind: string; channel?: string; data?: string; exitCode?: number; cancelled?: boolean; released?: boolean; activeProcesses?: number; message?: string };
+export type OwnedProcess = { ready: Promise<void>; done: Promise<ProcessOutcome>; snapshot(): ProcessOutcome; write(input: string): void; cancel(): void };
 
 export function processEnvironment(directory?: string, runtimeDirectory = __dirname): Record<string, string> {
   const allowed = new Set(['systemroot', 'windir', 'systemdrive', 'comspec', 'path', 'pathext', 'temp', 'tmp', 'userprofile', 'appdata', 'localappdata', 'programfiles', 'programfiles(x86)', 'programdata']);
@@ -33,14 +35,30 @@ export function processEnvironment(directory?: string, runtimeDirectory = __dirn
 /** Owns only the launched process tree. A successful exit is not a verified task outcome. */
 export class WindowsProcess {
   constructor(private readonly helper = join(__dirname, 'AdaJob.exe'), private readonly outputLimit = 4_000_000) {}
+  async probeReleased(attempt: string): Promise<boolean> {
+    if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(attempt)) return false;
+    try {
+      const result = await promisify(execFile)(this.helper, ['--probe', attempt], { windowsHide: true, env: processEnvironment(), timeout: 10_000, maxBuffer: 4_096 });
+      const proof = JSON.parse(result.stdout);
+      return proof.released === true;
+    } catch { return false; }
+  }
   async run(request: ProcessRequest, signal: AbortSignal, authorizeResume: () => Promise<boolean>, onOutput?: (channel: 'stdout' | 'stderr', text: string) => void): Promise<ProcessOutcome> {
+    return this.start(request, signal, authorizeResume, onOutput).done;
+  }
+  start(request: ProcessRequest, signal: AbortSignal, authorizeResume: () => Promise<boolean>, onOutput?: (channel: 'stdout' | 'stderr', text: string) => void): OwnedProcess {
     if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(request.attempt) || !isAbsolute(request.executable) || !isAbsolute(request.cwd) ||
       !request.arguments.every(value => typeof value === 'string' && !value.includes('\0'))) throw new Error('Invalid process request.');
     const result: ProcessOutcome = { outcome: 'uncertain', started: false, released: false, exitCode: null, stdout: '', stderr: '', outputBytes: 0, truncated: false };
-    if (signal.aborted) return { ...result, outcome: 'cancelled', released: true };
+    if (signal.aborted) {
+      result.outcome = 'cancelled'; result.released = true;
+      return { ready: Promise.resolve(), done: Promise.resolve(result), snapshot: () => ({ ...result }), write: () => { throw new Error('Process is not running.'); }, cancel() {} };
+    }
     const child = spawn(this.helper, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: processEnvironment() });
     const decoders = { stdout: new StringDecoder('utf8'), stderr: new StringDecoder('utf8') };
     let buffer = '', retained = 0, prepared = false, terminal = false, invalid = false, cancelled = false;
+    let ready!: () => void;
+    const preparedProcess = new Promise<void>(resolve => { ready = resolve; });
     const cancel = () => { cancelled = true; if (!child.stdin.destroyed && child.stdin.writable) child.stdin.end('cancel\n'); };
     const fail = (message: string) => { invalid = true; result.error = message; cancel(); };
     child.stdin.on('error', () => { /* Exit without a terminal proof remains uncertain. */ });
@@ -66,7 +84,7 @@ export class WindowsProcess {
             if (!allowed || signal.aborted || cancelled || terminal) cancel();
             else if (!child.stdin.destroyed) child.stdin.write('resume\n');
           }, () => cancel());
-        } else if (event.kind === 'started' && prepared && !result.started) result.started = true;
+        } else if (event.kind === 'started' && prepared && !result.started) { result.started = true; ready(); }
         else if (event.kind === 'output' && (event.channel === 'stdout' || event.channel === 'stderr') && typeof event.data === 'string') {
           const bytes = Buffer.from(event.data, 'base64'); result.outputBytes += bytes.length;
           const keep = bytes.subarray(0, Math.max(0, this.outputLimit - retained)); retained += keep.length;
@@ -83,14 +101,22 @@ export class WindowsProcess {
       }
     });
     if (signal.aborted) cancel();
-    return new Promise(resolve => {
+    const done = new Promise<ProcessOutcome>(resolve => {
       child.once('error', error => { result.error = error.message; result.outcome = 'failed'; result.released = true; });
       child.once('close', () => {
+        ready();
         signal.removeEventListener('abort', cancel);
         result.stdout += decoders.stdout.end(); result.stderr += decoders.stderr.end();
         if (invalid || !terminal && result.outcome !== 'failed') { result.outcome = 'uncertain'; result.released = false; result.error ??= 'Process helper exited without confirmed cleanup.'; }
         resolve(result);
       });
     });
+    return {
+      ready: preparedProcess, done, snapshot: () => ({ ...result }), cancel,
+      write: input => {
+        if (!request.duplex || !result.started || terminal || cancelled || child.stdin.destroyed || !child.stdin.writable) throw new Error('Process input is unavailable.');
+        child.stdin.write(JSON.stringify({ kind: 'input', data: Buffer.from(input, 'utf8').toString('base64') }) + '\n');
+      },
+    };
   }
 }

@@ -17,6 +17,31 @@ test('native edits require observed completion evidence', () => {
     admittedAt: '2026-10-09T00:00:00Z', sentAt: null, endedAt: null, retryAt: null, released: true, result: {} };
   assert.throws(() => validateCompletionEvidence([edit], []), /Verify the produced result/);
   assert.doesNotThrow(() => validateCompletionEvidence([edit], [edit.operationId]));
+  assert.throws(() => validateCompletionEvidence([{ ...edit, adapter: 'apply_patch' }], []), /Verify the produced result/);
+});
+
+test('native apply_patch admits every source and destination and preserves uncertain recovery status', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada admitted patch ')), tools = new LocalTools(directory);
+  const taskId = randomUUID(), files = tools.workspace(taskId), signal = new AbortController().signal;
+  try {
+    await files.initialize(); await writeFile(join(files.root, 'before.txt'), 'old\n');
+    const args = { patchText: '*** Begin Patch\n*** Update File: before.txt\n*** Move to: after.txt\n@@\n-old\n+new\n*** Add File: added.txt\n+added\n*** End Patch' };
+    const claims = await tools.prepare(taskId, 'apply_patch', args);
+    assert.equal(claims.length, 3); assert.ok(claims.every(claim => claim.mode === 'write'));
+    const result = await tools.execute(taskId, 'patch', 'apply_patch', args, signal, async () => true);
+    assert.equal(result.outcome, 'succeeded');
+    assert.equal(await readFile(join(files.root, 'after.txt'), 'utf8'), 'new\n');
+    assert.equal(await readFile(join(files.root, 'added.txt'), 'utf8'), 'added\n');
+    await assert.rejects(() => readFile(join(files.root, 'before.txt')));
+    await writeFile(join(files.root, 'a.txt'), 'old\n'); await writeFile(join(files.root, 'b.txt'), 'old\n');
+    const interrupted = { patchText: '*** Begin Patch\n*** Update File: a.txt\n@@\n-old\n+new\n*** Update File: b.txt\n@@\n-old\n+new\n*** End Patch' };
+    let calls = 0;
+    const uncertain = await tools.execute(taskId, 'patch-uncertain', 'apply_patch', interrupted, signal, async () => {
+      if (++calls === 3) { await writeFile(join(files.root, 'a.txt'), 'outside\n'); return false; } return true;
+    });
+    assert.equal(uncertain.outcome, 'uncertain'); assert.equal(uncertain.released, true);
+    assert.equal(await readFile(join(files.root, 'a.txt'), 'utf8'), 'outside\n');
+  } finally { await tools.close(); await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('native edits reach prepared self-change candidate worktrees without changing the baseline', async () => {

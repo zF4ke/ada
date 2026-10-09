@@ -1,7 +1,7 @@
 import type { WorkAttempt } from '../../../../packages/protocol/src/work.ts';
 
 const completionEvidencePolicy = { recentOperationLimit: 8 } as const;
-const consequentialTools = new Set(['write_file', 'edit_file', 'run_shell', 'import_sources', 'browser_act', 'browser_open', 'browser_upload', 'browser_download', 'register_toolkit', 'toolkit_action', 'restore_toolkit']);
+const consequentialTools = new Set(['write_file', 'edit_file', 'apply_patch', 'run_shell', 'exec_command', 'write_stdin', 'import_sources', 'browser_act', 'browser_open', 'browser_upload', 'browser_download', 'register_toolkit', 'toolkit_action', 'restore_toolkit']);
 
 export class CompletionEvidenceError extends Error {
   readonly feedback: { error: string; code: 'invalid_completion_evidence'; successfulOperations: { operationId: string; adapter: string }[]; instruction: string };

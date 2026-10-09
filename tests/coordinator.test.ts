@@ -926,6 +926,57 @@ test('unrelated work can finish while a parent model waits to retry', { timeout:
   } finally { await f.close(); }
 });
 
+test('a yielded shell keeps native continuation usable across busy tools and rejects premature finish', { timeout: 20000 }, async () => {
+  let phase = 0, sessionId = '', sawBusy = false, sawPrematureFinish = false;
+  const f = await fixture(async request => {
+    if (phase++ === 0) return response(request, [proposal('exec_command', { cmd: "$line = [Console]::ReadLine(); Write-Output $line", yield_time_ms: 0 }), proposal('read_file', { path: 'blocked.txt' })]);
+    if (phase === 2) {
+      const receipts = request.messages.filter(message => message.role === 'tool').map(message => JSON.parse(message.content as string));
+      sessionId = receipts.find(receipt => receipt.result?.session)?.result.session.id;
+      sawBusy = receipts.some(receipt => receipt.code === 'shell_session_busy');
+      assert.ok(sessionId); assert.ok(sawBusy);
+      return response(request, [proposal('finish_task', { summary: 'Must not finish', files: [], evidence: [] })]);
+    }
+    if (phase === 3) {
+      sawPrematureFinish = request.messages.some(message => message.role === 'tool' && String(message.content).includes('before finishing'));
+      assert.ok(sawPrematureFinish);
+      return response(request, [proposal('write_stdin', { session_id: sessionId, chars: 'verified input\n', yield_time_ms: 5000 })]);
+    }
+    const output = lastTool(request)!;
+    assert.equal((output.result.session as { state: string }).state, 'exited');
+    assert.match(output.result.stdout as string, /verified input/);
+    return response(request, [proposal('finish_task', { summary: 'Command settled', files: [], evidence: [output.operationId] })]);
+  });
+  try {
+    const command = start('Managed native shell fixture'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed', 15000);
+    const launch = (await f.persistence.work('attempts', command.taskId)).find(attempt => attempt.adapter === 'exec_command')!;
+    assert.equal(launch.released, true); assert.equal(launch.outcome, 'succeeded');
+    assert.ok(sawBusy && sawPrematureFinish); assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
+test('Stop cancels a yielded shell between model turns and journals its terminal cleanup', { timeout: 15000 }, async () => {
+  let phase = 0;
+  const f = await fixture(async (request, signal) => {
+    if (phase++ === 0) return response(request, [proposal('exec_command', { cmd: "while ($true) { Add-Content -LiteralPath 'writes.txt' -Value 'x'; Start-Sleep -Milliseconds 25 }", yield_time_ms: 0 })]);
+    await new Promise<void>(resolve => { if (signal?.aborted) resolve(); else signal?.addEventListener('abort', () => resolve(), { once: true }); });
+    return { ...response(request, []), status: 'interrupted' };
+  });
+  try {
+    const command = start('Managed shell Stop fixture'); await f.work.command(command);
+    const path = join(f.directory, 'workspaces', command.taskId, 'writes.txt');
+    await until(async () => phase >= 2 && await access(path).then(() => true, () => false));
+    const task = (await f.persistence.work('task', command.taskId))!;
+    await f.work.command({ commandId: randomUUID(), kind: 'stop', taskId: task.id, revision: task.revision });
+    await until(async () => (await f.persistence.work('task', task.id))?.status === 'stopped');
+    const observed = await readFile(path, 'utf8'); await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(await readFile(path, 'utf8'), observed);
+    const launch = (await f.persistence.work('attempts', task.id)).find(attempt => attempt.adapter === 'exec_command')!;
+    assert.equal(launch.outcome, 'cancelled'); assert.equal(launch.released, true); assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
 test('stopping a task cancels its real shell before marking it stopped', { timeout: 15000 }, async () => {
   const f = await fixture(async request => response(request, [proposal('run_shell', { script: "while ($true) { Add-Content -LiteralPath 'writes.txt' -Value 'x'; Start-Sleep -Milliseconds 25 }" })]));
   try {

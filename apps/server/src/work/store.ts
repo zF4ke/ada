@@ -13,6 +13,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { toolkitTools } from '../toolkit/tools.ts';
 import { readTaskHistory, type HistoryQuery } from './history.ts';
 import { taskActiveTime } from './presentation.ts';
+import { liveShellEffect, liveShellEffectSql } from './shell-effect.ts';
 import type { Task, TaskClaim, TaskCommand, TaskEvent, WorkSnapshot, OperationRequest, WorkAttempt, AttemptObservation, Resource } from '../../../../packages/protocol/src/work.ts';
 
 const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -74,9 +75,10 @@ export class WorkStore {
       .run(next.model, next.goal, next.intent, next.status, JSON.stringify(next.continuation), next.generation, next.waitReason, next.revision, next.updatedAt, task.id, task.revision);
     this.record(next, kind); return next;
   }
-  private hasUnreleased(id: string) {
+  private hasUnreleased(id: string, allowLiveShell = false) {
     // Releasing a process does not establish whether its external effect completed.
-    return Boolean(this.db.prepare("SELECT 1 FROM operation_attempt a JOIN operation o USING(operation_id) WHERE o.task_id=? AND (a.released=0 OR a.outcome IN ('pending','uncertain')) LIMIT 1").get(id));
+    return Boolean(this.db.prepare(`SELECT 1 FROM operation_attempt a JOIN operation o USING(operation_id) WHERE o.task_id=?
+      AND (a.released=0 OR a.outcome IN ('pending','uncertain')) ${allowLiveShell ? `AND NOT (${liveShellEffectSql})` : ''} LIMIT 1`).get(id));
   }
   rebaseProgress(id: string, revision: number) {
     const current = this.requireTask(id);
@@ -138,7 +140,7 @@ export class WorkStore {
         if (task.status === 'completed' && command.kind !== 'stop') conflict('Completed work requires a new task.');
         if (command.kind === 'answer') {
           const question = taskQuestion(task);
-          if (task.intent !== 'run' || !question || question.id !== command.questionId || this.hasUnreleased(task.id)) return conflict('This question is no longer waiting for an answer.');
+          if (task.intent !== 'run' || !question || question.id !== command.questionId || this.hasUnreleased(task.id, true)) return conflict('This question is no longer waiting for an answer.');
           let answer;
           try { answer = parseOwnerAnswer(command.answer, question); } catch { return invalid('The answer does not match this question.'); }
           const state = task.continuation as { messages: unknown[]; ownerQuestion?: string; ownerQuestionId?: string; ownerQuestionMode?: string; ownerQuestionOptions?: unknown[]; offerId?: string; [key: string]: unknown };
@@ -371,7 +373,8 @@ export class WorkStore {
         AND t.task_id NOT IN (SELECT value FROM json_each(?))
         AND NOT EXISTS(SELECT 1 FROM control_hold h WHERE h.task_id=t.task_id)
         AND NOT EXISTS(SELECT 1 FROM task_dependency d JOIN task p ON p.task_id=d.prerequisite_id WHERE d.task_id=t.task_id AND p.status<>'completed')
-        AND NOT EXISTS(SELECT 1 FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=t.task_id AND (a.released=0 OR a.outcome IN ('pending','uncertain')))
+        AND NOT EXISTS(SELECT 1 FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=t.task_id
+          AND (a.released=0 OR a.outcome IN ('pending','uncertain')) AND NOT (${liveShellEffectSql}))
         AND (t.purpose='owner' OR (NOT EXISTS(SELECT 1 FROM task p WHERE p.purpose='owner' AND p.intent='run' AND p.status IN ('ready','running','recovering'))
           AND NOT EXISTS(SELECT 1 FROM input_command WHERE handling IN ('pending','interpreting'))
           AND NOT EXISTS(SELECT 1 FROM (SELECT received_at FROM input_command ORDER BY rowid DESC LIMIT 1) i,memory_review_policy r WHERE julianday(i.received_at)+json_extract(r.settings,'$.idleSeconds')/86400.0>julianday('now'))))
@@ -409,7 +412,7 @@ export class WorkStore {
       prepare_self_change: 'Prepared an app change', evaluate_self_change: 'Checked the app change',
       stage_self_change: 'Packaged the app change', request_runtime_change: 'Applied the app change',
       finish_task: 'Finished the task', ask_owner: 'Asked for your input', delegate_task: 'Started a subtask',
-      write_file: 'Edited a file', edit_file: 'Edited a file', screen_observe: 'Inspected the shared screen', inspect_image: 'Inspected an image',
+      write_file: 'Edited a file', edit_file: 'Edited a file', apply_patch: 'Patched files', exec_command: 'Ran a command', write_stdin: 'Checked command output', screen_observe: 'Inspected the shared screen', inspect_image: 'Inspected an image',
     };
     const items: import('../../../../packages/protocol/src/work.ts').TaskProgress = [], narratives: string[] = [];
     const hasMilestones = rows.some(row => row.outcome === 'succeeded' && Boolean(labels[row.adapter]));
@@ -570,7 +573,7 @@ export class WorkStore {
       }
       const attempt = this.attempt(observation.attemptId) ?? conflict('Unknown attempt.');
       if (attempt.released && !observation.released) conflict('Released ownership cannot become active again.');
-      if (!['pending', 'uncertain'].includes(attempt.outcome) && observation.outcome !== attempt.outcome) conflict('A final outcome cannot be silently rewritten.');
+      if (!['pending', 'uncertain'].includes(attempt.outcome) && !liveShellEffect(attempt) && observation.outcome !== attempt.outcome) conflict('A final outcome cannot be silently rewritten.');
       const now = new Date().toISOString();
       this.db.prepare('INSERT INTO operation_observation VALUES(?,?,?,?,?)').run(observation.id, attempt.id, hash, JSON.stringify(observation), now);
       this.db.prepare('UPDATE operation_attempt SET outcome=?,ended_at=?,released=?,result=?,retry_at=? WHERE attempt_id=?')
@@ -590,7 +593,7 @@ export class WorkStore {
     if (!['ready', 'completed', 'failed', 'waiting'].includes(status)) invalid('Invalid task continuation.');
     return this.db.transaction(() => {
       const task = this.current(claim);
-      if (this.hasUnreleased(task.id) || this.attempts(task.id).some(attempt => attempt.taskRevision === task.revision && ['pending', 'uncertain'].includes(attempt.outcome))) conflict('Resolve all operations before advancing the task.');
+      if (this.hasUnreleased(task.id, status === 'ready' || status === 'waiting') || this.attempts(task.id).some(attempt => attempt.taskRevision === task.revision && ['pending', 'uncertain'].includes(attempt.outcome))) conflict('Resolve all operations before advancing the task.');
       if (status === 'completed' && this.db.prepare("SELECT 1 FROM task WHERE parent_task_id=? AND status<>'completed' LIMIT 1").get(task.id)) conflict('Resolve owned child work before completing its parent.');
       const advanced = this.change(task, 'task.advanced', { status, continuation, generation: null, waitReason: reason });
       if (status === 'completed' || status === 'failed') this.observeTerminal(advanced);
@@ -600,7 +603,7 @@ export class WorkStore {
   wake(taskId: string, revision: number) {
     return this.db.transaction(() => {
       const task = this.requireTask(taskId);
-      if (task.revision !== revision || task.intent !== 'run' || task.status !== 'waiting' || this.hasUnreleased(task.id) ||
+      if (task.revision !== revision || task.intent !== 'run' || task.status !== 'waiting' || this.hasUnreleased(task.id, true) ||
         this.db.prepare('SELECT 1 FROM control_hold WHERE task_id=?').get(task.id)) return false;
       this.change(task, 'task.woken', { status: 'ready', waitReason: null }); return true;
     })();
@@ -615,6 +618,8 @@ export class WorkStore {
   }
   recover() {
     this.db.transaction(() => {
+      this.db.prepare(`UPDATE operation_attempt SET outcome='uncertain' WHERE attempt_id IN
+        (SELECT a.attempt_id FROM operation_attempt a JOIN operation o USING(operation_id) WHERE ${liveShellEffectSql})`).run();
       this.db.prepare("UPDATE operation_attempt SET outcome='uncertain' WHERE outcome='pending'").run();
       this.db.prepare("UPDATE resource_claim SET state='reconciling'").run();
       for (const task of this.snapshot().tasks) {

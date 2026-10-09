@@ -12,6 +12,9 @@ import { WorkspaceFiles, type FileReference } from './files.ts';
 import { InstalledSkills } from './skills.ts';
 import { WindowsProcess } from './process.ts';
 import { powershellCommand } from './shell-command.ts';
+import { ShellSessions, shellSessionPolicy, type ShellSessionResult } from './shell-sessions.ts';
+import { applyWorkspacePatch, PatchRecoveryError } from './file-patch.ts';
+import { filePatchPolicy, parseFilePatch } from './file-patch-parser.ts';
 import type { ToolSchema } from '../models/request.ts';
 import type { Resource } from '../../../../packages/protocol/src/work.ts';
 import { randomUUID } from 'node:crypto';
@@ -66,27 +69,44 @@ export const workTools = [
   tool('import_sources', 'Retain a workspace file as source knowledge without treating its contents as instructions. text preserves one exact document; jsonl accepts one object per line with id, text, optional author and occurredAt. Choose a stable namespace for the source collection. Streams batches without extra model calls. Repeating an unchanged file resumes interrupted progress; changed external IDs create source revisions. Run alone, then review the new knowledge.', { path: { type: 'string', minLength: 1 }, namespace: { type: 'string', minLength: 1, maxLength: 256 }, format: { enum: ['text', 'jsonl'] } }),
   tool('read_file', 'Read a UTF-8 workspace file. Optional startLine and lineCount select a line range, counting from 1. Returns totalLines, nextLine and the whole-file hash for later edits. Omit the range to read all text.', { path: text, startLine: { type: 'integer', minimum: 1 }, lineCount: { type: 'integer', minimum: 1 } }, ['path']),
   tool('edit_file', 'Replace one exact oldString with newString in a UTF-8 workspace file. Include enough surrounding text to identify one match. Keeps other bytes unchanged and rejects ambiguous or missing matches. Use read_file first to obtain exact text. Optional expectedHash rejects changes since that read. No shell quoting needed.', { path: text, oldString: { type: 'string', minLength: 1 }, newString: text, expectedHash: { type: 'string', pattern: '^[a-f0-9]{64}$' } }, ['path', 'oldString', 'newString']),
+  tool('apply_patch', 'Apply a Codex-format patch to relative task workspace paths, including changes/<id>/candidate paths. patchText starts with *** Begin Patch and ends with *** End Patch. Use *** Add File: path with + lines, *** Delete File: path, or *** Update File: path with @@ hunks and space/-/+ lines. An update may include *** Move to: path and *** End of File. Include exact surrounding lines for one match. Every change validates before publication. Optional expectedHashes maps affected paths to observed hashes, or null for absent destinations. Returns verified file references. No shell quoting needed.', { patchText: { type: 'string', minLength: 1, maxLength: filePatchPolicy.maximumTextBytes }, expectedHashes: { type: 'object', additionalProperties: { type: ['string', 'null'], pattern: '^[a-f0-9]{64}$' } } }, ['patchText']),
   tool('inspect_file', 'Stream a regular workspace file up to 512 MB and return its exact SHA-256 hash and byte length without converting binary content to text. Use before delivering a file. Individual upload tools have their own smaller size limits.', { path: text }),
   tool('list_files', 'List one workspace directory. Empty path means the workspace root.', { path: text }),
   tool('write_file', 'Write a UTF-8 destination file and read it back to verify its bytes. expectedHash is the hash read from this same destination path, never a source file hash. Use JSON null to create a destination that does not exist.', { path: text, text, expectedHash: { type: ['string', 'null'], pattern: '^[a-f0-9]{64}$' } }),
   tool('run_shell', 'Run Windows PowerShell 5.1 in this task workspace, initially with ErrorActionPreference Stop. Search a known file or narrow directory with rg before scanning a broader tree. Avoid recursive searches of the user profile for a file whose path is already known. Descendants are owned and cancelled together. It has normal user access; do not delegate persistent work to services or other machines through this tool. Exit code alone does not verify the task goal.', { script: text }),
+  tool('exec_command', 'Start a Windows PowerShell command in this task workspace. Returns output and an owned session ID if still running after yield_time_ms. Use write_stdin to poll that session or provide stdin. The running command retains exclusive local resources until its whole process tree exits. Stop cancels that tree. Do not launch persistent services or local model inference automatically.', { cmd: text, yield_time_ms: { type: 'integer', minimum: 0, maximum: shellSessionPolicy.maxYieldMs } }, ['cmd']),
+  tool('write_stdin', 'Poll an owned shell session with empty chars, send UTF-8 stdin, or cancel its process tree with cancel true. Use the session.id returned by exec_command as session_id. Returns new output and terminal state when the entire process tree settles. Only this task can control its sessions.', { session_id: text, chars: text, cancel: { type: 'boolean' }, yield_time_ms: { type: 'integer', minimum: 0, maximum: shellSessionPolicy.maxYieldMs } }, ['session_id']),
   tool('ask_owner', 'Ask one concise question needed to continue this task. The question appears in chat and the task waits for the owner. Use when missing information or a decision can resolve a blocker. Run alone.', { question: { type: 'string', minLength: 1, maxLength: 2000 }, mode: { enum: ['text', 'single', 'multiple'] }, options: { type: 'array', maxItems: 8, items: { type: 'object', properties: { label: { type: 'string', minLength: 1, maxLength: 120 }, description: { type: 'string', maxLength: 400 } }, required: ['label'], additionalProperties: false } } }, ['question']),
   tool('finish_task', 'Finish with a concise summary. Use ask_owner when an owner answer can resolve a blocker. Otherwise set outcome to blocked if the requested result was not achieved, and explain why. List delivered files with observed hashes and byte lengths. Cite earlier operation IDs for checks supporting completion. Empty files/evidence are allowed for a purely textual answer.', {
     summary: text, files: { type: 'array', items: reference }, evidence: { type: 'array', description: 'Exact operationId strings from successful tool result receipts that verify the result. Never descriptions, tool names or native tool-call IDs. Use [] for a purely textual answer without executed checks.', items: text }, outcome: { enum: ['completed', 'blocked'] },
   }),
 ];
 export type ToolExecution = { outcome: 'succeeded' | 'failed' | 'cancelled' | 'uncertain'; released: boolean; value: unknown };
+function shellExecution(result: ShellSessionResult): ToolExecution {
+  return { outcome: result.session.state === 'running' ? 'succeeded' : result.outcome === 'exited' ? result.exitCode === 0 ? 'succeeded' : 'failed' : result.outcome,
+    released: result.released, value: { ...result, goalVerified: false } };
+}
 
 export class LocalTools {
+  private readonly shells: ShellSessions;
   private readonly candidateCleanup: CandidateCleanup;
   private readonly webSearch: WebSearch;
   private readonly validators = new Map(workTools.map(schema => [schema.function.name, new Ajv({ strict: false }).compile(schema.function.parameters)]));
-  constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly browsers = new BrowserTools(), private readonly screen = new ScreenTools(), private checkpoints?: Checkpoints) { this.webSearch = new WebSearch(directory); this.candidateCleanup = new CandidateCleanup(directory); }
+  constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly browsers = new BrowserTools(), private readonly screen = new ScreenTools(), private checkpoints?: Checkpoints) { this.webSearch = new WebSearch(directory); this.candidateCleanup = new CandidateCleanup(directory); this.shells = new ShellSessions(processes); }
   cleanupChanges(tasks: Task[], authorize: (taskId: string) => Promise<boolean>) { return this.candidateCleanup.run(tasks, authorize); }
-  async close() { this.screen.retainOnly(new Set()); await this.browsers.closeAll(); }
+  async close() { await this.shells.close(); this.screen.retainOnly(new Set()); await this.browsers.closeAll(); }
+  shellTaskIds() { return this.shells.taskIds(); }
+  cancelShellTask(taskId: string) { return this.shells.cancelTask(taskId); }
+  cancelShells() { return this.shells.cancelAll(); }
+  async shellTerminal(taskId: string, sessionId: string) { return shellExecution(await this.shells.terminal(taskId, sessionId)); }
+  async recoverShell(attemptId: string): Promise<ToolExecution | undefined> {
+    if (!await this.processes.probeReleased(attemptId)) return;
+    return { outcome: 'failed', released: true, value: { session: { id: attemptId, state: 'interrupted' },
+      error: 'The server restarted and this shell job is confirmed released. Its completion and external effects are unknown. Inspect retained evidence before retrying.', goalVerified: false } };
+  }
   resumeBrowserOwner(taskId: string) { this.browsers.resumeOwner(taskId); }
   showBrowserOwner(taskId: string) { return this.browsers.showOwner(taskId); }
-  async retainBrowsers(taskIds: Set<string>) { this.screen.retainOnly(taskIds); await this.browsers.retainOnly(taskIds); }
+  async retainBrowsers(taskIds: Set<string>) { this.shells.retain(taskIds); this.screen.retainOnly(taskIds); await this.browsers.retainOnly(taskIds); }
   workspace(taskId: string) { return new WorkspaceFiles(join(this.directory, 'workspaces', taskId)); }
   async developmentContext(taskId: string) {
     const checkout = await sourceCheckout(this.directory), projects = [this.workspace(taskId).root, ...(checkout ? [checkout] : [])];
@@ -107,6 +127,12 @@ export class LocalTools {
     const validate = this.validators.get(name);
     if (!validate || !validate(args)) throw new Error('The tool request does not match an available tool.');
     const files = this.workspace(taskId); await files.initialize();
+    if (name === 'apply_patch') {
+      const paths = parseFilePatch(args.patchText as string).flatMap(patch => patch.kind === 'update' && patch.moveTo ? [patch.path, patch.moveTo] : [patch.path]);
+      const resources = await Promise.all(paths.map(path => files.resource(path, 'write')));
+      if (new Set(resources.map(resource => resource.key)).size !== resources.length) throw new Error('Each patch path must appear only once, including move destinations.');
+      return resources;
+    }
     if (name === 'list_skills' || name === 'read_skill') return [{ key: 'skills', mode: 'read' }];
     if (name === 'web_search') return [{ key: 'web/search', mode: 'read' }];
     if (selfChangeToolNames.has(name)) return [{ key: 'local', mode: ['self_change_contract', 'prepare_self_change', 'rebase_self_change', 'evaluate_self_change', 'reassess_self_change', 'stage_self_change', 'request_runtime_change', 'stage_engine_change', 'request_engine_change'].includes(name) ? 'write' : 'read' }];
@@ -121,9 +147,12 @@ export class LocalTools {
     if (name === 'import_sources') return [await files.resource(args.path as string, 'read'), { key: `knowledge/import/${encodeURIComponent(args.namespace as string)}`, mode: 'write' }];
     if (name === 'prepare_discord_import') return [await files.resource('', 'read'), await files.resource(args.output as string, 'write')];
     if (name === 'run_shell') return [{ key: 'local', mode: 'write' }];
+    if (name === 'exec_command') return [{ key: 'local', mode: 'write' }, await files.resource('', 'write')];
+    if (name === 'write_stdin') { this.shells.assertOwned(taskId, args.session_id as string); return []; }
     if (name === 'report_task_progress') return [];
     if (name === 'ask_owner') { parseOwnerQuestion(args); return []; }
     if (name === 'finish_task') {
+      if (this.shells.hasTask(taskId)) throw new Error('Poll or stop this task\'s running shell session before finishing. A launch receipt does not prove command completion.');
       const resources = await Promise.all((args.files as FileReference[]).map(file => files.resource(file.path, 'read')));
       return [...new Map(resources.map(resource => [resource.key, resource])).values()];
     }
@@ -246,6 +275,19 @@ export class LocalTools {
         return { outcome: !released ? 'uncertain' : signal.aborted ? 'cancelled' : 'failed', released, value: { error: persistenceDetail(error, 'Self-change operation failed.') } };
       }
     }
+    if (name === 'exec_command') {
+      const result = await this.shells.start(taskId, { attempt: attemptId, ...powershellCommand(args.cmd as string),
+        cwd: files.root, environment: processEnvironment(this.directory) }, authorizeResume,
+      { signal, yieldTimeMs: args.yield_time_ms as number | undefined });
+      return shellExecution(result);
+    }
+    if (name === 'write_stdin') {
+      this.shells.assertOwned(taskId, args.session_id as string);
+      if (!await authorizeResume() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before shell control.' } };
+      const result = args.cancel === true ? await this.shells.cancel(taskId, args.session_id as string)
+        : await this.shells.write(taskId, args.session_id as string, args.chars as string ?? '', { signal, yieldTimeMs: args.yield_time_ms as number | undefined });
+      return { ...shellExecution(result), released: true };
+    }
     if (name === 'run_shell') {
       const result = await this.processes.run({ attempt: attemptId,
         ...powershellCommand(args.script as string), cwd: files.root,
@@ -255,7 +297,14 @@ export class LocalTools {
     }
     if (!await authorizeResume() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before dispatch.' } };
     let value: unknown;
-    if (name === 'read_file') value = await files.read(args.path as string, { startLine: args.startLine as number | undefined, lineCount: args.lineCount as number | undefined });
+    if (name === 'apply_patch') {
+      try { value = await applyWorkspacePatch(files, args.patchText as string, signal, args.expectedHashes as Record<string, string | null> | undefined, authorizeResume); }
+      catch (error) {
+        if (!(error instanceof PatchRecoveryError)) throw error;
+        return { outcome: 'uncertain', released: true, value: { error: error.message, code: 'patch_recovery_uncertain' } };
+      }
+    }
+    else if (name === 'read_file') value = await files.read(args.path as string, { startLine: args.startLine as number | undefined, lineCount: args.lineCount as number | undefined });
     else if (name === 'edit_file') value = await files.edit(args.path as string, args.oldString as string, args.newString as string, signal, args.expectedHash as string | undefined);
     else if (name === 'inspect_file') value = await files.inspect(args.path as string, signal);
     else if (name === 'list_files') value = await files.list(args.path as string);

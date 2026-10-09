@@ -36,6 +36,8 @@ import { rejectedToolFeedback } from '../models/tool-feedback.ts';
 import { CompletionEvidenceError, validateCompletionEvidence } from './completion-evidence.ts';
 import { memoryReviewContextPolicy } from '../models/context-budget.ts';
 import { candidateCleanupPolicy } from '../self-change/cleanup.ts';
+import { liveShellEffect } from './shell-effect.ts';
+import { ShellObservations } from './shell-observations.ts';
 
 type Continuation = {
   reviewRoute?: ReviewRouteBinding;
@@ -86,10 +88,14 @@ export class WorkCoordinator extends EventEmitter {
   private failure?: Error;
   private cleanup?: Promise<void>;
   private readonly cleanupTimer: ReturnType<typeof setInterval>;
+  private readonly shellObservations: ShellObservations;
   constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly tools: LocalTools,
     private readonly concurrency = 4, private readonly retryDelay = (number: number) => connectionRetryDelay(number) + Math.floor(Math.random() * modelRetryPolicy.taskJitterMs),
     private readonly retrieval?: Pick<SemanticIndex, 'query'>, private readonly images?: ImageInspector) {
     super();
+    this.shellObservations = new ShellObservations(persistence, async () => {
+      await this.wakeResources(); this.emit('change'); this.kick();
+    }, error => { this.failure = error instanceof Error ? error : new Error('Shell termination could not be retained.'); this.emit('fault', this.failure); });
     this.cleanupTimer = setInterval(() => this.cleanCompletedChanges(), candidateCleanupPolicy.intervalMs);
     this.cleanupTimer.unref();
   }
@@ -98,6 +104,12 @@ export class WorkCoordinator extends EventEmitter {
     await this.persistence.work('recover');
     for (const task of (await this.persistence.work('snapshot')).tasks) {
       for (const attempt of await this.persistence.work('attempts', task.id)) {
+        if (attempt.outcome === 'uncertain' && attempt.adapter === 'exec_command') {
+          const result = await this.tools.recoverShell(attempt.id);
+          if (result) await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id,
+            outcome: result.outcome, released: result.released, result: result.value });
+          continue;
+        }
         if (attempt.outcome === 'uncertain' && attempt.adapter === 'create_checkpoint') {
           const result = await this.tools.recoverCheckpoint(this.persistence, attempt.id);
           await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: result.outcome, released: result.released, result: result.value });
@@ -220,6 +232,11 @@ export class WorkCoordinator extends EventEmitter {
       const current = await this.persistence.work('task', id);
       if (!current || current.intent !== 'run' || current.revision !== running.claim.revision) running.abort.abort();
     }
+    for (const id of this.tools.shellTaskIds()) {
+      const current = await this.persistence.work('task', id);
+      if (!current || current.intent !== 'run' || ['completed', 'failed', 'stopped', 'recovering'].includes(current.status) ||
+        current.waitReason === 'Considering new steering.') await this.tools.cancelShellTask(id);
+    }
     await this.cleanBrowsers(); await this.wakeChildren(); this.emit('change'); this.kick();
   }
   events(after: number) { return this.persistence.work('events', after); }
@@ -235,6 +252,7 @@ export class WorkCoordinator extends EventEmitter {
     if (command.kind !== 'start') for (const task of changed) {
       const running = this.active.get(task.id), current = await this.persistence.work('task', task.id);
       if (running && current && (current.intent !== 'run' || current.revision !== running.claim.revision)) running.abort.abort();
+      if (command.kind === 'steer' || current?.intent !== 'run') await this.tools.cancelShellTask(task.id);
     }
     await this.cleanBrowsers(); await this.wakeChildren(); this.emit('change'); this.kick(); return changed;
   }
@@ -577,6 +595,9 @@ export class WorkCoordinator extends EventEmitter {
       if (!attempt) {
         let resources: Resource[];
         try {
+          if (proposal.name === 'finish_task' && !this.tools.shellTaskIds().includes(task.id)) {
+            for (const effect of await this.persistence.work('attempts', task.id)) if (liveShellEffect(effect)) await this.shellObservations.settle(effect.id);
+          }
           if (proposal.name === 'revise_knowledge') { prepareKnowledgeRevision(proposal.arguments); resources = []; }
           else if (proposal.name === 'consolidate_knowledge') { validateConsolidation(proposal.arguments); resources = []; }
           else if (proposal.name === 'report_memory_insight') { validateMemoryInsight(proposal.arguments); resources = []; }
@@ -604,6 +625,12 @@ export class WorkCoordinator extends EventEmitter {
               break;
             }
             if (error instanceof Error && error.message === 'resource_conflict') {
+              if (this.tools.shellTaskIds().includes(task.id)) {
+                const sessions = (await this.persistence.work('attempts', task.id)).filter(liveShellEffect).map(effect => effect.id);
+                messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ code: 'shell_session_busy',
+                  error: 'This task\'s running shell owns the needed local resources. Poll, provide stdin or cancel it with write_stdin before retrying this action.', sessions }) });
+                break;
+              }
               if (await this.persistence.work('waitForResources', claim, { ...state, resources: true }, resources)) { this.emit('change'); return; }
               continue;
             }
@@ -702,10 +729,11 @@ export class WorkCoordinator extends EventEmitter {
         } catch (error) { execution = { outcome: signal.aborted ? 'cancelled' as const : 'failed' as const, released: true,
           value: error instanceof CompletionEvidenceError ? error.feedback : { error: persistenceDetail(error, 'Tool execution failed.') } }; }
         attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: execution.outcome, released: execution.released, result: execution.value });
+        if (liveShellEffect(attempt)) this.shellObservations.watch(attempt.id, this.tools.shellTerminal(task.id, attempt.id));
         if (execution.released) await this.wakeResources();
       }
       signal.throwIfAborted();
-      if (!attempt.released || attempt.outcome === 'uncertain') return;
+      if (!attempt.released && !liveShellEffect(attempt) || attempt.outcome === 'uncertain') return;
       await this.persistence.context('expose', claim, attempt.result);
       messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ operationId: attempt.operationId, outcome: attempt.outcome, result: attempt.result }) });
       if (proposal.name === 'browser_handoff' && attempt.outcome === 'succeeded') {
@@ -764,9 +792,11 @@ export class WorkCoordinator extends EventEmitter {
   /** Finish current steps without starting another. Owner controls remain writable. */
   async suspend() {
     this.suspended = true;
+    await this.tools.cancelShells(); await this.shellObservations.drain();
     await this.cleanup;
     while (this.pumping) await delay(5);
     await Promise.all([...this.active.values()].map(entry => entry.done));
+    await this.tools.cancelShells(); await this.shellObservations.drain();
     await this.reviewModelChange;
     if (this.failure) throw this.failure;
   }
@@ -775,9 +805,11 @@ export class WorkCoordinator extends EventEmitter {
     this.closed = true;
     clearInterval(this.cleanupTimer);
     for (const entry of this.active.values()) entry.abort.abort();
+    await this.tools.cancelShells(); await this.shellObservations.drain();
     // A claim already being fetched is allowed to return, then gets an aborted worker.
     while (this.pumping) await delay(5);
     await Promise.allSettled([...this.active.values()].map(entry => entry.done));
+    await this.tools.cancelShells(); await this.shellObservations.drain();
     if (this.reviewModelChange) await Promise.allSettled([this.reviewModelChange]);
     await this.cleanup;
     await this.tools.close();
