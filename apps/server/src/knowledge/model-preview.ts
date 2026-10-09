@@ -74,20 +74,24 @@ function project(value: unknown, textLimit: number, entryLimit: number): unknown
 }
 
 /** Canonical results stay retained; models receive inspectable previews. */
-export function boundedModelToolResult(toolName: string, value: unknown, maxBytes: number): unknown {
+export function boundedModelToolResult(toolName: string, value: unknown, maxBytes: number, options: { preserveEntries?: boolean; softBudget?: boolean } = {}): unknown {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new ModelError('invalid_request', 'Invalid model tool result budget.');
   if (bytes(value) <= maxBytes) return value;
   const retrieval = lookup[toolName];
   if (!retrieval) throw new ModelError('input_limit', 'The tool result exceeds the available model context.');
   const originalBytes = bytes(value);
+  let minimum: unknown;
   for (const text of previewPolicy.textCharacterLimits) {
-    for (const entries of previewPolicy.entryCountLimits) {
+    for (const entries of options.preserveEntries ? [Number.POSITIVE_INFINITY] : previewPolicy.entryCountLimits) {
       const projected = project(value, text, entries);
       const result = projected && typeof projected === 'object' && !Array.isArray(projected)
         ? { ...projected, toolResultPreview: true, originalBytes, retrieval }
         : { value: projected, toolResultPreview: true, originalBytes, retrieval };
+      minimum = result;
       if (bytes(result) <= maxBytes) return result;
     }
   }
+  if (options.preserveEntries && options.softBudget) return { ...(minimum as Record<string, unknown>),
+    previewBudgetExceeded: true, minimumReferenceBytes: bytes(minimum) };
   throw new ModelError('input_limit', 'The tool result references exceed the available model context. Narrow the lookup before continuing.');
 }

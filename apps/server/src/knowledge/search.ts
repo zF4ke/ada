@@ -6,19 +6,19 @@ import type { KnowledgeCandidate, KnowledgeCandidates, RetrievalPolicy, Retrieva
 import type { KnowledgeStore } from './store.ts';
 import { segmentRepresentation } from './segments.ts';
 import { sourcePassages } from './passages.ts';
+import { CandidateIndex, eligibleKnowledge } from './candidate-index.ts';
+export { eligibleKnowledge } from './candidate-index.ts';
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 const invalid = (message: string): never => { throw new CommandError('invalid_input', message); };
-export const retrievalPolicy: RetrievalPolicy = { version: 'hybrid-v2', lexical: 40, semantic: 40, experiences: 20, related: 64, rankOffset: 60, expansion: 'experiences' };
+export const retrievalWorkingPolicy = {
+  // Start with at most an original and one interpretation per shared ancestry.
+  // Mandatory instructions and the required evidence closure are added separately.
+  maximumRepresentativesPerLineage: 2,
+} as const;
+export const retrievalPolicy: RetrievalPolicy = { version: 'hybrid-v3', lexical: 40, semantic: 40, experiences: 20, related: 64, rankOffset: 60,
+  expansion: 'experiences', maximumRepresentativesPerLineage: retrievalWorkingPolicy.maximumRepresentativesPerLineage };
 type Ref = { recordId: string; revisionId: string };
-export const eligibleKnowledge = `SELECT k.record_id AS recordId,r.revision_id AS revisionId,k.kind,CASE WHEN k.kind<>'source' THEN p.inline_text END AS body
-  FROM knowledge_record k JOIN knowledge_revision r ON r.revision_id=k.current_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
-  WHERE k.deleted_at IS NULL AND p.deleted_at IS NULL AND r.status<>'superseded' AND k.record_id NOT IN (SELECT record_id FROM knowledge_sync_uncertain) AND (r.valid_from IS NULL OR r.valid_from<=@at)
-    AND (r.valid_until IS NULL OR r.valid_until>@at) AND r.revision_id NOT IN (SELECT revision_id FROM knowledge_inaccessible)
-    AND CASE WHEN k.kind IN ('statement','relationship') AND json_extract(p.inline_text,'$.scope.basis')='explicit' THEN
-      (json_type(p.inline_text,'$.scope.targets.taskIds') IS NULL OR @taskId IS NULL OR EXISTS(SELECT 1 FROM json_each(p.inline_text,'$.scope.targets.taskIds') WHERE value=@taskId))
-      AND (json_type(p.inline_text,'$.scope.targets.applications') IS NULL OR @application IS NULL OR EXISTS(SELECT 1 FROM json_each(p.inline_text,'$.scope.targets.applications') WHERE value=@application))
-      ELSE 1 END`;
 const eligible = eligibleKnowledge;
 
 function searchable(record: KnowledgeRevision): string {
@@ -43,7 +43,10 @@ export function vectorBytes(vector: number[], dimensions: number) {
 
 /** Rebuildable search projections. Canonical revisions remain authoritative at read time. */
 export class KnowledgeSearch {
-  constructor(private readonly db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'inspect' | 'lineage'>) {}
+  constructor(private readonly db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'inspect' | 'reference' | 'lineageReferences'>) {}
+  references(taskId: string, directIds: string[]) {
+    return new CandidateIndex(this.db, this.knowledge, { at: new Date().toISOString(), taskId, application: null }).references(directIds);
+  }
   synchronize() {
     return this.db.transaction(() => {
       const after = (this.db.prepare('SELECT coverage_sequence AS n FROM knowledge_search_state WHERE singleton=1').get() as { n: number }).n;
@@ -94,33 +97,28 @@ export class KnowledgeSearch {
   }
   query(request: RetrievalQuery): KnowledgeCandidates {
     if (!request || typeof request.text !== 'string' || request.text.length > 64_000 || request.directIds && (!Array.isArray(request.directIds) || request.directIds.some(id => typeof id !== 'string'))) invalid('Invalid knowledge query.');
-    const policy = request.policy ?? retrievalPolicy;
+    const policy = { ...(request.policy ?? retrievalPolicy), maximumRepresentativesPerLineage: request.policy?.maximumRepresentativesPerLineage ?? retrievalWorkingPolicy.maximumRepresentativesPerLineage };
     if (!policy.version || [policy.lexical, policy.semantic, policy.experiences, policy.related, policy.rankOffset].some(value => !Number.isSafeInteger(value) || value < 1 || value > 10_000)) invalid('Invalid retrieval policy.');
     if (policy.expansion !== undefined && !['evidence', 'relationships', 'experiences'].includes(policy.expansion)) invalid('Invalid retrieval expansion.');
+    if (!Number.isSafeInteger(policy.maximumRepresentativesPerLineage) || policy.maximumRepresentativesPerLineage < 1 || policy.maximumRepresentativesPerLineage > 10_000) invalid('Invalid lineage selection policy.');
     const date = request.at === undefined ? new Date() : new Date(request.at);
     if (!Number.isFinite(date.getTime())) invalid('Invalid retrieval time.');
     return this.db.transaction(() => {
       const memorySequence = this.synchronize(), filters = { at: date.toISOString(), taskId: request.taskId ?? null, application: request.application ?? null };
-      const refs = this.db.prepare(eligible).all(filters) as (Ref & { kind: string; body: string })[];
+      const index = new CandidateIndex(this.db, this.knowledge, filters), refs = [...index.eligible.values()];
       const eligibleIds = new Set(refs.map(row => row.recordId)), kinds = new Map(refs.map(row => [row.recordId, row.kind])), selected = new Map<string, KnowledgeCandidate>();
       const add = (ref: Ref, reason: KnowledgeCandidate['reasons'][number], rank?: number) => {
         if (!eligibleIds.has(ref.recordId)) return;
-        const record = this.knowledge.inspect(ref.recordId, ref.revisionId);
-        if (!record?.current) return;
         let candidate = selected.get(ref.recordId);
         if (!candidate) {
-          candidate = { record, reasons: [], rankScore: 0, requiredBy: [], lineage: this.knowledge.lineage(record.recordId).map(({ recordId, revisionId }) => ({ recordId, revisionId })) };
+          const record = this.knowledge.inspect(ref.recordId, ref.revisionId);
+          if (!record?.current) return;
+          candidate = { record, reasons: [], rankScore: 0, requiredBy: [], lineage: this.knowledge.lineageReferences(record.recordId, record.revisionId) };
           selected.set(ref.recordId, candidate);
         }
         if (!candidate.reasons.includes(reason)) { candidate.reasons.push(reason); if (rank !== undefined) candidate.rankScore += 1 / (policy.rankOffset + rank + 1); }
       };
-      for (const ref of refs) {
-        if (request.directIds?.includes(ref.recordId)) add(ref, 'direct');
-        if (ref.kind === 'statement') {
-          const value = JSON.parse(ref.body);
-          if (value.mode === 'instruction' && value.uncertainty === 'asserted') add(ref, 'instruction');
-        }
-      }
+      for (const { ref, reasons } of index.seeds(request.directIds ?? [])) for (const reason of reasons) add(ref, reason);
       // Quote tokens independently: owner text is never executable FTS syntax.
       const tokens = [...new Set(request.text.match(/[\p{L}\p{N}\p{M}_]+/gu) ?? [])];
       const expression = tokens.map(token => `"${token.replaceAll('"', '""')}"`).join(' OR ');
@@ -141,13 +139,20 @@ export class KnowledgeSearch {
         }
         return key;
       };
+      const lineageFiltered = new Set<string>();
       const diversify = (pool: Ref[], limit: number) => {
-        const unique: { ref: Ref; rank: number }[] = [], repeated: { ref: Ref; rank: number }[] = [], seen = new Set<string>();
-        for (const [rank, ref] of pool.entries()) { const key = lineageKey(ref); (seen.has(key) ? repeated : unique).push({ ref, rank }); seen.add(key); if (unique.length >= limit) break; }
+        const unique: { ref: Ref; rank: number }[] = [], repeated: { ref: Ref; rank: number }[] = [], seen = new Map<string, number>();
+        for (const [rank, ref] of pool.entries()) {
+          const key = lineageKey(ref), count = seen.get(key) ?? 0;
+          if (count < policy.maximumRepresentativesPerLineage) (count ? repeated : unique).push({ ref, rank });
+          else lineageFiltered.add(ref.recordId);
+          seen.set(key, count + 1);
+          if (unique.length >= limit) break;
+        }
         return [...unique, ...repeated].slice(0, limit);
       };
       diversify(lexical, policy.lexical).forEach(({ ref, rank }) => add(ref, 'lexical', rank));
-      if ((policy.expansion ?? 'experiences') === 'experiences') lexical.filter(ref => kinds.get(ref.recordId) === 'experience').slice(0, policy.experiences).forEach((ref, index) => add(ref, 'experience', index));
+      if ((policy.expansion ?? 'experiences') === 'experiences') diversify(lexical.filter(ref => kinds.get(ref.recordId) === 'experience'), policy.experiences).forEach(({ ref, rank }) => add(ref, 'experience', rank));
       let embedded = 0;
       if (request.embedding) {
         const space = this.generation(request.embedding.generation, true);
@@ -178,39 +183,28 @@ export class KnowledgeSearch {
           WHERE p.generation=@generation AND p.error IS NULL GROUP BY e.revisionId HAVING count(v.vector)=count(*)
         )`).get({ ...filters, generation: space.generation }) as { complete: number }).complete : semantic.length;
         diversify(semantic, policy.semantic).forEach(({ ref, rank }) => add(ref, 'semantic', rank));
-        if ((policy.expansion ?? 'experiences') === 'experiences') semantic.filter(ref => kinds.get(ref.recordId) === 'experience').slice(0, policy.experiences).forEach((ref, index) => add(ref, 'experience', index));
+        if ((policy.expansion ?? 'experiences') === 'experiences') diversify(semantic.filter(ref => kinds.get(ref.recordId) === 'experience'), policy.experiences).forEach(({ ref, rank }) => add(ref, 'experience', rank));
       }
-      const neighbors = (seed: KnowledgeCandidate) => this.db.prepare(`SELECT k.record_id AS recordId,k.current_revision_id AS revisionId,l.role,l.owner_revision_id=@revision AS outbound FROM knowledge_link l
-          JOIN knowledge_record k ON k.record_id=CASE WHEN l.owner_revision_id=@revision THEN l.target_record_id ELSE (SELECT record_id FROM knowledge_revision WHERE revision_id=l.owner_revision_id) END
-          WHERE l.owner_revision_id=@revision OR l.target_record_id=@record AND l.owner_revision_id IN (SELECT current_revision_id FROM knowledge_record WHERE deleted_at IS NULL)
-          ORDER BY CASE l.role WHEN 'challenges' THEN 0 WHEN 'qualifies' THEN 1 WHEN 'derived_from' THEN 2 WHEN 'supersedes' THEN 3 ELSE 4 END,k.record_id`).all({ revision: seed.record.revisionId, record: seed.record.recordId }) as (Ref & { role: string; outbound: number })[];
       const seeds = [...selected.values()].sort((a, b) => b.rankScore - a.rankScore || a.record.recordId.localeCompare(b.record.recordId));
       // Qualifications and challenges of any offered generalization survive popularity pressure.
-      const queue = seeds.map(seed => ({ seed, root: seed.record.recordId }));
-      const visited = new Set<string>();
-      for (let index = 0; index < queue.length; index++) {
-        const { seed, root } = queue[index]!;
-        if (visited.has(`${seed.record.recordId}:${root}`)) continue;
-        visited.add(`${seed.record.recordId}:${root}`);
-        for (const ref of neighbors(seed)) {
-          if (!['challenges', 'qualifies', 'derived_from', 'supports', 'supersedes'].includes(ref.role) || ['derived_from', 'supports'].includes(ref.role) && !ref.outbound) continue;
-          if (!eligibleIds.has(ref.recordId)) {
-            // A retired interpretation is a path to its qualifications, not actionable guidance.
-            const retired = ref.role === 'supersedes' && ref.outbound ? this.knowledge.inspect(ref.recordId, ref.revisionId) : undefined;
-            if (retired?.status === 'superseded') queue.push({ seed: { record: retired, reasons: [], rankScore: 0, requiredBy: [], lineage: [] }, root });
-            continue;
-          }
-          add(ref, 'related'); const candidate = selected.get(ref.recordId)!;
-          if (!candidate.requiredBy.includes(root)) candidate.requiredBy.push(root);
-          queue.push({ seed: candidate, root });
-        }
+      for (const { ref, requiredBy } of index.required(seeds.map(seed => seed.record))) {
+        add(ref, 'related'); const candidate = selected.get(ref.recordId);
+        if (candidate) candidate.requiredBy = requiredBy;
       }
       let related = 0;
+      const relatedLineages = new Map<string, number>();
+      for (const candidate of selected.values()) {
+        const key = lineageKey(candidate.record);
+        relatedLineages.set(key, (relatedLineages.get(key) ?? 0) + 1);
+      }
       for (const seed of policy.expansion === 'evidence' ? [] : seeds) {
-        for (const ref of neighbors(seed)) {
+        for (const ref of index.neighbors(seed.record)) {
           if (selected.has(ref.recordId) || !eligibleIds.has(ref.recordId)) continue;
           if (related >= policy.related) continue;
+          const key = lineageKey(ref), count = relatedLineages.get(key) ?? 0;
+          if (count >= policy.maximumRepresentativesPerLineage) { lineageFiltered.add(ref.recordId); continue; }
           add(ref, 'related'); related++;
+          relatedLineages.set(key, count + 1);
         }
       }
       const guidance = [...selected.values()].filter(item => item.reasons.includes('instruction') || item.reasons.includes('direct'));
@@ -227,10 +221,11 @@ export class KnowledgeSearch {
       }
       const candidates = [...selected.values()].filter(item => !guidance.includes(item)).sort((a, b) => b.rankScore - a.rankScore || a.record.recordId.localeCompare(b.record.recordId));
       const missingDirectIds = [...new Set(request.directIds ?? [])].filter(id => !eligibleIds.has(id));
+      const omittedByLineage = [...lineageFiltered].filter(id => !selected.has(id)).length;
       return { memorySequence, policy: { ...policy }, guidance, candidates, coverage: { lexicalVersion: 'typed-record-v1', lexicalSequence: memorySequence,
-        eligible: refs.length, embedded, generation: request.embedding?.generation ?? null, missingDirectIds,
+        eligible: refs.length, embedded, generation: request.embedding?.generation ?? null, missingDirectIds, lineageFiltered: omittedByLineage,
         ...(request.semanticError ? { semanticError: request.semanticError } : {}),
-        limited: !request.embedding || embedded < refs.length || embedded > policy.semantic || lexical.length > policy.lexical || related >= policy.related || missingDirectIds.length > 0 } };
+        limited: !request.embedding || embedded < refs.length || embedded > policy.semantic || lexical.length > policy.lexical || related >= policy.related || missingDirectIds.length > 0 || omittedByLineage > 0 } };
     })();
   }
 }

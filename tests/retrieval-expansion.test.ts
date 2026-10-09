@@ -57,6 +57,51 @@ test('repeated summaries do not fill a small pool before independent contrary ev
   } finally { await f.close(); }
 });
 
+test('a large pool does not replay dozens of summaries from the same evidence lineage', async () => {
+  const f = await fixture();
+  try {
+    const original = capture(f.store, 'Synthetic transit preference.'), exception = capture(f.store, 'Weekend transit must remain accessible.');
+    f.store.knowledge.commit(batch(Array.from({ length: 60 }, (_, index) => interpretation(original, `Transit preference interpretation ${index}.`))));
+    const found = f.store.search.query({ text: 'transit', policy: { ...retrievalPolicy, related: 1 } });
+    assert.ok(found.candidates.some(item => item.record.recordId === exception.recordId));
+    assert.ok(found.candidates.filter(item => item.lineage.some(ref => ref.recordId === original.recordId)).length <= 3,
+      'Ordinary ranking keeps representative hits and their original, rather than filling unused slots with copied summaries.');
+  } finally { await f.close(); }
+});
+
+test('lineage selection discloses omitted distinct facts and exact direct retrieval recovers them', async () => {
+  const f = await fixture();
+  try {
+    const original = capture(f.store, 'Observation document with several independent facts.');
+    const records = f.store.knowledge.commit(batch(Array.from({ length: 10 }, (_, index) => interpretation(original, `Observation distinct fact ${index}.`))));
+    f.db.prepare('INSERT INTO embedding_generation VALUES(?,?,?)').run('fixture', 'fake', 2);
+    f.store.search.storeVectors('fixture', f.store.search.embeddingInputs('fixture').map(item => ({ ...item, vector: [1, 0] })));
+    const query = { text: 'Observation', embedding: { generation: 'fixture', vector: [1, 0] } };
+    const found = f.store.search.query(query);
+    assert.equal(found.coverage.embedded, 11);
+    assert.equal(found.coverage.limited, true);
+    assert.equal(found.coverage.lineageFiltered, 8);
+    assert.equal(found.policy.maximumRepresentativesPerLineage, 2);
+    const omitted = records.filter(record => !found.candidates.some(item => item.record.recordId === record.recordId));
+    assert.ok(omitted.length > 0, 'Shared provenance does not make distinct facts interchangeable.');
+    const recovered = f.store.search.query({ ...query, directIds: omitted.map(record => record.recordId) });
+    assert.ok(omitted.every(record => recovered.guidance.some(item => item.record.revisionId === record.revisionId)));
+    assert.equal(f.store.knowledge.inspect(omitted[0]!.recordId)?.content.kind, 'statement');
+    const discovered = new Set<string>();
+    let cursor = 0;
+    const inspect = f.store.knowledge.inspect;
+    f.store.knowledge.inspect = () => { throw new Error('Connection paging must not hydrate canonical bodies.'); };
+    do {
+      const page = f.store.knowledge.connections(original.recordId, original.revisionId, cursor, 3)!;
+      assert.equal('content' in page.focus, false);
+      page.nodes.forEach(node => discovered.add(node!.recordId));
+      cursor = page.nextCursor ?? 0;
+    } while (cursor);
+    f.store.knowledge.inspect = inspect;
+    assert.ok(omitted.every(record => discovered.has(record.recordId)));
+  } finally { await f.close(); }
+});
+
 test('qualifications of a retrieved inference bypass a saturated ordinary relationship pool', async () => {
   const f = await fixture();
   try {

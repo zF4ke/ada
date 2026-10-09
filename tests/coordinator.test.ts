@@ -48,6 +48,41 @@ async function fixture(respond: (request: Invocation, signal?: AbortSignal) => P
 }
 const start = (goal: string): TaskCommand => ({ commandId: randomUUID(), kind: 'start', taskId: randomUUID(), goal, model: 'fixture' });
 
+test('paged memory inspection discovers omitted interpretations and retains their exposure', async () => {
+  let sourceId = '', cursor = 0, inspecting = false;
+  const discovered = new Set<string>();
+  const f = await fixture(async request => {
+    const context = JSON.parse(request.messages.at(-1)!.content as string);
+    const offer = context.knowledge?.knowledgeOffer as KnowledgeOffer | undefined;
+    if (offer) return response(request, [proposal('select_knowledge', { offerId: offer.id,
+      selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Inspect the original and its connections.' })),
+      exclusions: [], reviews: offer.changes.map(change => ({ sequence: change.sequence, disposition: 'irrelevant', reason: 'Preexisting fixture.' })), gaps: [] })]);
+    if (inspecting) {
+      const result = JSON.parse(String(request.messages.filter(message => message.role === 'tool').at(-1)!.content));
+      assert.ok(result.nodes.length <= 4);
+      for (const node of result.nodes) if (node.recordId !== sourceId) discovered.add(node.recordId);
+      if (result.nextCursor === null) return response(request, [proposal('finish_task', { summary: 'Inspected every connection page.', files: [], evidence: [] })]);
+      cursor = result.nextCursor;
+    }
+    inspecting = true;
+    return response(request, [proposal('inspect_knowledge', { recordId: sourceId, connectionsAfter: cursor, connectionLimit: 3 })]);
+  });
+  try {
+    const source = await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Observation document.' } });
+    sourceId = source.recordId;
+    const records = await f.persistence.knowledge('commit', { id: randomUUID(), causeId: randomUUID(), changes: Array.from({ length: 10 }, (_, index) => ({
+      recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+      content: { kind: 'statement' as const, mode: 'inference' as const, text: `Observation distinct fact ${index}.`, uncertainty: 'tentative' as const,
+        scope: { mode: 'unknown' as const, basis: 'inferred' as const, description: '', entities: [] } },
+      links: [{ role: 'derived_from' as const, recordId: source.recordId, revisionId: source.revisionId }] })) });
+    const command = start('Inspect Observation connections.'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.deepEqual(discovered, new Set(records.map(record => record.recordId)));
+    assert.deepEqual(f.faults, []);
+    assert.ok((await f.persistence.deletionPlan([records[9]!.recordId])).taskIds.includes(command.taskId), 'Connection exposure survives outside the ranked offer.');
+  } finally { await f.close(); }
+});
+
 test('idle maintenance receives completed tasks and authorizes only released completed work', async () => {
   const f = await fixture(async request => response(request, [proposal('finish_task', { summary: 'Finished', files: [], evidence: [] })]));
   try {

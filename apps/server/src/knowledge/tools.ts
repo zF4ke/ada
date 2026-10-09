@@ -20,8 +20,9 @@ export const knowledgeTools: ToolSchema[] = [
   { type: 'function', function: { name: 'search_knowledge', description: 'Request another knowledge offer for this task, preserving current selections as direct references. Candidate limits apply to one search, not total investigation. Call alone.', parameters: {
     type: 'object', additionalProperties: false, properties: { query: { type: 'string', maxLength: 64_000 }, directIds: { type: 'array', items: { type: 'string' } } }, required: ['query', 'directIds'],
   } } },
-  { type: 'function', function: { name: 'inspect_knowledge', description: 'Read an original or derived knowledge revision. Use an exact revision for evidence, or omit it for current understanding. Sources return exact UTF-16 passages with nextOffset. Supply start and optional end to read surrounding qualifications or continue; one read covers at most 64000 units. Call alone.', parameters: {
-    type: 'object', additionalProperties: false, properties: { recordId: { type: 'string' }, revisionId: { type: 'string' }, start: { type: 'integer', minimum: 0 }, end: { type: 'integer', minimum: 0 } }, required: ['recordId'],
+  { type: 'function', function: { name: 'inspect_knowledge', description: 'Read an original or derived revision, using exact revisionId for evidence. Sources return UTF-16 passages with nextOffset; start/end read up to 64000 units. To discover connected interpretations and evidence, supply connectionsAfter: 0 instead of passage offsets, then page with nextCursor. Connection pages retain exact revision identities. Call alone.', parameters: {
+    type: 'object', additionalProperties: false, properties: { recordId: { type: 'string' }, revisionId: { type: 'string' }, start: { type: 'integer', minimum: 0 }, end: { type: 'integer', minimum: 0 },
+      connectionsAfter: { type: 'integer', minimum: 0 }, connectionLimit: { type: 'integer', minimum: 1, maximum: 40 } }, required: ['recordId'],
   } } },
 ];
 export const contextToolNames = new Set(knowledgeTools.map(tool => tool.function.name));

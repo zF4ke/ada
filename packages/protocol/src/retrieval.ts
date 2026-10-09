@@ -3,7 +3,7 @@ export type IndexState = { generation: string; segments: number; indexed: number
   errors: { attemptId: string; error: string }[]; sources: { revisionId: string; error: string }[]; queryErrors: { inputHash: string; error: string }[] };
 
 export type RetrievalPolicy = { version: string; lexical: number; semantic: number; experiences: number; related: number; rankOffset: number;
-  expansion?: 'evidence' | 'relationships' | 'experiences' };
+  expansion?: 'evidence' | 'relationships' | 'experiences'; maximumRepresentativesPerLineage?: number };
 export type RetrievalQuery = { text: string; at?: string; taskId?: string; application?: string; directIds?: string[];
   semanticError?: string;
   embedding?: { generation: string; vector: number[]; vectors?: never } | { generation: string; vectors: number[][]; vector?: never }; policy?: RetrievalPolicy };
@@ -15,5 +15,5 @@ export type KnowledgeCandidate = {
 export type KnowledgePassage = { recordId: string; revisionId: string; start: number; end: number; text: string; totalLength: number; complete: boolean; offsetUnit: 'utf16' };
 export type KnowledgeCandidates = {
   memorySequence: number; policy: RetrievalPolicy; guidance: KnowledgeCandidate[]; candidates: KnowledgeCandidate[];
-  coverage: { lexicalVersion: string; lexicalSequence: number; eligible: number; embedded: number; generation: string | null; missingDirectIds: string[]; limited: boolean; semanticError?: string };
+  coverage: { lexicalVersion: string; lexicalSequence: number; eligible: number; embedded: number; generation: string | null; missingDirectIds: string[]; limited: boolean; semanticError?: string; lineageFiltered?: number };
 };

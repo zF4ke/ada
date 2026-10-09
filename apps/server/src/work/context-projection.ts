@@ -5,7 +5,10 @@ import { boundedModelToolResult } from '../knowledge/model-preview.ts';
 import { modelOutputReserve, type ModelContextLimits } from '../models/context-limits.ts';
 import { modelRepairPolicy } from '../models/repair-policy.ts';
 import { contextPressure } from './context.ts';
-import { omittedTaskReceipt, projectTaskHistory } from './history-projection.ts';
+import { omittedTaskReceipt, projectTaskHistory, taskHistoryPolicy } from './history-projection.ts';
+import { projectTaskKnowledge } from './knowledge-preview.ts';
+import { minimumKnowledgeContract } from './knowledge-contract.ts';
+import { estimatedTaskInputTokens } from './context-calibration.ts';
 
 type Request = { messages: ChatMessage[]; tools: ToolSchema[]; generation?: { maxOutputTokens?: number } };
 export type TaskContextPlan<T> = { compact: false; request: T } | { compact: true };
@@ -20,6 +23,8 @@ export function planTaskContext<T extends Request>(request: T, limits: ModelCont
     throw error;
   }
   if (options.allowCompaction && contextPressure(projected, options.pressureWindow ?? limits?.contextLength, [], modelOutputReserve(limits, request.generation?.maxOutputTokens), options.messageRatio)) return { compact: true };
+  const agedHistory = projected.messages.filter(message => message.role === 'assistant' && message.tool_calls?.length).length > taskHistoryPolicy.minimumGroupsForHandoff;
+  if (options.allowCompaction && agedHistory && options.preferredInputTokens && estimatedTaskInputTokens(projected, options.messageRatio) > options.preferredInputTokens) return { compact: true };
   return { compact: false, request: projected };
 }
 const policy = {
@@ -33,28 +38,10 @@ function payload(message: ChatMessage) {
   try { return object(JSON.parse(message.content)); } catch { return undefined; }
 }
 
-function knowledgeReferences(value: unknown) {
-  const references = new Map<string, Record<string, unknown>>();
-  function collect(item: unknown) {
-    if (Array.isArray(item)) { for (const child of item) collect(child); return; }
-    const record = object(item);
-    if (!record) return;
-    if (typeof record.recordId === 'string') {
-      const reference = { recordId: record.recordId, ...(typeof record.revisionId === 'string' ? { revisionId: record.revisionId } : {}) };
-      references.set(JSON.stringify(reference), reference);
-    }
-    for (const child of Object.values(record)) collect(child);
-  }
-  collect(value);
-  const knowledge = object(value);
-  return { omitted: true, references: [...references.values()],
-    activationId: object(knowledge?.activation)?.id, offerId: object(knowledge?.knowledgeOffer)?.id };
-}
-
 /** Keep native call groups and durable evidence exact; project only model-facing results. */
 export function fitTaskContext<T extends Request>(request: T, limits: ModelContextLimits | undefined, fraction = 1, messageRatio?: number,
   preferredInputTokens?: number): T {
-  request = projectTaskHistory(request);
+  request = projectTaskKnowledge(projectTaskHistory(request));
   const recoveringUnknownCapacity = !limits?.contextLength && !preferredInputTokens && fraction < 1;
   if (!limits?.contextLength && !preferredInputTokens && !recoveringUnknownCapacity) return request;
   const contextLength = limits?.contextLength ?? Number.POSITIVE_INFINITY;
@@ -84,7 +71,7 @@ export function fitTaskContext<T extends Request>(request: T, limits: ModelConte
     }
     // The coordinator appends its context last. Earlier user messages include the exact task goal.
     if (i === request.messages.length - 1 && message.role === 'user' && value.knowledge && value.clock) return { ...message, content: JSON.stringify({ ...value,
-      knowledge: knowledgeReferences(value.knowledge), previousMemoryInsights: undefined,
+      knowledge: minimumKnowledgeContract(value.knowledge), previousMemoryInsights: undefined,
       taskEvidenceOmitted: true, retrieval: 'search_knowledge and inspect_knowledge by the supplied exact revision references' }) };
     return message;
   });
@@ -100,7 +87,7 @@ export function fitTaskContext<T extends Request>(request: T, limits: ModelConte
     if (skeleton[i] !== message) {
       if (bytes(value) <= previewBudget) return message;
       try {
-        const projected = object(boundedModelToolResult('search_knowledge', { ...value, originalRequest: undefined }, previewBudget));
+        const projected = object(boundedModelToolResult('search_knowledge', { ...value, originalRequest: undefined }, previewBudget, { preserveEntries: true }));
         return { ...message, content: JSON.stringify({ ...projected, originalRequest: value.originalRequest }) };
       }
       catch (error) { if (!(error instanceof ModelError) || error.code !== 'input_limit') throw error; return skeleton[i]!; }

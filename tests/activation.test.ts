@@ -40,6 +40,20 @@ test('new raw observations remain retrievable without interrupting other task di
   } finally { await f.close(); }
 });
 
+test('dispatch freshness checks use references rather than rehydrating memory bodies and reranking retrieval', async () => {
+  const f = await fixture();
+  try {
+    const owner = source(f.store, 'Use the original totals for this report.');
+    const claim = start(f.store);
+    const activation = f.store.context.accept(claim.taskId, select(f.store.context.offer(claim.taskId, claim.revision, { directIds: [owner.recordId], text: 'report' })));
+    const inspect = f.store.knowledge.inspect, query = f.store.search.query;
+    f.store.knowledge.inspect = () => { throw new Error('Dispatch rehydrated an entire memory body.'); };
+    f.store.search.query = () => { throw new Error('Dispatch reranked memory retrieval.'); };
+    try { assert.doesNotThrow(() => f.store.context.assert(claim.taskId, activation.id)); }
+    finally { f.store.knowledge.inspect = inspect; f.store.search.query = query; }
+  } finally { await f.close(); }
+});
+
 test('revisions of selected observations still require review before dispatch', async () => {
   const f = await fixture();
   try {

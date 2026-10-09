@@ -29,6 +29,7 @@ import { screenToolNames } from './screen.ts';
 import { toolkitToolNames } from '../toolkit/tools.ts';
 import { selfChangeToolNames } from '../self-change/tools.ts';
 import { contextHistoryForModel, knowledgeForModel, knowledgeToolResultForModel } from '../knowledge/presentation.ts';
+import { taskKnowledgePolicy } from './knowledge-preview.ts';
 import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
 import { retryableFailure, modelRetryDelay, unclassifiedConnectionFailure, restartedInference, connectionRetryDelay, modelRetryPolicy } from '../models/retry.ts';
 import { waitForModelAttempt } from '../models/wait.ts';
@@ -405,7 +406,7 @@ export class WorkCoordinator extends EventEmitter {
     const tools = task.purpose === 'memory-review' ? offeredTools.filter(tool => memoryReviewAdapters.has(tool.function.name))
       : current ? taskToolCatalog(offeredTools, await this.persistence.work('discoveredTools', task.id)) : offeredTools;
     const capacity = await this.models.contextLimits?.(task.model);
-    const preferredInputTokens = task.purpose === 'memory-review' ? memoryReviewContextPolicy.preferredInputTokens : undefined;
+    const preferredInputTokens = task.purpose === 'memory-review' ? memoryReviewContextPolicy.preferredInputTokens : taskKnowledgePolicy.preferredInputTokens;
     const window = capacity?.contextLength ?? await this.models.contextWindow?.(task.model);
     const limits = capacity;
     const configuration = this.models.state?.().configuration;
@@ -572,7 +573,14 @@ export class WorkCoordinator extends EventEmitter {
           } else if (proposal.name === 'inspect_knowledge_processing') value = await this.persistence.knowledge('processing', proposal.arguments.after as number | undefined);
           else if (proposal.name === 'inspect_task_experience') value = await this.persistence.experience('inspect', proposal.arguments.taskId as string, proposal.arguments.after as number | undefined);
           else if (proposal.name === 'inspect_knowledge_evidence') value = await this.persistence.experience('evidence', proposal.arguments.recordId as string);
-          else value = await this.persistence.knowledge('inspectPassage', proposal.arguments.recordId as string, proposal.arguments.revisionId as string | undefined, proposal.arguments.start as number | undefined, proposal.arguments.end as number | undefined) ?? { unavailable: true };
+          else if (proposal.arguments.connectionsAfter !== undefined) {
+            if (proposal.arguments.start !== undefined || proposal.arguments.end !== undefined) throw new Error('Inspect connections separately from passage offsets.');
+            value = await this.persistence.knowledge('connections', proposal.arguments.recordId as string, proposal.arguments.revisionId as string | undefined,
+              proposal.arguments.connectionsAfter as number, proposal.arguments.connectionLimit as number | undefined) ?? { unavailable: true };
+          } else {
+            if (proposal.arguments.connectionLimit !== undefined) throw new Error('connectionLimit requires connectionsAfter.');
+            value = await this.persistence.knowledge('inspectPassage', proposal.arguments.recordId as string, proposal.arguments.revisionId as string | undefined, proposal.arguments.start as number | undefined, proposal.arguments.end as number | undefined) ?? { unavailable: true };
+          }
           await this.persistence.context('expose', claim, value);
         } catch (error) {
           value = { error: persistenceDetail(error, 'Knowledge lookup failed.') };
@@ -583,7 +591,7 @@ export class WorkCoordinator extends EventEmitter {
       }
       const key = `tool:${state.modelAttemptId}:${proposal.id}`;
       let attempt = await this.persistence.work('operation', task.id, key);
-      const activation = await this.persistence.context('current', task.id);
+      const activation = await this.persistence.context('currentReference', task.id);
       // Recorded outcomes remain evidence even when new dispatch needs fresh context.
       if (!attempt || attempt.outcome === 'pending') try {
         if (!activation) throw new Error('context_stale');

@@ -27,8 +27,11 @@ const conflict = (message: string): never => { throw new CommandError('context_s
 
 /** Commits selected evidence and change review together; checks them again at dispatch. */
 export class KnowledgeContext {
-  constructor(private readonly db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'inspect' | 'inspectPassage' | 'lineage' | 'commit'>,
-    private readonly search: Pick<KnowledgeSearch, 'query'>, private readonly work: Pick<WorkStore, 'task' | 'rebaseProgress' | 'attempt' | 'markSent' | 'observe'>) {}
+  constructor(private readonly db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'inspect' | 'reference' | 'inspectPassage' | 'lineage' | 'commit'>,
+    private readonly search: Pick<KnowledgeSearch, 'query' | 'references'>, private readonly work: Pick<WorkStore, 'task' | 'rebaseProgress' | 'attempt' | 'markSent' | 'observe'>) {}
+  currentReference(taskId: string) {
+    return this.db.prepare('SELECT activation_id AS id FROM active_knowledge WHERE task_id=?').get(taskId) as { id: string } | undefined;
+  }
   private reviewSeedMatcher(taskId: string) {
     const row = this.db.prepare('SELECT seeds FROM memory_review_job WHERE task_id=?').get(taskId) as { seeds: string } | undefined;
     const seeds = new Set<string>((row ? JSON.parse(row.seeds) as { recordId: string }[] : []).map(seed => seed.recordId));
@@ -118,9 +121,9 @@ export class KnowledgeContext {
     const { inspectionExposure: _exposure, ...offer } = JSON.parse(stored.value) as KnowledgeOffer & { inspectionExposure?: unknown };
     if (!offer.candidates) return conflict('This context offer was erased.');
     for (const record of [...[...offer.candidates.guidance, ...offer.candidates.candidates].map(item => item.record), ...(offer.previous?.records ?? []), ...(offer.previous?.evidence ?? [])]) {
-      if (!this.knowledge.inspect(record.recordId, record.revisionId)) return conflict('An offered source is no longer accessible.');
+      if (!this.knowledge.reference(record.recordId, record.revisionId)) return conflict('An offered source is no longer accessible.');
     }
-    if (offer.source && !this.knowledge.inspect(offer.source.recordId, offer.source.revisionId)) return conflict('The original request is no longer accessible.');
+    if (offer.source && !this.knowledge.reference(offer.source.recordId, offer.source.revisionId)) return conflict('The original request is no longer accessible.');
     return offer;
   }
   expose(claim: TaskClaim, value: unknown) {
@@ -132,7 +135,7 @@ export class KnowledgeContext {
       const records = new Map<string, { recordId: string; revisionId?: string }>(), tasks = new Set<string>();
       const record = (recordId: unknown, revisionId?: unknown) => {
         if (typeof recordId !== 'string' || revisionId !== undefined && typeof revisionId !== 'string') return;
-        const inspected = this.knowledge.inspect(recordId, revisionId);
+        const inspected = this.knowledge.reference(recordId, revisionId);
         if (inspected) records.set(`${inspected.recordId}:${revisionId ?? ''}`, { recordId: inspected.recordId,
           ...(typeof revisionId === 'string' ? { revisionId: inspected.revisionId } : {}) });
       };
@@ -181,9 +184,9 @@ export class KnowledgeContext {
       const available = new Map([...offer.candidates.guidance, ...offer.candidates.candidates].map(candidate => [candidate.record.recordId, candidate]));
       const selected = new Set(decision.selections.map(item => item.recordId)), excluded = new Set(decision.exclusions.map(item => item.recordId));
       if (selected.size !== decision.selections.length || excluded.size !== decision.exclusions.length || [...selected].some(id => excluded.has(id))) conflict('Each knowledge record needs one selection decision.');
-      const eligible = new Set([...this.search.query({ text: '', taskId: task.id, directIds: [...selected] }).guidance].map(item => item.record.recordId));
+      const eligible = new Set(this.search.references(task.id, [...selected]).filter(item => item.reasons.includes('direct')).map(item => item.record.recordId));
       for (const item of decision.selections) {
-        const candidate = available.get(item.recordId), current = this.knowledge.inspect(item.recordId);
+        const candidate = available.get(item.recordId), current = this.knowledge.reference(item.recordId);
         if (!candidate || candidate.record.revisionId !== item.revisionId || current?.revisionId !== item.revisionId || !eligible.has(item.recordId)) conflict('Selected knowledge changed or is unavailable.');
         if (current?.needsReview) conflict(`Record ${item.recordId} needs processing review and cannot be actionable context yet. Use inspect_knowledge_processing and inspect its original evidence. Exclude this stale interpretation, select its current original sources, then use revise_knowledge with the exact processing reviews to repair it.`);
       }
@@ -241,23 +244,26 @@ export class KnowledgeContext {
     return row ? this.inspect(row.id) : undefined;
   }
   assert(taskId: string, id: string) {
-    const activation = this.current(taskId), task = this.work.task(taskId);
-    if (!activation || activation.id !== id || !activation.ready || !task || this.work.rebaseProgress(taskId, activation.taskRevision) !== task.revision) return conflict('Knowledge context is unavailable or task intent changed.');
+    const row = this.db.prepare(`SELECT a.activation_id AS id,a.task_revision AS taskRevision,a.reviewed_sequence AS reviewedSequence,a.decision
+      FROM active_knowledge active JOIN knowledge_activation a ON a.activation_id=active.activation_id WHERE active.task_id=?`).get(taskId) as
+      { id: string; taskRevision: number; reviewedSequence: number; decision: string } | undefined;
+    const activation = row ? { ...row, decision: JSON.parse(row.decision) as KnowledgeDecision } : undefined, task = this.work.task(taskId);
+    if (!activation || activation.id !== id || !task || this.work.rebaseProgress(taskId, activation.taskRevision) !== task.revision) return conflict('Knowledge context is unavailable or task intent changed.');
     const pending = this.db.prepare("SELECT 1 FROM knowledge_delivery WHERE task_id=? AND (change_sequence>? OR state='pending') LIMIT 1").get(taskId, activation.reviewedSequence);
     if (pending) conflict('New knowledge requires relevance review before this action.');
-    const current = this.search.query({ text: '', taskId, directIds: activation.records.map(record => record.recordId) });
+    const current = this.search.references(taskId, activation.decision.selections.map(record => record.recordId));
     const offer = this.offered(activation.decision.offerId);
     const reviewed = new Map([...offer.candidates.guidance, ...offer.candidates.candidates].map(item => [item.record.recordId, item.record.revisionId]));
-    const selected = new Set(activation.records.map(record => record.recordId));
+    const selected = new Set(activation.decision.selections.map(record => record.recordId));
     const decided = new Set([...selected, ...activation.decision.exclusions.map(item => item.recordId)]);
-    for (const item of [...current.guidance, ...current.candidates]) {
+    for (const item of current) {
       if ((item.reasons.includes('instruction') || item.requiredBy.some(id => selected.has(id))) &&
         (!decided.has(item.record.recordId) || reviewed.get(item.record.recordId) !== item.record.revisionId)) {
         conflict('Newly applicable guidance requires context review before dispatch.');
       }
     }
-    const eligible = new Map([...current.guidance, ...current.candidates].map(item => [item.record.recordId, item.record]));
-    for (const record of activation.records) {
+    const eligible = new Map(current.map(item => [item.record.recordId, item.record]));
+    for (const record of activation.decision.selections) {
       const next = eligible.get(record.recordId);
       if (!next || next.revisionId !== record.revisionId || next.needsReview) conflict('Selected evidence changed before dispatch.');
     }

@@ -4,6 +4,7 @@ import { CommandError, type InputCommand } from '../../../../packages/protocol/s
 import type { InputKnowledge, KnowledgeBatch, KnowledgeContent, KnowledgeLink, KnowledgeRevision, SourceContent, KnowledgeNeighborhood } from '../../../../packages/protocol/src/knowledge.ts';
 import { knowledgeLabel } from '../../../../packages/protocol/src/knowledge.ts';
 import { validateKnowledge, validateSource, type KnowledgeReviewDecision } from './content.ts';
+import { knowledgeConnections } from './connections.ts';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 function canonical(value: unknown): string {
@@ -20,7 +21,33 @@ export type SourceCapture = { id: string; causeId: string; source: SourceContent
 /** Owns canonical knowledge, evidence checks, revision conflicts, and change obligations. */
 export class KnowledgeStore {
   constructor(private readonly db: Database.Database) {}
+  connections(recordId: string, revisionId?: string, after = 0, limit = 6) {
+    return this.db.transaction(() => knowledgeConnections(this.db, this, recordId, revisionId, after, limit))();
+  }
   private syncAvailable() { return Boolean(this.db.prepare("SELECT 1 FROM sqlite_schema WHERE name='knowledge_sync_tombstone'").get()); }
+  private accessible(revisionId: string) {
+    return !this.db.prepare(`WITH RECURSIVE dependencies(revision_id) AS (
+      SELECT ? UNION SELECT coalesce(l.target_revision_id,k.current_revision_id)
+        FROM dependencies d JOIN knowledge_link l ON l.owner_revision_id=d.revision_id
+        JOIN knowledge_record k ON k.record_id=l.target_record_id
+    ) SELECT 1 FROM dependencies d LEFT JOIN knowledge_revision r USING(revision_id)
+      LEFT JOIN knowledge_record k USING(record_id) LEFT JOIN payload p ON p.payload_id=r.content_payload_id
+      WHERE r.revision_id IS NULL OR k.deleted_at IS NOT NULL OR p.payload_id IS NULL OR p.deleted_at IS NOT NULL LIMIT 1`).get(revisionId);
+  }
+  private requiresReview(recordId: string, revisionId: string) {
+    return Boolean(this.db.prepare("SELECT 1 FROM knowledge_review WHERE record_id=? AND revision_id=? AND reason='evidence-changed' AND state<>'complete' LIMIT 1").get(recordId, revisionId))
+      || this.syncAvailable() && Boolean(this.db.prepare('SELECT 1 FROM knowledge_sync_conflict WHERE record_id=?').get(recordId));
+  }
+  /** Validate exact identities and dependency accessibility without reading content or links. */
+  reference(recordId: string, revisionId?: string) {
+    const row = this.db.prepare(`SELECT k.kind,k.current_revision_id AS currentId,r.record_id AS recordId,r.revision_id AS revisionId,r.status
+      FROM knowledge_record k JOIN knowledge_revision r ON r.record_id=k.record_id JOIN payload p ON p.payload_id=r.content_payload_id
+      WHERE k.record_id=? AND r.revision_id=coalesce(?,k.current_revision_id) AND k.deleted_at IS NULL AND p.deleted_at IS NULL`).get(recordId, revisionId ?? null) as
+      { kind: KnowledgeRevision['kind']; currentId: string; recordId: string; revisionId: string; status: KnowledgeRevision['status'] } | undefined;
+    if (!row || !this.accessible(row.revisionId)) return undefined;
+    const { currentId, ...reference } = row;
+    return { ...reference, current: currentId === row.revisionId, needsReview: this.requiresReview(row.recordId, row.revisionId) };
+  }
   erasedRecords() { return (this.db.prepare(`SELECT record_id AS id FROM knowledge_erasure ${this.syncAvailable() ? 'UNION SELECT record_id FROM knowledge_sync_tombstone' : ''}`).all() as { id: string }[]).map(row => row.id); }
   input(commandId: string): InputKnowledge | undefined {
     return this.db.transaction(() => {
@@ -46,14 +73,7 @@ export class KnowledgeStore {
     if (!row) return undefined;
     // Inspect only this revision's dependencies. Scanning every inaccessible
     // revision here made indexing N independent sources repeat a corpus scan N times.
-    const inaccessible = this.db.prepare(`WITH RECURSIVE dependencies(revision_id) AS (
-      SELECT ? UNION SELECT coalesce(l.target_revision_id,k.current_revision_id)
-        FROM dependencies d JOIN knowledge_link l ON l.owner_revision_id=d.revision_id
-        JOIN knowledge_record k ON k.record_id=l.target_record_id
-    ) SELECT 1 FROM dependencies d LEFT JOIN knowledge_revision r USING(revision_id)
-      LEFT JOIN knowledge_record k USING(record_id) LEFT JOIN payload p ON p.payload_id=r.content_payload_id
-      WHERE r.revision_id IS NULL OR k.deleted_at IS NOT NULL OR p.payload_id IS NULL OR p.deleted_at IS NOT NULL LIMIT 1`).get(row.revisionId);
-    if (inaccessible) return undefined;
+    if (!this.accessible(row.revisionId)) return undefined;
     const { currentId, body, attributes, ...record } = row;
     const links = this.db.prepare(`SELECT target_record_id AS recordId,target_revision_id AS revisionId,role,
       span_start AS start,span_end AS end,span_quote AS quote FROM knowledge_link WHERE owner_revision_id=? ORDER BY ordinal`).all(row.revisionId) as
@@ -63,7 +83,7 @@ export class KnowledgeStore {
       links: links.map(link => ({ recordId: link.recordId, ...(link.revisionId ? { revisionId: link.revisionId } : {}), role: link.role,
         ...(link.start !== null ? { span: { start: link.start, end: link.end!, quote: link.quote! } } : {}) })),
       // Intake processing does not make an original source stale or grant it authority.
-      needsReview: Boolean(this.db.prepare("SELECT 1 FROM knowledge_review WHERE record_id=? AND revision_id=? AND reason='evidence-changed' AND state<>'complete' LIMIT 1").get(row.recordId, row.revisionId)) || this.syncAvailable() && Boolean(this.db.prepare('SELECT 1 FROM knowledge_sync_conflict WHERE record_id=?').get(row.recordId)) };
+      needsReview: this.requiresReview(row.recordId, row.revisionId) };
   }
   history(recordId: string) {
     return (this.db.prepare('SELECT revision_id AS id FROM knowledge_revision WHERE record_id=? ORDER BY revision_number').all(recordId) as { id: string }[])
@@ -448,12 +468,15 @@ export class KnowledgeStore {
     return context;
   }
   lineage(recordId: string, revisionId?: string) {
-    const record = this.inspect(recordId, revisionId); if (!record) return [];
+    return this.lineageReferences(recordId, revisionId).map(ref => this.inspect(ref.recordId, ref.revisionId)!).filter(Boolean);
+  }
+  lineageReferences(recordId: string, revisionId?: string) {
+    const record = this.reference(recordId, revisionId); if (!record) return [];
     return (this.db.prepare(`WITH RECURSIVE evidence(id) AS (
       SELECT ? UNION SELECT l.target_revision_id FROM knowledge_link l JOIN evidence e ON l.owner_revision_id=e.id WHERE l.role='derived_from'
     ) SELECT DISTINCT r.record_id AS recordId,r.revision_id AS revisionId FROM evidence e JOIN knowledge_revision r ON r.revision_id=e.id
       JOIN knowledge_record k ON k.record_id=r.record_id WHERE k.kind='source' AND k.deleted_at IS NULL`).all(record.revisionId) as { recordId: string; revisionId: string }[])
-      .map(ref => this.inspect(ref.recordId, ref.revisionId)!);
+      .filter(ref => Boolean(this.reference(ref.recordId, ref.revisionId)));
   }
   processing(after = 0, limit = 40) {
     if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) invalid('Invalid processing page.');

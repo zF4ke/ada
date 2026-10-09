@@ -66,7 +66,7 @@ test('task projection preserves small contexts and bounds oversized initial know
   assert.deepEqual(preview.originalRequest, { text: 'The precise owner constraint.', attachments: [{ recordId: 'image', revisionId: 'image-revision', mediaType: 'image/png' }] });
   assert.equal(preview.knowledge.activation.records[0].recordId, 'record');
   assert.equal(preview.knowledge.activation.records[0].revisionId, 'revision');
-  assert.ok(preview.toolResultPreview);
+  assert.ok(preview.toolResultPreview || preview.knowledge.toolResultPreview);
   assert.ok(Buffer.byteLength(JSON.stringify(projected)) <= conversationInputBytes(32768, 2048));
 });
 
