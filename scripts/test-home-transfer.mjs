@@ -4,7 +4,9 @@ import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
+import { requireDesktopEntry } from './desktop-preflight.mjs';
 
+if (!process.env.ADA_TEST_PACKAGE) await requireDesktopEntry();
 const root = await mkdtemp(join(tmpdir(), 'Ada home native '));
 const old = join(root, 'old'), next = join(root, 'new'), output = join(root, 'transfer');
 for (const data of [old, next, output]) await mkdir(data);

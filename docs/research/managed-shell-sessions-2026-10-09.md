@@ -14,6 +14,10 @@ The initial `exec_command` operation remains unreleased in Ada's journal while i
 
 Terminal observations run independently of the current model worker. They retain the full captured result, settle the launch and wake resource waiters. Stop, Pause, steering and runtime suspension cancel sessions across worker claims. Task completion requires settled sessions and observed evidence. An owner can answer a waiting question while a recognized live session remains owned; an uncertain job does not receive that exception.
 
+Progress now separates running tools from completed milestones. A yielded command remains active until its owned job releases, even after it leaves the recent-operation window. Current activity appears before older narratives. Pausing or stopping removes its active presentation, and accepting a runtime update is described as a request rather than proof of deployment. Progress projection and its labels live in separate modules.
+
+History projection retains running and uncertain session receipts during ordinary aging. If actual context pressure requires dropping a large output body, its exact session ID, state and unreleased status remain in the shortened receipt. The full output stays retrievable from the operation journal.
+
 Restart converts live launch receipts into uncertain effects. A named-job probe can establish that ownership has ended, but cannot establish unobserved command success or undo external effects. Confirmed release is recorded as interrupted failure, with an instruction to inspect evidence before repeating the command. The harness does not automatically relaunch it.
 
 The combined regression run passed 798 of 799 tests. Its only failure was the physical desktop input fixture rejecting input because a key or mouse modifier was held. The managed file/process, store ownership and coordinator checks passed. A later focused run also covered the owner-answer exception and final Codex argument names. This does not claim the physical input check passed.

@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { requireDesktopEntry } from './desktop-preflight.mjs';
 
+await requireDesktopEntry();
 const directory = await mkdtemp(join(tmpdir(), 'Ada attachment UI '));
 const instanceId = randomUUID(), token = randomBytes(32).toString('hex'), messages = [];
 const server = createServer(async (request, response) => {

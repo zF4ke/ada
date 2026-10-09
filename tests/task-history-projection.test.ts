@@ -67,3 +67,23 @@ test('the recent history working set yields to a smaller actual model input budg
   assert.equal(projected.messages[0], request.messages[0]);
   assert.ok(projected.messages.filter(message => message.role === 'assistant').every(message => request.messages.includes(message)));
 });
+
+for (const state of ['running', 'uncertain']) test(`an aged ${state} shell retains its exact control handle while terminal receipts can be pruned`, () => {
+  const request = history(40);
+  request.messages[1]!.tool_calls![0]!.function.name = 'exec_command';
+  const live = request.messages[2]!;
+  const session = { id: 'owned-session', state };
+  live.content = JSON.stringify({ operationId: 'live-operation', outcome: 'succeeded', result: { session, released: false, hasMoreOutput: true, stdout: 'live output'.repeat(600) } });
+  const projected = fitTaskContext(request, { contextLength: 1048576 });
+  assert.equal(projected.messages[2], live);
+  assert.deepEqual(JSON.parse(projected.messages[2]!.content as string).result.session, session);
+  assert.equal(JSON.parse(projected.messages[4]!.content as string).resultOmitted, true);
+  const large = { ...request, messages: request.messages.map(message => message === live ? { ...live,
+    content: JSON.stringify({ operationId: 'live-operation', outcome: 'succeeded', result: { session, released: false, hasMoreOutput: true, stdout: 'x'.repeat(100000) } }) } : message) };
+  const smaller = fitTaskContext(large, { contextLength: 32768 });
+  const receipt = JSON.parse(smaller.messages[2]!.content as string);
+  assert.equal(receipt.resultOmitted, true);
+  assert.deepEqual(receipt.result.session, session);
+  assert.equal(receipt.result.released, false);
+  assert.equal(receipt.result.hasMoreOutput, true);
+});

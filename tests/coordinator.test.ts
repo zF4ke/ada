@@ -635,12 +635,38 @@ test('a blocked child wakes its waiting parent without claiming successful compl
   } finally { releaseChild(); await f.close(); }
 });
 
+test('native discovery loads exact current schemas on the next turn without exposing unrelated families', { timeout: 15000 }, async () => {
+  let phase = 0;
+  const f = await fixture(async request => {
+    const offered = request.tools!.map(tool => tool.function.name);
+    if (phase++ === 0) {
+      assert.ok(offered.includes('discover_tools')); assert.ok(!offered.includes('browser_open'));
+      const arguments_ = { names: ['browser_open', 'browser_observe'] };
+      const schema = request.tools!.find(tool => tool.function.name === 'discover_tools')!;
+      assert.equal(new Ajv({ strict: false }).compile(schema.function.parameters)(arguments_), true);
+      return response(request, [proposal('discover_tools', arguments_)]);
+    }
+    assert.ok(offered.includes('browser_open') && offered.includes('browser_observe'));
+    assert.ok(!offered.includes('browser_upload') && !offered.includes('prepare_self_change'));
+    const receipt = lastTool(request)!;
+    assert.deepEqual(receipt.result.loaded, ['browser_observe', 'browser_open']);
+    return response(request, [proposal('finish_task', { summary: 'Discovered the needed schemas.', files: [], evidence: [receipt.operationId] })]);
+  });
+  try {
+    const command = start('Discover tools without executing a browser.'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.deepEqual(await f.persistence.work('discoveredTools', command.taskId), ['browser_observe', 'browser_open']);
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
 test('task pipeline writes an actual artifact, reads it, and finishes with observed evidence', { timeout: 15000 }, async () => {
   let calls = 0;
   const f = await fixture(async request => {
     calls++;
-    assert.ok(request.tools?.some(tool => tool.function.name === 'prepare_self_change'));
-    assert.ok(request.tools?.some(tool => tool.function.name === 'register_toolkit'));
+    assert.ok(request.tools?.some(tool => tool.function.name === 'discover_tools'));
+    assert.ok(!request.tools?.some(tool => tool.function.name === 'prepare_self_change'));
+    assert.ok(!request.tools?.some(tool => tool.function.name === 'register_toolkit'));
     const previous = lastTool(request);
     if (!previous) return response(request, [proposal('write_file', { path: 'report.txt', text: 'Verified report\n', expectedHash: null })]);
     if (previous.result.text === undefined) return response(request, [proposal('read_file', { path: 'report.txt' })]);

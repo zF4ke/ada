@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { devicesExample } from './devices-example.mjs';
+import { requireDesktopEntry } from './desktop-preflight.mjs';
 
+if (!process.env.ADA_TEST_PACKAGE) await requireDesktopEntry();
 const directory = await mkdtemp(join(tmpdir(), 'Ada manager launch '));
 await writeFile(join(directory, 'installation.json'), JSON.stringify({ version: 1, components: { client: true, server: true }, startup: { clientAtLogin: false, serverAtLogin: false }, serverPaused: true }));
 const packaged = process.env.ADA_TEST_PACKAGE;

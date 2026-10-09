@@ -14,6 +14,9 @@ import { toolkitTools } from '../toolkit/tools.ts';
 import { readTaskHistory, type HistoryQuery } from './history.ts';
 import { taskActiveTime } from './presentation.ts';
 import { liveShellEffect, liveShellEffectSql } from './shell-effect.ts';
+import { projectTaskProgress, taskProgressPolicy, type ProgressAttempt } from './task-progress.ts';
+import { registeredDeferredTools, resolveToolDiscovery } from './tool-catalog.ts';
+import { discoveredToolNames } from './tool-discovery-store.ts';
 import type { Task, TaskClaim, TaskCommand, TaskEvent, WorkSnapshot, OperationRequest, WorkAttempt, AttemptObservation, Resource } from '../../../../packages/protocol/src/work.ts';
 
 const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -397,63 +400,35 @@ export class WorkStore {
   attempts(taskId: string): WorkAttempt[] {
     return (this.db.prepare('SELECT a.attempt_id AS id FROM operation_attempt a JOIN operation o USING(operation_id) WHERE o.task_id=? ORDER BY a.admitted_at,a.attempt_number').all(taskId) as { id: string }[]).map(row => this.attempt(row.id)!);
   }
+  discoveredTools(taskId: string) { this.requireTask(taskId); return discoveredToolNames(this.db, taskId); }
+  discoverTools(claim: TaskClaim, attemptId: string) {
+    return this.db.transaction(() => {
+      const task = this.current(claim), attempt = this.attempt(attemptId) ?? conflict('Unknown discovery attempt.');
+      if (task.purpose === 'memory-review' || attempt.adapter !== 'discover_tools' || attempt.taskId !== task.id) invalid('Tool discovery is unavailable for this task.');
+      if (attempt.outcome === 'succeeded' && attempt.released) return attempt;
+      this.markSent(claim, attemptId);
+      const result = resolveToolDiscovery(attempt.request, registeredDeferredTools());
+      return this.observe({ id: randomUUID(), attemptId, outcome: 'succeeded', released: true, result });
+    })();
+  }
   history(taskId: string, query: HistoryQuery = {}) { this.requireTask(taskId); return readTaskHistory(this.db, taskId, query, id => this.attempt(id)); }
   progress(taskId: string): import('../../../../packages/protocol/src/work.ts').TaskProgress {
     const task = this.requireTask(taskId);
-    const rows = this.db.prepare(`SELECT o.adapter,a.outcome,a.admitted_at AS at,a.retry_at AS retryAt,
+    const rows = this.db.prepare(`SELECT o.adapter,a.outcome,a.admitted_at AS at,a.retry_at AS retryAt,a.released,a.sent_at AS sentAt,
+        ${liveShellEffectSql} AS liveShell,
         CASE WHEN o.adapter='model' THEN json_extract(a.result,'$.text') WHEN o.adapter='report_task_progress' THEN json_extract(o.request,'$.text') ELSE null END AS text
       FROM operation o JOIN operation_attempt a USING(operation_id)
-      WHERE o.task_id=? AND o.adapter IN ('model','prepare_self_change','evaluate_self_change',
-        'stage_self_change','request_runtime_change','finish_task','ask_owner','delegate_task',
-        'write_file','edit_file','screen_observe','inspect_image','report_task_progress')
+      WHERE o.task_id=?
       AND a.attempt_number=(SELECT max(attempt_number) FROM operation_attempt WHERE operation_id=o.operation_id)
-      ORDER BY o.rowid DESC LIMIT 80`).all(taskId) as { adapter: string; outcome: string; at: string; retryAt: string | null; text: string | null }[];
-    const labels: Record<string, string> = {
-      prepare_self_change: 'Prepared an app change', evaluate_self_change: 'Checked the app change',
-      stage_self_change: 'Packaged the app change', request_runtime_change: 'Applied the app change',
-      finish_task: 'Finished the task', ask_owner: 'Asked for your input', delegate_task: 'Started a subtask',
-      write_file: 'Edited a file', edit_file: 'Edited a file', apply_patch: 'Patched files', exec_command: 'Ran a command', write_stdin: 'Checked command output', screen_observe: 'Inspected the shared screen', inspect_image: 'Inspected an image',
-    };
-    const items: import('../../../../packages/protocol/src/work.ts').TaskProgress = [], narratives: string[] = [];
-    const hasMilestones = rows.some(row => row.outcome === 'succeeded' && Boolean(labels[row.adapter]));
-    const latestModel = rows.find(row => row.adapter === 'model');
-    const continuing = task.intent === 'run' && (task.status === 'ready' || task.status === 'running');
-    let milestones = 0;
-    const words = (value: string) => new Set(value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
-    for (const row of rows) {
-      if (items.length === 6) break;
-      if (row.adapter === 'report_task_progress' && row.outcome === 'succeeded' && row.text) {
-        items.push({ at: row.at, text: row.text, state: 'done', message: true }); continue;
-      }
-      if (row.adapter !== 'model') {
-        if (row.outcome !== 'succeeded' || milestones === 5) continue;
-        const label = labels[row.adapter];
-        if (!label) continue;
-        if (items.some(item => item.text === label)) continue;
-        items.push({ at: row.at, text: label, state: 'done' }); milestones++;
-        continue;
-      }
-      if (row === latestModel && continuing && row.outcome === 'pending' && items.length === 0) { items.push({ at: row.at, text: 'Thinking', state: 'active' }); continue; }
-      if (row === latestModel && continuing && row.outcome === 'failed' && row.retryAt && items.length === 0) { items.push({ at: row.at, text: 'Retrying after a model error', state: 'retrying' }); continue; }
-      if (row.outcome !== 'succeeded' || task.status === 'completed' || narratives.length === (hasMilestones ? 1 : 4)) continue;
-      const text = row.text?.trim().replace(/\s+/g, ' ');
-      if (!text) continue;
-      const candidate = words(text);
-      if (narratives.some(previous => {
-        const seen = words(previous), shared = [...candidate].filter(word => seen.has(word)).length;
-        return shared / Math.max(1, Math.min(candidate.size, seen.size)) > .65;
-      })) continue;
-      narratives.push(text);
-      items.push({ at: row.at, text: text.slice(0, 280), state: 'done' });
-    }
+      AND (o.rowid IN (SELECT rowid FROM operation WHERE task_id=? ORDER BY rowid DESC LIMIT ?)
+        OR (a.released=0 AND ((a.outcome='pending' AND a.sent_at IS NOT NULL) OR ${liveShellEffectSql})))
+      ORDER BY o.rowid DESC`).all(taskId, taskId, taskProgressPolicy.recentAttempts) as ProgressAttempt[];
     // Interim answers are retained messages, not transient recent-progress summaries.
     const messages = this.db.prepare(`SELECT a.admitted_at AS at,json_extract(o.request,'$.text') AS text
       FROM operation o JOIN operation_attempt a USING(operation_id)
       WHERE o.task_id=? AND o.adapter='report_task_progress' AND a.outcome='succeeded'
-      ORDER BY o.rowid DESC LIMIT 50`).all(taskId) as { at: string; text: string }[];
-    for (const message of messages) if (!items.some(item => item.message && item.at === message.at && item.text === message.text))
-      items.push({ ...message, state: 'done', message: true });
-    return items.sort((a, b) => b.at.localeCompare(a.at));
+      ORDER BY o.rowid DESC LIMIT ?`).all(taskId, taskProgressPolicy.retainedMessages) as { at: string; text: string }[];
+    return projectTaskProgress(task, rows, messages);
   }
   contextUsage(taskId: string) {
     return this.db.prepare(`SELECT length(CAST(o.request AS BLOB)) AS bytes,json_extract(a.result,'$.usage.inputTokens') AS tokens,

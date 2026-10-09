@@ -21,6 +21,11 @@ test('native edits preserve untouched bytes, reject ambiguous anchors and stale 
     assert.equal((await files.read('code.ts')).hash, updated.hash);
     const cancelled = new AbortController(); cancelled.abort();
     await assert.rejects(() => files.edit('code.ts', 'const first = 1;', 'changed', cancelled.signal));
+    await writeFile(join(directory, 'bom.ts'), '\uFEFFconst first = 1;\r\nconst second = 2;\r\n');
+    const bom = await files.read('bom.ts');
+    const editedBom = await files.edit('bom.ts', 'const second = 2;', 'const second = 3;', signal, bom.hash);
+    assert.equal(await readFile(join(directory, 'bom.ts'), 'utf8'), '\uFEFFconst first = 1;\r\nconst second = 3;\r\n');
+    assert.equal(await files.verify(editedBom), true);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 

@@ -12,12 +12,23 @@ export const taskHistoryPolicy = {
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 const object = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 
+function unsettledSession(value: Record<string, unknown>) {
+  const result = object(value.result), session = object(result?.session);
+  return result?.released === false && typeof session?.id === 'string' && session.id.length <= taskHistoryPolicy.maximumReceiptStringCharacters
+    && (session.state === 'running' || session.state === 'uncertain') ? { id: session.id, state: session.state } : undefined;
+}
+
 export function omittedTaskReceipt(value: Record<string, unknown>) {
   if (typeof value.operationId !== 'string') return undefined;
   const result = object(value.result), summary: Record<string, unknown> = {};
   for (const key of ['path', 'hash', 'bytes', 'exitCode', 'truncated']) {
     const item = result?.[key];
     if (typeof item === 'number' || typeof item === 'boolean' || typeof item === 'string' && item.length <= taskHistoryPolicy.maximumReceiptStringCharacters) summary[key] = item;
+  }
+  const session = unsettledSession(value);
+  if (session) {
+    summary.session = session; summary.released = false;
+    if (typeof result?.hasMoreOutput === 'boolean') summary.hasMoreOutput = result.hasMoreOutput;
   }
   return { operationId: value.operationId, outcome: value.outcome, result: summary, resultOmitted: true,
     originalBytes: bytes(value), retrieval: { tool: 'read_task_history', operationId: value.operationId, offset: 0 } };
@@ -43,7 +54,7 @@ export function projectTaskHistory<T extends { messages: ChatMessage[]; tools: T
     if (!group || group.name === 'self_change_contract') continue;
     let value: Record<string, unknown> | undefined;
     try { value = object(JSON.parse(message.content)); } catch { continue; }
-    if (!value || value.outcome !== 'succeeded' || value.resultOmitted) continue;
+    if (!value || value.outcome !== 'succeeded' || value.resultOmitted || unsettledSession(value)) continue;
     const receipt = omittedTaskReceipt(value);
     if (!receipt) continue;
     const originalBytes = bytes(message);

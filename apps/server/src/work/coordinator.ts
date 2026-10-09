@@ -38,6 +38,7 @@ import { memoryReviewContextPolicy } from '../models/context-budget.ts';
 import { candidateCleanupPolicy } from '../self-change/cleanup.ts';
 import { liveShellEffect } from './shell-effect.ts';
 import { ShellObservations } from './shell-observations.ts';
+import { registeredDeferredTools, resolveToolDiscovery, taskToolCatalog } from './tool-catalog.ts';
 
 type Continuation = {
   reviewRoute?: ReviewRouteBinding;
@@ -133,6 +134,12 @@ export class WorkCoordinator extends EventEmitter {
           } catch {
             await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true, result: { error: 'No verified artifact transfer survived restart. Reconsider the operation.' } });
           }
+          continue;
+        }
+        if (attempt.outcome === 'uncertain' && attempt.adapter === 'discover_tools') {
+          // Exposure and its successful receipt commit together. An unfinished discovery added no tools.
+          await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
+            result: { error: 'Tool discovery was interrupted before its result was committed. Discover the needed tools again.' } });
           continue;
         }
         if (attempt.outcome === 'uncertain' && delegationToolNames.has(attempt.adapter)) {
@@ -395,7 +402,8 @@ export class WorkCoordinator extends EventEmitter {
       { role: 'user', content: JSON.stringify(knowledgeForModel({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, adaDevelopment: await this.tools.developmentContext(task.id), availableVisionModels: this.images?.available(task.model) ?? [], previousMemoryInsights, memoryReviewBudget, knowledge: current ? { activation } : { knowledgeOffer: offer, changedEvidence }, originalRequest: offer.source })) }];
     const contextTools = knowledgeToolsForOffer(offer);
     const offeredTools = current ? [...workTools, ...contextTools, knowledgeWriteTool, consolidationTool, ...(task.purpose === 'memory-review' ? [memoryInsightTool] : []), ...delegationTools] : [...contextTools, ...workTools.filter(tool => tool.function.name === 'read_task_history')];
-    const tools = task.purpose === 'memory-review' ? offeredTools.filter(tool => memoryReviewAdapters.has(tool.function.name)) : offeredTools;
+    const tools = task.purpose === 'memory-review' ? offeredTools.filter(tool => memoryReviewAdapters.has(tool.function.name))
+      : current ? taskToolCatalog(offeredTools, await this.persistence.work('discoveredTools', task.id)) : offeredTools;
     const capacity = await this.models.contextLimits?.(task.model);
     const preferredInputTokens = task.purpose === 'memory-review' ? memoryReviewContextPolicy.preferredInputTokens : undefined;
     const window = capacity?.contextLength ?? await this.models.contextWindow?.(task.model);
@@ -598,7 +606,11 @@ export class WorkCoordinator extends EventEmitter {
           if (proposal.name === 'finish_task' && !this.tools.shellTaskIds().includes(task.id)) {
             for (const effect of await this.persistence.work('attempts', task.id)) if (liveShellEffect(effect)) await this.shellObservations.settle(effect.id);
           }
-          if (proposal.name === 'revise_knowledge') { prepareKnowledgeRevision(proposal.arguments); resources = []; }
+          if (proposal.name === 'discover_tools') {
+            if (state.proposals!.length !== 1) throw new Error('Discover tools separately so their schemas are available before proposing actions.');
+            resolveToolDiscovery(proposal.arguments, registeredDeferredTools()); resources = [];
+          }
+          else if (proposal.name === 'revise_knowledge') { prepareKnowledgeRevision(proposal.arguments); resources = []; }
           else if (proposal.name === 'consolidate_knowledge') { validateConsolidation(proposal.arguments); resources = []; }
           else if (proposal.name === 'report_memory_insight') { validateMemoryInsight(proposal.arguments); resources = []; }
           else if (delegationToolNames.has(proposal.name)) {
@@ -644,6 +656,11 @@ export class WorkCoordinator extends EventEmitter {
         catch (error) { attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
           result: { error: persistenceDetail(error, 'Task coordination failed.') } }); }
         await this.refresh();
+      }
+      if (attempt.outcome === 'pending' && proposal.name === 'discover_tools') {
+        try { attempt = await this.persistence.work('discoverTools', claim, attempt.id); }
+        catch (error) { attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
+          result: { error: persistenceDetail(error, 'Tool discovery failed.') } }); }
       }
       if (attempt.outcome === 'pending' && ['revise_knowledge', 'consolidate_knowledge'].includes(proposal.name)) {
         try { attempt = await this.persistence.context(proposal.name === 'revise_knowledge' ? 'revise' : 'consolidate', claim, attempt.id); }

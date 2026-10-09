@@ -4,7 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
+import { requireDesktopEntry } from './desktop-preflight.mjs';
 
+if (!process.env.ADA_TEST_PACKAGE) await requireDesktopEntry();
 const data = await mkdtemp(join(tmpdir(), 'Ada memory ui '));
 const seeded = JSON.parse(execFileSync(process.execPath, [resolve('dist/tests/seed-memory-ui.cjs'), data], { encoding: 'utf8', windowsHide: true }));
 const installation = { version: 1, components: { client: true, server: true }, startup: { clientAtLogin: false, serverAtLogin: false }, serverPaused: true };

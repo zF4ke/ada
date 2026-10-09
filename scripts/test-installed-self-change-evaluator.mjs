@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 
 // The harness substitutes the expected values before retaining this evaluator.
 const expected = __ADA_ACCEPTANCE_EXPECTED__;
@@ -22,6 +23,8 @@ try {
   await execute(process.execPath, [join(cwd, 'scripts/install-dependencies.mjs'), '--reuse'], { cwd, env: process.env, windowsHide: true, maxBuffer: 20 * 1024 * 1024 });
   await execute(process.execPath, [join(cwd, 'scripts/build.mjs')], { cwd, env: process.env, windowsHide: true, maxBuffer: 20 * 1024 * 1024 });
   checks[0] = { id: 'native-build', passed: true, detail: 'Server and desktop built from this exact worktree.' };
+  const { requireDesktopEntry } = await import(pathToFileURL(join(cwd, 'scripts/desktop-preflight.mjs')).href);
+  await requireDesktopEntry(cwd);
   await writeFile(join(fixture, 'devices.json'), JSON.stringify({ version: 1, id: randomUUID(), enabled: false, port: 43127, peers: [] }));
   server = spawn(process.execPath, [join(cwd, 'dist/server/main.cjs'), fixture], { cwd, env: process.env, windowsHide: true, stdio: 'ignore' });
   connection = await wait(async () => {

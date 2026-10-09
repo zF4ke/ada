@@ -39,7 +39,9 @@ export class WorkspaceFiles {
     signal.throwIfAborted();
     const current = await this.read(name);
     if (expectedHash !== undefined && expectedHash !== current.hash) throw new Error('The file changed. Read its current contents before editing.');
-    return this.write(name, replaceFileText(current.text, oldString, newString), current.hash, signal);
+    const bytes = await this.verifiedBytes(name, current.hash, signal);
+    const original = new TextDecoder('utf8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    return this.write(name, replaceFileText(original, oldString, newString), current.hash, signal);
   }
   private async bytes(name: string, signal?: AbortSignal) {
     signal?.throwIfAborted();

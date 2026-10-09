@@ -3,7 +3,9 @@ import { mkdtemp, writeFile, stat, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import assert from 'node:assert/strict';
+import { requireDesktopEntry } from './desktop-preflight.mjs';
 
+await requireDesktopEntry();
 const data = await mkdtemp(join(tmpdir(), 'ada-client-only-'));
 await writeFile(join(data, 'installation.json'), JSON.stringify({ version: 1, components: { client: true, server: false }, startup: { clientAtLogin: false, serverAtLogin: false } }));
 const env = { ...process.env, ADA_DATA_DIR: data, ADA_NODE_PATH: process.execPath };

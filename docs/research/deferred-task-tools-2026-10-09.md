@@ -1,0 +1,17 @@
+# Deferred task tools
+
+The installed owner tasks exposed 64 native tools and 48,795 serialized schema bytes on each ordinary request. The new patch and shell tools increase the complete catalog to 68 tools and 51,837 bytes. Many of these tools concern imports, documents, browser interaction or runtime updates unrelated to a particular step.
+
+The pinned Codex source distinguishes direct and deferred tool exposure in [dynamic tools](https://github.com/openai/codex/blob/14c8b7771ab2b617a131f5d8e55e98d18e56ed09/codex-rs/core/src/tools/handlers/dynamic.rs). Its [tool specification plan](https://github.com/openai/codex/blob/14c8b7771ab2b617a131f5d8e55e98d18e56ed09/codex-rs/core/src/tools/spec_plan.rs) enables discovery when the model and registered tools support it. Ada adopts explicit discovery through ordinary native function calls so it works across its existing providers.
+
+The default owner catalog now contains 26 tools and 27,557 serialized schema bytes, about 47% fewer bytes. These are schema measurements, not observed provider token usage or a quality score. Core file, shell, task control, skill reading and knowledge-readiness tools remain available. Seven specialized families are listed in the discovery description. A model can load a whole family or exact canonical names with `discover_tools`; the next request supplies their current schemas. Empty arguments list the catalog. No task keywords silently hide capabilities.
+
+Successful discovery and its observation commit together under the current task claim and activation. The journal records exact names, rather than a family whose future additions would silently become exposed. Pending, failed, unsent, erased and other tasks' receipts do not load tools. Exposure survives history replacement, steering and restart without a new table or copied conversation state. Memory review does not gain owner-only tools. Discovery changes schema exposure, while ordinary admission and authority checks still govern execution.
+
+Startup reconciliation releases an interrupted discovery as a failed operation. Because exposure and its receipt commit in one transaction, an unfinished discovery has no partially committed exposure to recover. Regression checks cover running, paused and stopped tasks, retaining previous successful discoveries and the owner's current intent.
+
+Browser and screen schemas now live separately from their runtime implementations. Reading catalog metadata no longer imports Playwright, screen capture or owned processes into database and release-source builds. Existing runtime exports remain compatible. Normal build and typecheck pass. The combined catalog, store, coordinator and desktop-preflight run passed 99 tests.
+
+The final combined run passed 118 tests, including restart reconciliation, live command progress, session history preservation and UTF-8 BOM preservation during focused edits. Normal build and typecheck passed again. The log is retained locally at `artifacts/progress-final-tests.log`.
+
+The owner's Electron dialog exposed a separate execution mistake. Ada ran a development UI test before building its candidate, then placed the build after the failing command. Shared development launch preflight now rejects a missing compiled desktop entry before opening Electron and gives a build-first remedy. Its fixture exercises the actual attachment launcher from an unbuilt directory. It does not prove a build is current or complete, and it does not change the owner's active candidate.

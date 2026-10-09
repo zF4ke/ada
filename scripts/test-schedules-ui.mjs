@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
+import { requireDesktopEntry } from './desktop-preflight.mjs';
 
+await requireDesktopEntry();
 const artifacts = resolve('artifacts/schedules'); await mkdir(artifacts, { recursive: true });
 const helper = join(artifacts, 'seed.cjs');
 await build({ stdin: { contents: "export { Persistence } from './apps/server/src/persistence.ts';", resolveDir: process.cwd() },

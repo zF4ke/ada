@@ -5,7 +5,9 @@ import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { devicesExample, managementExample } from './devices-example.mjs';
+import { requireDesktopEntry } from './desktop-preflight.mjs';
 
+if (!process.env.ADA_TEST_PACKAGE) await requireDesktopEntry();
 const data = await mkdtemp(join(tmpdir(), 'ada-manager-ui-'));
 await writeFile(join(data, 'devices.json'), JSON.stringify({ version: 1, id: randomUUID(), enabled: false, port: 43128, peers: [] }));
 const packaged = process.env.ADA_TEST_PACKAGE;

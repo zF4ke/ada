@@ -72,6 +72,92 @@ test('task progress does not show an old model failure as an ongoing retry', asy
   } finally { await f.close(); }
 });
 
+test('a dispatched shell shows active work after file milestones without exposing its command', async () => {
+  const f = await fixture();
+  try {
+    const task = f.work.apply(start('Check the build.'))[0]!, claim = f.work.claim()!;
+    const patch = f.work.admit(claim, { ...operation(), adapter: 'apply_patch' }, randomUUID()).attempt;
+    f.work.observe(outcome(patch.id));
+    const shell = f.work.admit(claim, { ...operation(), adapter: 'run_shell', request: { script: 'SECRET_COMMAND_TOKEN' } }, randomUUID()).attempt;
+    assert.ok(!f.work.progress(task.id).some(item => item.state === 'active'));
+    f.work.markSent(claim, shell.id);
+    const progress = f.work.progress(task.id);
+    assert.equal(progress[0]?.text, 'Running a command'); assert.equal(progress[0]?.state, 'active');
+    assert.ok(progress.some(item => item.text === 'Patched files' && item.state === 'done'));
+    assert.ok(!JSON.stringify(progress).includes('SECRET_COMMAND_TOKEN'));
+    f.work.observe({ ...outcome(shell.id), outcome: 'cancelled' });
+    assert.ok(!f.work.progress(task.id).some(item => item.state === 'active' || item.text === 'Ran a command'));
+  } finally { await f.close(); }
+});
+
+test('a yielded owned exec remains active until its terminal receipt, and a new model call supersedes milestones', async () => {
+  const f = await fixture();
+  try {
+    const task = f.work.apply(start('Monitor the owned build.'))[0]!, claim = f.work.claim()!;
+    const shell = f.work.admit(claim, { ...operation(), adapter: 'exec_command' }, randomUUID()).attempt;
+    f.work.markSent(claim, shell.id);
+    f.work.observe({ ...outcome(shell.id, false), result: { session: { id: shell.id, state: 'running' } } });
+    assert.ok(f.work.progress(task.id).some(item => item.text === 'Running a command' && item.state === 'active'));
+    assert.ok(!f.work.progress(task.id).some(item => item.text === 'Ran a command' && item.state === 'done'));
+    const explanation = f.work.admit(claim, { ...operation(), adapter: 'model' }, randomUUID()).attempt;
+    f.work.observe({ ...outcome(explanation.id), result: { text: 'Analyzing the running build.' } });
+    assert.equal(f.work.progress(task.id)[0]?.text, 'Running a command', 'A newer completed narrative must not hide an older live process.');
+    assert.equal(f.work.progress(task.id)[0]?.state, 'active');
+    f.work.observe({ ...outcome(shell.id), result: { session: { id: shell.id, state: 'exited' }, exitCode: 0 } });
+    assert.ok(!f.work.progress(task.id).some(item => item.state === 'active'));
+    assert.ok(f.work.progress(task.id).some(item => item.text === 'Ran a command' && item.state === 'done'));
+    f.work.admit(claim, { ...operation(), adapter: 'model' }, randomUUID());
+    assert.equal(f.work.progress(task.id)[0]?.text, 'Thinking');
+    assert.equal(f.work.progress(task.id)[0]?.state, 'active');
+    f.work.apply(command(f.work.task(task.id)!, 'pause'));
+    assert.ok(!f.work.progress(task.id).some(item => item.state === 'active' || item.state === 'retrying'));
+  } finally { await f.close(); }
+});
+
+for (const control of ['pause', 'stop'] as const) test(`dispatched file patches have concrete active labels and ${control} removes live shell active status`, async () => {
+  const f = await fixture();
+  try {
+    const task = f.work.apply(start('Patch and check.'))[0]!, claim = f.work.claim()!;
+    const patch = f.work.admit(claim, { ...operation(), adapter: 'apply_patch' }, randomUUID()).attempt;
+    f.work.markSent(claim, patch.id);
+    assert.ok(f.work.progress(task.id).some(item => item.text === 'Patching files' && item.state === 'active'));
+    f.work.observe(outcome(patch.id));
+    const shell = f.work.admit(claim, { ...operation(), adapter: 'exec_command' }, randomUUID()).attempt;
+    f.work.markSent(claim, shell.id);
+    f.work.observe({ ...outcome(shell.id, false), result: { session: { id: shell.id, state: 'running' } } });
+    f.work.apply(command(f.work.task(task.id)!, control));
+    assert.ok(!f.work.progress(task.id).some(item => item.state === 'active'));
+    assert.ok(!f.work.progress(task.id).some(item => item.text === 'Ran a command'));
+  } finally { await f.close(); }
+});
+
+test('an accepted runtime update request is not described as already applied', async () => {
+  const f = await fixture();
+  try {
+    const task = f.work.apply(start('Request an app update.'))[0]!, claim = f.work.claim()!;
+    const request = f.work.admit(claim, { ...operation(), adapter: 'request_runtime_change' }, randomUUID()).attempt;
+    f.work.observe({ ...outcome(request.id), result: { accepted: true } });
+    assert.ok(f.work.progress(task.id).some(item => item.text === 'Requested an app update' && item.state === 'done'));
+    assert.ok(!f.work.progress(task.id).some(item => /applied/i.test(item.text)));
+  } finally { await f.close(); }
+});
+
+test('live shell progress remains visible beyond the recent completed-operation window', async () => {
+  const f = await fixture();
+  try {
+    const task = f.work.apply(start('Keep observing a long command.'))[0]!, claim = f.work.claim()!;
+    const shell = f.work.admit(claim, { ...operation(), adapter: 'exec_command' }, randomUUID()).attempt;
+    f.work.markSent(claim, shell.id);
+    f.work.observe({ ...outcome(shell.id, false), result: { session: { id: shell.id, state: 'running' } } });
+    for (let index = 0; index < 81; index++) {
+      const later = f.work.admit(claim, operation(), randomUUID()).attempt;
+      f.work.observe(outcome(later.id));
+    }
+    assert.ok(f.work.progress(task.id).some(item => item.text === 'Running a command' && item.state === 'active'));
+    assert.ok(!f.work.progress(task.id).some(item => item.text === 'Ran a command'));
+  } finally { await f.close(); }
+});
+
 test('sibling messages preserve ordered provenance, duplicate receipts and parent controls across restart', async () => {
   const f = await fixture();
   try {

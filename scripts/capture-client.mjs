@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
+import { requireDesktopEntry } from './desktop-preflight.mjs';
 
+await requireDesktopEntry();
 const data = await mkdtemp(join(tmpdir(), 'ada-readme-'));
 const env = { ...process.env, ADA_DATA_DIR: data, ADA_NODE_PATH: process.execPath };
 delete env.ELECTRON_RUN_AS_NODE;

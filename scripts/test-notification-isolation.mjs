@@ -5,7 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { join, resolve, basename, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
+import { requireDesktopEntry } from './desktop-preflight.mjs';
 
+await requireDesktopEntry();
 const data = await mkdtemp(join(tmpdir(), 'Ada insight ui '));
 execFileSync(process.execPath, [resolve('dist/tests/seed-memory-insights.cjs'), data, '--reminder'], { windowsHide: true });
 const installation = { version: 1, components: { client: true, server: true }, startup: { clientAtLogin: false, serverAtLogin: false }, serverPaused: true };
