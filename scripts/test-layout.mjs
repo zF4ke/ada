@@ -72,6 +72,11 @@ const graphSourceId = randomUUID(), graphSourceRevision = randomUUID();
 const graphNodes = [{ recordId: graphSourceId, revisionId: graphSourceRevision, kind: 'source', label: source, current: true, needsReview: false },
   ...['Compact report tables', 'Preserve original quotations', 'Reading view preferences', 'Evidence remains inspectable', 'A qualification for long documents', 'Keep dense tables readable', 'Later feedback'].map(label => ({ recordId: randomUUID(), revisionId: randomUUID(), kind: 'statement', label, current: true, needsReview: false }))];
 const graphEdges = graphNodes.slice(1).map((node, i) => ({ id: i + 1, from: node.revisionId, to: graphSourceRevision, role: 'derived_from' }));
+const polishDescription = `ReportContext${'UnbrokenEvidenceReference'.repeat(16)}`;
+const polishRecord = { ...graphNodes[1], number: 1, origin: 'inference', links: [],
+  content: { kind: 'statement', mode: 'inference', text: 'Compact report tables remain readable with preserved source evidence.', uncertainty: 'tentative',
+    scope: { mode: 'contextual', basis: 'inferred', description: polishDescription, entities: ['reports'] } } };
+if (process.argv.includes('--ui-polish')) graphNodes[1].label = `Compact report tables ${polishDescription}`;
 const conversation = { version: 1, sequence: 2,
   messages: [{ kind: 'input.accepted', commandId: noteId, sequence: 1, handling: 'pending', receivedAt: new Date().toISOString(), content: 'I prefer a compact reading view.' },
     { kind: 'input.accepted', commandId: replyId, sequence: 2, handling: 'pending', receivedAt: new Date().toISOString(), content: source }],
@@ -159,7 +164,10 @@ const server = createServer((request, response) => {
       .map(node => ({ ...node, content: { kind: node.kind, text: node.label, uncertainty: 'tentative' }, number: 1, origin: 'inference', links: [] }));
     response.end(JSON.stringify({ records, nextCursor: null }));
   }
-  else if (path === '/v1/knowledge/record') response.end(JSON.stringify(assetRecord));
+  else if (path === '/v1/knowledge/record') {
+    const requested = new URL(request.url, 'http://localhost').searchParams.get('id');
+    response.end(JSON.stringify(process.argv.includes('--ui-polish') && requested === polishRecord.recordId ? polishRecord : assetRecord));
+  }
   else if (path === '/v1/knowledge/history-page') {
     const params = new URL(request.url, 'http://localhost').searchParams, older = params.get('before') === '2';
     response.end(JSON.stringify({ revisions: [{ recordId: params.get('id'), revisionId: randomUUID(), number: older ? 1 : 2,

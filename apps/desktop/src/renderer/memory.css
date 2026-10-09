@@ -10,7 +10,7 @@
 .memory-result:hover, .memory-result[aria-expanded=true] { background: var(--control-hover); }
 .memory-result > .ui-icon { flex: none; color: var(--text-muted); }
 .memory-result > span { flex: 1; min-width: 0; }
-.memory-result-label { display: block; white-space: normal; overflow-wrap: anywhere; line-height: var(--line-body); }
+.memory-result-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: normal; overflow-wrap: anywhere; line-height: var(--line-body); }
 .memory-result small { display: block; margin-top: 4px; color: var(--text-muted); font-size: 11px; }
 .memory-result[aria-expanded=true] > .ui-icon:last-child { transform: rotate(180deg); }
 .memory-pagination { display: flex; justify-content: space-between; gap: 16px; margin-top: 16px; }
