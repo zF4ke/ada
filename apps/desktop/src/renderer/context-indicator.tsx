@@ -44,10 +44,10 @@ export function ContextIndicator({ revision, connected, epoch, onOpenChange }: {
       onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); trigger.current?.focus(); } }}>
       <strong>{request?.status === 'prepared' ? 'Prepared request' : request?.status === 'active' ? 'Current request' : 'Last request'}</strong>
       {error ? <p role="alert">Context usage is unavailable.</p> : !value ? <p role="status">{connected ? 'Loading context…' : 'Connect to see context usage.'}</p> : <>
-        <dl><div><dt>Input{request?.counting === 'estimated' ? ', estimated' : ''}</dt><dd>{request ? number(request.inputTokens) : 'No request yet'}</dd></div>
-          <div><dt>Loaded context</dt><dd>{value.contextTokens === null ? 'Unknown' : number(value.contextTokens)}</dd></div>
-          <div><dt>Output reserve</dt><dd>{number(value.outputReserve)}</dd></div>
-          {value.inputBudget !== null && <div><dt>Input budget</dt><dd>{number(value.inputBudget)}</dd></div>}</dl>
+        <dl><div><dt>Input{request?.counting === 'estimated' ? ', estimated' : ''}</dt><dd>{request ? number(request.inputTokens) + ' tokens' : 'No request yet'}</dd></div>
+          <div><dt>Loaded context</dt><dd>{value.contextTokens === null ? 'Unknown' : number(value.contextTokens) + ' tokens'}</dd></div>
+          <div><dt>Output reserve</dt><dd>{number(value.outputReserve) + ' tokens'}</dd></div>
+          {value.inputBudget !== null && <div><dt>Input budget</dt><dd>{number(value.inputBudget) + ' tokens'}</dd></div>}</dl>
         {request && <p>{request.historySources} earlier sources{request.followUpSources ? ` and ${request.followUpSources} follow-ups` : ''} included. {request.omitted ? 'Some optional context was omitted to fit.' : ''}</p>}
         <p>Each reply starts with up to 12 recent sources and relevant memory. Ada can look up older messages. The full archive stays saved.</p>
         {request?.counting === 'estimated' && <p className="context-footnote">Estimated from the serialized request. Provider counts replace it when available.</p>}

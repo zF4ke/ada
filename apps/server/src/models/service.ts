@@ -99,8 +99,10 @@ export class ModelService extends EventEmitter {
     }
     const metadata = this.state().catalog.find(entry => entry.id === model);
     const providers = modelRouteProviders(metadata, route);
-    const endpoints = metadata?.endpoints.filter(endpoint => providers.includes(endpoint.provider));
-    if (!endpoints?.length || endpoints.length !== providers.length || endpoints.some(endpoint => !Number.isFinite(endpoint.contextLength) || endpoint.contextLength <= 0)) return undefined;
+    const matched = metadata?.endpoints.filter(endpoint => providers.includes(endpoint.provider)) ?? [];
+    const endpoints = [...new Map(matched.map(endpoint => [endpoint.provider, endpoint])).values()];
+    const endpointProviders = new Set(endpoints.map(endpoint => endpoint.provider));
+    if (!endpoints?.length || endpointProviders.size !== providers.length || endpoints.some(endpoint => !Number.isFinite(endpoint.contextLength) || endpoint.contextLength <= 0)) return undefined;
     return Math.min(...endpoints.map(endpoint => endpoint.contextLength));
   }
   async contextLimits(model: string): Promise<ModelContextLimits> {
