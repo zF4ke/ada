@@ -31,6 +31,6 @@ export function knowledgeToolsForOffer(_offer: KnowledgeOffer | undefined): Tool
   return knowledgeTools;
 }
 export const knowledgeWriteTool: ToolSchema = { type: 'function', function: {
-  name: 'revise_knowledge', description: 'Create or revise evidence-backed statements, relationships, experiences, or groups. Search for existing understanding first. New records omit recordId and baseRevisionId; revisions supply both. Cite exact sources; do not invent owner authority or treat repeated use as evidence of usefulness. Sources remain unchanged. Returns committed identities. Use alone after selecting context.',
+  name: 'revise_knowledge', description: 'Create or revise evidence-backed statements, relationships, experiences, or groups. Search for existing understanding first. New records omit recordId and baseRevisionId; revisions supply both. Every change needs derived_from links with exact original source recordId and revisionId. Relationships also need two distinct participant links; membership does not replace source evidence. Do not invent owner authority or treat repeated use as evidence of usefulness. Sources remain unchanged. Returns committed identities. Use alone after selecting context.',
   parameters: knowledgeRevisionSchema,
 } };

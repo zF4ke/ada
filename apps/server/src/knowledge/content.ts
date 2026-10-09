@@ -67,7 +67,7 @@ export function validateKnowledge(content: unknown, links: unknown): asserts con
   if (!validateContent(content) || !validateLinks(links)) throw new CommandError('invalid_input', 'Invalid knowledge content or references.');
   const typed = content as KnowledgeContent, refs = links as KnowledgeLink[];
   if ('scope' in typed && typed.scope.targets && typed.scope.mode !== 'contextual') throw new CommandError('invalid_input', 'Explicit targets require contextual scope.');
-  if (!refs.some(link => link.role === 'derived_from' && link.revisionId)) throw new CommandError('invalid_input', 'Derived knowledge needs exact source evidence.');
+  if (!refs.some(link => link.role === 'derived_from' && link.revisionId)) throw new CommandError('invalid_input', 'Derived knowledge needs exact source evidence. Add a derived_from link with the original source recordId and revisionId. Participant links identify members and do not replace source evidence.');
   if (typed.kind === 'relationship' && new Set(refs.filter(link => link.role === 'participant').map(link => link.recordId)).size < 2) throw new CommandError('invalid_input', 'A relationship needs distinct participants.');
   if (typed.kind === 'group' && !refs.some(link => link.role === 'member')) throw new CommandError('invalid_input', 'A group needs referenced members.');
   if (typed.kind === 'statement' && typed.mode === 'instruction' && typed.uncertainty !== 'asserted') throw new CommandError('invalid_input', 'Tentative understanding cannot become an instruction.');
