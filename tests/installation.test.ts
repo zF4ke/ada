@@ -44,13 +44,15 @@ test('component installation preserves unselected code and client-only installs 
 
 test('server-only updates retain the adopted client bytes and its Electron executable', async () => {
   const root = await mkdtemp(join(tmpdir(), 'Ada component retention ')), source = join(root, 'source'), data = join(root, 'owner');
+  const sourceCommit = 'a'.repeat(40);
   try {
     for (const folder of ['resources/server', 'resources/app', 'resources/manager']) await mkdir(join(source, folder), { recursive: true });
     await copyFile(process.execPath, join(source, 'resources/server/node.exe'));
     await writeFile(join(source, 'Ada.exe'), 'client engine one');
     await writeFile(join(source, 'Uninstall.exe'), 'uninstaller one');
     await writeFile(join(source, 'resources/server/stop-server.cjs'), 'process.exit(0)');
-    await writeFile(join(source, 'resources/server/runtime.json'), JSON.stringify({ schema: 18 }));
+    await writeFile(join(source, 'resources/server/runtime.json'), JSON.stringify({ schema: 18, build: { commit: sourceCommit } }));
+    await writeFile(join(source, 'resources/server/source-integration.json'), JSON.stringify({ version: 1, buildCommit: sourceCommit, supportedCommits: [sourceCommit] }));
     await writeFile(join(source, 'resources/app/main.cjs'), 'launcher one');
     await writeFile(join(source, 'resources/app/desktop-entry.cjs'), 'client one');
     await writeFile(join(source, 'resources/app/desktop.json'), JSON.stringify({ electron: '44.4.5' }));
@@ -63,7 +65,7 @@ test('server-only updates retain the adopted client bytes and its Electron execu
       await writeFile(join(folder, path), text);
       files.push({ path, bytes: Buffer.byteLength(text), hash: createHash('sha256').update(text).digest('hex') });
     }
-    const manifest = { version: 1, id, proposalId: randomUUID(), evaluationId: randomUUID(), createdAt: new Date().toISOString(), sourceHash: 'a'.repeat(64),
+    const manifest = { version: 1, id, proposalId: randomUUID(), evaluationId: randomUUID(), createdAt: new Date().toISOString(), sourceCommit, sourceHash: 'a'.repeat(64),
       metadata: { protocol: 1, schema: 18, build: { version: 'fixture', commit: null, sourceHash: 'a'.repeat(64), node: process.version }, desktop: { electron: '44.4.5', sourceHash: 'a'.repeat(64) } }, files };
     await writeFile(join(folder, 'release.json'), JSON.stringify(manifest));
     const reference = { id, hash: createHash('sha256').update(JSON.stringify(manifest)).digest('hex') }, releases = new RuntimeReleases(data);

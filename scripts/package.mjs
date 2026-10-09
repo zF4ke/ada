@@ -1,6 +1,7 @@
 import { cp, mkdir, writeFile, copyFile, readFile, rm, mkdtemp, rename, lstat, realpath } from 'node:fs/promises';
 import { join, resolve, relative, dirname, basename } from 'node:path';
 import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
 import { rcedit } from 'rcedit';
 import { bundleDevelopment } from './bundle-development.mjs';
 import { bundleSearch } from './bundle-search.mjs';
@@ -13,6 +14,7 @@ const workspace = await realpath(process.cwd());
 const inside = path => { const value = relative(workspace, path); return value && value !== '..' && !value.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) && !value.includes(':'); };
 if (!inside(output)) throw new Error('Package into a named folder inside this checkout.');
 const runtimeFiles = (path) => !path.endsWith('.map');
+const integratedHead = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true }).trim();
 const { requireIntegratedSource } = createRequire(import.meta.url)('../dist/server/release-source.cjs');
 const adopted = await requireIntegratedSource(process.cwd(), process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA, 'Ada'), 'git', process.argv.includes('--installer'));
 if (adopted.length) console.log(`Integrated adopted source: ${adopted.map(item => item.commit).join(', ')}`);
@@ -45,6 +47,12 @@ await copyFile('dist/desktop/manager-entry.cjs', join(managerDirectory, 'manager
 await mkdir(join(appDirectory, 'licenses'), { recursive: true });
 await copyFile('apps/desktop/src/renderer/design-system/brands/LICENSE', join(appDirectory, 'licenses/lobe-icons.txt'));
 await cp('dist/server', join(root, 'resources/server'), { recursive: true, filter: runtimeFiles });
+const packagedRuntime = JSON.parse(await readFile(join(root, 'resources/server/runtime.json'), 'utf8'));
+const buildCommit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true }).trim();
+if (integratedHead !== buildCommit || packagedRuntime.build?.commit !== buildCommit) throw new Error('The package source changed or its runtime is from an older commit. Rebuild Ada before packaging.');
+const ancestors = execFileSync('git', ['rev-list', buildCommit], { encoding: 'utf8', windowsHide: true }).trim().split('\n');
+await writeFile(join(root, 'resources/server/source-integration.json'), JSON.stringify({ version: 1, buildCommit,
+  supportedCommits: [...new Set([...ancestors, ...adopted.map(item => item.commit)])] }));
 await copyFile(process.execPath, join(root, 'resources/server/node.exe'));
 await bundleSearch(join(root, 'resources/server'));
 const copied = new Set();

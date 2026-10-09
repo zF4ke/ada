@@ -17,7 +17,7 @@ const entry = 'exports.startServer = () => {};';
 await writeFile(join(releaseRoot, 'runtime-entry.cjs'), entry);
 const runtime = JSON.parse(await readFile(resolve('release/Ada/resources/server/runtime.json'), 'utf8'));
 const release = { version: 1, id: releaseId, proposalId: randomUUID(), evaluationId: randomUUID(), createdAt: new Date().toISOString(),
-  sourceHash: 'fixture', metadata: { protocol: 1, schema: runtime.schema, build: runtime.build },
+  sourceCommit: runtime.build.commit, sourceHash: 'fixture', metadata: { protocol: 1, schema: runtime.schema, build: runtime.build },
   files: [{ path: 'runtime-entry.cjs', hash: hash(entry), bytes: Buffer.byteLength(entry) }] };
 const releaseText = JSON.stringify(release), reference = { id: releaseId, hash: hash(releaseText) };
 await writeFile(join(releaseRoot, 'release.json'), releaseText);
@@ -66,13 +66,13 @@ try {
   oldDesktop = await electron.launch({ executablePath: resolve('release/Ada/Ada.exe'), args: ['--ada-setup'], env: { ...env, ADA_SETUP_DATA_DIR: legacyData, ADA_DATA_DIR: legacyData }, timeout: 30000 });
   const page = await oldDesktop.firstWindow();
   await page.getByRole('button', { name: 'Install Ada' }).click();
-  await page.getByRole('heading', { name: 'Ada is installed' }).waitFor({ timeout: 120000 });
-  assert.match(await page.locator('#description').textContent(), /Restart Windows/);
-  assert.equal(await page.getByRole('button', { name: 'Close setup' }).count(), 1);
-  assert.equal(await page.locator('#error').isHidden(), true);
-  assert.ok((await stat(join(legacyData, 'app', 'Ada.exe'))).size > 0);
+  await page.waitForFunction(() => !document.querySelector('#error')?.hidden, { timeout: 120000 });
+  assert.match(await page.locator('#error').textContent(), /older Ada server cannot stop.*restart Windows/i);
+  await assert.rejects(stat(join(legacyData, 'app', 'Ada.exe')));
+  assert.equal(await readFile(join(legacyData, 'app', 'old-build.txt'), 'utf8'), 'old version');
   assert.equal(await readFile(join(legacyData, 'owner-note.txt'), 'utf8'), 'keep this too');
-  console.log('Legacy server leaves a clear restart instruction and owner data intact.');
+  assert.equal((await fetch(`http://127.0.0.1:${port}/v1/health`)).status, 200);
+  console.log('Legacy shutdown refusal preserves installed files, owner data and the running server.');
 } finally {
   if (oldDesktop) await oldDesktop.close();
   await new Promise(resolve => server.close(resolve));

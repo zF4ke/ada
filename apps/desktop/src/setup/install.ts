@@ -8,6 +8,7 @@ import { EngineState } from '../../../server/src/self-change/engine-state.ts';
 import { EnginePackages } from '../../../server/src/self-change/engine-packages.ts';
 import { randomUUID } from 'node:crypto';
 import { retainedClient } from './retained-client.ts';
+import { requirePreservedSource } from './source-preservation.ts';
 
 const run = promisify(execFile);
 
@@ -22,18 +23,6 @@ async function runningInstalledAda(target: string) {
   if (!stdout.trim()) return false;
   const parsed = JSON.parse(stdout) as { Id: number; Path: string | null } | Array<{ Id: number; Path: string | null }>;
   return (Array.isArray(parsed) ? parsed : [parsed]).some(process => process.Path?.toLowerCase() === join(target, 'Ada.exe').toLowerCase());
-}
-
-async function serverRunsOutsideApp(data: string, target: string) {
-  const record = JSON.parse(await readFile(join(data, 'connection.json'), 'utf8')) as { pid?: unknown };
-  if (!Number.isInteger(record.pid)) return false;
-  const script = `Get-CimInstance Win32_Process -Filter "ProcessId=${record.pid}" | Select-Object ExecutablePath,CommandLine | ConvertTo-Json -Compress`;
-  const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true });
-  if (!stdout.trim()) return false;
-  const process = JSON.parse(stdout) as { ExecutablePath?: string; CommandLine?: string };
-  if (!process.ExecutablePath || !process.CommandLine) return false;
-  const appPath = `${resolve(target).toLowerCase()}${sep}`;
-  return !process.ExecutablePath.toLowerCase().startsWith(appPath) && !process.CommandLine.toLowerCase().includes(appPath);
 }
 
 async function files(root: string, path = root): Promise<Array<{ path: string; size: number }>> {
@@ -57,20 +46,20 @@ export async function installAda(source: string, data: string, report: (percent:
   for (const path of [target, staging, backup]) within(data, path);
   if (resolve(source).toLowerCase() === resolve(target).toLowerCase()) throw new Error('Run the installer, not the installed application.');
   if (await runningInstalledAda(target)) throw new Error('Ada is still open. Choose Quit desktop from its tray icon, then try again.');
+  await requirePreservedSource(source, data);
   report(3, 'Preparing the update');
   const stop = join(source, 'resources', 'server', 'stop-server.cjs');
   const node = join(source, 'resources', 'server', 'node.exe');
-  let restartRequired = false;
   try { if (updates.server) await run(node, [stop, data], { windowsHide: true, timeout: 30000 }); }
   catch (error) {
     if ((error as { code?: number }).code === 20) {
-      if (!await serverRunsOutsideApp(data, target)) throw new Error('An older Ada server is using the installed app. Restart Windows, then run Setup again.');
-      restartRequired = true;
+      throw new Error('This older Ada server cannot stop through Setup. Close the server or restart Windows, then run Setup again. Installed files and adopted source were preserved.');
     } else {
       console.error('Ada server shutdown failed:', error);
       throw new Error("Ada's background server could not stop. Quit Ada and try again.");
     }
   }
+  await requirePreservedSource(source, data);
   const releases = new RuntimeReleases(data);
   const selected = await releases.selection();
   const engines = new EngineState(data), engine = await engines.selection();
@@ -141,7 +130,7 @@ export async function installAda(source: string, data: string, report: (percent:
     }
     await writeInstallation(data, { ...existing, version: 1, components });
     report(98, 'Updating shortcuts');
-    return { target, backup: previous ? backup : null, restartRequired, components };
+    return { target, backup: previous ? backup : null, restartRequired: false, components };
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
