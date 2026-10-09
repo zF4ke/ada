@@ -182,6 +182,9 @@ public static class AdaTestKeyboard {
   await until(() => page.evaluate(async () => (await window.ada.state()).local.shortcut === 'Control+Alt+F9'));
   assert.equal(await desktop.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Control+Alt+F9')), true);
   await page.evaluate(() => window.ada.setShortcut('Control+Alt+Shift+F11'));
+  // Blur behavior is already checked. Keep later recovery and capture checks
+  // visible when Windows changes native focus while restarting the server.
+  await page.evaluate(() => window.ada.setKeepOpen(true));
   await page.getByLabel('Message', { exact: true }).focus();
   assert.equal(await page.evaluate(async () => (await window.ada.state()).snapshot.messages.length), 1);
   process.kill(firstConnection.pid);
