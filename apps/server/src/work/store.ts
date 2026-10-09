@@ -83,6 +83,13 @@ export class WorkStore {
     return Boolean(this.db.prepare(`SELECT 1 FROM operation_attempt a JOIN operation o USING(operation_id) WHERE o.task_id=?
       AND (a.released=0 OR a.outcome IN ('pending','uncertain')) ${allowLiveShell ? `AND NOT (${liveShellEffectSql})` : ''} LIMIT 1`).get(id));
   }
+  private hasCleanupPending(id: string) {
+    // Stop ends scheduling after cleanup is proven. Unknown past effects stay in
+    // the journal and still prevent a later Resume from dispatching new work.
+    return Boolean(this.db.prepare(`SELECT 1 FROM operation o JOIN operation_attempt a USING(operation_id)
+      WHERE o.task_id=? AND (a.released=0 OR a.outcome='pending'
+        OR EXISTS(SELECT 1 FROM resource_claim r WHERE r.attempt_id=a.attempt_id)) LIMIT 1`).get(id));
+  }
   rebaseProgress(id: string, revision: number) {
     const current = this.requireTask(id);
     if (current.revision <= revision) return revision;
@@ -169,7 +176,7 @@ export class WorkStore {
           ) SELECT id FROM owned`).all(task.id) as { id: string }[] : [];
           for (const target of [task, ...descendants.map(row => this.requireTask(row.id))]) {
             if (target.status === 'completed') continue;
-            const unsettled = this.hasUnreleased(target.id);
+            const unsettled = command.kind === 'stop' ? this.hasCleanupPending(target.id) : this.hasUnreleased(target.id);
             changed.push(this.change(target, `task.${command.kind}`, { intent: command.kind, generation: null,
               status: unsettled ? 'recovering' : command.kind === 'stop' ? 'stopped' : 'waiting',
               waitReason: unsettled ? 'Waiting for worker cleanup.' : command.kind === 'pause' ? 'Paused.' : null }));
@@ -559,7 +566,8 @@ export class WorkStore {
     })();
   }
   private settle(task: Task) {
-    if (task.generation || terminal(task) || this.hasUnreleased(task.id) || this.db.prepare('SELECT 1 FROM control_hold WHERE task_id=?').get(task.id)) return task;
+    const unsettled = task.intent === 'stop' ? this.hasCleanupPending(task.id) : this.hasUnreleased(task.id);
+    if (task.generation || terminal(task) || unsettled || this.db.prepare('SELECT 1 FROM control_hold WHERE task_id=?').get(task.id)) return task;
     const status = task.intent === 'stop' ? 'stopped' : task.intent === 'pause' ? 'waiting' : 'ready';
     if (task.status === status) return task;
     return this.change(task, 'task.settled', { status, waitReason: task.intent === 'pause' ? 'Paused.' : null });
@@ -599,8 +607,9 @@ export class WorkStore {
       this.db.prepare("UPDATE resource_claim SET state='reconciling'").run();
       for (const task of this.snapshot().tasks) {
         if (terminal(task)) continue;
-        if (this.hasUnreleased(task.id)) this.change(task, 'task.recovery', { generation: null, status: 'recovering', waitReason: 'Reconciling previous execution.' });
-        else if (task.generation) this.change(task, 'task.recovery', { generation: null, status: task.intent === 'run' ? 'ready' : task.intent === 'stop' ? 'stopped' : 'waiting', waitReason: null });
+        const unsettled = task.intent === 'stop' ? this.hasCleanupPending(task.id) : this.hasUnreleased(task.id);
+        if (unsettled) this.change(task, 'task.recovery', { generation: null, status: 'recovering', waitReason: 'Reconciling previous execution.' });
+        else if (task.generation || task.intent === 'stop' && task.status === 'recovering') this.change(task, 'task.recovery', { generation: null, status: task.intent === 'run' ? 'ready' : task.intent === 'stop' ? 'stopped' : 'waiting', waitReason: null });
       }
     })();
   }

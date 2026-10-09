@@ -158,6 +158,57 @@ test('live shell progress remains visible beyond the recent completed-operation 
   } finally { await f.close(); }
 });
 
+test('Stop settles released uncertain history across restart without resolving it or allowing Resume to replay', async () => {
+  const f = await fixture(); let restored: ConversationStore | undefined;
+  try {
+    const task = f.work.apply(start('Inspect a browser.'))[0]!, claim = f.work.claim()!;
+    const attempt = f.work.admit(claim, { ...operation([{ key: 'fixture/browser', mode: 'write' }]), adapter: 'browser_open' }, randomUUID()).attempt;
+    f.work.markSent(claim, attempt.id);
+    const result = { error: 'The document navigated during observation. Observe again.', effectMayHaveOccurred: true };
+    f.work.observe({ ...outcome(attempt.id), outcome: 'uncertain', result });
+    assert.equal(f.work.apply(command(f.work.task(task.id)!, 'stop'))[0]?.status, 'stopped');
+    assert.equal(f.work.claim(), undefined);
+    const raw = new Database(f.path);
+    raw.prepare("UPDATE task SET status='recovering',wait_reason='Reconciling previous execution.' WHERE task_id=?").run(task.id);
+    raw.close(); f.store.close(); restored = new ConversationStore(f.path); restored.work.recover();
+    const stopped = restored.work.task(task.id)!;
+    assert.equal(stopped.status, 'stopped'); assert.equal(stopped.intent, 'stop'); assert.equal(stopped.waitReason, null);
+    assert.equal(restored.work.attempt(attempt.id)?.outcome, 'uncertain');
+    assert.deepEqual(restored.work.attempt(attempt.id)?.result, result);
+    assert.equal(restored.work.apply(command(stopped, 'resume'))[0]?.status, 'recovering');
+    assert.equal(restored.work.claim(), undefined);
+  } finally { restored?.close(); await f.close(); }
+});
+
+test('Stop still waits for an unreleased uncertain operation, then settles only after cleanup proof', async () => {
+  const f = await fixture();
+  try {
+    const task = f.work.apply(start('Run a command.'))[0]!, claim = f.work.claim()!;
+    const attempt = f.work.admit(claim, operation([{ key: 'fixture/local', mode: 'write' }]), randomUUID()).attempt;
+    f.work.markSent(claim, attempt.id);
+    f.work.observe({ ...outcome(attempt.id, false), outcome: 'uncertain', result: { effectMayHaveOccurred: true } });
+    assert.equal(f.work.apply(command(f.work.task(task.id)!, 'stop'))[0]?.status, 'recovering');
+    f.work.recover(); assert.equal(f.work.task(task.id)?.status, 'recovering');
+    f.work.observe({ ...outcome(attempt.id), outcome: 'uncertain', result: { effectMayHaveOccurred: true, cleanupConfirmed: true } });
+    assert.equal(f.work.task(task.id)?.status, 'stopped');
+    assert.equal(f.work.attempt(attempt.id)?.outcome, 'uncertain');
+  } finally { await f.close(); }
+});
+
+test('Stop refuses retained resource claims even for a released receipt, while Pause preserves reconciliation', async () => {
+  const f = await fixture();
+  try {
+    const task = f.work.apply(start('Retain unknown effects.'))[0]!, claim = f.work.claim()!;
+    const attempt = f.work.admit(claim, operation(), randomUUID()).attempt;
+    f.work.observe({ ...outcome(attempt.id), outcome: 'uncertain' });
+    assert.equal(f.work.apply(command(f.work.task(task.id)!, 'pause'))[0]?.status, 'recovering');
+    const raw = new Database(f.path);
+    raw.prepare("INSERT INTO resource_claim VALUES(?,?,?,'reconciling')").run('fixture/stale-claim', attempt.id, 'write'); raw.close();
+    assert.equal(f.work.apply(command(f.work.task(task.id)!, 'stop'))[0]?.status, 'recovering');
+    f.work.recover(); assert.equal(f.work.task(task.id)?.status, 'recovering');
+  } finally { await f.close(); }
+});
+
 test('sibling messages preserve ordered provenance, duplicate receipts and parent controls across restart', async () => {
   const f = await fixture();
   try {
