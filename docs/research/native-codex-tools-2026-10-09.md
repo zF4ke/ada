@@ -32,6 +32,10 @@ Assistant text is suppressed whenever native proposals exist. Optional tool requ
 
 ## Verification and limits
 
-All 24 fake-server [Codex protocol tests](../../tests/codex.test.ts) passed in the normal build. They cover native registration, stable IDs, distinct calls, correction, cancellation, images, route identity, boundary rejection, and rejection of textual action envelopes. [Test output](../../artifacts/oct9-native-codex-tests.log).
+All 24 fake-server [Codex protocol tests](../../tests/codex.test.ts) passed in the normal build. They cover namespaced registration, stable IDs, distinct calls, correction, cancellation, images, route identity, boundary rejection, and rejection of textual action envelopes. [Test output](../../artifacts/oct9-native-namespace-tests.log).
 
-Genuine-route namespace and full quality qualification were still pending when this note was written. No live quality or speed improvement is claimed here. Ada continues using fresh ephemeral threads per request; persistent native thread reuse is a separate experiment. [ADR 0002](../adr/0002-model-calls-and-delegated-execution.md) retains Ada's ownership of context, task intent, memory, and effects.
+Genuine medium-effort subscription qualification completed. Three synthetic memory cases retained supported connections, preserved causal uncertainty and declined duplicate corroboration. The final `ada` namespace connection recheck completed in seven calls and 106.662 seconds with exact source spans and no rejected writes after the provenance clarification. [Memory outcomes and limits](memory-review-quality-2026-10-09.md).
+
+The genuine repair task reproduced a failing calculation, inspected and repaired its source through Ada tools, passed the unchanged behavioral verifier, corrected invalid completion evidence and finished with accepted operation receipts. It completed in seven calls and 97.5 seconds. Both command processes released ownership. The earlier default-namespace failure remains recorded. [Repair outcomes and limits](codex-repair-qualification-2026-10-09.md).
+
+These are specific successful outcomes, not a general quality or speed guarantee. Subscription dollar accounting remains unknown. Ada continues using fresh ephemeral threads per request; persistent native thread reuse is a separate experiment. [ADR 0002](../adr/0002-model-calls-and-delegated-execution.md) retains Ada's ownership of context, task intent, memory, and effects.
