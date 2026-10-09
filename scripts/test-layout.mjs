@@ -521,12 +521,14 @@ try {
   }));
   for (const alignment of noticeAlignment) assert.ok(Math.abs(alignment.symbolCenter - alignment.labelCenter) <= 1, 'Warning icon aligns with text');
   modelsAvailable = true;
+  modelState.catalog.push({ id: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', observedAt: new Date().toISOString(), modalities: ['text'], endpoints: [], intelligence: { value: 33.7 } });
   console.log('Refresh available models');
   await page.getByLabel('Message', { exact: true }).focus();
   await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
   await page.locator('.model-trigger').click();
   await page.getByRole('button', { name: 'Test selected model', exact: true }).waitFor();
-  assert.equal(await page.locator('.model-option').first().locator('.model-score').innerText(), '33.7', 'Reported scores remain visible when optional benchmark metadata is absent');
+  assert.equal(await page.locator('.model-option[data-model="openrouter/free"] .model-score').innerText(), 'Unscored', 'A dynamic router has no fixed model intelligence score');
+  assert.equal(await page.locator('.model-option[data-model="z-ai/glm-5.3-flash"] .model-score').innerText(), '33.7', 'Reported scores remain visible when optional benchmark metadata is absent');
   assert.equal(await page.getByRole('button', { name: 'Refresh', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Close model settings', exact: true }).count(), 0);
   assert.equal(await page.locator('.model-option').first().locator('.model-price-input').innerText(), '$0', 'Known free prices remain explicit zeroes');
@@ -598,7 +600,7 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/conversation-handling.png' });
   await audit(page, 'conversation-handling');
-  await page.getByText('Thinking…', { exact: true }).waitFor();
+  await page.getByText('Reading memory', { exact: true }).waitFor();
   const thinking = await page.locator('.thinking-row').evaluate(async row => {
     const frames = [];
     // Cover a complete sweep, including its resting phase, at any refresh rate.
@@ -607,12 +609,12 @@ try {
     const prior = row.previousElementSibling, label = row.querySelector('.thinking-label').getBoundingClientRect(), mark = row.querySelector('.thinking-mark').getBoundingClientRect();
     const bounds = row.getBoundingClientRect(), status = row.querySelector('[role="status"]').getBoundingClientRect(), conversation = row.closest('.conversation').getBoundingClientRect();
     return { frames: new Set(frames).size, below: bounds.top >= prior.getBoundingClientRect().bottom - 1,
-      centered: Math.abs(status.y + status.height / 2 - bounds.y - bounds.height / 2), fillsRemainder: Math.abs(bounds.bottom - conversation.bottom),
+      height: bounds.height, stop: Boolean(row.querySelector('.reply-control')), fillsRemainder: Math.abs(bounds.bottom - conversation.bottom),
       alignment: Math.abs(label.y + label.height / 2 - mark.y - mark.height / 2), receiptHasActivity: Boolean(prior.querySelector('.receipt [role="status"]')) };
   });
   assert.ok(thinking.frames > 10, 'Thinking visibly animates rather than looking stalled');
   assert.ok(thinking.below && thinking.alignment < 1 && !thinking.receiptHasActivity, 'Thinking has its own aligned row separate from the saved receipt');
-  assert.ok(thinking.centered < 2, `Thinking stays centered in its row: ${JSON.stringify(thinking)}`);
+  assert.ok(thinking.height <= 64 && thinking.stop, `Progress stays compact beside Stop: ${JSON.stringify(thinking)}`);
   await page.screenshot({ path: 'tmp/desktop/thinking.png' });
   const completedReply = conversation.handling[1];
   conversation.handling[1] = { ...completedReply, revision: completedReply.revision + 1, status: 'interpreting', consequences: [] };
@@ -624,9 +626,9 @@ try {
   });
   const finalThinking = await page.locator('.messages > .conversation-turn:last-child .thinking-row:last-child').evaluate(row => {
     const bounds = row.getBoundingClientRect(), status = row.querySelector('[role="status"]').getBoundingClientRect(), conversation = row.closest('.conversation').getBoundingClientRect();
-    return { centered: Math.abs(status.y + status.height / 2 - bounds.y - bounds.height / 2), height: bounds.height, inset: bounds.left - conversation.left };
+    return { stop: Boolean(row.querySelector('.reply-control')), height: bounds.height, inset: bounds.left - conversation.left };
   });
-  assert.ok(finalThinking.centered < 2 && finalThinking.height <= 64 && finalThinking.inset >= 0, `Final thinking state stays compact and aligned: ${JSON.stringify(finalThinking)}`);
+  assert.ok(finalThinking.stop && finalThinking.height <= 64 && finalThinking.inset >= 0, `Final thinking state stays compact and aligned: ${JSON.stringify(finalThinking)}`);
   conversation.handling[1] = { ...completedReply, revision: completedReply.revision + 2 };
   for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'input.handled', sequence: ++conversation.sequence, handling: conversation.handling[1] })}\n\n`);
   await page.waitForFunction(() => document.querySelectorAll('.thinking-row').length === 1);
