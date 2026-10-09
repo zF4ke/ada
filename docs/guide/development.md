@@ -1,6 +1,6 @@
 # Understand and change the implementation
 
-[Guide index](../../README.md) | [Architecture atlas](../architecture/system-map.md) | [Tool schemas](tool-reference.md)
+[Guide index](../README.md) | [Architecture atlas](../architecture/system-map.md) | [Tool schemas](tool-reference.md)
 
 For a fresh clone or Codex thread on another PC, start with the [desktop handoff](desktop-handoff.md). It identifies the current route boundaries and review findings.
 
@@ -31,9 +31,15 @@ Keep owner intent, execution status and observed external effects separate. A ta
 
 `CONTEXT.md` defines domain vocabulary. `docs/adr/` holds architectural decisions. Earlier planning schemas and illustrated proposals are design records; the current TypeScript, migrations, guide and acceptance evidence describe implemented behavior.
 
+`work/tool-catalog.ts` separates core schemas from deferred families. `discover_tools` exposes exact specialized schemas without expanding authority, and the store retains discovery across restart. Codex's adapter registers those schemas in its supported `ada` namespace; default-namespace command names are reserved by Codex. OpenRouter, local and other transports keep their own native schema mapping. Do not replace Ada's validation or journal with a provider's built-in tool execution.
+
+`work/process.ts` owns the Windows process tree. `work/shell-sessions.ts` retains yielded commands and task-scoped polling. The store preserves the original launch lease until terminal cleanup is proven, while the coordinator permits only recognized live-session continuation. `work/task-progress.ts` projects active tools and completed milestones separately. Context projection keeps exact live session identities and preserves full receipts for paged history. Model semantic repair and transport retry use separate policies.
+
+For a defect, retain its real failed receipt before implementing a fix. Test the observable result, error correction, ownership and unchanged files, rather than only matching a tool name or successful exit. The [genuine Codex repair qualification](../research/codex-repair-qualification-2026-10-09.md) shows this path, including a failed baseline and a corrected completion request.
+
 ## Design a UI change
 
-Follow [the written design system](../design/design-system.md). Reuse semantic tokens, accessible controls, spring/disclosure primitives and hooks. Keep the top composer and draft mounted. Use concise labels and optional details. Windows owns the outer edge, so do not add a second CSS perimeter radius.
+Read the owner's installed `personal-ui` guidance and the relevant frontend design skill, then follow [the written design system](../design/design-system.md). Apply the personal UI pass again after the implementation and inspect the real result. Reuse semantic tokens, accessible controls, spring/disclosure primitives and hooks. Keep the top composer and draft mounted. Use concise labels and optional details. Windows owns the outer edge, so do not add a second CSS perimeter radius.
 
 Test real content at narrow and wide sizes, keyboard focus, reduced motion, disabled/error/loading states and direct resize. Test the detached rail and floating panels as native windows. An automated accessibility pass does not settle acrylic contrast, screen-reader usability or owner visual preference.
 
@@ -95,6 +101,10 @@ node dist/tests/test-engine-package.cjs --schema --desktop
 
 Use a separate verification package and disposable data. Do not replace a running owner's package to make a test pass. Run the full suite serially because toolkit recovery checks the actual native process helpers. Native input/window tests also run sequentially; otherwise one test can steal another's focus. Full builds must not rewrite native helpers while live tests use them.
 
+Development UI launchers check `dist/desktop/main.cjs` before spawning Electron. A missing entry reports `npm run build` instead of opening an Electron missing-app dialog. This detects an absent entry, not stale compiled assets. Build before a UI check, and do not place the required build after a command whose failure prevents it from running.
+
+Use fake servers for local-model protocol tests. Read loaded inventory only from an already running LM Studio server. Never load a local model, start its daemon, enable JIT loading or bypass the loaded-instance guard for a test. Deliberate subscription or cloud qualification uses disposable evidence, a stated diagnostic bound and retained failures; it is separate from the deterministic suite.
+
 `node dist/tests/simulate.cjs --long` runs authored deterministic histories. Live subscription examples:
 
 ```powershell
@@ -124,4 +134,4 @@ Track specs and remaining work in GitHub Issues. Read `docs/agents/issue-tracker
 5. Test a fresh install, component updates and an uninstall on a spare data directory. Run the [installed self-change check](../testing/installed-self-change.md) against the same committed package. Keep acceptance data separate from owner data.
 6. Push the source and publish the installer with `gh release create v<version> --title "Ada <version>" --notes-file <release-notes.md> release/Ada-Setup-<version>.exe`.
 
-Setup stops a running server gracefully before replacing files and refuses when it cannot stop safely. Updates preserve owner data and candidate history. Setup rejects a downgrade that would replace a newer installation. Use evaluated runtime restoration when returning to an earlier compatible runtime; a checkpoint is a separate recovery operation.
+Setup stops a running server gracefully before replacing files and refuses when it cannot stop safely. Its source-preservation gate verifies adopted runtime and engine commits before the replaceable app directory changes. A dirty managed checkout is preserved outside that directory instead of being overwritten during source bootstrap. Updates retain owner data, evaluator history and protected source provenance. Disposable candidate cleanup is a separate idle policy described in [Recovery](recovery.md). Setup rejects a downgrade that would replace a newer installation. Use evaluated runtime restoration when returning to an earlier compatible runtime; a checkpoint is a separate recovery operation.

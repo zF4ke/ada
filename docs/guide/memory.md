@@ -35,6 +35,14 @@ Processing distinguishes original retention, interpretation/review, text-search 
 
 Connected knowledge search loads twenty summaries per page. An ability inspection lists its cited experiences and evidence in pages of twelve. Overlapping groups show shared members. These connections do not prove competence. A group may overlap others and share records. Topic density is different from demonstrated ability.
 
+## Why a relationship view can be empty
+
+A relationship is a retained interpretation with a meaning, participants, scope and evidence. Ordinary `derived_from`, `outcome` and `related` links connect sources, interpretations and tasks without creating that semantic relationship record. Explore connections shows the retained neighborhood; it does not infer new relationships from visual proximity.
+
+The October 9 read-only owner audit found no relationship records. Earlier completed reviews had mainly kept the original evidence and made no changes. Search and graph presentation were working, and no proposed relationship had failed storage validation. One model incorrectly claimed that no write tool was available, despite its actual offer including the write tools. An empty view therefore reflected retained review decisions, including an outcome-quality problem, rather than a hidden graph or lost relationship writes. See the [relationship audit](../research/memory-relationships-audit-2026-10-09.md).
+
+Controlled reviews later used synthetic evidence in disposable homes. Codex 6.1 Sol connected two preferences for the same report, preserved uncertainty about a possible cause and declined to count copied notes as independent corroboration. The final native-tool recheck retained exact evidence without a rejected write. Those results qualify the measured path; they did not add relationships to owner memory or prove that every future review will identify a useful connection. The [quality report](../research/memory-review-quality-2026-10-09.md) records receipts, corrections and latency.
+
 ## Learning and emerging skills
 
 Say what helped, what failed and in which context, even if the feedback comes later. Ada can inspect the earlier experience and revise the addressed choice or combination. Other choices remain unassessed. Frequency is exposure, not approval, and missing feedback is unknown.
@@ -48,6 +56,8 @@ Ask, for example: "Review the notes I imported, identify conflicting preferences
 Automatic review follows your selected model. Changing the selected model, or changing the actual local model or server under the local entry, interrupts its current inference and waits for provider and tool settlement before rebuilding context on the new route. The same batch keeps its evidence, retained operations and used call allowance. Changing only context size or output settings keeps the provider transcript. A paused, stopped or disabled review stays that way; changing models does not grant more calls or answer an outstanding question. Provider-route blocks can resume on a different selected model. Other blocked work keeps its recovery action. Ada never loads a local model automatically: if you select a local model, load it manually first.
 
 On its first idle check, automatic review samples current retained evidence. It then revisits a bounded rotating sample daily, including retained task experiences. This does not drain the whole historical backlog. Repeated review is not new evidence and cannot establish success or increase confidence. Ask for an explicit broader review when needed.
+
+There is no target relationship count. A useful connection needs exact original evidence and a reason to retain it. Shared timing does not establish causation, participant links do not replace source evidence, and copied passages do not become independent support. Reviews may finish with no changes. Foreground work can delay the next batch beyond the displayed daily revisit deadline.
 
 Useful review findings appear in chat with an **Evidence** action and a desktop notification. Ada can point out a contradiction, ask about a connection, or suggest an idea supported by retained records. Routine review stays quiet. Dismissing a finding hides it without deleting its evidence; changing or deleting that evidence invalidates stale findings.
 

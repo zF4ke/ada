@@ -6,7 +6,7 @@ Ada can run a client and server together, a server with its management window, o
 
 ## Install on another Windows PC
 
-Download `Ada-Setup-<version>.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest) and run it on the other PC. Setup needs no admin rights. It installs the app under `%LOCALAPPDATA%\Ada\app`, adds Start Menu shortcuts, and registers an Apps & Features entry. Updates preserve your knowledge and task history. Uninstall removes the application and keeps its data in `%LOCALAPPDATA%\Ada`.
+Download `Ada-Setup-0.6.2.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest) and run it on the other PC. Setup needs no admin rights. It installs the app under `%LOCALAPPDATA%\Ada\app`, adds Start Menu shortcuts, and registers an Apps & Features entry. Updates preserve your knowledge and task history. Uninstall removes the application and keeps its data in `%LOCALAPPDATA%\Ada`.
 
 For a portable installation, copy the complete `release/Ada` folder and open `Ada.exe`. Keep `resources` and the other files next to the executable.
 
@@ -63,11 +63,15 @@ Start-Process -FilePath $adaNode -WorkingDirectory $adaPackage `
 
 These commands do not install a Windows service. In Ada Server's Settings, enable **Start server at login** to run the packaged server when you sign in. Opening Ada normally also starts or joins its local server. The server enforces one coordinator per data directory. Do not delete its database or launch competing copies to resolve a version conflict.
 
+Concurrent desktop and login launches share startup ownership and join the same initialization. The desktop waits for credential recovery and server readiness, records a classified startup failure when available and retries connection with a capped delay. Closing the launcher during startup cancels that desktop's wait; it does not turn a partially initialized server into ready evidence. A server deliberately paused in Ada Server stays paused until you start it there. Startup never loads an inference model.
+
 ## Update to a new version
 
-Run the newer `Ada-Setup-<version>.exe`. Setup selects the installed components; uncheck one to retain its current version, then choose **Install Ada**. Quit Ada from its tray and close the server manager if Setup reports that the application is running. Closing the client window only hides it. Setup stops the server gracefully when updating that component, stages the application, and replaces the app directory. It preserves notes, tasks, settings, and checkpoints. **Open Ada** shows the client, or the manager for a server-only installation. The new server migrates the existing database at startup.
+Run the newer `Ada-Setup-<version>.exe`. Setup selects the installed components; uncheck one to retain its current version, then choose **Install Ada**. Quit Ada from its tray and close the server manager if Setup reports that the application is running. Closing the client window only hides it. Setup checks that its packaged source includes the selected evaluated runtime and engine changes, stops the server gracefully, and checks those source identities again before replacing the app directory. It preserves notes, tasks, settings, checkpoints and retained source history. **Open Ada** shows the client, or the manager for a server-only installation. The new server migrates the existing database at startup.
 
-An older server may lack the shutdown endpoint. If it runs from another folder, Setup installs Ada and asks you to restart Windows before opening it. If it uses the app folder, restart Windows and run Setup again. Setup never force-stops the server during an update.
+An older server may lack the shutdown endpoint. Setup refuses replacement while that server is still running, including when its executable lives outside the app folder. Stop it through its supported controls or restart Windows, then run Setup before opening the old server. Setup never force-stops an unknown or unresponsive server.
+
+If Ada adopts another change after an installer was built, that installer can fail its source-preservation check. Integrate the named source commit, validate it and build a new installer. Reusing an outdated package would discard an adopted change. A post-shutdown refusal may leave the preserved server stopped; opening the installed desktop starts it again. See [source preservation](../research/installer-source-preservation-2026-10-09.md).
 
 If Windows keeps an old application file locked after an update, Setup still completes. A separate cleanup process retries that exact previous-app backup after Setup closes. Opening the installed Ada retries any remaining previous-app backups. The backup is separate from notes, tasks, and settings.
 
@@ -79,7 +83,7 @@ $adaData = Join-Path $env:LOCALAPPDATA 'Ada'
 & (Join-Path $adaPackage 'resources\server\node.exe') (Join-Path $adaPackage 'resources\server\stop-server.cjs') "$adaData"
 ```
 
-The stopper only acts on the server recorded in that data directory's `connection.json` and exits without changes when nothing is running. It never force-kills: an unresponsive server means close Ada and retry rather than deleting files.
+The stopper only acts on the server recorded in that data directory's `connection.json`, verifies the responding instance and exits without changes when the recorded process is gone. It never force-kills. An unresponsive server is a refusal, not permission to delete its files. Graceful shutdown drains model calls, owned tool processes and in-flight maintenance before releasing coordinator ownership.
 
 ## How the local endpoint is configured
 

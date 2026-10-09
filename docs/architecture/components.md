@@ -26,10 +26,13 @@ Retrieval proposes candidates. The model selects exact revisions for a purpose, 
 | Text and meaning search | [Search](../../apps/server/src/knowledge/search.ts) |
 | Selected evidence and freshness | [Work context](../../apps/server/src/work/context.ts) |
 | Background reviews and delayed feedback | [Review jobs](../../apps/server/src/knowledge/review-jobs.ts) |
+| Review cadence, owner priority and bounded revisits | [Review scheduler](../../apps/server/src/knowledge/review-scheduler.ts), [policy](../../apps/server/src/knowledge/review-policy.ts), [revisit selection](../../apps/server/src/knowledge/review-revisit.ts) |
 | Review findings and delivery receipts | [Insights](../../apps/server/src/knowledge/insights.ts) |
 | Imported files and provenance | [Import store](../../apps/server/src/knowledge/import-store.ts) |
 
 Routine reviews are quiet. An insight must reference current selected evidence and actual review triggers. Chat dismissal and Windows notification receipts are independent; neither deletes the underlying knowledge.
+
+A relationship revision owns participant links and original-source evidence with distinct roles. Evidence and task links alone do not create a semantic relationship. The review-to-storage-to-graph regression verifies accepted relationships after reopening persistence. Controlled native Codex reviews also retained scoped connections, preserved causal uncertainty and rejected duplicate corroboration. See the [October 9 quality evidence](../research/memory-review-quality-2026-10-09.md) for the measured cases and limits; this does not imply that the owner's historical graph contains relationship records.
 
 ## Tasks, tools and models
 

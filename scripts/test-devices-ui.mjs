@@ -27,10 +27,11 @@ try {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
   assert.equal(await page.getByRole('switch').count(), 3);
-  await page.getByRole('button', { name: /Web search/ }).click();
-  const key = await page.getByLabel('Serper API key').boundingBox();
-  const connect = await page.getByRole('button', { name: 'Connect', exact: true }).boundingBox();
-  assert.ok(key && connect && Math.abs(key.y - connect.y) < 2, 'The provider field and save action share one row.');
+  await page.getByRole('heading', { name: 'Provider connections', exact: true }).waitFor();
+  assert.equal(await page.getByLabel('Serper API key').count(), 0, 'Provider keys belong in the shared model settings.');
+  await page.getByRole('heading', { name: 'Move this server', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Export home', exact: true }).isDisabled(), true, 'A running server cannot export its home.');
+  assert.equal(await page.getByRole('button', { name: 'Import home', exact: true }).isDisabled(), true, 'A running server cannot replace its home.');
   await page.getByRole('button', { name: 'Knowledge', exact: true }).click();
   await page.getByRole('heading', { name: 'Shared knowledge' }).waitFor();
   assert.equal(await page.locator('.knowledge-overview strong').textContent(), '0');

@@ -1,6 +1,6 @@
 # Conversation, notes and history
 
-[Guide index](../../README.md) | [Conversation pipeline](../architecture/system-map.md#conversation-and-work)
+[Guide index](../README.md) | [Conversation pipeline](../architecture/system-map.md#conversation-and-work)
 
 Use one chat for notes, questions and work. Ada interprets each source in context; you do not need a separate notes inbox or command mode.
 
@@ -8,7 +8,9 @@ Use one chat for notes, questions and work. Ada interprets each source in contex
 
 The checkmark means the server committed the original input. It does not mean a model answered or a task finished. A disconnected input remains in the local outbox until acknowledged. Retries keep the same command identity, preventing a lost response from creating another input.
 
-Thinking is a separate animated row. Ada retries interrupted calls, missing required tools, and invalid tool output until it gets a usable interpretation or you stop the server. Each call has its own usage record and may incur a charge. Other conversation inputs wait behind the one being retried; tasks already running continue separately. Authentication and access failures stay visible for you to resolve. Tasks have their own status and observed outcomes.
+Progress is a separate row for preparation, waiting, reasoning, responding, tool proposals and retries. When the provider supplies visible reasoning or summaries, expand Thinking to inspect that text. Opaque or encrypted reasoning stays hidden. The text belongs to the active reply and is not a new memory source or a completed action.
+
+Use Stop beside the send control to cancel the active interpretation. Its saved input and known usage remain retained. This control does not stop an unrelated durable task. Missing required tools and invalid proposals receive at most three consecutive semantic corrections; connection failures use separate backoff and provider retry guidance. The progress row explains whether Ada is correcting, reconnecting or waiting after a rate limit. Each call has its own usage record and may incur a charge. Other inputs wait behind the active interpretation; running tasks continue separately. Authentication and access failures stay visible for you to resolve.
 
 When a message starts a task, Ada shows that task and its goal below the message. When the task finishes or reports a blocker, its saved result appears there too. If the task changes during interpretation, Ada reloads the current task state and retries without asking you to resend the message.
 
@@ -29,7 +31,7 @@ Ada should ask when ambiguity changes an action. An unambiguous task reference c
 
 ## Dismissal is not deletion
 
-Dismiss hides an input from the current conversation view. Its original source remains in Memory. Dismissal does not erase memory, cancel tasks or rerun interpretation.
+Dismiss hides an input from the current conversation view. Its original source remains in Memory. Use the dismissed-message view to inspect hidden inputs and restore their visibility. Dismissal does not erase memory, cancel tasks or rerun interpretation.
 
 ## Earlier conversation
 
@@ -38,6 +40,8 @@ Ada loads the latest 100 retained, visible inputs and their handling records. **
 Live task updates remain independent of the conversation window. Older page responses do not advance the event cursor, overwrite a newer reply, or restore a deleted input. Each page uses the preceding input's sequence as its cursor, so new messages arriving while it loads cannot reorder that page.
 
 A hidden source can still be found when relevant. Conversely, a visible message is not guaranteed to remain in every model prompt. Ada selects context and retrieves earlier evidence as needed. This distinction is central to [memory](memory.md).
+
+The context indicator beside Send shows the active model's observed capacity and current budget estimate when available. Each reply starts with up to twelve recent sources and relevant memory, then Ada can retrieve older messages. The details show how many sources and follow-ups the prepared or active request includes. Conversation interpretation fits retained knowledge, recent handling and bounded tool previews to that capacity. The complete visible chat is not appended indefinitely to each request. The current input and instructions stay exact; omitted optional records retain references for later retrieval. Unknown capacity remains unknown, and a planning estimate is not an exact provider tokenizer count.
 
 To remove a source, open its inspection view and use permanent deletion. Review the affected records, replies, tasks and files first. That is a separate action with different consequences.
 

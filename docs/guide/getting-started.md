@@ -1,12 +1,12 @@
 # Start using Ada
 
-[Guide index](../../README.md) | [System map](../architecture/system-map.md)
+[Guide index](../README.md) | [System map](../architecture/system-map.md)
 
 Ada runs on Windows x64. The client is the conversation interface; a separate server owns tasks, models, and storage. Ada Server is its management window. Closing either window does not stop server work.
 
 ## Install and connect
 
-Download Setup from [Releases](https://github.com/zF4ke/ada/releases/latest). Choose Client + Server for independent use, Server for a host, or Client to connect to a host over Tailscale. Setup includes Node and the native helpers. Updates detect installed components and preserve data.
+Download `Ada-Setup-0.6.2.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest). Choose Client + Server for independent use, Server for a host, or Client to connect to a host over Tailscale. Setup includes Node and the native helpers. Updates detect installed components and preserve data.
 
 For a desktop and laptop that can each work offline, install both components on each PC. Pair their servers through Devices. [Devices and sync](../devices.md) covers the connection code, periodic sync, startup, and conflict review.
 
@@ -41,7 +41,9 @@ Open the model selector beneath the message input. Choose an available route, co
 - **Codex:** sign in through Codex, then check the connection in Ada. Choose GPT-6.1-Sol, GPT-6-Astra or GPT-6-Luna. Ada discovers exact model availability through the app-server and preserves your selection for dispatch. Use Test selected model to check access on your account.
 - **OpenCode:** the genuine CLI provides the tested free Muse Spark route. Ada mediates its proposed actions and blocks the CLI's built-in effects. Direct Zen API access still rejects Ada with a client eligibility error. See [model access and its experimental boundary](models.md).
 
-A saved input remains on this PC if the server connection drops. Ada keeps reconnecting and sends queued input with its original identity. The server retries interrupted model calls and unusable output for conversation and tasks, with a delay of up to one minute between attempts. Each model call is recorded separately and may use more tokens or incur another charge. Authentication, quota, and model access errors still need you to fix the route.
+A saved input remains on this PC if the server connection drops. Ada keeps reconnecting and sends queued input with its original identity. Connection retries use backoff, with a one-minute ceiling on Ada's own delay; provider rate-limit guidance can require longer. Missing or invalid tool output receives prompt native correction feedback and a separate consecutive-repair limit. Each model call is recorded separately and may use more tokens or incur another charge. Authentication, quota, and model access errors still need you to fix the route.
+
+All provider keys and connection status are in the model selector's Settings tab, regardless of the selected model. Save supported reasoning choices per route. Ada preserves those choices and does not impose an automatic low-effort setting or an extra cloud output ceiling. Local models stay unloaded until you load them manually.
 
 ## Find your way around
 
@@ -57,6 +59,8 @@ The detached left rail opens Conversation, Tasks, Apps, Memory, Costs, Devices, 
 | Tray / Quit desktop | End the desktop client; the server can continue |
 
 The window opens above the screen center, expands with content up to its bound, and scrolls beyond that. Manual resizing takes priority until content or the active panel changes. Reduced motion disables spring travel. A dismissed launcher is different from a stopped task.
+
+The context indicator sits beside Send. During interpretation, Stop cancels the active reply while preserving its saved input. The progress row can expand provider-supplied thinking when available. Use the history control to view dismissed messages and restore them without rerunning interpretation.
 
 ## Where your data lives
 

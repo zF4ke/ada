@@ -2,6 +2,18 @@
 
 ## Current checks
 
+The 0.6.2 documentation refresh passed typecheck and all 28 native Codex and tool-catalog tests. Current-source server-manager checks passed navigation, shared-settings guidance, blocked home transfers while running, narrow layouts and confirmed synchronization. README previews use freshly captured example data. Its rendered layout has no horizontal overflow, all preview images loaded, and the rebuilt 84-page manual passed version, date and rendered-page inspection. The release assets report their own final source identity; this documentation check did not replace the running owner installation.
+
+The October 9 installed source `41ec210` passed normal build and typecheck. Its native Codex protocol suite passed all 24 tests, knowledge and graph checks passed all 14, and batch admission passed all four. An earlier focused core run passed 116 tests. The broad 799-test run passed 798; the remaining physical-screen input check was blocked by the foreground ownership guard. That run is not a full-suite pass. Local protocol checks used fake servers and did not load local models or invoke real local inference.
+
+The installed package reported healthy after replacement. Packaged cold, warm and concurrent login checks passed. The personal UI pass and Axe checks passed the inspected desktop states. These observations apply to that package and those states; they do not replace the owner's visual judgment or qualify the pending next release by name.
+
+The [native Codex qualification](../research/native-codex-tools-2026-10-09.md) records the actual `ada` tool namespace, strict callback ownership and proposal-before-effect boundary. A genuine disposable [repair task](../research/codex-repair-qualification-2026-10-09.md) used seven model calls and 97.5 seconds to observe a failing check, edit the synthetic fixture, run a passing check and complete with actual receipts.
+
+The [relationship audit](../research/memory-relationships-audit-2026-10-09.md) found zero owner relationship records at inspection. Earlier reviews mostly retained originals without new interpretations; the absence was not a hidden graph or rejected relationship write. The [controlled quality evaluation](../research/memory-review-quality-2026-10-09.md) then completed three synthetic native reviews in 22 calls and 408.856 seconds. It retained useful scoped connections, preserved causal uncertainty and declined duplicate corroboration. A final connection recheck on the native `ada` namespace completed in seven calls and 106.662 seconds with exact source evidence and no rejected write. All genuine evaluations used Codex 6.1 Sol medium through subscription access in disposable homes. Owner memory and configured effort were unchanged. Subscription dollar cost and long-term memory usefulness remain unverified.
+
+## October 8 checks
+
 The October 8 update passed typecheck, build and 657 source tests. The run excluded the Windows screen-capture and coordinate-input case to avoid moving the owner's mouse or typing on their desktop. After the final change added three eligible provider-route failure codes, all 155 affected tests passed again against the rebuilt package. Local protocol tests used fake servers and sent no real local inference requests.
 
 The final `release/Ada-oct8-release` package records source commit `dd8480fc161c8e12374e0356055b38f05aabad99`. Its isolated login matrix passed cold, warm, concurrent, paused, uninstalled and invalid-storage cases in 8.46 seconds. Native conversation checks passed Stop, dismissed-history restoration, context details, flat retry warnings and accessibility assertions. The final visual inspection confirmed equal warning gutters and the context wheel immediately beside Send. Earlier native checks of the unchanged frontend covered provider settings, model selection, Memory, devices, costs, task recovery, narrow windows, keyboard navigation and reduced motion.
@@ -17,7 +29,7 @@ The integrated 0.6.1 source run on 30 September 2026 passed all 452 tests, inclu
 | Area | Evidence |
 | --- | --- |
 | Long histories | 36 simulations passed across 100, 1,000 and 10,000 retained records. A real Electron test with 10,000 messages kept all three earlier-page anchors unchanged, capped rendered messages at 300 and preserved the draft across live arrivals. Packaged server snapshots stayed near 33 KB with startup near 1.1 seconds at all three sizes. See the [measurements](../research/2026-09-30-conversation-history.md). |
-| Server management | Current-source Electron checks cover navigation, provider configuration, compact 740×540 layout, hover insets, Refresh without transfer, and confirmed Sync with exact server IDs. |
+| Server management | Current-source Electron checks cover navigation, guidance to shared provider settings, blocked home transfer while running, compact 740×540 layout, hover insets, Refresh without transfer, and confirmed Sync with exact server IDs. |
 | Setup layout | Twenty native cases cover roles, progress, short and long errors, and completion at 700×650 and 620×590, at 100% and 125% zoom. Buttons retain their height and bottom inset; errors scroll internally and keyboard focus remains visible. |
 | Scheduled work | Twelve focused tests cover actual HTTP behavior, durable occurrences, time zones, recurrence, cancellation, source erasure and notification receipts. A 205-reminder backlog does not suppress later notifications. Real Electron checks cover editing, controls and unread pagination. |
 | Knowledge sync | Two isolated servers reconcile revisions and assets, preserve concurrent changes, catch up after interruption and propagate deletion markers. Credentials and executable tasks remain local. |
@@ -57,6 +69,7 @@ Native window and input checks run sequentially. Do not rebuild native helpers w
 - Tailscale discovery lists PCs, including PCs without Ada. Pairing authorizes a specific Ada server.
 - The OpenCode route uses a version-qualified before-execution hook. It remains experimental and is not an operating-system sandbox. See [ADR 0003](../adr/0003-opencode-cli-is-an-experimental-model-route.md).
 - OpenRouter inference, meaning-search and late accounting have separate live evidence. Those requests do not certify every model or account route. Serper requires a configured account key.
+- Synthetic native memory reviews qualify the measured cases, not every no-change decision or future connection. Relationships are not counted as a quality quota. Owner memory was not populated by the evaluator, and real local review completion remains unqualified.
 - The owner waived second-display acceptance. Mixed-DPI and monitor transitions are waived, not passed. Hardware sleep/resume, composition IME and screen-reader interaction remain unperformed. See [Windows evidence](../testing/windows-acceptance.md).
 - Automated accessibility checks and layout assertions do not replace the owner's visual judgment. The owner approved the updated server preview during this pass.
 

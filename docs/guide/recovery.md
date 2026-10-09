@@ -1,6 +1,6 @@
 # Recovery, checkpoints and self-change
 
-[Guide index](../../README.md) | [Recovery diagram](../architecture/system-map.md#recovery-and-self-change)
+[Guide index](../README.md) | [Recovery diagram](../architecture/system-map.md#recovery-and-self-change)
 
 A checkpoint is a verified local snapshot. Restoration preserves newer notes, explicit Stops, deletions and observed external effects.
 
@@ -17,6 +17,8 @@ Memory restore previews differences and applies compatible older understanding a
 The coordinator has an OS ownership lock. Two launchers cannot both own the same database runtime. Each desktop connection attempt can perform bounded server startup or recovery. If it fails, the desktop shows the disconnection and tries again with a capped delay until it reconnects or you quit.
 
 Task intent persists independently. Stop is recorded before cancellation and remains in force after restart. An adapter that cannot establish an external outcome leaves an uncertain attempt for reconciliation; recovery does not assume the action never happened.
+
+A stopped task can reach stopped status once all cleanup is proven, even if a historical action's outcome remains uncertain. Its failed or uncertain receipt is preserved, and Resume still cannot replay that action without reconciliation. A pending process or retained resource claim keeps recovery open. Pause uses the stricter unresolved-effect boundary.
 
 The server can outlive the desktop. Closing a pinned panel, hiding the launcher, quitting the client and stopping a task are different operations.
 
@@ -40,7 +42,7 @@ Every new candidate records the runtime and engine it started from. The packaged
 
 Ada supplies commit subjects and bodies describing its evaluated edits. Git history retains changed paths, checks and proposal, task, evaluator, evaluation, source and baseline IDs. Older callers get a behavior and file based description. Staging retries preserve existing commits. Older history is unchanged.
 
-When updates overlap, `rebase_self_change` copies evaluated edits onto the current source in new worktrees. It retains the proposal and evaluator, returns conflicts to Ada, and requires fresh evaluation and packaging. Ada continues without asking you to resubmit. Tests must still catch accidental removals in the edits.
+When updates overlap, stale-base failures retain their failed receipt and return `base_changed`, the affected proposal ID and exact `rebase_self_change` arguments with key `id`. `rebase_self_change` copies the edits onto the current source in new worktrees. It retains the proposal, evaluator and historical evaluations, returns conflicts to Ada, and requires fresh baseline/candidate evaluation and packaging. Historical passes do not qualify the new source. Ada continues without asking you to resubmit. Tests must still catch accidental removals in the edits.
 
 Ada's system instructions are prompt files bundled into the server. A self-change can edit them, but the new text reaches later model calls only after Ada builds and adopts that version. A new direct tool call also needs a schema, validation and dispatch code in the adopted runtime. Verified toolkit programs add actions through `toolkit_action` without changing the core tool list. The task workspace starts empty and holds evaluators and output files.
 
@@ -50,15 +52,23 @@ Server installations include a source snapshot with Git history for its exact co
 
 The source and tools remain outside the replaceable app folder. New installed commits enter the existing Git repository without resetting its branch or removing candidate worktrees. Each evaluated release ships its qualified source commit. Ada creates changes from the running release's commit, regardless of the checkout's current branch.
 
-The 0.6.1 installer is about 201 MB. Removing generated documentation reduced the source payload from 91 MiB to about 15 MiB. It includes Markdown guides and Git objects for its exact commit. Git and npm occupy 42 MiB compressed, then 193 MiB unpacked. First self-change verifies and unpacks them; later tasks verify and reuse them with the server's existing Node. Sizes vary with each release.
+The installer includes Markdown guides and Git objects for its exact commit, with compressed Git and npm tools. First self-change verifies and unpacks those tools; later tasks verify and reuse them with the server's existing Node. Installer, dependency and source sizes vary with each release.
 
-The current project's installed dependencies use another 589 MiB per worktree. Run `node scripts/install-dependencies.mjs` in each baseline or candidate. It installs the locked packages and runs dependency and project setup scripts. The locked better-sqlite3 13.0.3 package already includes an official Windows binding, so Ada skips its unnecessary implicit source compilation. Ordinary changes do not need Python or Visual Studio build tools.
+Installed dependencies occupy additional disk space in each worktree. Run `node scripts/install-dependencies.mjs` in each baseline or candidate. It installs the locked packages and runs dependency and project setup scripts. The locked better-sqlite3 13.0.3 package already includes an official Windows binding, so Ada skips its unnecessary implicit source compilation. Ordinary changes do not need Python or Visual Studio build tools.
 
 Setup verifies real SQLite queries, the vector extension, Canvas rendering, Esbuild compilation and the Electron executable. Use `node scripts/install-dependencies.mjs --reuse` to validate an existing installation when the lockfile and setup inputs are unchanged. This does not change global npm settings. New dependencies retain their installation hooks and may have additional build prerequisites.
 
 A fresh build needs internet access to the package registry and Electron download host. Package downloads use the lockfile's integrity checks and Electron's verified distribution. Cached packages reduce later downloads. Normal app use needs none of these dependency downloads.
 
 Bootstrap records progress and failures in `development/bootstrap.json`. Interrupted preparation can retry; changed files fail verification before they replace managed source. Git objects and existing candidates remain available after upgrades. Never delete the development folder while an update task is using it.
+
+### Disposable worktree cleanup
+
+When scheduling is idle, Ada checks managed candidate and baseline worktrees at most once per day. Completed tasks become eligible after 24 hours and retain dirty or untracked drafts. Stopped tasks with explicit Stop intent are disposable immediately, including their abandoned tracked and untracked edits. Only known build caches are removed with an eligible tree; unknown ignored files prevent cleanup.
+
+Cleanup requires fresh task authorization, no active generation, no unreleased operation or resource claim, and no running evaluation. Current, previous, booting and recovery runtime sources remain protected. Waiting, ready and failed drafts remain available. Proposal metadata, evaluator code, evaluations, source commits and existing candidate branches are retained when their disposable worktrees are removed.
+
+Git removes registered worktrees after exact managed-path and registration checks. A stopped draft relocated from another PC can use a separate orphan path only when its regular `.git` marker points to missing worktree metadata. Root and parent links are refused; descendant dependency junctions are unlinked without traversing their targets. Cleanup skips unverifiable targets and never guesses missing historical commits. This is selective disposal, not recursive removal of the data directory. See [cleanup evidence](../research/self-change-cleanup-2026-10-09.md).
 
 A developer can override the managed location using `ADA_SOURCE_REPOSITORY` or `%LOCALAPPDATA%/Ada/source-checkout.json`. The file contains `{"path":"C:\\path\\to\\ada"}`. Keep that checkout clean and make the running source commit available there.
 
@@ -68,7 +78,7 @@ With a remote client, self-change runs on its selected server host. Changing tha
 
 ### Building a shared installer
 
-`npm run installer` requires a clean checkout and checks this PC's active module and engine source commits before packaging. If either commit is missing from the development branch, packaging stops and names the commit and proposal. Merge the candidate branch or cherry-pick its commits, resolve conflicts, and validate the combined source. Equivalent cherry-picks pass the check. For an adopted merge commit, preserve its merge ancestry because its resolution can contain changes absent from individual parent commits. Run the installer command again after integration. Restoring an older runtime does not merge source. The check preserves candidate worktrees, evaluations, and owner data.
+`npm run installer` requires a clean checkout and checks this PC's active module and engine source commits before packaging. If either commit is missing from the development branch, packaging stops and names the commit and proposal. Merge the candidate branch or cherry-pick its commits, resolve conflicts, and validate the combined source. Equivalent cherry-picks pass the check. For an adopted merge commit, preserve its merge ancestry because its resolution can contain changes absent from individual parent commits. Run the installer command again after integration. Restoring an older runtime does not merge source. The check preserves candidate worktrees, evaluations, and owner data. Setup repeats the sealed source check before and after graceful shutdown, so a newly adopted change cannot be lost between packaging and installation.
 
 Set `ADA_DATA_DIR` when building against a different local installation. With no local installation, the check has nothing to integrate. Installed clients do not need Git to run or install updates.
 

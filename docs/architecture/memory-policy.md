@@ -2,6 +2,8 @@
 
 Status: implementation design selected for the first integrated build. Parameter values are starting experimental settings, not claims of optimality. The full memory behavior remains the acceptance target. Compare mechanisms before treating this policy as proven.
 
+Current implementation and qualification are described in the [memory guide](../guide/memory.md), [component reference](components.md#retrieval-and-activation) and [October 9 native review evaluation](../research/memory-review-quality-2026-10-09.md). The design defaults below are not a substitute for runtime configuration or measured coverage.
+
 ## Records and interpretation
 
 The schema distinguishes retained sources, statements, relationships, experiences, assets, and navigational groups through a common identity/revision mechanism. A kind-specific validator supplies the content contract. No database enum dictates every topic or skill the owner may develop.
@@ -54,6 +56,8 @@ Maintain a per-task review queue. New changes require relevance review before di
 
 Create relationships when interpreting material, applying knowledge, receiving feedback, or reviewing contradictions. Proposals specify their meaning, participants, applicable circumstances, evidence, and uncertainty. At commit, detect duplicate relations with the same meaning and context through identity/normalized references plus semantic review where needed. Similar-looking relations with different contexts remain separate or acquire explicit qualifiers.
 
+The implemented write contract requires participant links to at least two distinct members and `derived_from` links to the exact original sources supporting the interpretation. Participant identity does not substitute for evidential lineage. Source spans must match the retained revision exactly. A supported contextual qualification can describe explicit uncertainty without asserting that the uncertain causal claim is supported. No relationship quota drives admission or review completion.
+
 Reorganization may merge interpretations and split overbroad ones. Preserve revision lineage and reverse dependencies so mistaken merges can be corrected. Sources do not disappear when interpretations merge. A relationship can be proposed, supported, or disputed without requiring a numerical confidence threshold. New source evidence or feedback can revise those states; repeated summaries cannot count as new observations.
 
 For an experience, record exposure to material separately from supported usefulness. Feedback should target the addressed choice or combination, not uniformly reward every participating edge. If attribution is ambiguous, retain it as unresolved. A model's self-assessment and the owner's feedback have distinct origins. Actual tool observations can support objective outcomes without deciding whether the owner liked the result.
@@ -71,6 +75,8 @@ Visual closeness is layout, not a new knowledge relation. Any displayed edge thi
 ## Consolidation, personality, and forgetting
 
 Requested review, delayed feedback, conflicting interpretations, stale derivatives, and import completion can schedule bounded reconsideration. Persist each review's triggering evidence and resulting revisions. A review may make no change. Do not generate a continuous background thought loop or turn repeated review into confidence growth.
+
+Automatic review currently defaults to eight triggers per batch, a sixteen-call allowance including retries, a two-minute minimum batch interval, thirty seconds of owner inactivity and a daily rotating revisit. Foreground conversation and owner tasks take priority. A daily deadline does not promise daily review of every record. Route transitions preserve consumed allowance and retained batch evidence; explicit pause, Stop and disabled review remain authoritative. Local model loading always remains manual. Cadence and limits are persisted owner settings, not quality targets.
 
 Personality and presentation preferences use the same scoped knowledge and experience mechanism. An inferred tone preference is revisable; agreement-seeking behavior does not become a reward target. Preserve the owner's request for reasoned disagreement and context-appropriate pushback. Do not turn a single aesthetic correction into a universal rule.
 

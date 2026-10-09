@@ -20,6 +20,7 @@
 
 - [Development](guide/development.md)
 - [Verification and limits](guide/validation.md)
+- [October 9 handoff and release state](guide/handoff-2026-10-09.md)
 - [System map](architecture/system-map.md)
 - [Component reference](architecture/components.md)
 - [Tool reference](guide/tool-reference.md)
@@ -28,3 +29,5 @@
 - [Domain vocabulary](../CONTEXT.md)
 
 The [PDF manual](../output/pdf/ada-manual.pdf) combines the Markdown guides for offline reading. The [diagram directory](architecture/system-map.md) links the supporting images and editable sources.
+
+The latest execution evidence is recorded in the [native Codex integration](research/native-codex-tools-2026-10-09.md), [model-authored repair](research/codex-repair-qualification-2026-10-09.md) and [memory-review qualification](research/memory-review-quality-2026-10-09.md). Dated handoffs and research preserve earlier observations; use the current guides for setup and behavior.

@@ -20,7 +20,7 @@ Previews use example data.
 
 ## What it does
 
-- Remembers notes, preferences, files, and their relationships. Reviews feedback and brings useful findings back to you.
+- Keeps original notes and files alongside evidence-backed interpretations and relationships. Reviews feedback and brings useful findings back to you.
 - Runs tasks independently, asks questions when needed, and reports progress and results.
 - Uses your models and subscriptions, including OpenRouter and Codex.
 - Reads attached files and shared screens, uses tools, and builds applications.
@@ -29,7 +29,7 @@ Previews use example data.
 
 ## Install
 
-1. Download `Ada-Setup-0.6.1.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest).
+1. Download `Ada-Setup-0.6.2.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest).
 2. Run Setup. Choose **Client + Server** for an independent installation, **Server** for a host, or **Client** to connect to another PC.
 3. Open Ada and connect a model. Open **Ada Server** to manage the server, startup, and paired devices.
 
@@ -40,6 +40,17 @@ To use Ada on both a desktop and a laptop while either can be offline, install b
 Knowledge and attached files sync. Tasks, model credentials, and machine settings stay local. A client-only installation needs its chosen server online.
 
 Replacing a PC? [Move its server home](docs/guide/moving-server.md) to carry task history and source commits too.
+
+## What's new in 0.6.2
+
+- Native Codex tool calls, selectable reasoning, clearer provider failures and visible reply progress with Stop.
+- Familiar file edits, patches, ripgrep and managed PowerShell sessions. Specialized tools load when requested, while task history stays retrievable through context handoffs.
+- Consistent dark surfaces with an aqua accent, centralized provider connections, context usage, dismissed-message access and compact memory inspection.
+- Safer startup, graceful shutdown, source-preserving updates and cleanup of abandoned task worktrees.
+
+Automatic memory review examines queued evidence while you are idle and revisits a rotating sample daily. It can retain a useful connection without claiming causation or treating copied notes as independent support. It does not connect every record automatically. [Memory behavior and cadence](docs/guide/memory.md).
+
+The latest live checks include a model-authored repair through Ada's own tools and memory reviews that retained exact evidence. These are measured outcomes, not a guarantee for every model. [Verification and limits](docs/guide/validation.md).
 
 ## Develop
 

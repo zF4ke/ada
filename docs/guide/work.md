@@ -1,6 +1,6 @@
 # Tasks and coordination
 
-[Guide index](../../README.md) | [Task pipeline](../architecture/system-map.md#conversation-and-work)
+[Guide index](../README.md) | [Task pipeline](../architecture/system-map.md#conversation-and-work)
 
 A task is durable work toward an outcome. It can continue while you discuss another subject or hide the desktop. Conversation interpretation creates or changes tasks; it does not perform their external actions.
 
@@ -23,7 +23,7 @@ The Tasks icon shows how many top-level tasks remain open, including paused task
 
 Selected evidence shows the current task activation. Excluded evidence lists reasons for leaving offered records out of that activation, with a count and batches of reasons. It is not a growing list of every exclusion across all past tasks. Retained decisions remain available for review, and a large set of applicable guidance can still make one activation costly to inspect.
 
-If a model call drops or returns no usable tool proposal, Ada keeps retrying that task step with a capped delay. The attempts survive a server restart and are recorded separately, so another try can use more tokens or incur another charge. Stop and Pause interrupt the retry loop. External actions with uncertain outcomes still require reconciliation; Ada does not repeat them blindly.
+If a model connection drops, Ada retries the task step with recorded backoff and provider retry guidance. Missing or invalid proposals receive separate native correction feedback, with at most three consecutive semantic repairs before the task waits with a concrete failure. A successful proposal resets that repair sequence. Attempts survive restart and are recorded separately, so another try can use more tokens or incur another charge. Stop and Pause interrupt retries. External actions with uncertain outcomes still require reconciliation; Ada does not repeat them blindly.
 
 ## The execution loop
 
@@ -36,6 +36,12 @@ If a model call drops or returns no usable tool proposal, Ada keeps retrying tha
 
 A proposal is not an executed action. A successful process exit alone is not verification of the requested outcome. Ada can read the produced file, inspect a page or run an application check before completing work.
 
+Core file, command, knowledge and task tools are offered directly. Specialized browser, screen, import, document, toolkit, self-change and delegation tools are listed through `discover_tools`. The model loads an exact tool or family when needed; discovery changes the next request's schemas, not the task's authority. Loaded tools survive restart, compaction and steering. A completed discovery receipt is reconciled on restart even if shutdown interrupted its task-state update.
+
+Familiar tools include line-ranged `read_file`, focused `edit_file`, multi-file `apply_patch`, `exec_command` and `write_stdin`. File edits verify the observed version before replacement. Tool errors retain the failed receipt and concrete correction information. Completion evidence must name successful observed operations, and delivered files must still match their claimed hashes. A failed check can remain in the result's explanation without being presented as successful evidence.
+
+Progress prioritizes current activity over older milestones. A dispatched command or file patch has a concrete active label. A running command remains active even when its launch leaves the recent-history window. Accepting an app update is shown as a request, not proof that it deployed.
+
 ## Multiple tasks and child work
 
 Independent tasks can proceed together. Conflicting resources, such as the same file path or browser session, prevent unsafe concurrent dispatch. A resource stays owned until cleanup is known to have completed.
@@ -46,7 +52,7 @@ This also supports "build what you need, then use it." If a capability is missin
 
 ## Context over long work
 
-Ada retains task observations independently of the model window. It can page earlier history and create a durable handoff when context pressure requires it. Native provider reasoning is not converted into ordinary evidence. A route change reconstructs usable context from canonical records and completed tool results.
+Ada retains task observations independently of the model window. It projects oversized receipts before deciding whether a durable handoff is needed, and can page full earlier results through `read_task_history`. Running or uncertain shell receipts retain their exact session identity and ownership status even when their output is shortened. Native provider reasoning is not converted into ordinary evidence. A route change reconstructs usable context from canonical records and completed tool results; it does not replay completed actions.
 
 New guidance can require a fresh context review before dispatch. Late model output cannot overrule a committed Stop or a newer task revision.
 
@@ -55,6 +61,10 @@ New guidance can require a fresh context review before dispatch. Late model outp
 Some failures prove an action never began. Others leave its external result unknown. Ada does not blindly repeat a potentially completed effect. Adapter evidence, retained observations and resource cleanup determine what can continue. A checkpoint cannot unsend a message or undo another program's action.
 
 The native process adapter owns the launched process tree with a Windows job. A shell parent exiting does not release its still-running children. Cancellation and reconciliation apply to that owned tree, not arbitrary processes found by name.
+
+`exec_command` can return a live `session.id` before a command finishes. The original launch keeps its resource claims while the model continues. `write_stdin` can poll output, provide input or explicitly cancel that same task's session. Another local mutation must wait until the command releases its claims. A completed command requires proof that its owned process tree is empty. Stop, Pause, steering and runtime shutdown cancel owned sessions and retain the actual terminal result. No process is detached to make a tool turn appear complete.
+
+Stop can settle after process cleanup is proven even when the original effect remains uncertain. That does not convert uncertainty into success or permit automatic replay. Resume still requires reconciliation. Unreleased processes or retained claims keep the task recovering.
 
 ## Questions during work
 

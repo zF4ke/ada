@@ -5,6 +5,7 @@ Rebuild: python scripts/build-manual-pdf.py
 Requires: Markdown==3.8.2 (tmp/tools/markdown), reportlab, Pillow.
 """
 from pathlib import Path
+from datetime import date
 import html as htmlmod
 import json
 import re
@@ -611,7 +612,7 @@ def build():
         ParagraphStyle('CoverBlurb', parent=ST_COVER_BODY, textColor=COVER_DIM)))
     story.append(Spacer(1, 38 * mm))
     story.append(Paragraph(
-        'Generated from the repository guides on 30 September 2026.<br/>'
+        f'Generated from the repository guides on {date.today().strftime("%d %B %Y")}.<br/>'
         'Rebuild with <font face="%s">python scripts/build-manual-pdf.py</font>.' % MONO,
         ST_COVER_META))
     story.append(NextPageTemplate('Inner'))
