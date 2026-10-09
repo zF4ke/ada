@@ -21,7 +21,8 @@ test('release gate refuses missing adopted commits, survives restart, and accept
       const id = randomUUID(), path = join(directory, 'data', folder, id), commit = await git('rev-parse', 'HEAD');
       const manifest = JSON.stringify({ id, proposalId: randomUUID(), sourceCommit: commit });
       await mkdir(path, { recursive: true }); await writeFile(join(path, 'release.json'), manifest);
-      await writeFile(join(path, '..', 'active.json'), JSON.stringify({ current: { id, hash: createHash('sha256').update(manifest).digest('hex') } }));
+      await writeFile(join(path, '..', 'active.json'), JSON.stringify({ version: 1, current: { id, hash: createHash('sha256').update(manifest).digest('hex') },
+        previous: null, checkpointId: randomUUID(), adoptedAt: new Date().toISOString() }));
     }
     const combined = await git('rev-parse', 'HEAD'); await git('checkout', '--detach', baseline);
     await assert.rejects(requireIntegratedSource(directory, join(directory, 'data')), /missing Ada's adopted commit/);
@@ -35,6 +36,11 @@ test('release gate refuses missing adopted commits, survives restart, and accept
     for (const commit of first) await git('cherry-pick', commit);
     assert.notEqual(await git('rev-parse', 'HEAD'), combined);
     assert.equal((await requireIntegratedSource(directory, join(directory, 'data'))).length, 2);
+    const enginePath = join(directory, 'data/engine-releases/active.json');
+    const engine = JSON.parse(await readFile(enginePath, 'utf8'));
+    await writeFile(enginePath + '.recovery', JSON.stringify({ value: engine, hash: createHash('sha256').update(JSON.stringify(engine)).digest('hex') }));
+    await rm(enginePath);
+    assert.equal((await requireIntegratedSource(directory, join(directory, 'data'))).length, 2, 'A recovered engine selection retains its proven equivalent source commit.');
     await writeFile(join(directory, 'code.txt'), 'uncommitted reversion');
     await assert.rejects(requireIntegratedSource(directory, join(directory, 'data'), 'git', true), /Commit the validated source/);
     await git('restore', 'code.txt');

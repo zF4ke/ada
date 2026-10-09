@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sourceManifest } from '../../../server/src/self-change/base.ts';
+import { EngineState } from '../../../server/src/self-change/engine-state.ts';
 import type { ReleaseReference } from '../../../../packages/protocol/src/self-change.ts';
 
 type SourceIntegration = { version: 1; buildCommit: string; supportedCommits: string[] };
@@ -17,8 +18,8 @@ export async function requirePreservedSource(source: string, data: string): Prom
   const selected: { folder: string; reference: ReleaseReference }[] = [];
   try {
     for (const folder of ['runtime-releases', 'engine-releases']) {
-      const selection = await optionalJson(join(data, folder, 'active.json'));
-      if (selection === undefined) continue;
+      const selection = folder === 'engine-releases' ? await new EngineState(data).selection() : await optionalJson(join(data, folder, 'active.json'));
+      if (selection === undefined || selection === null && folder === 'engine-releases') continue;
       if (!selection || typeof selection !== 'object' || Array.isArray(selection) || !Object.hasOwn(selection, 'current')) throw new SourceCompatibilityError('Invalid source selection.');
       const reference = (selection as { current: ReleaseReference | null }).current;
       if (reference !== null) selected.push({ folder, reference });

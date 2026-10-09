@@ -17,7 +17,8 @@ async function fixture() {
     const bytes = Buffer.from(JSON.stringify({ id, proposalId: randomUUID(), sourceCommit }));
     await writeFile(join(path, 'release.json'), bytes);
     const reference = { id, hash: createHash('sha256').update(bytes).digest('hex') };
-    const selected = join(data, folder, 'active.json'); await writeFile(selected, JSON.stringify({ current: reference }));
+    const selected = join(data, folder, 'active.json'); await writeFile(selected, JSON.stringify({ version: 1, current: reference,
+      previous: null, checkpointId: randomUUID(), adoptedAt: new Date().toISOString() }));
     return { path, selected, bytes: await readFile(selected) };
   }
   return { root, source, data, server, integration, select, close: () => rm(root, { recursive: true, force: true }) };
@@ -68,5 +69,18 @@ test('source identity is sealed and missing legacy evidence is allowed only with
     await f.integration(); await writeFile(join(selected.path, 'release.json'), JSON.stringify({ sourceCommit: ancestor }));
     await assert.rejects(() => requirePreservedSource(f.source, f.data), /identity could not be verified/);
     assert.deepEqual(await readFile(selected.selected), selected.bytes);
+  } finally { await f.close(); }
+});
+
+test('an engine selected through sealed recovery metadata is still protected', async () => {
+  const f = await fixture();
+  try {
+    await f.integration(); const selected = await f.select('engine-releases', newCommit);
+    const value = JSON.parse(selected.bytes.toString('utf8'));
+    await writeFile(selected.selected + '.recovery', JSON.stringify({ value, hash: createHash('sha256').update(JSON.stringify(value)).digest('hex') }));
+    await rm(selected.selected);
+    await assert.rejects(() => requirePreservedSource(f.source, f.data), /currently adopted engine-releases source/);
+    await assert.rejects(() => readFile(selected.selected));
+    assert.ok(await readFile(selected.selected + '.recovery'));
   } finally { await f.close(); }
 });

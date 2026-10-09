@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sourceManifest } from './base.ts';
+import { EngineState } from './engine-state.ts';
 import type { ReleaseReference } from '../../../../packages/protocol/src/self-change.ts';
 
 const run = promisify(execFile);
@@ -12,8 +13,9 @@ export async function requireIntegratedSource(repository: string, data: string, 
   if (requireClean && (await run(git, ['status', '--porcelain'], { cwd: repository, windowsHide: true })).stdout.trim()) throw new Error('Commit the validated source before building a shared installer.');
   const adopted = [];
   for (const folder of ['runtime-releases', 'engine-releases']) {
-    const selection = await readFile(join(data, folder, 'active.json'), 'utf8').then(text => JSON.parse(text) as { current: ReleaseReference | null })
-      .catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+    const selection = folder === 'engine-releases' ? await new EngineState(data).selection()
+      : await readFile(join(data, folder, 'active.json'), 'utf8').then(text => JSON.parse(text) as { current: ReleaseReference | null })
+        .catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
     if (!selection?.current) continue;
     const manifest = await sourceManifest(data, folder, selection.current), commit = manifest.sourceCommit;
     if (!commit || !/^[a-f0-9]{40}$/.test(commit)) throw new Error(`The adopted ${folder} release has no source commit. Recover its evaluated source before building a shared installer.`);
