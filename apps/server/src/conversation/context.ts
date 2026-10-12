@@ -1,12 +1,13 @@
 import { ModelError } from '../models/json.ts';
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
 import { conversationContextPolicy, conversationInputBytes } from '../models/context-budget.ts';
+import { modelContextBytes } from '../models/input-size.ts';
 
 type Request = { messages: ChatMessage[]; tools?: ToolSchema[] };
 type ObjectValue = Record<string, unknown>;
 type Projection = { field: string; values: unknown[]; pinned: Set<number>; selected: Set<number>; resolver: string; apply(payload: ObjectValue, values: unknown[]): void };
 const object = (value: unknown): ObjectValue | undefined => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as ObjectValue : undefined;
-const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+const bytes = modelContextBytes;
 
 function reference(value: unknown): ObjectValue | undefined {
   const item = object(value), record = object(item?.record) ?? item;

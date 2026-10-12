@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { ModelAttempt, ModelRoute } from '../../../../packages/protocol/src/models.ts';
 import type { ChatMessage } from '../models/request.ts';
 import type { ModelContextLimits } from '../models/context-limits.ts';
-import { conversationContextPolicy } from '../models/context-budget.ts';
+import { modelInputSize, estimatedModelInputTokens } from '../models/input-size.ts';
 
 export const taskMeasurementPolicy = { minimumTokensPerMessageByte: 0.25, measuredTokenMargin: 1.25,
   maximumTasks: 32, maximumSamples: 8, maximumAgeMilliseconds: 300000 } as const;
@@ -24,7 +24,10 @@ export class TaskContextMeasurements {
   }
   record(taskId: string, scope: TaskMeasurementScope, request: { id: string; messages: ChatMessage[] }, result: ModelAttempt, now = Date.now()) {
     if (scope.route?.routing === 'free-models') { this.tasks.delete(taskId); return; }
-    const tokens = result.usage.inputTokens, messageBytes = Buffer.byteLength(JSON.stringify(request.messages));
+    const size = modelInputSize(request);
+    // Image processing varies by model. A multimodal count cannot calibrate text bytes.
+    if (size.images) return;
+    const tokens = result.usage.inputTokens, messageBytes = size.messageTextBytes;
     if (result.id !== request.id || result.usage.inputScope !== 'request' || !Number.isFinite(tokens) || !tokens || tokens <= 0 || !messageBytes || result.model !== scope.model ||
       JSON.stringify(result.route?.configuration) !== JSON.stringify(scope.route) || JSON.stringify(result.route?.local) !== JSON.stringify(scope.local)) return;
     const key = digest(scope), previous = this.tasks.get(taskId);
@@ -37,6 +40,5 @@ export class TaskContextMeasurements {
 
 export function estimatedTaskInputTokens(request: { messages: ChatMessage[]; tools: unknown[] }, messageRatio?: number) {
   if (messageRatio !== undefined && (!Number.isFinite(messageRatio) || messageRatio <= 0)) throw new RangeError('Invalid task message token estimate.');
-  const messageBytes = Buffer.byteLength(JSON.stringify(request.messages)), fixedBytes = Buffer.byteLength(JSON.stringify({ ...request, messages: [] })) - 2;
-  return messageBytes * (messageRatio ?? conversationContextPolicy.estimatedTokensPerByte) + fixedBytes * conversationContextPolicy.estimatedTokensPerByte;
+  return estimatedModelInputTokens(request, messageRatio);
 }

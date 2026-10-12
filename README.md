@@ -29,7 +29,7 @@ Previews use example data.
 
 ## Install
 
-1. Download `Ada-Setup-0.6.4.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest).
+1. Download `Ada-Setup-0.6.5.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest).
 2. Run Setup. Choose **Client + Server** for an independent installation, **Server** for a host, or **Client** to connect to another PC.
 3. Open Ada and connect a model. Open **Ada Server** to manage the server, startup, and paired devices.
 
@@ -41,7 +41,11 @@ Knowledge and attached files sync. Tasks, model credentials, and machine setting
 
 Replacing a PC? [Move its server home](docs/guide/moving-server.md) to carry task history and source commits too.
 
-## What's new in 0.6.4
+## What's new in 0.6.5
+
+Screenshots use an image token estimate instead of their encoded file size. Ada projects optional history before replying, keeps attached images intact and retries smaller text context after a provider rejection. The context wheel uses the same calculation. [Diagnosis and source comparison](docs/research/image-context-accounting-2026-10-12.md).
+
+## Earlier changes in 0.6.4
 
 Startup reconciles unsettled operations without loading every completed task. Timer reads use the journal's existing clock anchors instead of parsing accumulated working history. Older entries still use the original calculation. [Diagnosis and checks](docs/research/harness-efficiency-pipelines-2026-10-09.md#startup-and-task-clock-follow-up).
 

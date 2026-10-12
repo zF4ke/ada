@@ -2,6 +2,10 @@
 
 ## Current checks
 
+The October 12 screenshot-context fix passed typecheck, 56 focused context and interpreter checks, and 69 attachment, Codex protocol, interpretation and model-limit checks. Three new regressions failed before the fix. They reproduced screenshot rejection, unnecessary task compaction and inflated desktop usage. The interpreter integration also projects optional history and retries a simulated provider input-limit rejection while retaining the exact image and source. All model calls in these checks were fake.
+
+A read-only replay of the retained owner failure fitted its image and current source into a 32K test window. The old estimate was 1,535,963 tokens; the corrected, projected request estimated 24,565. The screenshot, current source and canonical request stayed unchanged. This is a planner replay, not a claim about the route's actual window or a genuine vision answer. [Source comparisons and limits](../research/image-context-accounting-2026-10-12.md).
+
 The 0.6.4 startup follow-up passed typecheck and 120 focused coordinator, task, transport and toolkit checks. Seven final targeted checks cover clock anchors, pause/resume/wait/stop, malformed and legacy fallback, revision-specific events, compact transport and released uncertain effects on stopped tasks. The new clock regression failed before the fix because reads reparsed every retained transition.
 
 Read-only verification compared all 32 current owner timers with the original history calculation. Every result matched. Clock-anchor reads took 695 ms; the warmed full-history comparison took 9.04 seconds. Earlier startup diagnostics measured repeated task snapshots at roughly 24 seconds each. These are separate runs, not a controlled end-to-end speed comparison. [Startup diagnosis](../research/harness-efficiency-pipelines-2026-10-09.md#startup-and-task-clock-follow-up).

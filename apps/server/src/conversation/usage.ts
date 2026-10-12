@@ -2,7 +2,8 @@ import type { ConversationContext } from '../../../../packages/protocol/src/conv
 import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
 import type { ModelContextLimits } from '../models/context-limits.ts';
 import { modelOutputReserve } from '../models/context-limits.ts';
-import { conversationContextPolicy, conversationInputTokens } from '../models/context-budget.ts';
+import { conversationInputTokens } from '../models/context-budget.ts';
+import { estimatedModelInputTokens } from '../models/input-size.ts';
 import type { parseModelRequest } from '../models/request.ts';
 
 export type ContextRequest = { commandId: string; active: boolean; request: ReturnType<typeof parseModelRequest>; attempt?: ModelAttempt };
@@ -29,7 +30,7 @@ export function conversationUsage(model: string, limits: ModelContextLimits, lat
     } catch { /* Ordinary user text is not a context envelope. */ }
   }
   state.request = { id: latest.request.id, commandId: latest.commandId, status: latest.attempt ? latest.active ? 'active' : 'finished' : 'prepared',
-    inputTokens: reported ? usage!.inputTokens! : Math.ceil(Buffer.byteLength(JSON.stringify(latest.request)) * conversationContextPolicy.estimatedTokensPerByte),
+    inputTokens: reported ? usage!.inputTokens! : Math.ceil(estimatedModelInputTokens(latest.request)),
     counting: reported ? 'reported' : 'estimated', historySources, followUpSources, omitted };
   return state;
 }
