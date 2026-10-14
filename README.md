@@ -29,7 +29,7 @@ Previews use example data.
 
 ## Install
 
-1. Download `Ada-Setup-0.6.5.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest).
+1. Download `Ada-Setup-0.6.6.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest).
 2. Run Setup. Choose **Client + Server** for an independent installation, **Server** for a host, or **Client** to connect to another PC.
 3. Open Ada and connect a model. Open **Ada Server** to manage the server, startup, and paired devices.
 
@@ -41,7 +41,11 @@ Knowledge and attached files sync. Tasks, model credentials, and machine setting
 
 Replacing a PC? [Move its server home](docs/guide/moving-server.md) to carry task history and source commits too.
 
-## What's new in 0.6.5
+## What's new in 0.6.6
+
+Task context recovery keeps fresh tool results readable. Older history pages preserve their exact recovery cursor, and provider context rejections can trigger a durable handoff. Saved evidence stays intact. [Diagnosis and checks](docs/guide/handoff-2026-10-14.md).
+
+## Earlier changes in 0.6.5
 
 Screenshots use an image token estimate instead of their encoded file size. Ada projects optional history before replying, keeps attached images intact and retries smaller text context after a provider rejection. The context wheel uses the same calculation. [Diagnosis and source comparison](docs/research/image-context-accounting-2026-10-12.md).
 

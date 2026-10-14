@@ -11,6 +11,8 @@ const messages: ChatMessage[] = [
   ] },
   { role: 'tool', tool_call_id: 'large-call', content: JSON.stringify({ operationId: 'large-operation', outcome: 'succeeded', result: { text: 'x'.repeat(90000) } }) },
   { role: 'tool', tool_call_id: 'small-call', content: JSON.stringify({ operationId: 'small-operation', outcome: 'succeeded', result: { text: 'y'.repeat(8000) } }) },
+  { role: 'assistant', content: null, tool_calls: [{ id: 'latest-call', type: 'function', function: { name: 'read_file', arguments: '{"path":"latest.txt"}' } }] },
+  { role: 'tool', tool_call_id: 'latest-call', content: JSON.stringify({ operationId: 'latest-operation', outcome: 'succeeded', result: { text: 'Fresh evidence.' } }) },
 ];
 const request = { model: 'openrouter/free', messages, tools: [], toolChoice: 'required' as const };
 
@@ -31,7 +33,8 @@ test('explicit input-limit recovery reduces optional receipts progressively when
     assert.equal(projected.tools, request.tools);
     assert.equal(projected.toolChoice, 'required');
     assert.equal('generation' in projected, false);
-    assert.deepEqual(projected.messages.filter(message => message.role === 'tool').map(message => message.tool_call_id), ['large-call', 'small-call']);
+    assert.deepEqual(projected.messages.filter(message => message.role === 'tool').map(message => message.tool_call_id), ['large-call', 'small-call', 'latest-call']);
+    assert.equal(projected.messages.at(-1), messages.at(-1));
     const receipt = JSON.parse(projected.messages[2]!.content as string);
     assert.equal(receipt.operationId, 'large-operation');
     assert.equal(receipt.resultOmitted, true);

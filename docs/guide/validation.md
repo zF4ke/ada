@@ -2,6 +2,10 @@
 
 ## Current checks
 
+The October 14 task-evidence fix passed typecheck, 56 focused context checks and 104 coordinator and storage checks. A task-runner fixture reads a file once, handles a provider input rejection, compacts and reconstructs the complete saved result through paged history. A separate check confirms that a rejected handoff stops without repeating the recovery request. Native Zen continuation groups receive the same evidence protection as flat tool calls.
+
+Read-only replay restored five history pages and nine canonical receipts from the affected owner's task. Its latest history slice remained exact at all three optional-context fractions, and the stored request stayed unchanged. This was not a live model call or a task resumption. Calendar and notification implementation remain with Ada. [Diagnosis and scope](handoff-2026-10-14.md).
+
 The October 12 screenshot-context fix passed typecheck, 56 focused context and interpreter checks, and 69 attachment, Codex protocol, interpretation and model-limit checks. Three new regressions failed before the fix. They reproduced screenshot rejection, unnecessary task compaction and inflated desktop usage. The interpreter integration also projects optional history and retries a simulated provider input-limit rejection while retaining the exact image and source. All model calls in these checks were fake.
 
 A read-only replay of the retained owner failure fitted its image and current source into a 32K test window. The old estimate was 1,535,963 tokens; the corrected, projected request estimated 24,565. The screenshot, current source and canonical request stayed unchanged. This is a planner replay, not a claim about the route's actual window or a genuine vision answer. [Source comparisons and limits](../research/image-context-accounting-2026-10-12.md).

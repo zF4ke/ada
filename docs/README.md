@@ -20,7 +20,8 @@
 
 - [Development](guide/development.md)
 - [Verification and limits](guide/validation.md)
-- [October 12 handoff and release state](guide/handoff-2026-10-12.md)
+- [October 14 handoff and release state](guide/handoff-2026-10-14.md)
+- [October 12 screenshot context fix](guide/handoff-2026-10-12.md)
 - [System map](architecture/system-map.md)
 - [Component reference](architecture/components.md)
 - [Tool reference](guide/tool-reference.md)

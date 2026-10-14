@@ -10,6 +10,7 @@ import { projectTaskKnowledge } from './knowledge-preview.ts';
 import { minimumKnowledgeContract } from './knowledge-contract.ts';
 import { estimatedTaskInputTokens } from './context-calibration.ts';
 import { modelContextBytes } from '../models/input-size.ts';
+import { omittedHistoryEvidence, requiredTaskResult, taskToolGroups } from './tool-result-context.ts';
 
 type Request = { messages: ChatMessage[]; tools: ToolSchema[]; generation?: { maxOutputTokens?: number } };
 export type TaskContextPlan<T> = { compact: false; request: T } | { compact: true };
@@ -24,7 +25,7 @@ export function planTaskContext<T extends Request>(request: T, limits: ModelCont
     throw error;
   }
   if (options.allowCompaction && contextPressure(projected, options.pressureWindow ?? limits?.contextLength, [], modelOutputReserve(limits, request.generation?.maxOutputTokens), options.messageRatio)) return { compact: true };
-  const agedHistory = projected.messages.filter(message => message.role === 'assistant' && message.tool_calls?.length).length > taskHistoryPolicy.minimumGroupsForHandoff;
+  const agedHistory = taskToolGroups(projected.messages).count > taskHistoryPolicy.minimumGroupsForHandoff;
   if (options.allowCompaction && agedHistory && options.preferredInputTokens && estimatedTaskInputTokens(projected, options.messageRatio) > options.preferredInputTokens) return { compact: true };
   return { compact: false, request: projected };
 }
@@ -56,16 +57,18 @@ export function fitTaskContext<T extends Request>(request: T, limits: ModelConte
     : fixedBytes + Math.max(0, (conversationInputTokens(contextLength, output) - fixedBytes * conversationContextPolicy.estimatedTokensPerByte) / messageRatio);
   const preferredBudget = preferredInputTokens ? preferredInputTokens / conversationContextPolicy.estimatedTokensPerByte : budget;
   if (fraction === 1 && requestBytes(request) <= Math.min(budget, preferredBudget)) return request;
-  const fail = () => new ModelError('input_limit', 'The model context cannot fit the task goal, instructions, native calls and tool schemas. Load a larger context or choose a smaller task or model output allowance. Retained evidence has not been changed.');
+  const fail = () => new ModelError('input_limit', 'The model context cannot fit the task goal, instructions, native calls, fresh tool results and tool schemas. Load a larger context or choose a smaller task or model output allowance. Retained evidence has not been changed.');
   const parsed = request.messages.map(payload);
-  const calls = new Map(request.messages.flatMap(message => message.tool_calls?.map(call => [call.id, call.function.name] as const) ?? []));
+  const { groups, count } = taskToolGroups(request.messages);
+  const required = request.messages.map((message, i) => parsed[i] && requiredTaskResult(message, parsed[i]!,
+    groups.get(message.tool_call_id ?? ''), count, taskHistoryPolicy.maximumResultBytes));
   const skeleton = request.messages.map((message, i) => {
     const value = parsed[i];
-    if (!value) return message;
-    const receipt = message.role === 'tool' && omittedTaskReceipt(value);
+    if (!value || required[i]) return message;
+    const receipt = message.role === 'tool' && (omittedHistoryEvidence(value) ?? omittedTaskReceipt(value));
     if (receipt) return { ...message, content: JSON.stringify(receipt) };
     if (message.role === 'tool' && message.tool_call_id && bytes(value) > budget * policy.maximumPreviewFraction) {
-      const name = calls.get(message.tool_call_id);
+      const name = groups.get(message.tool_call_id)?.name;
       if (name && name !== 'read_task_history') {
         try { return { ...message, content: JSON.stringify(boundedModelToolResult(name, value, Math.max(1, Math.floor(budget * policy.maximumPreviewFraction)))) }; }
         catch (error) { if (!(error instanceof ModelError) || error.code !== 'input_limit') throw error; }
@@ -84,7 +87,7 @@ export function fitTaskContext<T extends Request>(request: T, limits: ModelConte
   const previewBudget = Math.max(1, Math.floor(optionalBudget * policy.maximumPreviewFraction));
   const messages = request.messages.map((message, i) => {
     const value = parsed[i];
-    if (!value) return message;
+    if (!value || required[i]) return message;
     if (skeleton[i] !== message && message.role === 'tool') return bytes(value) <= previewBudget ? message : skeleton[i]!;
     if (skeleton[i] !== message) {
       if (bytes(value) <= previewBudget) return message;
@@ -95,7 +98,7 @@ export function fitTaskContext<T extends Request>(request: T, limits: ModelConte
       catch (error) { if (!(error instanceof ModelError) || error.code !== 'input_limit') throw error; return skeleton[i]!; }
     }
     if (message.role === 'tool' && message.tool_call_id && bytes(value) > previewBudget) {
-      const name = calls.get(message.tool_call_id);
+      const name = groups.get(message.tool_call_id)?.name;
       if (name && name !== 'read_task_history') {
         try { return { ...message, content: JSON.stringify(boundedModelToolResult(name, value, previewBudget)) }; }
         catch (error) { if (!(error instanceof ModelError) || error.code !== 'input_limit') throw error; }

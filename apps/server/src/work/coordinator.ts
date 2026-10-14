@@ -54,6 +54,7 @@ type Continuation = {
   transportFailures?: number;
   semanticRepairs?: number;
   contextFraction?: number;
+  contextHandoffRequested?: boolean;
   modelCorrection?: { code: string; diagnostic?: NonNullable<ModelAttempt['failure']>['toolFailure'] };
   coordinationCursor?: number;
   coordinationLoaded?: boolean;
@@ -419,8 +420,8 @@ export class WorkCoordinator extends EventEmitter {
     const fullRequest = { model: task.model, messages, tools, sessionId: task.id, toolChoice: 'required' as const };
     let request: typeof fullRequest;
     try {
-      const plan = planTaskContext(fullRequest, limits, { allowCompaction: state.messages.length > 1, pressureWindow: window,
-        optionalFraction: state.contextFraction, messageRatio, preferredInputTokens });
+      const plan = state.contextHandoffRequested ? { compact: true as const } : planTaskContext(fullRequest, limits, {
+        allowCompaction: state.messages.length > 1, pressureWindow: window, optionalFraction: state.contextFraction, messageRatio, preferredInputTokens });
       if (plan.compact) {
         const handoffMessages = [...messages];
         handoffMessages[0] = { ...handoffMessages[0]!, content: `${handoffMessages[0]!.content}\n${handoffInstructions}` };
@@ -492,13 +493,18 @@ export class WorkCoordinator extends EventEmitter {
     }
     if (result) this.contextMeasurements.record(task.id, measurementScope, { id: attempt.id, messages: admittedRequest.messages }, result);
     signal.throwIfAborted();
-    if (result?.failure?.code === 'input_limit' && limits) {
+    if (result?.failure?.code === 'input_limit' && !(admittedRequest.tools.length === 1 && admittedRequest.tools[0]!.function.name === 'compact_task_context')) {
       const fraction = smallerTaskContextFraction(state.contextFraction);
       if (fraction !== undefined) {
-        const smaller = fitTaskContext(fullRequest, limits, fraction, messageRatio, preferredInputTokens);
-        if (Buffer.byteLength(JSON.stringify(smaller)) < Buffer.byteLength(JSON.stringify(admittedRequest))) {
-          await this.advance(claim, 'ready', { ...state, step: randomUUID(), contextFraction: fraction }); return;
-        }
+        try {
+          const smaller = fitTaskContext(fullRequest, limits, fraction, messageRatio, preferredInputTokens);
+          if (Buffer.byteLength(JSON.stringify(smaller)) < Buffer.byteLength(JSON.stringify(admittedRequest))) {
+            await this.advance(claim, 'ready', { ...state, step: randomUUID(), contextFraction: fraction }); return;
+          }
+        } catch (error) { if (!(error instanceof ModelError) || error.code !== 'input_limit') throw error; }
+      }
+      if (!state.contextHandoffRequested && state.messages.length > 1) {
+        await this.advance(claim, 'ready', { ...state, step: randomUUID(), contextHandoffRequested: true }); return;
       }
     }
     if (attempt.outcome !== 'succeeded' || !result?.continuation) {

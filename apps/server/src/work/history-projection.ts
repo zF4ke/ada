@@ -1,5 +1,6 @@
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
 import { conversationContextPolicy } from '../models/context-budget.ts';
+import { omittedHistoryEvidence, taskToolGroups } from './tool-result-context.ts';
 
 export const taskHistoryPolicy = {
   // Keep two complete native tool groups and a recent working set of result bodies.
@@ -24,7 +25,7 @@ function unsettledSession(value: Record<string, unknown>) {
 }
 
 export function omittedTaskReceipt(value: Record<string, unknown>) {
-  if (typeof value.operationId !== 'string') return undefined;
+  if (typeof value.operationId !== 'string' || typeof value.outcome !== 'string' || !Object.hasOwn(value, 'result')) return undefined;
   const result = object(value.result), summary: Record<string, unknown> = {};
   for (const key of ['path', 'hash', 'bytes', 'exitCode', 'truncated']) {
     const item = result?.[key];
@@ -65,12 +66,7 @@ function previewReceipt(value: Record<string, unknown>, message: ChatMessage) {
 /** Project old successful result bodies; stored evidence and native provider continuations stay exact. */
 export function projectTaskHistory<T extends { messages: ChatMessage[]; tools: ToolSchema[] }>(request: T): T {
   if (!request.tools.some(tool => tool.function.name === 'read_task_history')) return request;
-  const groups = new Map<string, { index: number; name: string }>();
-  let groupCount = 0;
-  for (const message of request.messages) if (message.role === 'assistant' && message.tool_calls?.length) {
-    for (const call of message.tool_calls) groups.set(call.id, { index: groupCount, name: call.function.name });
-    groupCount++;
-  }
+  const { groups, count: groupCount } = taskToolGroups(request.messages);
   const recentBytes = taskHistoryPolicy.recentResultTokens / conversationContextPolicy.estimatedTokensPerByte;
   const minimumSavings = taskHistoryPolicy.minimumReclaimedTokens / conversationContextPolicy.estimatedTokensPerByte;
   const messages = [...request.messages];
@@ -82,7 +78,15 @@ export function projectTaskHistory<T extends { messages: ChatMessage[]; tools: T
     if (!group || group.name === 'self_change_contract') continue;
     let value: Record<string, unknown> | undefined;
     try { value = object(JSON.parse(message.content)); } catch { continue; }
-    if (!value || value.outcome !== 'succeeded' || value.resultOmitted) continue;
+    if (!value || value.resultOmitted) continue;
+    const history = group.name === 'read_task_history' ? omittedHistoryEvidence(value) : undefined;
+    if (history) {
+      if (group.index >= groupCount - taskHistoryPolicy.recentNativeGroups) continue;
+      const projected = { ...message, content: JSON.stringify(history) };
+      messages[index] = projected; reclaimedBytes += bytes(message) - bytes(projected);
+      continue;
+    }
+    if (value.outcome !== 'succeeded') continue;
     const receipt = omittedTaskReceipt(value);
     if (!receipt) continue;
     const originalBytes = bytes(message);

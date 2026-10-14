@@ -850,18 +850,35 @@ test('persistent invalid task tools stop correction calls with retained progress
   } finally { await f.close(); }
 });
 
-for (const limits of [{ contextLength: 65536, maxOutputTokens: 2048 }, {}]) test(`task input-limit recovery projects durable evidence without replaying its tool with ${'contextLength' in limits ? 'known' : 'unknown'} capacity`, async () => {
-  let phase = 0, operationId = '';
+for (const limits of [{ contextLength: 65536, maxOutputTokens: 2048 }, {}]) test(`task input-limit recovery compacts and delivers exact history pages with ${'contextLength' in limits ? 'known' : 'unknown'} capacity`, async () => {
+  let calls = 0, operationId = '', compacted = false, recovered = '', nextOffset = 0, hash = '';
   const f = await fixture(async request => {
-    if (phase++ === 0) return response(request, [proposal('read_file', { path: 'evidence.txt' })]);
-    const receipt = lastTool(request)!;
-    if (phase === 2) {
-      operationId = receipt.operationId;
+    if (calls++ === 0) return response(request, [proposal('read_file', { path: 'evidence.txt' })]);
+    if (!compacted) {
+      const receipt = lastTool(request)!; operationId = receipt.operationId;
+      assert.equal(receipt.resultOmitted, undefined, 'A fresh bounded read remains usable during recovery.');
       assert.ok(String(receipt.result.text).startsWith('Original retained evidence.'));
+      if (request.tools?.length === 1 && request.tools[0]!.function.name === 'compact_task_context') {
+        compacted = true;
+        return response(request, [proposal('compact_task_context', { note: 'Read the original file once. Recover its exact observation before completion.', nextSteps: ['Page the retained observation.'], references: [operationId] })]);
+      }
       return { ...response(request, []), status: 'failed', failure: { code: 'input_limit', retryable: false }, continuation: undefined };
     }
-    assert.equal(receipt.operationId, operationId); assert.equal(receipt.resultOmitted, true);
-    return response(request, [proposal('finish_task', { summary: 'The original evidence is retained.', files: [], evidence: [operationId] })]);
+    const message = request.messages.filter(message => message.role === 'tool').at(-1);
+    if (message) {
+      const page = JSON.parse(message.content as string);
+      assert.equal(page.kind, 'evidence'); assert.equal(page.operationId, operationId);
+      assert.equal(page.offset, nextOffset); assert.equal(typeof page.content, 'string');
+      if (hash) assert.equal(page.hash, hash);
+      hash = page.hash; recovered += page.content;
+      if (page.nextOffset === null) {
+        const observation = JSON.parse(recovered);
+        assert.equal(observation.result.text, 'Original retained evidence.' + 'x'.repeat(20000));
+        return response(request, [proposal('finish_task', { summary: 'Recovered the complete original observation.', files: [], evidence: [operationId] })]);
+      }
+      nextOffset = page.nextOffset;
+    }
+    return response(request, [proposal('read_task_history', { operationId, offset: nextOffset, ...(hash ? { hash } : {}) })]);
   }, () => 5, undefined, undefined, limits);
   try {
     const command = start('Read the evidence once.');
@@ -869,10 +886,31 @@ for (const limits of [{ contextLength: 65536, maxOutputTokens: 2048 }, {}]) test
     await writeFile(join(f.directory, 'workspaces', command.taskId, 'evidence.txt'), 'Original retained evidence.' + 'x'.repeat(20000));
     await f.work.command(command);
     await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
-    assert.equal(phase, 3);
+    assert.ok(compacted); assert.ok(calls <= 9, 'Recovery must finish without repeated evidence effects or an omission loop.');
     assert.equal((await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'read_file').length, 1);
     const evidence = await f.persistence.work('history', command.taskId, { operationId });
     assert.equal(evidence.kind, 'evidence');
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
+test('a rejected context handoff stops once without retrying the same recovery request', async () => {
+  let calls = 0, handoffs = 0;
+  const f = await fixture(async request => {
+    if (calls++ === 0) return response(request, [proposal('read_file', { path: 'evidence.txt' })]);
+    if (request.tools?.length === 1 && request.tools[0]!.function.name === 'compact_task_context') handoffs++;
+    return { ...response(request, []), status: 'failed', error: 'Provider rejected even the handoff input.',
+      failure: { code: 'input_limit', retryable: false }, continuation: undefined };
+  }, () => 5, undefined, undefined, { contextLength: 65536 });
+  try {
+    const command = start('Inspect the original evidence.');
+    await mkdir(join(f.directory, 'workspaces', command.taskId), { recursive: true });
+    await writeFile(join(f.directory, 'workspaces', command.taskId, 'evidence.txt'), 'Exact bounded result. '.repeat(500));
+    await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting');
+    assert.equal(handoffs, 1); assert.ok(calls <= 5);
+    assert.match((await f.persistence.work('task', command.taskId))!.waitReason!, /Provider rejected even the handoff/);
+    assert.equal((await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'read_file').length, 1);
     assert.deepEqual(f.faults, []);
   } finally { await f.close(); }
 });
