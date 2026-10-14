@@ -19,7 +19,7 @@ export function TaskThread({ task, onClose }: { task: Task; onClose(): void }) {
     follow.current = false;
   });
   useEffect(() => {
-    return () => { void window.ada.expandTaskThread(false); };
+    return () => { void window.ada.expandTaskThread(false, window.matchMedia('(prefers-reduced-motion: reduce)').matches); };
   }, [task.id]);
   useLayoutEffect(() => {
     const element = reader.current;
@@ -32,7 +32,7 @@ export function TaskThread({ task, onClose }: { task: Task; onClose(): void }) {
     else if (follow.current) element.scrollTop = element.scrollHeight;
   }, [items]);
   async function resize() {
-    try { await window.ada.expandTaskThread(!expanded); setExpanded(!expanded); }
+    try { await window.ada.expandTaskThread(!expanded, window.matchMedia('(prefers-reduced-motion: reduce)').matches); setExpanded(!expanded); }
     catch { setResizeError('Could not resize the task reader.'); }
   }
   const result = task.continuation as { result?: { summary?: string } } | null;

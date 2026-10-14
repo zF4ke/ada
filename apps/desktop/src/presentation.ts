@@ -1,7 +1,6 @@
 import { BrowserWindow, screen } from 'electron';
 import { attachMaterial } from './material.ts';
-
-const taskReaderGeometry = { width: 1040, height: 900, horizontalClearance: 100, verticalClearance: 48, navigationClearance: 72, edgeInset: 16 } as const;
+import { taskReaderWindow } from './task-reader-window.ts';
 
 /** Native backdrop and one retargetable height spring. The composer stays anchored. */
 export function attachPresentation(view: BrowserWindow) {
@@ -14,13 +13,15 @@ export function attachPresentation(view: BrowserWindow) {
   let manualSize = false;
   let contentRevision: string | undefined;
   let suspended = false;
-  let readingBounds: Electron.Rectangle | undefined;
   const cancel = () => { clearTimeout(timer); timer = undefined; };
   const frameInterval = () => {
     // Match the display the window is on: a fixed 60 Hz cadence looks laggy on high-refresh monitors.
     const frequency = screen.getDisplayMatching(view.getBounds()).displayFrequency;
     return Number.isFinite(frequency) && frequency > 0 ? 1000 / frequency : 1000 / 60;
   };
+  const reader = taskReaderWindow(view, frameInterval, value => {
+    suspended = value; cancel(); position = view.getBounds().height; velocity = 0;
+  });
   const applyHeight = (height: number) => {
     const bounds = view.getBounds();
     const area = screen.getDisplayMatching(bounds).workArea;
@@ -58,19 +59,9 @@ export function attachPresentation(view: BrowserWindow) {
     if (!timer) { position = view.getBounds().height; lastFrame = performance.now(); timer = setTimeout(step, 0); }
   };
   attachMaterial(view);
-  view.on('will-resize', () => { directResize = true; manualSize = true; cancel(); velocity = 0; });
+  view.on('will-resize', () => { directResize = true; manualSize = true; cancel(); reader.stop(); velocity = 0; });
   view.on('resized', () => { directResize = false; position = view.getBounds().height; });
-  view.on('hide', () => { cancel(); if (suspended) return; manualSize = false; position = target; velocity = 0; applyHeight(target); });
-  view.on('closed', () => { cancel(); });
-  return { fit, reading(expanded: boolean) {
-    if (typeof expanded !== 'boolean') throw new Error('Invalid reader size.');
-    if (expanded && !readingBounds) {
-      readingBounds = view.getBounds(); suspended = true; cancel();
-      const area = screen.getDisplayMatching(readingBounds).workArea;
-      const width = Math.min(taskReaderGeometry.width, area.width - taskReaderGeometry.horizontalClearance), height = Math.min(taskReaderGeometry.height, area.height - taskReaderGeometry.verticalClearance);
-      view.setBounds({ width, height, x: Math.max(area.x + taskReaderGeometry.navigationClearance, Math.min(readingBounds.x, area.x + area.width - width - taskReaderGeometry.edgeInset)), y: area.y + Math.round((area.height - height) / 2) });
-    } else if (!expanded && readingBounds) {
-      view.setBounds(readingBounds); readingBounds = undefined; suspended = false; position = view.getBounds().height; velocity = 0;
-    }
-  }, suspend(value: boolean) { suspended = value; cancel(); if (!value) { position = view.getBounds().height; velocity = 0; manualSize = false; contentRevision = undefined; } } };
+  view.on('hide', () => { cancel(); reader.finish(); if (suspended) return; manualSize = false; position = target; velocity = 0; applyHeight(target); });
+  view.on('closed', () => { cancel(); reader.stop(); });
+  return { fit, reading: reader.reading, suspend(value: boolean) { suspended = value; cancel(); if (!value) { position = view.getBounds().height; velocity = 0; manualSize = false; contentRevision = undefined; } } };
 }

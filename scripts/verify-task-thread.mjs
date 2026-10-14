@@ -2,6 +2,16 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 export async function verifyTaskThread({ desktop, page, rail, conversation, eventClients, audit, waitForStableViewport }) {
+  const settleBounds = () => desktop.evaluate(async ({ BrowserWindow }) => {
+    const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
+    let previous = '', stable = 0;
+    for (let frame = 0; frame < 150; frame++) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      const current = JSON.stringify(view.getBounds()); stable = previous === current ? stable + 1 : 0; previous = current;
+      if (stable >= 10) return;
+    }
+    throw new Error('Native reader bounds did not settle.');
+  });
   await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
   const task = { id: randomUUID(), parentId: null, sourceCommandId: null, goal: 'Review the tool delivery and implement the correction', model: 'fixture', intent: 'run', status: 'running', revision: 1,
     generation: null, waitReason: null, continuation: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), dependencies: [] };
@@ -9,14 +19,43 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
   for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'task.changed', sequence: ++conversation.sequence, task })}\n\n`);
   await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
   await page.locator('.task-row > .disclosure > .disclosure-trigger').click();
+  const detail = page.locator('.task-detail').first();
+  const spacing = await detail.evaluate(element => {
+    const buttons = [...element.children].filter(child => child.matches('button'));
+    return { gap: parseFloat(getComputedStyle(element).rowGap), buttons: buttons.map(button => ({ top: button.getBoundingClientRect().top, bottom: button.getBoundingClientRect().bottom })) };
+  });
+  assert.equal(spacing.gap, 12);
+  assert.ok(spacing.buttons[1].top - spacing.buttons[0].bottom >= spacing.gap, 'Thread and reply buttons have a visible gap');
+  await page.screenshot({ path: 'tmp/desktop/task-detail-spacing.png' });
   await page.getByRole('button', { name: 'Open task thread', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Task thread', exact: true });
   await dialog.getByText('I found the delivery problem in the context fitter.', { exact: true }).first().waitFor();
-  const before = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').getBounds());
+  await settleBounds();
+  await desktop.evaluate(({ BrowserWindow, screen }) => {
+    const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
+    const bounds = view.getBounds(), area = screen.getDisplayMatching(bounds).workArea;
+    view.setBounds({ ...bounds, x: Math.round(area.x + (area.width - bounds.width) / 2), y: Math.round(area.y + (area.height - bounds.height) / 2) });
+    globalThis.readerMotionFrames = [];
+    const record = () => setImmediate(() => { if (!view.isDestroyed()) globalThis.readerMotionFrames.push(view.getBounds()); });
+    view.on('resize', record); view.on('move', record);
+  });
+  await waitForStableViewport(page);
+  await settleBounds();
+  const before = await desktop.evaluate(({ BrowserWindow }) => {
+    globalThis.readerMotionFrames = [];
+    return BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').getBounds();
+  });
   await dialog.getByRole('button', { name: 'Expand window', exact: true }).click();
   await waitForStableViewport(page);
+  await settleBounds();
   const expanded = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').getBounds());
   assert.ok(expanded.width > before.width && expanded.height > before.height);
+  const frames = await desktop.evaluate(() => globalThis.readerMotionFrames);
+  assert.ok(frames.filter(bounds => bounds.width > before.width && bounds.width < expanded.width).length > 2, 'Native expansion includes intermediate bounds');
+  for (const bounds of frames) {
+    assert.ok(Math.abs(bounds.x + bounds.width / 2 - before.x - before.width / 2) <= 1, 'Horizontal center stays fixed');
+    assert.ok(Math.abs(bounds.y + bounds.height / 2 - before.y - before.height / 2) <= 1, `Vertical center stays fixed: ${JSON.stringify({ before, bounds, expanded })}`);
+  }
   await page.screenshot({ path: 'tmp/desktop/task-thread.png' });
   await audit(page, 'task-thread');
   const reader = dialog.locator('.task-thread-reader');
@@ -45,10 +84,44 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
   await page.screenshot({ path: 'tmp/desktop/task-thread-evidence.png' });
   await dialog.getByRole('button', { name: 'Compact view', exact: true }).click();
   await waitForStableViewport(page);
+  await settleBounds();
   const restored = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').getBounds());
   assert.equal(restored.width, before.width);
+  assert.deepEqual(restored, before);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await desktop.evaluate(() => { globalThis.readerMotionFrames = []; });
+  await dialog.getByRole('button', { name: 'Expand window', exact: true }).click();
+  await waitForStableViewport(page);
+  const reducedFrames = await desktop.evaluate(() => globalThis.readerMotionFrames);
+  assert.ok(reducedFrames.every(bounds => bounds.width === expanded.width && bounds.height === expanded.height), 'Reduced motion changes bounds immediately');
+  await dialog.getByRole('button', { name: 'Compact view', exact: true }).click();
+  await waitForStableViewport(page);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.evaluate(async () => {
+    await window.ada.expandTaskThread(true, false);
+    await new Promise(resolve => setTimeout(resolve, 80));
+    await window.ada.expandTaskThread(false, false);
+  });
+  await settleBounds();
+  assert.deepEqual(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').getBounds()), before, 'Interrupted expansion restores the original bounds');
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: 'Open task thread' }).waitFor();
+  const completedTask = { ...task, status: 'completed', revision: 2, continuation: { result: { summary: 'Implemented and verified the requested correction.', files: [{ path: 'handoff.txt' }] } } };
+  conversation.tasks = [completedTask];
+  for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'task.changed', sequence: ++conversation.sequence, task: completedTask })}\n\n`);
+  await page.waitForTimeout(200);
+  await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
+  const trigger = page.locator('.task-row > .disclosure > .disclosure-trigger').first();
+  if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
+  await page.getByText(completedTask.continuation.result.summary, { exact: true }).waitFor();
+  const completedSpacing = await detail.evaluate(element => {
+    const children = [...element.children].filter(child => child.getBoundingClientRect().height > 0);
+    return children.slice(1).map((child, index) => child.getBoundingClientRect().top - children[index].getBoundingClientRect().bottom);
+  });
+  assert.ok(completedSpacing.every(gap => gap >= 12), 'Summary, delivered files, reply and evidence have consistent separation');
+  await settleBounds();
+  await detail.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'tmp/desktop/task-detail-spacing.png' });
   console.log('Task thread pagination, visible thinking, tool evidence continuation, manual scroll, native expansion and keyboard close passed.');
 }

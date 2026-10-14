@@ -252,6 +252,8 @@ Startup uses one muted progress dot and one loading line. While the server conne
 
 ## Task questions
 
+Task details use a 12 px vertical gap between progress, the thread action, summary, delivered files, reply and evidence. Keep buttons sized to their contents. Native task-reader expansion animates all four edges around the original center, clamped to the display work area, and restores the original bounds on collapse. Reduced motion resizes immediately.
+
 Keep questions inline in the conversation, with a small heading and a readable question. Use native radio buttons for one choice and checkboxes for several. Options have a quiet selected background, with no extra icon containers or nested cards. Nothing is selected initially. Labels and optional descriptions are clickable together.
 
 Always allow a written answer. Require an answer before enabling Send answer. Show saving and queued states beside the button; keep the entered text after a save failure. Use the conversation's height limit and scrolling for long option lists.

@@ -9,8 +9,10 @@
 .task-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-body-size); }
 .task-status { color: var(--text-muted); font-size: var(--text-status-size); white-space: nowrap; }
 .task-controls { position: absolute; display: flex; gap: var(--space-1); top: var(--space-3); right: var(--space-6); }
-.task-detail { padding: var(--space-3) var(--space-6) var(--space-4) 54px; color: var(--text-body); font-size: var(--text-body-size); line-height: var(--line-body); }
-.task-detail p { margin: 0 0 var(--space-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.task-detail { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-6) var(--space-4) 54px; color: var(--text-body); font-size: var(--text-body-size); line-height: var(--line-body); }
+.task-detail p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.task-detail > .text-button, .task-detail > .icon-button { align-self: flex-start; }
+.task-detail > .task-progress, .task-detail > .task-files { margin: 0; }
 .task-wait { color: var(--text-warning); }
 .task-progress { margin: 0 0 var(--space-4); }
 .task-progress h3 { margin: 0 0 var(--space-2); color: var(--text-muted); font-size: var(--text-status-size); font-weight: 500; }
@@ -35,7 +37,7 @@
 
 .task-controls .icon-button, .task-detail > .icon-button { background: var(--surface-field); border-color: var(--border-divider); }
 .task-controls .icon-button:hover:enabled, .task-detail > .icon-button:hover:enabled { background: var(--control-hover); border-color: var(--selection-border); color: var(--text-link); }
-.task-detail > .disclosure { margin-top: var(--space-2); }
+.task-detail > .disclosure { margin-top: 0; }
 .task-detail > .disclosure > .disclosure-trigger { background: var(--surface-field); border: 1px solid var(--border-divider); color: var(--text-muted); }
 .task-detail > .disclosure > .disclosure-trigger:hover { background: var(--control-hover); border-color: var(--selection-border); color: var(--text-link); }
 .task-controls .icon-button:disabled { background: var(--control-disabled); border-color: var(--control-disabled-border); }
