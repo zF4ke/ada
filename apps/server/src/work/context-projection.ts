@@ -17,7 +17,7 @@ export type TaskContextPlan<T> = { compact: false; request: T } | { compact: tru
 
 /** Optional evidence is projected before deciding whether native working history needs a handoff. */
 export function planTaskContext<T extends Request>(request: T, limits: ModelContextLimits | undefined,
-  options: { allowCompaction: boolean; pressureWindow?: number; optionalFraction?: number; messageRatio?: number; preferredInputTokens?: number }): TaskContextPlan<T> {
+  options: { allowCompaction: boolean; pressureWindow?: number; optionalFraction?: number; messageRatio?: number; preferredInputTokens?: number; providerCompactsWorkingHistory?: boolean }): TaskContextPlan<T> {
   let projected: T;
   try { projected = fitTaskContext(request, limits, options.optionalFraction, options.messageRatio, options.preferredInputTokens); }
   catch (error) {
@@ -26,7 +26,9 @@ export function planTaskContext<T extends Request>(request: T, limits: ModelCont
   }
   if (options.allowCompaction && contextPressure(projected, options.pressureWindow ?? limits?.contextLength, [], modelOutputReserve(limits, request.generation?.maxOutputTokens), options.messageRatio)) return { compact: true };
   const agedHistory = taskToolGroups(projected.messages).count > taskHistoryPolicy.minimumGroupsForHandoff;
-  if (options.allowCompaction && agedHistory && options.preferredInputTokens && estimatedTaskInputTokens(projected, options.messageRatio) > options.preferredInputTokens) return { compact: true };
+  // The preview target is not provider capacity. Native providers compact their
+  // accumulated thread without paying for a separate Ada handoff at this target.
+  if (!options.providerCompactsWorkingHistory && options.allowCompaction && agedHistory && options.preferredInputTokens && estimatedTaskInputTokens(projected, options.messageRatio) > options.preferredInputTokens) return { compact: true };
   return { compact: false, request: projected };
 }
 const policy = {

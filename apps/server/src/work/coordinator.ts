@@ -13,7 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { persistenceDetail, type Persistence } from '../persistence.ts';
 import type { ModelService } from '../models/service.ts';
 import type { ChatMessage } from '../models/request.ts';
-import { isLocalModel, isCliModel, allModelChoices, zenChoice, type ModelAttempt } from '../../../../packages/protocol/src/models.ts';
+import { isLocalModel, isCliModel, isCodexModel, allModelChoices, zenChoice, type ModelAttempt } from '../../../../packages/protocol/src/models.ts';
 import { ModelError } from '../models/json.ts';
 import type { Task, TaskCommand, TaskClaim, Resource } from '../../../../packages/protocol/src/work.ts';
 import { LocalTools, workTools } from './tools.ts';
@@ -430,7 +430,8 @@ export class WorkCoordinator extends EventEmitter {
     let request: typeof fullRequest;
     try {
       const plan = state.contextHandoffRequested ? { compact: true as const } : planTaskContext(fullRequest, limits, {
-        allowCompaction: state.messages.length > 1, pressureWindow: window, optionalFraction: state.contextFraction, messageRatio, preferredInputTokens });
+        allowCompaction: state.messages.length > 1, pressureWindow: window, optionalFraction: state.contextFraction, messageRatio, preferredInputTokens,
+        providerCompactsWorkingHistory: isCodexModel(task.model) });
       if (plan.compact) {
         const handoffMessages = [...messages];
         handoffMessages[0] = { ...handoffMessages[0]!, content: `${handoffMessages[0]!.content}\n${handoffInstructions}` };

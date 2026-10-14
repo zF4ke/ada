@@ -1,5 +1,7 @@
 # Verification
 
+The 0.6.8 follow-up passed 16 native-continuity and task-projection checks plus all 69 coordinator checks. A separate coordinator regression reads selected instructions and a source contract once, crosses the preview target with eleven progress groups, and finishes without a forced handoff. The projection regression distinguishes that target from provider capacity, preserves fresh results and retains hard-capacity recovery. Packaged and installed checks remain pending for this follow-up.
+
 ## Current checks
 
 The installed 0.6.7 runtime keeps Codex tasks in a native thread across real tool-result boundaries, restores selected skill guidance after handoffs and adds a paged task reader. The final source checks passed 65 focused cases, 105 coordinator/work cases and 80 storage/projection/work cases. These runs overlap in work coverage and are not a combined unique-test total. A genuine isolated coordinator task read a file, wrote its requested output, read it back to verify the result and finished through Ada's tools. It completed in 25.55 seconds across four coordinator frames, with one native Codex thread. This was a disposable qualification fixture, not the owner's Calendar or notification work. [Source comparison and runtime diagnosis](../research/task-thread-continuity-2026-10-14.md).

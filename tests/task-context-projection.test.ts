@@ -1,9 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { fitTaskContext, smallerTaskContextFraction } from '../apps/server/src/work/context-projection.ts';
+import { fitTaskContext, planTaskContext, smallerTaskContextFraction } from '../apps/server/src/work/context-projection.ts';
 import { conversationInputBytes } from '../apps/server/src/models/context-budget.ts';
 import type { ChatMessage } from '../apps/server/src/models/request.ts';
+
+test('native provider continuity does not compact at an optional preview target but still respects capacity', () => {
+  const messages: ChatMessage[] = [{ role: 'system', content: 'Selected task instructions. '.repeat(2500) }, { role: 'user', content: 'Verify the requested change.' }];
+  for (let index = 0; index < 10; index++) messages.push(
+    { role: 'assistant', content: null, tool_calls: [{ id: `call-${index}`, type: 'function', function: { name: 'read_file', arguments: JSON.stringify({ path: `source-${index}.ts` }) } }] },
+    { role: 'tool', tool_call_id: `call-${index}`, content: JSON.stringify({ operationId: randomUUID(), outcome: 'succeeded', result: { text: 'Observed source text. '.repeat(500) } }) });
+  const request = { messages, tools: [] }, original = JSON.stringify(request);
+  const options = { allowCompaction: true, preferredInputTokens: 24 * 1024 };
+  assert.equal(planTaskContext(request, { contextLength: 393216, maxOutputTokens: 32768 }, options).compact, true);
+  const native = planTaskContext(request, { contextLength: 393216, maxOutputTokens: 32768 }, { ...options, providerCompactsWorkingHistory: true });
+  assert.equal(native.compact, false);
+  if (!native.compact) assert.equal(native.request.messages.at(-1)!.content, messages.at(-1)!.content);
+  assert.equal(planTaskContext(request, { contextLength: 8192, maxOutputTokens: 2048 }, { ...options, providerCompactsWorkingHistory: true }).compact, true);
+  assert.equal(JSON.stringify(request), original);
+});
 
 for (const contextLength of [undefined, 1048576]) test(`automatic review working context stays bounded independent of capacity: ${contextLength}`, () => {
   const goal = 'Review the eight original source records.';

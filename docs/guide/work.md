@@ -1,5 +1,7 @@
 # Tasks and coordination
 
+Native Codex tasks keep optional evidence previews bounded while Codex manages compaction of its own accumulated thread. Ada's preview target does not force a new provider thread. Actual context pressure or a rejected input can still request a durable task handoff. Other routes keep Ada's working-history handoff policy.
+
 [Guide index](../README.md) | [Task pipeline](../architecture/system-map.md#conversation-and-work)
 
 A task is durable work toward an outcome. It can continue while you discuss another subject or hide the desktop. Conversation interpretation creates or changes tasks; it does not perform their external actions.
