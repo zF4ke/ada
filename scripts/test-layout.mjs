@@ -10,6 +10,7 @@ import { verifyModelPicker } from './verify-model-picker.mjs';
 import { verifyUiPolish } from './verify-ui-polish.mjs';
 import { verifyConversationControls } from './verify-conversation-controls.mjs';
 import { verifyModelReasoning } from './verify-model-reasoning.mjs';
+import { verifyTaskThread } from './verify-task-thread.mjs';
 
 // Use the actual renderer and native window against an unavailable-model server.
 // This isolates the two reported layout failures from external provider availability.
@@ -56,6 +57,7 @@ const runtimeRecovery = { selection: { version: 1, current: runtimeReference, pr
 runtimeRecovery.engines = { selection: structuredClone(runtimeRecovery.selection), changes: [] };
 let toolkitRequests = 0;
 let browserOpenRequests = 0;
+let taskThreadReads = 0, taskThreadEvidenceFailures = 0;
 let forbiddenRequests = 0;
 const toolkitHtml = await readFile('tests/fixtures/toolkit-view.html', 'utf8');
 const toolkitApp = { application: 'reading-list', releaseId: randomUUID(), revision: 1, name: 'Reading list', purpose: 'Track books and where you left off.', version: '1', stateSchema: { type: 'object' },
@@ -151,6 +153,22 @@ const server = createServer((request, response) => {
   }
   else if (path === '/v1/toolkit') response.end(JSON.stringify([toolkitApp]));
   else if (path === '/v1/tasks/browser') { browserOpenRequests++; response.end('{"shown":true}'); }
+  else if (path === '/v1/tasks/progress') response.end('[]');
+  else if (path === '/v1/tasks/thread') {
+    const query = new URL(request.url, 'http://localhost').searchParams;
+    const before = Number(query.get('before'));
+    if (query.has('watch')) { response.end(JSON.stringify({ olderCursor: null, items: query.get('watch').split(',').map(id => ({ cursor: Number(id.replace('operation-', '')), id, at: '2026-10-14T05:01:00Z', name: 'model', outcome: 'succeeded', text: 'I found the delivery problem in the context fitter.', thinking: 'The current result is present. I can implement the correction.', proposals: ['read_task_history'], truncated: false })) })); return; }
+    const latestStart = ++taskThreadReads > 1 ? 65 : 10;
+    const start = before === 65 ? 35 : before === 35 ? 10 : latestStart;
+    response.end(JSON.stringify({ olderCursor: before === 10 ? null : start, items: before === 10 ? [{ cursor: 1, id: 'earlier', at: '2026-10-14T05:00:00Z', name: 'model', outcome: 'succeeded', text: 'Started by inspecting the current source.', thinking: null, proposals: [], truncated: false }] :
+      Array.from({ length: before === 65 ? 30 : 25 }, (_, n) => ({ cursor: n + start, id: `operation-${n + start}`, at: '2026-10-14T05:01:00Z', name: n % 2 ? 'run_shell' : 'model', outcome: taskThreadReads === 1 && n === 0 ? 'pending' : 'succeeded', text: n % 2 ? null : 'I found the delivery problem in the context fitter.', thinking: n % 2 ? null : 'The current result is present. I can implement the correction.', proposals: n % 2 ? [] : ['read_task_history'], truncated: false })) }));
+  }
+  else if (path === '/v1/tasks/thread-evidence') {
+    const query = new URL(request.url, 'http://localhost').searchParams, more = query.has('field');
+    if (Number(query.get('attempt')?.replace('operation-', '')) % 2 === 0) { response.end(JSON.stringify({ fields: [{ cursor: 2, path: '$.toolCalls[0].name', text: 'read_task_history', nextOffset: null }, { cursor: 4, path: '$.toolCalls[0].arguments.offset', text: '8000', nextOffset: null }], nextCursor: null })); return; }
+    if (process.argv.includes('--task-thread') && taskThreadEvidenceFailures++ === 0) { response.writeHead(503); response.end('{"message":"Fixture temporary failure"}'); return; }
+    response.end(JSON.stringify({ fields: more ? [{ cursor: 4, path: '$.result.stdout', text: 'remaining command output', nextOffset: null }] : [{ cursor: 2, path: '$.arguments.command', text: 'rg source', nextOffset: null }, { cursor: 4, path: '$.result.stdout', text: '', nextOffset: 8000 }], nextCursor: null }));
+  }
   else if (path === '/v1/tasks/artifact') response.end(JSON.stringify({ taskId: 'fixture', path: 'report.txt', hash: 'a'.repeat(64), bytes: 43, mediaType: 'text/plain', base64: Buffer.from('Original report.\n<script>Not executed</script>').toString('base64') }));
   else if (path === '/v1/tasks/context') response.end(JSON.stringify({ id: randomUUID(), taskId: 'fixture', taskRevision: 1, reviewedSequence: 1, ready: true,
     records: [{ ...graphNodes[0], content: { kind: 'source', text: source } }], evidence: [],
@@ -331,6 +349,9 @@ try {
     modelState.zenPolicy = { revision: 'a'.repeat(64), text: 'Fixture terms: prompts and replies may be used for model training.', source: 'fixture', observedAt: new Date().toISOString() };
     await verifyModelPicker({ desktop, page, audit, waitForStableViewport });
     assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), [], 'Accessibility violations; see tmp/desktop/accessibility.json');
+  } else if (process.argv.includes('--task-thread')) {
+    await verifyTaskThread({ desktop, page, rail, conversation, eventClients, audit, waitForStableViewport });
+    assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), []);
   } else if (process.argv.includes('--ui-polish')) {
     await verifyUiPolish({ desktop, page, rail, audit, waitForStableViewport });
     assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), [], 'Accessibility violations; see tmp/desktop/accessibility.json');

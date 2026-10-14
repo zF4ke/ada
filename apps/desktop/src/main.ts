@@ -151,6 +151,9 @@ async function main() {
   ipcMain.handle('ada:source-imports', (event, after?: number) => { guard(event); return conversation.sourceImports(after); });
   ipcMain.handle('ada:task-context', (event, id: string) => { guard(event); return conversation.taskContext(id); });
   ipcMain.handle('ada:task-progress', (event, id: string) => { guard(event); return conversation.taskProgress(id); });
+  ipcMain.handle('ada:task-thread', (event, id: string, before?: number, watch?: string[]) => { guard(event); return conversation.taskThread(id, before, watch); });
+  ipcMain.handle('ada:task-thread-evidence', (event, id: string, operation: string, query?: import('../../../packages/protocol/src/task-thread.ts').TaskThreadEvidenceQuery) => { guard(event); return conversation.taskThreadEvidence(id, operation, query); });
+  ipcMain.handle('ada:task-thread-expand', (event, expanded: boolean) => { guard(event); presentation.reading(expanded); });
   ipcMain.handle('ada:index-status', event => { guard(event); return conversation.indexStatus(); });
   ipcMain.handle('ada:index-retry', event => { guard(event); return conversation.retryIndex(); });
   ipcMain.handle('ada:dismiss-input', (event, id: string) => { guard(event); return conversation.dismissInput(id); });

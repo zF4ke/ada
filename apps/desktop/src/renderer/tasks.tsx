@@ -7,6 +7,7 @@ import { Disclosure } from './design-system/disclosure.tsx';
 import './tasks.css';
 import { TaskContext } from './task-context.tsx';
 import { TaskProgress } from './task-progress.tsx';
+import { TaskThread } from './task-thread.tsx';
 
 function status(task: Task) {
   if (task.status === 'recovering') return task.intent === 'stop' ? 'Stopping' : 'Checking earlier work';
@@ -16,6 +17,7 @@ function status(task: Task) {
 function TaskRow({ task, controls, onTarget, onDismiss, childrenByParent, depth = 0 }: { task: Task; controls: LocalState['controls']; onTarget(id: string): void; onDismiss(id: string): void; childrenByParent: Map<string, Task[]>; depth?: number }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>(), [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [threadOpen, setThreadOpen] = useState(false);
   useEffect(() => { if (task.status !== 'running' || !task.activeSince) return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [task.status, task.activeSince]);
   const elapsed = Math.max(0, Math.floor(((task.activeMs ?? 0) + (task.status === 'running' && task.activeSince ? Math.max(0, now - Date.parse(task.activeSince)) : 0)) / 1000));
   const elapsedLabel = [Math.floor(elapsed / 3600), Math.floor(elapsed % 3600 / 60), elapsed % 60].map((part, index) => index === 0 ? String(part) : String(part).padStart(2, '0')).join(':');
@@ -40,6 +42,7 @@ function TaskRow({ task, controls, onTarget, onDismiss, childrenByParent, depth 
       </>}>
       <div className="task-detail">
         {open && <TaskProgress taskId={task.id} active={task.status === 'running' || task.status === 'recovering'} />}
+        <TextButton icon="conversation" onClick={() => setThreadOpen(true)}>Open task thread</TextButton>
         {task.goal.includes('\n') && <p>{task.goal}</p>}
         {task.waitReason && <p className="task-wait">{task.waitReason}</p>}
         {taskQuestion(task) && <TextButton icon="reply" onClick={() => onTarget(task.id)}>Answer in chat</TextButton>}
@@ -64,6 +67,7 @@ function TaskRow({ task, controls, onTarget, onDismiss, childrenByParent, depth 
       <IconButton icon="trash" label="Dismiss task" onClick={() => onDismiss(task.id)} />
     </div>
     {(error || rejected?.error) && <InlineNotice tone="danger">{error ?? rejected?.error}</InlineNotice>}
+    {threadOpen && <TaskThread task={task} onClose={() => setThreadOpen(false)} />}
   </li>;
 }
 export function Tasks({ tasks, controls, onTarget, onDismiss, dismissedTasks }: { tasks: Task[]; controls: LocalState['controls']; onTarget(id: string): void; onDismiss(id: string): void; dismissedTasks: string[] }) {

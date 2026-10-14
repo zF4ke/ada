@@ -1,0 +1,22 @@
+.app-dialog:has(.task-thread) { width: calc(100vw - 40px); height: calc(100vh - 40px); max-width: 1000px; display: flex; flex-direction: column; overflow: hidden; }
+.task-thread { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.task-thread-toolbar { display: flex; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
+.task-thread-reader { overflow: auto; min-height: 0; flex: 1; padding-right: var(--space-3); scrollbar-gutter: stable; }
+.task-thread-reader ol { padding: 0; margin: 0; list-style: none; }
+.task-thread-reader li { padding: var(--space-4) 0; border-bottom: 1px solid var(--border-divider); }
+.task-thread-meta { display: flex; align-items: baseline; gap: var(--space-3); color: var(--text-muted); font-size: var(--text-status-size); }
+.task-thread-meta strong { color: var(--text-body); font-weight: 500; }
+.task-thread-meta time { margin-left: auto; font-variant-numeric: tabular-nums; }
+.task-thread-reader p, .task-thread-reader pre { margin: var(--space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-body-size); line-height: var(--line-body); color: var(--text-body); }
+.task-thread-reader pre { font-family: var(--font-mono, Consolas, monospace); }
+.task-thread-reader .task-thread-goal { margin: 0 0 var(--space-4); }
+.task-thread-reader .disclosure { margin-top: var(--space-2); }
+.task-thread-reader .disclosure-trigger { background: transparent; padding: var(--space-2) 0; color: var(--text-muted); }
+.task-thread-reader .disclosure-content { padding: 0 0 var(--space-2); }
+.task-thread-reader .task-thread-limit { color: var(--text-muted); font-size: var(--text-status-size); }
+.task-thread-reader .task-thread-wait { color: var(--text-warning); }
+.task-thread-reader .task-thread-summary { padding-top: var(--space-4); }
+.task-thread-reader li[data-outcome=failed] .task-thread-meta span { color: var(--text-warning); }
+.task-thread-evidence > div { margin-bottom: var(--space-4); }
+.task-thread-field { display: block; color: var(--text-muted); font-size: var(--text-status-size); overflow-wrap: anywhere; }
+.task-thread-reader .task-thread-proposals { color: var(--text-muted); }

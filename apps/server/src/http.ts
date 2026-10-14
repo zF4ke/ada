@@ -269,6 +269,11 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         answer(response, 200, await persistence.context('current', url.searchParams.get('id') ?? '') ?? null);
       } else if (request.method === 'GET' && url.pathname === '/v1/tasks/progress') {
         answer(response, 200, await persistence.work('progress', url.searchParams.get('id') ?? ''));
+      } else if (request.method === 'GET' && url.pathname === '/v1/tasks/thread') {
+        answer(response, 200, await persistence.work('thread', url.searchParams.get('id') ?? '', url.searchParams.has('before') ? Number(url.searchParams.get('before')) : undefined, url.searchParams.has('watch') ? url.searchParams.get('watch')!.split(',') : undefined));
+      } else if (request.method === 'GET' && url.pathname === '/v1/tasks/thread-evidence') {
+        const query = Object.fromEntries(['after', 'field', 'offset'].filter(key => url.searchParams.has(key)).map(key => [key, Number(url.searchParams.get(key))]));
+        answer(response, 200, await persistence.work('threadEvidence', url.searchParams.get('id') ?? '', url.searchParams.get('attempt') ?? '', query));
       } else if (request.method === 'GET' && url.pathname === '/v1/tasks/artifact') {
         answer(response, 200, await deliveredArtifact(persistence, dataDirectory, url.searchParams.get('id') ?? '', url.searchParams.get('path') ?? ''));
       } else if (request.method === 'POST' && url.pathname === '/v1/tasks/command') {

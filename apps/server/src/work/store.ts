@@ -12,6 +12,9 @@ import { modelRetryDelay, unclassifiedConnectionFailure, restartedInference } fr
 import { isDeepStrictEqual } from 'node:util';
 import { toolkitTools } from '../toolkit/tools.ts';
 import { readTaskHistory, type HistoryQuery } from './history.ts';
+import { readTaskGuidance } from './task-guidance-store.ts';
+import { readTaskThread } from './task-thread.ts';
+import { readThreadEvidence } from './task-thread-evidence.ts';
 import { taskClock } from './task-clock.ts';
 import { liveShellEffect, liveShellEffectSql } from './shell-effect.ts';
 import { projectTaskProgress, taskProgressPolicy, type ProgressAttempt } from './task-progress.ts';
@@ -53,6 +56,7 @@ export class WorkStore {
     if (!row) return undefined;
     return { ...row, ...taskClock(this.db, id, row.revision), continuation: JSON.parse(row.continuation), dependencies: (this.db.prepare('SELECT prerequisite_id AS id FROM task_dependency WHERE task_id=? ORDER BY prerequisite_id').all(id) as { id: string }[]).map(row => row.id) };
   }
+  taskGuidance(id: string) { this.requireTask(id); return readTaskGuidance(this.db, id); }
   runtimeSwitchReady(taskId: string, attemptId: string, request?: unknown, adapter = 'request_runtime_change'): 'ready' | 'waiting' | 'rejected' {
     const attempt = this.attempt(attemptId), task = this.task(taskId);
     if (!task || task.intent !== 'run' || !attempt || attempt.taskId !== taskId || !['request_runtime_change', 'request_engine_change'].includes(adapter) || attempt.adapter !== adapter || request !== undefined && !isDeepStrictEqual(attempt.request, request)) return 'rejected';
@@ -425,6 +429,8 @@ export class WorkStore {
     })();
   }
   history(taskId: string, query: HistoryQuery = {}) { this.requireTask(taskId); return readTaskHistory(this.db, taskId, query, id => this.attempt(id)); }
+  thread(taskId: string, before?: number, watch?: string[]) { this.requireTask(taskId); return readTaskThread(this.db, taskId, before, watch); }
+  threadEvidence(taskId: string, attemptId: string, query: import('../../../../packages/protocol/src/task-thread.ts').TaskThreadEvidenceQuery = {}) { this.requireTask(taskId); return readThreadEvidence(this.db, taskId, attemptId, query); }
   progress(taskId: string): import('../../../../packages/protocol/src/work.ts').TaskProgress {
     const task = this.requireTask(taskId);
     const rows = this.db.prepare(`SELECT o.adapter,a.outcome,a.admitted_at AS at,a.retry_at AS retryAt,a.released,a.sent_at AS sentAt,

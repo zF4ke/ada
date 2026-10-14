@@ -27,6 +27,7 @@ Owner-facing tool fields follow the same writing guidance. Review summaries expl
 - `memory-review.md` directs bounded automatic review from changed evidence, imports, feedback, recorded outcomes and periodic retained-evidence samples. It replaces the owner-task instructions for autonomous reviews; shared identity, knowledge and writing guidance still apply.
 - `writing.md` contains the owner's current writing preferences. Conversation replies and task summaries share it. Later applicable owner guidance can revise the style.
 - `codex-proposal.md` asks Codex for an Ada response and tool proposals without executing them in Codex.
+- `codex-continuation.md` guides task-scoped native Codex calls that wait for Ada's journaled execution results and continue in the same provider turn. Selected skill guidance is re-supplied from observed reads after a context handoff.
 - `model-check.md` is the desktop connection-test request.
 - `opencode-cli-entry.md` tells the installed client to use Ada's full stdin transcript and tool catalogue; `opencode-cli-tools.md` describes Ada's client-side tool proposal format.
 - `tool-correction.md` guides a recorded retry after a rejected tool proposal.

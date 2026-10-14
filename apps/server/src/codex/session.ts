@@ -42,6 +42,7 @@ export class CodexSession {
   private readonly texts = new Map<string, string>();
   private readonly itemTypes = new Set<string>();
   private compacted = false;
+  private compactionSequence = 0;
   private contextWindow: number | null = null;
   private totals: { inputTokens: number; outputTokens: number; totalTokens: number } | null = null;
   private baseline: typeof this.totals = null;
@@ -70,7 +71,7 @@ export class CodexSession {
         this.totals = totals;
       }
     }
-    if (method === 'thread/compacted') this.compacted = true;
+    if (method === 'thread/compacted') { this.compacted = true; this.compactionSequence++; }
     if (method === 'item/reasoning/summaryTextDelta' || method === 'item/reasoning/textDelta') {
       this.progress?.('reasoning', typeof params.delta === 'string' ? { text: params.delta, kind: method === 'item/reasoning/summaryTextDelta' ? 'summary' : 'reasoning' } : undefined);
     } else if (method.startsWith('item/reasoning/')) this.progress?.('reasoning');
@@ -83,7 +84,7 @@ export class CodexSession {
       if (typeof item.type === 'string') this.itemTypes.add(item.type);
       if (item.type === 'reasoning') this.progress?.('reasoning');
       if (item.type === 'dynamicToolCall') this.progress?.('tool-proposal');
-      if (item.type === 'contextCompaction') this.compacted = true;
+      if (item.type === 'contextCompaction') { this.compacted = true; if (method === 'item/completed') this.compactionSequence++; }
       if (item.type === 'agentMessage' && typeof item.id === 'string' && typeof item.text === 'string') this.texts.set(item.id, item.text);
     }
     if (method === 'turn/completed') {
@@ -103,9 +104,9 @@ export class CodexSession {
     private readonly rejectedTool?: (failure: ToolFailure) => void) {
     client.on('notification', this.notification); client.on('disconnect', this.onDisconnect);
   }
-  start(cwd: string, instructions: string, tools: ToolSchema[], handler: ToolHandler, ephemeral = false) { return this.open(cwd, instructions, tools, handler, undefined, ephemeral); }
+  start(cwd: string, instructions: string, tools: ToolSchema[], handler: ToolHandler, ephemeral = false, nativeResults = false) { return this.open(cwd, instructions, tools, handler, undefined, ephemeral, nativeResults); }
   resume(threadId: string, cwd: string, instructions: string, tools: ToolSchema[], handler: ToolHandler) { return this.open(cwd, instructions, tools, handler, threadId); }
-  private async open(cwd: string, instructions: string, tools: ToolSchema[], handler: ToolHandler, resumeId?: string, ephemeral = false) {
+  private async open(cwd: string, instructions: string, tools: ToolSchema[], handler: ToolHandler, resumeId?: string, ephemeral = false, nativeResults = false) {
     if (this.threadId) throw new Error('This Codex session already has a thread.');
     const discovery = await discoverCodex(this.client, this.model);
     if (discovery.account !== 'chatgpt' || !discovery.listed || discovery.quota.ordinaryUsageAllowed === false) throw new Error('The requested Codex subscription route is unavailable.');
@@ -142,7 +143,7 @@ export class CodexSession {
     });
     const started = record(await this.client.request(resumeId ? 'thread/resume' : 'thread/start', { cwd, model: this.model, modelProvider: 'openai',
       ...(resumeId ? { threadId: resumeId } : { ephemeral, allowProviderModelFallback: false, environments: [], selectedCapabilityRoots: [],
-        dynamicTools: tools.length ? [{ type: 'namespace', name: codexToolNamespace, description: 'Ada tools. Calls record proposals for Ada to admit and execute after this turn.',
+        dynamicTools: tools.length ? [{ type: 'namespace', name: codexToolNamespace, description: nativeResults ? 'Ada tools. Calls wait while Ada journals and executes the operation, then return its actual observed result.' : 'Ada tools. Calls record proposals for Ada to admit and execute after this turn.',
           tools: tools.map(tool => ({ type: 'function', name: tool.function.name, description: tool.function.description, inputSchema: tool.function.parameters })) }] : [] }),
       // Codex only proposes actions through Ada's native functions. Ada admits and executes them with its own tools.
       // A read-only Codex sandbox also tells the model it cannot propose Ada's write operations.
@@ -166,7 +167,7 @@ export class CodexSession {
     // Reserve the session while turn/start is in flight; completion can arrive before its response.
     this.activeTurn = 'starting';
     try {
-      const response = record(await this.client.request('turn/start', { threadId: this.threadId, input: typeof text === 'string' ? [{ type: 'text', text }] : text, model: this.model, effort, serviceTierForTurn: 'default' }));
+      const response = record(await this.client.request('turn/start', { threadId: this.threadId, input: typeof text === 'string' ? [{ type: 'text', text }] : text, model: this.model, effort, summary: 'detailed', serviceTierForTurn: 'default' }));
       const turn = record(response.turn);
       if (typeof turn.id !== 'string') throw new Error('Codex returned no turn identity.');
       this.activeTurn = turn.id;
@@ -178,6 +179,9 @@ export class CodexSession {
   async steer(text: string) {
     if (!this.threadId || !this.activeTurn || this.activeTurn === 'starting') throw new Error('There is no active Codex turn to steer.');
     return this.client.request('turn/steer', { threadId: this.threadId, expectedTurnId: this.activeTurn, input: [{ type: 'text', text }] });
+  }
+  observation() {
+    return { text: [...this.texts.values()].join('\n'), usage: { ...this.usage }, contextWindow: this.contextWindow, itemTypes: [...this.itemTypes], compactionSequence: this.compactionSequence };
   }
   async compact() {
     if (!this.threadId || this.activeTurn || this.closed || this.disconnected) throw new Error('Codex session is not ready for compaction.');

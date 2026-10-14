@@ -41,7 +41,13 @@ Knowledge and attached files sync. Tasks, model credentials, and machine setting
 
 Replacing a PC? [Move its server home](docs/guide/moving-server.md) to carry task history and source commits too.
 
-## What's new in 0.6.6
+## Preparing 0.6.7
+
+Codex tasks continue in the same native thread, with Ada's actual tool results delivered before the model decides what to do next. Selected skill instructions survive context handoffs. **Open task thread** shows earlier activity, available thinking, tool calls and results in an expandable reader. [Runtime diagnosis and checks](docs/research/task-thread-continuity-2026-10-14.md).
+
+An isolated live task read, wrote and verified a file, then finished in 25.55 seconds across four coordinator frames on one Codex thread. The owner installation has not yet been updated to this release, and the owner's Calendar and notification tasks remain with Ada. [Verification and limits](docs/guide/validation.md).
+
+## Earlier changes in 0.6.6
 
 Task context recovery keeps fresh tool results readable. Older history pages preserve their exact recovery cursor, and provider context rejections can trigger a durable handoff. Saved evidence stays intact. [Diagnosis and checks](docs/guide/handoff-2026-10-14.md).
 

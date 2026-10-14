@@ -220,7 +220,7 @@ export class ModelService extends EventEmitter {
     attempt.progress = { phase: 'waiting', updatedAt: attempt.startedAt };
     const controller = new AbortController();
     const combined = AbortSignal.any([signal, controller.signal]);
-    const events = usingLocal ? this.local.chat(configuration.local!, { messages, tools, toolChoice: input.toolChoice, generation: input.generation }, combined) : usingCodex ? this.codex.adapter.chat({ model: codexModelName(input.model), effort: route.effort ?? 'medium', messages, tools, toolChoice: input.toolChoice }, combined) : usingCli ? this.cli.chat({ model: input.model, messages, tools }, key, combined) : usingZen ? this.zen.adapter.chat({ model: input.model, messages, tools, attemptId: input.id, sessionId: input.sessionId ?? input.id, generation }, key, combined) : this.adapter.chat({ model: input.model, messages, tools, provider, toolChoice: input.toolChoice, generation }, key, combined);
+    const events = usingLocal ? this.local.chat(configuration.local!, { messages, tools, toolChoice: input.toolChoice, generation: input.generation }, combined) : usingCodex ? this.codex.adapter.chat({ model: codexModelName(input.model), effort: route.effort ?? 'medium', sessionId: input.sessionId, messages, tools, toolChoice: input.toolChoice }, combined) : usingCli ? this.cli.chat({ model: input.model, messages, tools }, key, combined) : usingZen ? this.zen.adapter.chat({ model: input.model, messages, tools, attemptId: input.id, sessionId: input.sessionId ?? input.id, generation }, key, combined) : this.adapter.chat({ model: input.model, messages, tools, provider, toolChoice: input.toolChoice, generation }, key, combined);
     const done = this.run(attempt, events, combined, usingZen)
       .catch(() => { this.storageFailed = true; })
       .finally(() => this.active.delete(attempt.id));
@@ -319,6 +319,7 @@ export class ModelService extends EventEmitter {
     return running;
   }
   cancel(id: string) { this.active.get(id)?.controller.abort(); }
+  releaseSession(sessionId: string) { return this.codex.adapter.release(sessionId); }
   async settle(id: string) { await this.active.get(id)?.done; }
   async close() {
     this.lifetime.abort();
@@ -326,5 +327,6 @@ export class ModelService extends EventEmitter {
     for (const task of this.active.values()) task.controller.abort();
     await Promise.allSettled([...this.preparing]);
     await Promise.allSettled([...this.active.values()].map(task => task.done));
+    await this.codex.adapter.close();
   }
 }

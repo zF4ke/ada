@@ -248,6 +248,16 @@ export class ConversationClient extends EventEmitter {
     if (!response.ok) throw new Error('Could not load task progress.');
     return response.json() as Promise<import('../../../packages/protocol/src/work.ts').TaskProgress>;
   }
+  async taskThread(id: string, before?: number, watch?: string[]) {
+    const response = await this.request(`/v1/tasks/thread?${new URLSearchParams({ id, ...(before !== undefined ? { before: String(before) } : {}), ...(watch ? { watch: watch.join(',') } : {}) })}`);
+    if (!response.ok) throw new Error('Could not load task thread.');
+    return response.json() as Promise<import('../../../packages/protocol/src/task-thread.ts').TaskThreadPage>;
+  }
+  async taskThreadEvidence(id: string, attempt: string, query: import('../../../packages/protocol/src/task-thread.ts').TaskThreadEvidenceQuery = {}) {
+    const response = await this.request(`/v1/tasks/thread-evidence?${new URLSearchParams({ id, attempt, ...Object.fromEntries(Object.entries(query).map(([key, value]) => [key, String(value)])) })}`);
+    if (!response.ok) throw new Error('Could not load tool details.');
+    return response.json() as Promise<import('../../../packages/protocol/src/task-thread.ts').TaskThreadEvidence>;
+  }
   async artifact(taskId: string, path: string) {
     const response = await this.request(`/v1/tasks/artifact?${new URLSearchParams({ id: taskId, path })}`);
     if (!response.ok) throw new Error('This delivered file is unavailable or has changed.');

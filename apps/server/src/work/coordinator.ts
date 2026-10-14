@@ -40,6 +40,7 @@ import { candidateCleanupPolicy } from '../self-change/cleanup.ts';
 import { liveShellEffect } from './shell-effect.ts';
 import { ShellObservations } from './shell-observations.ts';
 import { registeredDeferredTools, resolveToolDiscovery, taskToolCatalog } from './tool-catalog.ts';
+import { taskGuidanceMessage } from './task-guidance.ts';
 
 type Continuation = {
   reviewRoute?: ReviewRouteBinding;
@@ -59,7 +60,7 @@ type Continuation = {
   coordinationCursor?: number;
   coordinationLoaded?: boolean;
 };
-type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state' | 'contextWindow' | 'contextLimits' | 'settle'>>;
+type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state' | 'contextWindow' | 'contextLimits' | 'settle' | 'releaseSession'>>;
 
 export function retryableModelResult(result: ModelAttempt) {
   if (result.status === 'complete') return !result.tools?.length;
@@ -265,6 +266,7 @@ export class WorkCoordinator extends EventEmitter {
       const running = this.active.get(task.id), current = await this.persistence.work('task', task.id);
       if (running && current && (current.intent !== 'run' || current.revision !== running.claim.revision)) running.abort.abort();
       if (command.kind === 'steer' || current?.intent !== 'run') await this.tools.cancelShellTask(task.id);
+      if (command.kind === 'steer' || current?.intent !== 'run') await this.models.releaseSession?.(task.id);
     }
     await this.cleanBrowsers(); await this.wakeChildren(); this.emit('change'); this.kick(); return changed;
   }
@@ -307,7 +309,12 @@ export class WorkCoordinator extends EventEmitter {
             this.emit('fault', this.failure);
           }
         }).finally(async () => {
-          try { await this.persistence.work('abandon', claim); await this.wakeChildren(); }
+          try {
+            await this.persistence.work('abandon', claim);
+            const current = await this.persistence.work('task', claim.taskId);
+            if (!current || current.intent !== 'run' || !['ready', 'running'].includes(current.status)) await this.models.releaseSession?.(claim.taskId);
+            await this.wakeChildren();
+          }
           catch (error) { this.failure = error instanceof Error ? error : new Error('Task storage failed.'); this.emit('fault', this.failure); }
           finally { this.active.delete(claim.taskId); this.emit('change'); this.kick(); }
         });
@@ -323,6 +330,7 @@ export class WorkCoordinator extends EventEmitter {
       if (previous?.coordinationCursor !== undefined) state = { ...state, coordinationCursor: previous.coordinationCursor };
     }
     await this.persistence.work('advance', claim, status, state, reason);
+    if (status !== 'ready') await this.models.releaseSession?.(claim.taskId);
     if (status === 'completed') await this.wakeChildren();
     if (status === 'completed' || status === 'failed') await this.cleanBrowsers();
     this.emit('change');
@@ -402,7 +410,8 @@ export class WorkCoordinator extends EventEmitter {
     if (previousMemoryInsights) await this.persistence.context('expose', claim, previousMemoryInsights);
     const changedEvidence = current ? undefined : await this.persistence.context('changeEvidence', offer.id);
     if (changedEvidence) await this.persistence.context('expose', claim, changedEvidence);
-    const messages: ChatMessage[] = [{ role: 'system', content: taskInstructions(task.purpose) }, { role: 'user', content: task.goal }, ...contextHistoryForModel(state.messages),
+    const guidance = taskGuidanceMessage(await this.persistence.work('taskGuidance', task.id));
+    const messages: ChatMessage[] = [{ role: 'system', content: taskInstructions(task.purpose) }, { role: 'user', content: task.goal }, ...(guidance ? [guidance] : []), ...contextHistoryForModel(state.messages),
       ...(state.modelCorrection ? [{ role: 'system' as const, content: responseCorrection }, { role: 'user' as const, content: JSON.stringify({ modelResponseFailure: state.modelCorrection }) }] : []),
       { role: 'user', content: JSON.stringify(knowledgeForModel({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, adaDevelopment: await this.tools.developmentContext(task.id), availableVisionModels: this.images?.available(task.model) ?? [], previousMemoryInsights, memoryReviewBudget, knowledge: current ? { activation } : { knowledgeOffer: offer, changedEvidence }, originalRequest: offer.source })) }];
     const contextTools = knowledgeToolsForOffer(offer);

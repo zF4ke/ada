@@ -248,3 +248,22 @@ test('skill tool adapter returns cancellation when discovery completes as the ta
     assert.equal(result.outcome, 'cancelled'); assert.equal(result.released, true); assert.match((result.value as { error: string }).error, /aborted/);
   } finally { InstalledSkills.prototype.catalog = originalCatalog; await tools.close(); await f.close(); }
 });
+test('skill reference reads identify their observed file revision even when the manifest and byte size are unchanged', async () => {
+  const f = await fixture();
+  try {
+    const directory = await install(join(f.project, '.agents', 'skills', 'revision'), 'revision');
+    const reference = join(directory, 'reference.md');
+    await writeFile(reference, 'abcdef');
+    const id = (await f.skills.catalog([f.project])).skills[0]!.id;
+    const first = await f.skills.read([f.project], id, 'reference.md', 0, 4);
+    const same = await f.skills.read([f.project], id, 'reference.md', 4, 4);
+    assert.equal(first.fileVersion, same.fileVersion);
+    assert.match(first.fileVersion, /^[a-f0-9]{64}$/);
+    await writeFile(reference, 'uvwxyz');
+    await utimes(reference, new Date('2026-01-01'), new Date('2026-01-02'));
+    const changed = await f.skills.read([f.project], id, 'reference.md', 4, 4);
+    assert.equal(changed.id, first.id);
+    assert.equal(changed.bytes, first.bytes);
+    assert.notEqual(changed.fileVersion, first.fileVersion);
+  } finally { await f.close(); }
+});

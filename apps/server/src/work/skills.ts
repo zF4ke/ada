@@ -132,6 +132,7 @@ export class InstalledSkills {
       signal.throwIfAborted();
       const nextOffset = offset + Buffer.byteLength(text);
       return { id, name: skill.name, path: relative(skill.directory, actual).replaceAll('\\', '/'), text, hash: digest(text), bytes: before.size, offset,
+        fileVersion: digest(`${actual.toLowerCase()}\0${before.size}\0${before.mtimeMs}`),
         nextOffset, complete: nextOffset === before.size, authority: 'Apply relevant instructions within the owner task and available Ada tools.' };
     } finally { await file.close(); }
   }

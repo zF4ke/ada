@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, access, mkdir, writeFile, realpath } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -573,6 +573,35 @@ test('model context limits create a durable handoff and earlier evidence can be 
     await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
     assert.equal(phase, 4); assert.deepEqual(f.faults, []);
     assert.equal((await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'read_file').length, 1);
+  } finally { await f.close(); }
+});
+
+test('selected skill instructions survive a real task context handoff without rereading the skill', async () => {
+  let phase = 0, operationId = '';
+  const text = 'Keep related reads together and verify the actual output.\n'.repeat(80), id = 'a'.repeat(64);
+  const f = await fixture(async request => {
+    if (phase++ === 0) return response(request, [proposal('read_skill', { id, project: null, path: 'SKILL.md', offset: 0, length: 20000 })]);
+    const guidance = request.messages.map(message => { try { return JSON.parse(String(message.content)).selectedSkillGuidance; } catch { return undefined; } }).find(Boolean);
+    assert.equal(guidance?.[0]?.name, 'fixture-guidance');
+    assert.equal(guidance[0].ranges.map((range: { text: string }) => range.text).join(''), text);
+    assert.equal(guidance[0].complete, true);
+    if (phase === 2) {
+      operationId = lastTool(request)!.operationId;
+      return response(request, [proposal('compact_task_context', { note: 'The selected guidance is loaded. Finish after checking it remains available.', nextSteps: ['Verify retained guidance.'], references: [operationId] })]);
+    }
+    assert.ok(request.messages.some(message => String(message.content).includes('workingContext')));
+    return response(request, [proposal('finish_task', { summary: 'Retained the selected instructions across the handoff.', files: [], evidence: [operationId] })]);
+  });
+  const execute = f.tools.execute.bind(f.tools);
+  f.tools.execute = async (...args) => args[2] === 'read_skill' ? { outcome: 'succeeded', released: true, value: {
+    id, name: 'fixture-guidance', path: 'SKILL.md', text, hash: createHash('sha256').update(text).digest('hex'), fileVersion: 'b'.repeat(64),
+    bytes: Buffer.byteLength(text), offset: 0, nextOffset: Buffer.byteLength(text), complete: true,
+  } } : execute(...args);
+  try {
+    const command = start('Read the selected skill, retain it through a handoff, then finish.'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.equal(phase, 3); assert.deepEqual(f.faults, []);
+    assert.equal((await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'read_skill').length, 1);
   } finally { await f.close(); }
 });
 

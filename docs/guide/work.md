@@ -23,6 +23,10 @@ The Tasks icon shows how many top-level tasks remain open, including paused task
 
 Selected evidence shows the current task activation. Excluded evidence lists reasons for leaving offered records out of that activation, with a count and batches of reasons. It is not a growing list of every exclusion across all past tasks. Retained decisions remain available for review, and a large set of applicable guidance can still make one activation costly to inspect.
 
+Choose **Open task thread** to read the task's recorded activity, rather than only its latest status. The reader shows model commentary, available thinking, tool requests, observed results, retries and failures. Thinking is the text the provider supplied, so an older attempt may have none. Expand **Tool calls** or **Tool details** for the retained request and result, with **Read more** for long fields. It does not display hidden provider reasoning or duplicate entire model prompts.
+
+Use **Load earlier activity** to move back through a long task. New activity follows the bottom while you are reading the latest entries; scrolling back preserves your position. **Latest** returns to the current activity. **Expand window** increases the reader's width and height, and **Compact view** restores its previous size. Loading the thread does not resume, steer or rerun a task.
+
 If a model connection drops, Ada retries the task step with recorded backoff and provider retry guidance. Missing or invalid proposals receive separate native correction feedback, with at most three consecutive semantic repairs before the task waits with a concrete failure. A successful proposal resets that repair sequence. Attempts survive restart and are recorded separately, so another try can use more tokens or incur another charge. Stop and Pause interrupt retries. External actions with uncertain outcomes still require reconciliation; Ada does not repeat them blindly.
 
 ## The execution loop
@@ -35,6 +39,10 @@ If a model connection drops, Ada retries the task step with recorded backoff and
 6. Continue, wait, ask, fail or finish from that evidence.
 
 A proposal is not an executed action. A successful process exit alone is not verification of the requested outcome. Ada can read the produced file, inspect a page or run an application check before completing work.
+
+On the Codex subscription route, Ada keeps a task-scoped native thread across tool boundaries. Codex waits while Ada validates, journals and executes each proposed action. Ada then returns the actual observed result to that native call before Codex continues. This avoids a fresh setup turn after every read. The native session is an inference cache; Ada's retained task state and operation journal still determine what happened.
+
+A changed model, reasoning selection, tool catalog or applicable task authority can require a fresh native session. Restart also rebuilds from canonical history. These boundaries preserve completed observations and do not automatically repeat their effects. Other model routes keep their own qualified continuation protocols.
 
 Core file, command, knowledge and task tools are offered directly. Specialized browser, screen, import, document, toolkit, self-change and delegation tools are listed through `discover_tools`. The model loads an exact tool or family when needed; discovery changes the next request's schemas, not the task's authority. Loaded tools survive restart, compaction and steering. A completed discovery receipt is reconciled on restart even if shutdown interrupted its task-state update.
 
@@ -55,6 +63,8 @@ This also supports "build what you need, then use it." If a capability is missin
 Ada retains task observations independently of the model window. It projects oversized receipts before deciding whether a durable handoff is needed, and can page full earlier results through `read_task_history`. Running or uncertain shell receipts retain their exact session identity and ownership status even when their output is shortened. Native provider reasoning is not converted into ordinary evidence. A route change reconstructs usable context from canonical records and completed tool results; it does not replay completed actions.
 
 The next model turn keeps the latest bounded tool results and the source-change contract available during context fitting. Older history pages retain their exact observation hash and offset when shortened to references. If a provider rejects the input after optional content can no longer shrink, Ada requests a durable handoff before continuing. A rejected handoff remains an actionable failure rather than an endless retry.
+
+Installed skill instructions already read for a task are reconstructed from their observed, hash-checked chunks separately from ordinary tool history. A context handoff therefore does not require reading the same guidance again just to get oriented. The retained guidance has a body budget; older or larger ranges keep exact recovery references. Unread gaps and changed or missing skill identities remain explicit. This preserves observed instructions without claiming that an old read proves the file is still current.
 
 New guidance can require a fresh context review before dispatch. Late model output cannot overrule a committed Stop or a newer task revision.
 

@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+
+export async function verifyTaskThread({ desktop, page, rail, conversation, eventClients, audit, waitForStableViewport }) {
+  await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
+  const task = { id: randomUUID(), parentId: null, sourceCommandId: null, goal: 'Review the tool delivery and implement the correction', model: 'fixture', intent: 'run', status: 'running', revision: 1,
+    generation: null, waitReason: null, continuation: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), dependencies: [] };
+  conversation.tasks = [task];
+  for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'task.changed', sequence: ++conversation.sequence, task })}\n\n`);
+  await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await page.locator('.task-row > .disclosure > .disclosure-trigger').click();
+  await page.getByRole('button', { name: 'Open task thread', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Task thread', exact: true });
+  await dialog.getByText('I found the delivery problem in the context fitter.', { exact: true }).first().waitFor();
+  const before = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').getBounds());
+  await dialog.getByRole('button', { name: 'Expand window', exact: true }).click();
+  await waitForStableViewport(page);
+  const expanded = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').getBounds());
+  assert.ok(expanded.width > before.width && expanded.height > before.height);
+  await page.screenshot({ path: 'tmp/desktop/task-thread.png' });
+  await audit(page, 'task-thread');
+  const reader = dialog.locator('.task-thread-reader');
+  assert.equal(await reader.locator('[data-attempt="operation-10"]').getByText('Working', { exact: true }).count(), 1);
+  await reader.evaluate(element => { element.scrollTop = 40; element.dispatchEvent(new Event('scroll')); });
+  const scroll = await reader.evaluate(element => element.scrollTop);
+  await page.waitForTimeout(3200);
+  assert.equal(await reader.evaluate(element => element.scrollTop), scroll, 'Live refresh keeps the manual reading position');
+  assert.equal(await reader.locator('[data-attempt="operation-10"]').getByText('Working', { exact: true }).count(), 0, 'An older pending attempt updates after falling outside the newest page');
+  await dialog.getByRole('button', { name: 'Load missing activity' }).click();
+  await dialog.getByRole('button', { name: 'Load missing activity' }).click();
+  await dialog.getByRole('button', { name: 'Load missing activity' }).waitFor({ state: 'hidden' });
+  await dialog.getByRole('button', { name: 'Load earlier activity' }).click();
+  await dialog.getByText('Started by inspecting the current source.', { exact: true }).waitFor();
+  await dialog.getByRole('button', { name: 'Thinking', exact: true }).last().click();
+  await dialog.getByText('The current result is present. I can implement the correction.', { exact: true }).waitFor();
+  await dialog.getByRole('button', { name: 'Tool calls', exact: true }).first().click();
+  await dialog.getByText('read_task_history', { exact: true }).waitFor();
+  await dialog.getByText('8000', { exact: true }).waitFor();
+  await dialog.getByRole('button', { name: 'Tool details', exact: true }).first().click();
+  await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
+  await dialog.getByText('rg source', { exact: true }).waitFor();
+  await dialog.getByRole('button', { name: 'Read more', exact: true }).click();
+  await dialog.getByText('remaining command output', { exact: true }).waitFor();
+  assert.notEqual(await dialog.locator('pre').last().evaluate(element => getComputedStyle(element).userSelect), 'none');
+  await page.screenshot({ path: 'tmp/desktop/task-thread-evidence.png' });
+  await dialog.getByRole('button', { name: 'Compact view', exact: true }).click();
+  await waitForStableViewport(page);
+  const restored = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').getBounds());
+  assert.equal(restored.width, before.width);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Open task thread' }).waitFor();
+  console.log('Task thread pagination, visible thinking, tool evidence continuation, manual scroll, native expansion and keyboard close passed.');
+}

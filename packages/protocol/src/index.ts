@@ -113,6 +113,9 @@ export type DesktopBridge = {
   sourceImports(after?: number): Promise<import('./imports.ts').SourceImports>;
   taskContext(id: string): Promise<import('./activation.ts').KnowledgeActivation | null>;
   taskProgress(id: string): Promise<import('./work.ts').TaskProgress>;
+  taskThread(id: string, before?: number, watch?: string[]): Promise<import('./task-thread.ts').TaskThreadPage>;
+  taskThreadEvidence(id: string, attempt: string, query?: import('./task-thread.ts').TaskThreadEvidenceQuery): Promise<import('./task-thread.ts').TaskThreadEvidence>;
+  expandTaskThread(expanded: boolean): Promise<void>;
   indexStatus(): Promise<IndexState | null>;
   retryIndex(): Promise<void>;
   dismissInput(id: string): Promise<void>;
