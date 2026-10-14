@@ -54,6 +54,14 @@ export async function openServerManager(directory: string, headless = false) {
     if (!response.ok) throw new Error('Search settings are unavailable.'); return response.json();
   });
   ipcMain.handle('ada:hide', event => { guard(event); view.close(); });
+  ipcMain.handle('ada:google-calendar', async (event, input) => {
+    guard(event); const { calendarConnection } = await import('./calendar-connection.ts');
+    return calendarConnection(async value => {
+      const target = await connection();
+      const response = await fetch(`http://127.0.0.1:${target.port}/v1/models/calendar`, { headers: { Authorization: `Bearer ${target.token}`, 'Content-Type': 'application/json' }, ...(value ? { method: 'POST', body: JSON.stringify(value) } : {}), signal: AbortSignal.timeout(20000) });
+      if (!response.ok) throw new Error('Calendar settings are unavailable.'); return response.json();
+    }, input);
+  });
   registerManagement(view, directory, guard);
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   view.webContents.on('will-navigate', event => event.preventDefault());

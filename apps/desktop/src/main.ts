@@ -172,6 +172,7 @@ async function main() {
   ipcMain.handle('ada:model-key', (event, key: unknown) => { guard(event); return conversation.modelRequest('/key', key, true); });
   ipcMain.handle('ada:zen-key', (event, input: unknown) => { guard(event); return conversation.modelRequest('/zen/key', input, true); });
   ipcMain.handle('ada:web-search', (event, key?: string) => { guard(event); return conversation.modelRequest('/search', key === undefined ? undefined : { key }, key !== undefined); });
+  ipcMain.handle('ada:google-calendar', async (event, input) => { guard(event); const { calendarConnection } = await import('./calendar-connection.ts'); return calendarConnection(value => conversation.modelRequest('/calendar', value, value !== undefined), input); });
   ipcMain.handle('ada:conversation-older', event => { guard(event); return conversation.olderConversation(); });
   ipcMain.handle('ada:conversation-latest', event => { guard(event); return conversation.latestConversation(); });
   ipcMain.handle('ada:zen-review-charge', event => { guard(event); return conversation.modelRequest('/zen/review-charge', undefined, true); });

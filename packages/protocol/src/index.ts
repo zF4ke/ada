@@ -137,6 +137,7 @@ export type DesktopBridge = {
   connectOpenRouter(key: string): Promise<ModelState>;
   connectZen(key: string, policy: string): Promise<ModelState>;
   webSearch(key?: string): Promise<import('./web-search.ts').WebSearchState>;
+  googleCalendar(input?: { action: 'configure' | 'authorize' | 'disconnect'; clientId?: string; clientSecret?: string }): Promise<import('./google-calendar.ts').CalendarState>;
   olderConversation(): Promise<void>;
   latestConversation(): Promise<void>;
   reviewZenCharge(): Promise<ModelState>;
