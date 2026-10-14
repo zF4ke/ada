@@ -6,6 +6,7 @@ import { WorkCoordinator } from './work/coordinator.ts';
 import { LocalTools } from './work/tools.ts';
 import { ImageInspector } from './work/images.ts';
 import { ConversationInterpreter } from './conversation/interpreter.ts';
+import { ConversationFollowThrough } from './conversation/follow-through.ts';
 import { ScreenTools } from './work/screen.ts';
 import { SharedScreen } from './work/shared-screen.ts';
 import { MemoryReviewScheduler } from './knowledge/review-scheduler.ts';
@@ -16,31 +17,38 @@ export async function startRuntime(persistence: Persistence, dataDirectory: stri
   let indexing: SemanticIndex | undefined, work: WorkCoordinator | undefined, interpreter: ConversationInterpreter | undefined;
   let reviews: MemoryReviewScheduler | undefined;
   let schedules: ScheduleScheduler | undefined;
+  let followThrough: ConversationFollowThrough | undefined;
   async function close() {
     const failures: unknown[] = [];
     // Stop producers before their shared model service, even if one cleanup fails.
-    for (const service of [schedules, reviews, interpreter, work, indexing, models]) {
+    for (const service of [schedules, reviews, followThrough, interpreter, work, indexing, models]) {
       try { await service?.close(); } catch (error) { failures.push(error); }
     }
     if (failures.length) throw new AggregateError(failures, 'Runtime cleanup failed.');
   }
   try {
     await models.initialize(!probe);
+    await persistence.interpretation('initializeFollowThrough');
+    followThrough = new ConversationFollowThrough(persistence, models);
+    followThrough.on('change', changed);
+    followThrough.on('fault', changed);
+    if (suspended || probe) await followThrough.suspend();
     indexing = new SemanticIndex(persistence, models); if (suspended) await indexing.suspend(); await indexing.initialize();
     work = new WorkCoordinator(persistence, models, new LocalTools(dataDirectory, undefined, undefined, new ScreenTools(undefined, undefined, sharedScreen), checkpoints), undefined, undefined, indexing, new ImageInspector(persistence, dataDirectory, models));
-    work.on('change', changed); if (suspended) await work.suspend(); await work.initialize();
+    work.on('change', () => { changed(); followThrough!.kick(); }); if (suspended) await work.suspend(); await work.initialize();
     models.on('configuration', () => {
       void work!.followSelectedReviewModel().catch(() => { /* The coordinator records and emits its storage fault. */ });
     });
     interpreter = new ConversationInterpreter(persistence, models, work, indexing, sharedScreen);
-    interpreter.on('change', changed); if (suspended) await interpreter.suspend(); interpreter.kick();
+    interpreter.on('change', () => { changed(); followThrough!.kick(); }); if (suspended) await interpreter.suspend(); interpreter.kick();
+    followThrough.kick();
     reviews = new MemoryReviewScheduler(persistence, () => !probe && models.state().configured ? models.state().configuration.selected : undefined, () => work!.refresh(), changed);
     if (!suspended) reviews.start();
     schedules = new ScheduleScheduler(() => probe ? Promise.resolve([]) : persistence.schedules('fire'), async () => { await work!.refresh(); changed(); });
     if (!suspended) schedules.start();
-    return { models, indexing, work, interpreter, reviews, schedules, close,
-      async suspend() { await Promise.all([reviews!.suspend(), schedules!.suspend()]); await Promise.all([interpreter!.suspend(), work!.suspend(), indexing!.suspend()]); },
-      resume() { indexing!.resumeScheduling(); work!.resumeScheduling(); interpreter!.resumeScheduling(); reviews!.resume(); schedules!.resume(); },
+    return { models, indexing, work, interpreter, followThrough, reviews, schedules, close,
+      async suspend() { await Promise.all([reviews!.suspend(), schedules!.suspend()]); await Promise.all([followThrough!.suspend(), interpreter!.suspend(), work!.suspend(), indexing!.suspend()]); },
+      resume() { indexing!.resumeScheduling(); work!.resumeScheduling(); interpreter!.resumeScheduling(); if (!probe) followThrough!.resumeScheduling(); reviews!.resume(); schedules!.resume(); },
     };
   } catch (error) {
     try { await close(); } catch (cleanup) { throw new AggregateError([error, cleanup], 'Runtime startup failed.'); }

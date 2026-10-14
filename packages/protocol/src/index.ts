@@ -33,7 +33,7 @@ export type ConversationPageRequest = { limit: number; before?: number; excluded
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
 export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number; host?: string };
 export type PendingInput = { command: InputCommand; error?: string };
-export type LocalState = { version: 1; draft: string; draftAttachments?: Attachment[]; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; dismissedTasks?: string[]; reminderNotices?: Record<string, string[]>; reminderDeliveryCursors?: Record<string, number>; insightClientId?: string; shortcut?: string; keepOpen?: boolean; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
+export type LocalState = { version: 1; draft: string; draftAttachments?: Attachment[]; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; dismissedTasks?: string[]; reminderNotices?: Record<string, string[]>; reminderDeliveryCursors?: Record<string, number>; insightClientId?: string; shortcut?: string; keepOpen?: boolean; alertPreferences?: import('./desktop-alerts.ts').AlertPreferences; alertLedger?: Record<string, import('./desktop-alerts.ts').AlertLedger>; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
 export type DesktopState = {
   connection: 'connecting' | 'connected' | 'disconnected';
   connectionEpoch?: number;
@@ -125,6 +125,9 @@ export type DesktopBridge = {
   restoreTask(id: string): Promise<void>;
   setShortcut(accelerator: string): Promise<void>;
   setKeepOpen(value: boolean): Promise<void>;
+  alertSettings(): Promise<import('./desktop-alerts.ts').AlertPreferences>;
+  setAlertSettings(value: import('./desktop-alerts.ts').AlertPreferences): Promise<import('./desktop-alerts.ts').AlertPreferences>;
+  onAlertSound(listener: (value: { sound: import('./desktop-alerts.ts').AlertSound; volume: number }) => void): () => void;
   filePath(file: File): string;
   retry(): Promise<void>;
   hide(): Promise<void>;

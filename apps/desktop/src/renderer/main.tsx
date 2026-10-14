@@ -1,3 +1,4 @@
+import { useAlertSounds } from './sound-settings.tsx';
 import { AttachmentChips, useAttachments } from './attachments.tsx';
 import { useScreenSharing } from './screen-sharing.tsx';
 import { ShareCompanion } from './share-companion.tsx';
@@ -31,6 +32,7 @@ import { Panel } from './design-system/panel.tsx';
 declare global { interface Window { ada: DesktopBridge } }
 
 function App() {
+  useAlertSounds();
   const [state, setState] = useState<DesktopState>();
   const screenSharing = useScreenSharing(state?.connection === 'connected');
   const [draft, setDraft] = useState('');

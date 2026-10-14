@@ -436,6 +436,7 @@ export class ConversationClient extends EventEmitter {
           const messages = pages.flatMap(page => page.messages).sort((a, b) => a.sequence - b.sequence).slice(-300), ids = new Set(messages.map(message => message.commandId));
           restored = { ...restored, messages, handling: pages.flatMap(page => page.handling ?? []).filter(item => ids.has(item.commandId)), history: { pageSize: 100, olderCursor: before, awayFromLatest: true } };
         }
+        this.emit('alert-baseline', `${connection.host ?? '127.0.0.1'}:${connection.port}`, restored);
         this.snapshot = restored;
         this.historyHost = connection.host;
         await this.acknowledgeKnown();
@@ -461,6 +462,7 @@ export class ConversationClient extends EventEmitter {
               const line = frame.split('\n').find(line => line.startsWith('data: '));
               if (!line) continue;
               const event = JSON.parse(line.slice(6)) as ConversationEvent;
+              this.emit('alert-event', `${connection.host ?? '127.0.0.1'}:${connection.port}`, event);
               this.observePageEvent(event);
               this.snapshot = mergeEvent(this.snapshot, event);
               if (event.kind === 'input.accepted') await this.local.acknowledge(new Set([event.commandId]));

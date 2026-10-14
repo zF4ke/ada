@@ -150,7 +150,7 @@ export class WorkStore {
         const task = this.requireTask(command.taskId);
         // Stop targets the explicit task identity, even if a progress update crossed the click.
         if (task.revision !== command.revision && !(command.kind === 'stop' && command.revision < task.revision)) conflict('The task changed. Refresh its revision before applying control.');
-        if (task.status === 'completed' && command.kind !== 'stop') conflict('Completed work requires a new task.');
+        if (task.status === 'completed' && !['stop', 'pause', 'resume'].includes(command.kind)) conflict('Completed work requires a new task.');
         if (command.kind === 'answer') {
           const question = taskQuestion(task);
           if (task.intent !== 'run' || !question || question.id !== command.questionId || this.hasUnreleased(task.id, true)) return conflict('This question is no longer waiting for an answer.');
@@ -172,13 +172,18 @@ export class WorkStore {
           if (task.purpose === 'memory-review') this.db.prepare(`UPDATE memory_review_job SET budget_after_row=(SELECT coalesce(max(rowid),0) FROM operation_attempt) WHERE task_id=?`).run(task.id);
           const question = taskQuestion(task);
           changed.push(this.change(task, 'task.resumed', { intent: 'run', generation: null,
-            status: this.hasUnreleased(task.id) ? 'recovering' : question ? 'waiting' : 'ready', waitReason: question?.question ?? null }));
+            status: task.status === 'completed' ? 'completed' : this.hasUnreleased(task.id) ? 'recovering' : question ? 'waiting' : 'ready', waitReason: question?.question ?? null }));
         } else {
           const descendants = command.kind === 'stop' ? this.db.prepare(`WITH RECURSIVE owned(id) AS (
             SELECT task_id FROM task WHERE parent_task_id=? UNION ALL SELECT t.task_id FROM task t JOIN owned o ON t.parent_task_id=o.id
           ) SELECT id FROM owned`).all(task.id) as { id: string }[] : [];
           for (const target of [task, ...descendants.map(row => this.requireTask(row.id))]) {
-            if (target.status === 'completed') continue;
+            if (target.status === 'completed') {
+              // Keep the completed result, but honor explicit controls on its pending answer.
+              if (target.id === task.id && target.intent !== command.kind)
+                changed.push(this.change(target, `task.${command.kind}`, { intent: command.kind }));
+              continue;
+            }
             const unsettled = command.kind === 'stop' ? this.hasCleanupPending(target.id) : this.hasUnreleased(target.id);
             changed.push(this.change(target, `task.${command.kind}`, { intent: command.kind, generation: null,
               status: unsettled ? 'recovering' : command.kind === 'stop' ? 'stopped' : 'waiting',

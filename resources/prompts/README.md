@@ -7,6 +7,7 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 | Request | Shared instructions |
 | --- | --- |
 | Conversation | `conversation.md`, `identity.md`, `writing.md` |
+| Task answer in conversation | `conversation-follow-through.md`, `identity.md`, `writing.md` |
 | Owner task | `work.md`, `identity.md`, `knowledge.md`, `writing.md` |
 | Automatic memory review | `memory-review.md`, `identity.md`, `knowledge.md`, `writing.md` |
 | Image inspection | `image-inspection.md`, `writing.md` |
@@ -18,6 +19,7 @@ Owner-facing tool fields follow the same writing guidance. Review summaries expl
 ## Runtime prompts
 
 - `conversation.md` interprets incoming messages and defines when to reply, retain a note, or change work.
+- `conversation-follow-through.md` turns retained task findings into an answer to the exact owner question. Later corrections and publication checks still apply.
 - `identity.md` states Ada's origin and how prompt, tool, and runtime changes become active. Conversation and work share it.
 - `work.md` directs task execution and verification, including progressive reads of installed `SKILL.md` packages through `list_skills` and `read_skill`. Skill bodies are read when needed, rather than inserted into every model request.
 - `self-change.md` defines evaluated source changes, readable commit messages and verified runtime adoption.
