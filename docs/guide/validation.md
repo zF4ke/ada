@@ -1,5 +1,9 @@
 # Verification
 
+The 0.6.10 task-reader pass verified centered native bounds at intermediate animation frames, exact restoration, reduced motion and interrupted expansion. Populated task details use a consistent 12 px gap. The README now has one feature list, rendered through GitHub's Markdown API with its images and overflow checked. Typecheck and seven source-preservation checks passed. The installer rejects mismatched package versions or commits, and shared Setup ignores isolated preview destinations.
+
+Ada adopted notification and conversation-follow-up source `6905f54` while the UI update was packaging. The source was merged rather than replaced. All 32 combined follow-through, alert, compaction and source-preservation checks passed. Installation of the combined UI package remains pending.
+
 The combined Calendar and compaction source passed typecheck and 25 focused Calendar HTTP, native continuation, projection, coordinator-regression and source-preservation checks. Fake-provider Calendar qualification passed OAuth, read-only API, Windows credential protection, rendered Settings and regression checks. Packaged cold, warm and concurrent login and installer preservation passed. This merges Ada's own adopted Calendar implementation; it does not replace its task work with a separate implementation.
 
 The installed 0.6.9 runtime reports source `05672d608bbdb8d1e0dda5ac5e43ca8bf7f634c8` and source hash `eb51017a347a87eb2ada8f5c99fe39e2042afd421e0a015960bce5d1a12c8938`, with `runtimeFailed=false` and `maintenance=false`. Owner configuration, encrypted credentials, saved inputs and task identities survived replacement. Calendar remains completed; the notification child continued with run intent, while its parent waits for child results. No duplicate task or automatic local inference was started. Live Google access remains untested and needs owner setup.

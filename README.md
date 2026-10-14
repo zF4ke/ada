@@ -47,6 +47,7 @@ Replacing a PC? [Move its server home](docs/guide/moving-server.md) to carry tas
 - Native Codex task continuity, selectable reasoning and compaction that preserves working context.
 - Full task threads with thinking, tool calls, results and an expandable reading window.
 - Reply progress with Stop, a context usage wheel and access to dismissed messages.
+- Separate reply and task sounds, volume and mute controls, and a taskbar unread count.
 - File edits, patches, ripgrep and persistent PowerShell sessions, with specialized tools available when needed.
 - Indexed memory retrieval and automatic reviews that revisit older evidence and retain supported relationships.
 - Shared provider connections, consistent dark surfaces with an aqua accent, and source-preserving updates.
