@@ -9,7 +9,8 @@ import { bundleSearch } from './bundle-search.mjs';
 if (process.platform !== 'win32' || process.arch !== 'x64' || process.version !== 'v24.21.0') {
   throw new Error('Package with the verified Windows x64 Node 24.21.0 runtime.');
 }
-const output = resolve(process.env.ADA_PACKAGE_DIR ?? 'release/Ada');
+// Shared Setup always consumes release/Ada, regardless of an isolated preview destination.
+const output = resolve(process.argv.includes('--installer') ? 'release/Ada' : process.env.ADA_PACKAGE_DIR ?? 'release/Ada');
 const workspace = await realpath(process.cwd());
 const inside = path => { const value = relative(workspace, path); return value && value !== '..' && !value.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) && !value.includes(':'); };
 if (!inside(output)) throw new Error('Package into a named folder inside this checkout.');

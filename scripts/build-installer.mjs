@@ -10,6 +10,9 @@ if (process.platform !== 'win32' || process.arch !== 'x64') {
 }
 const version = JSON.parse(await readFile('package.json', 'utf8')).version;
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Unversioned package: ${version}`);
+const runtime = JSON.parse(await readFile('release/Ada/resources/server/runtime.json', 'utf8'));
+const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true }).trim();
+if (runtime.build?.version !== version || runtime.build?.commit !== head) throw new Error('The installer package is from another version or source commit. Rebuild release/Ada before compiling Setup.');
 await stat('release/Ada/Ada.exe').catch(() => {
   throw new Error('Run npm run package first: release/Ada/Ada.exe is missing.');
 });
