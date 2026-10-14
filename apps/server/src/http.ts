@@ -30,6 +30,7 @@ import { pipeline } from 'node:stream/promises';
 import type { DevicesCommand } from '../../../packages/protocol/src/devices.ts';
 import type { DevicesOptions } from './devices/service.ts';
 import { WebSearch } from './work/web-search.ts';
+import { googleCalendar } from './work/google-calendar.ts';
 import { presentTask } from './work/presentation.ts';
 
 async function readJson(request: import('node:http').IncomingMessage, limit = 400_000) {
@@ -318,6 +319,15 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         await services.work.refresh(); changes.emit('commit');
       } else if (request.method === 'GET' && url.pathname === '/v1/models/search') {
         answer(response, 200, await webSearch.state());
+      } else if (request.method === 'GET' && url.pathname === '/v1/models/calendar') {
+        answer(response, 200, await googleCalendar(dataDirectory).state());
+      } else if (request.method === 'POST' && url.pathname === '/v1/models/calendar') {
+        const input = await read() as { action?: string; clientId?: unknown; clientSecret?: unknown };
+        const calendar = googleCalendar(dataDirectory);
+        if (input.action === 'configure') answer(response, 200, await calendar.configure(input.clientId, input.clientSecret));
+        else if (input.action === 'authorize') answer(response, 200, await calendar.authorize());
+        else if (input.action === 'disconnect') answer(response, 200, await calendar.disconnect());
+        else answer(response, 400, { error: 'Unknown calendar action.' });
       } else if (request.method === 'POST' && url.pathname === '/v1/models/search') {
         answer(response, 200, await webSearch.connect(await read()));
       } else if (request.method === 'GET' && url.pathname === '/v1/models') {

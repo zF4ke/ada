@@ -14,7 +14,7 @@ if ($inputData.operation -eq 'protect') {
   $result = [Security.Cryptography.ProtectedData]::Unprotect($bytes,$entropy,[Security.Cryptography.DataProtectionScope]::CurrentUser)
 }
 [Console]::Out.Write([Convert]::ToBase64String($result))`;
-async function protect(operation: 'protect' | 'unprotect', value: Buffer): Promise<Buffer> {
+export async function protect(operation: 'protect' | 'unprotect', value: Buffer): Promise<Buffer> {
   if (process.platform !== 'win32') throw new ModelError('credentials_unavailable', 'Encrypted credential storage requires Windows.');
   return new Promise((resolve, reject) => {
     const child = spawn(join(process.env.SystemRoot ?? 'C:/Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });

@@ -4,6 +4,7 @@ import { Icon, InlineNotice } from './design-system/components.tsx';
 import { BrandIcon } from './design-system/brand-icon.tsx';
 import { ProviderKeyForm } from './provider-key-form.tsx';
 import { WebSearchSettings } from './web-search-settings.tsx';
+import { GoogleCalendarSettings } from './google-calendar-settings.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
 
 export function ModelConnections({ state, busy, setState, action }: { state: ModelState; busy: boolean; setState(state: ModelState): void; action(work: () => Promise<void>): Promise<void> }) {
@@ -36,6 +37,7 @@ export function ModelConnections({ state, busy, setState, action }: { state: Mod
       <button className="text-button" disabled={busy} onClick={() => void action(async () => setState(await window.ada.models(true)))}><Icon name="refresh" />Check connection</button>
     </section>
     <WebSearchSettings inline />
+    <GoogleCalendarSettings />
     <Disclosure className="connection-setup" title="Environment setup">
       <p className="setting-detail">Set these variables on the Ada server PC, then restart its server. Saved keys take precedence.</p>
       <dl><div><dt>OpenRouter</dt><dd><code>OPENROUTER_API_KEY</code></dd></div><div><dt>OpenCode Zen</dt><dd><code>OPENCODE_API_KEY</code></dd></div><div><dt>Web search</dt><dd><code>SERPER_API_KEY</code></dd></div></dl>

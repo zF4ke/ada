@@ -108,6 +108,7 @@ const bridge: DesktopBridge = {
   connectOpenRouter: key => ipcRenderer.invoke('ada:model-key', key),
   connectZen: (key, policy) => ipcRenderer.invoke('ada:zen-key', { key, policy }),
   webSearch: key => ipcRenderer.invoke('ada:web-search', key),
+  googleCalendar: input => ipcRenderer.invoke('ada:google-calendar', input),
   olderConversation: () => ipcRenderer.invoke('ada:conversation-older'),
   latestConversation: () => ipcRenderer.invoke('ada:conversation-latest'),
   reviewZenCharge: () => ipcRenderer.invoke('ada:zen-review-charge'),
