@@ -2,7 +2,9 @@
 
 The 0.6.10 task-reader pass verified centered native bounds at intermediate animation frames, exact restoration, reduced motion and interrupted expansion. Populated task details use a consistent 12 px gap. The README now has one feature list, rendered through GitHub's Markdown API with its images and overflow checked. Typecheck and seven source-preservation checks passed. The installer rejects mismatched package versions or commits, and shared Setup ignores isolated preview destinations.
 
-Ada adopted notification and conversation-follow-up source `6905f54` while the UI update was packaging. The source was merged rather than replaced. All 32 combined follow-through, alert, compaction and source-preservation checks passed. Installation of the combined UI package remains pending.
+Ada adopted notification and conversation-follow-up source `6905f54` while the UI update was packaging. The source was merged rather than replaced. All 32 combined follow-through, alert, compaction and source-preservation checks passed. The combined 0.6.10 package passed native reader, accessibility, startup and installer checks.
+
+The installed runtime reports source `e8b1de5ec2fbab406119fe2a2ae1f917bea49b3a`, source hash `4cc039cb0fffc24a56c9e9dad29a8eedb58a7a7afaa6462458f83fc739bcc109`, `runtimeFailed=false` and `maintenance=false`. Owner configuration, encrypted credentials, saved inputs and task identities survived installation. Calendar and notification/follow-up tasks remain completed. No local model was loaded.
 
 The combined Calendar and compaction source passed typecheck and 25 focused Calendar HTTP, native continuation, projection, coordinator-regression and source-preservation checks. Fake-provider Calendar qualification passed OAuth, read-only API, Windows credential protection, rendered Settings and regression checks. Packaged cold, warm and concurrent login and installer preservation passed. This merges Ada's own adopted Calendar implementation; it does not replace its task work with a separate implementation.
 
