@@ -1,5 +1,7 @@
 # Verification
 
+The combined Calendar and compaction source passed typecheck and 25 focused Calendar HTTP, native continuation, projection, coordinator-regression and source-preservation checks. This merges Ada's own adopted Calendar implementation; it does not replace its task work with a separate implementation. Installation of the combined 0.6.9 package remains pending.
+
 The 0.6.8 follow-up passed 16 native-continuity and task-projection checks plus all 69 coordinator checks. A separate coordinator regression reads selected instructions and a source contract once, crosses the preview target with eleven progress groups, and finishes without a forced handoff. The projection regression distinguishes that target from provider capacity, preserves fresh results and retains hard-capacity recovery. Packaged and installed checks remain pending for this follow-up.
 
 ## Current checks
