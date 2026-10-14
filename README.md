@@ -29,7 +29,7 @@ Previews use example data.
 
 ## Install
 
-1. Download `Ada-Setup-0.6.6.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest).
+1. Download `Ada-Setup-0.6.7.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest).
 2. Run Setup. Choose **Client + Server** for an independent installation, **Server** for a host, or **Client** to connect to another PC.
 3. Open Ada and connect a model. Open **Ada Server** to manage the server, startup, and paired devices.
 
@@ -41,11 +41,11 @@ Knowledge and attached files sync. Tasks, model credentials, and machine setting
 
 Replacing a PC? [Move its server home](docs/guide/moving-server.md) to carry task history and source commits too.
 
-## Preparing 0.6.7
+## What's new in 0.6.7
 
 Codex tasks continue in the same native thread, with Ada's actual tool results delivered before the model decides what to do next. Selected skill instructions survive context handoffs. **Open task thread** shows earlier activity, available thinking, tool calls and results in an expandable reader. [Runtime diagnosis and checks](docs/research/task-thread-continuity-2026-10-14.md).
 
-An isolated live task read, wrote and verified a file, then finished in 25.55 seconds across four coordinator frames on one Codex thread. The owner installation has not yet been updated to this release, and the owner's Calendar and notification tasks remain with Ada. [Verification and limits](docs/guide/validation.md).
+An isolated live task read, wrote and verified a file, then finished in 25.55 seconds across four coordinator frames on one Codex thread. The installed update passed startup and native UI checks. The owner's existing Calendar and notification tasks resumed with their history preserved; their requested implementations remain Ada's work. [Verification and limits](docs/guide/validation.md).
 
 ## Earlier changes in 0.6.6
 
