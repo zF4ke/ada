@@ -147,3 +147,18 @@
 .model-trigger { min-width: 0; max-width: 100%; }
 .model-trigger-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-trigger > svg { flex: none; }
+
+.settings-categories { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 16px; }
+.settings-categories button { display: inline-flex; align-items: center; gap: 6px; padding: 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); font: inherit; cursor: pointer; }
+.settings-categories button .ui-icon { width: 16px; height: 16px; }
+.settings-categories button:hover { background: var(--control-hover); color: var(--text-primary); }
+.settings-categories button[aria-selected=true] { background: var(--surface-field); color: var(--text-link); }
+.settings-categories button:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+.sound-settings { display: grid; gap: 16px; padding: 0 12px 16px; }
+.sound-settings h3 { margin: 0; font-size: 14px; }
+.sound-settings label { display: flex; align-items: center; gap: 8px; }
+.sound-settings input[type=range] { flex: 1; min-width: 60px; accent-color: var(--text-link); }
+.sound-settings input[type=checkbox] { accent-color: var(--text-link); }
+.sound-setting { display: grid; gap: 8px; }
+.sound-settings .text-button { justify-self: start; }
+.sound-settings .setting-detail { margin: 0; }

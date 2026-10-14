@@ -1,0 +1,234 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Database from 'better-sqlite3';
+import { ConversationStore } from '../apps/server/src/store.ts';
+import { ConversationFollowThrough } from '../apps/server/src/conversation/follow-through.ts';
+import { interpretationTools } from '../apps/server/src/conversation/interpreter.ts';
+import { parseModelRequest } from '../apps/server/src/models/request.ts';
+import type { Persistence } from '../apps/server/src/persistence.ts';
+import type { ModelAttempt } from '../packages/protocol/src/models.ts';
+
+async function fixture(run: (store: ConversationStore, path: string) => Promise<void>) {
+  const dir = await mkdtemp(join(tmpdir(), 'Ada follow-through ')), path = join(dir, 'ada.sqlite');
+  const store = new ConversationStore(path);
+  try { await run(store, path); } finally { store.close(); await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+}
+function message(store: ConversationStore, content: string, start = false) {
+  const command = { version: 1 as const, commandId: randomUUID(), conversationId: 'main' as const, content };
+  store.accept(command);
+  const request = parseModelRequest({ id: randomUUID(), model: 'fixture', messages: [{ role: 'user', content }], tools: interpretationTools });
+  store.interpretation.prepare(command.commandId, request);
+  const span = { start: 0, end: content.length, quote: content };
+  const handling = store.interpretation.commit(command.commandId, request.id, start ? [{ kind: 'start', goal: 'Investigate the question', span }] : [{ kind: 'reply', text: 'Retained earlier answer', span }]);
+  return { ...command, taskId: handling.taskIds[0]! };
+}
+function finish(store: ConversationStore, result: unknown = { findings: 'The measured total is 42.', summary: 'Research complete.' }) {
+  const claim = store.work.claim(); assert.ok(claim);
+  return store.work.advance(claim, 'completed', result, null);
+}
+const bridge = (store: ConversationStore) => ({ interpretation: async (method: string, ...args: unknown[]) =>
+  Reflect.apply(store.interpretation[method as keyof typeof store.interpretation] as (...values: unknown[]) => unknown, store.interpretation, args) }) as Pick<Persistence, 'interpretation'>;
+function completed(id: string, text: string): ModelAttempt {
+  return { id, model: 'fixture', startedAt: new Date().toISOString(), status: 'complete', text,
+    usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' } };
+}
+async function until(predicate: () => boolean) {
+  const deadline = Date.now() + 3000;
+  while (!predicate()) { if (Date.now() > deadline) throw new Error('Expected follow-through did not arrive.'); await new Promise(resolve => setTimeout(resolve, 5)); }
+}
+
+test('fake compositor answers exact question from history and findings once across restart', async () => fixture(async (store, path) => {
+  message(store, 'Earlier context matters.');
+  const source = message(store, 'What does the measured total mean for me? café?', true); finish(store);
+  let calls = 0;
+  const worker = new ConversationFollowThrough(bridge(store), { invoke: async raw => {
+    const request = parseModelRequest(raw);
+    calls++; assert.equal(request.model, 'fixture');
+    const context = JSON.parse(request.messages[1]!.content as string);
+    assert.equal(context.originalQuestion, source.content);
+    assert.equal(context.history[0].content, 'Earlier context matters.');
+    assert.equal(context.history[0].consequences[0].text, 'Retained earlier answer');
+    assert.equal(context.task.continuation.findings, 'The measured total is 42.');
+    assert.deepEqual(request.tools, []);
+    return completed(request.id, 'Your measured total is 42. This is the value relevant to your question.');
+  }, attempt: async () => undefined });
+  worker.kick(); worker.kick();
+  await until(() => !!store.interpretation.get(source.commandId)?.taskReplies?.length); await worker.close();
+  assert.equal(calls, 1);
+  const job = store.interpretation.prepareFollowThrough('Instructions'); assert.equal(job, undefined);
+  const reopened = new ConversationStore(path);
+  try {
+    assert.equal(reopened.interpretation.prepareFollowThrough('Instructions'), undefined);
+    const handling = reopened.interpretation.get(source.commandId)!;
+    assert.equal(handling.taskReplies?.length, 1);
+    assert.equal(handling.consequences.at(-1)?.kind, 'reply');
+  } finally { reopened.close(); }
+}));
+
+test('new owner input fences in-flight answer and newest correction enters replacement context', async () => fixture(async store => {
+  const source = message(store, 'Explain the total.', true); finish(store);
+  const stale = store.interpretation.prepareFollowThrough('Instructions')!;
+  const correction = message(store, 'Use euros, not dollars.');
+  assert.equal(store.interpretation.commitFollowThrough(stale, 'Stale dollar answer'), false);
+  const fresh = store.interpretation.prepareFollowThrough('Instructions')!;
+  assert.notEqual(fresh.request.id, stale.request.id);
+  assert.ok(JSON.parse(fresh.request.messages[1]!.content as string).history.some((item: { commandId: string }) => item.commandId === correction.commandId));
+  assert.equal(store.interpretation.commitFollowThrough(fresh, 'The total is 42 euros.'), true);
+  assert.equal(store.interpretation.commitFollowThrough(fresh, 'Duplicate'), false);
+  assert.equal(store.interpretation.get(source.commandId)?.taskReplies?.length, 1);
+}));
+
+test('stop intent preserves completed findings and prevents pending publication', async () => fixture(async store => {
+  const source = message(store, 'Find the total.', true); const task = finish(store);
+  const job = store.interpretation.prepareFollowThrough('Instructions')!;
+  store.work.apply({ kind: 'stop', taskId: task.id, revision: task.revision, commandId: randomUUID() });
+  assert.equal(store.work.task(task.id)?.status, 'completed');
+  assert.deepEqual(store.work.task(task.id)?.continuation, task.continuation);
+  assert.equal(store.interpretation.commitFollowThrough(job, 'Canceled result'), false);
+  assert.equal(store.interpretation.prepareFollowThrough('Instructions'), undefined);
+  assert.equal(store.interpretation.get(source.commandId)?.taskReplies, undefined);
+}));
+
+test('historical completed tasks stay silent while unfinished activation tasks remain eligible', async () => fixture(async (store, path) => {
+  const old = message(store, 'Old finished question', true); finish(store);
+  const current = message(store, 'Unfinished question', true);
+  const db = new Database(path);
+  try { db.prepare("UPDATE input_handling SET value=json_remove(value,'$.followThroughEligible')").run(); } finally { db.close(); }
+  store.interpretation.initializeFollowThrough(); finish(store);
+  const job = store.interpretation.prepareFollowThrough('Instructions')!;
+  assert.equal(job.taskId, current.taskId); assert.notEqual(job.taskId, old.taskId);
+}));
+
+test('large history and findings retain latest corrections within bounded context', async () => fixture(async store => {
+  for (let index = 0; index < 30; index++) message(store, `Earlier ${index}: ${'a'.repeat(2000)}`);
+  const source = message(store, 'Exact question', true); finish(store, { findings: 'x'.repeat(500_000) });
+  for (let index = 0; index < 40; index++) message(store, `Later ${index}: ${'b'.repeat(2000)}`);
+  const job = store.interpretation.prepareFollowThrough('Instructions')!;
+  const context = JSON.parse(job.request.messages[1]!.content as string);
+  assert.equal(context.originalQuestion, source.content); assert.equal(context.history.length, 56);
+  assert.ok(context.history.at(-1).content.excerpt.startsWith('"Later 39:'));
+  assert.equal(context.task.continuation.truncated, true);
+  assert.ok(JSON.stringify(job.request).length < 200_000);
+}));
+
+test('durable retry cap retains error and lets unrelated tasks proceed', async () => fixture(async store => {
+  const first = message(store, 'First question', true); finish(store);
+  const second = message(store, 'Second question', true); finish(store);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const job = store.interpretation.prepareFollowThrough('Instructions')!;
+    assert.equal(job.taskId, first.taskId); store.interpretation.retryFollowThrough(job, 'Fixture failure');
+  }
+  const next = store.interpretation.prepareFollowThrough('Instructions')!; assert.equal(next.taskId, second.taskId);
+  const state = store.interpretation.get(first.commandId) as unknown as { followThrough: Record<string, { failures: number; error: string }> };
+  assert.equal(state.followThrough[first.taskId]!.failures, 3); assert.equal(state.followThrough[first.taskId]!.error, 'Fixture failure');
+  message(store, 'Please retry with the new context.');
+  assert.equal(store.interpretation.prepareFollowThrough('Instructions')?.taskId, first.taskId);
+}));
+
+test('shutdown aborts a pending fake compose without publishing', async () => fixture(async store => {
+  const source = message(store, 'Question', true); finish(store); let entered = false;
+  const worker = new ConversationFollowThrough(bridge(store), { invoke: async (_request, signal) => {
+    entered = true; return await new Promise<ModelAttempt>((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('Aborted')), { once: true }));
+  }, attempt: async () => undefined });
+  worker.kick(); await until(() => entered); await worker.close();
+  assert.equal(store.interpretation.get(source.commandId)?.taskReplies, undefined);
+}));
+test('child findings enter only the parent answer', async () => fixture(async store => {
+  const source = message(store, 'Compare the findings.', true);
+  const parent = store.work.task(source.taskId)!;
+  const [child] = store.work.apply({ kind: 'start', commandId: randomUUID(), taskId: randomUUID(),
+    sourceCommandId: source.commandId, goal: 'Check one figure', model: parent.model,
+    parent: { id: parent.id, revision: parent.revision } });
+  assert.ok(child);
+  const childClaim = store.work.claim([parent.id]); assert.ok(childClaim);
+  assert.equal(childClaim.taskId, child.id);
+  store.work.advance(childClaim, 'completed', { findings: 'Child figure is 17.' }, null);
+  finish(store);
+  const job = store.interpretation.prepareFollowThrough('Instructions')!;
+  assert.equal(job.taskId, parent.id);
+  const context = JSON.parse(job.request.messages[1]!.content as string);
+  assert.equal(context.childResults[0].id, child.id);
+  assert.equal(context.childResults[0].result.findings, 'Child figure is 17.');
+  assert.equal(store.interpretation.commitFollowThrough(job, 'The parent comparison uses 17.'), true);
+  assert.equal(store.interpretation.prepareFollowThrough('Instructions'), undefined);
+  assert.equal(store.interpretation.get(source.commandId)?.taskReplies?.length, 1);
+}));
+
+test('correction during fake composition replaces stale text', async () => fixture(async store => {
+  const source = message(store, 'Explain my total.', true); finish(store);
+  let release!: () => void, calls = 0;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const worker = new ConversationFollowThrough(bridge(store), { invoke: async raw => {
+    const request = parseModelRequest(raw);
+    calls++;
+    if (calls === 1) { await gate; return completed(request.id, 'Stale dollars.'); }
+    const context = JSON.parse(request.messages[1]!.content as string);
+    assert.ok(context.history.some((item: { content: string }) => item.content === 'Use euros.'));
+    return completed(request.id, 'The total is 42 euros.');
+  }, attempt: async () => undefined });
+  try {
+    worker.kick(); await until(() => calls === 1);
+    message(store, 'Use euros.'); release(); worker.kick();
+    await until(() => !!store.interpretation.get(source.commandId)?.taskReplies?.length);
+    assert.equal(store.interpretation.get(source.commandId)?.consequences.at(-1)?.kind, 'reply');
+    assert.equal((store.interpretation.get(source.commandId)?.consequences.at(-1) as { text: string }).text, 'The total is 42 euros.');
+    assert.equal(calls, 2);
+  } finally { release(); await worker.close(); }
+}));
+
+test('concurrent fake compositors commit one answer', async () => fixture(async store => {
+  const source = message(store, 'Question', true); finish(store);
+  let entered = 0, release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const models = { invoke: async (raw: unknown) => {
+    const request = parseModelRequest(raw);
+    entered++; await gate; return completed(request.id, 'One retained answer.');
+  }, attempt: async () => undefined };
+  const first = new ConversationFollowThrough(bridge(store), models), second = new ConversationFollowThrough(bridge(store), models);
+  try {
+    first.kick(); second.kick(); await until(() => entered === 2); release();
+    await until(() => !!store.interpretation.get(source.commandId)?.taskReplies?.length);
+    await Promise.all([first.close(), second.close()]);
+    assert.equal(store.interpretation.get(source.commandId)?.taskReplies?.length, 1);
+    assert.equal(store.interpretation.get(source.commandId)?.consequences.filter(item => item.kind === 'reply').length, 1);
+  } finally { release(); await Promise.all([first.close(), second.close()]); }
+}));
+test('pause fences a completed answer and resume keeps findings without rerunning work', async () => fixture(async store => {
+  const source = message(store, 'Explain the total.', true); const task = finish(store);
+  const stale = store.interpretation.prepareFollowThrough('Instructions')!;
+  const [paused] = store.work.apply({ kind: 'pause', taskId: task.id, revision: task.revision, commandId: randomUUID() });
+  assert.equal(paused!.status, 'completed');
+  assert.equal(store.interpretation.commitFollowThrough(stale, 'Paused answer'), false);
+  assert.equal(store.interpretation.prepareFollowThrough('Instructions'), undefined);
+  const [resumed] = store.work.apply({ kind: 'resume', taskId: task.id, revision: paused!.revision, commandId: randomUUID() });
+  assert.equal(resumed!.status, 'completed'); assert.deepEqual(resumed!.continuation, task.continuation);
+  const fresh = store.interpretation.prepareFollowThrough('Instructions')!;
+  assert.equal(store.interpretation.commitFollowThrough(fresh, 'The total is 42.'), true);
+  assert.equal(store.interpretation.get(source.commandId)?.taskReplies?.length, 1);
+}));
+
+test('oversized fake answer records a bounded retry failure without publication', async () => fixture(async store => {
+  const source = message(store, 'Question', true); finish(store);
+  const worker = new ConversationFollowThrough(bridge(store), { invoke: async raw => completed(parseModelRequest(raw).id, 'x'.repeat(64_001)), attempt: async () => undefined });
+  let fault = false; worker.on('fault', () => { fault = true; });
+  try {
+    worker.kick(); await until(() => fault);
+    const state = store.interpretation.get(source.commandId) as unknown as { followThrough: Record<string, { failures: number }> };
+    assert.equal(state.followThrough[source.taskId]!.failures, 1);
+    assert.equal(store.interpretation.get(source.commandId)?.taskReplies, undefined);
+  } finally { await worker.close(); }
+}));
+test('real continuation shape retains final result after oversized work history', async () => fixture(async store => {
+  message(store, 'What did you find?', true);
+  finish(store, { messages: [{ role: 'tool', content: 'x'.repeat(500_000) }], result: { summary: 'The measured total is 42.', files: [], evidence: ['verified-operation'] } });
+  const job = store.interpretation.prepareFollowThrough('Instructions')!;
+  const context = JSON.parse(job.request.messages[1]!.content as string);
+  assert.equal(context.task.continuation.truncated, true);
+  assert.equal(context.task.result.summary, 'The measured total is 42.');
+  assert.deepEqual(context.task.result.evidence, ['verified-operation']);
+  assert.equal(context.task.recentMessages[0].truncated, true);
+}));

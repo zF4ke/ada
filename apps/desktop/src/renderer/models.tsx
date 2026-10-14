@@ -7,6 +7,8 @@ import { EmbeddingSettings } from './embedding-settings.tsx';
 import { Panel } from './design-system/panel.tsx';
 import { selectModelRoute } from './model-selection.ts';
 import './models.css';
+import { SettingsCategories, type SettingsCategory } from './settings-categories.tsx';
+import { SoundSettings } from './sound-settings.tsx';
 
 import { ModelPanelTabs, type ModelPanelView } from './model-panel-tabs.tsx';
 import { ModelList } from './model-list.tsx';
@@ -20,6 +22,7 @@ import { ModelReasoning } from './model-reasoning.tsx';
 export function ModelPicker({ connected, onOpenChange, trailing, closeRevision = 0, shortcut }: { closeRevision?: number; connected: boolean; onOpenChange(open: boolean): void; trailing?: ReactNode; shortcut?: string }) {
   const [view, setView] = useState<ModelPanelView>('models');
   const [localSetup, setLocalSetup] = useState(false);
+  const [category, setCategory] = useState<SettingsCategory>('connectors');
   const [state, setState] = useState<ModelState>();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -105,7 +108,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
   }
   async function select(id: string) {
     if (!state || busy) return;
-    if (isLocalModel(id) && !state.configuration.local) { setLocalSetup(true); changeView('settings'); return; }
+    if (isLocalModel(id) && !state.configuration.local) { setLocalSetup(true); setCategory('models'); changeView('settings'); return; }
     setLocalSetup(false);
     await action(async () => {
       const result = await selectModelRoute(state, id, () => window.ada.models(true), configuration => window.ada.configureModels(configuration));
@@ -118,7 +121,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       {state ? <><ModelBrandIcon model={selected} compact /><span className="model-trigger-label" title={selectedName}>{selectedName}</span><Icon name="chevron" /></> : connected ? <><span className="loading-dot" aria-hidden="true" /><span role="status">Loading models…</span></> : null}
     </button>{trailing && <span className="model-bar-actions" onClick={() => toggle(false)}>{trailing}</span>}</div>
     <AnimatePresence onExitComplete={() => { if (!openRef.current) onOpenChange(false); }}>
-    {open && <Panel key="models" className="model-panel" ref={panel} role="dialog" aria-label="Model settings">
+    {open && <Panel key="models" className="model-panel" ref={panel} role="dialog" aria-label="Models and Settings">
       <ModelPanelTabs view={view} change={changeView} busy={busy} refresh={() => void action(async () => setState(await window.ada.models(true)))} />
       <div className="model-panel-scroll" ref={scroll}><div className="model-panel-content">
       <motion.div initial={false} animate={tabAnimation('models')} transition={tabTransition} role="tabpanel" id="model-panel-models" aria-labelledby="model-tab-models" hidden={view !== 'models'}>
@@ -130,14 +133,24 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       <ModelTestResult attempt={attempt?.model === localChoice.id ? undefined : attempt} />
       </motion.div>
       <motion.div initial={false} animate={tabAnimation('settings')} transition={tabTransition} role="tabpanel" id="model-panel-settings" aria-labelledby="model-tab-settings" hidden={view !== 'settings'}>
+      <SettingsCategories category={category} change={setCategory} />
+      <div role="tabpanel" id="settings-connectors" aria-labelledby="settings-tab-connectors" hidden={category !== 'connectors'}>
       {state && <ModelConnections state={state} busy={busy} setState={setState} action={action} />}
-      {state && <LocalModelSettings key={JSON.stringify([state.configuration.local, state.configuration.localModels])} state={state} busy={busy} visible={view === 'settings'} refresh={baseUrl => window.ada.localModels(baseUrl)}
+      </div>
+      <div role="tabpanel" id="settings-models" aria-labelledby="settings-tab-models" hidden={category !== 'models'}>
+      {state && <LocalModelSettings key={JSON.stringify([state.configuration.local, state.configuration.localModels])} state={state} busy={busy} visible={view === 'settings' && category === 'models'} refresh={baseUrl => window.ada.localModels(baseUrl)}
         result={<ModelTestResult attempt={attempt?.model === localChoice.id ? attempt : undefined} />}
         testing={attempt?.status === 'running'} test={() => void action(async () => setAttempt(await window.ada.testModel(localChoice.id)))}
         save={configuration => void action(async () => { setState(await window.ada.configureModels(configuration)); setLocalSetup(false); })} />}
+      </div>
+      <div role="tabpanel" id="settings-memory" aria-labelledby="settings-tab-memory" hidden={category !== 'memory'}>
       {state && <EmbeddingSettings configuration={state.configuration} metadata={state.embeddingMetadata} busy={busy}
         onChange={embedding => void action(async () => setState(await window.ada.configureModels({ ...state.configuration, embedding })))} />}
+      </div>
+      <div role="tabpanel" id="settings-general" aria-labelledby="settings-tab-general" hidden={category !== 'general'}>
       <ModelShortcut shortcut={shortcut} busy={busy} />
+      </div>
+      <div role="tabpanel" id="settings-sound" aria-labelledby="settings-tab-sound" hidden={category !== 'sound'}><SoundSettings /></div>
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
       </motion.div>
     </div></div></Panel>}

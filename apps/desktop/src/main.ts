@@ -1,8 +1,11 @@
+import { DesktopAlerts } from './desktop-alerts.ts';
+import { defaultAlerts, parseAlertPreferences } from '../../../packages/protocol/src/desktop-alerts.ts';
 import { lstat, realpath } from 'node:fs/promises';
 import { registerAttachments } from './attachment-bridge.ts';
 import { createNavigationWindow } from './navigation-window.ts';
 import modelCheck from '../../../resources/prompts/model-check.md';
-import { app, BrowserWindow, shell, dialog, globalShortcut, ipcMain, Menu, net, Notification, protocol, session, Tray, screen } from 'electron';
+import { app, BrowserWindow, shell, dialog, globalShortcut, ipcMain, Menu, net, Notification, protocol, session, Tray, screen, nativeImage } from 'electron';
+import { unreadBitmap } from './unread-badge.ts';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ConversationClient } from './conversation.ts';
@@ -198,6 +201,27 @@ async function main() {
   companion = attachShareCompanion(view, presentation, navigation, () => Boolean(local.read().keepOpen));
   const attention = new TaskAttention();
   const notices = new Set<Notification>();
+  let alertHost = '';
+  const foreground = () => view.isVisible() && !view.isMinimized() && view.isFocused();
+  const alerts = new DesktopAlerts(local, foreground, (alert, preferences) => {
+    if (!preferences.muted && preferences.volume > 0) view.webContents.send('ada:alert-sound', { sound: alert.kind === 'tasks' ? preferences.taskSound : preferences.messageSound, volume: preferences.volume });
+    if (!preferences[alert.kind] || foreground() || !Notification.isSupported()) return;
+    const notice = new Notification({ title: alert.failed ? 'Ada could not finish a task' : alert.kind === 'tasks' ? 'Ada finished a task' : 'Ada', body: alert.text.split('\n')[0]!.slice(0, 180), silent: true, icon: join(__dirname, 'assets', 'ada.ico') });
+    notices.add(notice); notice.on('close', () => notices.delete(notice));
+    notice.on('click', () => { navigation.navigate(alert.kind === 'tasks' ? 'tasks' : 'conversation'); show(); }); notice.show();
+  }, count => {
+    if (view.isDestroyed()) return;
+    const title = count ? `Ada (${count})` : 'Ada'; view.setTitle(title); tray?.setToolTip(title);
+    if (process.platform === 'darwin' || process.platform === 'linux') app.setBadgeCount(count);
+    if (process.platform === 'win32') view.setOverlayIcon(count ? nativeImage.createFromBitmap(unreadBitmap(count), { width: 32, height: 32 }) : null, count ? `${count} unread alerts` : 'No unread alerts');
+  });
+  const alertFailure = (error: unknown) => console.error('Desktop alert state could not be saved.', error);
+  conversation.on('alert-baseline', (host, snapshot) => { alertHost = host; void alerts.seed(host, snapshot).catch(alertFailure); });
+  conversation.on('alert-event', (host, event) => { void alerts.event(host, event).catch(alertFailure); });
+  view.on('page-title-updated', event => event.preventDefault());
+  view.on('focus', () => { if (alertHost) void alerts.read(alertHost).catch(alertFailure); });
+  ipcMain.handle('ada:alert-settings', event => { guard(event); return local.read().alertPreferences ?? defaultAlerts; });
+  ipcMain.handle('ada:alert-settings-save', async (event, value: unknown) => { guard(event); const preferences = parseAlertPreferences(value); await local.change(state => ({ ...state, alertPreferences: preferences })); return preferences; });
   let reminderTimer: ReturnType<typeof setTimeout> | undefined;
   let remindersClosed = false;
   const pollReminders = async () => {
@@ -228,9 +252,9 @@ async function main() {
     navigation.setOpenTasks(openTaskCount(state.snapshot.tasks ?? []));
     if (state.connection !== 'connected') return;
     for (const task of attention.finished(state.snapshot.tasks ?? [])) {
-      if (!Notification.isSupported()) continue;
+      if (task.status === 'completed' || task.status === 'failed' || !Notification.isSupported()) continue;
       const result = (task.continuation as { result?: { summary?: string } } | null)?.result;
-      const notice = new Notification({ title: task.status === 'waiting' ? 'Ada needs your answer' : task.status === 'failed' ? 'Ada could not finish a task' : 'Ada finished a task', body: (result?.summary ?? task.waitReason ?? task.goal).split('\n')[0]!.slice(0, 180), icon: join(__dirname, 'assets', 'ada.ico') });
+      const notice = new Notification({ title: task.status === 'waiting' ? 'Ada needs your answer' : 'Ada task update', body: (result?.summary ?? task.waitReason ?? task.goal).split('\n')[0]!.slice(0, 180), icon: join(__dirname, 'assets', 'ada.ico') });
       notices.add(notice);
       notice.on('close', () => notices.delete(notice));
       notice.on('click', () => { navigation.navigate('tasks'); show(); });
