@@ -29,7 +29,7 @@ Previews use example data.
 
 ## Install
 
-1. Download `Ada-Setup-0.6.7.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest).
+1. Download `Ada-Setup-0.6.8.exe` from [Releases](https://github.com/zF4ke/ada/releases/latest).
 2. Run Setup. Choose **Client + Server** for an independent installation, **Server** for a host, or **Client** to connect to another PC.
 3. Open Ada and connect a model. Open **Ada Server** to manage the server, startup, and paired devices.
 
@@ -41,7 +41,11 @@ Knowledge and attached files sync. Tasks, model credentials, and machine setting
 
 Replacing a PC? [Move its server home](docs/guide/moving-server.md) to carry task history and source commits too.
 
-## What's new in 0.6.7
+## What's new in 0.6.8
+
+Codex manages compaction of its native task thread. Ada keeps optional evidence previews bounded without forcing a handoff at that preview target. Real context pressure and rejected-input recovery still retain their checks. Monitoring 0.6.7 found repeated early handoffs; the regression reproduces that failure and passes with the new policy. [Investigation and scope](docs/research/task-thread-continuity-2026-10-14.md#follow-up-after-installation).
+
+## Earlier changes in 0.6.7
 
 Codex tasks continue in the same native thread, with Ada's actual tool results delivered before the model decides what to do next. Selected skill instructions survive context handoffs. **Open task thread** shows earlier activity, available thinking, tool calls and results in an expandable reader. [Runtime diagnosis and checks](docs/research/task-thread-continuity-2026-10-14.md).
 
