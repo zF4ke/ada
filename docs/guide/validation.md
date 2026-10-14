@@ -2,7 +2,7 @@
 
 ## Current checks
 
-The October 14 task-evidence fix passed typecheck, 56 focused context checks and 104 coordinator and storage checks. A task-runner fixture reads a file once, handles a provider input rejection, compacts and reconstructs the complete saved result through paged history. A separate check confirms that a rejected handoff stops without repeating the recovery request. Native Zen continuation groups receive the same evidence protection as flat tool calls.
+The October 14 task-evidence fix passed typecheck, 56 focused context checks, 104 coordinator and storage checks and 16 Zen protocol checks. A task-runner fixture reads a file once, handles a provider input rejection, compacts and reconstructs the complete saved result through paged history. A separate check confirms that a rejected handoff stops without repeating the recovery request. Native Zen continuation groups receive the same evidence protection as flat tool calls.
 
 Read-only replay restored five history pages and nine canonical receipts from the affected owner's task. Its latest history slice remained exact at all three optional-context fractions, and the stored request stayed unchanged. This was not a live model call or a task resumption. Calendar and notification implementation remain with Ada. [Diagnosis and scope](handoff-2026-10-14.md).
 
