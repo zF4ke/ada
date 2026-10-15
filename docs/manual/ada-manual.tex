@@ -11,7 +11,7 @@
 \definecolor{wash}{HTML}{172824}
 \pagecolor{paper}
 \color{ink}
-\hypersetup{colorlinks=true,linkcolor=aqua,urlcolor=aqua,pdftitle={Ada manual},pdfauthor={Ada project},pdfsubject={Using Ada 0.9.2}}
+\hypersetup{colorlinks=true,linkcolor=aqua,urlcolor=aqua,pdftitle={Ada manual},pdfauthor={Ada project},pdfsubject={Using Ada 0.9.3}}
 \urlstyle{same}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{7pt}
@@ -49,7 +49,14 @@ Connect a model, save a note and finish a useful task. Then find earlier work, c
 \clearpage
 {\LARGE\bfseries Find your page\par}
 \vspace{3mm}
-\begingroup\setlength{\parskip}{1pt}\makeatletter\@starttoc{toc}\makeatother\endgroup
+\begingroup
+\setlength{\parskip}{0pt}
+\renewcommand{\arraystretch}{1.1}
+\makeatletter
+\renewcommand*{\l@section}[2]{\noindent\begin{tabularx}{\linewidth}{@{}>{\bfseries}X>{\bfseries}r@{}}#1&#2\end{tabularx}\par\vspace{1mm}}
+\@starttoc{toc}
+\makeatother
+\endgroup
 \input{start.tex}
 \input{work.tex}
 \input{memory.tex}

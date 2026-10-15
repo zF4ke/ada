@@ -26,6 +26,7 @@ import { MemoryReviewJobs } from './knowledge/review-jobs.ts';
 import { ScheduleStore } from './scheduling/store.ts';
 import { MemoryInsights } from './knowledge/insights.ts';
 import { publicHandling } from './conversation/handling-presentation.ts';
+import { compactDatabaseCopy } from './work/journal-compaction.ts';
 
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const eventQuery = `SELECT e.sequence, c.command_id AS commandId, c.received_at AS receivedAt,
@@ -324,7 +325,7 @@ export class ConversationStore {
       AND json_extract(value,'$.model')<>'muse-spark-1.3-contributor-free'
       AND coalesce(json_extract(value,'$.accounting.conflict'),0)=0`).run();
   }
-  async backup(destination: string) { await this.database.backup(destination); }
+  async backup(destination: string) { compactDatabaseCopy(this.database, destination); }
   deletionPlan(roots: string[]) { return new KnowledgeDeletion(this.database).plan(roots); }
   restorePreview(path: string) { return new CheckpointRestoration(this.database, this.knowledge).preview(path); }
   restoreReceipt(id: string) { return new CheckpointRestoration(this.database, this.knowledge).receipt(id); }

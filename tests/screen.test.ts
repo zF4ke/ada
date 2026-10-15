@@ -57,7 +57,7 @@ $form.Add_Shown({ [FixtureDpi]::ShowWindow($form.Handle,5) | Out-Null; [FixtureD
   };
   const run = async (name: string, args: Record<string, unknown>) => {
     await checkInput();
-    const result = await tools.execute(persistence, directory, 'fixture', randomUUID(), name, args, signal, async () => true);
+    const result = await tools.execute(persistence, directory, 'fixture', randomUUID(), name, name === 'screen_observe' ? { ...args, mode: 'interactive' } : args, signal, async () => true);
     await checkInput();
     return result;
   };

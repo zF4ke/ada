@@ -12,10 +12,12 @@ import { ScreenWindowSelections, type ScreenWindow } from './screen-windows.ts';
 type WindowObservation = { window: string; focusedControl: string; pid: number; processStartedAt: string; title: string; observedAt: string; dpi: number; bounds: { left: number; top: number; right: number; bottom: number } };
 export { screenTools, screenToolNames } from './screen-schema.ts';
 export class ScreenTools {
-  private readonly observations = new Map<string, { id: string; value: WindowObservation }>();
+  private readonly observations = new Map<string, { id: string; value: WindowObservation; interactive: boolean }>();
+  private readonly refusals = new Map<string, Map<string, { stateToken: string; error: string }>>();
   private readonly windows = new ScreenWindowSelections();
   constructor(private readonly helper = join(__dirname, 'AdaScreen.exe'), private readonly processes = new WindowsProcess(undefined, 32_000_000), private readonly shared = new SharedScreen()) {}
-  retainOnly(taskIds: Set<string>) { for (const id of this.observations.keys()) if (!taskIds.has(id)) this.observations.delete(id); this.windows.retainOnly(taskIds); }
+  retainOnly(taskIds: Set<string>) { for (const id of this.observations.keys()) if (!taskIds.has(id)) this.observations.delete(id); for (const id of this.refusals.keys()) if (!taskIds.has(id)) this.refusals.delete(id); this.windows.retainOnly(taskIds); }
+  ownerResponded(taskId: string) { this.refusals.delete(taskId); this.observations.delete(taskId); }
   async execute(persistence: Persistence, directory: string, taskId: string, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>): Promise<ToolExecution> {
     if (name === 'observe_shared_screen') {
       if (!await authorize()) return { outcome: 'cancelled', released: true, value: { error: 'Screen observation stopped.' } };
@@ -33,22 +35,45 @@ export class ScreenTools {
       return { outcome: 'succeeded', released: true, value: { share, ...timing, image: { recordId: image!.recordId, revisionId: image!.revisionId, ...asset } } };
     }
     const previous = this.observations.get(taskId);
+    signal.throwIfAborted();
+    if (!await authorize()) return { outcome: 'cancelled', released: true, value: { error: 'Screen operation stopped.' } };
     if (name === 'screen_act') {
       if (!previous || previous.id !== args.observation) throw new Error('Observe the screen again before acting.');
+      if (!previous.interactive) throw new Error('A passive observation cannot authorize input. Obtain an explicitly authorized interactive observation first.');
       validateScreenInput(args);
     }
     this.observations.delete(taskId);
     const request = name === 'screen_windows' ? { action: 'windows' } : name === 'screen_observe'
-      ? { ...screenObservationRequest(directory, args.target, args.target === 'window' ? this.windows.get(taskId, args.windowId) : undefined), ...(args.includeAccessibility === true ? { includeAccessibility: true } : {}) }
+      ? { ...screenObservationRequest(directory, args.target, args.target === 'window' ? this.windows.get(taskId, args.windowId) : undefined, args.mode), ...(args.includeAccessibility === true ? { includeAccessibility: true } : {}) }
       : { ...args, observation: previous!.value };
+    const observationTarget = name === 'screen_observe' ? JSON.stringify({ target: 'target' in request ? request.target : undefined,
+      window: 'selection' in request ? request.selection?.window : undefined }) : undefined;
+    const refused = observationTarget ? this.refusals.get(taskId)?.get(observationTarget) : undefined;
+    if (observationTarget && refused) {
+      const probe = await this.processes.run({ attempt: randomUUID(), executable: this.helper, arguments: [], cwd: dirname(this.helper), input: Buffer.from(JSON.stringify({ ...request, action: 'state' })) }, signal, authorize);
+      if (!probe.released) return { outcome: 'uncertain', released: false, value: { error: 'Screen adapter state-probe cleanup is unconfirmed.' } };
+      let stateToken: string | undefined;
+      try { if (probe.released && probe.outcome === 'exited' && probe.exitCode === 0 && !probe.truncated) stateToken = JSON.parse(probe.stdout).stateToken; } catch {}
+      if (!stateToken || stateToken === refused.stateToken) return { outcome: signal.aborted ? 'cancelled' : 'failed', released: probe.released, value: {
+        error: refused.error, deferred: true, retryAfter: 'desktop-state-change-or-owner-response', capturePerformed: false, focusMayHaveChanged: false,
+      } };
+      this.refusals.get(taskId)?.delete(observationTarget);
+    }
     const result = await this.processes.run({ attempt: attemptId, executable: this.helper, arguments: [], cwd: dirname(this.helper), input: Buffer.from(JSON.stringify(request)) }, signal, authorize);
     if (!result.released) return { outcome: 'uncertain', released: false, value: { error: 'Screen adapter cleanup is unconfirmed.' } };
     if (result.outcome !== 'exited' || result.truncated) return { outcome: name === 'screen_act' && result.started ? 'uncertain' : signal.aborted ? 'cancelled' : 'failed', released: true,
       value: { error: result.error ?? 'Screen operation did not return a complete observation.', effectMayHaveOccurred: name === 'screen_act' && result.started } };
-    let value: { observation?: WindowObservation; windows?: ScreenWindow[]; truncated?: boolean; accessibility?: unknown; png?: string; scope?: string; error?: string; effectMayHaveOccurred?: boolean; accepted?: boolean };
+    let value: { observation?: WindowObservation; windows?: ScreenWindow[]; truncated?: boolean; accessibility?: unknown; png?: string; scope?: string; error?: string; effectMayHaveOccurred?: boolean; accepted?: boolean; stateToken?: string; deferred?: boolean };
     try { value = JSON.parse(result.stdout); }
     catch { return { outcome: name === 'screen_act' ? 'uncertain' : 'failed', released: true, value: { error: 'Invalid screen adapter response.' } }; }
-    if (result.exitCode !== 0 || value.error) return { outcome: value.effectMayHaveOccurred ? 'uncertain' : 'failed', released: true, value };
+    if (result.exitCode !== 0 || value.error) {
+      if (observationTarget && value.stateToken && value.error) {
+        const refusals = this.refusals.get(taskId) ?? new Map();
+        refusals.set(observationTarget, { stateToken: value.stateToken, error: value.error }); this.refusals.set(taskId, refusals);
+      }
+      const { stateToken, ...visible } = value;
+      return { outcome: value.effectMayHaveOccurred ? 'uncertain' : 'failed', released: true, value: { ...visible, ...(observationTarget && stateToken ? { deferred: true, retryAfter: 'desktop-state-change-or-owner-response' } : {}) } };
+    }
     if (name === 'screen_windows') return { outcome: 'succeeded', released: true, value: { windows: this.windows.replace(taskId, value.windows!), truncated: Boolean(value.truncated) } };
     if (name === 'screen_act') return { outcome: value.accepted ? 'succeeded' : 'uncertain', released: true, value: { ...value, goalVerified: false } };
     if (!value.observation || !value.png || value.scope !== 'foreground-window-screen-rectangle') throw new Error('Missing screen capture metadata.');
@@ -59,7 +84,8 @@ export class ScreenTools {
     const [image] = await persistence.knowledge('commit', { id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
       content: { kind: 'asset', name: value.observation.title || 'Foreground window', mediaType: 'image/png', ...asset, purpose: `${value.scope} at ${value.observation.observedAt}; physical pixels, may include occluding windows` },
       links: [{ recordId: source.recordId, revisionId: source.revisionId, role: 'derived_from' }] }] });
-    this.observations.set(taskId, { id, value: value.observation });
+    if (observationTarget) this.refusals.get(taskId)?.delete(observationTarget);
+    this.observations.set(taskId, { id, value: value.observation, interactive: args.mode === 'interactive' });
     return { outcome: 'succeeded', released: true, value: { observation: id, ...value.observation, scope: value.scope,
       ...(value.accessibility ? { accessibility: value.accessibility } : {}), image: { recordId: image!.recordId, revisionId: image!.revisionId, ...asset } } };
   }

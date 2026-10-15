@@ -16,6 +16,7 @@ import { executeAccounting, type AccountingRequest } from './models/accounting-s
 import { executeReview, type ReviewRequest } from './knowledge/review-jobs.ts';
 import { executeSchedule, type ScheduleRequest } from './scheduling/store.ts';
 import { executeInsight, type InsightRequest } from './knowledge/insights.ts';
+import { storageFailureCode } from './storage-failure.ts';
 
 export type StoreRequest = { id: number } & (
   { kind: 'insights'; request: InsightRequest } |
@@ -87,7 +88,8 @@ try {
       }
       port.postMessage({ id: request.id, value });
     } catch (error) {
-      port.postMessage({ id: request.id, error: error instanceof CommandError ? error.code : 'storage_failure', ...(error instanceof CommandError ? { detail: error.message } : {}) });
+      port.postMessage({ id: request.id, error: error instanceof CommandError ? error.code : 'storage_failure', ...(error instanceof CommandError ? { detail: error.message } : {}),
+        ...(storageFailureCode(error) ? { failureCode: storageFailureCode(error) } : {}) });
     }
   });
 } catch { port.postMessage({ id: 0, error: 'Storage could not be opened with the required engine and schema.' }); port.close(); }

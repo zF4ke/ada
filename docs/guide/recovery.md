@@ -18,6 +18,10 @@ Quitting the desktop, stopping the server and stopping a task are different acti
 
 Open **Recovery** to create or inspect a checkpoint. It includes a consistent database and referenced managed files. Pin a point you want to keep.
 
+Ada also creates a checkpoint before switching to a self-modified runtime. These automatic recovery points appear even if you never create one yourself. Each is a database snapshot, so an oversized database makes every checkpoint expensive.
+
+Automatic retention targets one unpinned checkpoint with a 1 GiB budget. It preserves a usable fallback even if that copy alone exceeds the budget. Explicit pins and checkpoints needed by an active runtime or engine update remain protected. Ada removes eligible older copies before starting another backup and checks available disk space first. Compact backups exclude unused database pages.
+
 Restoration previews the change and preserves newer independent input, Stop intent and deletion markers. Model settings have their own restore operation. A memory restore does not silently change provider access.
 
 A checkpoint is a local recovery point, not an encrypted off-site backup. It cannot unsend a message or undo another application's action.
@@ -37,3 +41,11 @@ Prompt changes reach later calls after the new runtime starts. A new direct tool
 Ask Ada to inspect its environment and the failed operation. Its retained data normally lives in `%LOCALAPPDATA%\Ada`; source development has its own checkout and candidates.
 
 Do not remove managed source, workspaces or releases while work is using them. [Development](development.md) explains the code and setup paths. To replace a PC, use [Move a server](moving-server.md).
+
+## Disk use
+
+Workspaces contain isolated candidate source, dependencies and build output. Ada checks for obsolete candidates every two minutes. Completed candidates normally become eligible after two minutes, or after thirty seconds when less than 16 GiB is free. It also cleans older superseded candidates while retaining the newest one for an unfinished task. Active workers, unreleased operations, evaluations and runtime rollback references prevent removal. Uncommitted source stays intact; recognized generated dependency and build folders can be cleaned separately when unused.
+
+Task events retain public state and original owner answers. The current task keeps its working context, and the operation journal keeps original requests and results. Events do not need another full copy of that context on every update.
+
+Older installations can contain repeated context snapshots. The offline [journal compaction procedure](development.md#compact-an-older-task-journal) removes these duplicate event payloads while retaining canonical records and history cursors. Deleting the live database would discard retained data and is not a cleanup procedure.

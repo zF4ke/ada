@@ -42,6 +42,8 @@ Sharing captures no audio. [The screen-sharing comparison](../research/screen-sh
 
 For requested computer work, Ada can list windows, select a returned identity and capture a fresh observation. Optional accessibility descriptions provide control names and rectangles when the app exposes them.
 
+Observation is passive by default. It leaves your foreground application and pointer alone, and defers a named target that is not already foreground. Passive screenshots do not authorize input. Explicit interactive observation remains available for computer work you request. Ordinary implementation checks use isolated background fixtures. A second monitor still shares your keyboard, pointer and foreground focus. Checks that need those resources are deferred while you work, with the automated evidence and remaining limitation reported separately. A held-input or focus refusal suppresses equivalent captures until desktop state changes or you respond.
+
 Native actions include typing, scrolling, shortcuts, pointer movement, dragging, mouse buttons and double-clicks. Each action checks the observed window and consumes its observation. Chords and drags release held input before returning. A click-through aqua border appears on the target monitor during native input. It does not take focus, and closes when that action ends.
 
 Windows may refuse focus, protected input or capture. Ada must report that failure. It cannot treat accepted input as proof that the intended UI result happened. See [Verification](validation.md) for the current test limits.

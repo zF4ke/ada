@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { join, resolve, dirname, basename } from 'node:path';
 import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { ConversationStore } from '../apps/server/src/store.ts';
 import { CodexClient } from '../apps/server/src/codex/client.ts';
 import { CodexProposals } from '../apps/server/src/codex/proposal.ts';
 import type { ChatMessage, ToolSchema } from '../apps/server/src/models/request.ts';
@@ -11,7 +13,7 @@ import type { ModelStreamEvent } from '../apps/server/src/models/stream.ts';
 const tools: ToolSchema[] = ['read_file', 'finish_task'].map(name => ({ type: 'function', function: { name, description: 'Synthetic continuity fixture.', parameters: { type: 'object', properties: {}, additionalProperties: false } } }));
 async function fixture(startDelay = 0, compact = false) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada native continuity ')), file = join(directory, 'server.cjs'), log = join(directory, 'trace.jsonl');
-  await writeFile(file, `const readline=require('node:readline'),fs=require('node:fs'); const send=m=>process.stdout.write(JSON.stringify(m)+'\\n'); const reply=(m,result)=>send({id:m.id,result});
+  await writeFile(file, `const readline=require('node:readline'),fs=require('node:fs'),thread='thread-'+process.pid; const send=m=>process.stdout.write(JSON.stringify(m)+'\\n'); const reply=(m,result)=>send({id:m.id,result});
 readline.createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);
 fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({method:m.method??null,id:m.id,...(m.id===71&&m.result?{toolResult:JSON.parse(m.result.contentItems[0].text)}:{})})+'\\n');
 if(m.method==='initialize') reply(m,{});
@@ -19,17 +21,17 @@ if(m.method==='account/read') reply(m,{account:{type:'chatgpt'}});
 if(m.method==='model/list') reply(m,{data:[{id:'gpt-6-astra'}]});
 if(m.method==='account/rateLimits/read') reply(m,{rateLimits:{},ordinaryUsageAllowed:true});
 if(m.method==='config/read') reply(m,{config:{}});
-if(m.method==='thread/start') setTimeout(()=>reply(m,{thread:{id:'thread',ephemeral:true,path:null},model:'gpt-6-astra',modelProvider:'openai'}),${startDelay});
-if(m.method==='turn/start') {reply(m,{turn:{id:'turn'}}); send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}});
-send({method:'item/agentMessage/delta',params:{threadId:'thread',turnId:'turn',itemId:'note',delta:'I will inspect the original file.'}});
+if(m.method==='thread/start') setTimeout(()=>reply(m,{thread:{id:thread,ephemeral:true,path:null},model:'gpt-6-astra',modelProvider:'openai'}),${startDelay});
+if(m.method==='turn/start') {reply(m,{turn:{id:'turn'}}); send({method:'turn/started',params:{threadId:thread,turn:{id:'turn'}}});
+send({method:'item/agentMessage/delta',params:{threadId:thread,turnId:'turn',itemId:'note',delta:'I will inspect the original file.'}});
 const prior=JSON.parse(m.params.input[0].text).messages.some(message=>message.role==='tool'&&message.content.includes('literal-evidence'));
-if(${compact}) send({method:'thread/compacted',params:{threadId:'thread',turnId:'turn'}});
-send({id:prior?72:71,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:prior?'finish':'read',namespace:'ada',tool:prior?'finish_task':'read_file',arguments:{}}});}
+if(${compact}) send({method:'thread/compacted',params:{threadId:thread,turnId:'turn'}});
+send({id:prior?72:71,method:'item/tool/call',params:{threadId:thread,turnId:'turn',callId:prior?'finish':'read',namespace:'ada',tool:prior?'finish_task':'read_file',arguments:{}}});}
 if(m.id===71 && m.result) {const result=JSON.parse(m.result.contentItems[0].text);
-if(result.result?.text==='literal-evidence') send({id:72,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'finish',namespace:'ada',tool:'finish_task',arguments:{}}});
-else send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});}
-if(m.id===72 && m.result) send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});
-if(m.method==='turn/interrupt') {reply(m,{}); send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'interrupted'}}});}
+if(result.result?.text==='literal-evidence') send({id:72,method:'item/tool/call',params:{threadId:thread,turnId:'turn',callId:'finish',namespace:'ada',tool:'finish_task',arguments:{}}});
+else send({method:'turn/completed',params:{threadId:thread,turn:{id:'turn',status:'completed'}}});}
+if(m.id===72 && m.result) send({method:'turn/completed',params:{threadId:thread,turn:{id:'turn',status:'completed'}}});
+if(m.method==='turn/interrupt') {reply(m,{}); send({method:'turn/completed',params:{threadId:thread,turn:{id:'turn',status:'interrupted'}}});}
 }); process.stdin.on('end',()=>process.exit(0));`);
   const clients: CodexClient[] = []; let launches = 0;
   const launch = async () => {
@@ -89,6 +91,70 @@ function observedMessages(request: ReturnType<typeof initial>): ChatMessage[] {
   return [...request.messages, { role: 'assistant', content: null, tool_calls: [{ id: 'read', type: 'function', function: { name: 'read_file', arguments: '{}' } }] },
     { role: 'tool', tool_call_id: 'read', content: JSON.stringify({ operationId: 'observed', outcome: 'succeeded', result: { text: 'literal-evidence' } }) }];
 }
+
+test('equivalent accepted knowledge keeps the native provider thread despite new review receipts', { timeout: 5000 }, async () => {
+  const f = await fixture(), signal = new AbortController().signal, base = initial();
+  const context = (id: string): ChatMessage => ({ role: 'user', content: JSON.stringify({ clock: { now: id }, knowledge: { activation: {
+    id, taskId: base.sessionId, taskRevision: id === 'first' ? 1 : 9, reviewedSequence: id === 'first' ? 1 : 2,
+    decision: { offerId: id, selections: [], exclusions: [], reviews: id === 'first' ? [] : [{ sequence: 2, disposition: 'irrelevant', reason: 'Another task screenshot.' }], gaps: [] },
+    records: [], evidence: [], ready: true,
+  } } }) });
+  try {
+    const first = await collect(f.adapter.chat({ ...base, messages: [...base.messages, context('first')] }, signal));
+    const next = await collect(f.adapter.chat({ ...base, messages: [...observedMessages(base), context('reviewed')] }, signal));
+    assert.equal(next.find(event => event.kind === 'identity')?.id, first.find(event => event.kind === 'identity')?.id,
+      'An irrelevant review with unchanged selected evidence must preserve the native thread.');
+    assert.equal(f.launches(), 1);
+  } finally { await f.close(); }
+});
+
+test('passive screenshots preserve native identities of two unrelated active tasks', { timeout: 5000 }, async () => {
+  const f = await fixture(), signal = new AbortController().signal, store = new ConversationStore(join(f.directory, 'ada.sqlite'));
+  try {
+    const active = [];
+    for (let index = 0; index < 2; index++) {
+      const taskId = randomUUID(); store.work.apply({ kind: 'start', taskId, commandId: randomUUID(), goal: 'Inspect a separate report.', model: 'fixture' });
+      const claim = store.work.claim()!, offer = store.context.offer(taskId, claim.revision);
+      const activation = store.context.accept(taskId, { offerId: offer.id, selections: [], exclusions: [], reviews: [], gaps: [] });
+      const base = { ...initial(), sessionId: taskId };
+      const context: ChatMessage = { role: 'user', content: JSON.stringify({ clock: { now: 'fixture' }, knowledge: { activation } }) };
+      const first = await collect(f.adapter.chat({ ...base, messages: [...base.messages, context] }, signal));
+      active.push({ claim, activation, base, context, providerId: first.find(event => event.kind === 'identity')?.id });
+    }
+    const producer = randomUUID(), hash = 'c'.repeat(64), path = 'other/candidate.png';
+    store.knowledge.registerAsset({ hash, bytes: 42, path: 'fixture/candidate.png' });
+    for (const origin of ['observation', 'import'] as const) {
+      const source = store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin,
+        text: origin === 'import' ? JSON.stringify({ taskId: producer, path, hash, bytes: 42, mediaType: 'image/png' }) : 'Independent foreground capture.',
+        external: { namespace: `ada/${origin === 'import' ? 'image-import' : 'screen'}/${producer}`, id: origin === 'import' ? `${path}/${hash}` : randomUUID() } } });
+      store.knowledge.commit({ id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+        content: { kind: 'asset', name: path, mediaType: 'image/png', hash, bytes: 42, purpose: 'Another task image.' },
+        links: [{ role: 'derived_from', recordId: source.recordId, revisionId: source.revisionId }] }] });
+    }
+    for (const item of active) {
+      store.context.assert(item.claim.taskId, item.activation.id);
+      const next = await collect(f.adapter.chat({ ...item.base, messages: [...observedMessages(item.base), item.context] }, signal));
+      assert.equal(next.find(event => event.kind === 'identity')?.id, item.providerId);
+    }
+    assert.equal(f.launches(), 2, 'Passive evidence must not replace either active native provider.');
+  } finally { store.close(); await f.close(); }
+});
+
+test('selected evidence correction or removal replaces the native provider thread', { timeout: 5000 }, async t => {
+  for (const revisionId of ['corrected', null]) await t.test(String(revisionId), async () => {
+    const f = await fixture(), signal = new AbortController().signal, base = initial();
+    const context = (revision: string | null): ChatMessage => ({ role: 'user', content: JSON.stringify({ clock: { now: 'fixture' }, knowledge: { activation: {
+      id: revision ?? 'removed', decision: { selections: revision ? [{ recordId: 'source', revisionId: revision, purpose: 'Owner instruction.' }] : [], reviews: [] },
+      evidence: revision ? [{ recordId: 'source', revisionId: revision }] : [],
+    } } }) });
+    try {
+      const first = await collect(f.adapter.chat({ ...base, messages: [...base.messages, context('original')] }, signal));
+      const next = await collect(f.adapter.chat({ ...base, messages: [...observedMessages(base), context(revisionId)] }, signal));
+      assert.notEqual(next.find(event => event.kind === 'identity')?.id, first.find(event => event.kind === 'identity')?.id);
+      assert.equal(f.launches(), 2);
+    } finally { await f.close(); }
+  });
+});
 
 test('tool catalog changes rebuild from canonical evidence without replaying its completed effect', { timeout: 5000 }, async () => {
   const f = await fixture(), request = initial(), signal = new AbortController().signal;

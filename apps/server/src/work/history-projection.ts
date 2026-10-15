@@ -1,6 +1,6 @@
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
 import { conversationContextPolicy } from '../models/context-budget.ts';
-import { omittedHistoryEvidence, taskToolGroups } from './tool-result-context.ts';
+import { omittedHistoryEvidence, retainedTaskEvidence, taskToolGroups } from './tool-result-context.ts';
 
 export const taskHistoryPolicy = {
   // Keep two complete native tool groups and a recent working set of result bodies.
@@ -27,6 +27,14 @@ function unsettledSession(value: Record<string, unknown>) {
 export function omittedTaskReceipt(value: Record<string, unknown>) {
   if (typeof value.operationId !== 'string' || typeof value.outcome !== 'string' || !Object.hasOwn(value, 'result')) return undefined;
   const result = object(value.result), summary: Record<string, unknown> = {};
+  if (value.outcome !== 'succeeded') {
+    let remaining = 768;
+    for (const key of ['error', 'stderr']) {
+      if (typeof result?.[key] !== 'string' || !remaining) continue;
+      const text = result[key].slice(0, remaining);
+      summary[key] = text; remaining -= text.length;
+    }
+  }
   for (const key of ['path', 'hash', 'bytes', 'exitCode', 'truncated']) {
     const item = result?.[key];
     if (typeof item === 'number' || typeof item === 'boolean' || typeof item === 'string' && item.length <= taskHistoryPolicy.maximumReceiptStringCharacters) summary[key] = item;
@@ -69,6 +77,7 @@ function previewReceipt(value: Record<string, unknown>, message: ChatMessage) {
 export function projectTaskHistory<T extends { messages: ChatMessage[]; tools: ToolSchema[] }>(request: T): T {
   if (!request.tools.some(tool => tool.function.name === 'read_task_history')) return request;
   const { groups, count: groupCount } = taskToolGroups(request.messages);
+  const recovered = retainedTaskEvidence(request.messages);
   const recentBytes = taskHistoryPolicy.recentResultTokens / conversationContextPolicy.estimatedTokensPerByte;
   const minimumSavings = taskHistoryPolicy.minimumReclaimedTokens / conversationContextPolicy.estimatedTokensPerByte;
   const messages = [...request.messages];
@@ -83,9 +92,10 @@ export function projectTaskHistory<T extends { messages: ChatMessage[]; tools: T
     if (!value || value.resultOmitted) continue;
     const history = group.name === 'read_task_history' ? omittedHistoryEvidence(value) : undefined;
     if (history) {
-      if (group.index >= groupCount - taskHistoryPolicy.recentNativeGroups) continue;
+      if (recovered.has(message.tool_call_id) || group.index === groupCount - 1) continue;
       const projected = { ...message, content: JSON.stringify(history) };
       messages[index] = projected; reclaimedBytes += bytes(message) - bytes(projected);
+      boundedRecent = true;
       continue;
     }
     if (value.outcome !== 'succeeded') continue;

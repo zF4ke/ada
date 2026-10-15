@@ -1,6 +1,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sourceManifest } from './base.ts';
+import { EngineState, type EngineHandoff } from './engine-state.ts';
 import type { ReleaseReference } from '../../../../packages/protocol/src/self-change.ts';
 
 async function read(path: string): Promise<unknown> {
@@ -21,7 +22,14 @@ export async function protectedChanges(directory: string): Promise<Set<string>> 
     for (const name of ['active.json', 'active.json.recovery', 'booting.json']) refs.push(...references(await read(join(directory, folder, name))));
     const handoffs = await readdir(join(directory, folder, 'handoffs')).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
     for (const id of handoffs) {
-      const state = await read(join(directory, folder, 'handoffs', id, 'state.json')) as { phase?: string } | undefined;
+      const path = join(directory, folder, 'handoffs', id, 'state.json');
+      let state = await read(path) as { phase?: string } | undefined;
+      if (state === undefined && folder === 'engine-releases') {
+        const recovered = await new EngineState(directory).read<EngineHandoff>(path);
+        if (recovered && recovered.request.id !== id) throw new Error('Engine handoff recovery identity changed.');
+        state = recovered ?? undefined;
+      }
+      if (state !== undefined && (!state || !['prepared', 'starting', 'restoring', 'committed', 'failed'].includes(state.phase ?? ''))) throw new Error('Invalid retained handoff protection state.');
       if (state && !['committed', 'failed'].includes(state.phase ?? '')) refs.push(...references(state));
     }
   }

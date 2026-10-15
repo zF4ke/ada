@@ -20,6 +20,7 @@ import type { KnowledgeTransfer, TransferMethod, TransferRequest } from './knowl
 import type { MemoryReviewJobs, ReviewMethod, ReviewRequest } from './knowledge/review-jobs.ts';
 import type { ScheduleStore, ScheduleMethod, ScheduleRequest } from './scheduling/store.ts';
 import type { MemoryInsights, InsightMethod, InsightRequest } from './knowledge/insights.ts';
+import { storageFailureCode } from './storage-failure.ts';
 
 type Request = StoreRequest extends infer R ? R extends StoreRequest ? Omit<R, 'id'> : never : never;
 export class Persistence {
@@ -33,10 +34,11 @@ export class Persistence {
     this.dataDirectory = dirname(resolve(path));
     this.ready = new Promise((resolve, reject) => this.pending.set(0, { resolve: value => resolve(value as RuntimeInfo), reject }));
     this.worker = new Worker(join(__dirname, 'worker.cjs'), { workerData: { path } });
-    this.worker.on('message', (message: { id: number; value?: unknown; error?: string; detail?: string }) => {
+    this.worker.on('message', (message: { id: number; value?: unknown; error?: string; detail?: string; failureCode?: string }) => {
       const pending = this.pending.get(message.id);
       this.pending.delete(message.id);
-      if (message.error) pending?.reject(Object.assign(new Error(message.error), { detail: message.detail })); else pending?.resolve(message.value);
+      if (message.error) pending?.reject(Object.assign(new Error(message.error), { detail: message.detail,
+        ...(storageFailureCode({ code: message.failureCode }) ? { code: message.failureCode } : {}) })); else pending?.resolve(message.value);
     });
     const fail = () => {
       this.failure = new Error('storage_unavailable');

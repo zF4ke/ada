@@ -13,7 +13,7 @@ internal static partial class AdaScreen
     const int MaximumCapturePixels = 16000000;
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int left, top, right, bottom; }
     public class Observation { public string window, focusedControl, processStartedAt, title, observedAt; public int pid; public uint dpi; public Rect bounds; }
-    public class Request { public string action, text, key, target, expectedExecutable, button; public string[] modifiers; public int x, y, toX, toY, deltaX, deltaY; public int? clickCount; public bool includeAccessibility; public Observation observation; public WindowIdentity selection; }
+    public class Request { public string action, text, key, target, mode, expectedExecutable, button; public string[] modifiers; public int x, y, toX, toY, deltaX, deltaY; public int? clickCount; public bool includeAccessibility; public Observation observation; public WindowIdentity selection; }
     [StructLayout(LayoutKind.Sequential)] struct Point { public int x, y; }
     [StructLayout(LayoutKind.Sequential)] struct GuiThread { public int size; public uint flags; public IntPtr active, focus, capture, menuOwner, moveSize, caret; public Rect caretRect; }
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
@@ -61,6 +61,24 @@ internal static partial class AdaScreen
     {
         foreach (int key in new[] { 1, 2, 4, 16, 17, 18, 91, 92 }) if ((GetAsyncKeyState(key) & 0x8000) != 0) throw new InvalidOperationException("An input button or modifier is held. Wait for the owner.");
     }
+    // This probe never captures pixels, requests focus, restores a window, or moves input.
+    static string ScreenStateToken(Request request)
+    {
+        var held = new System.Collections.Generic.List<int>();
+        foreach (int key in new[] { 1, 2, 4, 16, 17, 18, 91, 92 }) if ((GetAsyncKeyState(key) & 0x8000) != 0) held.Add(key);
+        Observation foreground = null; try { foreground = Observe(); } catch {}
+        object current = foreground == null ? null : new { foreground.window, foreground.focusedControl, foreground.pid, foreground.processStartedAt, foreground.dpi, foreground.bounds };
+        object selected = null;
+        try {
+            WindowIdentity identity = request.target == "ada" ? AdaWindow(request.expectedExecutable) : request.selection;
+            if (identity != null) { IntPtr window = CheckSelection(identity, true); Rect bounds; if (GetWindowRect(window, out bounds)) selected = new { identity.window, identity.pid, identity.processStartedAt, bounds, minimized = IsIconic(window) }; }
+        } catch {}
+        return Json.Serialize(new { current, selected, held });
+    }
+    static void CheckObservationMode(string mode)
+    {
+        if (mode != null && mode != "passive" && mode != "interactive") throw new InvalidOperationException("Choose passive observation or explicitly authorized interactive computer use.");
+    }
     static void Capture(IntPtr selected, bool includeAccessibility)
     {
         Observation observation = Observe(); Rect r = observation.bounds;
@@ -77,24 +95,28 @@ internal static partial class AdaScreen
     }
     public static int Main()
     {
-        bool dispatched = false, focusRequested = false;
+        bool dispatched = false, focusRequested = false; Request request = null;
         try {
             Console.InputEncoding = new UTF8Encoding(false); Console.OutputEncoding = new UTF8Encoding(false);
             if (!SetProcessDpiAwarenessContext(new IntPtr(-4))) throw new InvalidOperationException("Physical-pixel DPI awareness is unavailable.");
-            Request request = Json.Deserialize<Request>(Console.In.ReadToEnd());
+            request = Json.Deserialize<Request>(Console.In.ReadToEnd());
             if (request == null) throw new InvalidOperationException("Invalid screen request.");
             if (request.action == "windows") { ListWindows(); return 0; }
+            if (request.action == "state") { Console.WriteLine(Json.Serialize(new { stateToken = ScreenStateToken(request) })); return 0; }
             if (request.action == "observe") {
+                CheckObservationMode(request.mode);
                 IntPtr selected = IntPtr.Zero;
                 if (request.target == "ada" || request.target == "window") {
                     WindowIdentity identity = request.target == "ada" ? AdaWindow(request.expectedExecutable) : request.selection;
-                    selected = SelectWindow(identity, ref focusRequested);
+                    selected = CheckSelection(identity);
+                    if (SelectionRequiresFocus(request.mode, GetForegroundWindow() == selected)) selected = SelectWindow(identity, ref focusRequested);
                 } else if (request.target != null && request.target != "foreground") throw new InvalidOperationException("Choose the foreground window, Ada, or a returned window.");
                 Capture(selected, request.includeAccessibility); return 0;
             }
             Check(request.observation);
             using (var indicator = AdaControlIndicator.Show(request.observation)) PerformInput(request, ref dispatched);
             Console.WriteLine(Json.Serialize(new { accepted = true, effectMayHaveOccurred = dispatched, goalVerified = false })); return 0;
-        } catch (Exception error) { Console.WriteLine(Json.Serialize(new { error = error.Message, effectMayHaveOccurred = dispatched, focusMayHaveChanged = focusRequested })); return 1; }
+        } catch (Exception error) { Console.WriteLine(Json.Serialize(new { error = error.Message, effectMayHaveOccurred = dispatched, focusMayHaveChanged = focusRequested,
+            deferred = request != null && request.action == "observe", stateToken = request != null && request.action == "observe" ? ScreenStateToken(request) : null })); return 1; }
     }
 }

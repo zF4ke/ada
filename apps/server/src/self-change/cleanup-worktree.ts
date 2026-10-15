@@ -25,7 +25,7 @@ const same = (a: string, b: string) => resolve(a).toLowerCase() === resolve(b).t
 
 /** Git unregisters each worktree. No recursive filesystem deletion or branch deletion is used. */
 export async function removeDisposableWorktree(repository: string, workspace: string, side: 'baseline' | 'candidate', baseline: string, id: string,
-  git: CleanupGit, authorize: () => Promise<boolean>, remove = true, discardDraft = false): Promise<boolean> {
+  git: CleanupGit, authorize: () => Promise<boolean>, remove = true): Promise<boolean> {
   const target = resolve(workspace, side), repositoryRoot = await realpath(repository);
   const within = relative(workspace, target);
   if (!within || within.startsWith('..') || isAbsolute(within)) throw new Error('Cleanup target escaped the managed workspace.');
@@ -38,13 +38,13 @@ export async function removeDisposableWorktree(repository: string, workspace: st
   const branch = (await git(target, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => '')).trim();
   if (side === 'candidate' ? branch !== `ada/change-${id}` : (await git(target, ['rev-parse', 'HEAD'])).trim() !== baseline) return false;
   const dirty = Boolean((await git(target, ['status', '--porcelain', '--untracked-files=all'])).trim());
-  if (dirty && !discardDraft) return false;
+  if (dirty) return false;
   const ignored = (await git(target, ['ls-files', '--others', '--ignored', '--exclude-standard', '-z'])).split('\0').filter(Boolean);
   if (ignored.some(path => !cacheRoots.has(path.replaceAll('\\', '/').split('/')[0]!))) return false;
   if (!await authorize()) return false;
   if (!remove) return true;
-  // Stopped task drafts are disposable by owner policy. Unknown ignored files and
-  // protected runtime sources remain excluded even when discarding draft changes.
-  await git(repositoryRoot, ['worktree', 'remove', ...(ignored.length || dirty ? ['--force'] : []), target]);
+  // Force only removes recognized ignored build caches after source cleanliness
+  // was established. Stopping a task never authorizes discarding source drafts.
+  await git(repositoryRoot, ['worktree', 'remove', ...(ignored.length ? ['--force'] : []), target]);
   return true;
 }

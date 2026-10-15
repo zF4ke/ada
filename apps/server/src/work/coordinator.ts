@@ -46,6 +46,7 @@ import { OperationObservations } from './operation-observations.ts';
 import { registeredDeferredTools, resolveToolDiscovery, taskToolCatalog } from './tool-catalog.ts';
 import { taskGuidanceMessage } from './task-guidance.ts';
 import { importExternalThread } from '../thread-history/import-tool.ts';
+import type { Consequence } from '../../../../packages/protocol/src/interpretation.ts';
 
 type Continuation = {
   reviewRoute?: ReviewRouteBinding;
@@ -97,6 +98,7 @@ export class WorkCoordinator extends EventEmitter {
   private reviewModelDirty = false;
   private failure?: Error;
   private cleanup?: Promise<void>;
+  private readonly cleanupTasks = new Set<string>();
   private readonly cleanupTimer: ReturnType<typeof setInterval>;
   private readonly processObservations: OperationObservations;
   constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly tools: LocalTools,
@@ -298,12 +300,18 @@ export class WorkCoordinator extends EventEmitter {
     if (!task || task.status !== 'waiting' || task.intent !== 'run' || !continuation(task)?.browserOwner) throw new Error('This task is not waiting for browser interaction.');
     return this.tools.showBrowserOwner(taskId);
   }
+  ownerInputCommitted(consequences: Consequence[]) {
+    const targets = new Set<string>();
+    for (const item of consequences) if (item.kind === 'steer' || item.kind === 'resume' || item.kind === 'stop') targets.add(item.taskId);
+    for (const taskId of targets) this.tools.screenOwnerResponse(taskId);
+  }
   async command(command: TaskCommand) {
-    if (this.closed || this.failure) throw new Error('Task scheduling is unavailable.');
+    if (this.closed || this.failure && command.kind !== 'stop' && command.kind !== 'pause') throw new Error('Task scheduling is unavailable.');
     const changed = await this.persistence.work('apply', command);
     if (await this.persistence.work('reviewBlocked')) await this.yieldToConversation();
     if (command.kind !== 'start') for (const task of changed) {
       const running = this.active.get(task.id), current = await this.persistence.work('task', task.id);
+      if (['answer', 'steer', 'resume', 'stop'].includes(command.kind)) this.tools.screenOwnerResponse(task.id);
       if (running && current && (current.intent !== 'run' || current.revision !== running.claim.revision)) running.abort.abort();
       if (command.kind === 'steer' || current?.intent !== 'run') await this.tools.cancelShellTask(task.id);
       if (command.kind === 'steer' || current?.intent !== 'run') await this.tools.cancelRuntimeTask(task.id);
@@ -325,7 +333,7 @@ export class WorkCoordinator extends EventEmitter {
       while (this.active.size < this.concurrency && !this.closed && !this.suspended && !this.reviewModelChange) {
         const selected = this.models.state?.().configuration.selected;
         if (selected) for (const task of await this.persistence.work('followReviewModel', selected)) this.contextMeasurements.forget(task.id);
-        const claim = await this.persistence.work('claim', [...this.active.keys()]);
+        const claim = await this.persistence.work('claim', [...this.active.keys(), ...this.cleanupTasks]);
         if (!claim) break;
         if (this.reviewModelChange) { await this.persistence.work('abandon', claim); break; }
         if (this.suspended) { await this.persistence.work('abandon', claim); break; }
@@ -875,18 +883,26 @@ export class WorkCoordinator extends EventEmitter {
     await this.tools.retainBrowsers(new Set(tasks.filter(task => task.intent === 'run' && !['completed', 'failed', 'stopped'].includes(task.status)).map(task => task.id)));
   }
   private cleanCompletedChanges() {
-    if (this.closed || this.suspended || this.pumping || this.active.size || this.cleanup || !this.tools.cleanupChanges) return;
+    if (this.closed || this.suspended || this.pumping || this.cleanup || !this.tools.cleanupChanges) return;
     this.cleanup = (async () => {
       const snapshot = await this.persistence.work('snapshot');
       await this.tools.cleanupChanges(snapshot.tasks, async id => {
-        if (this.closed || this.suspended || this.active.size) return false;
+        if (this.closed || this.suspended || this.active.has(id)) return false;
+        // Exclude only this task from new claims while its disposable paths are
+        // inspected and removed. Other tasks keep their normal concurrency.
+        this.cleanupTasks.add(id);
         const task = await this.persistence.work('task', id);
-        if (!task || !(task.status === 'completed' || task.status === 'stopped' && task.intent === 'stop') || task.generation) return false;
+        const expected = snapshot.tasks.find(task => task.id === id);
+        if (!task || !expected || task.revision !== expected.revision || task.generation) return false;
         const attempts = await this.persistence.work('attempts', id);
         const current = await this.persistence.work('task', id);
-        return current?.revision === task.revision && !this.closed && !this.suspended && !this.active.size && attempts.every(attempt => attempt.released);
+        return current?.revision === task.revision && !current.generation && !this.closed && !this.suspended && !this.active.has(id) && attempts.every(attempt => attempt.released);
       });
-    })().catch(() => { /* Cleanup failure must not interrupt task scheduling. */ }).finally(() => { this.cleanup = undefined; });
+    })().catch(() => { /* Cleanup failure must not interrupt task scheduling. */ }).finally(() => {
+      const held = this.cleanupTasks.size > 0;
+      this.cleanupTasks.clear(); this.cleanup = undefined;
+      if (held && !this.closed && !this.suspended) this.kick();
+    });
   }
   private async wakeChildren() {
     const tasks = await this.persistence.work('schedulingTasks');

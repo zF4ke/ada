@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile, readdir } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile, readdir, cp, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -59,19 +59,59 @@ test('cancelled or failed checkpoint creation never publishes a partial point or
   } finally { await f.close(); }
 });
 
-test('retention keeps three verified unpinned points and every pinned point', async () => {
+test('retention keeps one automatic point and every pinned point', async () => {
   const f = await fixture();
   try {
     const pinned = await f.checkpoints.create(); await f.checkpoints.pin(pinned.id, true);
     const removed = await f.checkpoints.create();
-    const remaining = [await f.checkpoints.create(), await f.checkpoints.create(), await f.checkpoints.create()];
+    await f.checkpoints.create();
+    const remaining = [await f.checkpoints.create()];
     const points = await f.checkpoints.list();
-    assert.equal(points.length, 4); assert.equal(points.find(point => point.id === pinned.id)?.pinned, true);
+    assert.equal(points.length, 2); assert.equal(points.find(point => point.id === pinned.id)?.pinned, true);
     assert.ok(!points.some(point => point.id === removed.id));
     for (const point of remaining) assert.ok(points.some(item => item.id === point.id && item.checkpoint));
     await f.checkpoints.pin(pinned.id, false); await f.checkpoints.create();
-    assert.equal((await f.checkpoints.list()).length, 3);
+    assert.equal((await f.checkpoints.list()).length, 1);
     assert.ok(!(await f.checkpoints.list()).some(point => point.id === pinned.id));
+  } finally { await f.close(); }
+});
+
+test('checkpoint creation prunes old copies before backup and preserves current rollback references', async () => {
+  const f = await fixture();
+  try {
+    const first = await f.checkpoints.create(), second = await f.checkpoints.create();
+    await cp(join(f.directory, 'checkpoints', second.id), join(f.directory, 'checkpoints', first.id), { recursive: true });
+    const oldManifest = JSON.parse(await readFile(join(f.directory, 'checkpoints', first.id, 'manifest.json'), 'utf8'));
+    await writeFile(join(f.directory, 'checkpoints', first.id, 'manifest.json'), JSON.stringify({ ...oldManifest, id: first.id, createdAt: first.createdAt }));
+    await mkdir(join(f.directory, 'runtime-releases'));
+    const selection = join(f.directory, 'runtime-releases', 'active.json');
+    await writeFile(selection, JSON.stringify({ checkpointId: second.id, provisional: true }));
+    const checking = new Checkpoints(f.directory, { knowledge: f.persistence.knowledge.bind(f.persistence), backup: async destination => {
+      assert.ok(!(await readdir(join(f.directory, 'checkpoints'))).includes(first.id), 'Prune before allocating the next full database copy');
+      assert.ok((await readdir(join(f.directory, 'checkpoints'))).includes(second.id), 'Retain the last fallback until replacement is verified');
+      await f.persistence.backup(destination);
+    } }, 'test-runtime');
+    const replacement = await checking.create();
+    await f.checkpoints.remove(first.id); // A manually removed old copy is already gone.
+    await f.checkpoints.verify(second.id);
+    assert.equal((await f.checkpoints.verify(replacement.id)).id, replacement.id, 'Fresh runtime checkpoint survives publication before adoption');
+    assert.equal((await f.checkpoints.verify(second.id)).id, second.id);
+    await writeFile(selection, JSON.stringify({ checkpointId: replacement.id, provisional: true }));
+    await f.checkpoints.retain();
+    assert.deepEqual((await f.checkpoints.list()).map(point => point.id), [replacement.id], 'Settled selection retention needs only the current rollback point');
+  } finally { await f.close(); }
+});
+
+test('checkpoint disk preflight fails before copying and retains the previous usable point', async () => {
+  const f = await fixture();
+  try {
+    const first = await f.checkpoints.create(); let copies = 0;
+    const limited = new Checkpoints(f.directory, { knowledge: f.persistence.knowledge.bind(f.persistence), backup: async () => { copies++; } }, 'test-runtime',
+      { maximumUnpinned: 2, maximumUnpinnedBytes: 2 * 1024 ** 3, minimumFreeBytes: Number.MAX_SAFE_INTEGER });
+    await assert.rejects(limited.create(), /disk space/i);
+    assert.equal(copies, 0);
+    assert.equal((await f.checkpoints.verify(first.id)).id, first.id);
+    assert.deepEqual(await readdir(join(f.directory, 'checkpoints')), [first.id]);
   } finally { await f.close(); }
 });
 

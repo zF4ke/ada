@@ -11,8 +11,8 @@ import { Persistence } from '../apps/server/src/persistence.ts';
 import { screenObservationRequest } from '../apps/server/src/work/screen-target.ts';
 
 test('Ada observation derives executable identity internally and rejects arbitrary targets', () => {
-  assert.deepEqual(screenObservationRequest('C:/Ada'), { action: 'observe', target: 'foreground' });
-  assert.deepEqual(screenObservationRequest('C:/Ada', 'ada'), { action: 'observe', target: 'ada', expectedExecutable: join('C:/Ada', 'app', 'Ada.exe') });
+  assert.deepEqual(screenObservationRequest('C:/Ada'), { action: 'observe', target: 'foreground', mode: 'passive' });
+  assert.deepEqual(screenObservationRequest('C:/Ada', 'ada'), { action: 'observe', target: 'ada', mode: 'passive', expectedExecutable: join('C:/Ada', 'app', 'Ada.exe') });
   for (const target of ['C:/other/App.exe', 'other', {}, null]) assert.throws(() => screenObservationRequest('C:/Ada', target), /foreground window/);
 });
 
@@ -60,13 +60,13 @@ test('scroll and key use observed foreground metadata, consume identity, and sto
   const signal = new AbortController().signal;
   const execute = (name: string, args: Record<string, unknown>) => tools.execute(persistence, directory, 'fixture', randomUUID(), name, args, signal, async () => true);
   const observe = async (target?: 'foreground' | 'ada') => {
-    const capture = await execute('screen_observe', target ? { target } : {});
+    const capture = await execute('screen_observe', target ? { target, mode: 'interactive' } : { mode: 'interactive' });
     assert.ok(capture.value && typeof capture.value === 'object' && 'observation' in capture.value);
     return capture.value.observation;
   };
   try {
     const id = await observe('ada');
-    assert.deepEqual(processes.requests[0], { action: 'observe', target: 'ada', expectedExecutable: join(directory, 'app', 'Ada.exe') });
+    assert.deepEqual(processes.requests[0], { action: 'observe', target: 'ada', mode: 'interactive', expectedExecutable: join(directory, 'app', 'Ada.exe') });
     await assert.rejects(execute('screen_act', { observation: id, action: 'key', key: 'Alt+F4' }), /available key/);
     const scrolled = await execute('screen_act', { observation: id, action: 'scroll', x: 10, y: 20, deltaY: 3 });
     assert.equal(scrolled.outcome, 'succeeded');
@@ -76,7 +76,7 @@ test('scroll and key use observed foreground metadata, consume identity, and sto
     assert.equal(observation.window, 'fake');
     await assert.rejects(execute('screen_act', { observation: id, action: 'key', key: 'Escape' }), /Observe/);
     const next = await observe();
-    assert.deepEqual(processes.requests.at(-1), { action: 'observe', target: 'foreground' });
+    assert.deepEqual(processes.requests.at(-1), { action: 'observe', target: 'foreground', mode: 'interactive' });
     assert.equal((await execute('screen_act', { observation: next, action: 'key', key: 'Escape' })).outcome, 'succeeded');
     const inventory = await execute('screen_windows', {});
     assert.ok(inventory.value && typeof inventory.value === 'object' && 'windows' in inventory.value && Array.isArray(inventory.value.windows));

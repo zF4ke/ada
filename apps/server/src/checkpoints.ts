@@ -2,7 +2,7 @@ import { currentStorageSchema, minimumCheckpointStorageSchema } from '../../../p
 import Database from 'better-sqlite3';
 import * as vector from 'sqlite-vec';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, readdir, rename, rm, statfs } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { Persistence } from './persistence.ts';
 import { KnowledgeAssets } from './knowledge/assets.ts';
@@ -11,6 +11,7 @@ import type { Checkpoint, CheckpointEntry, CheckpointFile as FileIdentity } from
 import type { BuildIdentity } from '../../../packages/protocol/src/recovery.ts';
 import { buildIdentity } from './build-identity.ts';
 import type { ModelConfiguration } from '../../../packages/protocol/src/models.ts';
+import { checkpointDatabaseBytes, checkpointRemovalCandidates, checkpointRetentionPolicy, protectedCheckpoints, type CheckpointRetentionPolicy, type RetentionPoint } from './checkpoint-retention.ts';
 const identity = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const noSignal = new AbortController().signal;
 
@@ -55,7 +56,8 @@ function databaseContents(path: string) {
 export class Checkpoints {
   private readonly root: string;
   private busy = false;
-  constructor(dataDirectory: string, private readonly persistence: Pick<Persistence, 'backup' | 'knowledge'>, private readonly build: string | BuildIdentity = buildIdentity) {
+  constructor(dataDirectory: string, private readonly persistence: Pick<Persistence, 'backup' | 'knowledge'>, private readonly build: string | BuildIdentity = buildIdentity,
+    private readonly retention: CheckpointRetentionPolicy = checkpointRetentionPolicy) {
     this.root = resolve(dataDirectory, 'checkpoints');
   }
   private async directory() {
@@ -63,6 +65,12 @@ export class Checkpoints {
     if ((await lstat(this.root)).isSymbolicLink()) throw new Error('Checkpoint storage cannot be a link.');
   }
   async whenIdle() { while (this.busy) await delay(10); }
+  async retain() {
+    if (this.busy) return;
+    this.busy = true;
+    try { await this.directory(); await this.prune(); }
+    finally { this.busy = false; }
+  }
   async modelConfiguration(id: string, validateHistory: (database: string) => Promise<unknown>) {
     return this.withVerified(id, async path => {
       const database = join(path, 'ada.sqlite'); await validateHistory(database);
@@ -92,6 +100,9 @@ export class Checkpoints {
       try { await lstat(join(this.root, id)); exists = true; }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
       if (exists) return this.verify(id, signal);
+      // Free eligible old copies before allocating another full SQLite snapshot.
+      await this.prune(undefined, true, signal);
+      await this.requireSpace();
       await mkdir(staging); created = true;
       const path = join(staging, 'ada.sqlite');
       await this.persistence.backup(path);
@@ -204,18 +215,74 @@ export class Checkpoints {
       } else await rm(path, { force: true });
     } finally { this.busy = false; }
   }
-  private async prune(newestId: string) {
-    // Publish and verify the replacement before considering removal. Invalid points
-    // remain visible for diagnosis and never count toward the three usable copies.
-    const points = await this.list();
-    if (!points.some(point => point.id === newestId && point.checkpoint)) throw new Error('The replacement checkpoint is not usable.');
-    const unpinned = points.filter(point => !point.pinned && point.checkpoint);
-    const keep = new Set([newestId, ...unpinned.filter(point => point.id !== newestId).slice(0, 2).map(point => point.id)]);
-    for (const point of unpinned) {
-      if (keep.has(point.id)) continue;
-      const path = resolve(this.root, point.id);
-      if (!identity.test(point.id) || dirname(path) !== this.root || (await lstat(path)).isSymbolicLink()) throw new Error('Invalid checkpoint removal path.');
-      await rm(path, { recursive: true });
+  private async retentionPoints(): Promise<RetentionPoint[]> {
+    const points: RetentionPoint[] = [];
+    for (const id of await readdir(this.root)) {
+      if (!identity.test(id)) continue;
+      const path = join(this.root, id);
+      try {
+        if ((await lstat(path)).isSymbolicLink() || (await lstat(join(path, 'assets'))).isSymbolicLink()) continue;
+        const manifestPath = join(path, 'manifest.json'); await regularFile(manifestPath);
+        if ((await lstat(manifestPath)).size > 16_000_000) continue;
+        const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Checkpoint;
+        if (manifest.id !== id || manifest.version !== 1 || !Number.isFinite(Date.parse(manifest.createdAt)) || !Array.isArray(manifest.assets)) continue;
+        await regularFile(join(path, 'ada.sqlite'));
+        const databaseBytes = (await lstat(join(path, 'ada.sqlite'))).size;
+        if (databaseBytes !== manifest.database?.bytes) continue;
+        let bytes = databaseBytes;
+        for (const asset of manifest.assets) {
+          if (!/^[a-f0-9]{64}$/.test(asset.hash)) throw new Error('Invalid checkpoint asset identity.');
+          const file = join(path, 'assets', asset.hash); await regularFile(file);
+          const size = (await lstat(file)).size;
+          if (size !== asset.bytes) throw new Error('Invalid checkpoint asset size.');
+          bytes += size;
+        }
+        points.push({ id, createdAt: manifest.createdAt, bytes, pinned: await this.pinned(id) });
+      } catch (error) {
+        // Missing manually removed copies and incomplete points are not usable retention candidates.
+        if (error instanceof Error && error.message === 'storage_unavailable') throw error;
+      }
+    }
+    return points.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+  private async requireSpace() {
+    const database = join(dirname(this.root), 'ada.sqlite');
+    await regularFile(database);
+    const bytes = checkpointDatabaseBytes(database);
+    const points = await this.retentionPoints();
+    const previous = points[0];
+    let previousAssets = 0;
+    if (previous) {
+      const manifest = JSON.parse(await readFile(join(this.root, previous.id, 'manifest.json'), 'utf8')) as Checkpoint;
+      previousAssets = manifest.assets.reduce((sum, asset) => sum + asset.bytes, 0);
+    }
+    const space = await statfs(this.root);
+    if (space.bavail * space.bsize < bytes + previousAssets + this.retention.minimumFreeBytes) throw new Error('Not enough disk space for a checkpoint and the storage reserve. Remove older recovery copies or free disk space before retrying.');
+  }
+  private async prune(newestId?: string, reserveNew = false, signal = noSignal) {
+    let points = await this.retentionPoints();
+    if (newestId && !points.some(point => point.id === newestId)) throw new Error('The replacement checkpoint is not usable.');
+    const protectedIds = await protectedCheckpoints(dirname(this.root));
+    const removals = checkpointRemovalCandidates(points, protectedIds, this.retention, reserveNew, newestId);
+    if (!removals.length) return;
+    // Verify one kept fallback, not every multi-gigabyte database. A fresh point
+    // already passed complete verification before publication in this invocation.
+    if (!newestId) {
+      let fallback = false;
+      for (const point of points.filter(point => !removals.includes(point.id)).sort((a, b) => a.bytes - b.bytes)) {
+        try { await this.verify(point.id, signal); fallback = true; break; }
+        catch { signal.throwIfAborted(); }
+      }
+      if (!fallback) return;
+    }
+    for (const id of removals) {
+      signal.throwIfAborted();
+      const path = resolve(this.root, id);
+      if (!identity.test(id) || dirname(path) !== this.root) throw new Error('Invalid checkpoint removal path.');
+      try {
+        if ((await lstat(path)).isSymbolicLink()) throw new Error('Checkpoint removal cannot follow a link.');
+        await rm(path, { recursive: true });
+      } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     }
   }
 }

@@ -16,6 +16,7 @@ import { readTaskGuidance } from './task-guidance-store.ts';
 import { readTaskThread } from './task-thread.ts';
 import { readThreadEvidence } from './task-thread-evidence.ts';
 import { taskClock } from './task-clock.ts';
+import { compactTaskTransition } from './journal-compaction.ts';
 import { liveProcessEffect, liveProcessEffectSql } from './process-effect.ts';
 import { projectTaskProgress, taskProgressPolicy, type ProgressAttempt } from './task-progress.ts';
 import { registeredDeferredTools, resolveToolDiscovery } from './tool-catalog.ts';
@@ -71,7 +72,7 @@ export class WorkStore {
   private requireTask(id: string) { return this.task(id) ?? conflict('Unknown task.'); }
   private record(task: Task, kind: string) {
     const event = this.db.prepare('INSERT INTO task_transition(event_id,task_id,revision,kind,value,committed_at) VALUES(?,?,?,?,?,?)')
-      .run(randomUUID(), task.id, task.revision, kind, JSON.stringify(task), task.updatedAt);
+      .run(randomUUID(), task.id, task.revision, kind, JSON.stringify(compactTaskTransition(task, kind)), task.updatedAt);
     this.db.prepare("INSERT INTO client_event(event_id,conversation_id,task_event_sequence,kind,committed_at) VALUES(?,'main',?,'task.changed',?)")
       .run(randomUUID(), event.lastInsertRowid, task.updatedAt);
     this.db.prepare("INSERT INTO pending_delivery(delivery_id,event_sequence,destination) VALUES(?,?,'desktop')").run(randomUUID(), event.lastInsertRowid);
@@ -307,17 +308,36 @@ export class WorkStore {
     if (!artifact) return conflict('The child did not deliver this artifact revision.');
     return artifact;
   }
+  validateOwnerCoordination(peers: { taskId: string; revision: number }[]) {
+    for (const peer of peers) {
+      const task = this.requireTask(peer.taskId);
+      if (task.parentId || task.purpose !== 'owner' || task.intent !== 'run' || terminal(task) ||
+        this.db.prepare('SELECT 1 FROM erased_task WHERE task_id=?').get(task.id)) conflict('The coordination target is not active owner root work.');
+      if (peer.revision > task.revision) conflict('The coordination target revision was not observed.');
+      this.rebaseProgress(task.id, peer.revision);
+    }
+  }
   private relatedOwnerRoots(parent: Task) {
     if (parent.parentId || parent.purpose !== 'owner') return [];
-    // Only owner-established root goals authorize this connection. A child goal,
-    // retained source, peer message or autonomous review cannot widen its family.
+    // Links come from committed current-owner interpretations or explicit root
+    // goal references. Child goals and peer messages cannot widen their family.
+    const linked = new Set((this.db.prepare(`SELECT CASE WHEN origin.task_id=? THEN json_extract(peer.value,'$.taskId') ELSE origin.task_id END AS id
+        FROM interpretation_consequence c JOIN interpretation_attempt a ON a.attempt_id=c.attempt_id
+          JOIN task origin ON origin.task_id=c.task_id
+          JOIN json_each(c.value,'$.coordinateWith') peer
+          JOIN knowledge_revision source ON source.revision_id=c.source_revision_id
+        WHERE a.status='committed' AND json_extract(c.value,'$.kind')='start'
+          AND origin.parent_task_id IS NULL AND origin.purpose='owner' AND origin.source_command_id=a.command_id
+          AND NOT EXISTS(SELECT 1 FROM erased_task e WHERE e.task_id=origin.task_id)
+          AND NOT EXISTS(SELECT 1 FROM knowledge_erasure e WHERE e.record_id=source.record_id)
+          AND (origin.task_id=? OR json_extract(peer.value,'$.taskId')=?)`).all(parent.id, parent.id, parent.id) as { id: string }[]).map(row => row.id));
     const references = (goal: string) => new Set((goal.match(/\b[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\b/gi) ?? []).map(id => id.toLowerCase()));
     const selected = references(parent.goal);
     return (this.db.prepare(`SELECT task_id AS id FROM task WHERE parent_task_id IS NULL AND purpose='owner' AND task_id<>?
-      AND (instr(lower(goal),lower(?))>0 OR instr(lower(?),lower(task_id))>0)
+      AND intent<>'stop' AND (instr(lower(goal),lower(?))>0 OR instr(lower(?),lower(task_id))>0 OR task_id IN (SELECT value FROM json_each(?)))
       AND NOT EXISTS(SELECT 1 FROM erased_task e WHERE e.task_id=task.task_id)
-      ORDER BY created_at DESC,task_id DESC LIMIT 20`).all(parent.id, parent.id, parent.goal) as { id: string }[]).map(row => this.requireTask(row.id))
-      .filter(task => selected.has(task.id.toLowerCase()) || references(task.goal).has(parent.id.toLowerCase()));
+      ORDER BY created_at DESC,task_id DESC LIMIT 20`).all(parent.id, parent.id, parent.goal, JSON.stringify([...linked])) as { id: string }[]).map(row => this.requireTask(row.id))
+      .filter(task => linked.has(task.id) || selected.has(task.id.toLowerCase()) || references(task.goal).has(parent.id.toLowerCase()));
   }
   coordination(taskId: string, after = 0, includeTasks = true) {
     if (!Number.isSafeInteger(after) || after < 0) invalid('Invalid coordination cursor.');

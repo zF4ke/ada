@@ -41,6 +41,26 @@ Specialized tools load through `discover_tools`. Skill metadata loads before its
 
 Large results retain exact task-history references. Test the recovery read after compaction rather than checking only that a summary exists.
 
+Explicitly recovered evidence has a bounded working set of four bodies and 16 KiB. Context-only knowledge, coordination and runtime reads do not immediately age it out. Eight subsequent work groups can expire it. Older bodies retain exact retrieval identities, and omitted failed results keep a short diagnostic.
+
+Related owner tasks can link through structured `coordinateWith` references when created. Links validate task identity and revision and support messages in either direction. A link grants no execution or resumption authority.
+
+## Compact an older task journal
+
+Use this only for an installation affected by repeated working-context snapshots in task events. New events already use the compact format. Stop both Ada Desktop and Ada Server first. Keep enough free space for a full working copy plus the compact output.
+
+```powershell
+node scripts/compact-task-journal.mjs --data-dir "$env:LOCALAPPDATA\Ada" --apply
+```
+
+The command works on a copy, preserves original owner answers and verifies table contents, history cursors, integrity and foreign keys before replacing the database. It retains `ada.sqlite.before-journal-compaction` until you restart Ada and verify it works. Then reclaim that original copy with:
+
+```powershell
+node scripts/compact-task-journal.mjs --data-dir "$env:LOCALAPPDATA\Ada" --finalize
+```
+
+If interrupted, inspect `journal-compaction.json` and the retained original before restarting. Do not run in-place `VACUUM`: it can renumber implicit rowids used by history cursors. Ada's compact export verifies those mappings explicitly.
+
 ## Set up artifact builders
 
 ```powershell

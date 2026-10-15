@@ -39,7 +39,7 @@ export class ConversationInterpreter extends EventEmitter {
   private suspended = false;
   private retryPause?: AbortController;
   private activity = new InterpretationProgress();
-  constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly work: Pick<WorkCoordinator, 'refresh'> & Partial<Pick<WorkCoordinator, 'yieldToConversation'>>,
+  constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly work: Pick<WorkCoordinator, 'refresh'> & Partial<Pick<WorkCoordinator, 'yieldToConversation' | 'ownerInputCommitted'>>,
     private readonly retrieval?: Pick<SemanticIndex, 'query'>, private readonly sharedScreen?: Pick<import('../work/shared-screen.ts').SharedScreen, 'state' | 'observe'>,
     private readonly retryDelay = connectionRetryDelay) { super(); }
   kick() {
@@ -135,7 +135,10 @@ export class ConversationInterpreter extends EventEmitter {
       const commit = result.tools.find(tool => tool.name === 'interpret_input');
       if (commit) {
         if (result.tools.length !== 1) { await this.correct(job, { kind: 'mixed-interpretation-and-retrieval', instruction: 'Gather context first, then return interpret_input alone. No consequence was applied.' }, result); return; }
-        try { await this.persistence.interpretation('commit', job.commandId, job.attemptId!, commit.arguments.consequences, commit.arguments.knowledge); }
+        try {
+          const committed = await this.persistence.interpretation('commit', job.commandId, job.attemptId!, commit.arguments.consequences, commit.arguments.knowledge);
+          this.work.ownerInputCommitted?.(committed.consequences);
+        }
         catch (error) {
           if (error instanceof Error && error.message === 'invalid_input' && await this.correct(job,
             interpretationValidationDiagnostic(error, job.content, commit.arguments), result)) return;

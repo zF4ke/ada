@@ -92,4 +92,11 @@ internal static partial class AdaScreen
         if (GetForegroundWindow() != selected) throw new InvalidOperationException("The selected window lost foreground focus before capture.");
         return selected;
     }
+    static bool SelectionRequiresFocus(string mode, bool foreground)
+    {
+        CheckObservationMode(mode);
+        if (foreground) return false;
+        if (mode == "interactive") return true;
+        throw new InvalidOperationException("The selected window is not foreground. Live verification is deferred; use isolated background checks and report the remaining limitation.");
+    }
 }

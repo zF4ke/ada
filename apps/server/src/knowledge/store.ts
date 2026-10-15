@@ -17,6 +17,18 @@ const validId = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{8}(-
 const conflict = (message: string): never => { throw new CommandError('conflict', message); };
 const invalid = (message: string): never => { throw new CommandError('invalid_input', message); };
 const exactRoles = new Set(['derived_from', 'supports', 'challenges', 'supersedes', 'choice', 'outcome', 'feedback']);
+function passiveArtifactSource(source: SourceContent) {
+  if (source.origin === 'observation') return true;
+  if (source.origin !== 'import') return false;
+  const taskId = source.external?.namespace.match(/^ada\/(?:image|asset)-import\/([a-f0-9-]+)$/)?.[1];
+  if (!validId(taskId)) return false;
+  try {
+    const value = JSON.parse(source.text);
+    return value?.taskId === taskId && typeof value.path === 'string' && /^[a-f0-9]{64}$/.test(value.hash) &&
+      Number.isSafeInteger(value.bytes) && value.bytes > 0 && /^image\/(?:png|jpeg|webp|gif)$/.test(value.mediaType) &&
+      source.external?.id === `${value.path}/${value.hash}`;
+  } catch { return false; }
+}
 export type SourceCapture = { id: string; causeId: string; source: SourceContent; baseRevisionId?: string };
 
 /** Owns canonical knowledge, evidence checks, revision conflicts, and change obligations. */
@@ -333,11 +345,10 @@ export class KnowledgeStore {
         VALUES(?,?,?,?,?,?,?,'current',?,?)`).run(revisionId, recordId, (this.statements.prepare('SELECT coalesce(max(revision_number),0)+1 AS n FROM knowledge_revision WHERE record_id=?').get(recordId) as { n: number }).n, previous?.revisionId ?? null, sequence, this.payload(text, 'text/plain'), origin, now, JSON.stringify(metadata));
       this.statements.prepare('UPDATE knowledge_record SET current_revision_id=? WHERE record_id=?').run(revisionId, recordId);
       if (source.external && !identity) this.statements.prepare('INSERT INTO source_identity VALUES(?,?,?)').run(source.external.namespace, source.external.id, recordId);
-      // Fresh observations are passive evidence, often produced by another
-      // task's browser/tool. Retain and index them without cancelling every
-      // activation. Revisions, owner/import material and interpretations still
-      // create dispatch-review obligations; selected evidence is checked again.
-      this.publish(sequence, recordId, revisionId, source.origin !== 'owner', source.origin !== 'observation' || Boolean(previous));
+      // Fresh observations and tool image provenance are passive evidence.
+      // Retain them without cancelling every parallel activation. Revisions,
+      // owner requests, ordinary imports and interpretations still need review.
+      this.publish(sequence, recordId, revisionId, source.origin !== 'owner', !passiveArtifactSource(source) || Boolean(previous));
       return [this.inspect(recordId)!];
     })[0]!;
   }
@@ -405,7 +416,14 @@ export class KnowledgeStore {
           SELECT target_revision_id FROM knowledge_link WHERE owner_revision_id=? AND role='derived_from'
           UNION SELECT l.target_revision_id FROM knowledge_link l JOIN ancestors a ON l.owner_revision_id=a.id WHERE l.role='derived_from'
         ) SELECT 1 FROM ancestors WHERE id=?`).get(change.revisionId, change.revisionId)) invalid('Derived evidence cannot be circular.');
-        this.publish(sequence, change.recordId, change.revisionId, false);
+        // Fresh image evidence stays discoverable without making every parallel
+        // task review another tool's artifact. Corrections still invalidate it.
+        const passiveImage = change.baseRevisionId === null && change.content.kind === 'asset' && change.content.mediaType.startsWith('image/') &&
+          change.links.length > 0 && change.links.every(link => {
+            const source = link.role === 'derived_from' && this.inspect(link.recordId, link.revisionId);
+            return source && source.content.kind === 'source' && passiveArtifactSource(source.content);
+          });
+        this.publish(sequence, change.recordId, change.revisionId, false, !passiveImage);
       }
       // The command receipt is inserted by receipt() after this callback. Its deferred
       // foreign key lets review decisions and that receipt commit together.

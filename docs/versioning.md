@@ -12,6 +12,8 @@ Ada uses `major.minor.patch`. The number describes the change; the verification 
 
 Searchable dismissed-task history and stable toolbar actions are **0.9.2**, a patch within the existing task and conversation views. A docs-only edit would not require a release.
 
+Storage retention, compact task events, recovered evidence, peer-task links and non-disruptive verification are **0.9.3** repairs to existing behavior. Existing journals use an explicit, verified offline compaction procedure; new events use the compact format immediately.
+
 During 0.x, a minor release may change an unstable contract. Explain the change and provide a migration or recovery path. Preserve retained data and explicit Stop or deletion state.
 
 ## When 1.0 is justified

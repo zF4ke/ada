@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { productPreviewFixture } from './product-preview-fixture.mjs';
 import { requireDesktopEntry } from './desktop-preflight.mjs';
+import { backgroundDesktop } from './background-desktop.mjs';
 
 await requireDesktopEntry();
 const directory = await mkdtemp(join(tmpdir(), 'Ada markdown settings ')), fixture = productPreviewFixture();
@@ -46,8 +47,9 @@ let desktop;
 const until = async check => { const deadline = Date.now() + 15_000; while (!await check()) { assert.ok(Date.now() < deadline, 'Expected desktop state.'); await new Promise(done => setTimeout(done, 25)); } };
 try {
   const packaged = process.env.ADA_PACKAGE_DIR;
-  desktop = await electron.launch({ executablePath: resolve(packaged ? join(packaged, 'Ada.exe') : 'node_modules/electron/dist/electron.exe'), args: packaged ? [] : [resolve('dist/desktop/main.cjs')], env });
+  desktop = await electron.launch({ executablePath: resolve(packaged ? join(packaged, 'Ada.exe') : 'node_modules/electron/dist/electron.exe'), args: [...packaged ? [] : [resolve('dist/desktop/main.cjs')], '--background', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows'], env });
   await desktop.firstWindow(); await until(() => desktop.windows().some(page => page.url() === 'ada://app/index.html'));
+  await backgroundDesktop(desktop);
   const page = desktop.windows().find(page => page.url() === 'ada://app/index.html');
   await until(() => page.evaluate(async () => (await window.ada.state()).connection === 'connected'));
   const rail = desktop.windows().find(page => page.url().endsWith('?navigation'));
@@ -218,12 +220,13 @@ try {
   await page.getByRole('button', { name: 'Show conversation', exact: true }).click();
   await rail.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('tab', { name: 'General', exact: true }).click();
   await autoHide.check(); await until(async () => !await autoHide.isDisabled());
-  await desktop.evaluate(({ BrowserWindow }) => { const view = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html'); view.show(); view.focus(); view.blur(); });
+  await desktop.evaluate(({ BrowserWindow }) => { const view = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html'); view.showInactive(); view.emit('blur'); });
   await until(() => desktop.evaluate(({ BrowserWindow }) => !BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html').isVisible()));
   await page.evaluate(async () => { await window.ada.setAutoHide(false); await window.ada.setOpenExpanded(true); });
   await desktop.close(); desktop = undefined;
-  desktop = await electron.launch({ executablePath: resolve(packaged ? join(packaged, 'Ada.exe') : 'node_modules/electron/dist/electron.exe'), args: packaged ? [] : [resolve('dist/desktop/main.cjs')], env });
+  desktop = await electron.launch({ executablePath: resolve(packaged ? join(packaged, 'Ada.exe') : 'node_modules/electron/dist/electron.exe'), args: [...packaged ? [] : [resolve('dist/desktop/main.cjs')], '--background', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows'], env });
   await desktop.firstWindow(); await until(() => desktop.windows().some(page => page.url() === 'ada://app/index.html'));
+  await backgroundDesktop(desktop);
   const reopened = desktop.windows().find(page => page.url() === 'ada://app/index.html');
   await until(() => reopened.evaluate(async () => (await window.ada.state()).connection === 'connected'));
   assert.equal(await reopened.evaluate(async () => (await window.ada.state()).local.autoHide), false);

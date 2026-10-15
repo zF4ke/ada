@@ -79,3 +79,17 @@ Open \textbf{Recovery} to create or inspect a checkpoint. It includes a consiste
 Restoration previews the change and preserves newer independent input, Stop intent and deletion markers. Model settings have a separate restore operation. A memory restore does not silently change provider access.
 
 A checkpoint is a local recovery point. It is not an encrypted off-site backup and cannot undo another application's external action.
+
+\manualpage{Keep local storage small}{Automatic recovery copies and candidate builds need bounded retention.}
+\sub{Why checkpoints appear}
+Ada creates a checkpoint before adopting its own code changes, even if you never create one yourself. Each includes a consistent database and referenced managed files.
+
+Automatic retention targets one unpinned checkpoint within 1 GiB. A usable fallback can exceed that budget. Explicit pins and recovery points still needed by a runtime or engine update stay protected. Ada checks disk capacity before copying and removes eligible old copies first. After a runtime switch settles, it rechecks retention.
+\sub{What happens to workspaces}
+Ada checks obsolete candidate workspaces every two minutes. Finished candidates normally become eligible after two minutes, or thirty seconds when less than 16 GiB is free. For unfinished work it retains the newest candidate and protects active drafts, operations, evaluations and runtime references.
+
+Unused generated dependency and build folders can be removed separately. Source commits, evaluation evidence and uncommitted source remain available. Unrelated running tasks do not prevent cleanup of idle workspaces.
+\sub{What stays in the database}
+The current task retains its working context. The operation journal retains original requests and results. Task events keep compact state and owner answers instead of another full context on every update.
+
+Older affected installations can reclaim duplicate event payloads with the offline journal compaction procedure in the \href{https://github.com/zF4ke/ada/blob/master/docs/guide/development.md}{development guide}. It verifies canonical records and history cursors before replacement. Never delete the live database to make space.

@@ -8,7 +8,7 @@ export type Consequence = Evidence & (
   { kind: 'note' | 'tentative'; meaning: string } |
   { kind: 'reply'; text: string; view?: InteractiveDocument } |
   { kind: 'clarify'; text: string } |
-  { kind: 'start'; goal: string } |
+  { kind: 'start'; goal: string; coordinateWith?: { taskId: string; revision: number }[] } |
   { kind: 'schedule'; spec: ScheduleSpec } |
   { kind: 'schedule-control'; scheduleId: string; revision: number; action: 'pause' | 'resume' | 'cancel' | 'edit'; spec?: ScheduleSpec } |
   { kind: 'steer'; taskId: string; revision: number; goal: string } |
@@ -36,7 +36,7 @@ export function parseConsequences(raw: unknown, source: string): Consequence[] {
     if (!Number.isSafeInteger(span.start) || !Number.isSafeInteger(span.end) || span.start < 0 || span.end <= span.start || span.end > source.length || source.slice(span.start, span.end) !== span.quote) return invalid();
     const base = ['kind', 'span'];
     const fields: Record<string, string[]> = {
-      note: ['meaning'], tentative: ['meaning'], reply: ['text', 'view'], clarify: ['text'], start: ['goal'],
+      note: ['meaning'], tentative: ['meaning'], reply: ['text', 'view'], clarify: ['text'], start: ['goal', 'coordinateWith'],
       schedule: ['spec'], 'schedule-control': ['scheduleId', 'revision', 'action', 'spec'],
       steer: ['taskId', 'revision', 'goal'], stop: ['taskId', 'revision'], pause: ['taskId', 'revision'], resume: ['taskId', 'revision'],
       hold: ['taskId', 'revision', 'question'], resolve: ['taskId', 'sourceCommandId', 'resolution'],
@@ -44,6 +44,14 @@ export function parseConsequences(raw: unknown, source: string): Consequence[] {
     const allowed = typeof value.kind === 'string' && Object.hasOwn(fields, value.kind) ? fields[value.kind] : undefined;
     if (!allowed || Object.keys(value).some(key => ![...base, ...allowed].includes(key)) || Object.keys(span).some(key => !['start', 'end', 'quote'].includes(key))) return invalid();
     for (const key of allowed) {
+      if (key === 'coordinateWith') {
+        if (value.coordinateWith !== undefined && (!Array.isArray(value.coordinateWith) || value.coordinateWith.length > 20 ||
+          value.coordinateWith.some((peer: unknown) => !peer || typeof peer !== 'object' ||
+            Object.keys(peer).some(field => !['taskId', 'revision'].includes(field)) ||
+            !uuid((peer as { taskId?: unknown }).taskId) || !Number.isSafeInteger((peer as { revision?: unknown }).revision) || (peer as { revision: number }).revision < 1) ||
+          new Set(value.coordinateWith.map((peer: { taskId: string }) => peer.taskId.toLowerCase())).size !== value.coordinateWith.length)) return invalid();
+        continue;
+      }
       if (key === 'view') {
         if (value.view !== undefined) {
           try { value.view = parseInteractiveDocument(value.view); }

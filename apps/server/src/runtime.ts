@@ -11,6 +11,7 @@ import { ScreenTools } from './work/screen.ts';
 import { SharedScreen } from './work/shared-screen.ts';
 import { MemoryReviewScheduler } from './knowledge/review-scheduler.ts';
 import { ScheduleScheduler } from './scheduling/scheduler.ts';
+import { storageFailureCode } from './storage-failure.ts';
 
 export async function startRuntime(persistence: Persistence, dataDirectory: string, checkpoints: Checkpoints, changed: () => void, suspended = false, sharedScreen = new SharedScreen(), probe = false) {
   const models = new ModelService(persistence, dataDirectory);
@@ -18,6 +19,7 @@ export async function startRuntime(persistence: Persistence, dataDirectory: stri
   let reviews: MemoryReviewScheduler | undefined;
   let schedules: ScheduleScheduler | undefined;
   let followThrough: ConversationFollowThrough | undefined;
+  let taskFailure: { component: 'tasks'; code: string } | undefined;
   async function close() {
     const failures: unknown[] = [];
     // Stop producers before their shared model service, even if one cleanup fails.
@@ -35,6 +37,7 @@ export async function startRuntime(persistence: Persistence, dataDirectory: stri
     if (suspended || probe) await followThrough.suspend();
     indexing = new SemanticIndex(persistence, models); if (suspended) await indexing.suspend(); await indexing.initialize();
     work = new WorkCoordinator(persistence, models, new LocalTools(dataDirectory, undefined, undefined, new ScreenTools(undefined, undefined, sharedScreen), checkpoints), undefined, undefined, indexing, new ImageInspector(persistence, dataDirectory, models));
+    work.on('fault', error => { taskFailure ??= { component: 'tasks', code: storageFailureCode(error) ?? 'task_scheduler_failed' }; changed(); });
     work.on('change', () => { changed(); followThrough!.kick(); }); if (suspended) await work.suspend(); await work.initialize();
     models.on('configuration', () => {
       void work!.followSelectedReviewModel().catch(() => { /* The coordinator records and emits its storage fault. */ });
@@ -47,6 +50,7 @@ export async function startRuntime(persistence: Persistence, dataDirectory: stri
     schedules = new ScheduleScheduler(() => probe ? Promise.resolve([]) : persistence.schedules('fire'), async () => { await work!.refresh(); changed(); });
     if (!suspended) schedules.start();
     return { models, indexing, work, interpreter, followThrough, reviews, schedules, close,
+      health() { return { failed: Boolean(taskFailure), componentFailures: taskFailure ? [taskFailure] : [] }; },
       async suspend() { await Promise.all([reviews!.suspend(), schedules!.suspend()]); await Promise.all([followThrough!.suspend(), interpreter!.suspend(), work!.suspend(), indexing!.suspend()]); },
       resume() { indexing!.resumeScheduling(); work!.resumeScheduling(); interpreter!.resumeScheduling(); if (!probe) followThrough!.resumeScheduling(); reviews!.resume(); schedules!.resume(); },
     };

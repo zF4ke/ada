@@ -135,6 +135,67 @@ test('idle maintenance receives completed tasks and authorizes only released com
   } finally { await f.close(); }
 });
 
+test('maintenance can clean a completed task while unrelated inference remains active', async () => {
+  let release!: () => void, entered = false, inspected = false;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const f = await fixture(async request => {
+    if (request.messages.some(message => message.role === 'user' && message.content === 'Keep unrelated inference active.')) { entered = true; await gate; }
+    return response(request, [proposal('finish_task', { summary: 'Finished', files: [], evidence: [] })]);
+  });
+  const active = start('Keep unrelated inference active.');
+  try {
+    f.tools.cleanupChanges = async (tasks, authorize) => {
+      const completed = tasks.find(task => task.status === 'completed');
+      if (completed && entered) {
+        assert.equal(await authorize(completed.id), true);
+        assert.equal(await authorize(active.taskId), false);
+        inspected = true;
+      }
+      return { removed: [], skipped: [], errors: [] };
+    };
+    await f.work.command(active); await until(async () => entered);
+    await f.work.command(start('Complete independently.')); await until(async () => inspected);
+    assert.equal((await f.persistence.work('task', active.taskId))?.status, 'running');
+  } finally { release(); await f.close(); }
+});
+
+test('maintenance leases only its task and owner resume revokes removal authorization', async () => {
+  let release!: () => void, entered = false, held = false, leasedInvocations = 0;
+  let recheck!: () => Promise<boolean>;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const leasedGoal = 'Run after cleanup releases its lease.', leased = start(leasedGoal);
+  const f = await fixture(async request => {
+    const offer = (JSON.parse(request.messages.at(-1)!.content as string) as { knowledge?: { knowledgeOffer?: KnowledgeOffer } }).knowledge?.knowledgeOffer;
+    if (offer) return response(request, [proposal('select_knowledge', { offerId: offer.id, selections: [],
+      exclusions: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, reason: 'Unrelated fixture outcomes.' })),
+      reviews: offer.changes.map(change => ({ sequence: change.sequence, disposition: 'irrelevant', reason: 'Unrelated fixture outcomes.' })), gaps: [] })]);
+    if (request.messages.some(message => message.role === 'user' && message.content === leasedGoal)) leasedInvocations++;
+    return response(request, [proposal('finish_task', { summary: 'Finished', files: [], evidence: [] })]);
+  });
+  try {
+    await f.persistence.work('apply', leased);
+    const ready = (await f.persistence.work('task', leased.taskId))!;
+    await f.persistence.work('apply', { kind: 'pause', taskId: ready.id, revision: ready.revision, commandId: randomUUID() });
+    f.tools.cleanupChanges = async (_tasks, authorize) => {
+      if (!held) {
+        held = true;
+        assert.equal(await authorize(leased.taskId), true);
+        recheck = () => authorize(leased.taskId); entered = true; await gate;
+      }
+      return { removed: [], skipped: [], errors: [] };
+    };
+    const other = start('Complete while maintenance holds a different task.');
+    await f.work.command(other); await until(async () => entered);
+    const paused = (await f.persistence.work('task', leased.taskId))!;
+    await f.work.command({ kind: 'resume', taskId: paused.id, revision: paused.revision, commandId: randomUUID() });
+    const independent = start('Complete independently of the held task.'); await f.work.command(independent);
+    await until(async () => (await f.persistence.work('task', independent.taskId))?.status === 'completed');
+    assert.equal(leasedInvocations, 0); assert.equal(await recheck(), false);
+    release(); await until(async () => (await f.persistence.work('task', leased.taskId))?.status === 'completed');
+    assert.ok(leasedInvocations > 0);
+  } finally { release(); await f.close(); }
+});
+
 for (const boundary of ['suspend', 'close'] as const) test(`${boundary} waits for idle cleanup to release its persistence use`, async () => {
   const f = await fixture(async request => response(request, []));
   let release!: () => void;
@@ -417,7 +478,7 @@ test('browser owner handoff waits without model polling and only resumes with cu
       const task = await f.persistence.work('task', command.taskId);
       throw new Error(`${String(error)}; calls=${calls}; status=${task?.status}; reason=${task?.waitReason}`);
     });
-    assert.equal(calls, 4); assert.deepEqual(f.faults, []);
+    assert.equal(calls, 3, 'The task consumes its own browser observation without an unrelated knowledge review.'); assert.deepEqual(f.faults, []);
     await assert.rejects(f.work.showBrowser(command.taskId), /not waiting/);
   } finally { await f.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
 });

@@ -2,16 +2,26 @@ import { createHash } from 'node:crypto';
 import type { ChatMessage } from '../models/request.ts';
 import type { CodexProposalRequest } from './proposal.ts';
 
+function effectiveKnowledge(value: unknown) {
+  if (!value || typeof value !== 'object') return;
+  const knowledge = value as { activation?: { id?: string; decision?: { selections?: { recordId: string; revisionId: string }[]; reviews?: { sequence: number; disposition: string; reason: string }[] }; evidence?: { recordId: string; revisionId: string }[] }; knowledgeOffer?: { id?: string } };
+  if (!knowledge.activation) return knowledge.knowledgeOffer ? { offer: knowledge.knowledgeOffer.id } : undefined;
+  const activation = knowledge.activation;
+  if (!activation.decision?.selections) return { activation: activation.id };
+  const references = (items: { recordId: string; revisionId: string }[] | undefined) => [...new Set((items ?? []).map(item => `${item.recordId}:${item.revisionId}`))].sort();
+  return { selected: references(activation.decision.selections), evidence: references(activation.evidence),
+    reviews: activation.decision?.reviews?.filter(review => review.disposition !== 'irrelevant') };
+}
+
 export function codexContinuityKey(request: CodexProposalRequest) {
   let context: Record<string, unknown> = {};
   const last = request.messages.at(-1);
   if (last?.role === 'user' && typeof last.content === 'string') try { context = JSON.parse(last.content); } catch {}
-  const knowledge = context.knowledge as { activation?: { id?: string; decision?: { offerId?: string } }; knowledgeOffer?: { id?: string } } | undefined;
   return createHash('sha256').update(JSON.stringify({ model: request.model, effort: request.effort, tools: request.tools,
     toolChoice: request.toolChoice, instructions: request.messages.filter(message => message.role === 'system'),
     goal: request.messages.find(message => message.role === 'user')?.content,
     images: request.messages.flatMap(message => Array.isArray(message.content) ? message.content.filter(part => part.type === 'image_url').map(part => createHash('sha256').update(JSON.stringify(part)).digest('hex')) : []),
-    knowledge: knowledge?.activation?.id ?? knowledge?.activation?.decision?.offerId ?? knowledge?.knowledgeOffer?.id })).digest('hex');
+    knowledge: effectiveKnowledge(context.knowledge) })).digest('hex');
 }
 
 export function additionalTaskMessages(request: CodexProposalRequest) {

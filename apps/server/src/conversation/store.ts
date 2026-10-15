@@ -255,6 +255,7 @@ export class InterpretationStore {
         // Natural controls may span execution progress, but cannot override newer owner intent.
         const revision = 'revision' in item && 'taskId' in item ? this.work.rebaseProgress(item.taskId, item.revision) : undefined;
         if (item.kind === 'start') {
+          this.work.validateOwnerCoordination(item.coordinateWith ?? []);
           taskId = randomUUID();
           this.work.apply({ kind: 'start', commandId: randomUUID(), taskId, sourceCommandId: commandId, goal: item.goal, model: job.request.model });
         } else if (item.kind === 'schedule') {

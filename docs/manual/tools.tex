@@ -102,6 +102,8 @@ Sharing collects changed frames across the session and skips near-duplicates. Wh
 \sub{Native computer work}
 For requested work, Ada can list windows, select an exact identity and take a fresh screenshot. Optional accessibility data supplies control names and bounds when available.
 
+Observation is passive by default. It leaves your foreground app and pointer alone. Background targets and checks that need your input are deferred while you work. Ordinary implementation checks use isolated fixtures. Explicit interactive observation remains available for computer work you request.
+
 Native input covers typing, scrolling, shortcuts, movement, dragging and mouse clicks. Each action checks and consumes its observation, then releases held input. A click-through aqua border marks the target monitor during input. It leaves focus unchanged and closes afterward.
 \ask{Find the document window, capture it and inspect the layout. Make the requested change, then observe it again to verify the effect.}
 \sub{When Windows refuses}

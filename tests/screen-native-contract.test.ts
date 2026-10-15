@@ -4,6 +4,29 @@ import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { screenModifiers, screenNavigationKeys } from '../apps/server/src/work/screen-keys.ts';
 
+test('native passive target selection never requests activation, including a background second-monitor window', () => {
+  const script = `
+$ErrorActionPreference = 'Stop'
+$type = [Reflection.Assembly]::LoadFrom([Console]::In.ReadToEnd()).GetType('AdaScreen', $true)
+$method = $type.GetMethod('SelectionRequiresFocus', [Reflection.BindingFlags]'Static,NonPublic')
+$results = @()
+foreach ($case in @(@('passive',$true),@('passive',$false),@('interactive',$true),@('interactive',$false),@('invalid',$false))) {
+  try { $results += @{focusRequested=$method.Invoke($null,[object[]]@($case[0],$case[1]));deferred=$false} }
+  catch { $results += @{focusRequested=$false;deferred=$true} }
+}
+$results | ConvertTo-Json -Compress
+`;
+  const result = JSON.parse(execFileSync(join(process.env.SystemRoot!, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
+      input: resolve('dist/server/AdaScreen.exe'), encoding: 'utf8', windowsHide: true, timeout: 10000,
+    }));
+  assert.deepEqual(result, [
+    { focusRequested: false, deferred: false }, { focusRequested: false, deferred: true },
+    { focusRequested: false, deferred: false }, { focusRequested: true, deferred: false },
+    { focusRequested: false, deferred: true },
+  ]);
+});
+
 test('native key codes and chord release order match the offered schema without sending input', () => {
   const script = `
 $ErrorActionPreference = 'Stop'

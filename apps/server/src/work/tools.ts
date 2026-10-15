@@ -244,6 +244,7 @@ export class LocalTools {
   async screenOperation(persistence: Persistence, taskId: string, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>) {
     return this.screen.execute(persistence, this.directory, taskId, attemptId, name, args, signal, authorize);
   }
+  screenOwnerResponse(taskId: string) { this.screen.ownerResponded(taskId); }
   async browser(persistence: Persistence, taskId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>) {
     return this.browsers.execute(taskId, name, args, signal, authorize, async (observation, screenshot) => {
       const asset = await new KnowledgeAssets(this.directory, persistence).stage(screenshot);

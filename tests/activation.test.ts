@@ -21,6 +21,48 @@ function select(offer: KnowledgeOffer): KnowledgeDecision {
     exclusions: [], reviews: offer.changes.map(change => ({ sequence: change.sequence, disposition: 'irrelevant', reason: 'The fixture establishes that this change is unrelated.' })), gaps: [] };
 }
 
+test('fresh screenshot provenance and its derived asset do not interrupt unrelated concurrent tasks', async t => {
+  for (const origin of ['observation', 'import'] as const) await t.test(origin, async () => {
+    const f = await fixture();
+    try {
+      const first = start(f.store), second = start(f.store);
+      const activations = [first, second].map(claim => f.store.context.accept(claim.taskId, select(f.store.context.offer(claim.taskId, claim.revision))));
+      const producer = randomUUID(), path = 'candidate/chat.png', hash = 'a'.repeat(64);
+      f.store.knowledge.registerAsset({ hash, bytes: 42, path: 'fixture/chat.png' });
+      const original = f.store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin,
+        text: origin === 'import' ? JSON.stringify({ taskId: producer, path, hash, bytes: 42, mediaType: 'image/png' }) : 'Foreground-window capture metadata.',
+        external: { namespace: origin === 'import' ? `ada/image-import/${producer}` : `ada/screen/${producer}`, id: origin === 'import' ? `${path}/${hash}` : randomUUID() } } });
+      const image = f.store.knowledge.commit({ id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+        content: { kind: 'asset', name: path, mediaType: 'image/png', hash, bytes: 42, purpose: 'Inspect another task candidate.' },
+        links: [{ role: 'derived_from', recordId: original.recordId, revisionId: original.revisionId }] }] })[0]!;
+      for (const [index, claim] of [first, second].entries()) {
+        assert.doesNotThrow(() => f.store.context.assert(claim.taskId, activations[index]!.id), 'Passive screenshot source and asset cannot force unrelated relevance review.');
+        assert.equal(f.store.context.offer(claim.taskId, claim.revision).changes.length, 0);
+      }
+      assert.equal(f.store.knowledge.inspect(image.recordId)?.revisionId, image.revisionId, 'Passive evidence remains retained.');
+    } finally { await f.close(); }
+  });
+});
+
+test('passive image correction and ordinary source imports still require task review', async () => {
+  const f = await fixture();
+  try {
+    const original = f.store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'observation', text: 'Capture provenance.' } });
+    const hash = 'b'.repeat(64); f.store.knowledge.registerAsset({ hash, bytes: 42, path: 'fixture/capture.png' });
+    const content = { kind: 'asset' as const, name: 'capture.png', mediaType: 'image/png', hash, bytes: 42, purpose: 'Original capture.' };
+    const links = [{ role: 'derived_from' as const, recordId: original.recordId, revisionId: original.revisionId }];
+    const image = f.store.knowledge.commit({ id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null, content, links }] })[0]!;
+    const claim = start(f.store);
+    const activation = f.store.context.accept(claim.taskId, select(f.store.context.offer(claim.taskId, claim.revision, { text: 'capture', directIds: [image.recordId] })));
+    f.store.knowledge.commit({ id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: image.recordId, revisionId: randomUUID(), baseRevisionId: image.revisionId,
+      content: { ...content, purpose: 'Corrected capture attribution.' }, links }] });
+    assert.throws(() => f.store.context.assert(claim.taskId, activation.id), /relevance review|changed/);
+    const reviewed = f.store.context.accept(claim.taskId, select(f.store.context.offer(claim.taskId, claim.revision)));
+    f.store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import', text: 'The report now uses corrected totals.' } });
+    assert.throws(() => f.store.context.assert(claim.taskId, reviewed.id), /relevance review/);
+  } finally { await f.close(); }
+});
+
 test('new raw observations remain retrievable without interrupting other task dispatch', async () => {
   const f = await fixture();
   try {

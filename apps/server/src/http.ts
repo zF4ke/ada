@@ -141,7 +141,9 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       const historyResult = await threadHistoryRoute(threadHistory, request.method, url, read);
       if (historyResult) { answer(response, historyResult.status, historyResult.body); return; }
       if (request.method === 'GET' && url.pathname === '/v1/health') {
-        answer(response, 200, { version: 1, instanceId, runtime, maintenance: Boolean(maintenance), runtimeFailed, features: ['models', 'tasks', 'interpretation'] });
+        const components = services.health();
+        answer(response, 200, { version: 1, instanceId, runtime, maintenance: Boolean(maintenance), runtimeFailed: runtimeFailed || components.failed,
+          componentFailures: components.componentFailures, features: ['models', 'tasks', 'interpretation'] });
       } else if (request.method === 'POST' && url.pathname === '/v1/shutdown') {
         // Owner-confirmed local shutdown for version updates. Authenticated like every
         // other route; explicit confirmation only, no parameters. Works during maintenance
@@ -547,7 +549,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       return await maintenance as Awaited<ReturnType<Checkpoints['create']>>;
     },
     async cancelRuntimeSwitch() { if (switchingRuntime) await services.close(); },
-    resumeRuntime() { switchingRuntime = false; maintenance = undefined; services.resume(); },
+    resumeRuntime() { switchingRuntime = false; maintenance = undefined; services.resume(); void checkpoints.retain().catch(() => { /* Retention retries on the next checkpoint or settled runtime. */ }); },
     async close() {
       closing = true;
       await devicesReady?.catch(() => undefined);
