@@ -555,7 +555,7 @@ try {
   modelState.catalog.push({ id: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', observedAt: new Date().toISOString(), modalities: ['text'], endpoints: [], intelligence: { value: 33.7 } });
   console.log('Refresh available models');
   await page.getByLabel('Message', { exact: true }).focus();
-  await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
+  await page.getByRole('dialog', { name: 'Models and Settings' }).waitFor({ state: 'hidden' });
   await page.locator('.model-trigger').click();
   await page.getByRole('button', { name: 'Test selected model', exact: true }).waitFor();
   assert.equal(await page.locator('.model-option[data-model="openrouter/free"] .model-score').innerText(), 'Unscored', 'A dynamic router has no fixed model intelligence score');
@@ -582,6 +582,7 @@ try {
   assert.ok(accountingPolls >= 3, 'Terminal text does not stop polling while accounting is pending');
   await page.getByRole('tab', { name: 'Settings', exact: true }).click();
   console.log('Open indexing settings');
+  await page.getByRole('tab', { name: 'Memory', exact: true }).click();
   await page.getByRole('button', { name: /^Memory search/ }).click();
   await page.getByText('Indexed 4 of 10 passages.', { exact: true }).waitFor();
   assert.equal(await page.getByRole('combobox', { name: 'Dimensions', exact: true }).count(), 0, 'Technical search settings stay out of the basic view');
@@ -609,7 +610,7 @@ try {
   await dimensions.click();
   await page.keyboard.press('Escape');
   await page.getByRole('listbox').waitFor({ state: 'hidden' });
-  assert.equal(await page.getByRole('dialog', { name: 'Model settings' }).count(), 1, 'Escape closes the dropdown before its parent');
+  assert.equal(await page.getByRole('dialog', { name: 'Models and Settings' }).count(), 1, 'Escape closes the dropdown before its parent');
   await dimensions.click();
   await page.getByRole('option', { name: '1536', exact: true }).click();
   console.log('Retry indexing');
@@ -740,10 +741,11 @@ try {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.getByLabel('Message', { exact: true }).fill('Keep this draft through panel changes.');
   await page.locator('.model-trigger').click();
-  await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
+  await page.getByRole('dialog', { name: 'Models and Settings' }).waitFor();
   await page.waitForTimeout(50);
   assert.equal(await page.locator('.model-panel').evaluate(panel => getComputedStyle(panel).transform), 'none', 'Reduced motion skips panel translation');
   await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Memory', exact: true }).click();
   await page.getByRole('button', { name: /^Memory search/ }).click();
   await page.getByRole('button', { name: 'Advanced search settings', exact: true }).click();
   await desktop.evaluate(({ BrowserWindow }) => {
@@ -761,20 +763,21 @@ try {
   await audit(page, 'settings-narrow');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
+  await page.getByRole('dialog', { name: 'Models and Settings' }).waitFor({ state: 'hidden' });
   assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');
   const cliModel = 'opencode/muse-spark-1.3-contributor-free';
   modelState.catalog.push({ id: cliModel, name: 'Muse Spark 1.3 via CLI', observedAt: new Date().toISOString(), modalities: ['text'], intelligence: null,
     endpoints: [{ provider: 'opencodecli', name: 'opencode CLI', price: { input: 0, output: 0, baseFree: true, other: {} }, parameters: [], contextLength: 0 }] });
   modelState.zenPolicy = { revision: 'a'.repeat(64), text: 'Fixture terms: prompts and replies may be used for model training.', source: 'fixture', observedAt: new Date().toISOString() };
   await page.locator('.model-trigger').click();
-  await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
+  await page.getByRole('dialog', { name: 'Models and Settings' }).waitFor();
   await page.getByRole('tab', { name: 'Models', exact: true }).click();
   await page.getByRole('button', { name: 'Refresh model information', exact: true }).click();
   await page.getByRole('radio', { name: /Free via CLI/ }).locator('.model-price-input').filter({ hasText: '$0' }).waitFor();
   await page.getByRole('radio', { name: /Free via CLI/ }).click();
   await page.locator('#model-tab-settings').click();
   const openCodeConnection = page.getByRole('region', { name: 'OpenCode connection', exact: true });
+  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
   await page.getByLabel('Zen API key').fill('fixture-zen-key');
   assert.equal(await openCodeConnection.getByRole('button', { name: 'Connect', exact: true }).isDisabled(), true);
   await page.getByRole('checkbox', { name: 'Allow Meta to train on prompts and replies' }).check();
@@ -794,7 +797,7 @@ try {
   modelState.connections.codex = true;
   modelState.codex = { available: true, usedPercent: 18 };
   await page.keyboard.press('Escape');
-  await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
+  await page.getByRole('dialog', { name: 'Models and Settings' }).waitFor({ state: 'hidden' });
   await page.locator('.model-trigger').click();
   await page.getByRole('button', { name: 'Refresh model information', exact: true }).click();
   await page.locator('#model-tab-models').click();
@@ -938,7 +941,7 @@ try {
   await rail.getByRole('button', { name: 'Costs', exact: true }).click();
   await page.getByRole('heading', { name: 'Costs', exact: true }).waitFor();
   await page.getByText('Total recorded', { exact: true }).waitFor();
-  await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
+  await page.getByRole('dialog', { name: 'Models and Settings' }).waitFor({ state: 'hidden' });
   assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Keep this draft through panel changes.');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.equal(await page.locator('.costs-models li').count(), 3);
@@ -1129,11 +1132,11 @@ try {
   await page.getByRole('heading', { name: 'Devices', exact: true }).waitFor();
   assert.equal(await page.locator('.devices-content').getByLabel('Serper API key', { exact: true }).count(), 0, 'Devices has one provider settings destination instead of duplicate credentials');
   await page.getByRole('button', { name: 'Open model settings', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
+  await page.getByRole('dialog', { name: 'Models and Settings' }).waitFor();
   assert.equal(await page.getByRole('tab', { name: 'Settings', exact: true }).getAttribute('aria-selected'), 'true');
   await page.getByLabel('Serper API key', { exact: true }).waitFor();
   await page.keyboard.press('Escape');
-  await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
+  await page.getByRole('dialog', { name: 'Models and Settings' }).waitFor({ state: 'hidden' });
   await waitForStableViewport(page);
   await page.screenshot({ path: 'tmp/desktop/devices.png' });
   await audit(page, 'devices');
@@ -1152,9 +1155,9 @@ try {
       const before = Date.now(), draft = `Keep this draft through repeated motion. Café 日本語 ${cycle}`;
       await page.getByLabel('Message', { exact: true }).fill(draft);
       await page.locator('.model-trigger').evaluate(button => button.click());
-      await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
+      await page.getByRole('dialog', { name: 'Models and Settings' }).waitFor();
       await page.getByLabel('Message', { exact: true }).focus();
-      await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
+      await page.getByRole('dialog', { name: 'Models and Settings' }).waitFor({ state: 'hidden' });
       const observed = await page.getByLabel('Message', { exact: true }).evaluate(field => ({ value: field.value, focused: document.activeElement === field,
         nodes: document.querySelectorAll('*').length, overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth }));
       if (observed.value !== draft || !observed.focused || observed.overflow) failures.push({ cycle, observed });

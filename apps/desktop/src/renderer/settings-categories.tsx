@@ -1,7 +1,7 @@
 import { Icon, type IconName } from './design-system/components.tsx';
 export const settingsCategories = ['connectors', 'models', 'memory', 'general', 'sound'] as const;
 export type SettingsCategory = typeof settingsCategories[number];
-const names: Record<SettingsCategory, string> = { connectors: 'Connectors', models: 'Local models', memory: 'Memory', general: 'General', sound: 'Sound' };
+const names: Record<SettingsCategory, string> = { connectors: 'Connections', models: 'Local models', memory: 'Memory', general: 'General', sound: 'Sound' };
 const icons: Record<SettingsCategory, IconName> = { connectors: 'connections', models: 'model', memory: 'spark', general: 'settings', sound: 'alert' };
 export function SettingsCategories({ category, change }: { category: SettingsCategory; change(category: SettingsCategory): void }) {
   return <div className="settings-categories" role="tablist" aria-label="Settings categories" onKeyDown={event => {

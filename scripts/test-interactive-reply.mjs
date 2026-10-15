@@ -84,7 +84,7 @@ try {
   await page.waitForTimeout(400); assert.equal(submissions, 1);
   await page.locator('.model-trigger').click();
   await page.getByRole('tab', { name: 'Settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'Connectors', exact: true }).click();
+  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
   await page.getByRole('button', { name: 'Configure images and voice', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Images and voice', exact: true });
   await editor.getByLabel('Enable images and voice').check();
