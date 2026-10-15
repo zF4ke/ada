@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import type { ScreenShare, FrameRequest, SharedFrame } from '../../../../packages/protocol/src/screen-sharing.ts';
+import { screenHistoryFrameAllowance, screenHistoryPolicy, type ScreenShare, type FrameRequest, type SharedFrame } from '../../../../packages/protocol/src/screen-sharing.ts';
 
 /** Ephemeral capture rendezvous. No stream frames or permissions survive a restart. */
 export class SharedScreen {
@@ -45,7 +45,7 @@ export class SharedScreen {
     signal.throwIfAborted();
     const share = this.state();
     if (!share) throw new Error('No screen is shared. Ask the owner to choose a screen or window in Ada.');
-    const request = { id: randomUUID(), shareId: share.id, requestedAt: new Date(this.now()).toISOString(), ...(includeHistory ? { includeHistory: true } : {}) };
+    const request = { id: randomUUID(), shareId: share.id, requestedAt: new Date(this.now()).toISOString(), ...(includeHistory ? { includeHistory: true, historyFrames: screenHistoryFrameAllowance(this.now() - Date.parse(share.startedAt)) } : {}) };
     const frame = await new Promise<SharedFrame>((resolve, reject) => {
       const cleanup = () => { clearTimeout(timer); signal.removeEventListener('abort', abort); this.pending.delete(request.id); };
       const abort = () => { cleanup(); reject(signal.reason); };
@@ -65,8 +65,8 @@ export class SharedScreen {
       !Number.isInteger(frame.width) || !Number.isInteger(frame.height) || frame.width < 1 || frame.height < 1 || frame.width > 8192 || frame.height > 8192 ||
       typeof frame.jpeg !== 'string' || frame.jpeg.length > 12_000_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(frame.jpeg)) throw new Error('Invalid or stale screen frame.');
     const history = frame.history ?? [];
-    if (!Array.isArray(history) || history.length > 3 || history.length && !entry.request.includeHistory) throw new Error('Invalid screen history.');
-    let previous = Math.max(Date.parse(this.share!.startedAt), this.now() - 60000) - 1;
+    if (!Array.isArray(history) || history.length > (entry.request.historyFrames ?? screenHistoryPolicy.maximumSamples) || history.length && !entry.request.includeHistory) throw new Error('Invalid screen history.');
+    let previous = Date.parse(this.share!.startedAt) - 1;
     for (const prior of history) {
       const at = Date.parse(prior.presentedAt), encodedAt = Date.parse(prior.encodedAt);
       if (!Number.isFinite(at) || at <= previous || at >= presented || !Number.isFinite(encodedAt) || encodedAt < at || encodedAt > this.now() + 1000 ||

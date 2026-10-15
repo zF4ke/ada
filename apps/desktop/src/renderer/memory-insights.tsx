@@ -1,3 +1,5 @@
+import { AnimatePresence } from 'motion/react';
+import { DismissibleItem } from './design-system/dismissible-item.tsx';
 import { useEffect, useRef, useState } from 'react';
 import type { MemoryInsightPage } from '../../../../packages/protocol/src/memory-insights.ts';
 import { Icon, IconButton, InlineNotice } from './design-system/components.tsx';
@@ -44,13 +46,13 @@ export function useMemoryInsights(ready: boolean, connectionEpoch: number) {
 export function MemoryInsights({ insights, onInspect }: { insights: ReturnType<typeof useMemoryInsights>; onInspect(reference: { recordId: string; revisionId: string }): void }) {
   const { page, after, setAfter, error, dismissing, dismiss } = insights;
   return <>
-    {page.items.map(insight => <li className="ada-response memory-insight" key={insight.id} data-insight-id={insight.id}>
+    <AnimatePresence initial={false}>{page.items.map(insight => <DismissibleItem className="ada-response memory-insight" key={insight.id} data-insight-id={insight.id}>
       <span className="response-author">Ada</span><p>{insight.text}</p>
       <div className="message-actions">
         {insight.evidence.map((reference, index) => <button className="text-button" key={reference.recordId} onClick={() => onInspect(reference)}><Icon name="document" />{insight.evidence.length === 1 ? 'Evidence' : `Evidence ${index + 1}`}</button>)}
         <IconButton icon="archive" label="Dismiss insight" disabled={dismissing} onClick={() => void dismiss([insight.id])} />
       </div>
-    </li>)}
+    </DismissibleItem>)}</AnimatePresence>
     {(after > 0 || page.nextCursor !== null) && <li className="history-actions">
       {after > 0 && <button className="text-button" onClick={() => setAfter(0)}>First insights</button>}
       {page.nextCursor !== null && <button className="text-button" onClick={() => setAfter(page.nextCursor!)}>More insights</button>}

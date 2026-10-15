@@ -41,7 +41,7 @@ export function attachPresentation(view: BrowserWindow) {
       position = target; velocity = 0; applyHeight(target); timer = undefined; windowSizing(view, false); return;
     }
     applyHeight(position);
-    timer = setTimeout(step, frameInterval());
+    timer = setTimeout(step, Math.max(0, frameInterval() - (performance.now() - now)));
   };
   const fit = (height: number, reducedMotion: boolean, revision?: string) => {
     if (!Number.isFinite(height) || typeof reducedMotion !== 'boolean') throw new Error('Invalid window measurement.');
@@ -60,9 +60,10 @@ export function attachPresentation(view: BrowserWindow) {
     if (!timer && Math.abs(view.getBounds().height - target) > .5) { windowSizing(view, true); position = view.getBounds().height; lastFrame = performance.now(); timer = setTimeout(step, 0); }
   };
   attachMaterial(view);
+  view.on('will-move', () => { reader.stop(); cancel(); position = view.getBounds().height; velocity = 0; });
   view.on('will-resize', () => { directResize = true; manualSize = true; cancel(); reader.stop(); velocity = 0; });
   view.on('resized', () => { directResize = false; position = view.getBounds().height; });
   view.on('hide', () => { cancel(); reader.finish(); if (suspended) return; manualSize = false; position = target; velocity = 0; applyHeight(target); });
   view.on('closed', () => { cancel(); reader.stop(); });
-  return { fit, reading: reader.reading, suspend(value: boolean) { suspended = value; cancel(); if (!value) { position = view.getBounds().height; velocity = 0; manualSize = false; contentRevision = undefined; } } };
+  return { fit, expanded: reader.expanded, reading: reader.reading, suspend(value: boolean) { suspended = value; cancel(); if (!value) { position = view.getBounds().height; velocity = 0; manualSize = false; contentRevision = undefined; } } };
 }

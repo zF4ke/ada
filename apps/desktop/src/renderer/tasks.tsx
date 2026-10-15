@@ -1,3 +1,5 @@
+import { AnimatePresence } from 'motion/react';
+import { DismissibleItem } from './design-system/dismissible-item.tsx';
 import { taskQuestion } from '../../../../packages/protocol/src/questions.ts';
 import { useEffect, useState } from 'react';
 import type { Task, TaskControl } from '../../../../packages/protocol/src/work.ts';
@@ -36,7 +38,7 @@ function TaskRow({ task, controls, onTarget, onDismiss, childrenByParent, depth 
     catch { setError('Could not save that control. Try again.'); }
     finally { setBusy(false); }
   }
-  return <li className="task-row" data-status={task.status}>
+  return <DismissibleItem className="task-row" data-status={task.status}>
     <Disclosure onOpenChange={setOpen} title={<><Icon name={complete ? 'check' : task.intent === 'stop' ? 'stop' : 'clock'} />
         <span className="task-title">{task.goal.split('\n')[0]}</span>
         <span className="task-elapsed" title="Active working time">{elapsedLabel}</span><span className="task-status">{pending ? `${pending.command.kind === 'stop' ? 'Stop' : pending.command.kind === 'pause' ? 'Pause' : 'Continue'} pending` : status(task)}</span>
@@ -56,7 +58,7 @@ function TaskRow({ task, controls, onTarget, onDismiss, childrenByParent, depth 
       </div>
       {children.length > 0 && <section className="task-children" aria-label={`Subtasks of ${task.goal.split('\n')[0]}`} data-indent={depth < 2}>
         <div className="task-children-heading"><Icon name="connections" /><span>Subtasks</span><span>{children.filter(child => child.status === 'completed').length} / {children.length}</span></div>
-        <ul className="tasks">{children.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map(child => <TaskRow key={child.id} task={child} controls={controls} onTarget={onTarget} onDismiss={onDismiss} childrenByParent={childrenByParent} depth={depth + 1} />)}</ul>
+        <ul className="tasks"><AnimatePresence initial={false}>{children.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map(child => <TaskRow key={child.id} task={child} controls={controls} onTarget={onTarget} onDismiss={onDismiss} childrenByParent={childrenByParent} depth={depth + 1} />)}</AnimatePresence></ul>
       </section>}
     </Disclosure>
     <div className="task-controls">
@@ -69,12 +71,12 @@ function TaskRow({ task, controls, onTarget, onDismiss, childrenByParent, depth 
     </div>
     {(error || rejected?.error) && <InlineNotice tone="danger">{error ?? rejected?.error}</InlineNotice>}
     {threadOpen && <TaskThread task={task} onClose={() => setThreadOpen(false)} />}
-  </li>;
+  </DismissibleItem>;
 }
 export function Tasks({ tasks, controls, onTarget, onDismiss, dismissedTasks }: { tasks: Task[]; controls: LocalState['controls']; onTarget(id: string): void; onDismiss(id: string): void; dismissedTasks: string[] }) {
   if (!tasks.length) return null;
   const visible = tasks.filter(task => task.purpose !== 'memory-review' && !dismissedTasks.includes(task.id));
   const ids = new Set(visible.map(task => task.id)), childrenByParent = new Map<string, Task[]>();
   for (const task of visible) if (task.parentId && ids.has(task.parentId)) childrenByParent.set(task.parentId, [...childrenByParent.get(task.parentId) ?? [], task]);
-  return <ul className="tasks" aria-label="Tasks">{visible.filter(task => !task.parentId || !ids.has(task.parentId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map(task => <TaskRow key={task.id} task={task} controls={controls} onTarget={onTarget} onDismiss={onDismiss} childrenByParent={childrenByParent} />)}</ul>;
+  return <ul className="tasks" aria-label="Tasks"><AnimatePresence initial={false}>{visible.filter(task => !task.parentId || !ids.has(task.parentId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map(task => <TaskRow key={task.id} task={task} controls={controls} onTarget={onTarget} onDismiss={onDismiss} childrenByParent={childrenByParent} />)}</AnimatePresence></ul>;
 }

@@ -1,3 +1,4 @@
+import { DismissibleItem } from './design-system/dismissible-item.tsx';
 import { AttachmentChips } from './attachments.tsx';
 import { DeliveredFile } from './delivered-files.tsx';
 import { TaskQuestion } from './task-question.tsx';
@@ -53,15 +54,14 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
       const taskId = handling.taskReplies?.find(reply => reply.ordinal === index)?.taskId;
       const task = snapshot.tasks?.find(task => task.id === taskId);
       timeline.push({ sequence: handling.deliveries?.[index]?.sequence ?? (task ? legacySequence(task.updatedAt) : message.sequence + .1), node:
-        <motion.li className="ada-response" key={`reply/${message.commandId}/${index}`} data-task-id={taskId} data-source-command-id={message.commandId} initial={false}>
+        <DismissibleItem className="ada-response" key={`reply/${message.commandId}/${index}`} data-task-id={taskId} data-source-command-id={message.commandId} initial={false}>
           <span className="response-author">Ada</span><Markdown text={item.kind === 'hold' ? item.question : 'text' in item ? item.text : ''} files={taskId ? files.filter(file => file.taskId === taskId) : relatedFiles.length ? relatedFiles : files} />
           {item.kind === 'reply' && item.view && <InteractiveView document={item.view} disabled={history} />}
           {taskId && <small className="task-answer-origin">{task?.goal ?? 'Task answer'}</small>}
           {task?.status === 'completed' && (task.continuation as { result?: { files?: { path: string; hash: string; bytes: number }[] } } | null)?.result?.files?.map(file => <DeliveredFile key={file.path} taskId={task.id} file={file} />)}
-        </motion.li> });
+        </DismissibleItem> });
     });
-    timeline.push({ sequence: message.sequence, node: <motion.li key={message.commandId} data-command-id={message.commandId} className="conversation-turn" initial={false}
-      exit={{ opacity: 0, y: reduced ? 0 : -6, transition: { duration: reduced ? 0 : .18 } }}>
+    timeline.push({ sequence: message.sequence, node: <DismissibleItem key={message.commandId} data-command-id={message.commandId} className="conversation-turn">
       <ol className="turn-messages">
       <MessageRow onDismiss={!history && onDismiss ? () => onDismiss(message.commandId) : undefined} onRestore={history && onRestore ? () => onRestore(message.commandId) : undefined} onInspect={() => onInspect(message.commandId)} metadata={<>
         <span className="sr-only">Saved</span><Icon name="check" />
@@ -78,7 +78,7 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
       {!history && snapshot.tasks?.filter(task => !task.parentId && task.purpose !== 'memory-review' && task.sourceCommandId === message.commandId).map(task => <TaskMessages key={task.id} task={task} />)}
       {!history && handling?.status === 'failed' && <HandlingError id={message.commandId} message={handling.error} />}
       {!history && handling?.stopped && <HandlingError id={message.commandId} stopped />}
-    </ol></motion.li> });
+    </ol></DismissibleItem> });
   });
   const replied = new Set(snapshot.handling?.flatMap(handling => handling.taskReplies?.map(reply => reply.taskId) ?? []));
   for (const task of snapshot.tasks ?? []) {
@@ -86,11 +86,11 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
     if (task.sourceCommandId && dismissed.has(task.sourceCommandId) !== history || !task.sourceCommandId && history) continue;
     const state = task.continuation as { answerDelivery?: { sequence: number; at: string }; result?: { summary?: string; files?: { path: string; hash: string; bytes: number }[] } } | null;
     timeline.push({ sequence: state?.answerDelivery?.sequence ?? legacySequence(task.updatedAt), node:
-      <motion.li className="ada-response task-finish-response" data-task-id={task.id} data-source-command-id={task.sourceCommandId} data-status={task.status} key={`answer/${task.id}`} initial={false}>
+      <DismissibleItem className="ada-response task-finish-response" data-task-id={task.id} data-source-command-id={task.sourceCommandId} data-status={task.status} key={`answer/${task.id}`} initial={false}>
         <div><span className="response-author">Ada</span><small className="task-answer-origin">{task.goal}</small><Markdown text={state?.result?.summary ?? task.waitReason ?? task.goal} files={files.filter(file => file.taskId === task.id)} />
           {task.status === 'completed' && state?.result?.files?.map(file => <DeliveredFile key={file.path} taskId={task.id} file={file} />)}
         </div>
-      </motion.li> });
+      </DismissibleItem> });
   }
   return <AnimatePresence initial={false}>{timeline.sort((a, b) => a.sequence - b.sequence).map(item => item.node)}
     {!history && snapshot.tasks?.filter(task => taskQuestion(task)).map(task =>

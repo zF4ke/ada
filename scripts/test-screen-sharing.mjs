@@ -86,7 +86,15 @@ try {
   assert.equal(await page.evaluate(() => document.querySelector('video').srcObject.getAudioTracks().length), 0);
   const first = await screens.observe(new AbortController().signal);
   assert.equal(first.share.name, 'Ada capture fixture'); assert.ok(first.frame.width > 0);
-  await page.getByRole('img', { name: 'Last image sent to Ada' }).waitFor();
+  const timeline=page.getByRole('slider', { name: 'Screen history', exact: true });
+  await timeline.waitFor();
+  await timeline.hover();
+  await page.locator('.screen-history-preview img').waitFor();
+  await mkdir('tmp/desktop', { recursive: true });
+  await page.screenshot({ path: 'tmp/desktop/screen-sharing-history.png' });
+  assert.ok(await page.locator('.screen-history-ticks i[data-sent=true]').count()>0, 'The timeline marks actually uploaded frames.');
+  await timeline.focus(); await page.keyboard.press('Home');
+  assert.equal(await page.locator('.screen-history-preview img').evaluate(image=>image.complete && image.naturalWidth>0),true);
   assert.equal(await page.locator('.sharing-dot').count(), 1);
   const stopStyle = await page.getByRole('button', { name: 'Stop sharing', exact: true }).evaluate(button => ({ background: getComputedStyle(button).backgroundColor, color: getComputedStyle(button).color }));
   assert.deepEqual(stopStyle, { background: 'rgb(168, 39, 54)', color: 'rgb(255, 255, 255)' });
@@ -128,11 +136,12 @@ try {
   assert.equal(frames, beforeHistory, 'Local history sampling does not upload idle frames');
   const sequence = await screens.observe(new AbortController().signal, true);
   assert.ok(sequence.frame.history?.length >= 2, 'A message receives different unsent scenes before the latest frame');
-  assert.ok(sequence.frame.history.length <= 3);
+  assert.ok(sequence.frame.history.length > 3 && sequence.frame.history.length <= 240, 'History carries more than three meaningful prior scenes.');
   assert.ok(sequence.frame.history.every(frame => Date.parse(frame.presentedAt) < Date.parse(sequence.frame.presentedAt)));
   await new Promise(resolve => setTimeout(resolve, 200));
   const unchanged = await screens.observe(new AbortController().signal, true);
-  assert.equal(unchanged.frame.history?.length ?? 0, 0, 'Acknowledged history is not resent');
+  const sentTimes=new Set(sequence.frame.history.map(frame=>frame.presentedAt));
+  assert.ok((unchanged.frame.history??[]).every(frame=>!sentTimes.has(frame.presentedAt)), 'Acknowledged images are not resent; remaining unsent scenes can follow.');
   assert.ok(unchanged.frame.jpeg.length > 0, 'The latest static frame is always included');
 
   await page.getByRole('button', { name: 'Stop sharing' }).click();

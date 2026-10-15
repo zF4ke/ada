@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { mergeConversationPage, type Snapshot } from '../../../../packages/protocol/src/index.ts';
 import { Conversation } from './conversation.tsx';
+import { SearchInput } from './design-system/search-input.tsx';
 import { Icon } from './design-system/components.tsx';
 
 export function DismissedMessages({ dismissed, revision, epoch, onInspect }: { dismissed: Set<string>; revision: string; epoch: number; onInspect(id: string): void }) {
@@ -30,7 +31,7 @@ export function DismissedMessages({ dismissed, revision, epoch, onInspect }: { d
     finally { if (request.current === version) setBusy(false); }
   }
   return <section className="dismissed-panel dismissed-panel-content" aria-label="Dismissed messages"><h2>Dismissed messages</h2>
-    <label className="dismissed-search"><Icon name="search" /><input type="search" aria-label="Search dismissed messages" placeholder="Search dismissed messages" maxLength={500} value={query} onChange={event => setQuery(event.target.value)} /></label>
+    <div className="dismissed-search"><Icon name="search" /><SearchInput aria-label="Search dismissed messages" placeholder="Search dismissed messages" maxLength={500} value={query} onValueChange={setQuery} /></div>
     {error && <p className="dismissed-empty" role="alert">{error}</p>}
     {busy && !page && <p className="dismissed-empty" role="status">Loading messages…</p>}
     {page && !page.messages.length && <p className="dismissed-empty">{query.trim() ? 'No matching messages.' : 'No dismissed messages.'}</p>}

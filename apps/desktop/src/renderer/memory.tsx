@@ -1,3 +1,4 @@
+import { SearchInput } from './design-system/search-input.tsx';
 import { useEffect, useState } from 'react';
 import { type KnowledgeSummary } from '../../../../packages/protocol/src/knowledge.ts';
 import { Icon, IconButton, InlineNotice, TextButton, type IconName } from './design-system/components.tsx';
@@ -31,7 +32,7 @@ export function Memory({ sequence, ready = true, connectionEpoch = 0 }: { sequen
   function reset() { setPage(0); setPrevious([]); setSelected(undefined); }
   return <section className="memory-browser" aria-label="Memory" aria-busy={!ready || !value && !error}>
     <header><h2>Memory</h2><IconButton icon="refresh" label="Refresh memory" onClick={() => setRefresh(value => value + 1)} /></header>
-    <div className="memory-filters"><label className="memory-search"><span>Search text</span><input type="search" value={query} maxLength={500} placeholder="Search memory…" onChange={event => { setQuery(event.target.value); reset(); }} /></label>
+    <div className="memory-filters"><div className="memory-search"><span>Search text</span><SearchInput aria-label="Search text" value={query} maxLength={500} placeholder="Search memory…" onValueChange={value => { setQuery(value); reset(); }} /></div>
       <SelectField label="Show" icon="grid" value={kind} options={kinds.map(item => ({ ...item, icon: item.value === 'all' ? 'grid' as const : icons[item.value] }))} onChange={value => { setKind(value); reset(); }} /></div>
     {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     {ready && !value && !error && <p className="memory-empty" role="status">Loading memory…</p>}

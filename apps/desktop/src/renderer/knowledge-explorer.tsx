@@ -1,3 +1,4 @@
+import { SearchInput } from './design-system/search-input.tsx';
 import { useEffect, useState } from 'react';
 import type { KnowledgeAbility, KnowledgeGraphPage, KnowledgeSummary } from '../../../../packages/protocol/src/knowledge.ts';
 import { Icon, InlineNotice, TextButton } from './design-system/components.tsx';
@@ -21,8 +22,8 @@ export function KnowledgeExplorer({ sequence, ready = true, connectionEpoch = 0 
   }, [query, kind, after, sequence, ready, connectionEpoch]);
   function reset() { setAfter(0); setPrevious([]); setSelected(undefined); }
   return <section className="knowledge-explorer" aria-label="Connected memory" aria-busy={!ready || !value && !error}>
-    <div className="memory-filters"><label className="memory-search"><span>Search connections</span><input type="search" value={query} maxLength={500} placeholder="Find connected knowledge…"
-      onChange={event => { setQuery(event.target.value); reset(); }} /></label>
+    <div className="memory-filters"><div className="memory-search"><span>Search connections</span><SearchInput aria-label="Search connections" value={query} maxLength={500} placeholder="Find connected knowledge…"
+      onValueChange={value => { setQuery(value); reset(); }} /></div>
       <SelectField label="Show" value={kind} options={kinds} onChange={value => { setKind(value); reset(); }} /></div>
     {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     {ready && !value && !error && <p role="status">Loading connections…</p>}

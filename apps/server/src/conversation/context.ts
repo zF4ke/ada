@@ -84,6 +84,16 @@ export function boundConversationContext<T extends Request>(request: T, window: 
     if (identities.size === 0 && request.messages[cursor]?.role !== 'tool') { groups.push({ indices, calls: message.tool_calls }); i = cursor - 1; }
   }
   const optionalGroups = groups.slice(0, -1), keptGroups = new Set<number>();
+  const screen = object(source.sharedScreenFrame), declaredFrames = Array.isArray(screen?.frames) ? screen.frames : [];
+  const historicalImages = request.messages.flatMap((message, index) => {
+    if (message.role !== 'user' || !Array.isArray(message.content) || message.content.length !== 2 || message.content[0]?.type !== 'text' || message.content[1]?.type !== 'image_url') return [];
+    try {
+      const meta = object(JSON.parse(message.content[0].text));
+      return meta?.latest === false && declaredFrames.some(value => object(value)?.presentedAt === meta.presentedAt && object(value)?.latest === false) ? [{ index, at: meta.presentedAt }] : [];
+    } catch { return []; }
+  });
+  const keptImages = new Set<number>();
+
   const omittedIndices = () => new Set(optionalGroups.flatMap((group, i) => keptGroups.has(i) ? [] : group.indices));
   function render(): T {
     const payload: ObjectValue = { ...source, contextBudget: { ...object(source.contextBudget), projectedFraction: fraction } };
@@ -97,7 +107,14 @@ export function boundConversationContext<T extends Request>(request: T, window: 
         reason: 'Context budget. Original records remain retained; omitted records are not evidence of absence.' });
     }
     const excluded = omittedIndices();
-    if (excluded.size) omissions.push({ field: 'earlierToolTurns', count: optionalGroups.length - keptGroups.size,
+    const omittedImages = historicalImages.filter(image => !keptImages.has(image.index));
+    for (const image of omittedImages) excluded.add(image.index);
+    if (omittedImages.length) {
+      const omittedTimes = new Set(omittedImages.map(image => image.at));
+      payload.sharedScreenFrame = { ...screen, frames: declaredFrames.filter(value => !omittedTimes.has(object(value)?.presentedAt)) };
+      omissions.push({ field: 'screenHistory', count: omittedImages.length, presentedAt: [...omittedTimes], reason: 'Historical images omitted to fit this model context. The current screen is still attached. The original request retains these images.' });
+    }
+    if (optionalGroups.some((_, i) => !keptGroups.has(i))) omissions.push({ field: 'earlierToolTurns', count: optionalGroups.length - keptGroups.size,
       lookups: optionalGroups.filter((_, i) => !keptGroups.has(i)).flatMap(group => group.calls.map(call => ({ id: call.id, name: call.function.name, arguments: call.function.arguments }))),
       reason: 'Complete earlier retrieval turns omitted. Repeat a lookup if its result is still needed. Durable interpretation requests retain the originals.' });
     if (omissions.length) payload.contextOmissions = omissions;
@@ -122,6 +139,21 @@ export function boundConversationContext<T extends Request>(request: T, window: 
     history.selected.add(i); const candidate = render();
     if (bytes(candidate) <= limit) result = candidate;
     else { history.selected.delete(i); break; }
+  }
+  // Add a spread of older screens rather than only the most recent cluster.
+  const ranges = historicalImages.length ? [[0, historicalImages.length - 1]] : [];
+  const imageOrder: number[] = [];
+  while (ranges.length) {
+    const [start, end] = ranges.shift()!;
+    const middle = Math.floor((start! + end!) / 2);
+    imageOrder.push(middle);
+    if (start! < middle) ranges.push([start!, middle - 1]);
+    if (middle < end!) ranges.push([middle + 1, end!]);
+  }
+  for (const ordinal of imageOrder.slice(0, Math.ceil(imageOrder.length * fraction))) {
+    const image = historicalImages[ordinal]!;
+    keptImages.add(image.index); const candidate = render();
+    if (bytes(candidate) <= limit) result = candidate; else keptImages.delete(image.index);
   }
   if (history) for (let i = recentTurns; i < historyMaximum; i++) {
     history.selected.add(i); const candidate = render();

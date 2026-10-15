@@ -2,7 +2,7 @@
 .app-dialog:has(.task-thread)::backdrop { background: transparent; animation: none; }
 .task-thread { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .task-thread-toolbar { display: flex; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
-.task-thread-reader { overflow: auto; min-height: 0; flex: 1; padding-right: var(--space-3); scrollbar-gutter: stable; }
+.task-thread-reader { overflow: auto; min-height: 0; flex: 1; padding-right: var(--space-3); scrollbar-gutter: auto; }
 .task-thread-reader > ol { padding: 0; margin: 0; list-style: none; }
 .task-thread-reader > ol > li { padding: 0; }
 .task-thread-narrative { padding: var(--space-3) 0; }

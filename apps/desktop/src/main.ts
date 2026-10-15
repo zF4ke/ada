@@ -39,11 +39,13 @@ let client: ConversationClient | undefined;
 let localState: LocalStateStore | undefined;
 let quitting = false;
 let readyToQuit = false;
+let prepareOpen: (() => void) | undefined;
 let screenSharing: ReturnType<typeof attachScreenSharing> | undefined;
 const defaultShortcut = 'Control+Shift+Space';
 let shortcut = defaultShortcut;
 
 function show() {
+  if (window && !window.isVisible()) prepareOpen?.();
   if (window?.isMinimized()) window.restore();
   window?.show(); window?.moveTop(); window?.focus();
 }
@@ -83,6 +85,8 @@ async function main() {
   const view = window;
   view.setAlwaysOnTop(Boolean(local.read().keepOpen));
   const presentation = attachPresentation(view);
+  prepareOpen = () => { if (!companion?.active()) presentation.reading(Boolean(local.read().openExpanded), true); };
+  ipcMain.handle('ada:window-expanded', event => { guard(event); return presentation.expanded(); });
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   view.webContents.on('will-navigate', event => event.preventDefault());
   view.on('close', event => { if (!readyToQuit) { event.preventDefault(); if (!quitting) void hide(); } });
@@ -286,6 +290,12 @@ async function main() {
     if (typeof value !== 'boolean') throw new Error('Invalid window setting.');
     await local.change(state => ({ ...state, keepOpen: value }));
     if (!companion?.active()) view.setAlwaysOnTop(value);
+    view.webContents.send('ada:state-change', conversation.state());
+  });
+  ipcMain.handle('ada:open-expanded', async (event, value: boolean) => {
+    guard(event);
+    if (typeof value !== 'boolean') throw new Error('Invalid opening size.');
+    await local.change(state => ({ ...state, openExpanded: value }));
     view.webContents.send('ada:state-change', conversation.state());
   });
   ipcMain.handle('ada:auto-hide', async (event, value: boolean) => {

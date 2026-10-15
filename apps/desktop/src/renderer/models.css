@@ -168,15 +168,16 @@
 .window-settings input { accent-color: var(--text-link); }
 
 .model-panel-content { display: flow-root; }
+#model-panel-settings { --settings-heading-gap: 20px; }
 #model-panel-settings [role=tabpanel] { padding: 0 12px; font-size: var(--text-control-size); }
-#model-panel-settings [role=tabpanel] h3 { margin: 0 0 20px; font: inherit; font-weight: 600; }
+#model-panel-settings [role=tabpanel] h3 { margin: 0 0 var(--settings-heading-gap); font: inherit; font-weight: 600; }
 #model-panel-settings [role=tabpanel] h4 { font: inherit; font-weight: 600; }
 #model-panel-settings .provider-connections { margin: 0; }
 #model-panel-settings .provider-connections > h3 { margin-bottom: 0; }
 #model-panel-settings .provider-heading h4 { margin: 0; }
 #model-panel-settings .local-model-settings { margin: 0; }
 #model-panel-settings .sound-settings { padding: 0; font: inherit; }
-#model-panel-settings .sound-settings h3 { margin-bottom: 4px; }
+#model-panel-settings .sound-settings h3 { margin-bottom: calc(var(--settings-heading-gap) - 16px); }
 #model-panel-settings .window-settings { margin: 0 0 16px; }
 #model-panel-settings .model-shortcut { padding: 16px 0 0; border-top: 1px solid var(--border-divider); }
 #model-panel-settings .model-shortcut > button { margin: 0; }
@@ -187,16 +188,21 @@
 .connection-status { display: inline-flex; align-items: center; gap: 5px; }
 .provider-heading .connection-status .ui-icon { width: 14px; height: 14px; color: var(--text-success); }
 .embedding-settings { display: grid; gap: 12px; }
-#model-panel-settings .embedding-settings h3 { margin-bottom: 4px; }
+#model-panel-settings .embedding-settings h3 { margin-bottom: calc(var(--settings-heading-gap) - 12px); }
 .embedding-settings p { margin: 0; }
 .embedding-advanced, .embedding-problems { margin-top: 8px; padding-top: 20px; border-top: 1px solid var(--border-divider); }
 .embedding-advanced h4, .embedding-problems h4 { margin: 0 0 12px; }
 .embedding-rebuild { display: grid; justify-items: start; gap: 12px; }
 .navigation-shortcut-list { display: grid; gap: 8px; }
 .navigation-shortcut-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; }
-.navigation-shortcut-settings .model-shortcut { margin-top: 16px; }
+.navigation-shortcut-settings { display: grid; justify-items: start; gap: 16px; margin-top: 24px; }
+.navigation-shortcut-settings h4, .navigation-shortcut-settings .setting-detail { margin: 0; }
+.navigation-shortcut-settings .navigation-shortcut-list { width: 100%; }
 #model-panel-settings .model-section-heading h3 { margin: 0; }
 #model-panel-settings .model-section-heading { margin-bottom: 20px; }
 .sound-options { display: grid; grid-template-columns: minmax(0, 240px) auto; justify-content: start; align-items: center; gap: 8px; }
 .sound-options .select-field { gap: 0; }
 .sound-settings output { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
+
+.data-use { display: flex; align-items: center; gap: 8px; }
+.window-settings { display: grid; gap: 12px; }

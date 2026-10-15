@@ -7,6 +7,7 @@ body { margin: 0; }
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; }
+select:enabled, input[type=range]:enabled, input[type=radio]:enabled { cursor: pointer; }
 button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* Windows owns the outer radius, outline and shadow. A second CSS frame leaves
    unpainted crescents between the two curves, especially at scaled DPI. */
@@ -22,8 +23,9 @@ textarea::placeholder { color: var(--text-placeholder); }
 .control-divider { height: var(--icon-size); width: 1px; background: var(--border-divider); }
 .conversation { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow-y: auto; overflow-anchor: none; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
 .conversation[hidden] { display: none; }
-.conversation, .model-panel-scroll, .task-thread-reader, .dismissed-panel, .screen-share-panel, .destination-panel, .knowledge-panel, .share-companion-replies { scrollbar-gutter: stable; }
-[data-scrollbar-pending=true] { scrollbar-color: transparent transparent !important; }
+.conversation, .model-panel-scroll, .task-thread-reader, .dismissed-panel, .screen-share-panel, .destination-panel, .knowledge-panel, .share-companion-replies { scrollbar-gutter: auto; }
+[data-scrollbar-pending=true] { scrollbar-width: none !important; }
+[data-scrollbar-existing=true] { overflow-y: scroll !important; }
 .conversation-content { display: flex; flex: none; flex-direction: column; width: 100%; }
 .messages { display: flex; flex: none; width: 100%; flex-direction: column; list-style: none; margin: 0; padding: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }

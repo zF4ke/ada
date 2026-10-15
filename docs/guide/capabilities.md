@@ -32,9 +32,13 @@ If sign-in needs you, use **Open browser**, complete the interaction and choose 
 
 ## Screensharing versus computer use
 
-Sharing supplies fresh frames when requested. A preparation indicator appears while capture starts. The compact sharing window has a blinking indicator, a red **Stop sharing** button and a preview of the last image sent to Ada. Before the first request it says that no image has been sent.
+Sharing continuously collects changed frames locally while it is active. Near-identical frames are skipped. When memory fills, Ada thins densely sampled intervals while preserving a spread across the sharing session. It keeps up to 240 frames within 32 MB of encoded images, then clears them when sharing stops.
 
-This preview is not continuous model vision. Sharing captures no audio and does not itself ask Ada to act. [The screen-sharing comparison](../research/screen-sharing-live-video-2026-10-15.md) explains the current choice of on-demand images over persistent live inference.
+When you speak, Ada requests the current screen and selects older frames spread across the unsent history. The allowance starts at four and grows by one per ten seconds of sharing, within the 240-frame local history bound and upload budget. The context fitter can reduce those optional images to fit the selected model. It preserves the current image and your exact message. Uploaded frames are marked individually, so unselected history remains available for a later question. Sharing alone makes no model calls or unsolicited replies.
+
+The compact sharing window has preparation feedback, a blinking indicator and a red **Stop sharing** button. Scrub the timeline or hover it to preview a frame. Keyboard arrows and touch work too. Each preview distinguishes locally captured frames from frames uploaded to Ada. An upload marker does not prove the model has finished inspecting that frame.
+
+Sharing captures no audio. [The screen-sharing comparison](../research/screen-sharing-live-video-2026-10-15.md) explains sampled images versus persistent live inference.
 
 For requested computer work, Ada can list windows, select a returned identity and capture a fresh observation. Optional accessibility descriptions provide control names and rectangles when the app exposes them.
 

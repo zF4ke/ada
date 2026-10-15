@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode, Ref } from 'react';
 import './components.css';
 
-export type IconName = 'archive' | 'terminal' | 'edit' | 'image' | 'screen' | 'window' | 'close' | 'send' | 'check' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs' | 'connections' | 'group' | 'checkpoint' | 'pin' | 'trash' | 'alert' | 'spark' | 'grid' | 'server' | 'devices' | 'laptop' | 'copy' | 'plus' | 'settings' | 'minimize' | 'arrow' | 'search';
+export type IconName = 'archive' | 'terminal' | 'edit' | 'image' | 'screen' | 'window' | 'close' | 'send' | 'check' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs' | 'connections' | 'group' | 'checkpoint' | 'pin' | 'trash' | 'alert' | 'spark' | 'grid' | 'server' | 'devices' | 'laptop' | 'copy' | 'plus' | 'settings' | 'expand' | 'contract' | 'minimize' | 'arrow' | 'search';
 const paths: Record<IconName, string> = {
   archive: 'M4 9h16v11H4V9ZM3 4h18v5H3V4ZM9 13h6',
   terminal: 'm4 6 6 6-6 6M13 18h7',
@@ -13,6 +13,8 @@ const paths: Record<IconName, string> = {
   copy: 'M8 8h13v13H8zM16 8V3H3v13h5',
   plus: 'M12 5v14M5 12h14',
   settings: 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8ZM9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1 1-3Z',
+  expand: 'M9 3H3v6m0-6 6 6M15 3h6v6m0-6-6 6M3 15v6h6m-6 0 6-6M21 15v6h-6m6 0-6-6',
+  contract: 'M3 9h6V3M9 9 3 3M15 3v6h6m-6 0 6-6M3 15h6v6m0-6-6 6M15 21v-6h6m-6 0 6 6',
   minimize: 'M5 12h14',
   arrow: 'M4 12h16m-6-6 6 6-6 6',
   image: 'M3 3h18v18H3V3ZM3 16l5-5 4 4 3-3 6 6M9 7h.01',

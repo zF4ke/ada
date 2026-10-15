@@ -98,7 +98,7 @@ Connections have one Settings location, independent of the selected model. Group
 
 View headings use the 14px body scale with weight 600. Settings section headings use 13px with weight 600, including Sound. Use toggles for boolean options. Give provider keys one placeholder and an accessible label; a quiet success tick belongs beside Connected. Keep memory configuration directly visible in its dedicated tab. Closing or switching the panel preserves unsaved drafts in memory, without saving API keys to disk.
 
-Fit short panels to their intrinsic content. During native window motion, retain existing scrollbars and delay newly needed thumbs until settling. Reserve their gutters so content does not shift sideways. Check the actual scrolling parent, including destination panels and knowledge views.
+Fit short panels to their intrinsic content. During native window motion, retain existing scrollbars and delay newly needed thumbs until settling. Reserve space for an existing scrollbar during motion, then release it when content fits. Newly needed scrollbars consume no gutter until motion settles. Check the actual scrolling parent, including destination panels and knowledge views.
 
 Memory details separate the original source from interpretation, revisions and processing. Use one coherent reading flow. Connections show directional evidence links with readable labels; position and node size do not express confidence. Challenges need text or line styling as well as color. Page large neighborhoods and use linked rows at narrow widths. Evidence inspection is optional, not maintenance the owner must perform.
 
@@ -119,3 +119,15 @@ Setup uses real UI text and a crisp vector mark. Center the complete content gro
 Inspect empty, populated, long-text, loading, failed and disabled states. Check narrow and resized windows, keyboard focus, dropdown gutters, hover actions, reduced motion and preserved drafts. Native corners, display scaling and multi-monitor movement require native checks.
 
 Judge the resting screen as well as transitions. A wired control or passing build does not establish a clear composition. Use the [quality standard](../quality.md) and [verification guide](../guide/validation.md), then update the shared rule when owner feedback changes it.
+
+## Current desktop interaction details
+
+Expand sits immediately left of Dismiss in the toolbar. Use matching four-arrow expand and compact icons. General shows the full shortcut list directly and stores Open expanded separately from the current size. Help text clears both adjacent controls by 16px. Section headings clear the first toggle row by 20px in General, Memory and Sound. Toggle rows center their labels and switches.
+
+Search clear controls are real, named buttons with pointer cursors. Clearing restores focus to the search input. Calendar setup uses a bordered action opening a focused configuration form. Successful launcher actions add no permanent confirmation paragraph; failures remain visible.
+
+Messages, replies, task rows and findings dismiss with a 240ms fade and height collapse. Exiting controls become inert. Reduced motion removes the animation. Stop reply aligns with the right toolbar gutter.
+
+Project icons come from declared local build metadata or favicon links, then common asset paths, then the installed executable. Discovery reads bounded files inside the registered source root and executes nothing. PNG, SVG and ICO artwork stays in the desktop catalog, outside model context.
+
+The sharing timeline previews local captures on hover, focus or touch and marks uploaded frames separately. RGB signatures filter near-duplicates before asynchronous JPEG encoding. Sample thinning preserves time coverage across the session. Frame allowance grows with elapsed sharing time; optional image context remains reducible while the fresh screen and owner source stay exact. Native animation scheduling subtracts per-frame processing time and yields to manual window movement.

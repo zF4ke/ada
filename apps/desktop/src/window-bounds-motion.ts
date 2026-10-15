@@ -26,7 +26,7 @@ export function windowBoundsMotion(view: BrowserWindow, frameInterval: () => num
       position[axis] += velocity[axis] * dt;
     }
     if (axes.every(axis => Math.abs(target[axis] - position[axis]) < motion.positionTolerance && Math.abs(velocity[axis]) < motion.velocityTolerance)) { finish(); return; }
-    apply(); timer = setTimeout(step, frameInterval());
+    apply(); timer = setTimeout(step, Math.max(0, frameInterval() - (performance.now() - now)));
   };
   return { stop, finish, move(bounds: Rectangle, reducedMotion: boolean, done?: () => void) {
     target = { ...bounds }; completed = done; active = true;

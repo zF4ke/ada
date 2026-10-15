@@ -18,11 +18,11 @@ export function useResizeScrollbars() {
     const unsubscribe = window.ada.onWindowSizing(value => {
       cancelAnimationFrame(frame); active = value;
       if (value) {
-        for (const element of elements()) if (!previous.get(element)) element.dataset.scrollbarPending = 'true';
+        for (const element of elements()) { if (previous.get(element)) element.dataset.scrollbarExisting = 'true'; else element.dataset.scrollbarPending = 'true'; }
       } else {
         frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => {
           if (active) return;
-          document.querySelectorAll<HTMLElement>('[data-scrollbar-pending]').forEach(element => delete element.dataset.scrollbarPending);
+          document.querySelectorAll<HTMLElement>('[data-scrollbar-pending], [data-scrollbar-existing]').forEach(element => { delete element.dataset.scrollbarPending; delete element.dataset.scrollbarExisting; });
           remember();
         }); });
       }
@@ -30,6 +30,6 @@ export function useResizeScrollbars() {
     const observer = new MutationObserver(refresh);
     observer.observe(document.body, { childList: true, subtree: true });
     window.addEventListener('resize', refresh); remember();
-    return () => { unsubscribe(); observer.disconnect(); window.removeEventListener('resize', refresh); clearTimeout(timer); cancelAnimationFrame(frame); document.querySelectorAll<HTMLElement>('[data-scrollbar-pending]').forEach(element => delete element.dataset.scrollbarPending); };
+    return () => { unsubscribe(); observer.disconnect(); window.removeEventListener('resize', refresh); clearTimeout(timer); cancelAnimationFrame(frame); document.querySelectorAll<HTMLElement>('[data-scrollbar-pending], [data-scrollbar-existing]').forEach(element => { delete element.dataset.scrollbarPending; delete element.dataset.scrollbarExisting; }); };
   }, []);
 }

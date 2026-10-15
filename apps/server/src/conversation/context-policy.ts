@@ -1,4 +1,5 @@
 import type { parseModelRequest } from '../models/request.ts';
+import { imageContextPolicy } from '../models/input-size.ts';
 import { boundConversationContext } from './context.ts';
 import { boundedInterpreterToolResult } from './tool-result.ts';
 import { bootstrapKnowledgeBytes, nextOptionalContextFraction, conversationContextPolicy, interpreterToolResultBytes } from '../models/context-budget.ts';
@@ -30,7 +31,7 @@ export function fitInterpretationContext(request: Request, window: number | unde
     catch (error) { if (error instanceof SyntaxError) return message; throw error; }
   }) };
   return boundConversationContext(request, window, output, { optionalFraction: fraction,
-    preferredInputTokens: conversationContextPolicy.preferredInputTokens });
+    preferredInputTokens: conversationContextPolicy.preferredInputTokens + (Array.isArray(context?.value.sharedScreenFrame?.frames) ? context.value.sharedScreenFrame.frames.length * imageContextPolicy.estimatedTokensPerImage : 0) });
 }
 
 /** Context rejection permits two smaller inference requests, without replaying tools. */

@@ -10,7 +10,7 @@ Ada uses `major.minor.patch`. The number describes the change; the verification 
 | Minor, `0.8.0` | A substantial new capability or a changed workflow or contract | Add a new connector or redesign task execution |
 | Prerelease, `0.8.0-rc.1` | A candidate that still needs release qualification | Exercise a new runtime before marking it latest |
 
-Configurable app-wide shortcuts, searchable dismissed history and the revised desktop workflow make this **0.9.0**. A docs-only edit would not require that bump.
+The desktop interaction and screen-history corrections are **0.9.1**, a patch within the existing conversation, Settings and sharing features. A docs-only edit would not require a release.
 
 During 0.x, a minor release may change an unstable contract. Explain the change and provide a migration or recovery path. Preserve retained data and explicit Stop or deletion state.
 

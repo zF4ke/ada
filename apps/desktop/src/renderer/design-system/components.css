@@ -116,3 +116,11 @@
   .select-option[data-highlighted] { outline: 2px solid Highlight; outline-offset: -2px; }
   .select-option[data-state=checked] { font-weight: 600; }
 }
+
+.search-input { position: relative; display: flex; flex: 1; min-width: 0; }
+.search-input > input[type=search] { width: 100%; padding-right: 36px; }
+.search-input > input::-webkit-search-cancel-button { appearance: none; }
+.search-input > .icon-button { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; min-width: 28px; }
+.search-input > .icon-button:active:enabled { transform: translateY(-50%) scale(.94); }
+
+[data-dismissing=true] { animation: none !important; }

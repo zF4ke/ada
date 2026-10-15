@@ -124,3 +124,19 @@ test('incomplete tool-call sequences stay exact rather than acquiring orphan res
   const result = boundConversationContext({ ...request, messages: [...request.messages, incomplete] }, 32768, 2048);
   assert.deepEqual(result.messages.at(-1), incomplete);
 });
+
+test('optional screen history fits a small context without dropping the current screen or owner source', () => {
+ const frames=Array.from({length:24},(_,n)=>({presentedAt:new Date(100000+n*1000).toISOString(),latest:n===23}));
+ const messages: ChatMessage[]=[{role:'system',content:'Instructions'}, {role:'user',content:JSON.stringify({currentSource:{content:'What did I do while sharing?'},sharedScreenFrame:{status:'attached',frames}})},
+  ...frames.map((frame,index):ChatMessage=>({role:'user',content:[{type:'text',text:JSON.stringify({screenFrame:index+1,...frame})},{type:'image_url',image_url:{url:'data:image/jpeg;base64,/9j/2Q==',detail:'high'}}]}))];
+ const fitted=boundConversationContext({messages},32768,2048);
+ const images=fitted.messages.filter(message=>Array.isArray(message.content));
+ assert.ok(images.length>1 && images.length<24);
+ assert.equal(JSON.parse((images.at(-1)!.content as {text:string}[])[0]!.text).latest,true);
+ const payload=JSON.parse(fitted.messages[1]!.content as string);
+ assert.equal(payload.currentSource.content,'What did I do while sharing?');
+ assert.equal(payload.sharedScreenFrame.frames.length,images.length);
+ assert.ok(payload.contextOmissions.some((item:{field:string})=>item.field==='screenHistory'));
+ const smaller=boundConversationContext({messages},32768,2048,{optionalFraction:.25});
+ assert.ok(smaller.messages.length<fitted.messages.length);
+});

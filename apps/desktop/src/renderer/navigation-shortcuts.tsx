@@ -1,25 +1,24 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { shortcutActions, keyboardBinding, navigationBinding, navigationLabels, shortcutLabels, type ShortcutAction, type NavigationShortcuts } from '../../../../packages/protocol/src/navigation.ts';
-import { Dialog } from './design-system/dialog.tsx';
 import { InlineNotice, TextButton } from './design-system/components.tsx';
 
 export function NavigationShortcutSettings() {
-  const [open, setOpen] = useState(false), [shortcuts, setShortcuts] = useState<NavigationShortcuts>({});
-  const [recording, setRecording] = useState<ShortcutAction>(), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  async function show() {
-    setError(''); setBusy(true);
-    try { setShortcuts((await window.ada.state()).local.navigationShortcuts ?? {}); setOpen(true); }
-    catch { setError('Could not read shortcuts. Try again.'); }
-    finally { setBusy(false); }
-  }
+  const [shortcuts, setShortcuts] = useState<NavigationShortcuts>({});
+  const [recording, setRecording] = useState<ShortcutAction>(), [busy, setBusy] = useState(true), [error, setError] = useState('');
+  useEffect(() => {
+    let current = true;
+    void window.ada.state().then(state => { if (current) setShortcuts(state.local.navigationShortcuts ?? {}); })
+      .catch(() => { if (current) setError('Could not read shortcuts. Reopen Settings to try again.'); })
+      .finally(() => { if (current) setBusy(false); });
+    return () => { current = false; };
+  }, []);
   async function save(next: NavigationShortcuts) {
     setBusy(true); setError('');
     try { await window.ada.setNavigationShortcuts(next); setShortcuts(next); setRecording(undefined); }
     catch (error) { setError(error instanceof Error ? error.message : 'Could not save shortcuts.'); }
     finally { setBusy(false); }
   }
-  return <section className="navigation-shortcut-settings"><div className="model-shortcut"><span>Switch views</span><TextButton disabled={busy} onClick={() => void show()}>View shortcuts</TextButton></div>
-    {open && <Dialog title="View shortcuts" onClose={() => { setOpen(false); setRecording(undefined); }}>
+  return <section className="navigation-shortcut-settings" aria-label="Keyboard shortcuts"><h4>Keyboard shortcuts</h4>
       <div className="navigation-shortcut-list">{shortcutActions.map(destination => <div key={destination} className="navigation-shortcut-row"><span>{({ ...navigationLabels, ...shortcutLabels })[destination]}</span>
         <TextButton disabled={busy} aria-label={`Record ${({ ...navigationLabels, ...shortcutLabels })[destination]} shortcut`} aria-pressed={recording === destination} data-recording-shortcut={recording === destination} onClick={() => { setRecording(destination); setError(''); }} onKeyDown={event => {
           if (recording !== destination) return;
@@ -33,7 +32,5 @@ export function NavigationShortcutSettings() {
       <p className="setting-detail">Use Ctrl or Alt with a letter, number or F key. Escape cancels recording.</p>
       <TextButton disabled={busy} onClick={() => void save({})}>Reset view shortcuts</TextButton>
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
-    </Dialog>}
-    {!open && error && <InlineNotice tone="danger">{error}</InlineNotice>}
   </section>;
 }

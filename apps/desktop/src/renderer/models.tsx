@@ -21,7 +21,7 @@ import { onModelSettingsChanged, onOpenModelSettings } from './model-settings-ev
 import { ModelTestResult } from './model-test-result.tsx';
 import { ModelReasoning } from './model-reasoning.tsx';
 
-export function ModelPicker({ connected, onOpenChange, trailing, closeRevision = 0, shortcut, autoHide = true, settingsSelected = false, onSettingsRequested, onSettingsClose }: { settingsSelected?: boolean; onSettingsRequested?(): void; onSettingsClose?(): void; closeRevision?: number; connected: boolean; onOpenChange(open: boolean): void; trailing?: ReactNode; shortcut?: string; autoHide?: boolean }) {
+export function ModelPicker({ connected, onOpenChange, trailing, closeRevision = 0, shortcut, autoHide = true, openExpanded = false, settingsSelected = false, onSettingsRequested, onSettingsClose }: { settingsSelected?: boolean; onSettingsRequested?(): void; onSettingsClose?(): void; closeRevision?: number; connected: boolean; onOpenChange(open: boolean): void; trailing?: ReactNode; shortcut?: string; autoHide?: boolean; openExpanded?: boolean }) {
   const [view, setView] = useState<ModelPanelView>('models');
   const [localSetup, setLocalSetup] = useState(false);
   const [category, setCategory] = useState<SettingsCategory>('connectors');
@@ -153,7 +153,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       </div>
       <div role="tabpanel" id="settings-general" aria-labelledby="settings-tab-general" hidden={category !== 'general'}>
       <h3>General</h3>
-      <WindowSettings autoHide={autoHide} />
+      <WindowSettings autoHide={autoHide} openExpanded={openExpanded} />
       <ModelShortcut shortcut={shortcut} busy={busy} />
       <NavigationShortcutSettings />
       </div>

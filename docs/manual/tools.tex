@@ -84,7 +84,7 @@ Ada checks arguments against the discovered tool schema and preserves text, stru
 
 Stop closes owned connections. A cancelled remote request cannot undo a write already accepted by the service. Inspect the remote state before repeating a call whose response was lost.
 \sub{Open a registered independent program}
-Use \textbf{Apps > On this PC}. \textbf{Open} starts the registered executable; \textbf{Source folder} opens its separate checkout. Unavailable paths disable those actions. Installed apps supply their own icons, with a standard fallback when unavailable. Listing a program starts nothing and does not activate audio.
+Use \textbf{Apps > On this PC}. \textbf{Open} starts the registered executable; \textbf{Source folder} opens its separate checkout. Unavailable paths disable those actions. Project branding supplies the icons, falling back to the installed executable or a standard symbol. Listing a program starts nothing and does not activate audio.
 
 These buttons act on the desktop PC. Ada's host inventory describes the server PC, which may be elsewhere. The local \texttt{external-projects.json} registry stores each program's purpose, paths and structured launcher. Knowledge sync does not move that configuration.
 
@@ -96,9 +96,9 @@ Ada opens isolated browser sessions. It can inspect pages, fill fields, manage t
 
 When sign-in needs you, use \textbf{Open browser}, complete the interaction and choose \textbf{Continue}. \textbf{Stop} closes that session. Keep the requested outcome clear when an action affects an external service.
 \sub{Screen sharing supplies observations}
-A preparation indicator appears while capture starts. The compact window shows a blinking sharing indicator, red \textbf{Stop sharing} button and the last image sent to Ada.
+A preparation indicator appears while capture starts. The compact window shows a blinking sharing indicator, red \textbf{Stop sharing} button and a captured-frame timeline. Hover, scrub or use keyboard arrows to preview a frame. The preview says whether it was uploaded.
 
-Sharing supplies fresh frames on request. The preview does not mean Ada watches continuously. Sharing captures no audio and does not itself ask Ada to act.
+Sharing collects changed frames across the session and skips near-duplicates. When you speak, Ada receives the current screen and a spread of older frames. The allowance grows with session duration and fits the model context. Collection alone makes no model calls. Stopping clears the local history; no audio is captured.
 \sub{Native computer work}
 For requested work, Ada can list windows, select an exact identity and take a fresh screenshot. Optional accessibility data supplies control names and bounds when available.
 

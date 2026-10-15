@@ -58,9 +58,9 @@ Reply, task and question alerts use your configured notification, volume and mut
 
 ## Window and keyboard controls
 
-Use **Expand window** beside the pin to enlarge the normal view from its center. **Compact window** restores the previous size. The task thread shares this expansion state.
+Use **Expand window** immediately left of Dismiss, shown as four outward arrows, to enlarge the normal view from its center. **Compact window** restores the previous size. The task thread shares this expansion state. Enable **Open expanded** in General to use the larger size whenever you open Ada.
 
-Open **Settings > General > View shortcuts** to change, clear or reset the bindings. They work while Ada is focused and preserve the composer draft. The Open Ada shortcut stays separately configurable in General.
+Open **Settings > General > Keyboard shortcuts** to change, clear or reset the bindings. They work while Ada is focused and preserve the composer draft. The Open Ada shortcut stays separately configurable in General.
 
 | Action | Default |
 | --- | --- |

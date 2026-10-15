@@ -1,3 +1,4 @@
+import { readProjectIcon } from './project-icon.ts';
 import { app, ipcMain, shell } from 'electron';
 import { ExternalProjectCatalog } from '../../server/src/toolkit/external-projects.ts';
 import { launchExternalProject } from '../../server/src/toolkit/external-project-launch.ts';
@@ -8,6 +9,8 @@ export function registerExternalProjects(directory: string, guard: (event: Elect
   ipcMain.handle('ada:external-projects', async event => {
     guard(event);
     return Promise.all((await catalog.list()).map(async project => {
+      const projectIcon = await readProjectIcon(project.sourceRoot);
+      if (projectIcon) return { ...project, icon: projectIcon };
       if (project.launchStatus !== 'available' || !project.launcher) return project;
       try {
         const icon = await app.getFileIcon(project.launcher.executable, { size: 'normal' });

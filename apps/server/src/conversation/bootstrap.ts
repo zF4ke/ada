@@ -45,10 +45,10 @@ export async function conversationBootstrap({ persistence, models, retrieval, sh
       sharedScreenFrame = { status: 'attached', presentedAt: frame.presentedAt, width: frame.width, height: frame.height };
       const frames = [...(frame.history ?? []), frame];
       sharedScreenFrame.frames = frames.map((image, index) => ({ presentedAt: image.presentedAt, latest: index === frames.length - 1 }));
-      visual.push({ role: 'user', content: frames.flatMap((image, index) => [
+      visual.push(...frames.map((image, index) => ({ role: 'user' as const, content: [
         { type: 'text' as const, text: JSON.stringify({ screenFrame: index + 1, presentedAt: image.presentedAt, latest: index === frames.length - 1 }) },
         { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${image.jpeg}`, detail: 'high' as const } },
-      ]) });
+      ] })));
     } catch (error) {
       signal.throwIfAborted();
       sharedScreenFrame = { status: 'unavailable', reason: error instanceof Error ? error.message : 'A fresh screen frame was unavailable.' };

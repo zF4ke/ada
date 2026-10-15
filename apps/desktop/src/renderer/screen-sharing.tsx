@@ -10,7 +10,7 @@ export function useScreenSharing(connected: boolean) {
   const [open, setOpen] = useState(false), [sources, setSources] = useState<ScreenSource[]>([]);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>();
   const [share, setShare] = useState<ScreenShare | null>(null), [muted, setMuted] = useState(false);
-  const [lastFrame, setLastFrame] = useState<{ src: string; at: string }>();
+  const [frames, setFrames] = useState<{ src: string; at: string; sent: boolean }[]>([]);
   const [query, setQuery] = useState('');
   const active = useRef<{ share: ScreenShare; stream: MediaStream; video: HTMLVideoElement; lifetime: AbortController; history: FrameHistory; sampleCallback?: number } | null>(null);
   const generation = useRef(0), selecting = useRef(false);
@@ -27,7 +27,7 @@ export function useScreenSharing(connected: boolean) {
       current.video.pause(); current.video.srcObject = null; current.video.remove();
     }
     if (stoppedId) void window.ada.stopScreen(stoppedId).catch(() => undefined);
-    setShare(null); setLastFrame(undefined); setMuted(false); setBusy(false);
+    setShare(null); setFrames([]); setMuted(false); setBusy(false);
   }
   async function capture(request: FrameRequest) {
     const current = active.current;
@@ -39,14 +39,16 @@ export function useScreenSharing(connected: boolean) {
       const frame = await window.ada.captureScreenFrame(request);
       const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(frame.jpeg), value => value.charCodeAt(0))], { type: 'image/jpeg' }));
       let signature: Uint8Array;
-      let preview: string;
-      try { signature = visualSignature(bitmap); preview = `data:image/jpeg;base64,${snapshot(bitmap, frame.presentedAt, 320).frame.jpeg}`; } finally { bitmap.close(); }
+      try { signature = visualSignature(bitmap); } finally { bitmap.close(); }
       if (track.muted || track.readyState !== 'live') throw new Error('Unavailable');
       if (active.current !== current || lifetime.signal.aborted) return;
-      const history = request.includeHistory ? current.history.select(frame, signature) : [];
+      const history = request.includeHistory ? current.history.select(frame, signature, request.historyFrames) : [];
       await window.ada.sendScreenFrame({ ...frame, requestId: request.id, shareId: request.shareId, ...(history.length ? { history } : {}) });
-      if (active.current === current && !lifetime.signal.aborted) setLastFrame({ src: preview, at: frame.presentedAt });
-      if (request.includeHistory && active.current === current) current.history.acknowledge(frame.presentedAt);
+      if (active.current === current && !lifetime.signal.aborted) {
+        current.history.add(frame, signature, true);
+        current.history.acknowledge(frame.presentedAt, [...history, frame]);
+        setFrames(current.history.timeline());
+      }
     } catch {
       if (active.current === current) await window.ada.sendScreenFrame({ shareId: request.shareId, requestId: request.id, unavailable: true }).catch(() => undefined);
     }
@@ -83,11 +85,17 @@ export function useScreenSharing(connected: boolean) {
       track.onunmute = () => { if (active.current?.share.id === selection?.id) setMuted(false); };
       await video.play();
       const current = active.current;
-      const sample = () => {
+      const sample = async () => {
         if (active.current !== current || current.lifetime.signal.aborted) return;
         if (!track.muted && track.readyState === 'live' && video.videoWidth && video.videoHeight) {
-          const { frame, signature } = snapshot(video, new Date().toISOString(), 1280);
-          current.history.add(frame, signature);
+          const signature = visualSignature(video);
+          if (current.history.changed(signature)) {
+            try {
+              const { frame } = await snapshot(video, new Date().toISOString(), 1280, signature);
+              if (active.current !== current || current.lifetime.signal.aborted) return;
+              if (current.history.add(frame, signature)) setFrames(current.history.timeline());
+            } catch { if (active.current === current && !current.lifetime.signal.aborted) setError('Could not collect screen history. A fresh frame can still be requested.'); }
+          }
         }
         current.sampleCallback = video.requestVideoFrameCallback(sample);
       };
@@ -103,7 +111,8 @@ export function useScreenSharing(connected: boolean) {
     open,
     share,
     muted,
-    lastFrame,
+    frames,
+    error,
     toggle: () => { if (share || selecting.current) stop(); else if (open) setOpen(false); else if (connected && !busy) void list(); },
     stop,
     close: () => setOpen(false),
@@ -126,19 +135,20 @@ export function useScreenSharing(connected: boolean) {
   };
 }
 
-function snapshot(video: HTMLVideoElement | ImageBitmap, presentedAt: string, edge: number) {
+async function snapshot(video: HTMLVideoElement | ImageBitmap, presentedAt: string, edge: number, signature?: Uint8Array) {
   const width = video instanceof HTMLVideoElement ? video.videoWidth : video.width, height = video instanceof HTMLVideoElement ? video.videoHeight : video.height;
-  const canvas = document.createElement('canvas'), scale = Math.min(1, edge / Math.max(width, height));
+  const scale = Math.min(1, edge / Math.max(width, height)), canvas = new OffscreenCanvas(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
   canvas.width = Math.max(1, Math.round(width * scale)); canvas.height = Math.max(1, Math.round(height * scale));
   canvas.getContext('2d')!.drawImage(video, 0, 0, canvas.width, canvas.height);
-  const jpeg = canvas.toDataURL('image/jpeg', edge === 1280 ? .8 : .88).split(',')[1]!;
-  return { signature: visualSignature(video), frame: { presentedAt, encodedAt: new Date().toISOString(), width: canvas.width, height: canvas.height, jpeg } };
+  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: edge === 1280 ? .8 : .88 });
+  const jpeg = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1]!); reader.onerror = () => reject(reader.error); reader.readAsDataURL(blob); });
+  return { signature: signature ?? visualSignature(video), frame: { presentedAt, encodedAt: new Date().toISOString(), width: canvas.width, height: canvas.height, jpeg } };
 }
 function visualSignature(video: HTMLVideoElement | ImageBitmap) {
   const small = document.createElement('canvas'); small.width = 64; small.height = 36;
   const context = small.getContext('2d', { willReadFrequently: true })!;
   context.drawImage(video, 0, 0, small.width, small.height);
-  const rgba = context.getImageData(0, 0, small.width, small.height).data, signature = new Uint8Array(small.width * small.height);
-  for (let i = 0; i < signature.length; i++) signature[i] = Math.round(.299 * rgba[i * 4]! + .587 * rgba[i * 4 + 1]! + .114 * rgba[i * 4 + 2]!);
+  const rgba = context.getImageData(0, 0, small.width, small.height).data, signature = new Uint8Array(small.width * small.height * 3);
+  for (let i = 0; i < small.width * small.height; i++) { signature[i * 3] = rgba[i * 4]!; signature[i * 3 + 1] = rgba[i * 4 + 1]!; signature[i * 3 + 2] = rgba[i * 4 + 2]!; }
   return signature;
 }

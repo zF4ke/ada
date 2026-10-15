@@ -1,3 +1,4 @@
+import { ScreenHistoryTimeline, type TimelineFrame } from './screen-history-timeline.tsx';
 import { AttachmentChips, type useAttachments } from './attachments.tsx';
 import { useEffect, useRef } from 'react';
 import { maxTextLength, type Snapshot, type PendingInput } from '../../../../packages/protocol/src/index.ts';
@@ -6,9 +7,9 @@ import { IconButton, InlineNotice, TextButton } from './design-system/components
 import './share-companion.css';
 import { InteractiveView } from './interactive-view.tsx';
 
-export function ShareCompanion({ share, muted, lastFrame, snapshot, outbox = [], draft, attachments, submitting, error, onDraft, onSubmit, stop }: {
+export function ShareCompanion({ share, muted, frames, snapshot, outbox = [], draft, attachments, submitting, error, onDraft, onSubmit, stop }: {
   share: ScreenShare; muted: boolean; snapshot?: Snapshot; outbox?: PendingInput[]; draft: string; submitting: boolean; error?: string;
-  lastFrame?: { src: string; at: string };
+  frames: TimelineFrame[];
   attachments: ReturnType<typeof useAttachments>;
   onDraft(text: string): void; onSubmit(): void; stop(): void;
 }) {
@@ -26,7 +27,7 @@ export function ShareCompanion({ share, muted, lastFrame, snapshot, outbox = [],
       <TextButton className="stop-sharing" onClick={stop}>Stop sharing</TextButton>
     </header>
     <p className="share-companion-source" title={share.name}>{share.name}</p>
-    <div className="share-last-frame" role="status">{lastFrame ? <><img src={lastFrame.src} alt="Last image sent to Ada" draggable={false} /><span>Last image sent<time dateTime={lastFrame.at}>{new Date(lastFrame.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time></span></> : <span>Ready. No image sent yet.</span>}</div>
+    <ScreenHistoryTimeline frames={frames} />
     <div className="share-companion-replies" ref={scroll} aria-label="Conversation" aria-live="polite">
       {taskText && <p className="share-companion-task">{taskText}</p>}
       {recent.map(message => {

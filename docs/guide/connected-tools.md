@@ -18,8 +18,10 @@ Cancelling an HTTP request cannot undo a remote write. A dropped response is not
 
 ## Open an independent project
 
-Registered projects appear under **Apps > On this PC**. Choose **Open** for the installed executable or **Source folder** for the separate checkout. Installed executables supply their own icons. Missing or unreadable icons use Ada's standard app symbol. Missing paths disable their actions. Opening a source folder does not launch the program.
+Registered projects appear under **Apps > On this PC**. Choose **Open** for the installed executable or **Source folder** for the separate checkout. Project branding supplies the icons, with installed executables and Ada's standard app symbol as fallbacks. Missing paths disable their actions. Opening a source folder does not launch the program.
 
 These buttons act on the desktop PC. Ada's host-inventory tool describes projects on the server PC; those can be different machines. Project registration is local and does not travel through knowledge sync.
 
 The registry is `external-projects.json` in that PC's Ada data directory. Each entry identifies its purpose, absolute source folder, independent executable, arguments and working directory. Ada launches only a registered executable, not a command invented by a reply. A program such as Vox keeps its own engine and settings; listing it does not activate audio or duplicate its processing inside Ada.
+
+Apps checks local build icon declarations, favicon links and common asset paths before asking Windows for an executable icon. This also works when an executable has only a generic Windows icon. Missing artwork uses the standard fallback.

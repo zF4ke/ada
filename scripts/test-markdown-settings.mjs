@@ -75,6 +75,10 @@ try {
     await page.getByRole('tab', { name: category, exact: true }).click();
     const panel = page.getByRole('tabpanel').filter({ visible: true });
     await panel.locator('h3').first().waitFor();
+    if (['Memory', 'General', 'Sound'].includes(category)) {
+      const gap = await panel.evaluate(panel => panel.querySelector('label:has([role=switch])').getBoundingClientRect().top - panel.querySelector('h3').getBoundingClientRect().bottom);
+      assert.equal(gap, 20, `${category} heading-to-toggle spacing`);
+    }
     sectionType.push(await panel.locator('h3').first().evaluate(element => { const style = getComputedStyle(element); return [style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight]; }));
     for (const toggle of await panel.getByRole('switch').all()) {
       const geometry = await toggle.evaluate(element => ({ width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height }));
@@ -95,13 +99,14 @@ try {
   const automaticGeneral = await page.locator('.model-panel-scroll').evaluate(element => ({ viewport: innerHeight, height: element.clientHeight, content: element.scrollHeight, inner: element.firstElementChild.getBoundingClientRect().height }));
   console.log(JSON.stringify({ automaticGeneral }));
   await page.screenshot({ path: 'artifacts/markdown/general-automatic.png' });
-  assert.ok(automaticGeneral.content <= automaticGeneral.height, 'The automatically sized General tab has no scrollbar.');
-  await page.getByRole('button', { name: 'View shortcuts', exact: true }).click();
-  const shortcutDialog = page.getByRole('dialog', { name: 'View shortcuts', exact: true });
+  assert.ok(automaticGeneral.content > automaticGeneral.height, 'The full shortcut list uses the Settings scrolling region.');
+  const shortcutDialog = page.getByRole('region', { name: 'Keyboard shortcuts', exact: true });
+  assert.equal(await page.getByRole('dialog', { name: 'View shortcuts', exact: true }).count(), 0);
   await shortcutDialog.getByRole('button', { name: 'Record Tasks shortcut', exact: true }).click();
   await page.keyboard.press('Control+Alt+t');
   await shortcutDialog.getByRole('button', { name: 'Record Tasks shortcut', exact: true }).filter({ hasText: 'Ctrl+Alt+T' }).waitFor();
-  await shortcutDialog.getByRole('button', { name: 'Close view shortcuts', exact: true }).click();
+  const shortcutSpacing = await shortcutDialog.evaluate(section => { const rows = section.querySelector('.navigation-shortcut-list').getBoundingClientRect(), help = section.querySelector('.setting-detail').getBoundingClientRect(), reset = [...section.querySelectorAll('button')].at(-1).getBoundingClientRect(); return { before: help.top - rows.bottom, after: reset.top - help.bottom }; });
+  assert.ok(shortcutSpacing.before >= 16 && shortcutSpacing.after >= 16);
   await page.keyboard.press('Control+2');
   assert.equal(await rail.getByRole('button', { name: 'Settings', exact: true }).getAttribute('aria-current'), 'page', 'The superseded default no longer switches views.');
   await page.keyboard.press('Control+Alt+t');
@@ -127,12 +132,17 @@ try {
     window.scrollbarProbe = new MutationObserver(() => { const element = document.querySelector('.model-panel-scroll'); window.scrollbarFrames.push({ pending: element?.getAttribute('data-scrollbar-pending'), gutter: element && getComputedStyle(element).scrollbarGutter }); });
     window.scrollbarProbe.observe(document.querySelector('.model-panel-scroll'), { attributes: true });
   });
+  await page.keyboard.press('Control+Shift+e');
+  await page.getByRole('button', { name: 'Compact window', exact: true }).waitFor();
+  await page.waitForTimeout(650);
+  await page.keyboard.press('Control+Shift+e');
+  await page.getByRole('button', { name: 'Expand window', exact: true }).waitFor();
   await page.getByRole('tab', { name: 'Connections', exact: true }).click();
   await page.waitForTimeout(1100);
   const scrollbarFrames = await page.evaluate(() => { window.scrollbarProbe.disconnect(); return window.scrollbarFrames; });
-  assert.ok(scrollbarFrames.some(frame => frame.pending === 'true'), 'A newly needed scrollbar stays quiet during expansion.');
+  assert.ok(scrollbarFrames.length > 0, 'Native resize updates scrollbar state.');
   assert.equal(await page.locator('.model-panel-scroll').getAttribute('data-scrollbar-pending'), null);
-  assert.ok(scrollbarFrames.every(frame => frame.gutter === 'stable'), 'The scrollbar gutter never changes during motion.');
+  assert.ok(scrollbarFrames.every(frame => frame.gutter === 'auto'), 'Empty scrollbar space is not permanently reserved.');
   for (const width of [460, 760]) {
     await desktop.evaluate(({ BrowserWindow }, width) => { const view = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html'); view.emit('will-resize'); view.setSize(width, 580); view.emit('resized'); }, width);
     await new Promise(done => setTimeout(done, 300));
@@ -144,7 +154,7 @@ try {
   await page.waitForTimeout(700);
   const generalGeometry = await page.locator('.model-panel-scroll').evaluate(element => ({ height: element.clientHeight, content: element.scrollHeight, inner: element.firstElementChild.getBoundingClientRect().height }));
   console.log(JSON.stringify({ generalGeometry }));
-  assert.ok(generalGeometry.content <= generalGeometry.height, 'General settings fit without a scrollbar.');
+  assert.ok(generalGeometry.content > generalGeometry.height, 'All shortcut rows remain in the single Settings scroller.');
   const autoHide = page.getByRole('switch', { name: 'Hide Ada when it loses focus', exact: true });
   await autoHide.uncheck();
   await until(async () => !await autoHide.isDisabled());
@@ -198,7 +208,11 @@ try {
   await until(async () => await page.locator('.dismissed-panel .conversation-turn').count() === 1);
   assert.equal(await page.locator('.dismissed-panel .conversation-turn').getAttribute('data-command-id'), fixture.snapshot.messages[0].commandId);
   await search.fill('no matching phrase'); await page.getByText('No matching messages.', { exact: true }).waitFor();
-  await search.fill(''); await until(async () => await page.locator('.dismissed-panel .conversation-turn').count() === fixture.snapshot.messages.length);
+  const clearSearch = page.getByRole('button', { name: 'Clear search', exact: true });
+  assert.equal(await clearSearch.evaluate(button => getComputedStyle(button).cursor), 'pointer');
+  await clearSearch.click();
+  await until(async () => await page.locator('.dismissed-panel .conversation-turn').count() === fixture.snapshot.messages.length);
+  assert.equal(await search.inputValue(), ''); assert.equal(await search.evaluate(input => document.activeElement === input), true);
   await page.locator(`.dismissed-panel [data-command-id="${fixture.snapshot.messages[0].commandId}"]`).getByRole('button', { name: 'Restore to conversation', exact: true }).click();
   await until(() => page.evaluate(async id => !(await window.ada.state()).local.dismissed.includes(id), fixture.snapshot.messages[0].commandId));
   await page.getByRole('button', { name: 'Show conversation', exact: true }).click();
@@ -206,13 +220,18 @@ try {
   await autoHide.check(); await until(async () => !await autoHide.isDisabled());
   await desktop.evaluate(({ BrowserWindow }) => { const view = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html'); view.show(); view.focus(); view.blur(); });
   await until(() => desktop.evaluate(({ BrowserWindow }) => !BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html').isVisible()));
-  await page.evaluate(() => window.ada.setAutoHide(false));
+  await page.evaluate(async () => { await window.ada.setAutoHide(false); await window.ada.setOpenExpanded(true); });
   await desktop.close(); desktop = undefined;
   desktop = await electron.launch({ executablePath: resolve(packaged ? join(packaged, 'Ada.exe') : 'node_modules/electron/dist/electron.exe'), args: packaged ? [] : [resolve('dist/desktop/main.cjs')], env });
   await desktop.firstWindow(); await until(() => desktop.windows().some(page => page.url() === 'ada://app/index.html'));
   const reopened = desktop.windows().find(page => page.url() === 'ada://app/index.html');
   await until(() => reopened.evaluate(async () => (await window.ada.state()).connection === 'connected'));
   assert.equal(await reopened.evaluate(async () => (await window.ada.state()).local.autoHide), false);
+  assert.equal(await reopened.evaluate(async () => (await window.ada.state()).local.openExpanded), true);
+  await reopened.getByRole('button', { name: 'Compact window', exact: true }).waitFor();
+  assert.equal(await reopened.evaluate(() => innerWidth), 1040);
+  await reopened.getByRole('button', { name: 'Compact window', exact: true }).click();
+  await reopened.getByRole('button', { name: 'Expand window', exact: true }).waitFor();
   assert.equal(await reopened.evaluate(async () => (await window.ada.state()).local.navigationShortcuts.tasks), 'Ctrl+Alt+T');
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ typography, markdownReply: true, inlineFile: true, renderedOpen: true, relativeLinks: true, saveExact: true, autoHideOff: true, widths: [460, 760] }));
