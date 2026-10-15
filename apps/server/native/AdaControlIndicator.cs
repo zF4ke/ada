@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Threading;
 using System.Windows.Forms;
 using System.Runtime.InteropServices;
+using System.Diagnostics;
 
 internal sealed class AdaControlIndicator : IDisposable
 {
@@ -30,6 +31,7 @@ internal sealed class AdaControlIndicator : IDisposable
     }
     readonly Thread thread;
     readonly ManualResetEventSlim ready = new ManualResetEventSlim();
+    readonly Stopwatch visible = new Stopwatch();
     Border border;
     Exception failure;
     AdaControlIndicator(Rectangle target)
@@ -37,7 +39,7 @@ internal sealed class AdaControlIndicator : IDisposable
         thread = new Thread(() => {
             try {
                 using (var view = new Border(Screen.FromRectangle(target).Bounds)) {
-                    border = view; view.Shown += (sender, args) => { view.MakeNonInteractive(); ready.Set(); };
+                    border = view; view.Shown += (sender, args) => { view.MakeNonInteractive(); view.Refresh(); visible.Start(); ready.Set(); };
                     Application.Run(view);
                 }
             } catch (Exception error) { failure = error; }
@@ -55,6 +57,9 @@ internal sealed class AdaControlIndicator : IDisposable
     {
         var view = border;
         if (view != null && !view.IsDisposed && view.IsHandleCreated) {
+            // Keep a brief key or click visible for several display frames.
+            int remaining = 120 - (int)visible.ElapsedMilliseconds;
+            if (remaining > 0) Thread.Sleep(remaining);
             try { view.BeginInvoke(new Action(() => view.Close())); } catch (InvalidOperationException) { }
         }
         if (thread != Thread.CurrentThread) thread.Join(2000);
