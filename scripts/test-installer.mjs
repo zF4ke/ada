@@ -31,6 +31,16 @@ try {
   assert.equal(await page.title(), 'Install Ada');
   assert.equal(await page.locator('.mark').evaluate(element => element.tagName), 'IMG');
   assert.equal(await page.locator('footer').count(), 0);
+  await page.waitForFunction(() => document.querySelector('#component-client')?.disabled === false);
+  assert.equal(await page.getByRole('switch').count(), 2, 'Client and Server use the shared toggles.');
+  for (const toggle of await page.getByRole('switch').all()) {
+    const size = await toggle.evaluate(element => ({ width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height }));
+    assert.deepEqual(size, { width: 32, height: 18 });
+  }
+  const client = page.locator('#component-client');
+  const selected = await client.isChecked(); await client.focus(); await page.keyboard.press('Space');
+  assert.equal(await client.isChecked(), !selected); await page.keyboard.press('Space'); assert.equal(await client.isChecked(), selected);
+  await mkdir('tmp/desktop', { recursive: true }); await page.screenshot({ path: 'tmp/desktop/setup-toggles.png' });
   await page.getByRole('button', { name: 'Install Ada' }).click();
   await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Ada is ready' || !document.querySelector('#error')?.hidden, { timeout: 120000 });
   assert.equal(await page.locator('#error').isHidden(), true, await page.locator('#error').textContent());

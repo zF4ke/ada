@@ -47,6 +47,7 @@ await build({ ...common, entryPoints: ['apps/desktop/src/setup/preload.ts'], out
 await mkdir('dist/desktop/setup', { recursive: true });
 await build({ bundle: true, platform: 'browser', target: 'chrome148', entryPoints: ['apps/desktop/src/setup/renderer.ts'], outfile: 'dist/desktop/setup/renderer.js', minify: true });
 for (const name of ['index.html', 'style.css']) await copyFile(`apps/desktop/src/setup/${name}`, `dist/desktop/setup/${name}`);
+await copyFile('apps/desktop/src/renderer/design-system/switch.css', 'dist/desktop/setup/switch.css');
 await copyFile('apps/desktop/assets/ada.svg', 'dist/desktop/setup/ada.svg');
 await build({ bundle: true, platform: 'browser', target: 'chrome148', entryPoints: ['apps/desktop/src/renderer/main.tsx'], outfile: 'dist/desktop/renderer/renderer.js', loader: { '.svg': 'dataurl' }, define: { 'process.env.NODE_ENV': '"production"' }, minify: true, sourcemap: true });
 await copyFile('apps/server/src/migration.sql', 'dist/server/migration.sql');
