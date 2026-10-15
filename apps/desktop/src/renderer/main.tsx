@@ -20,7 +20,7 @@ import './style.css';
 import { useContentSize } from './use-content-size.ts';
 import { Icon, IconButton, InlineNotice, MessageRow } from './design-system/components.tsx';
 import { ModelPicker } from './models.tsx';
-import { Tasks } from './tasks.tsx';
+import { Tasks, TaskThreadNavigation } from './tasks.tsx';
 import { ScheduledWork } from './scheduled-work.tsx';
 import { Conversation } from './conversation.tsx';
 import { ContextIndicator } from './context-indicator.tsx';
@@ -242,4 +242,4 @@ function App() {
 }
 const parameters = new URLSearchParams(location.search);
 if (parameters.has('server-manager')) document.title = 'Ada Server';
-createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user">{parameters.has('server-manager') ? <ServerManager /> : location.search === '?navigation' ? <NavigationRail /> : parameters.has('application') ? <PinnedApplication /> : parameters.has('artifact') ? <ArtifactWindow /> : <WindowExpansion><App /></WindowExpansion>}</MotionConfig>);
+createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user">{parameters.has('server-manager') ? <ServerManager /> : location.search === '?navigation' ? <NavigationRail /> : parameters.has('application') ? <PinnedApplication /> : parameters.has('artifact') ? <ArtifactWindow /> : <WindowExpansion><TaskThreadNavigation><App /></TaskThreadNavigation></WindowExpansion>}</MotionConfig>);

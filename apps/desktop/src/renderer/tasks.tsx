@@ -1,7 +1,7 @@
 import { AnimatePresence } from 'motion/react';
 import { DismissibleItem } from './design-system/dismissible-item.tsx';
 import { taskQuestion } from '../../../../packages/protocol/src/questions.ts';
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Task, TaskControl } from '../../../../packages/protocol/src/work.ts';
 import type { LocalState } from '../../../../packages/protocol/src/index.ts';
 import { Icon, IconButton, InlineNotice, TextButton } from './design-system/components.tsx';
@@ -12,6 +12,13 @@ import { TaskProgress } from './task-progress.tsx';
 import { TaskThread } from './task-thread.tsx';
 import { Markdown } from './markdown.tsx';
 
+const TaskThreadSelection = createContext<{ id?: string; select(id?: string): void } | undefined>(undefined);
+
+export function TaskThreadNavigation({ children }: { children: ReactNode }) {
+  const [id, select] = useState<string>();
+  return <TaskThreadSelection.Provider value={{ id, select }}>{children}</TaskThreadSelection.Provider>;
+}
+
 function status(task: Task) {
   if (task.status === 'recovering') return task.intent === 'stop' ? 'Stopping' : 'Checking earlier work';
   if (task.intent === 'pause') return 'Paused';
@@ -20,7 +27,10 @@ function status(task: Task) {
 function TaskRow({ task, controls, onTarget, onDismiss, onRestore, childrenByParent, depth = 0 }: { task: Task; controls: LocalState['controls']; onTarget(id: string): void; onDismiss(id: string): void; onRestore?(id: string): void; childrenByParent: Map<string, Task[]>; depth?: number }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>(), [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const [threadOpen, setThreadOpen] = useState(false);
+  const selection = useContext(TaskThreadSelection);
+  const [localThreadOpen, setLocalThreadOpen] = useState(false);
+  const threadOpen = selection ? selection.id === task.id : localThreadOpen;
+  const setThreadOpen = (open: boolean) => selection ? selection.select(open ? task.id : undefined) : setLocalThreadOpen(open);
   useEffect(() => { if (task.status !== 'running' || !task.activeSince) return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [task.status, task.activeSince]);
   const elapsed = Math.max(0, Math.floor(((task.activeMs ?? 0) + (task.status === 'running' && task.activeSince ? Math.max(0, now - Date.parse(task.activeSince)) : 0)) / 1000));
   const elapsedLabel = [Math.floor(elapsed / 3600), Math.floor(elapsed % 3600 / 60), elapsed % 60].map((part, index) => index === 0 ? String(part) : String(part).padStart(2, '0')).join(':');
