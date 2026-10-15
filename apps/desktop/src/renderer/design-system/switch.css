@@ -6,3 +6,6 @@ input.ui-switch[role=switch]:focus-visible { outline: 2px solid var(--focus-ring
 input.ui-switch[role=switch]:disabled { opacity: .45; cursor: default; }
 @media (prefers-reduced-motion: reduce) { input.ui-switch[role=switch], input.ui-switch[role=switch]::before { transition: none; } }
 @media (forced-colors: active) { input.ui-switch[role=switch] { border-color: ButtonText; } input.ui-switch[role=switch]::before { background: ButtonText; } input.ui-switch[role=switch]:checked { background: Highlight; } input.ui-switch[role=switch]:checked::before { background: HighlightText; } }
+
+label:has(input.ui-switch[role=switch]:enabled) { cursor: pointer; }
+label:has(input.ui-switch[role=switch]:disabled) { cursor: default; }
