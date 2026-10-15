@@ -1,4 +1,4 @@
-import { cp, mkdir, writeFile, copyFile, readFile, rm, mkdtemp, rename, lstat, realpath } from 'node:fs/promises';
+import { cp, mkdir, writeFile, copyFile, readFile, readdir, rm, mkdtemp, rename, lstat, realpath } from 'node:fs/promises';
 import { join, resolve, relative, dirname, basename } from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
@@ -47,6 +47,17 @@ await copyFile('dist/desktop/preload.cjs', join(managerDirectory, 'preload.cjs')
 await copyFile('dist/desktop/manager-entry.cjs', join(managerDirectory, 'manager-entry.cjs'));
 await mkdir(join(appDirectory, 'licenses'), { recursive: true });
 await copyFile('apps/desktop/src/renderer/design-system/brands/LICENSE', join(appDirectory, 'licenses/lobe-icons.txt'));
+// MCP code is bundled. Keep its notices without shipping duplicate runtime packages.
+const bundledMcpPackages = [
+  '@modelcontextprotocol/client', '@modelcontextprotocol/core',
+  '@modelcontextprotocol/client/node_modules/zod', 'eventsource', 'eventsource-parser', 'jose', 'pkce-challenge',
+];
+for (const name of bundledMcpPackages) {
+  const directory = join('node_modules', name), metadata = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
+  const notices = (await readdir(directory)).filter(file => /^(?:licen[sc]e|notice)(?:[.-]|$)/i.test(file));
+  if (!notices.length) throw new Error(`Missing bundled dependency notice: ${metadata.name}`);
+  for (const notice of notices) await copyFile(join(directory, notice), join(appDirectory, 'licenses', `${metadata.name.replaceAll('/', '-').replaceAll('@', '')}-${metadata.version}-${notice}`));
+}
 await cp('dist/server', join(root, 'resources/server'), { recursive: true, filter: runtimeFiles });
 const artifactSetup = join(root, 'resources/server/artifacts');
 await mkdir(artifactSetup, { recursive: true });
