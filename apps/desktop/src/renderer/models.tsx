@@ -68,7 +68,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
   useEffect(() => { if (!settingsSelected) toggle(false); }, [closeRevision]);
   useEffect(() => onOpenModelSettings(() => { if (onSettingsRequested) onSettingsRequested(); else { changeView('settings'); toggle(true); } }), [onSettingsRequested]);
   useEffect(() => { changeView(settingsSelected ? 'settings' : 'models'); toggle(settingsSelected); }, [settingsSelected]);
-  useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = tabScroll.current[view]; }, [view, open]);
+  useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = view === 'settings' ? 0 : tabScroll.current[view]; }, [view, open]);
   useEffect(() => {
     if (!open) return;
     panel.current?.querySelector<HTMLButtonElement>(view === 'models' ? '[aria-checked="true"]' : '[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
