@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-export async function verifyTaskThread({ desktop, page, rail, conversation, eventClients, audit, waitForStableViewport }) {
+export async function verifyTaskThread({ desktop, page, rail, conversation, eventClients, audit, waitForStableViewport, settlePending }) {
   const settleBounds = () => desktop.evaluate(async ({ BrowserWindow }) => {
     const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
     let previous = '', stable = 0;
@@ -78,9 +78,10 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
   const rowHeight = await reader.locator('.task-tool-row').first().evaluate(element => element.getBoundingClientRect().height);
   assert.ok(rowHeight <= 36 && rowHeight >= 32, `Closed tool rows stay compact: ${rowHeight}`);
   assert.equal(await reader.locator('[data-attempt="operation-10"]').getByText('Working', { exact: true }).count(), 1);
+  settlePending();
   await reader.evaluate(element => { element.scrollTop = 40; element.dispatchEvent(new Event('scroll')); });
   const scroll = await reader.evaluate(element => element.scrollTop);
-  await page.waitForTimeout(3200);
+  await reader.locator('[data-attempt="operation-10"]').getByText('Working', { exact: true }).waitFor({ state: 'hidden' });
   assert.equal(await reader.evaluate(element => element.scrollTop), scroll, 'Live refresh keeps the manual reading position');
   assert.equal(await reader.locator('[data-attempt="operation-10"]').getByText('Working', { exact: true }).count(), 0, 'An older pending attempt updates after falling outside the newest page');
   await dialog.getByRole('button', { name: 'Load missing activity' }).click();

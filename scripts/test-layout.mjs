@@ -59,7 +59,7 @@ const runtimeRecovery = { selection: { version: 1, current: runtimeReference, pr
 runtimeRecovery.engines = { selection: structuredClone(runtimeRecovery.selection), changes: [] };
 let toolkitRequests = 0;
 let browserOpenRequests = 0;
-let taskThreadReads = 0, taskThreadEvidenceFailures = 0;
+let taskThreadReads = 0, taskThreadEvidenceFailures = 0, taskThreadPendingSettled = false;
 let forbiddenRequests = 0;
 const toolkitHtml = await readFile('tests/fixtures/toolkit-view.html', 'utf8');
 const toolkitApp = { application: 'reading-list', releaseId: randomUUID(), revision: 1, name: 'Reading list', purpose: 'Track books and where you left off.', version: '1', stateSchema: { type: 'object' },
@@ -161,7 +161,7 @@ const server = createServer((request, response) => {
   else if (path === '/v1/tasks/thread') {
     const query = new URL(request.url, 'http://localhost').searchParams;
     const before = Number(query.get('before'));
-    if (query.has('watch')) { response.end(JSON.stringify({ olderCursor: null, items: query.get('watch').split(',').map(id => ({ cursor: Number(id.replace('operation-', '')), id, at: '2026-10-14T05:01:00Z', name: 'model', outcome: 'succeeded', text: 'I found the delivery problem in the context fitter.', thinking: 'The current result is present. I can implement the correction.', proposals: ['read_task_history'], truncated: false })) })); return; }
+    if (query.has('watch')) { response.end(JSON.stringify({ olderCursor: null, items: query.get('watch').split(',').map(id => ({ cursor: Number(id.replace('operation-', '')), id, at: '2026-10-14T05:01:00Z', name: 'model', outcome: taskThreadPendingSettled ? 'succeeded' : 'pending', text: 'I found the delivery problem in the context fitter.', thinking: 'The current result is present. I can implement the correction.', proposals: ['read_task_history'], truncated: false })) })); return; }
     const latestStart = ++taskThreadReads > 1 ? 65 : 10;
     const start = before === 65 ? 35 : before === 35 ? 10 : latestStart;
     response.end(JSON.stringify({ olderCursor: before === 10 ? null : start, items: before === 10 ? [{ cursor: 1, id: 'earlier', at: '2026-10-14T05:00:00Z', name: 'model', outcome: 'succeeded', text: 'Started by inspecting the current source.', thinking: null, proposals: [], truncated: false }] :
@@ -360,7 +360,7 @@ try {
     await verifyThreadImport({ desktop, page, fixture: threadImportFixture, audit, waitForStableViewport });
     assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), []);
   } else if (process.argv.includes('--task-thread')) {
-    await verifyTaskThread({ desktop, page, rail, conversation, eventClients, audit, waitForStableViewport });
+    await verifyTaskThread({ desktop, page, rail, conversation, eventClients, audit, waitForStableViewport, settlePending: () => { taskThreadPendingSettled = true; } });
     assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), []);
   } else if (process.argv.includes('--ui-polish')) {
     await verifyUiPolish({ desktop, page, rail, audit, waitForStableViewport });
