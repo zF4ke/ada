@@ -3,14 +3,16 @@ import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
 import type { InterpretationJob } from './store.ts';
 import type { SemanticIndex } from '../knowledge/indexer.ts';
 import { readThreadHistoryTool, threadHistoryTools } from '../thread-history/tools.ts';
+import { inspectHostEnvironment } from '../host-environment.ts';
 
 type Tool = NonNullable<ModelAttempt['tools']>[number];
 /** Read-only conversation tools return actionable validation errors to the same model turn. */
-export type ConversationReadStore = Pick<Persistence, 'interpretation' | 'work' | 'schedules' | 'search' | 'experience' | 'knowledge'>;
+export type ConversationReadStore = Pick<Persistence, 'interpretation' | 'work' | 'schedules' | 'search' | 'experience' | 'knowledge'> & Partial<Pick<Persistence, 'dataDirectory'>>;
 export async function readConversationTool(persistence: ConversationReadStore, tool: Tool, job: Pick<InterpretationJob, 'commandId' | 'targetId'>,
   signal: AbortSignal, retrieval?: Pick<SemanticIndex, 'query'>): Promise<{ value: unknown; rejected: boolean }> {
   let value: unknown;
   try {
+    if (tool.name === 'inspect_host_environment') return { value: await inspectHostEnvironment(persistence.dataDirectory), rejected: false };
     if (threadHistoryTools.some(item => item.function.name === tool.name)) return { value: readThreadHistoryTool(tool.name, tool.arguments), rejected: false };
     if (tool.name === 'inspect_conversation_failure') return { value: await persistence.interpretation('diagnostics', tool.arguments.commandId as string | undefined, tool.arguments.before as number | undefined), rejected: false };
     if (tool.name === 'inspect_task_progress') {

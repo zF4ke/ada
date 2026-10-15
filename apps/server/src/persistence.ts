@@ -4,7 +4,7 @@ import type { CheckpointRestoration } from './restore.ts';
 import type { KnowledgeImportStore, ImportMethod, ImportStoreRequest } from './knowledge/import-store.ts';
 import type { CostSummary } from '../../../packages/protocol/src/costs.ts';
 import { Worker } from 'node:worker_threads';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { InputCommand, InputAcceptedEvent, ConversationEvent, Snapshot, RuntimeInfo } from '../../../packages/protocol/src/index.ts';
 import type { StoreRequest } from './worker.ts';
 import type { ModelAttempt, ModelConfiguration } from '../../../packages/protocol/src/models.ts';
@@ -28,7 +28,9 @@ export class Persistence {
   private failure?: Error;
   private readonly pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
   readonly ready: Promise<RuntimeInfo>;
+  readonly dataDirectory: string;
   constructor(path: string) {
+    this.dataDirectory = dirname(resolve(path));
     this.ready = new Promise((resolve, reject) => this.pending.set(0, { resolve: value => resolve(value as RuntimeInfo), reject }));
     this.worker = new Worker(join(__dirname, 'worker.cjs'), { workerData: { path } });
     this.worker.on('message', (message: { id: number; value?: unknown; error?: string; detail?: string }) => {

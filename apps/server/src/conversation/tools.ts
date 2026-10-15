@@ -3,6 +3,7 @@ import { interpretationKnowledgeSchema } from './knowledge.ts';
 import { knowledgeTools } from '../knowledge/tools.ts';
 import { conversationFailureTool } from './diagnostics.ts';
 import { threadHistoryTools } from '../thread-history/tools.ts';
+import { hostEnvironmentTool } from '../host-environment.ts';
 
 const span = { type: 'object', additionalProperties: false, required: ['start', 'end', 'quote'], properties: {
   start: { type: 'integer', minimum: 0 }, end: { type: 'integer', minimum: 1 }, quote: { type: 'string', minLength: 1 },
@@ -21,6 +22,7 @@ const kinds = {
 };
 export const interpretationTools: ToolSchema[] = [
   ...threadHistoryTools,
+  hostEnvironmentTool,
   conversationFailureTool,
   { type: 'function', function: { name: 'inspect_task_progress', description: 'Read a task’s current status, waiting reason, recent progress and result. Use this to answer status questions while work continues. Progress is an observation, not verified completion.', parameters: {
     type: 'object', additionalProperties: false, properties: { taskId: string }, required: ['taskId'],
