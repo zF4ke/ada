@@ -18,13 +18,14 @@ test('native conversation receipts require an actually committed interpretation 
     store.accept(first);
     const request = parseModelRequest({ id: randomUUID(), model, messages: [{ role: 'user', content: first.content }] });
     store.interpretation.prepare(first.commandId, request);
-    const consequences = [{ kind: 'reply' as const, text: 'Retained answer.', span: { start: 0, end: first.content.length, quote: first.content } }];
+    const consequences = [{ kind: 'clarify' as const, text: 'Which detail should I keep?', span: { start: 0, end: first.content.length, quote: first.content } }];
     const continuation = { role: 'assistant', content: null, tool_calls: [{ id: 'committed-call', type: 'function', function: { name: 'interpret_input', arguments: JSON.stringify({ consequences }) } }] };
     store.beginModelAttempt({ id: request.id, model, startedAt: new Date().toISOString(), status: 'complete', text: '', continuation,
       usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' } }, 'fixture');
     const second = { ...first, commandId: randomUUID(), content: 'Continue.' }; store.accept(second);
     assert.deepEqual(store.interpretation.committedContinuation(second.commandId, model), [], 'A model proposal alone is not a committed result.');
     store.interpretation.commit(first.commandId, request.id, consequences);
+    assert.equal(store.interpretation.get(first.commandId)?.status, 'needs_input');
     const receipt = store.interpretation.committedContinuation(second.commandId, model);
     assert.deepEqual(receipt[0], continuation);
     assert.equal(JSON.parse(receipt[1]!.content as string).outcome, 'committed');

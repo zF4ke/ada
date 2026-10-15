@@ -207,7 +207,7 @@ export class InterpretationStore {
     if (!row?.value || (JSON.parse(row.request) as ModelRequest).model !== model) return [];
     const attempt = JSON.parse(row.value) as ModelAttempt, continuation = attempt.continuation as ChatMessage | undefined;
     const call = continuation?.tool_calls?.[0], handling = this.get(row.commandId);
-    if (attempt.status !== 'complete' || continuation?.role !== 'assistant' || continuation.tool_calls?.length !== 1 || call?.function.name !== 'interpret_input' || handling?.status !== 'handled') return [];
+    if (attempt.status !== 'complete' || continuation?.role !== 'assistant' || continuation.tool_calls?.length !== 1 || call?.function.name !== 'interpret_input' || !handling || !['handled', 'needs_input'].includes(handling.status)) return [];
     const messages: ChatMessage[] = [continuation, { role: 'tool', tool_call_id: call.id, content: JSON.stringify({ outcome: 'committed', commandId: row.commandId, revision: handling.revision, taskIds: handling.taskIds }) }];
     return Buffer.byteLength(JSON.stringify(messages)) <= conversationContextPolicy.maximumNativeReceiptBytes ? messages : [];
   }
