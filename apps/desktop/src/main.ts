@@ -57,6 +57,7 @@ async function main() {
   await app.whenReady();
   app.setAppUserModelId('Ada.Desktop');
   Menu.setApplicationMenu(null);
+  session.defaultSession.setSpellCheckerLanguages(['en-US', 'pt-PT']);
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   protocol.handle('ada', request => {
     const url = new URL(request.url);
