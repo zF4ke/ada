@@ -150,6 +150,7 @@ try {
   await page.getByRole('button', { name: 'Unpin Ada' }).click();
   await page.locator('.model-trigger').click();
   await page.locator('#model-tab-settings').click();
+  await page.getByRole('tab', { name: 'General', exact: true }).click();
   await page.getByRole('button', { name: 'Record shortcut to open Ada' }).click();
   await page.getByRole('button', { name: 'Record shortcut to open Ada' }).evaluate(button => button.dispatchEvent(new KeyboardEvent('keydown', { key: 'F12', code: 'F12', ctrlKey: true, altKey: true, shiftKey: true, bubbles: true })));
   await until(() => page.evaluate(async () => (await window.ada.state()).local.shortcut === 'Control+Alt+Shift+F12'));
