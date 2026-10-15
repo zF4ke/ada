@@ -33,6 +33,6 @@ Native screen controls compile and have protocol and key-mapping checks. Window 
 
 Mixed-monitor scaling, protected desktops and every external application's behavior are not comprehensively tested. Actual speaker output and OS toast visibility are separate from notification-ledger tests.
 
-Image generation and a live Excel add-in connection need an actual service integration. Discovering native skill files does not provide those accounts or tools.
+Image generation, editing, transcription and speech have a shared API integration. Protocol tests use fake HTTP providers; the owner must configure and qualify an actual media account. A live Excel add-in connection is not implemented. Discovering native skill files does not provide those accounts or tools.
 
 Model answer quality and repeated task-completion performance need representative runs. Keep measuring them rather than treating a larger tool catalog as proof of intelligence.

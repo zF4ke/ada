@@ -8,6 +8,7 @@ import { ToolkitData, fieldLabel } from './toolkit-data.tsx';
 import { ToolkitForm } from './toolkit-form.tsx';
 import { ToolkitView } from './toolkit-view.tsx';
 import './toolkit.css';
+import { ExternalProjects } from './external-projects.tsx';
 
 export type ApplicationBridge = Pick<DesktopBridge, 'runToolkit' | 'navigate' | 'toolkitView' | 'closeToolkitView'>;
 export function Application({ application, state, bridge = window.ada, floating = false }: { application: ToolkitApplication; state: DesktopState; bridge?: ApplicationBridge; floating?: boolean }) {
@@ -51,7 +52,8 @@ export function Toolkit({ state }: { state: DesktopState }) {
   return <div className="toolkit-content"><header><h2>Apps</h2><IconButton label="Refresh apps" icon="refresh" onClick={() => setRefresh(value => value + 1)} /></header>
     {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     {!applications && !error && <p className="toolkit-muted" role="status">Loading apps…</p>}
-    {applications?.length === 0 && <p className="toolkit-muted">No apps yet.</p>}
+
+    <ExternalProjects refresh={refresh} />
     {applications?.map(application => <Disclosure key={application.application} title={<span className="toolkit-name"><Icon name="group" />{application.name}</span>}><Application application={application} state={state} /></Disclosure>)}
   </div>;
 }

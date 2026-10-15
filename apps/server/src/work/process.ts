@@ -1,11 +1,11 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { join, isAbsolute, resolve } from 'node:path';
+import { join, isAbsolute, resolve, dirname } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { existsSync } from 'node:fs';
 import { delimiter } from 'node:path';
 
-export type ProcessRequest = { attempt: string; executable: string; arguments: string[]; cwd: string; input?: Buffer; environment?: Record<string, string>; duplex?: boolean };
+export type ProcessRequest = { attempt: string; executable: string; arguments: string[]; cwd: string; input?: Buffer; environment?: Record<string, string>; duplex?: boolean; outputRetention?: 'bounded' | 'none' };
 export type ProcessOutcome = {
   outcome: 'exited' | 'cancelled' | 'uncertain' | 'failed'; started: boolean; released: boolean;
   exitCode: number | null; stdout: string; stderr: string; outputBytes: number; truncated: boolean; error?: string;
@@ -35,6 +35,8 @@ export function processEnvironment(directory?: string, runtimeDirectory = __dirn
 /** Owns only the launched process tree. A successful exit is not a verified task outcome. */
 export class WindowsProcess {
   constructor(private readonly helper = join(__dirname, 'AdaJob.exe'), private readonly outputLimit = 4_000_000) {}
+  get runtimeDirectory() { return dirname(this.helper); }
+  withOutputLimit(bytes: number) { return new WindowsProcess(this.helper, bytes); }
   async probeReleased(attempt: string): Promise<boolean> {
     if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(attempt)) return false;
     try {
@@ -87,10 +89,11 @@ export class WindowsProcess {
         } else if (event.kind === 'started' && prepared && !result.started) { result.started = true; ready(); }
         else if (event.kind === 'output' && (event.channel === 'stdout' || event.channel === 'stderr') && typeof event.data === 'string') {
           const bytes = Buffer.from(event.data, 'base64'); result.outputBytes += bytes.length;
-          const keep = bytes.subarray(0, Math.max(0, this.outputLimit - retained)); retained += keep.length;
-          result.truncated ||= keep.length < bytes.length;
+          const streaming = request.outputRetention === 'none';
+          const keep = streaming ? bytes : bytes.subarray(0, Math.max(0, this.outputLimit - retained));
+          if (!streaming) { retained += keep.length; result.truncated ||= keep.length < bytes.length; }
           const decoded = decoders[event.channel].write(keep);
-          result[event.channel] += decoded;
+          if (!streaming) result[event.channel] += decoded;
           try { onOutput?.(event.channel, decoded); } catch { fail('Process output consumer failed.'); }
         } else if (event.kind === 'finished' && prepared && event.released === true && event.activeProcesses === 0 && Number.isSafeInteger(event.exitCode)) {
           terminal = true; result.released = true; result.exitCode = event.exitCode!;
@@ -106,7 +109,17 @@ export class WindowsProcess {
       child.once('close', () => {
         ready();
         signal.removeEventListener('abort', cancel);
-        result.stdout += decoders.stdout.end(); result.stderr += decoders.stderr.end();
+        const tails = { stdout: decoders.stdout.end(), stderr: decoders.stderr.end() };
+        if (request.outputRetention === 'none') {
+          for (const channel of ['stdout', 'stderr'] as const) if (tails[channel]) {
+            try { onOutput?.(channel, tails[channel]); }
+            catch {
+              result.error = 'Process output consumer failed.';
+              if (result.released) result.outcome = 'failed';
+            }
+          }
+        }
+        else { result.stdout += tails.stdout; result.stderr += tails.stderr; }
         if (invalid || !terminal && result.outcome !== 'failed') { result.outcome = 'uncertain'; result.released = false; result.error ??= 'Process helper exited without confirmed cleanup.'; }
         resolve(result);
       });

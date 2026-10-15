@@ -11,7 +11,19 @@ To deliver a file, Ada supplies a verified workspace path, size and hash. A path
 Ada can inspect its host, running build, source checkout and metadata for known state, skill and history locations. This returns no credentials or message bodies. It provides starting paths for a focused search.
 
 Ask for the actual failure and retained result when a tool seems to have lost information. Exact evidence should remain retrievable after context compaction or restart.
-\guide{guide/capabilities.md}{Files, tools and computer use}
+
+\manualpage{Reuse data while calculating}{Keep loaded data in one task's JavaScript session, then save the useful result.}
+\ask{Load this CSV once, inspect the categories and keep the parsed rows while we check several totals. Save the final result and verify the file.}
+\sub{Keep variables between steps}
+Ada can evaluate JavaScript in a persistent Node process owned by the task. Variables, functions and awaited imports survive later calls while that session runs. Output, errors, expression results and emitted image references return as structured evidence.
+
+A long evaluation can yield. Ada polls that cell before evaluating more code. An idle session allows ordinary file and browser work to continue; a pending cell must finish or be cancelled before the task completes.
+\sub{Save what must survive}
+Stop, explicit reset, task completion and server restart discard the variables and cancel owned child processes. Ada does not replay earlier code to rebuild the session.
+
+Retained task history preserves completed observations and recovery references after compaction. It cannot restore an in-memory object. Save useful results as files before resetting.
+\sub{Know the boundary}
+Node has normal user access, like Ada's shell tools. It is not a sandbox. This runtime does not automatically supply another product's browser objects or proprietary SDKs. Browser and computer actions still use their own adapters.
 
 \manualpage{Create documents and spreadsheets}{Specify the editable format, the important content and the checks.}
 \ask{Make an editable budget workbook. Keep inputs separate from formulas, check the total independently and render the print view before sending the XLSX.}
@@ -28,7 +40,24 @@ Ada-owned skills use managed open-source packages for these formats. The runtime
 Setup is explicit. Finding a skill does not install dependencies or make a missing runtime available. Ask Ada to inspect compatibility before following instructions copied from another host.
 \sub{Verify the saved bytes}
 A successful export does not prove a useful artifact. Reopen the saved file, check content against independent expected values and inspect the render when layout matters. Spreadsheet writers may preserve formulas without calculating them. Cached results need a separate check.
-\guide{guide/capabilities.md}{Document and artifact capabilities}
+
+\manualpage{Create images and voice files}{Connect a media API account, then ask for the file you need.}
+\sub{Configure the service deliberately}
+Open \textbf{Settings > Connections > Images and voice}, then choose \textbf{Configure images and voice}. Enter the API base URL, key and explicit model IDs. Speech also needs a voice accepted by that model. Enable the group and choose \textbf{Save}. A blank model disables that capability.
+
+This account is separate from chat. A Codex subscription does not establish paid media API access. Requests may incur charges. \textbf{Configured} means fields and a credential are present, not that the account has been tested. Saving settings starts no local model or server.
+\begin{choices}
+New image & A prompt and the selected image model produce a PNG.\\
+Image edit & One to four verified PNG, JPEG or WebP references and a prompt produce a new PNG.\\
+Transcript & A verified audio file produces a UTF-8 text file.\\
+Speech & Text, the selected model and voice produce a WAV file.\\
+\end{choices}
+Inputs are limited to 20 MB combined per request. Speech text is limited to 4,096 characters. Import a local input into the task workspace first.
+\ask{Edit this image to remove the background. Keep the subject's shape and colors, inspect the PNG and attach it.}
+\sub{Check the result and recover carefully}
+Ada checks response types, file structure and saved references. Inspect whether the image or transcript meets your request. Tell listeners when speech is AI-generated.
+
+Stop cancels the request and prevents unfinished publication. The provider may already have processed it, so an interrupted request is not automatically retried. These tools work with files; they do not record a microphone, autoplay speech or change audio devices. Live processors such as Vox keep their own engine.
 
 \manualpage{Use skills, templates and personal apps}{Load the instructions for the current job, then verify the program or artifact they produce.}
 \sub{Discover progressively}
@@ -43,8 +72,23 @@ Ada can build, verify and register a program under \textbf{Apps}. Custom HTML vi
 
 Registration alone does not finish the original task. Ada still needs to use the program and check its result against your request.
 \sub{Check service dependencies}
-Image generation and a live Excel connection need actual integrations and account access. Reading their native skill files cannot connect those services. Use local artifact workflows when the requested result can be produced there.
-\guide{guide/discovery.md}{Skills and runtime discovery}
+Image and voice tools use their configured media API account. A native skill file does not grant that account access or connect an unavailable proprietary service such as live Excel. Use a local artifact workflow when it can produce the requested result.
+
+\manualpage{Connect tools and independent apps}{Enable the connection you intend to use. Keep installed programs separate from source folders.}
+\sub{Discover without starting a service}
+Ada can list MCP server metadata without starting a process or opening a connection. Installed plugin metadata does not enable it. The server's \texttt{mcp.json} registry identifies explicitly enabled connections.
+
+Selecting an enabled server for tool discovery connects on demand. A stdio declaration starts its configured command; an HTTP declaration contacts its endpoint. The command may do its own startup work. Never configure one to load a local model automatically.
+\sub{Call tools with retained evidence}
+Ada checks arguments against the discovered tool schema and preserves text, structured results and images. Missing executables and account access stay unavailable. Discovery installs nothing. OAuth sign-in and older SSE-only connections are unsupported by this adapter.
+
+Stop closes owned connections. A cancelled remote request cannot undo a write already accepted by the service. Inspect the remote state before repeating a call whose response was lost.
+\sub{Open a registered independent program}
+Use \textbf{Apps > On this PC}. \textbf{Open} starts the registered executable; \textbf{Source folder} opens its separate checkout. Unavailable paths disable those actions. Listing a program starts nothing and does not activate audio.
+
+These buttons act on the desktop PC. Ada's host inventory describes the server PC, which may be elsewhere. The local \texttt{external-projects.json} registry stores each program's purpose, paths and structured launcher. Knowledge sync does not move that configuration.
+
+For setup details, read the \href{https://github.com/zF4ke/ada/blob/master/docs/guide/connected-tools.md}{connected tools guide} and its MCP configuration reference.
 
 \manualpage{Use the browser and desktop}{Select the application, observe it and check the effect after each action.}
 \sub{Browser work}
@@ -60,4 +104,3 @@ Native actions include typing, scrolling, shortcuts, pointer movement, dragging,
 \ask{Find the document window, capture it and inspect the layout. Make the requested change, then observe it again to verify the effect.}
 \sub{When Windows refuses}
 Windows may refuse focus, protected input or capture. Ada must report that specific failure. Accepted input is not proof that the intended button or field changed. Mixed-monitor scaling, protected desktops and every external application's behavior are not comprehensively qualified.
-\guide{guide/validation.md}{Verification and native-control limits}

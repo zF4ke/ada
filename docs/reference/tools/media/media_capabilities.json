@@ -1,0 +1,13 @@
+{
+  "type": "function",
+  "function": {
+    "name": "media_capabilities",
+    "description": "Inspect configured image and voice models, endpoint and credential availability without exposing secrets, contacting a model or starting a local server. Configured does not mean live-qualified. Uses an explicit media API account, separate from the chat route.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    }
+  }
+}

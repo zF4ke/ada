@@ -1,0 +1,33 @@
+{
+  "type": "function",
+  "function": {
+    "name": "javascript_poll",
+    "description": "Wait for an existing JavaScript cell and read new structured output. Use the exact session_id and cell_id returned by javascript. Does not evaluate code. cancel:true terminates the session, all variables and owned processes. Completed observations remain in task history and can be recovered by operationId. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "session_id",
+        "cell_id"
+      ],
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+        },
+        "cell_id": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+        },
+        "yield_time_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30000
+        },
+        "cancel": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

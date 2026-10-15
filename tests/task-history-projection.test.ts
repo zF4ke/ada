@@ -87,3 +87,14 @@ for (const state of ['running', 'uncertain']) test(`an aged ${state} shell retai
   assert.equal(receipt.result.released, false);
   assert.equal(receipt.result.hasMoreOutput, true);
 });
+
+test('projecting a large pending JavaScript receipt keeps both exact session and cell control identities', () => {
+  const request = history(40), session = { id: 'owned-javascript-session', state: 'running' }, cell = { id: 'pending-cell', state: 'running' };
+  request.messages[1]!.tool_calls![0]!.function.name = 'javascript';
+  request.messages[2]!.content = JSON.stringify({ operationId: 'javascript-operation', outcome: 'succeeded', result: {
+    session, cell, released: false, items: [{ kind: 'stdout', text: 'x'.repeat(100000) }] } });
+  const projected = fitTaskContext(request, { contextLength: 32768 });
+  const receipt = JSON.parse(projected.messages[2]!.content as string);
+  assert.equal(receipt.resultOmitted, true); assert.deepEqual(receipt.result.session, session); assert.deepEqual(receipt.result.cell, cell);
+  assert.deepEqual(receipt.retrieval, { tool: 'read_task_history', operationId: 'javascript-operation', offset: 0 });
+});

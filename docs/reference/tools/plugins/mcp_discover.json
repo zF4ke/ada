@@ -1,0 +1,17 @@
+{
+  "type": "function",
+  "function": {
+    "name": "mcp_discover",
+    "description": "List configured MCP server metadata without starting anything. Pass an enabled server ID to connect and discover its current model-visible tool schemas on demand. No credentials are returned. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "server": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+}

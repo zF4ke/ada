@@ -10,6 +10,8 @@ Ada has file reads, edits, patches, search and owned shell sessions. It can use 
 
 A command can return a running session. Ada polls that same session for new output or completion. Stop cancels its owned process tree rather than abandoning a background command.
 
+For calculations that reuse loaded data, Ada can keep variables and imports in a [persistent JavaScript session](javascript.md). Completed evidence stays in task history; variables do not survive a server restart.
+
 To send a file, Ada supplies a verified workspace path, size and hash. Completed images can appear inline in chat. **Open** offers a viewer and **Save a copy**. A path mentioned in prose is not an attachment.
 
 ## Documents, PDFs, spreadsheets and presentations
@@ -42,4 +44,12 @@ Windows may refuse focus, protected input or capture. Ada must report that failu
 
 Ada can build a program, verify it and register its state and actions under **Apps**. Custom HTML views use a narrow application bridge. The original task still needs to use and verify the program against your request.
 
-Visualization and template skills can use these existing capabilities. External services, including image generation or a live Excel connector, still need a real working integration and account access.
+For a calculator or comparison directly in chat, ask for an [interactive reply](interactive-replies.md). A reusable app can keep a broader workflow and saved state.
+
+**Apps > On this PC** also lists registered independent projects. Their launchers and source checkouts stay separate. See [Connected tools and apps](connected-tools.md) for local projects and explicitly enabled MCP servers.
+
+## Images and voice
+
+Configure a separate API account under **Settings > Connections > Images and voice**. Ada can generate or edit images, transcribe an audio file and create speech as a file. Explicit model IDs, provider access and possible charges belong to that account. A chat subscription does not supply media API entitlement. See [Images and voice](media.md).
+
+Skills can guide these workflows, but do not grant account access or connect unavailable proprietary services such as a live Excel integration.

@@ -1,11 +1,13 @@
 import { CommandError } from './index.ts';
 import { parseScheduleSpec, type ScheduleSpec } from './schedules.ts';
+import { parseInteractiveDocument, type InteractiveDocument } from './interactive.ts';
 
 export type SourceSpan = { start: number; end: number; quote: string };
 type Evidence = { span: SourceSpan };
 export type Consequence = Evidence & (
   { kind: 'note' | 'tentative'; meaning: string } |
-  { kind: 'reply' | 'clarify'; text: string } |
+  { kind: 'reply'; text: string; view?: InteractiveDocument } |
+  { kind: 'clarify'; text: string } |
   { kind: 'start'; goal: string } |
   { kind: 'schedule'; spec: ScheduleSpec } |
   { kind: 'schedule-control'; scheduleId: string; revision: number; action: 'pause' | 'resume' | 'cancel' | 'edit'; spec?: ScheduleSpec } |
@@ -33,7 +35,7 @@ export function parseConsequences(raw: unknown, source: string): Consequence[] {
     if (!Number.isSafeInteger(span.start) || !Number.isSafeInteger(span.end) || span.start < 0 || span.end <= span.start || span.end > source.length || source.slice(span.start, span.end) !== span.quote) return invalid();
     const base = ['kind', 'span'];
     const fields: Record<string, string[]> = {
-      note: ['meaning'], tentative: ['meaning'], reply: ['text'], clarify: ['text'], start: ['goal'],
+      note: ['meaning'], tentative: ['meaning'], reply: ['text', 'view'], clarify: ['text'], start: ['goal'],
       schedule: ['spec'], 'schedule-control': ['scheduleId', 'revision', 'action', 'spec'],
       steer: ['taskId', 'revision', 'goal'], stop: ['taskId', 'revision'], pause: ['taskId', 'revision'], resume: ['taskId', 'revision'],
       hold: ['taskId', 'revision', 'question'], resolve: ['taskId', 'sourceCommandId', 'resolution'],
@@ -41,6 +43,13 @@ export function parseConsequences(raw: unknown, source: string): Consequence[] {
     const allowed = typeof value.kind === 'string' && Object.hasOwn(fields, value.kind) ? fields[value.kind] : undefined;
     if (!allowed || Object.keys(value).some(key => ![...base, ...allowed].includes(key)) || Object.keys(span).some(key => !['start', 'end', 'quote'].includes(key))) return invalid();
     for (const key of allowed) {
+      if (key === 'view') {
+        if (value.view !== undefined) {
+          try { value.view = parseInteractiveDocument(value.view); }
+          catch (error) { throw new CommandError('invalid_input', error instanceof Error ? error.message : 'Invalid interactive reply.'); }
+        }
+        continue;
+      }
       if (key === 'spec') {
         if (value.kind === 'schedule-control' && value.action !== 'edit') { if (value.spec !== undefined) return invalid(); }
         else parseScheduleSpec(value.spec);

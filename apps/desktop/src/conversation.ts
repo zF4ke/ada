@@ -405,6 +405,16 @@ export class ConversationClient extends EventEmitter {
     if (connection !== this.connection) throw new Error('The selected server changed while reading conversation history.');
     return value;
   }
+  async mediaConnection(input?: import('../../../packages/protocol/src/media.ts').MediaSettingsInput): Promise<import('../../../packages/protocol/src/media.ts').MediaState> {
+    const connection = this.connection;
+    const response = await this.request('/v1/media', input === undefined ? {} : {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+    });
+    const value = await response.json() as import('../../../packages/protocol/src/media.ts').MediaState & { message?: string };
+    if (!response.ok) throw new Error(value.message ?? value.error ?? 'Images and voice settings are unavailable.');
+    if (connection !== this.connection) throw new Error('The selected server changed while editing media settings.');
+    return value;
+  }
   async dispose() {
     this.lifetime.abort();
     this.requestController?.abort();

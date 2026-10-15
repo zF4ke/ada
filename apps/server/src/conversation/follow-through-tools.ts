@@ -11,7 +11,7 @@ import { followThroughPolicy } from './follow-through-policy.ts';
 
 export type FollowThroughPersistence = Pick<Persistence, 'interpretation' | 'work' | 'schedules' | 'search' | 'experience' | 'knowledge'> & Partial<Pick<Persistence, 'dataDirectory'>>;
 export const continuationToolName = 'request_task_continuation';
-const readableTools = new Set(['inspect_host_environment', 'inspect_conversation_failure', 'inspect_task_progress', 'conversation_history', 'inspect_schedules',
+const readableTools = new Set(['inspect_host_environment', 'inspect_external_projects', 'inspect_conversation_failure', 'inspect_task_progress', 'conversation_history', 'inspect_schedules',
   'search_knowledge', 'inspect_knowledge', 'inspect_task_experience', 'inspect_knowledge_evidence', 'inspect_recent_threads', 'read_external_thread', 'search_external_threads']);
 export const followThroughTools: ToolSchema[] = [
   ...interpretationTools.filter(tool => readableTools.has(tool.function.name)),

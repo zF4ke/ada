@@ -27,7 +27,6 @@ import { browserToolNames } from './browser.ts';
 import { ImageInspector, imageResult } from './images.ts';
 import { screenToolNames } from './screen.ts';
 import { toolkitToolNames } from '../toolkit/tools.ts';
-import { selfChangeToolNames } from '../self-change/tools.ts';
 import { contextHistoryForModel, knowledgeForModel, knowledgeToolResultForModel } from '../knowledge/presentation.ts';
 import { taskKnowledgePolicy } from './knowledge-preview.ts';
 import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
@@ -38,8 +37,12 @@ import { CompletionEvidenceError, validateCompletionEvidence } from './completio
 import { diagnosticToolNames, readDiagnosticTool } from './diagnostic-tools.ts';
 import { memoryReviewContextPolicy } from '../models/context-budget.ts';
 import { candidateCleanupPolicy } from '../self-change/cleanup.ts';
-import { liveShellEffect } from './shell-effect.ts';
-import { ShellObservations } from './shell-observations.ts';
+import { liveProcessEffect } from './process-effect.ts';
+import { javascriptToolNames, liveJavaScriptEffect } from './javascript/index.ts';
+import { requiresStandaloneOperation } from './operation-policy.ts';
+import { mcpToolNames } from '../mcp/tools.ts';
+import { mediaToolNames } from '../media/tools.ts';
+import { OperationObservations } from './operation-observations.ts';
 import { registeredDeferredTools, resolveToolDiscovery, taskToolCatalog } from './tool-catalog.ts';
 import { taskGuidanceMessage } from './task-guidance.ts';
 import { importExternalThread } from '../thread-history/import-tool.ts';
@@ -95,14 +98,14 @@ export class WorkCoordinator extends EventEmitter {
   private failure?: Error;
   private cleanup?: Promise<void>;
   private readonly cleanupTimer: ReturnType<typeof setInterval>;
-  private readonly shellObservations: ShellObservations;
+  private readonly processObservations: OperationObservations;
   constructor(private readonly persistence: Persistence, private readonly models: Models, private readonly tools: LocalTools,
     private readonly concurrency = 4, private readonly retryDelay = (number: number) => connectionRetryDelay(number) + Math.floor(Math.random() * modelRetryPolicy.taskJitterMs),
     private readonly retrieval?: Pick<SemanticIndex, 'query'>, private readonly images?: ImageInspector) {
     super();
-    this.shellObservations = new ShellObservations(persistence, async () => {
+    this.processObservations = new OperationObservations(persistence, async () => {
       await this.wakeResources(); this.emit('change'); this.kick();
-    }, error => { this.failure = error instanceof Error ? error : new Error('Shell termination could not be retained.'); this.emit('fault', this.failure); });
+    }, error => { this.failure = error instanceof Error ? error : new Error('Process completion could not be retained.'); this.emit('fault', this.failure); });
     this.cleanupTimer = setInterval(() => this.cleanCompletedChanges(), candidateCleanupPolicy.intervalMs);
     this.cleanupTimer.unref();
   }
@@ -112,8 +115,33 @@ export class WorkCoordinator extends EventEmitter {
     for (const attempt of await this.persistence.work('unsettledAttempts')) {
       const task = await this.persistence.work('task', attempt.taskId);
       if (!task) continue;
+      if (attempt.outcome === 'uncertain' && mediaToolNames.has(attempt.adapter)) {
+        await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
+          result: { error: 'The media request was interrupted by restart. Inspect its output file before trying again. The provider may have processed the request. No request was replayed.',
+            effectMayHaveOccurred: attempt.adapter !== 'media_capabilities', goalVerified: false } });
+        continue;
+      }
+      if (attempt.outcome === 'uncertain' && mcpToolNames.has(attempt.adapter)) {
+        const result = await this.tools.recoverMcp(task.id, attempt.id, attempt.request as Record<string, unknown>);
+        await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id,
+          outcome: result.outcome, released: result.released, result: result.value });
+        continue;
+      }
       if (attempt.outcome === 'uncertain' && attempt.adapter === 'exec_command') {
         const result = await this.tools.recoverShell(attempt.id);
+        if (result) await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id,
+          outcome: result.outcome, released: result.released, result: result.value });
+        continue;
+      }
+      if (attempt.outcome === 'uncertain' && javascriptToolNames.has(attempt.adapter)) {
+        const ids: string[] = [];
+        for (const previous of await this.persistence.work('attempts', task.id)) {
+          const value = previous.result as { session?: { id?: unknown } } | null;
+          if (javascriptToolNames.has(previous.adapter) && typeof value?.session?.id === 'string') ids.push(value.session.id);
+        }
+        const requested = (attempt.request as { session_id?: unknown })?.session_id;
+        if (typeof requested === 'string') ids.push(requested);
+        const result = await this.tools.recoverJavaScript(attempt.id, ids);
         if (result) await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id,
           outcome: result.outcome, released: result.released, result: result.value });
         continue;
@@ -257,6 +285,11 @@ export class WorkCoordinator extends EventEmitter {
       if (!current || current.intent !== 'run' || ['completed', 'failed', 'stopped', 'recovering'].includes(current.status) ||
         current.waitReason === 'Considering new steering.') await this.tools.cancelShellTask(id);
     }
+    for (const id of this.tools.javascriptTaskIds()) {
+      const current = await this.persistence.work('task', id);
+      if (!current || current.intent !== 'run' || ['completed', 'failed', 'stopped', 'recovering'].includes(current.status) ||
+        current.waitReason === 'Considering new steering.') await this.tools.cancelRuntimeTask(id);
+    }
     await this.cleanBrowsers(); await this.wakeChildren(); this.emit('change'); this.kick();
   }
   events(after: number) { return this.persistence.work('events', after); }
@@ -273,6 +306,7 @@ export class WorkCoordinator extends EventEmitter {
       const running = this.active.get(task.id), current = await this.persistence.work('task', task.id);
       if (running && current && (current.intent !== 'run' || current.revision !== running.claim.revision)) running.abort.abort();
       if (command.kind === 'steer' || current?.intent !== 'run') await this.tools.cancelShellTask(task.id);
+      if (command.kind === 'steer' || current?.intent !== 'run') await this.tools.cancelRuntimeTask(task.id);
       if (command.kind === 'steer' || current?.intent !== 'run') await this.models.releaseSession?.(task.id);
     }
     await this.cleanBrowsers(); await this.wakeChildren(); this.emit('change'); this.kick(); return changed;
@@ -537,7 +571,7 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];
-    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => selfChangeToolNames.has(proposal.name) || toolkitToolNames.has(proposal.name) || contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || screenToolNames.has(proposal.name) || ['revise_knowledge', 'consolidate_knowledge', 'report_memory_insight', 'import_sources', 'import_external_thread', 'load_workspace_dependencies', 'prepare_discord_import', 'extract_document', 'render_document_page', 'import_image', 'import_asset', 'inspect_image', 'create_checkpoint', 'read_task_history', 'compact_task_context', 'browser_upload', 'browser_download', 'browser_handoff'].includes(proposal.name))) {
+    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => requiresStandaloneOperation(proposal.name))) {
       for (const proposal of state.proposals!) messages.push({ role: 'tool', tool_call_id: proposal.id,
         content: JSON.stringify({ error: 'Use knowledge, image, screen, checkpoint, and coordination tools individually. This entire batch was rejected before dispatch.' }) });
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
@@ -637,8 +671,11 @@ export class WorkCoordinator extends EventEmitter {
       if (!attempt) {
         let resources: Resource[];
         try {
+          if (!this.tools.hasPendingJavaScript(task.id)) {
+            for (const effect of await this.persistence.work('attempts', task.id)) if (liveJavaScriptEffect(effect)) await this.processObservations.settle(effect.id);
+          }
           if (proposal.name === 'finish_task' && !this.tools.shellTaskIds().includes(task.id)) {
-            for (const effect of await this.persistence.work('attempts', task.id)) if (liveShellEffect(effect)) await this.shellObservations.settle(effect.id);
+            for (const effect of await this.persistence.work('attempts', task.id)) if (effect.adapter === 'exec_command' && liveProcessEffect(effect)) await this.processObservations.settle(effect.id);
           }
           if (proposal.name === 'discover_tools') {
             if (state.proposals!.length !== 1) throw new Error('Discover tools separately so their schemas are available before proposing actions.');
@@ -672,9 +709,16 @@ export class WorkCoordinator extends EventEmitter {
             }
             if (error instanceof Error && error.message === 'resource_conflict') {
               if (this.tools.shellTaskIds().includes(task.id)) {
-                const sessions = (await this.persistence.work('attempts', task.id)).filter(liveShellEffect).map(effect => effect.id);
+                const sessions = (await this.persistence.work('attempts', task.id)).filter(liveProcessEffect).map(effect => effect.id);
                 messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ code: 'shell_session_busy',
                   error: 'This task\'s running shell owns the needed local resources. Poll, provide stdin or cancel it with write_stdin before retrying this action.', sessions }) });
+                break;
+              }
+              if (this.tools.hasPendingJavaScript(task.id)) {
+                const cells = (await this.persistence.work('attempts', task.id)).filter(liveJavaScriptEffect)
+                  .map(effect => ({ cell_id: effect.id, session_id: (effect.result as { session: { id: string } }).session.id }));
+                messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ code: 'javascript_cell_busy',
+                  error: 'The running JavaScript cell owns these resources. Use javascript_poll or javascript_reset before retrying this action.', cells }) });
                 break;
               }
               if (await this.persistence.work('waitForResources', claim, { ...state, resources: true }, resources)) { this.emit('change'); return; }
@@ -789,11 +833,12 @@ export class WorkCoordinator extends EventEmitter {
         } catch (error) { execution = { outcome: signal.aborted ? 'cancelled' as const : 'failed' as const, released: true,
           value: error instanceof CompletionEvidenceError ? error.feedback : { error: persistenceDetail(error, 'Tool execution failed.') } }; }
         attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: execution.outcome, released: execution.released, result: execution.value });
-        if (liveShellEffect(attempt)) this.shellObservations.watch(attempt.id, this.tools.shellTerminal(task.id, attempt.id));
+        if (liveProcessEffect(attempt)) this.processObservations.watch(attempt.id, liveJavaScriptEffect(attempt)
+          ? this.tools.javascriptTerminal(task.id, attempt.id) : this.tools.shellTerminal(task.id, attempt.id));
         if (execution.released) await this.wakeResources();
       }
       signal.throwIfAborted();
-      if (!attempt.released && !liveShellEffect(attempt) || attempt.outcome === 'uncertain') return;
+      if (!attempt.released && !liveProcessEffect(attempt) || attempt.outcome === 'uncertain') return;
       if (proposal.name === 'finish_task' && attempt.outcome === 'succeeded') {
         // Completion has no next model turn to expose its receipt to. Reconcile newer
         // owner input atomically before making the task terminal instead.
@@ -855,11 +900,11 @@ export class WorkCoordinator extends EventEmitter {
   /** Finish current steps without starting another. Owner controls remain writable. */
   async suspend() {
     this.suspended = true;
-    await this.tools.cancelShells(); await this.shellObservations.drain();
+    await this.tools.cancelShells(); await this.tools.cancelRuntimes(); await this.processObservations.drain();
     await this.cleanup;
     while (this.pumping) await delay(5);
     await Promise.all([...this.active.values()].map(entry => entry.done));
-    await this.tools.cancelShells(); await this.shellObservations.drain();
+    await this.tools.cancelShells(); await this.tools.cancelRuntimes(); await this.processObservations.drain();
     await this.reviewModelChange;
     if (this.failure) throw this.failure;
   }
@@ -868,11 +913,11 @@ export class WorkCoordinator extends EventEmitter {
     this.closed = true;
     clearInterval(this.cleanupTimer);
     for (const entry of this.active.values()) entry.abort.abort();
-    await this.tools.cancelShells(); await this.shellObservations.drain();
+    await this.tools.cancelShells(); await this.tools.cancelRuntimes(); await this.processObservations.drain();
     // A claim already being fetched is allowed to return, then gets an aborted worker.
     while (this.pumping) await delay(5);
     await Promise.allSettled([...this.active.values()].map(entry => entry.done));
-    await this.tools.cancelShells(); await this.shellObservations.drain();
+    await this.tools.cancelShells(); await this.tools.cancelRuntimes(); await this.processObservations.drain();
     if (this.reviewModelChange) await Promise.allSettled([this.reviewModelChange]);
     await this.cleanup;
     await this.tools.close();

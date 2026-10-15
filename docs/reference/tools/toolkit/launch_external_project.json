@@ -1,0 +1,20 @@
+{
+  "type": "function",
+  "function": {
+    "name": "launch_external_project",
+    "description": "Launch a registered independent app by its exact ID from inspect_external_projects. Uses its configured executable and arguments. This dispatch receipt does not establish that its window is ready; inspect it when the request requires that. Does not activate audio or modify the project. Call alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    }
+  }
+}

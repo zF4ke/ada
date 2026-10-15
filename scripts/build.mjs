@@ -1,9 +1,12 @@
 import { currentStorageSchema } from '../packages/protocol/src/storage-schema.ts';
-import { build } from 'esbuild';
+import { build as esbuild } from 'esbuild';
 import { mkdir, copyFile, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { buildNative } from './build-native.mjs';
+
+// Native canvas is shipped as a dependency, including when reached through MCP image tools.
+const build = options => esbuild({ ...options, external: [...new Set(['@napi-rs/canvas', ...(options.external ?? [])])] });
 
 const tracked = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8' }).split('\0')
   .filter(path => /^(apps\/|packages\/|resources\/|scripts\/|package(?:-lock)?\.json$|tsconfig\.json$)/.test(path));
@@ -35,6 +38,7 @@ await build({ ...common, entryPoints: ['apps/server/src/schema-worker.ts'], outf
 await build({ ...common, entryPoints: ['apps/server/src/engine-desktop-worker.ts'], outfile: 'dist/server/engine-desktop-worker.cjs' });
 await build({ ...common, entryPoints: ['apps/server/src/text-worker.ts'], outfile: 'dist/server/text-worker.cjs' });
 await build({ ...common, entryPoints: ['apps/server/src/browser-host.ts'], outfile: 'dist/server/browser-host.cjs', external: ['playwright-core'] });
+await build({ ...common, entryPoints: ['apps/server/src/work/javascript/worker.ts'], outfile: 'dist/server/javascript-worker.cjs' });
 await build({ ...common, entryPoints: ['apps/desktop/src/main.ts'], outfile: 'dist/desktop/desktop-entry.cjs', external: ['electron'] });
 await build({ ...common, entryPoints: ['apps/desktop/src/manager-entry.ts'], outfile: 'dist/desktop/manager-entry.cjs', external: ['electron'] });
 await build({ ...common, entryPoints: ['apps/desktop/src/bootstrap.ts'], outfile: 'dist/desktop/main.cjs', external: ['electron'] });
@@ -84,6 +88,7 @@ if (tests.length) {
   await copyFile('dist/server/AdaScreen.exe.config', 'dist/tests/AdaScreen.exe.config');
   await build({ ...common, entryPoints: ['tests/fixtures/browser-owner-crash.ts'], outfile: 'dist/tests/browser-owner-crash.cjs', external: ['playwright-core'] });
   await build({ ...common, entryPoints: ['tests/fixtures/stdio-owner-crash.ts'], outfile: 'dist/tests/stdio-owner-crash.cjs' });
+  await build({ ...common, entryPoints: ['tests/fixtures/mcp-owner-crash.ts'], outfile: 'dist/tests/mcp-owner-crash.cjs' });
   await build({ ...common, entryPoints: ['tests/fixtures/toolkit-owner-crash.ts'], outfile: 'dist/tests/toolkit-owner-crash.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
   await build({ ...common, entryPoints: ['apps/server/src/main.ts'], outfile: 'dist/tests/toolkit-restart-main.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
   await copyFile('apps/server/src/migration.sql', 'dist/tests/migration.sql');
@@ -128,6 +133,7 @@ await build({ ...common, entryPoints: ['scripts/evaluate-codex.ts'], outfile: 'd
 await build({ ...common, entryPoints: ['scripts/evaluate-codex-controls.ts'], outfile: 'dist/tests/evaluate-codex-controls.cjs' });
 await build({ ...common, entryPoints: ['scripts/evaluate-codex-proposals.ts'], outfile: 'dist/tests/evaluate-codex-proposals.cjs' });
 await build({ ...common, entryPoints: ['scripts/evaluate-codex-task.ts'], outfile: 'dist/tests/evaluate-codex-task.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await build({ ...common, entryPoints: ['scripts/evaluate-native-capabilities.ts'], outfile: 'dist/tests/evaluate-native-capabilities.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/simulate.ts'], outfile: 'dist/tests/simulate.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/benchmark-retrieval.ts'], outfile: 'dist/tests/benchmark-retrieval.cjs', external: ['better-sqlite3', 'sqlite-vec'] });
 await build({ ...common, entryPoints: ['scripts/benchmark-task-memory.ts'], outfile: 'dist/tests/benchmark-task-memory.cjs', external: ['better-sqlite3', 'sqlite-vec'] });

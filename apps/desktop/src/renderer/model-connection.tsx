@@ -1,15 +1,17 @@
 import { useState } from 'react';
 import type { ModelState } from '../../../../packages/protocol/src/models.ts';
-import { Icon, InlineNotice } from './design-system/components.tsx';
+import { Icon, InlineNotice, TextButton } from './design-system/components.tsx';
 import { BrandIcon } from './design-system/brand-icon.tsx';
 import { ProviderKeyForm } from './provider-key-form.tsx';
 import { WebSearchSettings } from './web-search-settings.tsx';
 import { GoogleCalendarSettings } from './google-calendar-settings.tsx';
 import { RecentThreadSettings } from './recent-thread-settings.tsx';
-import { Disclosure } from './design-system/disclosure.tsx';
+import { MediaSettings } from './media-settings.tsx';
+import { Dialog } from './design-system/dialog.tsx';
 
 export function ModelConnections({ state, busy, setState, action }: { state: ModelState; busy: boolean; setState(state: ModelState): void; action(work: () => Promise<void>): Promise<void> }) {
   const [acceptedPolicy, setAcceptedPolicy] = useState('');
+  const [details, setDetails] = useState<'data-use' | 'environment'>();
   const accepted = Boolean(state.zenPolicy && (acceptedPolicy === state.zenPolicy.revision || state.configuration.zenPolicy === state.zenPolicy.revision));
   const connections = state.connections;
   return <section className="provider-connections" aria-label="Connections">
@@ -26,7 +28,7 @@ export function ModelConnections({ state, busy, setState, action }: { state: Mod
           if (connections?.zen) void action(async () => { setState(await window.ada.configureModels({ ...state.configuration, zenPolicy: revision || undefined })); setAcceptedPolicy(''); });
           else setAcceptedPolicy(revision);
         }} />Allow Meta to train on prompts and replies</label>
-        <Disclosure title="Data use details"><p className="setting-detail connection-policy-text">{state.zenPolicy?.text ?? 'Refresh model information to check current data use before connecting.'}</p></Disclosure>
+        <TextButton onClick={() => setDetails('data-use')}>Data use details</TextButton>
       </ProviderKeyForm>
       {state.configuration.zenCharge && <InlineNotice tone="danger">Zen reported a ${state.configuration.zenCharge.cost} charge. Requests are paused.<button className="text-button" disabled={busy} onClick={() => void action(async () => setState(await window.ada.reviewZenCharge()))}>Resume after billing review</button></InlineNotice>}
     </section>
@@ -39,11 +41,14 @@ export function ModelConnections({ state, busy, setState, action }: { state: Mod
     </section>
     <WebSearchSettings inline />
     <GoogleCalendarSettings />
+    <MediaSettings connection={window.ada.mediaConnection} />
     <RecentThreadSettings />
-    <Disclosure className="connection-setup" title="Environment setup">
+    <TextButton onClick={() => setDetails('environment')}>Environment setup</TextButton>
+    {details && <Dialog title={details === 'data-use' ? 'Data use' : 'Environment setup'} onClose={() => setDetails(undefined)}>
+      {details === 'data-use' ? <p className="setting-detail connection-policy-text">{state.zenPolicy?.text ?? 'Refresh model information to check current data use before connecting.'}</p> : <div className="connection-setup">
       <p className="setting-detail">Set these variables on the Ada server PC, then restart its server. Saved keys take precedence.</p>
-      <dl><div><dt>OpenRouter</dt><dd><code>OPENROUTER_API_KEY</code></dd></div><div><dt>OpenCode Zen</dt><dd><code>OPENCODE_API_KEY</code></dd></div><div><dt>Web search</dt><dd><code>SERPER_API_KEY</code></dd></div></dl>
+      <dl><div><dt>OpenRouter</dt><dd><code>OPENROUTER_API_KEY</code></dd></div><div><dt>OpenCode Zen</dt><dd><code>OPENCODE_API_KEY</code></dd></div><div><dt>Web search</dt><dd><code>SERPER_API_KEY</code></dd></div><div><dt>Images and voice</dt><dd><code>ADA_MEDIA_API_KEY</code></dd></div></dl>
       <p className="setting-detail">OpenCode uses Ada's qualified CLI. Codex uses its app or CLI sign-in and needs no API key. Web search uses your Serper credits.</p>
-    </Disclosure>
+    </div>}</Dialog>}
   </section>;
 }

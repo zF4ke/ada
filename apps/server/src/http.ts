@@ -34,6 +34,8 @@ import { googleCalendar } from './work/google-calendar.ts';
 import { presentTask } from './work/presentation.ts';
 import { LocalThreadIngestion } from './thread-history/ingestion.ts';
 import { threadHistoryRoute } from './thread-history/routes.ts';
+import { MediaConfiguration } from './media/configuration.ts';
+import { mediaSettingsRoute } from './media/routes.ts';
 
 async function readJson(request: import('node:http').IncomingMessage, limit = 400_000) {
   if (request.headers['content-type'] !== 'application/json') throw new ModelError('invalid_request', 'Expected JSON.');
@@ -53,6 +55,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
   await finishKnowledgeErasure(persistence, dataDirectory).catch(async error => { await persistence.close(); throw error; });
   const checkpoints = new Checkpoints(dataDirectory, persistence);
   const webSearch = new WebSearch(dataDirectory);
+  const mediaConfiguration = new MediaConfiguration(dataDirectory);
   const token = randomBytes(32).toString('hex');
   const instanceId = randomUUID();
   const changes = new EventEmitter();
@@ -123,7 +126,8 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
     try { url = new URL(request.url ?? '/', 'http://127.0.0.1'); }
     catch { answer(response, 400, { error: 'Invalid request URL.' }); return; }
     const duringMaintenance = ['/v1/input', '/v1/tasks/command', '/v1/events/ack', '/v1/screen/stop', '/v1/screen/frame', '/v1/screen/fail', '/v1/shutdown'].includes(url.pathname);
-    const trackedWrite = request.method === 'POST' && !duringMaintenance && !['/v1/knowledge/deletion/erase', '/v1/checkpoints/restore'].includes(url.pathname);
+    const mutating = request.method === 'POST' || request.method === 'PUT';
+    const trackedWrite = mutating && !duringMaintenance && !['/v1/knowledge/deletion/erase', '/v1/checkpoints/restore'].includes(url.pathname);
     if (trackedWrite) activeWrites++;
     const read = async () => {
       const body = await readJson(request);
@@ -131,7 +135,9 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       return body;
     };
     try {
-      if (closing || (maintenance || runtimeFailed) && request.method === 'POST' && !duringMaintenance) throw new ModelError('maintenance', 'Ada is finishing local maintenance. Try again shortly.');
+      if (closing || (maintenance || runtimeFailed) && mutating && !duringMaintenance) throw new ModelError('maintenance', 'Ada is finishing local maintenance. Try again shortly.');
+      const mediaResult = await mediaSettingsRoute(mediaConfiguration, request.method, url, read);
+      if (mediaResult) { answer(response, mediaResult.status, mediaResult.body); return; }
       const historyResult = await threadHistoryRoute(threadHistory, request.method, url, read);
       if (historyResult) { answer(response, historyResult.status, historyResult.body); return; }
       if (request.method === 'GET' && url.pathname === '/v1/health') {

@@ -30,28 +30,24 @@ def intake(panel):
 
 def evidence(panel):
     f = Figure(panel)
-    f.text(40,132,'Illustrative records; this is not a live memory view.',14,'muted')
     for index,x,y,shape in [(0,40,164,'paper'),(1,360,164,'label'),(2,40,376,'paper'),(3,360,376,'label')]:
         f.node(index,x,y,244,144,shape)
     f.node(4,680,260,240,160,'card')
     f.edge([(284,236),(360,236)])
     f.edge([(284,448),(360,448)])
-    f.text(298,218,'supports',12,'muted')
-    f.text(298,430,'supports',12,'muted')
+    f.text(298,218,'supports',14,'muted')
+    f.text(298,430,'supports',14,'muted')
     slug=panel['slug']
     for path in ('M604 236C644 236 640 312 680 312','M604 448C644 448 640 368 680 368'):
         f.links.append(f'<path d="{path}" fill="none" stroke="{PALETTE["accent"]}" stroke-width="1.5" marker-end="url(#{slug}-accent-arrow)"/>')
-    f.text(620,220,'informs',12,'accent')
-    f.text(620,470,'corrects',12,'accent')
+    f.text(620,220,'informs',14,'accent')
+    f.text(620,470,'corrects',14,'accent')
     return f
 
 def context(panel):
     f = Figure(panel)
-    f.rect(40,152,248,352,fill='paper',stroke='rule')
-    f.text(60,184,'Retained knowledge',20,'ink',600)
-    f.lines(60,218,'Search proposes candidates. The model selects the evidence it needs.',208)
-    for x,y,r in [(80,340,7),(136,364,11),(208,332,9),(100,412,8),(212,420,12),(164,452,6)]:
-        f.circle(x,y,r,'raised','muted')
+    f.text(40,254,'Retained knowledge',20,'ink',600)
+    f.lines(40,288,'Search proposes candidates. The model selects the evidence it needs.',228)
     f.edge([(288,302),(336,302)],color='accent')
     for index,node in enumerate(panel['nodes']):
         y = 152 + index*60
@@ -70,7 +66,11 @@ def identity(panel):
     for index,(node,tag) in enumerate(zip(panel['nodes'],tags)):
         y=180+index*56
         f.rect(40,y,880,52,'tint' if index==4 else 'paper','rule',0)
-        f.text(56,y+30,tag,16,'accent' if index==4 else 'muted')
+        if index == 5:
+            f.text(56,y+22,'operationId /',16,'muted')
+            f.text(56,y+44,'artifact hash',16,'muted')
+        else:
+            f.text(56,y+30,tag,16,'accent' if index==4 else 'muted')
         f.front.append(f'<g data-node="{index}" data-bounds="352,{y},552,52">')
         f.text(352,y+22,node['title'],17,'ink',600)
         f.text(352,y+44,node['body'],14,'muted')

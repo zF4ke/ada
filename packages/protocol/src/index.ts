@@ -59,6 +59,8 @@ export type DesktopBridge = {
   sendScreenFrame(frame: import('./screen-sharing.ts').SharedFrame | { shareId: string; requestId: string; unavailable: true }): Promise<void>;
   onScreenFrame(listener: (request: import('./screen-sharing.ts').FrameRequest) => void): () => void;
   onScreenEnded(listener: (id?: string) => void): () => void;
+  externalProjects(): Promise<import('./external-projects.ts').ExternalProject[]>;
+  externalProjectAction(action: import('./external-projects.ts').ExternalProjectAction): Promise<import('./external-projects.ts').ExternalProjectResult>;
   toolkit(): Promise<ToolkitApplication[]>;
   pinApplication(id: string): Promise<void>;
   openArtifact(taskId: string, path: string): Promise<void>;
@@ -142,6 +144,7 @@ export type DesktopBridge = {
   connectZen(key: string, policy: string): Promise<ModelState>;
   webSearch(key?: string): Promise<import('./web-search.ts').WebSearchState>;
   googleCalendar(input?: { action: 'configure' | 'authorize' | 'disconnect'; clientId?: string; clientSecret?: string }): Promise<import('./google-calendar.ts').CalendarState>;
+  mediaConnection(input?: import('./media.ts').MediaSettingsInput): Promise<import('./media.ts').MediaState>;
   recentThreads(provider: import('./thread-history.ts').ThreadHistoryProvider, cursor?: string, options?: import('./thread-history.ts').ThreadHistoryListOptions): Promise<import('./thread-history.ts').ThreadHistoryPreview>;
   searchThreads(input: import('./thread-history.ts').ThreadHistorySearchRequest): Promise<import('./thread-history.ts').ThreadHistorySearch>;
   previewThread(input: import('./thread-history.ts').ThreadHistoryRequest): Promise<import('./thread-history.ts').ThreadHistoryPage>;

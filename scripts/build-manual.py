@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "docs" / "manual"
@@ -33,6 +34,10 @@ def render(pdf):
 
     render_dir = BUILD / "pages"
     render_dir.mkdir(parents=True, exist_ok=True)
+    for previous in render_dir.glob("page-*.png"):
+        previous.unlink()
+    for previous in BUILD.glob("contact-*.png"):
+        previous.unlink()
     document = fitz.open(pdf)
     details = []
     for index, page in enumerate(document):
@@ -67,14 +72,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--render", action="store_true", help="Render every PDF page and contact sheets with PyMuPDF and Pillow.")
     args = parser.parse_args()
+    subprocess.run([sys.executable, str(ROOT / "scripts" / "check-docs-encoding.py")], check=True)
     BUILD.mkdir(parents=True, exist_ok=True)
     engine = find_engine()
     command = [engine, "-interaction=nonstopmode", "-halt-on-error", "-no-shell-escape", f"-output-directory={BUILD}", "ada-manual.tex"]
-    for index in range(2):
+    contents = BUILD / "ada-manual.toc"
+    previous = contents.read_bytes() if contents.exists() else None
+    for index in range(4):
         result = subprocess.run(command, cwd=SOURCE, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
         (BUILD / f"pass-{index + 1}.log").write_text(result.stdout + result.stderr, encoding="utf-8")
         if result.returncode:
             raise SystemExit(f"XeLaTeX failed. Read {BUILD / f'pass-{index + 1}.log'}")
+        current = contents.read_bytes() if contents.exists() else None
+        if index >= 1 and current == previous:
+            break
+        previous = current
+    else:
+        raise SystemExit("Manual contents did not stabilize after four TeX passes. Inspect the layout before delivery.")
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(BUILD / "ada-manual.pdf", OUTPUT)
     print(f"Built {OUTPUT.relative_to(ROOT)} with {engine}")

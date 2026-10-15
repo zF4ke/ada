@@ -1,0 +1,72 @@
+{
+  "type": "function",
+  "function": {
+    "name": "image_edit",
+    "description": "Edit one to four verified PNG/JPEG/WebP workspace images with the configured media API account, at most 20 MB combined. Sends the selected bytes as multipart images and saves a new PNG. This may incur provider charges. Preserve the requested reference details and inspect the result. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32000
+        },
+        "images": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "hash",
+              "bytes"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "hash": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20000000
+              }
+            }
+          }
+        },
+        "output": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "size": {
+          "enum": [
+            "auto",
+            "1024x1024",
+            "1536x1024",
+            "1024x1536"
+          ]
+        },
+        "background": {
+          "enum": [
+            "auto",
+            "transparent",
+            "opaque"
+          ]
+        }
+      },
+      "required": [
+        "prompt",
+        "images",
+        "output"
+      ]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+.external-projects { padding-top: 8px; margin-top: 16px; }
+.external-projects > h3 { margin: 0 0 8px; color: var(--text-muted); font-size: 12px; font-weight: 500; }
+.external-project { padding: 16px 0; border-top: 1px solid var(--border-divider); }
+.external-project-heading { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.external-project-heading > .ui-icon { color: var(--text-success); flex: none; }
+.external-project-heading h4 { margin: 0; font-size: 13px; font-weight: 600; }
+.external-project-heading > span { margin-left: auto; color: var(--text-muted); font-size: 11px; }
+.external-project p { margin: 8px 0; line-height: 1.6; color: var(--text-body); }
+.external-project .external-project-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-muted); }
+.external-project-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.external-project-notice { color: var(--text-muted); margin: 8px 0 0; line-height: 1.6; }

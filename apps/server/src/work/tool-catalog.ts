@@ -5,14 +5,20 @@ import { toolkitToolNames } from '../toolkit/tools.ts';
 import { selfChangeToolNames } from '../self-change/tools.ts';
 import { delegationToolNames } from './delegation.ts';
 import { diagnosticToolNames } from './diagnostic-tools.ts';
+import { javascriptToolNames } from './javascript/schema.ts';
+import { mcpToolNames } from '../mcp/tools.ts';
+import { mediaToolNames } from '../media/tools.ts';
 
 const families = [
+  { id: 'media', description: 'Generate or edit images, transcribe audio and synthesize speech with the owner-configured media API account.', names: mediaToolNames },
+  { id: 'plugins', description: 'Discover installed plugin dependencies and call explicitly enabled MCP tools through persistent connections.', names: mcpToolNames },
+  { id: 'javascript', description: 'Run persistent Node JavaScript with retained variables, awaited imports, structured output and owned cancellation.', names: javascriptToolNames },
   { id: 'diagnostics', description: 'Find server host paths, inspect Ada failures, and read or search saved T3 Code and Codex threads.', names: diagnosticToolNames },
   { id: 'browser', description: 'Open and inspect web pages, interact with sites and transfer browser files.', names: browserToolNames },
   { id: 'screen', description: 'Inspect and control the desktop with verified screen observations.', names: screenToolNames },
   { id: 'imports', description: 'Retain original files, images and structured or saved external conversations.', names: new Set(['import_image', 'import_asset', 'prepare_discord_import', 'import_sources', 'import_external_thread']) },
   { id: 'documents', description: 'Extract documents, render PDF pages, inspect images and connect artifact builder runtimes.', names: new Set(['extract_document', 'render_document_page', 'inspect_image', 'load_workspace_dependencies']) },
-  { id: 'toolkit', description: 'Build, register, inspect and invoke the owner\'s personal programs.', names: toolkitToolNames },
+  { id: 'toolkit', description: 'Build and use personal programs, or launch a registered independent project.', names: new Set([...toolkitToolNames, 'launch_external_project']) },
   { id: 'self-change', description: 'Inspect Ada\'s change contract, prepare and verify source changes, checkpoints and runtime adoption.', names: new Set([...selfChangeToolNames, 'create_checkpoint']) },
   { id: 'delegation', description: 'Create child tasks, coordinate related work and verify their artifacts.', names: delegationToolNames },
 ] as const;

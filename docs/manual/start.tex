@@ -17,7 +17,6 @@ Client & A view into another PC's server. That server must be online.\\
 Files, commands, browser sessions and native desktop actions run on the \textbf{server PC}. A client connected over the network may be showing work that happens elsewhere.
 
 Open \textbf{Ada Server} to manage startup at login or start and stop the server. Closing that management window leaves it running. A manual stop stays stopped until you start it again.
-\guide{guide/getting-started.md}{Get started}
 
 \manualpage{Make your first useful request}{Ask for a small result with a clear check.}
 \ask{Create a CSV with rows for 12, 18 and 25. Add the total, read the file back, check the result and send it here.}
@@ -34,13 +33,12 @@ A saved message is not a completed model response. A completed task is not your 
 Conversation & Notes, questions, requests and follow-ups.\\
 Tasks & Work, questions, results and scheduled actions.\\
 Memory & Retained information, source evidence and revisions.\\
-Apps & Programs Ada built and registered.\\
+Apps & Registered Ada programs and independent projects on this PC.\\
 Costs & Available token records and known charges.\\
 Recovery & Checkpoints and runtime recovery.\\
 Settings & Connections, models, sound and preferences.\\
 \end{choices}
 The composer stays available while you move between views. Its context indicator sits beside Send or Stop.
-\guide{guide/walkthrough.md}{One request through Ada}
 
 \manualpage{Keep notes and steer the conversation}{Say whether you are saving an idea, asking a question or assigning work.}
 \ask{My spare key is in the blue cabinet. Just saving this note.}
@@ -59,7 +57,20 @@ Active replies show their stage and elapsed time with Stop nearby. Expand suppli
 A retry should name its cause and show the delay. If a reply fails, use the specific recovery action or ask Ada to inspect the retained failure. Repeating an unchanged failed call is rarely useful.
 \sub{Move through history}
 \textbf{Earlier messages} loads older retained input. \textbf{Latest messages} returns to recent conversation. Dismissing a message hides it from the current view. It does not delete its source or stop a task. The dismissed-message view can restore it.
-\guide{guide/conversation.md}{Conversation}
+
+\manualpage{Explore an interactive reply}{Change an assumption and see the calculation respond.}
+\ask{Compare monthly savings with a deposit slider and an interest-rate field. Show the total and a chart. Explain the assumptions.}
+\sub{Use the controls in the answer}
+Ada can place sliders, number fields, choices and toggles directly in a reply. Metrics, tables, bar charts and line charts can update immediately. Changing a control calculates within that view. It does not call the model or start a task.
+
+These are native Ada controls. The written answer remains available if a view cannot be displayed. Check units and assumptions before relying on a calculation.
+\sub{Send a useful selection}
+A named action such as \textbf{Use these assumptions} sends its stated prompt and selected fields as a new message. Read the action before pressing it.
+\ask{Use these assumptions to create an editable workbook. Check its formulas and attach it.}
+\sub{Keep a result that matters}
+Control changes belong to the open view. They are not saved as a new note or a durable edit to the original reply. Send the selection or ask Ada to save the result.
+
+For a reusable program with saved state and actions, use \textbf{Apps}. An interactive reply suits a small question you want to explore while reading the answer.
 
 \manualpage{Choose a model route}{Connect the account first. Then choose the model and its reasoning level.}
 \sub{Connect once}
@@ -78,7 +89,6 @@ Ada's task tools remain its own across providers. The provider proposes an actio
 Read the actual error. A missing key, unavailable endpoint, rate limit and malformed response need different fixes. Ask Ada to inspect the failed request if the visible message lacks enough detail.
 
 An unavailable free route does not authorize a silent paid fallback. Sign-in and machine-protected keys stay on their PC, including when two servers exchange knowledge.
-\guide{guide/models.md}{Models and connections}
 
 \manualpage{Use local models and understand cost}{Load a local model yourself. Treat cost records as evidence with limits.}
 \sub{Connect to an already running local server}
@@ -97,4 +107,3 @@ Disable just-in-time loading if you want requests to be unable to start an unloa
 Image inspection defaults to the task's selected route. Another route needs a concrete capability or quality reason, with available cost evidence. A supporting call should not disrupt the task's own model session.
 \sub{Embeddings are separate}
 Optional embeddings can help retrieve related wording. They have their own provider, indexing state, cost and hardware use. Basic note retention and lexical retrieval do not require them.
-\guide{guide/models.md}{Models and connections}

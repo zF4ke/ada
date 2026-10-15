@@ -16,7 +16,7 @@ import { readTaskGuidance } from './task-guidance-store.ts';
 import { readTaskThread } from './task-thread.ts';
 import { readThreadEvidence } from './task-thread-evidence.ts';
 import { taskClock } from './task-clock.ts';
-import { liveShellEffect, liveShellEffectSql } from './shell-effect.ts';
+import { liveProcessEffect, liveProcessEffectSql } from './process-effect.ts';
 import { projectTaskProgress, taskProgressPolicy, type ProgressAttempt } from './task-progress.ts';
 import { registeredDeferredTools, resolveToolDiscovery } from './tool-catalog.ts';
 import { discoveredToolNames } from './tool-discovery-store.ts';
@@ -82,10 +82,10 @@ export class WorkStore {
       .run(next.model, next.goal, next.intent, next.status, JSON.stringify(next.continuation), next.generation, next.waitReason, next.revision, next.updatedAt, task.id, task.revision);
     this.record(next, kind); return next;
   }
-  private hasUnreleased(id: string, allowLiveShell = false) {
+  private hasUnreleased(id: string, allowLiveProcess = false) {
     // Releasing a process does not establish whether its external effect completed.
     return Boolean(this.db.prepare(`SELECT 1 FROM operation_attempt a JOIN operation o USING(operation_id) WHERE o.task_id=?
-      AND (a.released=0 OR a.outcome IN ('pending','uncertain')) ${allowLiveShell ? `AND NOT (${liveShellEffectSql})` : ''} LIMIT 1`).get(id));
+      AND (a.released=0 OR a.outcome IN ('pending','uncertain')) ${allowLiveProcess ? `AND NOT (${liveProcessEffectSql})` : ''} LIMIT 1`).get(id));
   }
   private hasCleanupPending(id: string) {
     // Stop ends scheduling after cleanup is proven. Unknown past effects stay in
@@ -394,7 +394,7 @@ export class WorkStore {
         AND NOT (coalesce(t.wait_reason,'')='${completionInputWaitReason}' AND ${pendingCompletionInputSql})
         AND NOT EXISTS(SELECT 1 FROM task_dependency d JOIN task p ON p.task_id=d.prerequisite_id WHERE d.task_id=t.task_id AND p.status<>'completed')
         AND NOT EXISTS(SELECT 1 FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=t.task_id
-          AND (a.released=0 OR a.outcome IN ('pending','uncertain')) AND NOT (${liveShellEffectSql}))
+          AND (a.released=0 OR a.outcome IN ('pending','uncertain')) AND NOT (${liveProcessEffectSql}))
         AND (t.purpose='owner' OR (NOT EXISTS(SELECT 1 FROM task p WHERE p.purpose='owner' AND p.intent='run' AND p.status IN ('ready','running','recovering'))
           AND NOT EXISTS(SELECT 1 FROM input_command WHERE handling IN ('pending','interpreting'))
           AND NOT EXISTS(SELECT 1 FROM (SELECT received_at FROM input_command ORDER BY rowid DESC LIMIT 1) i,memory_review_policy r WHERE julianday(i.received_at)+json_extract(r.settings,'$.idleSeconds')/86400.0>julianday('now'))))
@@ -441,13 +441,13 @@ export class WorkStore {
   progress(taskId: string): import('../../../../packages/protocol/src/work.ts').TaskProgress {
     const task = this.requireTask(taskId);
     const rows = this.db.prepare(`SELECT o.adapter,a.outcome,a.admitted_at AS at,a.retry_at AS retryAt,a.released,a.sent_at AS sentAt,
-        ${liveShellEffectSql} AS liveShell,
+        ${liveProcessEffectSql} AS liveShell,
         CASE WHEN o.adapter='model' THEN json_extract(a.result,'$.text') WHEN o.adapter='report_task_progress' THEN json_extract(o.request,'$.text') ELSE null END AS text
       FROM operation o JOIN operation_attempt a USING(operation_id)
       WHERE o.task_id=?
       AND a.attempt_number=(SELECT max(attempt_number) FROM operation_attempt WHERE operation_id=o.operation_id)
       AND (o.rowid IN (SELECT rowid FROM operation WHERE task_id=? ORDER BY rowid DESC LIMIT ?)
-        OR (a.released=0 AND ((a.outcome='pending' AND a.sent_at IS NOT NULL) OR ${liveShellEffectSql})))
+        OR (a.released=0 AND ((a.outcome='pending' AND a.sent_at IS NOT NULL) OR ${liveProcessEffectSql})))
       ORDER BY o.rowid DESC`).all(taskId, taskId, taskProgressPolicy.recentAttempts) as ProgressAttempt[];
     // Interim answers are retained messages, not transient recent-progress summaries.
     const messages = this.db.prepare(`SELECT a.admitted_at AS at,json_extract(o.request,'$.text') AS text
@@ -589,7 +589,7 @@ export class WorkStore {
       }
       const attempt = this.attempt(observation.attemptId) ?? conflict('Unknown attempt.');
       if (attempt.released && !observation.released) conflict('Released ownership cannot become active again.');
-      if (!['pending', 'uncertain'].includes(attempt.outcome) && !liveShellEffect(attempt) && observation.outcome !== attempt.outcome) conflict('A final outcome cannot be silently rewritten.');
+      if (!['pending', 'uncertain'].includes(attempt.outcome) && !liveProcessEffect(attempt) && observation.outcome !== attempt.outcome) conflict('A final outcome cannot be silently rewritten.');
       const now = new Date().toISOString();
       this.db.prepare('INSERT INTO operation_observation VALUES(?,?,?,?,?)').run(observation.id, attempt.id, hash, JSON.stringify(observation), now);
       this.db.prepare('UPDATE operation_attempt SET outcome=?,ended_at=?,released=?,result=?,retry_at=? WHERE attempt_id=?')
@@ -640,7 +640,7 @@ export class WorkStore {
   recover() {
     this.db.transaction(() => {
       this.db.prepare(`UPDATE operation_attempt SET outcome='uncertain' WHERE attempt_id IN
-        (SELECT a.attempt_id FROM operation_attempt a JOIN operation o USING(operation_id) WHERE ${liveShellEffectSql})`).run();
+        (SELECT a.attempt_id FROM operation_attempt a JOIN operation o USING(operation_id) WHERE ${liveProcessEffectSql})`).run();
       this.db.prepare("UPDATE operation_attempt SET outcome='uncertain' WHERE outcome='pending'").run();
       this.db.prepare("UPDATE resource_claim SET state='reconciling'").run();
       for (const { id } of this.db.prepare("SELECT task_id AS id FROM task WHERE status NOT IN ('completed','failed','stopped')").all() as { id: string }[]) {

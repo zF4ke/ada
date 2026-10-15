@@ -1,0 +1,13 @@
+{
+  "type": "function",
+  "function": {
+    "name": "inspect_external_projects",
+    "description": "List independent projects registered on this server PC, their verified source folders, documentation and installed launcher status. Use this to learn about Cloak, Vox or another registered project when relevant. Listing does not launch apps or activate audio.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false,
+      "required": []
+    }
+  }
+}

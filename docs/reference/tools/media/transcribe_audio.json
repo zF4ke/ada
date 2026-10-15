@@ -1,0 +1,46 @@
+{
+  "type": "function",
+  "function": {
+    "name": "transcribe_audio",
+    "description": "Transcribe one verified workspace audio file up to 20 MB using the configured media API account. Sends the selected audio, preserving a transcript text file. Supports WAV, MP3, M4A, MP4, FLAC, OGG and WebM. Does not record a microphone. May incur provider charges. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "hash",
+            "bytes"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "hash": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20000000
+            }
+          }
+        },
+        "output": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": [
+        "file",
+        "output"
+      ]
+    }
+  }
+}

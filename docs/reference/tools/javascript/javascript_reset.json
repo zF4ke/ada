@@ -1,0 +1,20 @@
+{
+  "type": "function",
+  "function": {
+    "name": "javascript_reset",
+    "description": "Close this task JavaScript session and cancel its owned process tree. Discards all variables, imported objects and unfinished evaluation. Returns confirmed process cleanup or an uncertain result. Later javascript calls create a fresh session. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "session_id"
+      ],
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+        }
+      }
+    }
+  }
+}

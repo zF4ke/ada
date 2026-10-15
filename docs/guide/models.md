@@ -16,6 +16,8 @@ The model picker shows enabled routes, available price evidence and reasoning ch
 
 Sign-in and machine-protected keys stay on their PC. Pairing two servers does not transfer account access.
 
+Image and voice creation use a separate API account under **Connections > Images and voice**, with explicit model IDs and possible provider charges. A Codex chat subscription does not establish that API entitlement. See [Images and voice](media.md).
+
 ## Reasoning and context
 
 Choose a supported reasoning level in the model controls. Providers differ in what they expose. Ada shows supplied reasoning or summaries when available; it should not invent thinking steps.

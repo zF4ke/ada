@@ -15,7 +15,6 @@ Updating preserves retained data. Uninstall removes the application and keeps th
 Read \href{https://github.com/zF4ke/ada/blob/master/CONTEXT.md}{CONTEXT.md} and the architecture decisions. Use the Node version in \texttt{package.json}. Build from the checkout with \texttt{npm run install:dependencies}, \texttt{npm run build}, then \texttt{npm start}.
 
 Use an isolated absolute \texttt{ADA\_DATA\_DIR} for disposable checks. Never point tests at the owner's live database or start competing coordinators on one home. Artifact setup is explicit; the development guide lists its commands.
-\guide{guide/development.md}{Development and setup paths}
 
 \manualpage{Judge a release and find help}{Use concrete evidence for the configuration you run.}
 \sub{Four useful kinds of check}
@@ -29,11 +28,10 @@ None proves every configuration. Release reports keep the actual conditions and 
 \sub{Read the version sensibly}
 Ada uses major.minor.patch. Before 1.0, a patch fixes or tunes the current feature set. A minor release adds a substantial capability or changes a workflow or contract. A prerelease still needs qualification.
 
-This handbook describes 0.7.0. A version number describes scope, not quality. Reaching 1.0 needs repeated evidence for installation, connection, conversation, useful task completion, context recovery, memory retrieval, cancellation and safe updates.
+This handbook describes 0.8.0. A version number describes scope, not quality. Reaching 1.0 needs repeated evidence for installation, connection, conversation, useful task completion, context recovery, memory retrieval, cancellation and safe updates.
 \sub{Ask for an investigation}
 \ask{Inspect the retained failure and the running build. Explain the precise error, what work was saved and the next useful recovery action.}
 \sub{Keep these references nearby}
 \href{https://github.com/zF4ke/ada/releases}{Releases} holds downloads and release evidence. The \href{https://github.com/zF4ke/ada/blob/master/docs/README.md}{guide index} leads to focused procedures. The \href{https://github.com/zF4ke/ada/blob/master/docs/quality.md}{quality standard} explains what useful completion must prove. \href{https://github.com/zF4ke/ada/blob/master/docs/versioning.md}{Versioning} records release decisions.
 
 For a visual technical overview, open the \href{https://github.com/zF4ke/ada/blob/master/docs/architecture/system-map.md}{system map}. It includes all seventeen diagrams without expanding this handbook into an architecture reference.
-\guide{guide/validation.md}{Verification and known limits}

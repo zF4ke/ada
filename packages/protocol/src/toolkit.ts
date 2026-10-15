@@ -19,3 +19,5 @@ export function parseToolkitCommand(value: unknown): ToolkitCommand {
   return { commandId: command.commandId, action: { application: action.application, releaseId: action.releaseId, expectedRevision: action.expectedRevision, action: action.action, input: action.input } };
 }
 export type ToolkitBundle = { manifest: ToolkitManifest; files: { path: string; text: string }[] };
+
+export type AppsEntry = ToolkitApplication | import("./external-projects.ts").ExternalProject;

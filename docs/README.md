@@ -15,6 +15,10 @@ Prefer one document? Read the [PDF manual](../output/pdf/ada-manual.pdf).
 | Choose a model or connect an account | [Models and connections](guide/models.md) |
 | Find old threads, files or skills | [Discovery](guide/discovery.md) |
 | Use files, browser tools and computer control | [Capabilities](guide/capabilities.md) |
+| Explore a calculator or chart inside a reply | [Interactive replies](guide/interactive-replies.md) |
+| Reuse loaded data while calculating | [JavaScript](guide/javascript.md) |
+| Create an image, transcript or speech file | [Images and voice](guide/media.md) |
+| Connect MCP tools or open an independent app | [Connected tools and apps](guide/connected-tools.md) |
 | Set a reminder or future task | [Schedules](guide/schedules.md) |
 | Use more than one PC | [Devices and sync](devices.md) |
 | Replace a PC or recover data | [Move a server](guide/moving-server.md), [Recovery](guide/recovery.md) |

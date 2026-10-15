@@ -34,6 +34,8 @@ export function omittedTaskReceipt(value: Record<string, unknown>) {
   const session = unsettledSession(value);
   if (session) {
     summary.session = session; summary.released = false;
+    const cell = object(result?.cell);
+    if (typeof cell?.id === 'string' && cell.id.length <= taskHistoryPolicy.maximumReceiptStringCharacters && cell.state === 'running') summary.cell = { id: cell.id, state: cell.state };
     if (typeof result?.hasMoreOutput === 'boolean') summary.hasMoreOutput = result.hasMoreOutput;
   }
   return { operationId: value.operationId, outcome: value.outcome, result: summary, resultOmitted: true,

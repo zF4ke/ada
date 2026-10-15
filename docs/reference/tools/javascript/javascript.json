@@ -1,0 +1,35 @@
+{
+  "type": "function",
+  "function": {
+    "name": "javascript",
+    "description": "Evaluate JavaScript in an owned persistent Node session for this task. Top-level variables and awaited imports survive later calls while this server runs. Omit session_id to create or reuse this task session. Use console.log or nodeRepl.write for output and await nodeRepl.emitImage with image bytes for an image file reference. Returns structured output and the last expression. A yielded cell must be polled before another evaluation. Stop, reset, task completion or server restart discard variables and cancel owned descendants; code is never replayed automatically. Node has normal user access, like shell tools. Do not start local inference. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128000
+        },
+        "session_id": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+        },
+        "yield_time_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30000
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120000
+        }
+      }
+    }
+  }
+}

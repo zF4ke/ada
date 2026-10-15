@@ -25,7 +25,7 @@ export function MemoryReviewPolicySettings({ policy, saved }: { policy: MemoryRe
           value={draft[field.key] / factor} onChange={event => setDraft(value => ({ ...value, [field.key]: Number(event.target.value) * factor }))} /></label>;
       })}</div>
       <p className="revision-note">Calls include retries and context preparation. Changing these limits does not switch models. Continue a blocked review explicitly.</p>
-      <TextButton type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save review settings'}</TextButton>
+      <TextButton type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save review settings'}</TextButton>
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     </form>
   </Disclosure>;

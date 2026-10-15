@@ -10,6 +10,7 @@ import { Icon, MessageRow } from './design-system/components.tsx';
 import { StopReply } from './reply-control.tsx';
 import { ReplyProgress } from './reply-progress.tsx';
 import './conversation.css';
+import { InteractiveView } from './interactive-view.tsx';
 
 function TaskMessages({ task }: { task: Task }) {
   const [items, setItems] = useState<TaskProgress>([]);
@@ -53,7 +54,7 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
       {handling?.consequences.map((item, index) => item.kind === 'start' ? <li className="task-start-response" key={index}>
         <Icon name="tasks" /><span><small>Ada started a task</small>{item.goal}</span>
       </li> : (item.kind === 'reply' || item.kind === 'clarify' || item.kind === 'hold') ?
-        <li className="ada-response" key={index}><span className="response-author">Ada</span><p>{item.kind === 'hold' ? item.question : item.text}</p></li> : null)}
+        <li className="ada-response" key={index}><span className="response-author">Ada</span><p>{item.kind === 'hold' ? item.question : item.text}</p>{item.kind === 'reply' && item.view && <InteractiveView document={item.view} disabled={history} />}</li> : null)}
       {!history && snapshot.tasks?.filter(task => !task.parentId && task.purpose !== 'memory-review' && task.sourceCommandId === message.commandId).map(task => <TaskMessages key={task.id} task={task} />)}
       {snapshot.tasks?.filter(task => !task.parentId && task.sourceCommandId === message.commandId && ['completed', 'failed'].includes(task.status)).map(task => {
         const result = (task.continuation as { result?: { summary?: string; files?: { path: string; hash: string; bytes: number }[] } } | null)?.result;

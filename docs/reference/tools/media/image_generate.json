@@ -1,0 +1,42 @@
+{
+  "type": "function",
+  "function": {
+    "name": "image_generate",
+    "description": "Generate one PNG using the configured media API account. This may incur provider charges. Requires an owner request for image creation. Saves a verified workspace file; inspect the actual image before claiming its visual goal is met. No silent fallback or retry. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32000
+        },
+        "output": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "size": {
+          "enum": [
+            "auto",
+            "1024x1024",
+            "1536x1024",
+            "1024x1536"
+          ]
+        },
+        "background": {
+          "enum": [
+            "auto",
+            "transparent",
+            "opaque"
+          ]
+        }
+      },
+      "required": [
+        "prompt",
+        "output"
+      ]
+    }
+  }
+}

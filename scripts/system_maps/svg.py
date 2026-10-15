@@ -48,9 +48,8 @@ class Figure:
         fill, stroke = ('tint', 'accent') if active else ('surface', 'rule')
         self.front.append(f'<g data-node="{index}" data-bounds="{x},{y},{width},{height}">')
         if shape == 'label':
-            self.front.append(f'<rect x="{x}" y="{y}" width="{width}" height="{height}" fill="{PALETTE["paper"]}"/>')
-            self.circle(x+8, y+16, 6, 'accent' if active else 'raised', 'accent' if active else 'muted', self.front)
-            inset = 28
+            self.front.append(f'<rect x="{x+1}" y="{y}" width="{width-2}" height="{height}" fill="{PALETTE["paper"]}"/>')
+            inset = 20
         elif shape == 'paper':
             self.rect(x, y, width, height, fill, stroke, 0, self.front)
             self.front.append(f'<path d="M{x+width-24} {y}V{y+24}H{x+width}" fill="none" stroke="{PALETTE[stroke]}"/>')
@@ -69,11 +68,8 @@ class Figure:
         desc = self.panel['lead'] + ' ' + self.panel['caption'] + ' ' + ' '.join(node['title'] + ': ' + node['body'] for node in self.panel['nodes']) + ' ' + self.panel['note']
         defs = ''.join(f'<marker id="{slug}-{name}-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M1 1L7 4L1 7" fill="none" stroke="{PALETTE[name]}" stroke-width="1.2"/></marker>' for name in ('muted', 'accent'))
         head = f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}" role="img" aria-labelledby="{slug}-title {slug}-desc"><title id="{slug}-title">{escape(title)}</title><desc id="{slug}-desc">{escape(desc)}</desc><defs>{defs}</defs><style>text{{font-family:"Segoe UI",Arial,sans-serif}}</style><rect width="960" height="600" fill="{PALETTE["paper"]}"/>'
-        header = f'<text x="40" y="58" font-size="32" font-weight="600" fill="{PALETTE["ink"]}">{escape(title)}</text><text x="40" y="94" font-size="16" fill="{PALETTE["muted"]}">{escape(self.panel["lead"])}</text>'
-        footer = f'<path d="M40 544H920" stroke="{PALETTE["rule"]}"/>'
-        for line, value in enumerate(textwrap.wrap(self.panel['note'], 112)):
-            footer += f'<text x="40" y="570" dy="{line*20}" font-size="14" fill="{PALETTE["muted"]}">{escape(value)}</text>'
-        return head + header + ''.join(self.back+self.links+self.front) + footer + '</svg>'
+        header = f'<text x="40" y="58" font-size="32" font-weight="600" fill="{PALETTE["ink"]}">{escape(title)}</text>'
+        return head + header + ''.join(self.back+self.links+self.front) + '</svg>'
 
 def standalone(panel, svg):
-    return f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(panel["title"])} | Ada</title><style>html,body{{margin:0;background:{PALETTE["paper"]};color:{PALETTE["ink"]};font-family:"Segoe UI",Arial,sans-serif}}main{{max-width:960px;margin:24px auto;overflow-x:auto}}svg{{display:block;min-width:960px}}p{{margin:20px 40px;color:{PALETTE["muted"]};line-height:1.6}}a{{color:{PALETTE["accent"]}}}</style><main>{svg}</main><p>{escape(panel["caption"])}</p></html>'
+    return f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(panel["title"])} | Ada</title><style>html,body{{margin:0;background:{PALETTE["paper"]};color:{PALETTE["ink"]};font-family:"Segoe UI",Arial,sans-serif}}main{{max-width:960px;margin:24px auto;overflow-x:auto}}svg{{display:block;min-width:960px}}</style><main>{svg}</main></html>'

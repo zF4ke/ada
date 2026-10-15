@@ -1,0 +1,13 @@
+{
+  "type": "function",
+  "function": {
+    "name": "inspect_interface_contract",
+    "description": "Read the native interactive reply component contract and a working example when an interactive explanation, comparison or calculator would help. Plain answers do not need this tool.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false,
+      "required": []
+    }
+  }
+}

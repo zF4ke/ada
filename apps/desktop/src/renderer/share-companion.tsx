@@ -4,6 +4,7 @@ import { maxTextLength, type Snapshot, type PendingInput } from '../../../../pac
 import type { ScreenShare } from '../../../../packages/protocol/src/screen-sharing.ts';
 import { IconButton, InlineNotice, TextButton } from './design-system/components.tsx';
 import './share-companion.css';
+import { InteractiveView } from './interactive-view.tsx';
 
 export function ShareCompanion({ share, muted, snapshot, outbox = [], draft, attachments, submitting, error, onDraft, onSubmit, stop }: {
   share: ScreenShare; muted: boolean; snapshot?: Snapshot; outbox?: PendingInput[]; draft: string; submitting: boolean; error?: string;
@@ -31,7 +32,7 @@ export function ShareCompanion({ share, muted, snapshot, outbox = [], draft, att
         return <section className="share-companion-turn" key={message.commandId}>
           <p className="share-owner-message"><span className="share-message-author">You</span>{message.content}<AttachmentChips items={message.attachments} /></p>
           {handling?.consequences.map((item, index) => item.kind === 'reply' || item.kind === 'clarify' || item.kind === 'hold' ?
-            <p className="share-ada-message" key={index}><span className="share-message-author">Ada</span>{item.kind === 'hold' ? item.question : item.text}</p> : null)}
+            <div key={index}><p className="share-ada-message"><span className="share-message-author">Ada</span>{item.kind === 'hold' ? item.question : item.text}</p>{item.kind === 'reply' && item.view && <InteractiveView document={item.view} />}</div> : null)}
           {handling?.status === 'interpreting' && <p className="share-thinking" role="status">Thinking…</p>}
           {handling?.status === 'failed' && <InlineNotice tone="danger">{handling.error}</InlineNotice>}
         </section>;

@@ -17,11 +17,11 @@ The current atlas uses Ada's accepted near-black, gray and aqua visual language.
 
 Containers explain server ownership and runtime boundaries. An illustrative evidence graph explains source support and later revisions. A cross-section explains working context without inventing fixed quotas. A phase ribbon explains repeated execution. Document stacks retain the distinction between original files and derived indexes. Ledgers explain identities and attempts. Lifelines explain reconnection. A loop explains review and learning.
 
-Do not turn every subject into the same grid of rounded boxes. Cards identify components that need boundaries; ordinary steps can use unboxed labels. Shapes have a consistent meaning within each view. Mint marks a small number of focal elements.
+Do not turn every subject into the same grid of rounded boxes. Cards identify components that need boundaries; ordinary steps can use unboxed labels. Shapes have a consistent meaning within each view. Mint marks a small number of focal elements. Unboxed text needs no decorative bullet or node dot. Numbered markers belong only to ordered processes. Keep visible words to semantic titles, node explanations and necessary relationship labels. Background context and qualifications belong in the linked reading guide or accessible description, rather than repeated subtitles and tiny footer notes.
 
 ## Geometry and reading order
 
-The canvas is 960 by 600 pixels with a 40-pixel outer inset. Titles use 32 pixels; node titles use 17â€“20 pixels; explanations use 14â€“16 pixels. PNG exports use twice the display resolution. Process connectors follow orthogonal routes with explicit rounded corners. The evidence graph uses two curved refinement links to distinguish revision from source support. They stop at component boundaries and avoid unrelated labels. Dashed links need a reading-guide explanation.
+The canvas is 960 by 600 pixels with a 40-pixel outer inset. Titles use 32 pixels; node titles use 17 to 20 pixels; explanations use 14 to 16 pixels. PNG exports use twice the display resolution. Process connectors follow orthogonal routes with explicit rounded corners. The evidence graph uses two curved refinement links to distinguish revision from source support. They stop at component boundaries and avoid unrelated labels. Dashed links need a reading-guide explanation.
 
 A diagram has at most nine major nodes and twelve connections. Add a second view when extra detail would obscure the argument. No chart implies a measured quantity through position or area without saying what was measured.
 

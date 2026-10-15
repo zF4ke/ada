@@ -3,13 +3,11 @@ from .svg import Figure
 
 def observation(panel):
     f=Figure(panel)
-    labels=['Task-owned web browser','Owner-selected stream','Observed desktop window']
-    for row,label in enumerate(labels):
+    for row in range(3):
         y=152+row*128
-        f.text(40,y+20,label,16,'muted')
-        f.node(row*2,296,y,280,116,'label')
-        f.node(row*2+1,640,y,280,116,'label')
-        f.edge([(576,y+56),(640,y+56)])
+        f.node(row*2,40,y,376,116,'label')
+        f.node(row*2+1,544,y,376,116,'label')
+        f.edge([(416,y+56),(544,y+56)])
         if row<2: f.edge([(40,y+116),(920,y+116)],arrow=False,dashed=True)
     return f
 
@@ -37,7 +35,7 @@ def adoption(panel):
     f.rect(40,340,880,176,'paper','rule',0)
     f.text(60,368,'Runtime boundary',16,'muted')
     for index,x in [(3,60),(4,360),(5,660)]: f.node(index,x,384,240,128,'label')
-    f.edge([(788,284),(788,312),(180,312),(180,384)],dashed=True)
+    f.edge([(788,284),(788,312),(280,312),(280,384)],dashed=True)
     f.edge([(300,444),(360,444)])
     f.edge([(600,444),(660,444)])
     return f
@@ -55,15 +53,15 @@ def reconnect(panel):
 
 def sync(panel):
     f=Figure(panel)
-    f.rect(40,152,280,360,'paper','rule')
-    f.rect(640,152,280,360,'paper','rule')
-    f.text(60,184,'PC A',20,'ink',600);f.text(660,184,'PC B',20,'ink',600)
-    for index,x,y in [(0,40,208),(1,656,208),(2,40,384),(3,656,384)]: f.node(index,x,y,264,128,'label')
-    f.node(4,340,272,280,128,'pill')
-    f.node(5,340,416,280,112,'label')
-    f.edge([(304,280),(340,280)],dashed=True)
-    f.edge([(656,280),(620,280)],dashed=True)
-    f.edge([(480,400),(480,416)],dashed=True)
+    f.rect(40,128,280,392,'paper','rule')
+    f.rect(640,128,280,392,'paper','rule')
+    f.text(60,164,'PC A',20,'ink',600);f.text(660,164,'PC B',20,'ink',600)
+    for index,x,y in [(0,40,194),(1,640,194),(2,40,380),(3,640,380)]: f.node(index,x,y,280,128,'label')
+    f.node(4,352,240,256,144,'card')
+    f.node(5,352,424,256,120,'label')
+    f.edge([(320,312),(352,312)],dashed=True)
+    f.edge([(640,312),(608,312)],dashed=True)
+    f.edge([(480,384),(480,424)],dashed=True)
     return f
 
 def schedule(panel):
@@ -76,17 +74,17 @@ def schedule(panel):
         f.circle(marker,312,12,'accent' if index==3 else 'raised','accent' if index==3 else 'muted',f.front)
         f.text(marker,317,str(index+1),13,'paper' if index==3 else 'ink',600,'middle')
         f.edge([(marker,296 if index%2==0 else 328),(marker,288 if index%2==0 else 368)],arrow=False)
-    f.text(40,132,'Occurrence order, not elapsed time',14,'muted')
+    f.text(40,132,'Occurrence order, not elapsed time',16,'muted')
     return f
 
 def migration(panel):
     f=Figure(panel)
-    f.rect(40,152,280,360,'paper','rule')
-    f.rect(640,152,280,360,'paper','rule')
+    f.rect(40,152,280,392,'paper','rule')
+    f.rect(640,152,280,392,'paper','rule')
     f.text(60,184,'Old server home',20,'ink',600);f.text(660,184,'Fresh server home',20,'ink',600)
-    for index,x,y in [(0,40,212),(1,40,380),(2,352,260),(3,656,212),(4,656,380),(5,352,412)]: f.node(index,x,y,264,128,'paper' if index==2 else 'label')
+    for index,x,y in [(0,40,212),(1,40,380),(3,640,212),(4,640,380)]: f.node(index,x,y,280,128,'label')
+    f.node(2,352,224,264,144,'paper')
+    f.node(5,352,412,264,128,'label')
     f.edge([(320,296),(352,296)])
     f.edge([(616,296),(640,296)])
-    f.text(372,160,'Verified bundle',23,'ink',600)
-    f.lines(372,194,'A deliberate transfer, not a second live copy of the server.',224)
     return f

@@ -6,6 +6,7 @@ Open a schema for its full description and exact input contract.
 
 | Tool | Purpose |
 | --- | --- |
+| [`launch_external_project`](launch_external_project.json) | Launch a registered independent app by its exact ID from inspect_external_projects. |
 | [`list_toolkit`](list_toolkit.json) | List verified toolkit versions, their purpose, available actions, and active version. |
 | [`register_toolkit`](register_toolkit.json) | Validate and register a versioned local Node program built in this task workspace. |
 | [`restore_toolkit`](restore_toolkit.json) | Activate a previously verified toolkit release while preserving current application data. |

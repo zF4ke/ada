@@ -8,7 +8,7 @@ This guide states current design rules. [Tokens](../../apps/desktop/src/renderer
 
 Start with the action or information the owner needs. The launcher keeps one mounted composer above its content, with "Message Ada…" as its placeholder. Preserve its draft, attachments and task target when changing views. The screen-sharing companion has its own compact arrangement with the input below recent conversation.
 
-Use rows, spacing and quiet boundaries. A major settings group may have one outlined surface; its fields do not need nested cards, icon boxes or warning boxes. Show compact settings directly. Disclose substantial secondary configuration, technical details and evidence when they help a choice.
+Use rows, spacing and quiet boundaries. A major settings group may have one outlined surface; its fields do not need nested cards, icon boxes or warning boxes. Show compact settings directly. Give substantial secondary configuration and evidence a named Edit, Details or History destination. Use down-chevron accordions or hidden expandable containers only when the owner explicitly requests them. Value selectors remain ordinary select controls.
 
 Keep chrome brief. Omit tall empty headers, sentimental placeholders, branding in the composer, repeated shortcut hints and permanent implementation footers. Small empty views should shrink. Sustained reading and editing deserve enough room for legible text.
 
@@ -53,7 +53,7 @@ Keep the top composer anchored during ordinary growth. Task-reader expansion mov
 | `IconButton` | Accessible name, stable hit area, visible focus, pressed and disabled states |
 | `TextButton` | Direct action label, optional 14px icon and 6px label gap |
 | `SelectField` | Themed trigger and menu, keyboard navigation, typeahead and viewport collision handling |
-| `Disclosure` | Named full-width trigger, expanded state, measured height and inert closing content |
+| Explicitly requested `Disclosure` | Named full-width trigger, expanded state, measured height and inert closing content |
 | `Panel` | Shared entry and exit motion while the composer stays mounted |
 | `InlineNotice` | Specific problem, readable text and a useful recovery action when available |
 | Dialog | Reachable actions, focus containment, Escape and focus return |
@@ -64,7 +64,7 @@ Use one outline icon family with the shared 24px view box. Icons beside visible 
 
 Motion explains a real change. Shared control feedback uses 140ms, hover 180ms, press 220ms and arrival 320ms. Renderer panels and disclosures share a spring with stiffness 420 and damping 34; native height uses 420 and 38. Retarget from the current position and velocity. Stable content must not replay arrival on each refresh.
 
-Animate measured disclosure height when wrapped text or asynchronous data changes. Closing descendants leave the tab order. Stop animation work while hidden. Reduced motion removes spatial effects while preserving pending, selected and error states.
+For an explicitly requested disclosure, animate measured height when wrapped text or asynchronous data changes. Closing descendants leave the tab order. Stop animation work while hidden. Reduced motion removes spatial effects while preserving pending, selected and error states.
 
 ## Conversation and tasks
 

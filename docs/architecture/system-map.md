@@ -2,7 +2,7 @@
 
 Ada keeps evidence, conversation and durable work connected. These seventeen diagrams show the current boundaries and feedback loops. Open an HTML preview for a larger view, or use the SVG and PNG directly.
 
-[Browse the visual collection](maps/index.html) Ã‚Â· [Component reference](components.md) Ã‚Â· [Current validation](../guide/validation.md)
+[Browse the visual collection](maps/index.html)  [Component reference](components.md)  [Current validation](../guide/validation.md)
 
 ![Ada client, server, knowledge, tasks and selected model](maps/svg/01-system-topology.svg)
 
@@ -10,23 +10,23 @@ Ada keeps evidence, conversation and durable work connected. These seventeen dia
 
 | Topic | Reading view | Image |
 | --- | --- | --- |
-| What Ada lets you do | [Preview](maps/html/01-system-topology.html) | [SVG](maps/svg/01-system-topology.svg) Ã‚Â· [PNG](maps/png/01-system-topology.png) |
-| Say it once | [Preview](maps/html/02-conversation-intake.html) | [SVG](maps/svg/02-conversation-intake.svg) Ã‚Â· [PNG](maps/png/02-conversation-intake.png) |
-| How evidence becomes guidance | [Preview](maps/html/03-memory-structure.html) | [SVG](maps/svg/03-memory-structure.svg) Ã‚Â· [PNG](maps/png/03-memory-structure.png) |
-| What enters one model call | [Preview](maps/html/04-memory-in-action.html) | [SVG](maps/svg/04-memory-in-action.svg) Ã‚Â· [PNG](maps/png/04-memory-in-action.png) |
-| Finish work with continuity | [Preview](maps/html/05-task-execution.html) | [SVG](maps/svg/05-task-execution.svg) Ã‚Â· [PNG](maps/png/05-task-execution.png) |
-| Build tools for the job | [Preview](maps/html/06-delegation-toolkit.html) | [SVG](maps/svg/06-delegation-toolkit.svg) Ã‚Â· [PNG](maps/png/06-delegation-toolkit.png) |
-| Bring your material | [Preview](maps/html/07-imports-documents.html) | [SVG](maps/svg/07-imports-documents.svg) Ã‚Â· [PNG](maps/png/07-imports-documents.png) |
-| Choose how Ada thinks | [Preview](maps/html/08-models-costs.html) | [SVG](maps/svg/08-models-costs.svg) Ã‚Â· [PNG](maps/png/08-models-costs.png) |
-| See and act deliberately | [Preview](maps/html/09-browser-screen.html) | [SVG](maps/svg/09-browser-screen.svg) Ã‚Â· [PNG](maps/png/09-browser-screen.png) |
-| Restore saved state | [Preview](maps/html/10-recovery-deletion.html) | [SVG](maps/svg/10-recovery-deletion.svg) Ã‚Â· [PNG](maps/png/10-recovery-deletion.png) |
-| Improve Ada itself | [Preview](maps/html/11-self-change.html) | [SVG](maps/svg/11-self-change.svg) Ã‚Â· [PNG](maps/png/11-self-change.png) |
-| Trace a result back | [Preview](maps/html/12-data-identities.html) | [SVG](maps/svg/12-data-identities.svg) Ã‚Â· [PNG](maps/png/12-data-identities.png) |
-| Keep your place | [Preview](maps/html/13-desktop-continuity.html) | [SVG](maps/svg/13-desktop-continuity.svg) Ã‚Â· [PNG](maps/png/13-desktop-continuity.png) |
-| Carry knowledge between PCs | [Preview](maps/html/14-devices-sync.html) | [SVG](maps/svg/14-devices-sync.svg) Ã‚Â· [PNG](maps/png/14-devices-sync.png) |
-| Let Ada remember when | [Preview](maps/html/15-scheduled-work.html) | [SVG](maps/svg/15-scheduled-work.svg) Ã‚Â· [PNG](maps/png/15-scheduled-work.png) |
-| Move the server home | [Preview](maps/html/16-home-migration.html) | [SVG](maps/svg/16-home-migration.svg) Ã‚Â· [PNG](maps/png/16-home-migration.png) |
-| Learn from what happened | [Preview](maps/html/17-background-learning.html) | [SVG](maps/svg/17-background-learning.svg) Ã‚Â· [PNG](maps/png/17-background-learning.png) |
+| What Ada lets you do | [Preview](maps/html/01-system-topology.html) | [SVG](maps/svg/01-system-topology.svg)  [PNG](maps/png/01-system-topology.png) |
+| Say it once | [Preview](maps/html/02-conversation-intake.html) | [SVG](maps/svg/02-conversation-intake.svg)  [PNG](maps/png/02-conversation-intake.png) |
+| How evidence becomes guidance | [Preview](maps/html/03-memory-structure.html) | [SVG](maps/svg/03-memory-structure.svg)  [PNG](maps/png/03-memory-structure.png) |
+| What enters one model call | [Preview](maps/html/04-memory-in-action.html) | [SVG](maps/svg/04-memory-in-action.svg)  [PNG](maps/png/04-memory-in-action.png) |
+| Finish work with continuity | [Preview](maps/html/05-task-execution.html) | [SVG](maps/svg/05-task-execution.svg)  [PNG](maps/png/05-task-execution.png) |
+| Build tools for the job | [Preview](maps/html/06-delegation-toolkit.html) | [SVG](maps/svg/06-delegation-toolkit.svg)  [PNG](maps/png/06-delegation-toolkit.png) |
+| Bring your material | [Preview](maps/html/07-imports-documents.html) | [SVG](maps/svg/07-imports-documents.svg)  [PNG](maps/png/07-imports-documents.png) |
+| Choose how Ada thinks | [Preview](maps/html/08-models-costs.html) | [SVG](maps/svg/08-models-costs.svg)  [PNG](maps/png/08-models-costs.png) |
+| See and act deliberately | [Preview](maps/html/09-browser-screen.html) | [SVG](maps/svg/09-browser-screen.svg)  [PNG](maps/png/09-browser-screen.png) |
+| Restore saved state | [Preview](maps/html/10-recovery-deletion.html) | [SVG](maps/svg/10-recovery-deletion.svg)  [PNG](maps/png/10-recovery-deletion.png) |
+| Improve Ada itself | [Preview](maps/html/11-self-change.html) | [SVG](maps/svg/11-self-change.svg)  [PNG](maps/png/11-self-change.png) |
+| Trace a result back | [Preview](maps/html/12-data-identities.html) | [SVG](maps/svg/12-data-identities.svg)  [PNG](maps/png/12-data-identities.png) |
+| Keep your place | [Preview](maps/html/13-desktop-continuity.html) | [SVG](maps/svg/13-desktop-continuity.svg)  [PNG](maps/png/13-desktop-continuity.png) |
+| Carry knowledge between PCs | [Preview](maps/html/14-devices-sync.html) | [SVG](maps/svg/14-devices-sync.svg)  [PNG](maps/png/14-devices-sync.png) |
+| Let Ada remember when | [Preview](maps/html/15-scheduled-work.html) | [SVG](maps/svg/15-scheduled-work.svg)  [PNG](maps/png/15-scheduled-work.png) |
+| Move the server home | [Preview](maps/html/16-home-migration.html) | [SVG](maps/svg/16-home-migration.svg)  [PNG](maps/png/16-home-migration.png) |
+| Learn from what happened | [Preview](maps/html/17-background-learning.html) | [SVG](maps/svg/17-background-learning.svg)  [PNG](maps/png/17-background-learning.png) |
 
 ## How to read the maps
 

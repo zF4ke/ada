@@ -17,17 +17,15 @@ Later occurrences skip nonexistent clock-change times and missing month dates. R
 After an overdue schedule, Ada delivers one catch-up occurrence and advances to the next future date. It does not replay every missed day. A durable receipt prevents duplicate task creation after retry or restart.
 \sub{Find a missed reminder}
 The desktop sends each new reminder to Windows once on that PC. Notification delivery can fail, so the retained reminder remains in Tasks until dismissed. Finished and cancelled schedules are in history. Schedules stay on their creating server; knowledge sync does not duplicate executable work.
-\guide{guide/schedules.md}{Reminders and future tasks}
 
 \manualpage{Use Ada on two PCs}{Choose a shared server or two independent servers.}
-\diagram{14-devices-sync}{Independent servers exchange knowledge. Executable tasks and credentials remain on their host.}
+\diagram{14-devices-sync}
 \sub{Choose how the second PC works}
 A \textbf{client-only} installation uses another server's knowledge, files, providers and tasks. That server must be online. Its file paths are not local Explorer paths on the client. Use delivery when you need a local copy.
 
 Choose \textbf{independent servers} when each PC should keep working offline. Both own their knowledge database and task runtime. They exchange portable knowledge when online together.
 \sub{Pair the servers}
 Install Ada on both PCs, connect both to Tailscale and open \textbf{Devices} or \textbf{Ada Server}. Create a temporary connection code on one and enter it on the other. Then choose a sync interval. The code is single-use. Tailscale supplies the connection, not offline storage.
-\guide{devices.md}{Devices and sync}
 
 \manualpage{Know what sync carries}{Knowledge can travel without starting work on another PC.}
 \begin{choices}
@@ -45,7 +43,6 @@ Use \textbf{Ada Server} for startup at login and manual start or stop. Closing t
 Closing a client leaves server work running. Closing a server's management window is also different from stopping its tasks.
 \sub{Replace a PC deliberately}
 Knowledge sync does not transfer an executable task runtime. Use home server migration when replacing the PC that owns your work. The next page describes that procedure.
-\guide{devices.md}{Devices and sync}
 
 \manualpage{Move a server to a new PC}{Transfer the home when replacing a host. Keep the old server stopped.}
 \begin{enumerate}
@@ -65,7 +62,6 @@ Provider sign-in, machine-protected keys, device pairing, startup settings, exte
 Use \textbf{Finish import} with the same unchanged transfer. Ada checks the inventory, hashes, database and supported schema before activation.
 
 Import requires a new server. It does not merge two existing task runtimes. The old host stays stopped so two homes cannot execute the same work. If you abandon the move, cancel it and remove transferred copies before restarting the old server.
-\guide{guide/moving-server.md}{Move a server}
 
 \manualpage{Recover without losing your home}{Keep the retained data. Diagnose the failure before deleting or restoring anything.}
 \band{quality}
@@ -83,4 +79,3 @@ Open \textbf{Recovery} to create or inspect a checkpoint. It includes a consiste
 Restoration previews the change and preserves newer independent input, Stop intent and deletion markers. Model settings have a separate restore operation. A memory restore does not silently change provider access.
 
 A checkpoint is a local recovery point. It is not an encrypted off-site backup and cannot undo another application's external action.
-\guide{guide/recovery.md}{Recovery and updates}

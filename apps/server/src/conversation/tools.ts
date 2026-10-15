@@ -4,6 +4,8 @@ import { knowledgeTools } from '../knowledge/tools.ts';
 import { conversationFailureTool } from './diagnostics.ts';
 import { threadHistoryTools } from '../thread-history/tools.ts';
 import { hostEnvironmentTool } from '../host-environment.ts';
+import { interfaceContractTool, interactiveReplySchema } from './interface-contract.ts';
+import { externalProjectsTool } from '../toolkit/external-project-tools.ts';
 
 const span = { type: 'object', additionalProperties: false, required: ['start', 'end', 'quote'], properties: {
   start: { type: 'integer', minimum: 0 }, end: { type: 'integer', minimum: 1 }, quote: { type: 'string', minLength: 1 },
@@ -15,12 +17,14 @@ export const scheduleSpecSchema = { type: 'object', additionalProperties: false,
   recurrence: { type: 'object', additionalProperties: false, required: ['frequency', 'interval'], properties: { frequency: { enum: ['daily', 'weekly', 'monthly'] }, interval: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER } } },
 } };
 const kinds = {
-  note: { meaning: string }, tentative: { meaning: string }, reply: { text: string }, clarify: { text: string }, start: { goal: string },
+  note: { meaning: string }, tentative: { meaning: string }, reply: { text: string, view: interactiveReplySchema }, clarify: { text: string }, start: { goal: string },
   schedule: { spec: scheduleSpecSchema },
   steer: { taskId: string, revision, goal: string }, stop: { taskId: string, revision }, pause: { taskId: string, revision }, resume: { taskId: string, revision },
   hold: { taskId: string, revision, question: string }, resolve: { taskId: string, sourceCommandId: string, resolution: { enum: ['applied', 'withdrawn'] } },
 };
 export const interpretationTools: ToolSchema[] = [
+  interfaceContractTool,
+  externalProjectsTool,
   ...threadHistoryTools,
   hostEnvironmentTool,
   conversationFailureTool,
@@ -29,7 +33,7 @@ export const interpretationTools: ToolSchema[] = [
   } } },
   { type: 'function', function: { name: 'interpret_input', description: 'Finish handling the current source. For an ordinary answer, supply a reply consequence with text and the exact source span. Knowledge is optional; do not create memory records for routine questions or every reply. Notes and durable owner guidance can be retained without a reply.', parameters: {
     type: 'object', additionalProperties: false, required: ['consequences'], properties: { consequences: { type: 'array', maxItems: 64, items: { oneOf: [...Object.entries(kinds).map(([kind, properties]) => ({
-      type: 'object', additionalProperties: false, required: ['kind', 'span', ...Object.keys(properties)], properties: { kind: { const: kind }, span, ...properties },
+      type: 'object', additionalProperties: false, required: ['kind', 'span', ...Object.keys(properties).filter(key => key !== 'view')], properties: { kind: { const: kind }, span, ...properties },
     })), ...['pause', 'resume', 'cancel', 'edit'].map(action => ({ type: 'object', additionalProperties: false,
       required: ['kind', 'span', 'scheduleId', 'revision', 'action', ...(action === 'edit' ? ['spec'] : [])], properties: {
         kind: { const: 'schedule-control' }, span, scheduleId: string, revision, action: { const: action }, ...(action === 'edit' ? { spec: scheduleSpecSchema } : {}),

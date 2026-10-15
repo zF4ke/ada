@@ -24,6 +24,8 @@ Active replies show their stage and elapsed time, with Stop nearby. Expand suppl
 
 Task completion should return to your question with an answer based on the findings. If an original requirement remains unfinished, Ada can continue linked work while preserving the completed result.
 
+For comparisons or simple calculations, a reply can include native sliders, choices, charts and tables. Controls update the local view; a named submit action sends selected values as a new message. See [Interactive replies](interactive-replies.md).
+
 ## History and context
 
 **Earlier messages** loads older retained inputs. **Latest messages** returns to recent conversation. Dismissing a message hides it from the current view; it does not delete its source or cancel a task. The dismissed-message view can restore it.

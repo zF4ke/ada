@@ -1,0 +1,27 @@
+{
+  "type": "function",
+  "function": {
+    "name": "synthesize_speech",
+    "description": "Create AI-generated speech as a verified WAV workspace file using the configured media model and voice. Uses this API account and may incur charges. Does not autoplay, record audio or change microphone devices. Tell the listener it is generated speech. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "output": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": [
+        "text",
+        "output"
+      ]
+    }
+  }
+}

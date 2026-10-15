@@ -10,6 +10,10 @@ Ask naturally. These are examples, not commands to memorize.
 | Read previous coding discussions | "Find our T3 Code and Codex discussions about context recovery." | [Discovery](discovery.md) |
 | Import useful history | "Import the relevant conversations from last month." | [Discovery](discovery.md) |
 | Create an artifact | "Build a spreadsheet, check its formulas and render it." | [Capabilities](capabilities.md) |
+| Explore assumptions | "Show a savings calculator with a deposit slider and a chart." | [Interactive replies](interactive-replies.md) |
+| Reuse a dataset | "Keep these rows loaded while we check several totals." | [JavaScript](javascript.md) |
+| Create media | "Transcribe this audio and attach the text file." | [Images and voice](media.md) |
+| Connect another service | "List configured MCP servers without starting them." | [Connected tools](connected-tools.md) |
 | Use an application | "Find Ada's window and check whether this button works." | [Capabilities](capabilities.md) |
 | Schedule something | "Remind me tomorrow at 9 to check the report." | [Schedules](schedules.md) |
 | Improve Ada | "Fix this behavior, test it and verify the new runtime is active." | [Recovery](recovery.md) |

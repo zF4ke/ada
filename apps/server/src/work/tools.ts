@@ -47,6 +47,16 @@ import { googleCalendar, CalendarError } from './google-calendar.ts';
 import { diagnosticTools, diagnosticToolNames } from './diagnostic-tools.ts';
 import { threadImportTool } from '../thread-history/import-tool.ts';
 import { loadWorkspaceDependencies } from './skill-runtime.ts';
+import { JavaScriptSessions, javascriptTools, javascriptToolNames, javascriptPolicy, javaScriptExecution } from './javascript/index.ts';
+import { McpRuntime } from '../mcp/runtime.ts';
+import { mcpTools, mcpToolNames } from '../mcp/tools.ts';
+import { launchExternalProjectTool } from '../toolkit/external-project-tools.ts';
+import { launchExternalProject } from '../toolkit/external-project-launch.ts';
+import { MediaConfiguration } from '../media/configuration.ts';
+import { MediaService } from '../media/service.ts';
+import { mediaTools, mediaToolNames } from '../media/tools.ts';
+import { stageMcpImages } from '../mcp/images.ts';
+import type { McpResult } from '../mcp/types.ts';
 
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
   type: 'function', function: { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } },
@@ -54,7 +64,9 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 const text = { type: 'string' };
 const reference = { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' }, bytes: { type: 'integer', minimum: 0 } }, required: ['path', 'hash', 'bytes'], additionalProperties: false };
 export const workTools = [
+  ...mcpTools, ...mediaTools, launchExternalProjectTool,
   ...diagnosticTools,
+  ...javascriptTools,
   threadImportTool,
   tool('load_workspace_dependencies', 'Connect this task to the installed open-source document, PDF, spreadsheet and presentation runtime. Returns verified Python/Node executable paths, installed Python package versions, rendering capabilities and a runtime identity receipt. Creates a task-local build directory without downloading, installing or starting software. Read the selected Ada skill references, run builders with the returned paths, and verify generated files. Call alone.', {}, []),
   tool('report_task_progress', 'Send the owner a useful finding or interim answer in Messages while this task continues. State observed facts and remaining uncertainty. Avoid repetitive status chatter. This does not finish or pause the task.', { text: { type: 'string', minLength: 1, maxLength: 64000 } }),
@@ -99,15 +111,38 @@ function shellExecution(result: ShellSessionResult): ToolExecution {
 
 export class LocalTools {
   private readonly shells: ShellSessions;
+  private readonly javascript: JavaScriptSessions;
+  private readonly mcp: McpRuntime;
+  private readonly media: MediaService;
   private readonly candidateCleanup: CandidateCleanup;
   private readonly webSearch: WebSearch;
   private readonly validators = new Map(workTools.map(schema => [schema.function.name, new Ajv({ strict: false }).compile(schema.function.parameters)]));
-  constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly browsers = new BrowserTools(), private readonly screen = new ScreenTools(), private checkpoints?: Checkpoints) { this.webSearch = new WebSearch(directory); this.candidateCleanup = new CandidateCleanup(directory); this.shells = new ShellSessions(processes); }
+  constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly browsers = new BrowserTools(), private readonly screen = new ScreenTools(), private checkpoints?: Checkpoints) {
+    this.webSearch = new WebSearch(directory); this.candidateCleanup = new CandidateCleanup(directory); this.shells = new ShellSessions(processes);
+    this.mcp = new McpRuntime(directory);
+    this.media = new MediaService(new MediaConfiguration(directory));
+    this.javascript = new JavaScriptSessions({ processes: processes.withOutputLimit(javascriptPolicy.sessionProtocolBytes + 1_000_000),
+      workerPath: join(processes.runtimeDirectory, 'javascript-worker.cjs'), environment: processEnvironment(directory) });
+  }
   cleanupChanges(tasks: Task[], authorize: (taskId: string) => Promise<boolean>) { return this.candidateCleanup.run(tasks, authorize); }
-  async close() { await this.shells.close(); this.screen.retainOnly(new Set()); await this.browsers.closeAll(); }
+  async close() { await this.shells.close(); await this.javascript.close(); await this.mcp.close(); this.screen.retainOnly(new Set()); await this.browsers.closeAll(); }
   shellTaskIds() { return this.shells.taskIds(); }
   cancelShellTask(taskId: string) { return this.shells.cancelTask(taskId); }
   cancelShells() { return this.shells.cancelAll(); }
+  javascriptTaskIds() { return this.javascript.taskIds(); }
+  hasPendingJavaScript(taskId: string) { return this.javascript.hasPending(taskId); }
+  async cancelRuntimeTask(taskId: string) { await this.javascript.cancelTask(taskId); await this.mcp.closeTask(taskId); }
+  async cancelRuntimes() { await this.javascript.cancelAll(); await this.mcp.close(); }
+  recoverMcp(taskId: string, attemptId: string, args: Record<string, unknown>) { return this.mcp.recover(taskId, attemptId, args); }
+  async javascriptTerminal(taskId: string, cellId: string) { return javaScriptExecution(await this.javascript.terminal(taskId, cellId)); }
+  async recoverJavaScript(attemptId: string, sessionIds: string[]) {
+    let result: ToolExecution | undefined;
+    for (const sessionId of new Set([attemptId, ...sessionIds])) {
+      result = await this.javascript.recover(attemptId, sessionId);
+      if (!result) return;
+    }
+    return result;
+  }
   async shellTerminal(taskId: string, sessionId: string) { return shellExecution(await this.shells.terminal(taskId, sessionId)); }
   async recoverShell(attemptId: string): Promise<ToolExecution | undefined> {
     if (!await this.processes.probeReleased(attemptId)) return;
@@ -116,7 +151,7 @@ export class LocalTools {
   }
   resumeBrowserOwner(taskId: string) { this.browsers.resumeOwner(taskId); }
   showBrowserOwner(taskId: string) { return this.browsers.showOwner(taskId); }
-  async retainBrowsers(taskIds: Set<string>) { this.shells.retain(taskIds); this.screen.retainOnly(taskIds); await this.browsers.retainOnly(taskIds); }
+  async retainBrowsers(taskIds: Set<string>) { this.shells.retain(taskIds); await this.javascript.retain(taskIds); await this.mcp.retainOnly(taskIds); this.screen.retainOnly(taskIds); await this.browsers.retainOnly(taskIds); }
   workspace(taskId: string) { return new WorkspaceFiles(join(this.directory, 'workspaces', taskId)); }
   async developmentContext(taskId: string) {
     const checkout = await sourceCheckout(this.directory), projects = [this.workspace(taskId).root, ...(checkout ? [checkout] : [])];
@@ -138,6 +173,13 @@ export class LocalTools {
     if (!validate || !validate(args)) throw new Error('The tool request does not match an available tool.');
     if (diagnosticToolNames.has(name)) return [{ key: 'diagnostics', mode: 'read' }];
     const files = this.workspace(taskId); await files.initialize();
+    if (mediaToolNames.has(name)) return this.media.resources(files, name, args);
+    if (mcpToolNames.has(name)) return name === 'mcp_discover' && args.server === undefined ? [{ key: 'mcp/configuration', mode: 'read' }] : [
+      { key: 'local', mode: name === 'mcp_call' ? 'write' : 'read' }, { key: `mcp/${taskId}/${encodeURIComponent(String(args.server))}`, mode: 'write' },
+      ...(name === 'mcp_call' ? [await files.resource('.ada-mcp', 'write')] : []),
+    ];
+    if (name === 'launch_external_project') return [{ key: 'local', mode: 'write' }, { key: `external-project/${String(args.id)}`, mode: 'write' }];
+    if (javascriptToolNames.has(name)) return this.javascript.prepare(taskId, name, args, files);
     if (name === 'apply_patch') {
       const paths = parseFilePatch(args.patchText as string).flatMap(patch => patch.kind === 'update' && patch.moveTo ? [patch.path, patch.moveTo] : [patch.path]);
       const resources = await Promise.all(paths.map(path => files.resource(path, 'write')));
@@ -166,6 +208,8 @@ export class LocalTools {
     if (name === 'report_task_progress') return [];
     if (name === 'ask_owner') { parseOwnerQuestion(args); return []; }
     if (name === 'finish_task') {
+      if (this.mcp.hasPending(taskId)) throw new Error('Wait for the active plugin call before finishing. Idle plugin connections close automatically.');
+      if (this.javascript.hasPending(taskId)) throw new Error('Poll or cancel the pending JavaScript evaluation before finishing. Idle JavaScript sessions close automatically.');
       if (this.shells.hasTask(taskId)) throw new Error('Poll or stop this task\'s running shell session before finishing. A launch receipt does not prove command completion.');
       const resources = await Promise.all((args.files as FileReference[]).map(file => files.resource(file.path, 'read')));
       return [...new Map(resources.map(resource => [resource.key, resource])).values()];
@@ -227,6 +271,21 @@ export class LocalTools {
   async execute(taskId: string, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorizeResume: () => Promise<boolean>): Promise<ToolExecution> {
     signal.throwIfAborted();
     const files = this.workspace(taskId);
+    if (mediaToolNames.has(name)) return this.media.execute(files, name, args, { signal, authorize: authorizeResume });
+    if (mcpToolNames.has(name)) {
+      const result = await this.mcp.execute(taskId, attemptId, name, args, signal, authorizeResume);
+      const value = result.value as Partial<McpResult>;
+      if (!Array.isArray(value?.content)) return result;
+      try { return { ...result, value: await stageMcpImages(files, attemptId, value as McpResult, signal, authorizeResume) }; }
+      catch (error) { return { outcome: signal.aborted ? 'cancelled' : 'failed', released: result.released,
+        value: { error: error instanceof Error ? error.message : 'Plugin images could not be retained.', effectMayHaveOccurred: true,
+          _adaMcp: value._adaMcp, retryGuidance: 'The plugin call returned, but its image result could not be retained. Inspect remote effects before repeating it.' } }; }
+    }
+    if (name === 'launch_external_project') {
+      signal.throwIfAborted();
+      if (!await authorizeResume()) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before launching the project.' } };
+      return { outcome: 'succeeded', released: true, value: { ...await launchExternalProject(this.directory, args.id as string), goalVerified: false } };
+    }
     if (name === 'load_workspace_dependencies') {
       if (!await authorizeResume() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Runtime preparation stopped.' } };
       return { outcome: 'succeeded', released: true, value: await loadWorkspaceDependencies(files.root, signal, { dataDirectory: this.directory }) };
@@ -299,6 +358,10 @@ export class LocalTools {
         return { outcome: !released ? 'uncertain' : signal.aborted ? 'cancelled' : 'failed', released,
           value: selfChangeRecovery(error, name) ?? { error: persistenceDetail(error, 'Self-change operation failed.') } };
       }
+    }
+    if (javascriptToolNames.has(name)) {
+      const result = await this.javascript.execute(taskId, attemptId, name, args, files.root, signal, authorizeResume);
+      return javaScriptExecution(result, name !== 'javascript');
     }
     if (name === 'exec_command') {
       const result = await this.shells.start(taskId, { attempt: attemptId, ...powershellCommand(args.cmd as string),

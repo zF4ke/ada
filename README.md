@@ -28,6 +28,9 @@ Setup needs no administrator rights and preserves retained data during updates. 
 - **Ask for work.** Follow progress, inspect tool results, stop execution and receive files in chat.
 - **Bring earlier work along.** Search T3 Code and Codex history, then import the conversations that matter.
 - **Use real tools.** Work with files, browser sessions, desktop applications and generated documents.
+- **Explore answers.** Adjust native calculators, charts and comparisons directly in a reply.
+- **Connect more tools.** Enable MCP servers, keep JavaScript state during a task, and open independent projects from Apps.
+- **Work with images and audio.** Configure a media API account for image creation, editing, transcription and generated speech.
 - **Choose your models.** Use supported subscriptions, API routes or a model you loaded locally.
 - **Improve Ada.** Evaluate source changes and verify the adopted runtime.
 

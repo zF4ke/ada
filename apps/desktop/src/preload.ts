@@ -34,6 +34,8 @@ const bridge: DesktopBridge = {
     const receive = (_event: Electron.IpcRendererEvent, id?: string) => listener(id);
     ipcRenderer.on('ada:screen-ended', receive); return () => ipcRenderer.removeListener('ada:screen-ended', receive);
   },
+  externalProjects: () => ipcRenderer.invoke('ada:external-projects'),
+  externalProjectAction: action => invokeRequest('ada:external-project-action', action),
   toolkit: () => ipcRenderer.invoke('ada:toolkit'),
   pinApplication: id => ipcRenderer.invoke('ada:pin-app', id),
   openArtifact: (taskId, path) => ipcRenderer.invoke('ada:open-artifact', taskId, path),
@@ -121,6 +123,7 @@ const bridge: DesktopBridge = {
   connectZen: (key, policy) => ipcRenderer.invoke('ada:zen-key', { key, policy }),
   webSearch: key => ipcRenderer.invoke('ada:web-search', key),
   googleCalendar: input => ipcRenderer.invoke('ada:google-calendar', input),
+  mediaConnection: input => invokeRequest('ada:media-connection', input),
   recentThreads: (provider, cursor, options) => invokeRequest('ada:recent-threads', provider, cursor, options),
   searchThreads: input => invokeRequest('ada:search-threads', input),
   previewThread: input => invokeRequest('ada:preview-thread', input),
