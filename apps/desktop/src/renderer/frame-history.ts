@@ -29,8 +29,8 @@ export class FrameHistory {
     this.samples.sort((a, b) => Date.parse(a.frame.presentedAt) - Date.parse(b.frame.presentedAt));
     this.prune(); return true;
   }
-  select(latest: ScreenFrame, signature: Uint8Array, allowance?: number): ScreenFrame[] {
-    const candidates = this.samples.filter(item => !item.sent && Date.parse(item.frame.presentedAt) < Date.parse(latest.presentedAt));
+  select(latest: ScreenFrame, signature: Uint8Array, allowance?: number, notBefore = -Infinity): ScreenFrame[] {
+    const candidates = this.samples.filter(item => !item.sent && Date.parse(item.frame.presentedAt) >= notBefore && Date.parse(item.frame.presentedAt) < Date.parse(latest.presentedAt));
     if (!candidates.length) return [];
     const start = Date.parse(candidates[0]!.frame.presentedAt), end = Date.parse(latest.presentedAt);
     const selected: Sample[] = [], maximum = Math.min(screenHistoryPolicy.maximumSamples, allowance ?? screenHistoryFrameAllowance(end - start));

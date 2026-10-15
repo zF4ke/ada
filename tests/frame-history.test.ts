@@ -97,3 +97,13 @@ test('frame allowance grows with the observed period instead of staying at three
  assert.ok(Date.parse(long[0]!.presentedAt)<now-150000);
  assert.ok(Date.parse(long.at(-1)!.presentedAt)>now-15000);
 });
+
+test('legacy server requests select only three recent frames without discarding longer local history', () => {
+ const now=1_000_000, history=new FrameHistory(()=>now);
+ for(let n=0;n<180;n++)history.add(...sample(now-180000+n*1000,(n*19)%240));
+ const before=history.timeline().length;
+ const selected=history.select(...sample(now,255),3,now-60000);
+ assert.equal(selected.length,3);
+ assert.ok(selected.every(frame=>Date.parse(frame.presentedAt)>=now-60000));
+ assert.equal(history.timeline().length,before);
+});

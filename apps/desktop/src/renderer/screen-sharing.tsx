@@ -42,7 +42,7 @@ export function useScreenSharing(connected: boolean) {
       try { signature = visualSignature(bitmap); } finally { bitmap.close(); }
       if (track.muted || track.readyState !== 'live') throw new Error('Unavailable');
       if (active.current !== current || lifetime.signal.aborted) return;
-      const history = request.includeHistory ? current.history.select(frame, signature, request.historyFrames) : [];
+      const history = request.includeHistory ? current.history.select(frame, signature, request.historyFrames ?? 3, request.historyFrames === undefined ? Date.parse(frame.presentedAt) - 60000 : undefined) : [];
       await window.ada.sendScreenFrame({ ...frame, requestId: request.id, shareId: request.shareId, ...(history.length ? { history } : {}) });
       if (active.current === current && !lifetime.signal.aborted) {
         current.history.add(frame, signature, true);
