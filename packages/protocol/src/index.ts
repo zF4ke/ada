@@ -62,6 +62,7 @@ export type DesktopBridge = {
   toolkit(): Promise<ToolkitApplication[]>;
   pinApplication(id: string): Promise<void>;
   openArtifact(taskId: string, path: string): Promise<void>;
+  readDeliveredFile(taskId: string, path: string): Promise<import('./artifacts.ts').DeliveredArtifact>;
   toolkitView(application: string, release: string): Promise<string>;
   closeToolkitView(url: string): Promise<void>;
   runToolkit(command: ToolkitCommand): Promise<void>;

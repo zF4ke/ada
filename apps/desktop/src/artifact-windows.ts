@@ -6,6 +6,10 @@ import type { ConversationClient } from './conversation.ts';
 import { floatingWindow } from './floating-window.ts';
 
 export function attachArtifactWindows(owner: BrowserWindow, client: ConversationClient, guardOwner: (event: Electron.IpcMainInvokeEvent) => void) {
+  ipcMain.handle('ada:read-delivered-file', (event, taskId: string, path: string) => {
+    guardOwner(event);
+    return client.artifact(taskId, path);
+  });
   const windows = new Map<string, { view: BrowserWindow; taskId: string; path: string }>();
   const url = (id: string) => `ada://app/index.html?artifact=${id}`;
   const guard = (event: Electron.IpcMainInvokeEvent) => {
