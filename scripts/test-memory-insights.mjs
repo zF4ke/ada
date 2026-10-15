@@ -52,7 +52,7 @@ try {
   await wait(async () => await page.locator('.memory-insight').count() === 0);
   await new Promise(done => setTimeout(done, 2300));
   assert.equal(await page.locator('.memory-insight').count(), 0, 'Polling does not restore dismissed findings.');
-  assert.equal(await page.getByRole('button', { name: 'Dismiss all messages', exact: true }).count(), 0, 'An empty conversation has no dismissal action.');
+  assert.equal(await page.getByRole('button', { name: 'Dismiss all messages', exact: true }).isDisabled(), true, 'An empty conversation keeps Archive in place and disables it.');
   const evidence = await page.evaluate(id => window.ada.knowledgeRecord(id), seeded.sourceId);
   assert.ok(evidence, 'Dismissing findings preserves the original evidence.');
   assert.deepEqual(errors, []);

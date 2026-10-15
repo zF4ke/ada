@@ -17,7 +17,7 @@ function status(task: Task) {
   if (task.intent === 'pause') return 'Paused';
   return { ready: 'Ready', running: 'Working', waiting: 'Waiting', completed: 'Done', failed: 'Failed', stopped: 'Stopped' }[task.status];
 }
-function TaskRow({ task, controls, onTarget, onDismiss, childrenByParent, depth = 0 }: { task: Task; controls: LocalState['controls']; onTarget(id: string): void; onDismiss(id: string): void; childrenByParent: Map<string, Task[]>; depth?: number }) {
+function TaskRow({ task, controls, onTarget, onDismiss, onRestore, childrenByParent, depth = 0 }: { task: Task; controls: LocalState['controls']; onTarget(id: string): void; onDismiss(id: string): void; onRestore?(id: string): void; childrenByParent: Map<string, Task[]>; depth?: number }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>(), [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [threadOpen, setThreadOpen] = useState(false);
@@ -38,7 +38,7 @@ function TaskRow({ task, controls, onTarget, onDismiss, childrenByParent, depth 
     catch { setError('Could not save that control. Try again.'); }
     finally { setBusy(false); }
   }
-  return <DismissibleItem className="task-row" data-status={task.status}>
+  return <DismissibleItem className="task-row" data-status={task.status} data-history={Boolean(onRestore)}>
     <Disclosure onOpenChange={setOpen} title={<><Icon name={complete ? 'check' : task.intent === 'stop' ? 'stop' : 'clock'} />
         <span className="task-title">{task.goal.split('\n')[0]}</span>
         <span className="task-elapsed" title="Active working time">{elapsedLabel}</span><span className="task-status">{pending ? `${pending.command.kind === 'stop' ? 'Stop' : pending.command.kind === 'pause' ? 'Pause' : 'Continue'} pending` : status(task)}</span>
@@ -58,25 +58,30 @@ function TaskRow({ task, controls, onTarget, onDismiss, childrenByParent, depth 
       </div>
       {children.length > 0 && <section className="task-children" aria-label={`Subtasks of ${task.goal.split('\n')[0]}`} data-indent={depth < 2}>
         <div className="task-children-heading"><Icon name="connections" /><span>Subtasks</span><span>{children.filter(child => child.status === 'completed').length} / {children.length}</span></div>
-        <ul className="tasks"><AnimatePresence initial={false}>{children.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map(child => <TaskRow key={child.id} task={child} controls={controls} onTarget={onTarget} onDismiss={onDismiss} childrenByParent={childrenByParent} depth={depth + 1} />)}</AnimatePresence></ul>
+        <ul className="tasks"><AnimatePresence initial={false}>{children.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map(child => <TaskRow key={child.id} task={child} controls={controls} onTarget={onTarget} onDismiss={onDismiss} onRestore={onRestore} childrenByParent={childrenByParent} depth={depth + 1} />)}</AnimatePresence></ul>
       </section>}
     </Disclosure>
     <div className="task-controls">
-      {!complete && <>
+      {!onRestore && !complete && <>
         {canContinue ? <IconButton icon="play" label="Continue task" disabled={busy || Boolean(pending)} onClick={() => void control('resume')} /> :
           <IconButton icon="pause" label="Pause task" disabled={busy || Boolean(pending)} onClick={() => void control('pause')} />}
         {task.intent !== 'stop' && <IconButton icon="stop" label="Stop task" disabled={busy || Boolean(pending)} onClick={() => void control('stop')} />}
       </>}
-      <IconButton icon="archive" label="Dismiss task" onClick={() => onDismiss(task.id)} />
+      {onRestore ? <IconButton icon="history" label="Restore task" onClick={() => onRestore(task.id)} /> : <IconButton icon="archive" label="Dismiss task" onClick={() => onDismiss(task.id)} />}
     </div>
     {(error || rejected?.error) && <InlineNotice tone="danger">{error ?? rejected?.error}</InlineNotice>}
     {threadOpen && <TaskThread task={task} onClose={() => setThreadOpen(false)} />}
   </DismissibleItem>;
 }
-export function Tasks({ tasks, controls, onTarget, onDismiss, dismissedTasks }: { tasks: Task[]; controls: LocalState['controls']; onTarget(id: string): void; onDismiss(id: string): void; dismissedTasks: string[] }) {
+export function Tasks({ tasks, controls, onTarget, onDismiss, dismissedTasks, onRestore, query = '' }: { tasks: Task[]; controls: LocalState['controls']; onTarget(id: string): void; onDismiss(id: string): void; dismissedTasks: string[]; onRestore?(id: string): void; query?: string }) {
   if (!tasks.length) return null;
-  const visible = tasks.filter(task => task.purpose !== 'memory-review' && !dismissedTasks.includes(task.id));
+  const search = query.trim().toLocaleLowerCase();
+  const visible = tasks.filter(task => {
+    if (task.purpose === 'memory-review' || dismissedTasks.includes(task.id) !== Boolean(onRestore)) return false;
+    const result = (task.continuation as { result?: { summary?: string; files?: { path: string }[] } } | null)?.result;
+    return !search || [task.goal, task.waitReason, result?.summary, ...result?.files?.map(file => file.path) ?? []].some(text => text?.toLocaleLowerCase().includes(search));
+  });
   const ids = new Set(visible.map(task => task.id)), childrenByParent = new Map<string, Task[]>();
   for (const task of visible) if (task.parentId && ids.has(task.parentId)) childrenByParent.set(task.parentId, [...childrenByParent.get(task.parentId) ?? [], task]);
-  return <ul className="tasks" aria-label="Tasks"><AnimatePresence initial={false}>{visible.filter(task => !task.parentId || !ids.has(task.parentId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map(task => <TaskRow key={task.id} task={task} controls={controls} onTarget={onTarget} onDismiss={onDismiss} childrenByParent={childrenByParent} />)}</AnimatePresence></ul>;
+  return <><ul className="tasks" aria-label={onRestore ? 'Dismissed tasks' : 'Tasks'}><AnimatePresence initial={false}>{visible.filter(task => !task.parentId || !ids.has(task.parentId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map(task => <TaskRow key={task.id} task={task} controls={controls} onTarget={onTarget} onDismiss={onDismiss} onRestore={onRestore} childrenByParent={childrenByParent} />)}</AnimatePresence></ul>{onRestore && !visible.length && <p className="dismissed-empty">{search ? 'No matching tasks.' : 'No dismissed tasks.'}</p>}</>;
 }

@@ -1,7 +1,7 @@
 .tasks { list-style: none; padding: 0; margin: 0; }
 .task-row { position: relative; border-top: 1px solid var(--border-divider); background: var(--surface-panel); }
 .task-row > .disclosure > .disclosure-trigger { padding: 12px 152px 12px 24px; min-height: 56px; border-radius: 0; }
-.task-row[data-status=completed] > .disclosure > .disclosure-trigger { padding-right: 64px; }
+.task-row[data-status=completed] > .disclosure > .disclosure-trigger, .task-row[data-history=true] > .disclosure > .disclosure-trigger { padding-right: 64px; }
 .task-row .disclosure-trigger > span { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
 .task-row .disclosure-trigger > span > .ui-icon { flex: none; color: var(--text-muted); }
 .task-row[data-status=completed] .disclosure-trigger > span > .ui-icon { color: var(--text-success); }
@@ -41,3 +41,4 @@
 .task-detail > .disclosure > .disclosure-trigger { background: var(--surface-field); border: 1px solid var(--border-divider); color: var(--text-muted); }
 .task-detail > .disclosure > .disclosure-trigger:hover { background: var(--control-hover); border-color: var(--selection-border); color: var(--text-link); }
 .task-controls .icon-button:disabled { background: var(--control-disabled); border-color: var(--control-disabled-border); }
+.dismissed-tasks h2 { margin: 0; padding: var(--space-4) var(--space-6) var(--space-2); font-size: var(--text-body-size); font-weight: 600; }

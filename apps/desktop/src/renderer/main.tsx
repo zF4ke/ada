@@ -25,6 +25,7 @@ import { ScheduledWork } from './scheduled-work.tsx';
 import { Conversation } from './conversation.tsx';
 import { ContextIndicator } from './context-indicator.tsx';
 import { DismissedMessages } from './dismissed-messages.tsx';
+import { DismissedTasks } from './dismissed-tasks.tsx';
 import { StopReply } from './reply-control.tsx';
 import { KnowledgeInspector } from './knowledge.tsx';
 import { Panel } from './design-system/panel.tsx';
@@ -64,6 +65,7 @@ function App() {
   }, []);
   const [modelsOpen, setModelsOpen] = useState(false);
   const [showDismissed, setShowDismissed] = useState(false);
+  const [showDismissedTasks, setShowDismissedTasks] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const [inspected, setInspected] = useState<string>();
   const [inspectedRevision, setInspectedRevision] = useState<string>();
@@ -98,7 +100,7 @@ function App() {
   const serverReady = state?.connection === 'connected';
   const memoryInsights = useMemoryInsights(serverReady, state?.connectionEpoch ?? 0);
   function dismissCurrentView() {
-    if (destination === 'tasks') void window.ada.dismissAllTasks().catch(() => setError('Could not dismiss tasks.'));
+    if (destination === 'tasks' && !showDismissedTasks) void window.ada.dismissAllTasks().catch(() => setError('Could not dismiss tasks.'));
     else if (destination === 'conversation' && !showDismissed && !memoryInsights.dismissing) void memoryInsights.dismissAll();
   }
   useEffect(() => window.ada.onShortcutAction(action => {
@@ -106,7 +108,7 @@ function App() {
     else if (action === 'pin') void window.ada.setKeepOpen(!state?.local.keepOpen).catch(() => setError('Could not change the window setting.'));
     else if (action === 'expand') void expansion.change(!expansion.expanded).catch(() => setError('Could not resize Ada.'));
     else if (action === 'dismiss' && !document.querySelector('dialog[open]')) dismissCurrentView();
-  }), [screenSharing, state?.local.keepOpen, expansion, destination, showDismissed, memoryInsights]);
+  }), [screenSharing, state?.local.keepOpen, expansion, destination, showDismissed, showDismissedTasks, memoryInsights]);
   useEffect(() => { if (ready && destination === 'conversation' && !modelsOpen && !screenSharing.open && !inspected) field.current?.focus(); }, [ready]);
   useEffect(() => {
     let alive = true;
@@ -123,6 +125,8 @@ function App() {
   }, []);
   const count = (state?.snapshot.messages.length ?? 0) + (state?.local.outbox.length ?? 0) + (state?.snapshot.handling?.reduce((sum, item) => sum + item.consequences.length, 0) ?? 0);
   const dismissed = new Set(state?.local.dismissed ?? []);
+  const hasDismissibleMessages = memoryInsights.page.items.length > 0 || Boolean(state?.snapshot.messages.some(message => !dismissed.has(message.commandId)));
+  const hasDismissibleTasks = Boolean(state?.snapshot.tasks?.some(task => task.purpose !== 'memory-review' && !state.local.dismissedTasks?.includes(task.id)));
   const activeReply = state?.snapshot.handling?.find(item => ['pending', 'interpreting'].includes(item.status) && !item.deleted);
   const conversationRevision = (state?.snapshot.handling ?? []).map(item => `${item.commandId}/${item.revision}`).join(',');
   useContentSize(root, field, draft, `${count}/${dismissed.size}/${state?.snapshot.sequence ?? 0}`, screenSharing.open ? 'screen' : modelsOpen || destination === 'settings' ? 'models' : inspected ? 'knowledge' : destination === 'conversation' ? showDismissed ? 'history' : undefined : destination, Boolean(screenSharing.share), contextOpen);
@@ -191,9 +195,9 @@ function App() {
       {target && <div className="task-target"><Icon name="reply" /><span>{target.goal}</span><IconButton icon="close" label="Clear task target" onClick={() => void targetTask()} /></div>}
       <ModelPicker settingsSelected={destination === 'settings'} onSettingsRequested={() => navigate('settings')} onSettingsClose={() => navigate('conversation')} autoHide={state?.local.autoHide !== false} openExpanded={Boolean(state?.local.openExpanded)} closeRevision={closeModels} connected={state?.connection === 'connected'} shortcut={state?.local.shortcut} onOpenChange={open => { setModelsOpen(open); if (open) { setInspected(undefined); screenSharing.close(); } }} trailing={<>{screenSharing.control}<IconButton icon="pin" className="pin-toggle" label={state?.local.keepOpen ? 'Unpin Ada' : 'Keep Ada on top'} aria-pressed={Boolean(state?.local.keepOpen)} onClick={() => {
         void window.ada.setKeepOpen(!state?.local.keepOpen).catch(() => setError('Could not change the window setting.'));
-      }} />{(dismissed.size > 0 || showDismissed) && <IconButton icon="history" label={showDismissed ? 'Show conversation' : 'Show dismissed messages'} aria-pressed={showDismissed} onClick={() => setShowDismissed(value => !value)} />}<IconButton icon={expansion.expanded ? 'contract' : 'expand'} label={expansion.expanded ? 'Compact window' : 'Expand window'} aria-pressed={expansion.expanded} onClick={() => void expansion.change(!expansion.expanded).catch(() => setError('Could not resize Ada.'))} />{destination === 'conversation' && !showDismissed && (memoryInsights.page.items.length > 0 || state?.snapshot.messages.some(message => !dismissed.has(message.commandId))) && <IconButton icon="archive" label="Dismiss all messages" disabled={memoryInsights.dismissing} onClick={() => {
+      }} />{destination === 'conversation' && <IconButton icon="history" disabled={!showDismissed && dismissed.size === 0} label={showDismissed ? 'Show conversation' : 'Show dismissed messages'} aria-pressed={showDismissed} onClick={() => setShowDismissed(value => !value)} />}{destination === 'tasks' && <IconButton icon="history" disabled={!showDismissedTasks && !state?.local.dismissedTasks?.length} label={showDismissedTasks ? 'Show tasks' : 'Show dismissed tasks'} aria-pressed={showDismissedTasks} onClick={() => setShowDismissedTasks(value => !value)} />}<IconButton icon={expansion.expanded ? 'contract' : 'expand'} label={expansion.expanded ? 'Compact window' : 'Expand window'} aria-pressed={expansion.expanded} onClick={() => void expansion.change(!expansion.expanded).catch(() => setError('Could not resize Ada.'))} />{destination === 'conversation' && <IconButton icon="archive" label="Dismiss all messages" disabled={showDismissed || memoryInsights.dismissing || !hasDismissibleMessages} onClick={() => {
         dismissCurrentView();
-      }} />}{destination === 'tasks' && <IconButton icon="archive" label="Dismiss all tasks" onClick={dismissCurrentView} />}</>} />
+      }} />}{destination === 'tasks' && <IconButton icon="archive" label="Dismiss all tasks" disabled={showDismissedTasks || !hasDismissibleTasks} onClick={dismissCurrentView} />}</>} />
       {screenSharing.panel}
       {state?.connection !== 'connected' && <div className="connection-progress" role="status"><span className="loading-dot" aria-hidden="true" />{state?.connection === 'disconnected' ? 'Reconnecting… Your messages are saved.' : 'Starting Ada…'}</div>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
@@ -205,7 +209,7 @@ function App() {
       {!screenSharing.open && !modelsOpen && !inspected && destination !== 'conversation' && destination !== 'settings' && <Panel key={destination} className="destination-panel" role="region" aria-label={destination === 'devices' ? 'Devices' : destination === 'costs' ? 'Costs' : destination === 'recovery' ? 'Recovery' : destination === 'toolkit' ? 'Apps' : destination === 'memory' ? 'Memory' : 'Tasks'} onKeyDown={event => {
         if (event.key === 'Escape') { event.stopPropagation(); navigate('conversation'); field.current?.focus(); }
       }}>
-        {destination === 'devices' ? <DevicesView compact /> : destination === 'costs' ? <Costs ready={serverReady} connectionEpoch={state?.connectionEpoch ?? 0} /> : destination === 'recovery' ? <Recovery /> : destination === 'toolkit' ? state && <Toolkit state={state} /> : destination === 'memory' ? <Memory sequence={state?.snapshot.sequence ?? 0} ready={serverReady} connectionEpoch={state?.connectionEpoch ?? 0} /> : <div className="tasks-view-content"><ScheduledWork api={window.ada} ready={serverReady} connectionEpoch={state?.connectionEpoch ?? 0} />{state?.snapshot.tasks?.length ? <Tasks tasks={state.snapshot.tasks} controls={state.local.controls} dismissedTasks={state.local.dismissedTasks ?? []} onDismiss={id => { void window.ada.dismissTask(id).catch(() => setError("Could not dismiss this task.")); }} onTarget={id => void targetTask(id)} /> : <p className="tasks-view-empty">No tasks yet.</p>}</div>}
+        {destination === 'devices' ? <DevicesView compact /> : destination === 'costs' ? <Costs ready={serverReady} connectionEpoch={state?.connectionEpoch ?? 0} /> : destination === 'recovery' ? <Recovery /> : destination === 'toolkit' ? state && <Toolkit state={state} /> : destination === 'memory' ? <Memory sequence={state?.snapshot.sequence ?? 0} ready={serverReady} connectionEpoch={state?.connectionEpoch ?? 0} /> : <div className="tasks-view-content">{showDismissedTasks ? <DismissedTasks tasks={state?.snapshot.tasks ?? []} controls={state?.local.controls} dismissedTasks={state?.local.dismissedTasks ?? []} onTarget={id => void targetTask(id)} /> : <><ScheduledWork api={window.ada} ready={serverReady} connectionEpoch={state?.connectionEpoch ?? 0} />{state?.snapshot.tasks?.length ? <Tasks tasks={state.snapshot.tasks} controls={state.local.controls} dismissedTasks={state.local.dismissedTasks ?? []} onDismiss={id => { void window.ada.dismissTask(id).catch(() => setError("Could not dismiss this task.")); }} onTarget={id => void targetTask(id)} /> : <p className="tasks-view-empty">No tasks yet.</p>}</>}</div>}
       </Panel>}
     </AnimatePresence>
     <div className="conversation" hidden={screenSharing.open || modelsOpen || Boolean(inspected) || destination !== 'conversation'} ref={scroll} onScroll={() => {

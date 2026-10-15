@@ -84,6 +84,8 @@ Use compact tool rows with a consistent icon, readable name and command or targe
 
 Dismiss uses the Archive icon for messages, tasks and findings. Reserve the trash icon for deletion. The icon change does not change dismissal's reversible hiding behavior.
 
+Conversation and Tasks keep History, Expand and Archive in stable toolbar positions. Disable unavailable actions instead of removing them. History follows the current tab; its task view searches hidden goals, waiting reasons, result summaries and delivered file names. Restore changes visibility without changing task execution.
+
 Completed tool rows have no checkmark or status label. Keep completion in the accessible name. Show visible status for running, requested and unsuccessful calls.
 
 Questions remain inline, with radio buttons for one choice, toggles for multiple choices and nothing selected initially. Make the entire option label clickable. Always allow a written answer, require an answer before sending and preserve it after failure. Long questions use the normal conversation scrolling area.

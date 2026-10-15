@@ -16,6 +16,10 @@ Tool rows show an icon, a readable name and a short command or target. Open a ro
 
 Completed calls have no status marker. Running, requested and unsuccessful calls show their status beside the command.
 
+In Tasks, **Show dismissed tasks** opens hidden tasks. Search their goals, waiting reasons, result summaries or delivered file names. **Restore task** returns one to the task list without resuming or stopping it. **Show tasks** returns to the regular list. Conversation has its own dismissed-message history.
+
+History and Archive keep their toolbar positions. Archive stays visible but disabled in dismissed history or when nothing remains to dismiss.
+
 | State | Meaning |
 | --- | --- |
 | Ready or running | Work is queued or executing |

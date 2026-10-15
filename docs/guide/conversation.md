@@ -38,6 +38,8 @@ Under **Settings > General**, turn off **Hide Ada when it loses focus** to keep 
 
 Dismiss actions use the Archive icon. They hide items from view without deleting memory or stopping a task. Restore hidden messages from dismissed history. Its search checks saved owner messages and Ada replies, including older pages. Clear the search to browse everything.
 
+The history button follows the current tab. In Tasks it opens searchable dismissed tasks, with a separate restore action. See [Tasks](work.md).
+
 The visible chat is not sent in full on every call. Ada keeps a growing window of recent messages and its answers. Recent conversation takes priority over optional retrieved memory. When that window fills, Ada starts a smaller window and can retrieve older exchanges. No age limit applies to retained memory.
 
 The Codex route continues the same native thread while its context remains compatible. OpenRouter receives a stable session hint. Stable history comes before changing runtime details to help provider caching. A cache hit depends on the provider; Ada does not assume a discount.
