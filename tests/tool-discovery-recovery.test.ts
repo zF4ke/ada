@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { ConversationStore } from '../apps/server/src/store.ts';
 import { WorkCoordinator } from '../apps/server/src/work/coordinator.ts';
 import type { Persistence } from '../apps/server/src/persistence.ts';
-import type { LocalTools } from '../apps/server/src/work/tools.ts';
+import { LocalTools } from '../apps/server/src/work/tools.ts';
 
 for (const mode of ['run', 'pause', 'stop'] as const) test(`startup releases interrupted discovery without losing committed exposure or ${mode} intent`, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada discovery recovery ')), path = join(directory, 'ada.sqlite');
@@ -24,7 +24,7 @@ for (const mode of ['run', 'pause', 'stop'] as const) test(`startup releases int
     store.close(); store = new ConversationStore(path);
     const persistence = { work: async (method: string, ...args: unknown[]) => Reflect.apply(Reflect.get(store.work, method), store.work, args) } as unknown as Persistence;
     const models = { invoke: async () => { throw new Error('Startup must not invoke a model.'); }, attempt: async () => undefined, cancel() {} };
-    const tools = { cancelShells: async () => undefined, close: async () => undefined } as unknown as LocalTools;
+    const tools = new LocalTools(directory);
     coordinator = new WorkCoordinator(persistence, models, tools);
     await coordinator.suspend();
     await coordinator.initialize();
