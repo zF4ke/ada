@@ -5,7 +5,7 @@ export async function verifyModelReasoning({ page, modelState, audit }) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const model = 'z-ai/glm-5.3-flash';
   assert.deepEqual(modelState.catalog.find(entry => entry.id === model)?.reasoning?.supportedEfforts, ['low', 'high', 'max']);
-  const pin = page.getByRole('button', { name: 'Keep Ada open while using other windows' });
+  const pin = page.getByRole('button', { name: 'Keep Ada on top' });
   if (await pin.count()) await pin.click();
   if (!await page.locator('.model-panel').count()) await page.locator('.model-trigger').click();
   await page.locator('#model-tab-models').click();

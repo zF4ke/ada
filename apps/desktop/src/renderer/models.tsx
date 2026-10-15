@@ -9,6 +9,7 @@ import { selectModelRoute } from './model-selection.ts';
 import './models.css';
 import { SettingsCategories, type SettingsCategory } from './settings-categories.tsx';
 import { SoundSettings } from './sound-settings.tsx';
+import { WindowSettings } from './window-settings.tsx';
 
 import { ModelPanelTabs, type ModelPanelView } from './model-panel-tabs.tsx';
 import { ModelList } from './model-list.tsx';
@@ -19,7 +20,7 @@ import { onModelSettingsChanged, onOpenModelSettings } from './model-settings-ev
 import { ModelTestResult } from './model-test-result.tsx';
 import { ModelReasoning } from './model-reasoning.tsx';
 
-export function ModelPicker({ connected, onOpenChange, trailing, closeRevision = 0, shortcut }: { closeRevision?: number; connected: boolean; onOpenChange(open: boolean): void; trailing?: ReactNode; shortcut?: string }) {
+export function ModelPicker({ connected, onOpenChange, trailing, closeRevision = 0, shortcut, autoHide = true }: { closeRevision?: number; connected: boolean; onOpenChange(open: boolean): void; trailing?: ReactNode; shortcut?: string; autoHide?: boolean }) {
   const [view, setView] = useState<ModelPanelView>('models');
   const [localSetup, setLocalSetup] = useState(false);
   const [category, setCategory] = useState<SettingsCategory>('connectors');
@@ -148,6 +149,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
         onChange={embedding => void action(async () => setState(await window.ada.configureModels({ ...state.configuration, embedding })))} />}
       </div>
       <div role="tabpanel" id="settings-general" aria-labelledby="settings-tab-general" hidden={category !== 'general'}>
+      <WindowSettings autoHide={autoHide} />
       <ModelShortcut shortcut={shortcut} busy={busy} />
       </div>
       <div role="tabpanel" id="settings-sound" aria-labelledby="settings-tab-sound" hidden={category !== 'sound'}><SoundSettings /></div>

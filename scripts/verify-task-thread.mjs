@@ -12,7 +12,7 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
     }
     throw new Error('Native reader bounds did not settle.');
   });
-  await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
+  await page.getByRole('button', { name: 'Keep Ada on top' }).click();
   const task = { id: randomUUID(), parentId: null, sourceCommandId: null, goal: 'Review the tool delivery and implement the correction', model: 'fixture', intent: 'run', status: 'running', revision: 1,
     generation: null, waitReason: null, continuation: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), dependencies: [] };
   conversation.tasks = [task];
@@ -29,8 +29,19 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
   await page.screenshot({ path: 'tmp/desktop/task-detail-spacing.png' });
   await page.getByRole('button', { name: 'Open task thread', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Task thread', exact: true });
+  const verifyFullWindow = async () => {
+    const geometry = await dialog.evaluate(element => {
+      const bounds = element.getBoundingClientRect(), style = getComputedStyle(element);
+      return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, viewport: [innerWidth, innerHeight], border: style.borderTopWidth, radius: style.borderTopLeftRadius, shadow: style.boxShadow };
+    });
+    assert.equal(geometry.x, 0, 'Task thread fills the window without an inset frame.');
+    assert.equal(geometry.y, 0);
+    assert.deepEqual([geometry.width, geometry.height], geometry.viewport);
+    assert.equal(geometry.border, '0px'); assert.equal(geometry.radius, '0px'); assert.equal(geometry.shadow, 'none');
+  };
   await dialog.getByText('I found the delivery problem in the context fitter.', { exact: true }).first().waitFor();
   await settleBounds();
+  await verifyFullWindow();
   await desktop.evaluate(({ BrowserWindow, screen }) => {
     const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
     const bounds = view.getBounds(), area = screen.getDisplayMatching(bounds).workArea;
@@ -49,6 +60,7 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
   await waitForStableViewport(page);
   await settleBounds();
   const expanded = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').getBounds());
+  await verifyFullWindow();
   assert.ok(expanded.width > before.width && expanded.height > before.height);
   const frames = await desktop.evaluate(() => globalThis.readerMotionFrames);
   assert.ok(frames.filter(bounds => bounds.width > before.width && bounds.width < expanded.width).length > 2, 'Native expansion includes intermediate bounds');
@@ -104,6 +116,9 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
   });
   await settleBounds();
   assert.deepEqual(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').getBounds()), before, 'Interrupted expansion restores the original bounds');
+  await desktop.evaluate(({ BrowserWindow }) => { const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html'); view.emit('will-resize'); view.setSize(460, 620); view.emit('resized'); });
+  await waitForStableViewport(page); await verifyFullWindow();
+  await page.screenshot({ path: 'tmp/desktop/task-thread-narrow.png' });
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: 'Open task thread' }).waitFor();

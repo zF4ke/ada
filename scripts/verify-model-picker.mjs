@@ -4,7 +4,7 @@ import { verifyLocalModelDiscovery } from './verify-local-model-discovery.mjs';
 import { verifyProviderConnections } from './verify-provider-connections.mjs';
 
 export async function verifyModelPicker({ desktop, page, audit, waitForStableViewport }) {
-  await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
+  await page.getByRole('button', { name: 'Keep Ada on top' }).click();
   await page.waitForFunction(() => !document.querySelector('.model-trigger')?.disabled);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.locator('.model-trigger').click();

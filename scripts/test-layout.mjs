@@ -366,7 +366,7 @@ try {
     await verifyUiPolish({ desktop, page, rail, audit, waitForStableViewport });
     assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), [], 'Accessibility violations; see tmp/desktop/accessibility.json');
   } else if (process.argv.includes('--questions')) {
-    await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
+    await page.getByRole('button', { name: 'Keep Ada on top' }).click();
     await page.getByRole('button', { name: 'Dismiss all messages' }).click();
     await page.locator('.conversation-turn').first().waitFor({ state: 'detached' });
     for (const mode of ['text', 'single', 'multiple']) {
@@ -402,7 +402,7 @@ try {
     assert.equal(questionAnswers.length, 3);
     console.log('Free text, radio keyboard control, multiple selections and direct task answers passed.');
   } else if (process.argv.includes('--ui-sizing')) {
-    await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
+    await page.getByRole('button', { name: 'Keep Ada on top' }).click();
     assert.match(await page.locator('.model-trigger').innerText(), /Loading models/);
     modelsAvailable = true;
     await page.waitForFunction(() => !document.querySelector('.model-trigger').disabled);
@@ -500,7 +500,7 @@ try {
     assert.ok(await page.evaluate(() => { const view = document.querySelector('.conversation'); return view.scrollHeight - view.scrollTop - view.clientHeight <= 1; }),
       'Thinking appearing on the latest message keeps the conversation at the bottom');
   } else {
-  await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
+  await page.getByRole('button', { name: 'Keep Ada on top' }).click();
   await page.waitForFunction(() => !document.querySelector('.model-trigger')?.disabled);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const opening = await page.evaluate(async () => {

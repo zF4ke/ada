@@ -107,6 +107,8 @@ const bridge: DesktopBridge = {
   restoreInput: id => ipcRenderer.invoke('ada:restore-input', id),
   setShortcut: accelerator => ipcRenderer.invoke('ada:set-shortcut', accelerator),
   setKeepOpen: value => ipcRenderer.invoke('ada:keep-open', value),
+  setAutoHide: value => ipcRenderer.invoke('ada:auto-hide', value),
+  openExternalLink: url => ipcRenderer.invoke('ada:open-external-link', url),
   alertSettings: () => ipcRenderer.invoke('ada:alert-settings'),
   setAlertSettings: value => ipcRenderer.invoke('ada:alert-settings-save', value),
   onAlertSound: listener => { const receive = (_event: Electron.IpcRendererEvent, value: { sound: import('../../../packages/protocol/src/desktop-alerts.ts').AlertSound; volume: number }) => listener(value); ipcRenderer.on('ada:alert-sound', receive); return () => ipcRenderer.removeListener('ada:alert-sound', receive); },

@@ -6,6 +6,7 @@ import { Disclosure } from './design-system/disclosure.tsx';
 import './task-thread.css';
 import { TaskThreadEvidence } from './task-thread-evidence.tsx';
 import { useTaskThread } from './use-task-thread.ts';
+import { Markdown } from './markdown.tsx';
 
 const taskThreadReaderPolicy = { followDistance: 48 } as const;
 
@@ -35,7 +36,7 @@ export function TaskThread({ task, onClose }: { task: Task; onClose(): void }) {
     try { await window.ada.expandTaskThread(!expanded, window.matchMedia('(prefers-reduced-motion: reduce)').matches); setExpanded(!expanded); }
     catch { setResizeError('Could not resize the task reader.'); }
   }
-  const result = task.continuation as { result?: { summary?: string } } | null;
+  const result = task.continuation as { result?: { summary?: string; files?: { path: string }[] } } | null;
   return <Dialog title="Task thread" onClose={onClose}>
     <section className="task-thread" data-expanded={expanded}>
       <div className="task-thread-toolbar"><TextButton icon={expanded ? 'minimize' : 'window'} onClick={() => void resize()}>{expanded ? 'Compact view' : 'Expand window'}</TextButton>
@@ -49,7 +50,7 @@ export function TaskThread({ task, onClose }: { task: Task; onClose(): void }) {
         <ol>{items.map(item => <li key={item.id} data-attempt={item.id} data-outcome={item.outcome}>
           {gaps.filter(gap => gap.before === item.cursor).map(gap => <TextButton key={gap.before} icon="history" disabled={loading} onClick={() => void earlier(gap)}>Load missing activity</TextButton>)}
           <div className="task-thread-meta"><strong>{item.name === 'model' ? 'Ada' : item.name.replaceAll('_', ' ')}</strong>{(item.name !== 'model' || item.outcome !== 'succeeded') && <span>{item.outcome === 'pending' ? 'Working' : item.outcome === 'succeeded' ? 'Done' : item.outcome}</span>}<time dateTime={item.at}>{new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></div>
-          {item.text && <p>{item.text}</p>}
+          {item.text && <Markdown text={item.text} />}
           {item.thinking && <Disclosure title="Thinking"><pre>{item.thinking}</pre></Disclosure>}
           {item.proposals?.length > 0 && <>
             <p className="task-thread-proposals">Requested {item.proposals.map(name => name.replaceAll('_', ' ')).join(', ')}.</p>
@@ -60,7 +61,7 @@ export function TaskThread({ task, onClose }: { task: Task; onClose(): void }) {
           {item.retryAt && <p>Retry scheduled for {new Date(item.retryAt).toLocaleTimeString()}.</p>}
         </li>)}</ol>
         {task.waitReason && <p className="task-thread-wait">{task.waitReason}</p>}
-        {result?.result?.summary && <p className="task-thread-summary">{result.result.summary}</p>}
+        {result?.result?.summary && <div className="task-thread-summary"><Markdown text={result.result.summary} files={result.result.files?.map(file => ({ taskId: task.id, path: file.path }))} /></div>}
       </div>
     </section>
   </Dialog>;

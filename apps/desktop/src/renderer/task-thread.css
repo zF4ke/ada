@@ -1,9 +1,10 @@
-.app-dialog:has(.task-thread) { width: calc(100vw - 40px); height: calc(100vh - 40px); max-width: 1000px; display: flex; flex-direction: column; overflow: hidden; }
+.app-dialog:has(.task-thread) { position: fixed; inset: 0; margin: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; border-radius: 0; box-shadow: none; padding: var(--space-6); display: flex; flex-direction: column; overflow: hidden; background: var(--surface-opaque); animation: none; }
+.app-dialog:has(.task-thread)::backdrop { background: transparent; animation: none; }
 .task-thread { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .task-thread-toolbar { display: flex; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
 .task-thread-reader { overflow: auto; min-height: 0; flex: 1; padding-right: var(--space-3); scrollbar-gutter: stable; }
-.task-thread-reader ol { padding: 0; margin: 0; list-style: none; }
-.task-thread-reader li { padding: var(--space-4) 0; border-bottom: 1px solid var(--border-divider); }
+.task-thread-reader > ol { padding: 0; margin: 0; list-style: none; }
+.task-thread-reader > ol > li { padding: var(--space-4) 0; border-bottom: 1px solid var(--border-divider); }
 .task-thread-meta { display: flex; align-items: baseline; gap: var(--space-3); color: var(--text-muted); font-size: var(--text-status-size); }
 .task-thread-meta strong { color: var(--text-body); font-weight: 500; }
 .task-thread-meta time { margin-left: auto; font-variant-numeric: tabular-nums; }

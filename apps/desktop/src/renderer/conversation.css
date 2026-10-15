@@ -7,7 +7,7 @@
 .task-start-response small { display: block; margin-bottom: 2px; color: var(--text-success); font-size: var(--text-meta-size); }
 .task-finish-response { display: flex; align-items: flex-start; gap: 10px; padding: var(--space-3) var(--space-6); border-top: 1px solid var(--border-divider); color: var(--text-body); font-size: var(--text-status-size); line-height: 1.5; }
 .task-finish-response > .ui-icon { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--text-success); }
-.task-finish-response > span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.task-finish-response > div { min-width: 0; overflow-wrap: anywhere; flex: 1; }
 .task-finish-response small { display: block; margin-bottom: 2px; color: var(--text-success); font-size: var(--text-meta-size); }
 .task-finish-response[data-status=failed] > .ui-icon, .task-finish-response[data-status=failed] small { color: var(--text-warning); }
 .handling-error { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-6); color: var(--text-warning); font-size: var(--text-status-size); line-height: var(--line-body); }

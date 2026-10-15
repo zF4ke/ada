@@ -20,6 +20,7 @@ test('artifact views expose only unchanged delivered bytes and never execute HTM
     await assert.rejects(deliveredArtifact(persistence, directory, taskId, reference.path), /no longer a delivered/);
     await persistence.work('advance', claim, 'completed', { result: { files: [reference], summary: 'Written.' } }, null);
     const result = await deliveredArtifact(persistence, directory, taskId, reference.path);
+    assert.deepEqual(result.files, [reference], 'Related links receive only the recorded delivered-file list.');
     assert.equal(result.mediaType, 'text/plain'); assert.equal(Buffer.from(result.base64, 'base64').toString('utf8'), text);
     await files.write('private.txt', 'Not delivered.', null, new AbortController().signal);
     await assert.rejects(deliveredArtifact(persistence, directory, taskId, 'private.txt'), /no longer a delivered/);

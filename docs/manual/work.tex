@@ -1,6 +1,6 @@
 \manualpage{Follow and control a task}{A task keeps its goal while you discuss something else.}
 \band{tasks}
-Open \textbf{Tasks} or \textbf{Open task thread}. The thread contains model responses, supplied thinking, tool calls and retained results. Expand the window for a longer read.
+Open \textbf{Tasks} or \textbf{Open task thread}. The thread fills Ada's window with model responses, supplied thinking, tool calls and retained results. Expand the window for a longer read.
 \begin{choices}
 Ready or running & Work is queued or executing.\\
 Waiting & A question, dependency, process or retry needs to settle.\\
@@ -19,6 +19,8 @@ When Ada asks a question, answer in chat or use the task's answer form. Waiting 
 \diagram{05-task-execution}
 \sub{Look for the result you actually asked for}
 A file write, passing command or completed child task is one piece of evidence. Ada still needs to inspect the result and answer your question. If a concrete part remains unfinished, linked work can continue while keeping the completed result.
+
+Delivered Markdown renders directly in chat. Its \textbf{Open} button opens a rendered reader with \textbf{Save a copy}. Relative file links work when the task delivered their targets. The reader preserves the saved text and ignores raw HTML.
 
 Pending owner messages must be reconciled before completion is published. A late correction matters even when the last command succeeded.
 \ask{You checked the total, but the file still needs the category names from my correction. Finish that part and send the revised file.}

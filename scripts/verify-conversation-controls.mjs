@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 /** Exercise the real desktop bridge, paging and live events in the native fixture. */
 export async function verifyConversationControls(page, { conversation, eventClients, directory, setProgress }) {
-  const pin = page.getByRole('button', { name: 'Keep Ada open while using other windows' });
+  const pin = page.getByRole('button', { name: 'Keep Ada on top' });
   if (await pin.count()) await pin.click();
   const source = conversation.messages[0];
   let revision = conversation.handling[0].revision;

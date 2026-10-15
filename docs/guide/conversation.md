@@ -26,6 +26,10 @@ Task completion should return to your question with an answer based on the findi
 
 For comparisons or simple calculations, a reply can include native sliders, choices, charts and tables. Controls update the local view; a named submit action sends selected values as a new message. See [Interactive replies](interactive-replies.md).
 
+Replies and delivered Markdown render headings, lists, links, code and tables. A delivered `.md` file appears in chat, and its Open button opens the same rendered reader with **Save a copy**. Relative links work when their targets are delivered files from that task. Unavailable or ambiguous file links stay inactive. Raw HTML and remote image requests are disabled.
+
+Under **Settings > General**, turn off **Hide Ada when it loses focus** to keep the window visible while using another app. This preference survives restarts. The pin separately keeps Ada above other windows.
+
 ## History and context
 
 **Earlier messages** loads older retained inputs. **Latest messages** returns to recent conversation. Dismissing a message hides it from the current view; it does not delete its source or cancel a task. The dismissed-message view can restore it.

@@ -25,7 +25,7 @@ Setup needs no administrator rights and preserves retained data during updates. 
 ## What you can do
 
 - **Talk and save notes.** Keep original messages, corrections and useful memory.
-- **Ask for work.** Follow progress, inspect tool results, stop execution and receive files in chat.
+- **Ask for work.** Follow a full-window task thread, inspect tool results, stop execution and read delivered Markdown in chat.
 - **Bring earlier work along.** Search T3 Code and Codex history, then import the conversations that matter.
 - **Use real tools.** Work with files, browser sessions, desktop applications and generated documents.
 - **Explore answers.** Adjust native calculators, charts and comparisons directly in a reply.

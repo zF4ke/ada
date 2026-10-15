@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 
 export async function verifyUiPolish({ desktop, page, rail, audit, waitForStableViewport }) {
   await mkdir('tmp/desktop', { recursive: true });
-  await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
+  await page.getByRole('button', { name: 'Keep Ada on top' }).click();
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(560, 640));
   await waitForStableViewport(page);
   const failure = page.locator('.handling-error');

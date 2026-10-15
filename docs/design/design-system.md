@@ -24,13 +24,15 @@ The current palette follows T3 Code's neutral hierarchy with Ada's aqua actions 
 | Primary action and link | `#b6e0da`, `#bdebe5` |
 | Warning and danger | `#dfc99b`, `#ffc0b9` |
 | Typeface | Segoe UI Variable, Segoe UI, sans-serif |
-| Input, body, status and metadata | 17, 14, 12 and 11 CSS pixels |
+| Input, body, controls, status and metadata | 17, 14, 13, 12 and 11 CSS pixels |
 | Input and body line height | 24px and 1.6 |
 | Spacing | 4, 8, 12, 16, 20 and 24px |
 | Control and internal panel radii | 8px and 12px |
 | Icon-button target and icon | 32px and 18px |
 
 Concentrate aqua in the immediate action, selection and focus. Pair state colors with readable text or accessible symbols. Missing data is not zero. Provider and model logos identify their maker, never price or status.
+
+Settings navigation uses `--text-control-size`, matching the adjacent model tabs. Form controls inherit the UI font. Compare computed family, size, weight and line height with the neighboring component after rendering. Unspecified text must inherit the 14px body scale rather than Chromium's 16px default. Verify at the minimum supported width as well as a normal window, with keyboard focus and long content.
 
 The normal content inset is 24px. Preserve equal gutters when controls appear, notices wrap or menus open. Give buttons and helper text an explicit gap; leave at least 12px before a following nested disclosure. Document recurring optical exceptions in the shared component.
 
@@ -75,6 +77,8 @@ Show actual reply phase, elapsed time and Stop in a compact inline row. Supplied
 Message actions appear on hover or keyboard focus without moving text. Receipts and actions share one slot, aligned with the content gutter. Touch keeps actions visible. Dismissal hides the conversation turn, including its replies; it does not delete memory or stop a task.
 
 Task rows show goal and status together. Keep Stop and Pause visible while work runs. Distinguish queued controls from committed intent and cleanup. Task details disclose progress, waits, files and evidence without a card around every step. Owned children stay under their parent; cap visual indentation after two levels.
+
+An open task thread fills the native window. Keep its normal content gutter, header and scrolling history, with no inset dialog frame, border or second corner radius. Expanded and compact sizes use the same layout. Windows continues to own the outer edge.
 
 Questions remain inline, with native radio buttons or checkboxes and nothing selected initially. Make the entire option label clickable. Always allow a written answer, require an answer before sending and preserve it after failure. Long questions use the normal conversation scrolling area.
 

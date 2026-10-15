@@ -11,6 +11,7 @@ import { StopReply } from './reply-control.tsx';
 import { ReplyProgress } from './reply-progress.tsx';
 import './conversation.css';
 import { InteractiveView } from './interactive-view.tsx';
+import { Markdown } from './markdown.tsx';
 
 function TaskMessages({ task }: { task: Task }) {
   const [items, setItems] = useState<TaskProgress>([]);
@@ -20,7 +21,7 @@ function TaskMessages({ task }: { task: Task }) {
     read(); const timer = task.intent === 'run' && !['completed', 'failed', 'stopped'].includes(task.status) ? setInterval(read, 2000) : undefined;
     return () => { alive = false; clearInterval(timer); };
   }, [task.id, task.status, task.intent]);
-  return <>{items.slice().reverse().map(item => <li className="ada-response task-interim-response" key={item.at}><span className="response-author">Ada</span><p>{item.text}</p></li>)}</>;
+  return <>{items.slice().reverse().map(item => <li className="ada-response task-interim-response" key={item.at}><span className="response-author">Ada</span><Markdown text={item.text} /></li>)}</>;
 }
 
 function HandlingError({ id, message, stopped = false }: { id: string; message?: string; stopped?: boolean }) {
@@ -37,8 +38,14 @@ function HandlingError({ id, message, stopped = false }: { id: string; message?:
 export function Conversation({ snapshot, dismissed, onDismiss, onInspect, history = false, onRestore, controls }: { controls?: LocalState['controls']; snapshot: Snapshot; dismissed: Set<string>; onDismiss?(id: string): void; onInspect(id: string): void; history?: boolean; onRestore?(id: string): void }) {
   const reduced = useReducedMotion();
   const handlingById = useMemo(() => new Map(snapshot.handling?.map(item => [item.commandId, item])), [snapshot.handling]);
+  const files = useMemo(() => (snapshot.tasks ?? []).filter(task => task.status === 'completed').flatMap(task => {
+    const result = (task.continuation as { result?: { files?: { path: string }[] } } | null)?.result;
+    return result?.files?.map(file => ({ taskId: task.id, path: file.path })) ?? [];
+  }), [snapshot.tasks]);
   return <AnimatePresence initial={false}>{snapshot.messages.filter(message => dismissed.has(message.commandId) === history).map(message => {
     const handling = handlingById.get(message.commandId);
+    const relatedTaskIds = new Set([...(handling?.taskIds ?? []), ...(snapshot.tasks ?? []).filter(task => task.sourceCommandId === message.commandId).map(task => task.id)]);
+    const relatedFiles = files.filter(file => relatedTaskIds.has(file.taskId));
     return <motion.li key={message.commandId} data-command-id={message.commandId} className="conversation-turn" initial={false}
       exit={{ opacity: 0, y: reduced ? 0 : -6, transition: { duration: reduced ? 0 : .18 } }}>
       <ol className="turn-messages">
@@ -54,13 +61,13 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
       {handling?.consequences.map((item, index) => item.kind === 'start' ? <li className="task-start-response" key={index}>
         <Icon name="tasks" /><span><small>Ada started a task</small>{item.goal}</span>
       </li> : (item.kind === 'reply' || item.kind === 'clarify' || item.kind === 'hold') ?
-        <li className="ada-response" key={index}><span className="response-author">Ada</span><p>{item.kind === 'hold' ? item.question : item.text}</p>{item.kind === 'reply' && item.view && <InteractiveView document={item.view} disabled={history} />}</li> : null)}
+        <li className="ada-response" key={index}><span className="response-author">Ada</span><Markdown text={item.kind === 'hold' ? item.question : item.text} files={relatedFiles.length ? relatedFiles : files} />{item.kind === 'reply' && item.view && <InteractiveView document={item.view} disabled={history} />}</li> : null)}
       {!history && snapshot.tasks?.filter(task => !task.parentId && task.purpose !== 'memory-review' && task.sourceCommandId === message.commandId).map(task => <TaskMessages key={task.id} task={task} />)}
       {snapshot.tasks?.filter(task => !task.parentId && task.sourceCommandId === message.commandId && ['completed', 'failed'].includes(task.status)).map(task => {
         const result = (task.continuation as { result?: { summary?: string; files?: { path: string; hash: string; bytes: number }[] } } | null)?.result;
-        return <li className="task-finish-response" data-status={task.status} key={task.id}><Icon name={task.status === 'failed' ? 'alert' : 'check'} /><span><small>{task.status === 'failed' ? 'Task could not finish' : 'Task finished'}</small>{result?.summary ?? task.waitReason ?? task.goal}
+        return <li className="task-finish-response" data-status={task.status} key={task.id}><Icon name={task.status === 'failed' ? 'alert' : 'check'} /><div><small>{task.status === 'failed' ? 'Task could not finish' : 'Task finished'}</small><Markdown text={result?.summary ?? task.waitReason ?? task.goal} files={files.filter(file => file.taskId === task.id)} />
           {task.status === 'completed' && result?.files?.map(file => <DeliveredFile key={file.path} taskId={task.id} file={file} />)}
-        </span></li>;
+        </div></li>;
       })}
       {!history && handling?.status === 'failed' && <HandlingError id={message.commandId} message={handling.error} />}
       {!history && handling?.stopped && <HandlingError id={message.commandId} stopped />}

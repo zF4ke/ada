@@ -27,7 +27,7 @@ try {
   }
   assert.ok(page, 'The client window loads separately from the navigation rail.');
   await page.waitForFunction(() => Boolean(window.ada));
-  await page.getByRole('button', { name: 'Keep Ada open while using other windows', exact: true }).click();
+  await page.getByRole('button', { name: 'Keep Ada on top', exact: true }).click();
   await desktop.evaluate(({ ipcMain }, value) => { ipcMain.removeHandler('ada:devices'); ipcMain.handle('ada:devices', () => value); }, devicesExample);
   await page.evaluate(() => window.ada.navigate('devices'));
   const open = page.getByRole('button', { name: 'Open server manager', exact: true });

@@ -29,7 +29,7 @@ This standard comes from repeated failures during development: lost errors, stal
 | Context or compaction | Exact evidence remains retrievable after handoff and restart. Native continuation frames remain valid. |
 | Import or memory writes | Stable identities, interruption recovery and real activation checks. A task's own writes must not stop its next step. |
 | Provider or model route | Correct native request shape, failure classification, cancellation and tool continuation. No silent paid fallback. |
-| UI or desktop control | Rendered empty, populated and failed states, narrow layout, keyboard behavior and observed result. |
+| UI or desktop control | Rendered empty, populated and failed states, narrow and normal layouts, keyboard behavior and observed result. Compare computed typography with neighboring controls and reuse the design system. |
 | Generated artifact | Independent content checks and a rendered inspection when layout matters. |
 | Self-change or packaging | Current source is included, checks pass, installed runtime identity matches, and owner data survives. |
 

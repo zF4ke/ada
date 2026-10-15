@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain, nativeImage, screen } from 'electron';
+import { BrowserWindow, dialog, ipcMain, nativeImage, screen, shell } from 'electron';
 import { basename, dirname, join } from 'node:path';
 import { open, rename, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -17,8 +17,7 @@ export function attachArtifactWindows(owner: BrowserWindow, client: Conversation
     const entry = [...windows].find(([id, item]) => !item.view.isDestroyed() && event.sender === item.view.webContents && event.senderFrame === item.view.webContents.mainFrame && event.senderFrame.url === url(id));
     if (!entry) throw new Error('Invalid artifact window.'); return entry[1];
   };
-  ipcMain.handle('ada:open-artifact', async (event, taskId: string, path: string) => {
-    guardOwner(event);
+  async function openArtifact(taskId: string, path: string) {
     const artifact = await client.artifact(taskId, path);
     const existing = [...windows.values()].find(item => item.taskId === taskId && item.path === path);
     if (existing) { existing.view.show(); existing.view.focus(); return; }
@@ -33,7 +32,17 @@ export function attachArtifactWindows(owner: BrowserWindow, client: Conversation
     view.webContents.on('render-process-gone', () => { if (!view.isDestroyed()) void view.loadURL(url(id)); });
     try { await view.loadURL(url(id)); if (!view.isDestroyed()) { view.show(); view.focus(); } }
     catch (error) { view.destroy(); throw error; }
-  });
+  }
+  ipcMain.handle('ada:open-artifact', async (event, taskId: string, path: string) => { guardOwner(event); await openArtifact(taskId, path); });
+  ipcMain.handle('ada:artifact-open-related', async (event, path: string) => { const item = guard(event); await openArtifact(item.taskId, path); });
+  const openExternal = async (value: unknown) => {
+    if (typeof value !== 'string' || value.length > 8192) throw new Error('Invalid link.');
+    const parsed = new URL(value);
+    if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error('Invalid link.');
+    await shell.openExternal(parsed.href);
+  };
+  ipcMain.handle('ada:open-external-link', async (event, value: unknown) => { guardOwner(event); await openExternal(value); });
+  ipcMain.handle('ada:artifact-external-link', async (event, value: unknown) => { guard(event); await openExternal(value); });
   ipcMain.handle('ada:artifact-data', event => { const item = guard(event); return client.artifact(item.taskId, item.path); });
   ipcMain.handle('ada:artifact-close', event => guard(event).view.close());
   ipcMain.handle('ada:artifact-top', (event, value: boolean) => { const item = guard(event); if (typeof value !== 'boolean') throw new Error('Invalid window setting.'); item.view.setAlwaysOnTop(value); });

@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 
 export async function verifyThreadImport({ desktop, page, fixture, audit, waitForStableViewport }) {
   await mkdir('tmp/desktop', { recursive: true });
-  await page.getByRole('button', { name: 'Keep Ada open while using other windows' }).click();
+  await page.getByRole('button', { name: 'Keep Ada on top' }).click();
   await page.waitForFunction(() => !document.querySelector('.model-trigger')?.disabled);
   await page.locator('.model-trigger').click(); await page.locator('#model-tab-settings').click();
   const section = page.getByRole('region', { name: 'Recent conversations', exact: true });

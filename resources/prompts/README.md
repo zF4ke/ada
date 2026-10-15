@@ -25,11 +25,13 @@ Owner-facing tool fields follow the same writing guidance. Review summaries expl
 - `work.md` directs task execution and verification, including progressive reads of installed `SKILL.md` packages through `list_skills` and `read_skill`. Skill bodies are read when needed, rather than inserted into every model request.
 - Read-only host discovery supplies verified starting paths when needed. External thread discovery defaults to thirty days and supports older history and bounded lexical message searches. Requested imports stream through a journaled task operation; neither full histories nor all installed skills are inserted into ordinary prompts.
 - `self-change.md` defines evaluated source changes, readable commit messages and verified runtime adoption.
+- UI changes also require the repository design guide, applicable UI skills, computed typography comparisons and rendered narrow/normal checks. These are task-specific reads rather than extra context in every conversation.
 - `toolkit-development.md` defines how task-built programs expose state, actions, and verification checks.
 - `context-handoff.md` requests a task handoff when working history approaches the selected route's context window.
 - `knowledge.md` explains how task context is selected and revised.
 - `memory-review.md` directs bounded automatic review from changed evidence, imports, feedback, recorded outcomes and periodic retained-evidence samples. It replaces the owner-task instructions for autonomous reviews; shared identity, knowledge and writing guidance still apply.
 - `writing.md` contains the owner's current writing preferences. Conversation replies and task summaries share it. Later applicable owner guidance can revise the style.
+- Shared writing guidance also describes Markdown in replies and delivered-file readers, so ordinary answers can stay in chat.
 - `codex-proposal.md` asks Codex for an Ada response and tool proposals without executing them in Codex.
 - `codex-continuation.md` guides task-scoped native Codex calls that wait for Ada's journaled execution results and continue in the same provider turn. Selected skill guidance is re-supplied from observed reads after a context handoff.
 - `model-check.md` is the desktop connection-test request.

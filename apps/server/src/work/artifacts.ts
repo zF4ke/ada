@@ -21,5 +21,5 @@ export async function deliveredArtifact(persistence: Pick<Persistence, 'work'>, 
   if (!mediaType && !bytes.includes(0)) {
     try { new TextDecoder('utf8', { fatal: true }).decode(bytes); mediaType = 'text/plain'; } catch { /* A binary file remains downloadable without running it. */ }
   }
-  return { taskId, path, hash: reference.hash, bytes: bytes.length, mediaType: mediaType ?? 'application/octet-stream', base64: bytes.toString('base64') };
+  return { taskId, path, hash: reference.hash, bytes: bytes.length, mediaType: mediaType ?? 'application/octet-stream', base64: bytes.toString('base64'), files: result!.files };
 }

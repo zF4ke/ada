@@ -11,7 +11,7 @@ export async function verifyProviderConnections(page, audit, desktop) {
   assert.equal(await page.getByText('OPENROUTER_API_KEY', { exact: true }).count(), 0, 'Environment instructions stay out of the default key form');
   await page.getByRole('button', { name: 'Environment setup', exact: true }).click();
   for (const environment of ['OPENROUTER_API_KEY', 'OPENCODE_API_KEY', 'SERPER_API_KEY']) assert.equal(await page.getByText(environment, { exact: true }).count(), 1, 'Environment alternatives share one deliberate setup view');
-  await page.getByRole('button', { name: 'Environment setup', exact: true }).click();
+  await page.getByRole('button', { name: 'Close environment setup', exact: true }).click();
   const key = openrouter.getByLabel('OpenRouter API key', { exact: true });
   await key.fill('fixture-rejected-key');
   await page.locator('#model-tab-models').click();
@@ -51,7 +51,7 @@ export async function verifyProviderConnections(page, audit, desktop) {
   await page.getByText('SERPER_API_KEY', { exact: true }).scrollIntoViewIfNeeded();
   await page.waitForTimeout(350);
   await page.screenshot({ path: 'tmp/desktop/model-picker-native-environment-setup.png' });
-  await page.getByRole('button', { name: 'Environment setup', exact: true }).click();
+  await page.getByRole('button', { name: 'Close environment setup', exact: true }).click();
   await desktop.evaluate(({ BrowserWindow }, originalBounds) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setBounds(originalBounds), bounds);
   await openrouter.scrollIntoViewIfNeeded();
 }

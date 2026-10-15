@@ -280,11 +280,17 @@ async function main() {
     if (!companion?.active()) view.setAlwaysOnTop(value);
     view.webContents.send('ada:state-change', conversation.state());
   });
+  ipcMain.handle('ada:auto-hide', async (event, value: boolean) => {
+    guard(event);
+    if (typeof value !== 'boolean') throw new Error('Invalid auto-hide setting.');
+    await local.change(state => ({ ...state, autoHide: value }));
+    view.webContents.send('ada:state-change', conversation.state());
+  });
   let blurTimer: ReturnType<typeof setTimeout> | undefined;
   const scheduleBlur = () => {
     clearTimeout(blurTimer);
     blurTimer = setTimeout(() => {
-      if (!view.isDestroyed() && view.isVisible() && !view.isFocused() && !navigation.focused() && !local.read().keepOpen && !companion?.active()) void hide();
+      if (!view.isDestroyed() && view.isVisible() && !view.isFocused() && !navigation.focused() && local.read().autoHide !== false && !local.read().keepOpen && !companion?.active()) void hide();
     }, 700);
   };
   view.on('blur', scheduleBlur);

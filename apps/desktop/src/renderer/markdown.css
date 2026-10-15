@@ -1,0 +1,27 @@
+.markdown-body { min-width: 0; color: var(--text-body); font-size: var(--text-body-size); line-height: var(--line-body); white-space: normal; overflow-wrap: anywhere; user-select: text; }
+.markdown-body > :first-child { margin-top: 0; }
+.markdown-body > :last-child { margin-bottom: 0; }
+.markdown-body p { margin: var(--space-3) 0; font: inherit; white-space: pre-wrap; color: inherit; }
+.markdown-body :is(h1,h2,h3,h4,h5,h6) { margin: var(--space-5) 0 var(--space-2); font-family: inherit; font-weight: 600; line-height: 1.35; }
+.markdown-body h1 { font-size: 20px; }
+.markdown-body h2 { font-size: 18px; }
+.markdown-body h3 { font-size: 16px; }
+.markdown-body :is(h4,h5,h6) { font-size: var(--text-body-size); }
+.markdown-body :is(ul,ol) { margin: var(--space-3) 0; padding-left: var(--space-6); }
+.markdown-body li + li { margin-top: var(--space-1); }
+.markdown-body li > p { margin: var(--space-1) 0; }
+.markdown-body a { color: var(--text-link); text-decoration: underline; text-underline-offset: 3px; }
+.markdown-body a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.markdown-body blockquote { margin: var(--space-3) 0; padding-left: var(--space-4); border-left: 2px solid var(--border-menu); color: var(--text-muted); }
+.markdown-body code { font-family: Consolas, monospace; font-size: .92em; background: var(--surface-field); padding: 1px 4px; border-radius: 3px; }
+.markdown-body pre { margin: var(--space-3) 0; padding: var(--space-3); background: var(--surface-field); border-radius: var(--radius-control); overflow-x: auto; white-space: pre; }
+.markdown-body pre code { font-size: 13px; padding: 0; background: none; }
+.markdown-body hr { margin: var(--space-4) 0; border: 0; border-top: 1px solid var(--border-menu); }
+.markdown-table { max-width: 100%; overflow-x: auto; margin: var(--space-3) 0; }
+.markdown-body table { border-collapse: collapse; text-align: left; font-size: inherit; }
+.markdown-body :is(th,td) { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border-menu); }
+.markdown-body th { font-weight: 600; }
+.markdown-body input[type=checkbox] { accent-color: var(--text-link); }
+.markdown-body .markdown-error { color: var(--text-warning); }
+.ada-response > .markdown-body { margin-top: var(--space-2); }
+.delivered-file .markdown-body { width: 100%; }

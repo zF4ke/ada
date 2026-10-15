@@ -16,6 +16,10 @@ Use a single root `CONTEXT.md` and `docs/adr/`. Before exploring the codebase, r
 
 Keep reusable model instructions in `resources/prompts/*.md` and import them as text. Before adding or changing a prompt, read `resources/prompts/README.md`. Keep the shared writing guidance in one file rather than copying it into each prompt.
 
+### UI changes
+
+Before changing the desktop UI, read `docs/design/design-system.md` and the applicable personal-ui skill. Reuse neighboring components and semantic tokens. Compare computed typography and inspect the rendered result at narrow and normal widths. Use `node scripts/test-markdown-settings.mjs` for Settings typography, Markdown readers and auto-hide behavior after building the candidate.
+
 ### Local model testing
 
 Use fake servers for local-model protocol tests and read-only inventory for hardware inspection. Never load local models or start real local inference automatically, including tests, UI checks and background qualification. The owner loads models manually in LM Studio. Do not enable or bypass just-in-time loading to make a check pass.

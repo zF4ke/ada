@@ -8,6 +8,7 @@ import './tasks.css';
 import { TaskContext } from './task-context.tsx';
 import { TaskProgress } from './task-progress.tsx';
 import { TaskThread } from './task-thread.tsx';
+import { Markdown } from './markdown.tsx';
 
 function status(task: Task) {
   if (task.status === 'recovering') return task.intent === 'stop' ? 'Stopping' : 'Checking earlier work';
@@ -48,7 +49,7 @@ function TaskRow({ task, controls, onTarget, onDismiss, childrenByParent, depth 
         {taskQuestion(task) && <TextButton icon="reply" onClick={() => onTarget(task.id)}>Answer in chat</TextButton>}
         {browserOwner && <TextButton icon="window" onClick={() => { void window.ada.showTaskBrowser(task.id).catch(error => setError(error instanceof Error ? error.message : 'Could not open the browser.')); }}>Open browser</TextButton>}
         {Boolean(direct?.directToolkit) && direct?.result?.value?.error && <InlineNotice tone="danger">{direct.result.value.error}</InlineNotice>}
-        {ended && result?.summary && <p>{result.summary}</p>}
+        {ended && result?.summary && <Markdown text={result.summary} files={result.files?.map(file => ({ taskId: task.id, path: file.path }))} />}
         {complete && result?.files?.length ? <ul className="task-files">{result.files.map(file => <li key={file.path}><TextButton icon="document" onClick={() => { void window.ada.openArtifact(task.id, file.path).catch(() => setError('This delivered file is unavailable or has changed.')); }}>{file.path}</TextButton></li>)}</ul> : null}
         {!direct?.directToolkit && <IconButton icon="reply" label="Discuss this task" onClick={() => onTarget(task.id)} />}
         {!direct?.directToolkit && <Disclosure title="Selected evidence"><TaskContext taskId={task.id} revision={task.revision} /></Disclosure>}

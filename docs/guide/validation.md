@@ -13,7 +13,7 @@ Use the [quality standard](../quality.md) to choose checks. Release-specific cou
 | External history | Thirty-day/all-history ranges, message search, cursors, deduplication and multi-page imports |
 | Import authorization | Real activation checks for own writes, unrelated guidance, Stop and steering |
 | Artifact runtime | Actual DOCX/PDF/XLSX/PPTX creation, independent content checks and rendered pages |
-| UI | Real Electron renderer with sample data, narrow layouts and accessibility audits |
+| UI | Real Electron renderer with sample data, computed typography, narrow layouts, full-window task threads, Markdown file links, persistent auto-hide controls and accessibility audits |
 | Packaging | Startup, source integration, replacement and owner-data preservation |
 
 Local-model protocol tests use fake servers. They do not load a real model or start LM Studio's daemon.
@@ -36,3 +36,5 @@ Mixed-monitor scaling, protected desktops and every external application's behav
 Image generation, editing, transcription and speech have a shared API integration. Protocol tests use fake HTTP providers; the owner must configure and qualify an actual media account. A live Excel add-in connection is not implemented. Discovering native skill files does not provide those accounts or tools.
 
 Model answer quality and repeated task-completion performance need representative runs. Keep measuring them rather than treating a larger tool catalog as proof of intelligence.
+
+Markdown code blocks use a monospace font without syntax highlighting. Raw HTML and remote images are disabled. Relative file links resolve only to unambiguous delivered task files, and every opened file still passes the recorded hash and byte checks.
