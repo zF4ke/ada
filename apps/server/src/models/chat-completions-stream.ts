@@ -9,7 +9,12 @@ import { retainRejectedToolContinuation } from './rejected-tool-continuation.ts'
 export function parseUsage(value: unknown): ModelUsage {
   const raw = object(value), cost = number(raw.cost);
   const native = Object.fromEntries(['prompt_tokens', 'completion_tokens', 'cost'].filter(key => typeof raw[key] === 'number' || typeof raw[key] === 'string' && String(raw[key]).length <= 128).map(key => [key, raw[key]]));
-  return { inputTokens: number(raw.prompt_tokens), outputTokens: number(raw.completion_tokens), cost, accounting: cost === null ? 'unknown' : 'observed', native };
+  const details = raw.prompt_tokens_details && typeof raw.prompt_tokens_details === 'object' ? raw.prompt_tokens_details as Record<string, unknown> : {};
+  const cached = number(details.cached_tokens), written = number(details.cache_write_tokens);
+  return { inputTokens: number(raw.prompt_tokens), outputTokens: number(raw.completion_tokens),
+    ...(cached !== null && Number.isSafeInteger(cached) && cached >= 0 ? { cachedInputTokens: cached } : {}),
+    ...(written !== null && Number.isSafeInteger(written) && written >= 0 ? { cacheWriteInputTokens: written } : {}),
+    cost, accounting: cost === null ? 'unknown' : 'observed', native };
 }
 
 export async function* readChatCompletions(body: ReadableStream<Uint8Array>, signal: AbortSignal, options: {

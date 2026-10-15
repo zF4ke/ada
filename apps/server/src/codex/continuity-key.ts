@@ -20,9 +20,25 @@ export function additionalTaskMessages(request: CodexProposalRequest) {
     if (message.role !== 'user' || message === goal || Array.isArray(message.content)) return false;
     try {
       const value = JSON.parse(String(message.content));
-      return !value.selectedSkillGuidance && !(value.clock && value.knowledge);
+      return value.currentSource || !value.selectedSkillGuidance && !(value.clock && value.knowledge);
     } catch { return true; }
   }).map(message => ({ key: createHash('sha256').update(JSON.stringify(message)).digest('hex'), message }));
+}
+
+/** Native conversation caches must discard removed or revised retained sources. */
+export function conversationSources(messages: ChatMessage[]) {
+  const sources = new Map<string, { content: string; reply?: string }>();
+  if (!messages.some(message => message.role === 'user' && typeof message.content === 'string' && message.content.includes('"conversationSession":"main"'))) return sources;
+  for (const message of messages) if (message.role === 'user' && typeof message.content === 'string') {
+    try {
+      const value = JSON.parse(message.content), source = value.retainedExchange ?? value.currentSource;
+      if (typeof source?.commandId === 'string' && typeof source.content === 'string') sources.set(source.commandId, {
+        content: createHash('sha256').update(source.content).digest('hex'),
+        ...(value.retainedExchange ? { reply: createHash('sha256').update(JSON.stringify(source.handling)).digest('hex') } : {}),
+      });
+    } catch { /* Other messages are not retained conversation sources. */ }
+  }
+  return sources;
 }
 
 export function nativeObservedResult(messages: ChatMessage[], proposal: { id: string; name: string; arguments: Record<string, unknown> }) {

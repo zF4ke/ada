@@ -46,6 +46,26 @@ if(m.method==='turn/interrupt') {reply(m,{}); send({method:'turn/completed',para
 }
 async function collect(events: AsyncGenerator<ModelStreamEvent>) { const output: ModelStreamEvent[] = []; for await (const event of events) output.push(event); return output; }
 
+test('conversation appends new owner context to the native thread and rebuilds when a retained source disappears', { timeout: 5000 }, async () => {
+  const f = await fixture(), signal = new AbortController().signal;
+  const anchor: ChatMessage = { role: 'user', content: JSON.stringify({ conversationSession: 'main' }) };
+  const source = (id: string): ChatMessage => ({ role: 'user', content: JSON.stringify({ currentSource: { commandId: id, content: `Owner message ${id}` }, clock: { now: id }, knowledge: {} }) });
+  const request = { sessionId: 'conversation-main', model: 'gpt-6-astra', messages: [anchor, source('first')], tools, toolChoice: 'required' as const };
+  try {
+    await collect(f.adapter.chat(request, signal));
+    const prior: ChatMessage = { role: 'user', content: JSON.stringify({ retainedExchange: { commandId: 'first', content: 'Owner message first', handling: { status: 'handled' } } }) };
+    const receipt: ChatMessage[] = [{ role: 'assistant', content: null, tool_calls: [{ id: 'read', type: 'function', function: { name: 'read_file', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: 'read', content: JSON.stringify({ outcome: 'succeeded', result: { text: 'literal-evidence' } }) }];
+    const next = { ...request, messages: [anchor, prior, source('second'), ...receipt] };
+    assert.equal((await collect(f.adapter.chat(next, signal))).find(event => event.kind === 'result')?.tools[0]?.name, 'finish_task');
+    assert.equal(f.launches(), 1, 'A changing currentSource must append rather than reset the native conversation.');
+    const finishReceipt: ChatMessage[] = [{ role: 'assistant', content: null, tool_calls: [{ id: 'finish', type: 'function', function: { name: 'finish_task', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: 'finish', content: '{"outcome":"succeeded"}' }];
+    await collect(f.adapter.chat({ ...request, messages: [anchor, source('second'), ...finishReceipt] }, signal));
+    assert.equal(f.launches(), 2, 'Removing a retained source invalidates native context even with a matching pending receipt.');
+  } finally { await f.close(); }
+});
+
 test('a task continues the same native Codex turn with the actual journaled tool result', { timeout: 5000 }, async () => {
   const f = await fixture(), signal = new AbortController().signal;
   const request = { sessionId: 'fixture-task', model: 'gpt-6-astra', messages: [{ role: 'user' as const, content: 'Read, then finish after observing the exact result.' }], tools, toolChoice: 'required' as const };

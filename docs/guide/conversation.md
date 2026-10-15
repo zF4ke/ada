@@ -30,7 +30,13 @@ For comparisons or simple calculations, a reply can include native sliders, choi
 
 **Earlier messages** loads older retained inputs. **Latest messages** returns to recent conversation. Dismissing a message hides it from the current view; it does not delete its source or cancel a task. The dismissed-message view can restore it.
 
-The visible chat is not sent in full on every call. Ada starts with recent inputs and selected memory, then retrieves more when needed. The context indicator beside Send shows available capacity and the current estimate. Its details explain what is included.
+**Dismiss all messages** also clears the dreaming findings currently shown. Their memories and evidence stay saved, and other devices keep their own dismissal state. Findings on another page or arriving later remain available.
+
+The visible chat is not sent in full on every call. Ada keeps a growing window of recent messages and its answers. Recent conversation takes priority over optional retrieved memory. When that window fills, Ada starts a smaller window and can retrieve older exchanges. No age limit applies to retained memory.
+
+The Codex route continues the same native thread while its context remains compatible. OpenRouter receives a stable session hint. Stable history comes before changing runtime details to help provider caching. A cache hit depends on the provider; Ada does not assume a discount.
+
+The context indicator beside Send shows available capacity and the current estimate. Its details explain what is included.
 
 Your current input stays exact. Older optional context can be omitted with recovery references. An estimate is not an exact provider tokenizer count.
 

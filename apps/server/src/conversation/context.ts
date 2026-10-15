@@ -113,8 +113,29 @@ export function boundConversationContext<T extends Request>(request: T, window: 
     keptGroups.add(i); const candidate = render();
     if (bytes(candidate) <= limit) result = candidate; else keptGroups.delete(i);
   }
+  // Keep the active exchange ahead of optional retrieval without expanding a
+  // short chat to the model's entire capacity.
+  const history = projections.find(projection => projection.field === 'history');
+  const historyMaximum = history ? Math.floor(history.values.length * fraction) : 0;
+  const recentTurns = Math.min(historyMaximum, conversationContextPolicy.recentConversationTurns);
+  if (history) for (let i = 0; i < recentTurns; i++) {
+    history.selected.add(i); const candidate = render();
+    if (bytes(candidate) <= limit) result = candidate;
+    else { history.selected.delete(i); break; }
+  }
+  if (history) for (let i = recentTurns; i < historyMaximum; i++) {
+    history.selected.add(i); const candidate = render();
+    if (bytes(candidate) <= limit) result = candidate;
+    else {
+      // Roll over once, leaving space to append again. Sliding off one old turn
+      // on every request would invalidate the cache prefix on every reply.
+      for (const index of history.selected) if (index >= recentTurns) history.selected.delete(index);
+      result = render(); break;
+    }
+  }
   for (const projection of projections) for (let i = 0; i < projection.values.length; i++) {
-    if (projection.pinned.has(i)) continue;
+    if (projection === history) continue;
+    if (projection.selected.has(i)) continue;
     projection.selected.add(i); const candidate = render();
     if (bytes(candidate) <= limit) result = candidate;
     else {

@@ -19,6 +19,7 @@ Owner-facing tool fields follow the same writing guidance. Review summaries expl
 ## Runtime prompts
 
 - `conversation.md` interprets incoming messages and defines when to reply, retain a note, or change work.
+- Retained conversation exchanges provide past context before the current source. Only the current source authorizes this turn's consequences. The Codex route can continue its existing native thread using the previous interpretation's committed receipt.
 - `conversation-follow-through.md` turns retained task findings into an answer to the exact owner question. It can retrieve missing evidence or request linked continuation of a concrete unfinished part of the original request. Later corrections and publication checks still apply.
 - `identity.md` states Ada's origin and how prompt, tool, and runtime changes become active. Conversation and work share it.
 - `work.md` directs task execution and verification, including progressive reads of installed `SKILL.md` packages through `list_skills` and `read_skill`. Skill bodies are read when needed, rather than inserted into every model request.

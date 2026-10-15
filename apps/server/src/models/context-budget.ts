@@ -19,6 +19,8 @@ export const conversationContextPolicy = {
   maximumOmissionReferences: 8,
   // Capacity permits larger exact inputs; ordinary conversation starts with a smaller working set.
   preferredInputTokens: 24 * 1024,
+  recentConversationTurns: 4,
+  maximumNativeReceiptBytes: 16 * 1024,
   maximumBootstrapKnowledgeBytes: 16 * 1024,
   maximumToolResultBytes: 16 * 1024,
 } as const;

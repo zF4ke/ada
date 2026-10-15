@@ -5,14 +5,14 @@ import { launchCodex, CodexRpcError } from './client.ts';
 import { requestedCodexModel } from './discovery.ts';
 import { NativeCodexTurn } from './native-turn.ts';
 import { codexInput } from './input.ts';
-import { additionalTaskMessages, codexContinuityKey, nativeObservedResult } from './continuity-key.ts';
+import { additionalTaskMessages, codexContinuityKey, conversationSources, nativeObservedResult } from './continuity-key.ts';
 import { codexTurnError } from './errors.ts';
 import { ModelError, ToolProposalError } from '../models/json.ts';
 import { progressStream } from '../models/progress-stream.ts';
 import type { ModelStreamEvent } from '../models/stream.ts';
 import type { CodexProposalRequest } from './proposal.ts';
 
-type Live = { key: string; threadId: string; turn: NativeCodexTurn; cleanup(): Promise<unknown>; inUse: boolean; messages: Set<string>; compactionSequence: number };
+type Live = { key: string; threadId: string; turn: NativeCodexTurn; cleanup(): Promise<unknown>; inUse: boolean; messages: Set<string>; compactionSequence: number; sources: ReturnType<typeof conversationSources> };
 
 /** Native sessions are inference caches. Canonical Ada history remains the restart authority. */
 export class LiveCodexProposals {
@@ -30,8 +30,13 @@ export class LiveCodexProposals {
     signal.throwIfAborted();
     const id = request.sessionId!, model = request.model ?? requestedCodexModel, key = codexContinuityKey(request);
     let live = this.sessions.get(id);
+    const sources = conversationSources(request.messages);
+    const changedSources = live && [...live.sources].some(([id, previous]) => {
+      const current = sources.get(id);
+      return !current || current.content !== previous.content || previous.reply !== undefined && current.reply !== previous.reply;
+    });
     if (live?.inUse) throw new ModelError('codex_session_busy', 'This task already has active Codex inference.');
-    if (live && (live.key !== key || !live.turn.pending.size || [...live.turn.pending.values()].some(call => nativeObservedResult(request.messages, call.proposal) === undefined))) {
+    if (live && (live.key !== key || changedSources || !live.turn.pending.size || [...live.turn.pending.values()].some(call => nativeObservedResult(request.messages, call.proposal) === undefined))) {
       await this.release(id); live = undefined;
     }
     let bootstrapping: NativeCodexTurn | undefined;
@@ -50,11 +55,12 @@ export class LiveCodexProposals {
           turn = bootstrapping = new NativeCodexTurn(client, model);
           const system = request.messages.filter(message => message.role === 'system').map(message => message.content).join('\n');
           const started = await turn.start(cwd, `${instructions}\n${system}`, request.tools ?? []);
-          live = { key, threadId: started.threadId, turn, cleanup: input.cleanup, inUse: false, messages: new Set(additionalTaskMessages(request).map(item => item.key)), compactionSequence: 0 }; this.sessions.set(id, live);
+          live = { key, threadId: started.threadId, turn, cleanup: input.cleanup, inUse: false, messages: new Set(additionalTaskMessages(request).map(item => item.key)), compactionSequence: 0, sources }; this.sessions.set(id, live);
           bootstrapping = undefined; signal.throwIfAborted();
         } catch (error) { try { await turn?.close(); } finally { await input.cleanup(); } throw error; }
       }
       live.inUse = true;
+      live.sources = sources;
       yield { kind: 'identity', id: `codex:${live.threadId}` };
       const current = live;
       const boundary = yield* progressStream(report => {

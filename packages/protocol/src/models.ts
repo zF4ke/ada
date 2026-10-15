@@ -79,7 +79,7 @@ export type ModelConfiguration = {
   zenCharge?: { attemptId: string; cost: string; observedAt: string };
 };
 export type ModelState = { configuration: ModelConfiguration; catalog: ModelMetadata[]; embeddingMetadata: ModelMetadata | null; configured: boolean; liveVerified: string[]; connections?: { openrouter: boolean; zen: boolean; opencodecli: boolean; codex?: boolean; local?: boolean }; local?: LocalModelDiscovery & { error?: string }; zenPolicy?: ZenPolicy | null; codex?: { available: boolean; error?: string; usedPercent: number | null } };
-export type ModelUsage = { inputTokens: number | null; outputTokens: number | null; cost: number | null; accounting: 'observed' | 'unknown'; inputScope?: 'request'; billing?: 'subscription'; costDecimal?: string; native?: Record<string, unknown>; accountingError?: string };
+export type ModelUsage = { inputTokens: number | null; outputTokens: number | null; cachedInputTokens?: number; cacheWriteInputTokens?: number; cost: number | null; accounting: 'observed' | 'unknown'; inputScope?: 'request'; billing?: 'subscription'; costDecimal?: string; native?: Record<string, unknown>; accountingError?: string };
 export type ToolFailure = { kind: 'json' | 'schema' | 'unknown_tool' | 'identity'; tool: string;
   issues: { path: string; schema: string; keyword: string; message: string }[] };
 export type ModelAttempt = {

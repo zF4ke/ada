@@ -8,6 +8,16 @@ import { ModelError } from '../apps/server/src/models/json.ts';
 import type { ChatMessage, ToolSchema } from '../apps/server/src/models/request.ts';
 
 const tools: ToolSchema[] = [{ type: 'function', function: { name: 'inspect_knowledge', description: 'Read an exact retained revision.', parameters: { type: 'object', properties: { recordId: { type: 'string' } } } } }];
+
+test('the active conversation takes priority over optional memory under the ordinary prompt budget', () => {
+  const history = { direction: 'before', nextCursor: null, items: Array.from({ length: 4 }, (_, index) => ({ commandId: `recent-${index}`, sequence: 4 - index, content: `Recent message ${index}. `.repeat(30), handling: { consequences: [{ kind: 'reply', text: `Exact answer ${index}` }] } })) };
+  const request = parseModelRequest({ id: '00000000-0000-0000-0000-000000000099', model: 'fixture', tools,
+    messages: [{ role: 'system', content: 'Stable instructions. '.repeat(2100) }, { role: 'user', content: JSON.stringify({ currentSource: { content: 'You have my last messages, right?' }, history,
+      knowledge: { guidance: Array.from({ length: 10 }, (_, index) => ({ record: { recordId: `guidance-${index}`, content: { kind: 'statement', text: 'Optional retrieved memory. '.repeat(100) } } })), candidates: [] } }) }] });
+  const fitted = fitInterpretationContext(request, 400000, 4096);
+  const payload = JSON.parse(fitted.messages[1]!.content as string);
+  assert.deepEqual(payload.history.items, history.items, 'A larger model must not drop a short current exchange to fit optional memory.');
+});
 function fixture() {
   const currentSource = { commandId: 'current', content: 'Preserve my complete request.', targetId: 'target', attachments: [{ id: 'attachment', text: 'Complete current attachment.' }] };
   const payload = { currentSource, clock: { now: '2026-10-03' }, history: { direction: 'before', items: Array.from({ length: 12 }, (_, index) => ({ sequence: 100 - index, commandId: `source-${index}`, content: 'history '.repeat(150) })), nextCursor: 88 },

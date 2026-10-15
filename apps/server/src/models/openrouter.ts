@@ -23,12 +23,12 @@ function sumEmbeddingUsage(usages: ModelUsage[]): ModelUsage {
 /** A direct model transport. Produces tool proposals and never executes them. */
 export class OpenRouter {
   constructor(private readonly transport: typeof fetch = fetch) {}
-  async *chat(request: { model: string; messages: ChatMessage[]; provider: Record<string, unknown>; tools?: ToolSchema[]; toolChoice?: 'required'; generation?: ModelGeneration }, key: string, signal: AbortSignal): AsyncGenerator<ModelStreamEvent> {
+  async *chat(request: { model: string; messages: ChatMessage[]; provider: Record<string, unknown>; tools?: ToolSchema[]; toolChoice?: 'required'; generation?: ModelGeneration; sessionId?: string }, key: string, signal: AbortSignal): AsyncGenerator<ModelStreamEvent> {
     if (request.messages.some(message => message.local)) throw new ModelError('continuation_mismatch', 'Rebuild context before changing model connectors.');
     yield* chatCompletions(this.transport, request, signal, {
       url: 'https://openrouter.ai/api/v1/chat/completions',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-OpenRouter-Title': 'Ada' },
-      parameters: { provider: request.provider, ...(request.generation ? { max_tokens: request.generation.maxOutputTokens,
+      parameters: { provider: request.provider, ...(request.sessionId ? { session_id: request.sessionId } : {}), ...(request.generation ? { max_tokens: request.generation.maxOutputTokens,
         ...(request.generation.reasoningEffort ? { reasoning: { effort: request.generation.reasoningEffort } } : {}) } : {}) },
       connectionMessage: 'OpenRouter could not connect. Ada will retry.',
       disconnectedMessage: 'OpenRouter disconnected before the response completed. Ada will retry.',

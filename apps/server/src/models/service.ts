@@ -9,6 +9,7 @@ import { ModelError, ToolProposalError, object } from './json.ts';
 import { OpenRouter, unknownUsage, mergeUsage } from './openrouter.ts';
 import { OpenCodeCli, cliCatalogEntry } from './opencode-cli.ts';
 import { parseModelRequest } from './request.ts';
+import { cacheableConversationMessages } from '../conversation/transcript.ts';
 import { Zen } from './zen.ts';
 import { LocalModels, localMetadata } from './local.ts';
 import { ZenCatalog } from './zen-catalog.ts';
@@ -192,10 +193,11 @@ export class ModelService extends EventEmitter {
   private async prepare(raw: unknown, signal: AbortSignal) {
     if (this.storageFailed) throw new ModelError('storage_unavailable', 'Model attempt storage is unavailable. Restart Ada after checking local storage.');
     const input = parseModelRequest(raw);
-    const { messages, tools } = input;
-    const fingerprint = createHash('sha256').update(JSON.stringify({ model: input.model, messages, tools: tools ?? [], ...(input.sessionId ? { sessionId: input.sessionId } : {}), ...(input.toolChoice ? { toolChoice: input.toolChoice } : {}), ...(input.generation ? { generation: input.generation } : {}) })).digest('hex');
+    const { messages: canonicalMessages, tools } = input;
+    const fingerprint = createHash('sha256').update(JSON.stringify({ model: input.model, messages: canonicalMessages, tools: tools ?? [], ...(input.sessionId ? { sessionId: input.sessionId } : {}), ...(input.toolChoice ? { toolChoice: input.toolChoice } : {}), ...(input.generation ? { generation: input.generation } : {}) })).digest('hex');
     const previous = await this.persistence.modelAttempt(input.id);
     if (previous) return (await this.persistence.beginModelAttempt(previous, fingerprint)).attempt;
+    const messages = cacheableConversationMessages(canonicalMessages);
     signal.throwIfAborted();
     const usingZen = input.model === zenChoice.id, usingCodex = isCodexModel(input.model), usingCli = isCliModel(input.model), usingLocal = isLocalModel(input.model);
     if (!usingLocal && messages.some(message => message.local)) throw new ModelError('continuation_mismatch', 'Rebuild context before changing model connectors.');
@@ -220,7 +222,7 @@ export class ModelService extends EventEmitter {
     attempt.progress = { phase: 'waiting', updatedAt: attempt.startedAt };
     const controller = new AbortController();
     const combined = AbortSignal.any([signal, controller.signal]);
-    const events = usingLocal ? this.local.chat(configuration.local!, { messages, tools, toolChoice: input.toolChoice, generation: input.generation }, combined) : usingCodex ? this.codex.adapter.chat({ model: codexModelName(input.model), effort: route.effort ?? 'medium', sessionId: input.sessionId, messages, tools, toolChoice: input.toolChoice }, combined) : usingCli ? this.cli.chat({ model: input.model, messages, tools }, key, combined) : usingZen ? this.zen.adapter.chat({ model: input.model, messages, tools, attemptId: input.id, sessionId: input.sessionId ?? input.id, generation }, key, combined) : this.adapter.chat({ model: input.model, messages, tools, provider, toolChoice: input.toolChoice, generation }, key, combined);
+    const events = usingLocal ? this.local.chat(configuration.local!, { messages, tools, toolChoice: input.toolChoice, generation: input.generation }, combined) : usingCodex ? this.codex.adapter.chat({ model: codexModelName(input.model), effort: route.effort ?? 'medium', sessionId: input.sessionId, messages, tools, toolChoice: input.toolChoice }, combined) : usingCli ? this.cli.chat({ model: input.model, messages, tools }, key, combined) : usingZen ? this.zen.adapter.chat({ model: input.model, messages, tools, attemptId: input.id, sessionId: input.sessionId ?? input.id, generation }, key, combined) : this.adapter.chat({ model: input.model, messages, tools, provider, toolChoice: input.toolChoice, generation, sessionId: input.sessionId }, key, combined);
     const done = this.run(attempt, events, combined, usingZen)
       .catch(() => { this.storageFailed = true; })
       .finally(() => this.active.delete(attempt.id));

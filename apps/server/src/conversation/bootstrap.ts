@@ -1,6 +1,7 @@
 import writing from '../../../../resources/prompts/writing.md';
 import instructions from '../../../../resources/prompts/conversation.md';
 import identity from '../../../../resources/prompts/identity.md';
+import { isCodexModel } from '../../../../packages/protocol/src/models.ts';
 import { randomUUID } from 'node:crypto';
 import { attachmentContext } from './attachments.ts';
 import { interpretationTools } from './tools.ts';
@@ -17,7 +18,7 @@ type Services = { persistence: Persistence; models: Pick<ModelService, 'state'>;
 /** Assemble retained context separately from interpretation scheduling and commits. */
 export async function conversationBootstrap({ persistence, models, retrieval, sharedScreen: screen }: Services,
   job: InterpretationJob, signal: AbortSignal): Promise<NonNullable<InterpretationJob['request']>> {
-  const history = await persistence.interpretation('history', job.commandId);
+  const history = await persistence.interpretation('bootstrapHistory', job.commandId);
   const followUps = await persistence.interpretation('history', job.commandId, '', undefined, 'after');
   const tasks = (await persistence.work('snapshot')).tasks.filter(task => task.purpose !== 'memory-review')
     .map(({ id, goal, revision, intent, status, waitReason }) => ({ id, goal, revision, intent, status, waitReason }));
@@ -27,6 +28,7 @@ export async function conversationBootstrap({ persistence, models, retrieval, sh
   const query = { text: job.content, ...(job.targetId ? { taskId: job.targetId } : {}) };
   const knowledge = await persistence.search('query', retrieval ? await retrieval.query(query, signal) : query);
   const model = models.state().configuration.selected;
+  const continuation = isCodexModel(model) ? await persistence.interpretation('committedContinuation', job.commandId, model) : [];
   const sharedScreen = screen?.state() ?? null;
   let sharedScreenFrame: Record<string, unknown> | null = null;
   const visual: ChatMessage[] = [];
@@ -53,5 +55,5 @@ export async function conversationBootstrap({ persistence, models, retrieval, sh
     }
   }
   return { id: randomUUID(), model, sessionId: 'conversation-main', toolChoice: 'required',
-    messages: [{ role: 'system', content: `${instructions}\n${identity}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId, attachments: attachments.files }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen, sharedScreenFrame, memoryInsights, tasks, holds, history, followUps, knowledge }) }, ...visual], tools: interpretationTools };
+    messages: [{ role: 'system', content: `${instructions}\n${identity}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId, attachments: attachments.files }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen, sharedScreenFrame, memoryInsights, tasks, holds, history, followUps, knowledge }) }, ...continuation, ...visual], tools: interpretationTools };
 }

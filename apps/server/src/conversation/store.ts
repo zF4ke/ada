@@ -19,6 +19,8 @@ import { conversationDiagnostics } from './diagnostics.ts';
 import { FollowThroughStore } from './follow-through-store.ts';
 import { publicHandling } from './handling-presentation.ts';
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
+import { conversationExchange } from './transcript.ts';
+import { conversationContextPolicy } from '../models/context-budget.ts';
 
 export type InterpretationJob = { commandId: string; content: string; receivedAt: string; sourceRevisionId: string; targetId: string | null; attemptId: string | null; attemptNumber: number; request: ModelRequest | null; retryAt?: string | null };
 export type FollowThroughJob = { commandId: string; taskId: string; taskRevision: number; watermark: number; request: ModelRequest };
@@ -156,6 +158,58 @@ export class InterpretationStore {
       AND p.deleted_at IS NULL AND instr(lower(p.inline_text),lower(?))>0 ORDER BY e.sequence ${direction === 'before' ? 'DESC' : 'ASC'} LIMIT 13`).all(boundary, commandId, query) as { sequence: number; commandId: string; receivedAt: string; content: string; handling: string | null }[];
     return { items: items.slice(0, 12).map(item => ({ ...item, handling: item.handling ? publicHandling(JSON.parse(item.handling)) : null })),
       direction, nextCursor: items.length > 12 ? items[11]!.sequence : null };
+  }
+  bootstrapHistory(commandId: string) {
+    const recent = this.history(commandId), identities = new Set<string>();
+    const prior = this.db.prepare(`SELECT a.request,a.command_id AS commandId,e.sequence FROM interpretation_attempt a
+      JOIN client_event e ON e.command_id=a.command_id AND e.kind='input.accepted'
+      WHERE a.status='committed' AND e.sequence<(SELECT sequence FROM client_event WHERE command_id=? AND kind='input.accepted')
+      ORDER BY e.sequence DESC LIMIT 1`).get(commandId) as { request: string; commandId: string; sequence: number } | undefined;
+    let appending = false;
+    if (prior) {
+      identities.add(prior.commandId);
+      const request = JSON.parse(prior.request) as ModelRequest;
+      for (const message of request.messages) if (message.role === 'user' && typeof message.content === 'string') {
+        try {
+          const payload = JSON.parse(message.content);
+          if (payload?.currentSource && payload.history?.mode === 'append' && Array.isArray(payload.history.items)) {
+            appending = true;
+            for (const item of payload.history.items) if (typeof item.commandId === 'string') identities.add(item.commandId);
+          }
+        } catch { /* Historical plain text is not a context envelope. */ }
+      }
+    }
+    for (const item of recent.items) if (!appending || item.sequence > prior!.sequence) identities.add(item.commandId);
+    // Read current retained records again. A cached prompt cannot revive erased
+    // sources or hide a later correction to Ada's reply.
+    const items = this.db.prepare(`SELECT e.sequence,c.command_id AS commandId,c.received_at AS receivedAt,p.inline_text AS content,h.value AS handling
+      FROM client_event e JOIN input_command c USING(command_id) JOIN knowledge_revision r ON r.revision_id=c.source_revision_id
+      JOIN payload p ON p.payload_id=r.content_payload_id LEFT JOIN input_handling h USING(command_id)
+      WHERE e.kind='input.accepted' AND e.sequence<(SELECT sequence FROM client_event WHERE command_id=? AND kind='input.accepted')
+      AND c.command_id IN (SELECT value FROM json_each(?)) AND p.deleted_at IS NULL ORDER BY e.sequence DESC`)
+      .all(commandId, JSON.stringify([...identities])) as { sequence: number; commandId: string; receivedAt: string; content: string; handling: string | null }[];
+    const retentionEpoch = (this.db.prepare('SELECT deletion_id AS id FROM knowledge_deletion_job ORDER BY rowid DESC LIMIT 1').get() as { id: string } | undefined)?.id ?? null;
+    const oldest = items.at(-1)?.sequence;
+    const earlier = oldest !== undefined && this.db.prepare(`SELECT 1 FROM client_event e JOIN input_command c USING(command_id)
+      JOIN knowledge_revision r ON r.revision_id=c.source_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
+      WHERE e.kind='input.accepted' AND e.sequence<? AND p.deleted_at IS NULL LIMIT 1`).get(oldest);
+    return { ...recent, nextCursor: earlier ? oldest! : null, mode: 'append', retentionEpoch,
+      items: items.map(item => conversationExchange({ ...item, handling: item.handling ? publicHandling(JSON.parse(item.handling)) : null })) };
+  }
+  committedContinuation(commandId: string, model: string): ChatMessage[] {
+    const row = this.db.prepare(`SELECT a.command_id AS commandId,a.request,m.value FROM interpretation_attempt a
+      JOIN client_event e ON e.command_id=a.command_id AND e.kind='input.accepted'
+      JOIN input_command c ON c.command_id=a.command_id JOIN knowledge_revision r ON r.revision_id=c.source_revision_id
+      JOIN payload p ON p.payload_id=r.content_payload_id LEFT JOIN model_attempt m ON m.attempt_id=a.attempt_id
+      WHERE a.status='committed' AND p.deleted_at IS NULL
+      AND e.sequence<(SELECT sequence FROM client_event WHERE command_id=? AND kind='input.accepted')
+      ORDER BY e.sequence DESC LIMIT 1`).get(commandId) as { commandId: string; request: string; value: string | null } | undefined;
+    if (!row?.value || (JSON.parse(row.request) as ModelRequest).model !== model) return [];
+    const attempt = JSON.parse(row.value) as ModelAttempt, continuation = attempt.continuation as ChatMessage | undefined;
+    const call = continuation?.tool_calls?.[0], handling = this.get(row.commandId);
+    if (attempt.status !== 'complete' || continuation?.role !== 'assistant' || continuation.tool_calls?.length !== 1 || call?.function.name !== 'interpret_input' || handling?.status !== 'handled') return [];
+    const messages: ChatMessage[] = [continuation, { role: 'tool', tool_call_id: call.id, content: JSON.stringify({ outcome: 'committed', commandId: row.commandId, revision: handling.revision, taskIds: handling.taskIds }) }];
+    return Buffer.byteLength(JSON.stringify(messages)) <= conversationContextPolicy.maximumNativeReceiptBytes ? messages : [];
   }
   continue(commandId: string, attemptId: string, request: ModelRequest, retryAt?: string) {
     return this.db.transaction(() => {
