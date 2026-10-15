@@ -3,12 +3,13 @@ import * as Select from '@radix-ui/react-select';
 import { Icon, type IconName } from './components.tsx';
 
 /** Radix owns focus, keyboard navigation and collision handling; Ada owns appearance. */
-export function SelectField({ label, value, options, icon, disabled, onChange }: {
+export function SelectField({ label, value, options, icon, disabled, hideLabel = false, onChange }: {
   label: string; value: string; options: { value: string; label: string; icon?: IconName }[]; icon?: IconName; disabled?: boolean;
   onChange(value: string): void;
+  hideLabel?: boolean;
 }) {
   const id = useId();
-  return <div className="select-field"><label htmlFor={id}>{label}</label>
+  return <div className="select-field"><label className={hideLabel ? 'sr-only' : undefined} htmlFor={id}>{label}</label>
     <Select.Root value={value} onValueChange={onChange} disabled={disabled}>
       <Select.Trigger id={id} className="select-trigger">{icon && <Icon name={icon} className="select-leading-icon" />}<Select.Value /><Select.Icon asChild><Icon name="chevron" /></Select.Icon></Select.Trigger>
       <Select.Portal><Select.Content className="select-menu" position="popper" sideOffset={6} collisionPadding={12}

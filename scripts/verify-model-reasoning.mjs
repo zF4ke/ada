@@ -1,3 +1,4 @@
+import { openModelView } from './model-view-navigation.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 
@@ -8,7 +9,7 @@ export async function verifyModelReasoning({ page, modelState, audit }) {
   const pin = page.getByRole('button', { name: 'Keep Ada on top' });
   if (await pin.count()) await pin.click();
   if (!await page.locator('.model-panel').count()) await page.locator('.model-trigger').click();
-  await page.locator('#model-tab-models').click();
+  await openModelView(page, 'models');
   await page.getByRole('radio', { name: /GLM 5.3 Flash/ }).click();
   const reasoning = page.getByRole('combobox', { name: 'Reasoning', exact: true });
   await reasoning.waitFor();

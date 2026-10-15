@@ -70,7 +70,7 @@ For an explicitly requested disclosure, animate measured height when wrapped tex
 
 ## Conversation and tasks
 
-A saved checkmark means the server retained the input. Keep it distinct from processing and task completion. Replies sit below their source; quiet capture adds no empty reply.
+A saved checkmark means the server retained the input. Keep it distinct from processing and task completion. Ordinary replies follow their source. Delayed task answers arrive at the end with their task link; quiet capture adds no empty reply.
 
 Show actual reply phase, elapsed time and Stop in a compact inline row. Supplied reasoning can expand nearby. Explain retries with the real cause and countdown; do not invent thinking steps. Errors keep the draft and expose relevant recovery.
 
@@ -84,7 +84,9 @@ Use compact tool rows with a consistent icon, readable name and command or targe
 
 Dismiss uses the Archive icon for messages, tasks and findings. Reserve the trash icon for deletion. The icon change does not change dismissal's reversible hiding behavior.
 
-Questions remain inline, with native radio buttons or checkboxes and nothing selected initially. Make the entire option label clickable. Always allow a written answer, require an answer before sending and preserve it after failure. Long questions use the normal conversation scrolling area.
+Completed tool rows have no checkmark or status label. Keep completion in the accessible name. Show visible status for running, requested and unsuccessful calls.
+
+Questions remain inline, with radio buttons for one choice, toggles for multiple choices and nothing selected initially. Make the entire option label clickable. Always allow a written answer, require an answer before sending and preserve it after failure. Long questions use the normal conversation scrolling area.
 
 Keep useful content selectable, including messages, errors, logs and paths. Prevent accidental selection and native dragging of decorative artwork and app chrome.
 
@@ -93,6 +95,10 @@ Keep useful content selectable, including messages, errors, logs and paths. Prev
 Model selection shows identity, available intelligence evidence and price. Keep unknown values distinct from explicit zero prices. State the currency and token unit once. Put source attribution in a short tooltip and avoid implying Ada measured a provider's score.
 
 Connections have one Settings location, independent of the selected model. Group each provider's status, key field and action together. Put environment alternatives behind one deliberate setup action. Preserve entered keys on failure and keep required consent inspectable. The shortcut recorder rejects Windows-key combinations and remains open for another choice.
+
+View headings use the 14px body scale with weight 600. Settings section headings use 13px with weight 600, including Sound. Use toggles for boolean options. Give provider keys one placeholder and an accessible label; a quiet success tick belongs beside Connected. Keep memory configuration directly visible in its dedicated tab. Closing or switching the panel preserves unsaved drafts in memory, without saving API keys to disk.
+
+Fit short panels to their intrinsic content. During native window motion, retain existing scrollbars and delay newly needed thumbs until settling. Reserve their gutters so content does not shift sideways. Check the actual scrolling parent, including destination panels and knowledge views.
 
 Memory details separate the original source from interpretation, revisions and processing. Use one coherent reading flow. Connections show directional evidence links with readable labels; position and node size do not express confidence. Challenges need text or line styling as well as color. Page large neighborhoods and use linked rows at narrow widths. Evidence inspection is optional, not maintenance the owner must perform.
 

@@ -48,7 +48,7 @@ export function LocalModelSettings({ state, busy, save, refresh, visible, testin
     finally { if (revision === discoveryRevision.current) setSearching(false); }
   }
   return <section className="local-model-settings" aria-label="Local model connection">
-    <div className="model-section-heading"><span>Local server</span><button className="text-button" disabled={busy || searching || !draft.baseUrl.trim()} aria-busy={searching} onClick={() => void findModels()}><Icon name="refresh" />{searching ? 'Finding models...' : 'Find models'}</button></div>
+    <div className="model-section-heading"><h3>Local models</h3><button className="text-button" disabled={busy || searching || !draft.baseUrl.trim()} aria-busy={searching} onClick={() => void findModels()}><Icon name="refresh" />{searching ? 'Finding models...' : 'Find models'}</button></div>
     <form className="local-model-form" onSubmit={event => { event.preventDefault(); save({ ...state.configuration, local: effectiveDraft,
       localModels: saveLocalModelSettings(state.configuration.localModels ?? [], effectiveDraft), selected: localChoice.id,
       routes: [...state.configuration.routes.filter(route => route.model !== localChoice.id), { model: localChoice.id, providers: ['local'], charging: 'local' }] }); }}>

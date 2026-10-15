@@ -133,10 +133,10 @@ export class ConversationClient extends EventEmitter {
     if (connection !== this.connection) throw new Error('The server changed while reply progress was loading.');
     return value;
   }
-  async dismissedConversation(before?: number): Promise<Snapshot> {
+  async dismissedConversation(before?: number, query?: string): Promise<Snapshot> {
     const connection = this.connection;
     const response = await this.request('/v1/conversation/page', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ limit: 100, included: this.local.read().dismissed ?? [], ...(before === undefined ? {} : { before }) }) });
+      body: JSON.stringify({ limit: 100, included: this.local.read().dismissed ?? [], ...(before === undefined ? {} : { before }), ...(query ? { query } : {}) }) });
     if (!response.ok) throw new Error('Dismissed messages are unavailable.');
     const value = await response.json();
     if (connection !== this.connection) throw new Error('The server changed while dismissed messages were loading.');
@@ -304,6 +304,10 @@ export class ConversationClient extends EventEmitter {
     if (!this.snapshot.tasks?.some(task => task.id === id)) throw new Error('Unknown task.');
     await this.local.change(state => ({ ...state, dismissedTasks: [...new Set([...(state.dismissedTasks ?? []), id])] }));
     this.publish();
+  }
+  async dismissAllTasks() {
+    const ids = (this.snapshot.tasks ?? []).filter(task => task.purpose !== 'memory-review').map(task => task.id);
+    await this.local.change(state => ({ ...state, dismissedTasks: [...new Set([...(state.dismissedTasks ?? []), ...ids])] })); this.publish();
   }
   async restoreTask(id: string) {
     await this.local.change(state => ({ ...state, dismissedTasks: (state.dismissedTasks ?? []).filter(value => value !== id) }));

@@ -4,6 +4,7 @@ import type { NavigationBridge, NavigationState } from '../../../packages/protoc
 const bridge: NavigationBridge = {
   state: () => ipcRenderer.invoke('ada:navigation-state'),
   select: destination => ipcRenderer.invoke('ada:navigate', destination),
+  shortcut: action => ipcRenderer.invoke('ada:shortcut', action),
   focusMain: () => ipcRenderer.invoke('ada:navigation-focus-main'),
   subscribe: listener => {
     const receive = (_event: Electron.IpcRendererEvent, state: NavigationState) => listener(state);

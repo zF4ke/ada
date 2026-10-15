@@ -37,13 +37,22 @@ export function productPreviewFixture() {
     calls: item.name === 'model' ? [{ id: index ? 'screen' : 'startup', name: index ? 'screen_observe' : 'run_shell', preview: index ? 'Ada' : 'node scripts/test-login-startup.mjs' }] : [],
     proposals: item.name === 'model' ? [index ? 'screen_observe' : 'run_shell'] : [], truncated: false }));
   const answer = (res, value) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); };
-  return { snapshot, clients, running, setImage(bytes) {
+  return { snapshot, models, clients, running, setImage(bytes) {
     png = bytes;
     tasks[0].revision++;
     tasks[0].continuation.result.files = [{ path: 'release-checklist.png', hash: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length }];
     for (const client of clients) client.write(`data: ${JSON.stringify({ kind: 'task.changed', sequence: ++snapshot.sequence, task: tasks[0] })}\n\n`);
   }, handle(req, res, url) {
-    if (['/v1/conversation', '/v1/conversation/page'].includes(url.pathname)) answer(res, snapshot);
+    if (url.pathname === '/v1/conversation/page') {
+      let body = ''; req.on('data', value => { body += value; }); req.on('end', () => {
+        const page = JSON.parse(body || '{}'), query = page.query?.toLowerCase() ?? '';
+        const selected = snapshot.messages.filter(message => (!page.included || page.included.includes(message.commandId)) &&
+          (!page.excluded || !page.excluded.includes(message.commandId)) && (!page.before || message.sequence < page.before) &&
+          (!query || [message.content, ...snapshot.handling.filter(item => item.commandId === message.commandId).flatMap(item => item.consequences.map(value => value.text ?? value.question ?? ''))].some(text => text.toLowerCase().includes(query))));
+        answer(res, { ...snapshot, messages: selected.slice(-(page.limit ?? 100)), handling: snapshot.handling.filter(item => selected.some(message => message.commandId === item.commandId)), history: { olderCursor: null, pageSize: page.limit ?? 100 } });
+      });
+    }
+    else if (url.pathname === '/v1/conversation') answer(res, snapshot);
     else if (url.pathname === '/v1/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.write(': ready\n\n'); clients.add(res); res.on('close', () => clients.delete(res)); }
     else if (url.pathname === '/v1/models' || url.pathname === '/v1/models/refresh') answer(res, models);
     else if (url.pathname === '/v1/tasks/progress') answer(res, url.searchParams.get('id') === running ? [{ at: now, state: 'active', message: true, text: 'The new build starts cleanly. I am checking replies and the file viewer now.' }] : []);

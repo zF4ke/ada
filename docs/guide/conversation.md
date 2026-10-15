@@ -36,7 +36,7 @@ Under **Settings > General**, turn off **Hide Ada when it loses focus** to keep 
 
 **Dismiss all messages** also clears the dreaming findings currently shown. Their memories and evidence stay saved, and other devices keep their own dismissal state. Findings on another page or arriving later remain available.
 
-Dismiss actions use the Archive icon. They hide items from view without deleting memory or stopping a task. Restore hidden messages from dismissed history.
+Dismiss actions use the Archive icon. They hide items from view without deleting memory or stopping a task. Restore hidden messages from dismissed history. Its search checks saved owner messages and Ada replies, including older pages. Clear the search to browse everything.
 
 The visible chat is not sent in full on every call. Ada keeps a growing window of recent messages and its answers. Recent conversation takes priority over optional retrieved memory. When that window fills, Ada starts a smaller window and can retrieve older exchanges. No age limit applies to retained memory.
 
@@ -55,3 +55,20 @@ External history defaults to thirty days. Ask for older history or a topic searc
 ## Alerts
 
 Reply, task and question alerts use your configured notification, volume and mute settings. A distinct task question alerts once. When Ada is unfocused, unread attention updates its taskbar overlay and title, such as `Ada (1)`. Focusing Ada clears that count.
+
+## Window and keyboard controls
+
+Use **Expand window** beside the pin to enlarge the normal view from its center. **Compact window** restores the previous size. The task thread shares this expansion state.
+
+Open **Settings > General > View shortcuts** to change, clear or reset the bindings. They work while Ada is focused and preserve the composer draft. The Open Ada shortcut stays separately configurable in General.
+
+| Action | Default |
+| --- | --- |
+| Conversation, Tasks, Apps, Memory | Ctrl+1 through Ctrl+4 |
+| Devices, Costs, Recovery, Settings | Ctrl+5 through Ctrl+8 |
+| Screen sharing | Ctrl+Shift+S |
+| Pin or unpin | Ctrl+Shift+P |
+| Expand or compact | Ctrl+Shift+E |
+| Dismiss messages or tasks in the current view | Ctrl+Shift+D |
+
+Dismiss hides tasks without stopping them. The shortcut does nothing in other views or while a dialog is open.

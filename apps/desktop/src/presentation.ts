@@ -1,6 +1,7 @@
 import { BrowserWindow, screen } from 'electron';
 import { attachMaterial } from './material.ts';
 import { taskReaderWindow } from './task-reader-window.ts';
+import { windowSizing } from './window-sizing.ts';
 
 /** Native backdrop and one retargetable height spring. The composer stays anchored. */
 export function attachPresentation(view: BrowserWindow) {
@@ -13,7 +14,7 @@ export function attachPresentation(view: BrowserWindow) {
   let manualSize = false;
   let contentRevision: string | undefined;
   let suspended = false;
-  const cancel = () => { clearTimeout(timer); timer = undefined; };
+  const cancel = () => { clearTimeout(timer); timer = undefined; windowSizing(view, false); };
   const frameInterval = () => {
     // Match the display the window is on: a fixed 60 Hz cadence looks laggy on high-refresh monitors.
     const frequency = screen.getDisplayMatching(view.getBounds()).displayFrequency;
@@ -37,7 +38,7 @@ export function attachPresentation(view: BrowserWindow) {
     velocity += ((target - position) * 420 - velocity * 38) * dt;
     position += velocity * dt;
     if (Math.abs(target - position) < .5 && Math.abs(velocity) < 2) {
-      position = target; velocity = 0; applyHeight(target); timer = undefined; return;
+      position = target; velocity = 0; applyHeight(target); timer = undefined; windowSizing(view, false); return;
     }
     applyHeight(position);
     timer = setTimeout(step, frameInterval());
@@ -56,7 +57,7 @@ export function attachPresentation(view: BrowserWindow) {
     if (reducedMotion || !view.isVisible()) {
       cancel(); position = target; velocity = 0; applyHeight(target); return;
     }
-    if (!timer) { position = view.getBounds().height; lastFrame = performance.now(); timer = setTimeout(step, 0); }
+    if (!timer && Math.abs(view.getBounds().height - target) > .5) { windowSizing(view, true); position = view.getBounds().height; lastFrame = performance.now(); timer = setTimeout(step, 0); }
   };
   attachMaterial(view);
   view.on('will-resize', () => { directResize = true; manualSize = true; cancel(); reader.stop(); velocity = 0; });

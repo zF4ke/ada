@@ -3,6 +3,12 @@
 .share-companion-title { min-width: 0; color: var(--text-primary); font-size: 14px; font-weight: 600; }
 .share-companion-header .text-button { background: transparent; border-color: transparent; color: var(--text-muted); }
 .share-companion-header .text-button:hover { color: var(--text-primary); background: var(--control-hover); border-color: transparent; }
+.share-companion-header .text-button.stop-sharing { background: #a82736; border-color: #c63c4b; color: #fff; }
+.share-companion-header .text-button.stop-sharing:hover { background: #bf3041; }
+.share-companion-title { display: inline-flex; align-items: center; gap: 8px; }
+.share-last-frame { display: flex; align-items: center; gap: 12px; padding: 0 16px 14px; color: var(--text-muted); font-size: 12px; }
+.share-last-frame img { width: 84px; height: 52px; object-fit: contain; background: #111; border-radius: 4px; user-select: none; }
+.share-last-frame time { display: block; margin-top: 4px; font-variant-numeric: tabular-nums; }
 .share-companion-source { margin: 0; padding: 0 16px 14px; color: var(--text-muted); font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .share-companion-replies { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; border-top: 1px solid var(--border-divider); padding: 4px 16px 16px; }
 .share-companion-replies p { margin: 0; padding: 14px 0; color: var(--text-body); font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }

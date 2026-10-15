@@ -84,7 +84,7 @@ Ada checks arguments against the discovered tool schema and preserves text, stru
 
 Stop closes owned connections. A cancelled remote request cannot undo a write already accepted by the service. Inspect the remote state before repeating a call whose response was lost.
 \sub{Open a registered independent program}
-Use \textbf{Apps > On this PC}. \textbf{Open} starts the registered executable; \textbf{Source folder} opens its separate checkout. Unavailable paths disable those actions. Listing a program starts nothing and does not activate audio.
+Use \textbf{Apps > On this PC}. \textbf{Open} starts the registered executable; \textbf{Source folder} opens its separate checkout. Unavailable paths disable those actions. Installed apps supply their own icons, with a standard fallback when unavailable. Listing a program starts nothing and does not activate audio.
 
 These buttons act on the desktop PC. Ada's host inventory describes the server PC, which may be elsewhere. The local \texttt{external-projects.json} registry stores each program's purpose, paths and structured launcher. Knowledge sync does not move that configuration.
 
@@ -96,11 +96,13 @@ Ada opens isolated browser sessions. It can inspect pages, fill fields, manage t
 
 When sign-in needs you, use \textbf{Open browser}, complete the interaction and choose \textbf{Continue}. \textbf{Stop} closes that session. Keep the requested outcome clear when an action affects an external service.
 \sub{Screen sharing supplies observations}
-Sharing makes fresh frames available when requested. It does not mean Ada watches continuously, captures audio or has been asked to act.
-\sub{Native computer work}
-For requested work, Ada can list application windows and select an exact returned identity. A fresh observation contains a screenshot. Optional accessibility data can add control names and rectangles when the app exposes them.
+A preparation indicator appears while capture starts. The compact window shows a blinking sharing indicator, red \textbf{Stop sharing} button and the last image sent to Ada.
 
-Native actions include typing, scrolling, shortcuts, pointer movement, dragging, mouse buttons and double-clicks. Each action checks the observed window and consumes that observation. Chords and drags release held input before returning.
+Sharing supplies fresh frames on request. The preview does not mean Ada watches continuously. Sharing captures no audio and does not itself ask Ada to act.
+\sub{Native computer work}
+For requested work, Ada can list windows, select an exact identity and take a fresh screenshot. Optional accessibility data supplies control names and bounds when available.
+
+Native input covers typing, scrolling, shortcuts, movement, dragging and mouse clicks. Each action checks and consumes its observation, then releases held input. A click-through aqua border marks the target monitor during input. It leaves focus unchanged and closes afterward.
 \ask{Find the document window, capture it and inspect the layout. Make the requested change, then observe it again to verify the effect.}
 \sub{When Windows refuses}
 Windows may refuse focus, protected input or capture. Ada must report that specific failure. Accepted input is not proof that the intended button or field changed. Mixed-monitor scaling, protected desktops and every external application's behavior are not comprehensively qualified.

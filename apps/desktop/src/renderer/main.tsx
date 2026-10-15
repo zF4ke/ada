@@ -28,12 +28,18 @@ import { DismissedMessages } from './dismissed-messages.tsx';
 import { StopReply } from './reply-control.tsx';
 import { KnowledgeInspector } from './knowledge.tsx';
 import { Panel } from './design-system/panel.tsx';
+import { useNavigationShortcuts } from './use-navigation-shortcuts.ts';
+import { useResizeScrollbars } from './use-resize-scrollbars.ts';
+import { WindowExpansion, useWindowExpansion } from './window-expansion.tsx';
 
 declare global { interface Window { ada: DesktopBridge } }
 
 function App() {
+  const expansion = useWindowExpansion();
+  useResizeScrollbars();
   useAlertSounds();
   const [state, setState] = useState<DesktopState>();
+  useNavigationShortcuts(window.ada.shortcut, state?.local.navigationShortcuts);
   const screenSharing = useScreenSharing(state?.connection === 'connected');
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string>();
@@ -91,7 +97,17 @@ function App() {
   const ready = state !== undefined;
   const serverReady = state?.connection === 'connected';
   const memoryInsights = useMemoryInsights(serverReady, state?.connectionEpoch ?? 0);
-  useEffect(() => { if (ready) field.current?.focus(); }, [ready]);
+  function dismissCurrentView() {
+    if (destination === 'tasks') void window.ada.dismissAllTasks().catch(() => setError('Could not dismiss tasks.'));
+    else if (destination === 'conversation' && !showDismissed && !memoryInsights.dismissing) void memoryInsights.dismissAll();
+  }
+  useEffect(() => window.ada.onShortcutAction(action => {
+    if (action === 'share') screenSharing.toggle();
+    else if (action === 'pin') void window.ada.setKeepOpen(!state?.local.keepOpen).catch(() => setError('Could not change the window setting.'));
+    else if (action === 'expand') void expansion.change(!expansion.expanded).catch(() => setError('Could not resize Ada.'));
+    else if (action === 'dismiss' && !document.querySelector('dialog[open]')) dismissCurrentView();
+  }), [screenSharing, state?.local.keepOpen, expansion, destination, showDismissed, memoryInsights]);
+  useEffect(() => { if (ready && destination === 'conversation' && !modelsOpen && !screenSharing.open && !inspected) field.current?.focus(); }, [ready]);
   useEffect(() => {
     let alive = true;
     let initialized = false;
@@ -148,7 +164,7 @@ function App() {
     } catch { setError('Could not save your input. Your text is still here.'); }
     finally { submissionInFlight.current = false; setSubmitting(false); field.current?.focus(); }
   }
-  if (screenSharing.share) return <ShareCompanion share={screenSharing.share} muted={screenSharing.muted} snapshot={state?.snapshot} outbox={state?.local.outbox} draft={draft} attachments={attachments} submitting={submitting} error={error} onDraft={text => { void saveDraft(text); }} onSubmit={() => { void submit(); }} stop={() => screenSharing.stop()} />;
+  if (screenSharing.share) return <ShareCompanion share={screenSharing.share} muted={screenSharing.muted} lastFrame={screenSharing.lastFrame} snapshot={state?.snapshot} outbox={state?.local.outbox} draft={draft} attachments={attachments} submitting={submitting} error={error} onDraft={text => { void saveDraft(text); }} onSubmit={() => { void submit(); }} stop={() => screenSharing.stop()} />;
   return <main className="workspace" data-models-open={modelsOpen} data-screen-open={screenSharing.open} ref={root}
     data-file-drag={attachments.dragging} {...attachments.drop}>
     <header className="compose-area">
@@ -175,9 +191,9 @@ function App() {
       {target && <div className="task-target"><Icon name="reply" /><span>{target.goal}</span><IconButton icon="close" label="Clear task target" onClick={() => void targetTask()} /></div>}
       <ModelPicker settingsSelected={destination === 'settings'} onSettingsRequested={() => navigate('settings')} onSettingsClose={() => navigate('conversation')} autoHide={state?.local.autoHide !== false} closeRevision={closeModels} connected={state?.connection === 'connected'} shortcut={state?.local.shortcut} onOpenChange={open => { setModelsOpen(open); if (open) { setInspected(undefined); screenSharing.close(); } }} trailing={<>{screenSharing.control}<IconButton icon="pin" className="pin-toggle" label={state?.local.keepOpen ? 'Unpin Ada' : 'Keep Ada on top'} aria-pressed={Boolean(state?.local.keepOpen)} onClick={() => {
         void window.ada.setKeepOpen(!state?.local.keepOpen).catch(() => setError('Could not change the window setting.'));
-      }} />{(dismissed.size > 0 || showDismissed) && <IconButton icon="history" label={showDismissed ? 'Show conversation' : 'Show dismissed messages'} aria-pressed={showDismissed} onClick={() => setShowDismissed(value => !value)} />}{!showDismissed && (memoryInsights.page.items.length > 0 || state?.snapshot.messages.some(message => !dismissed.has(message.commandId))) && <IconButton icon="archive" label="Dismiss all messages" disabled={memoryInsights.dismissing} onClick={() => {
-        void memoryInsights.dismissAll();
-      }} />}</>} />
+      }} />{(dismissed.size > 0 || showDismissed) && <IconButton icon="history" label={showDismissed ? 'Show conversation' : 'Show dismissed messages'} aria-pressed={showDismissed} onClick={() => setShowDismissed(value => !value)} />}{destination === 'conversation' && !showDismissed && (memoryInsights.page.items.length > 0 || state?.snapshot.messages.some(message => !dismissed.has(message.commandId))) && <IconButton icon="archive" label="Dismiss all messages" disabled={memoryInsights.dismissing} onClick={() => {
+        dismissCurrentView();
+      }} />}{destination === 'tasks' && <IconButton icon="archive" label="Dismiss all tasks" onClick={dismissCurrentView} />}<IconButton icon={expansion.expanded ? 'minimize' : 'window'} label={expansion.expanded ? 'Compact window' : 'Expand window'} aria-pressed={expansion.expanded} onClick={() => void expansion.change(!expansion.expanded).catch(() => setError('Could not resize Ada.'))} /></>} />
       {screenSharing.panel}
       {state?.connection !== 'connected' && <div className="connection-progress" role="status"><span className="loading-dot" aria-hidden="true" />{state?.connection === 'disconnected' ? 'Reconnecting… Your messages are saved.' : 'Starting Ada…'}</div>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
@@ -222,4 +238,4 @@ function App() {
 }
 const parameters = new URLSearchParams(location.search);
 if (parameters.has('server-manager')) document.title = 'Ada Server';
-createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user">{parameters.has('server-manager') ? <ServerManager /> : location.search === '?navigation' ? <NavigationRail /> : parameters.has('application') ? <PinnedApplication /> : parameters.has('artifact') ? <ArtifactWindow /> : <App />}</MotionConfig>);
+createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user">{parameters.has('server-manager') ? <ServerManager /> : location.search === '?navigation' ? <NavigationRail /> : parameters.has('application') ? <PinnedApplication /> : parameters.has('artifact') ? <ArtifactWindow /> : <WindowExpansion><App /></WindowExpansion>}</MotionConfig>);

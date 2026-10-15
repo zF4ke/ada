@@ -1,3 +1,4 @@
+import { parseNavigationShortcuts } from '../../../packages/protocol/src/navigation.ts';
 import { DesktopAlerts } from './desktop-alerts.ts';
 import { registerExternalProjects } from './external-projects.ts';
 import { registerThreadHistory } from './thread-history.ts';
@@ -126,7 +127,7 @@ async function main() {
   ipcMain.handle('ada:stop-input', (event, id: string) => { guard(event); return conversation.stopInput(id); });
   ipcMain.handle('ada:conversation-context', event => { guard(event); return conversation.conversationContext(); });
   ipcMain.handle('ada:conversation-progress', event => { guard(event); return conversation.conversationProgress(); });
-  ipcMain.handle('ada:dismissed-conversation', (event, before?: number) => { guard(event); return conversation.dismissedConversation(before); });
+  ipcMain.handle('ada:dismissed-conversation', (event, before?: number, query?: string) => { guard(event); return conversation.dismissedConversation(before, query); });
   ipcMain.handle('ada:inspect-input', (event, id: string) => { guard(event); return conversation.inspectInput(id); });
   ipcMain.handle('ada:knowledge-neighborhood', (event, id: string, revision?: string, after?: number) => { guard(event); return conversation.knowledgeNeighborhood(id, revision, after); });
   ipcMain.handle('ada:knowledge-graph-search', (event, query: string, kind?: string, after?: number) => { guard(event); return conversation.knowledgeGraphSearch(query, kind, after); });
@@ -164,6 +165,7 @@ async function main() {
   ipcMain.handle('ada:index-status', event => { guard(event); return conversation.indexStatus(); });
   ipcMain.handle('ada:index-retry', event => { guard(event); return conversation.retryIndex(); });
   ipcMain.handle('ada:dismiss-input', (event, id: string) => { guard(event); return conversation.dismissInput(id); });
+  ipcMain.handle('ada:dismiss-all-tasks', event => { guard(event); return conversation.dismissAllTasks(); });
   ipcMain.handle('ada:dismiss-task', (event, id: string) => { guard(event); return conversation.dismissTask(id); });
   ipcMain.handle('ada:restore-task', (event, id: string) => { guard(event); return conversation.restoreTask(id); });
   ipcMain.handle('ada:dismiss-all-inputs', (event, insightIds?: string[]) => { guard(event); return conversation.dismissAllInputs(insightIds); });
@@ -202,6 +204,12 @@ async function main() {
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Ada', click: show }, { type: 'separator' }, { label: 'Quit desktop', click: () => app.quit() }]));
   tray.on('click', show);
   const navigation = await createNavigationWindow(view, hide, () => readyToQuit);
+  navigation.setShortcuts(local.read().navigationShortcuts ?? {});
+  ipcMain.handle('ada:navigation-shortcuts', async (event, raw: unknown) => {
+    guard(event); const shortcuts = parseNavigationShortcuts(raw);
+    await local.change(state => ({ ...state, navigationShortcuts: shortcuts }));
+    navigation.setShortcuts(shortcuts); view.webContents.send('ada:state-change', conversation.state());
+  });
   if (!installation.components.server && await remote.needsSetup()) navigation.navigate('devices');
   companion = attachShareCompanion(view, presentation, navigation, () => Boolean(local.read().keepOpen));
   const notices = new Set<Notification>();

@@ -2,6 +2,14 @@
 .screen-share-status { display: flex; align-items: center; gap: var(--space-2); margin: 0 var(--space-6) var(--space-3); color: var(--text-success); font-size: 12px; }
 .screen-share-status > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .screen-share-status .text-button { flex: none; }
+.text-button.stop-sharing { background: #a82736; border-color: #c63c4b; color: #fff; }
+.text-button.stop-sharing:hover { background: #bf3041; color: #fff; }
+.sharing-dot { display: inline-block; flex: 0 0 7px; width: 7px; height: 7px; border-radius: 50%; background: #f07581; animation: sharing-pulse 1.8s ease-in-out infinite; }
+.sharing-dot[data-muted=true] { background: var(--text-warning); animation: none; }
+.share-preparing { display: flex; align-items: center; gap: 10px; min-height: 40px; margin-bottom: 12px; color: var(--text-body); font-size: var(--text-control-size); }
+.share-preparing .sharing-dot { background: var(--text-link); }
+@keyframes sharing-pulse { 50% { opacity: .35; box-shadow: 0 0 0 4px #f0758118; } }
+@media (prefers-reduced-motion: reduce) { .sharing-dot { animation: none; } }
 .screen-source-search { box-sizing: border-box; width: 100%; min-height: 36px; padding: var(--space-2) var(--space-3); margin-bottom: var(--space-3); font: inherit; font-size: 13px; color: var(--text-body); border: 1px solid var(--border-divider); border-radius: var(--radius-control); background: var(--surface-field); }
 .screen-source-search:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .screen-share-panel { flex: 1; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; overflow-y: auto; border-top: 1px solid var(--border-divider); background: var(--surface-panel); }

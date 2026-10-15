@@ -1,6 +1,6 @@
 .costs-content { padding: 20px 24px; }
 .costs-heading { display: flex; align-items: baseline; justify-content: space-between; }
-.costs-heading h2 { margin: 0; font-size: 15px; font-weight: 500; }
+.costs-heading h2 { margin: 0; font-size: var(--text-body-size); font-weight: 600; }
 .costs-heading > span, .costs-coverage, .costs-empty { color: var(--text-muted); font-size: 12px; }
 .costs-content .inline-notice { margin: 16px 0; }
 .costs-totals { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 24px 0 28px; }

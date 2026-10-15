@@ -4,7 +4,7 @@ Choose a route you can use, then choose the model. Ada's task tools remain its o
 
 ## Connect once
 
-Open **Settings > Connections** to see provider credentials together. You do not need to select each model to find its required key. Environment-based setup is available separately.
+Open **Settings** in the sidebar, then **Connections** to see provider credentials together. You do not need to select each model to find its required key. Environment-based setup is available separately.
 
 The model picker shows enabled routes, available price evidence and reasoning choices. A free route can be unavailable at its provider. An unavailable route does not authorize a silent paid fallback.
 
@@ -47,3 +47,9 @@ Embeddings are optional and separately configured. They can incur calls and memo
 ## When a provider fails
 
 Ada should retain the specific failure, retry only when appropriate, and explain the reason and delay. Interrupted or invalid responses cannot execute tool proposals. Ask Ada to inspect the failed request when the visible error is insufficient.
+
+## Settings layout
+
+Connections, Local models, Memory, General and Sound share the same headings and controls. Boolean options use toggles. Memory search shows its provider and dimensions directly. Short tabs fit their content; longer tabs scroll.
+
+Provider keys have one accessible field with an API key placeholder. A green tick beside **Connected** marks a configured connection. It does not establish that every model route is available.

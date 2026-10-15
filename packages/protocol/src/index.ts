@@ -29,11 +29,11 @@ export type Receipt = {
 export type InputAcceptedEvent = Receipt & { kind: 'input.accepted'; content: string; attachments?: Attachment[]; deleted?: true };
 export type ConversationEvent = InputAcceptedEvent | HandlingEvent | { sequence: number; kind: 'task.changed'; task: Task };
 export type Snapshot = { version: 1; sequence: number; messages: InputAcceptedEvent[]; tasks?: Task[]; handling?: Handling[]; deletedInputs?: string[]; history?: { olderCursor: number | null; pageSize: number; awayFromLatest?: boolean } };
-export type ConversationPageRequest = { limit: number; before?: number; excluded?: string[]; included?: string[] };
+export type ConversationPageRequest = { limit: number; before?: number; excluded?: string[]; included?: string[]; query?: string };
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
 export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number; host?: string };
 export type PendingInput = { command: InputCommand; error?: string };
-export type LocalState = { version: 1; draft: string; draftAttachments?: Attachment[]; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; dismissedTasks?: string[]; reminderNotices?: Record<string, string[]>; reminderDeliveryCursors?: Record<string, number>; insightClientId?: string; shortcut?: string; keepOpen?: boolean; autoHide?: boolean; alertPreferences?: import('./desktop-alerts.ts').AlertPreferences; alertLedger?: Record<string, import('./desktop-alerts.ts').AlertLedger>; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
+export type LocalState = { version: 1; draft: string; draftAttachments?: Attachment[]; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; dismissedTasks?: string[]; reminderNotices?: Record<string, string[]>; reminderDeliveryCursors?: Record<string, number>; insightClientId?: string; shortcut?: string; navigationShortcuts?: import('./navigation.ts').NavigationShortcuts; keepOpen?: boolean; autoHide?: boolean; alertPreferences?: import('./desktop-alerts.ts').AlertPreferences; alertLedger?: Record<string, import('./desktop-alerts.ts').AlertLedger>; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
 export type DesktopState = {
   connection: 'connecting' | 'connected' | 'disconnected';
   connectionEpoch?: number;
@@ -42,6 +42,9 @@ export type DesktopState = {
   error?: string;
 };
 export type DesktopBridge = {
+  shortcut(action: import('./navigation.ts').ShortcutAction): Promise<void>;
+  onShortcutAction(listener: (action: import('./navigation.ts').ShortcutAction) => void): () => void;
+  onWindowSizing(listener: (active: boolean) => void): () => void;
   devices(): Promise<import('./devices.ts').DevicesState>;
   deviceCommand(command: import('./devices.ts').DevicesCommand): Promise<import('./devices.ts').DevicesState | { code: string }>;
   management(): Promise<import('./devices.ts').ManagementState>;
@@ -95,7 +98,7 @@ export type DesktopBridge = {
   stopInput(id: string): Promise<void>;
   conversationContext(): Promise<import('./conversation-context.ts').ConversationContext>;
   conversationProgress(): Promise<import('./conversation-progress.ts').ConversationProgress[]>;
-  dismissedConversation(before?: number): Promise<Snapshot>;
+  dismissedConversation(before?: number, query?: string): Promise<Snapshot>;
   inspectInput(id: string): Promise<InputKnowledge>;
   knowledgeNeighborhood(id: string, revision?: string, after?: number): Promise<KnowledgeNeighborhood>;
   knowledgeGraphSearch(query: string, kind?: string, after?: number): Promise<import('./knowledge.ts').KnowledgeGraphPage>;
@@ -123,10 +126,12 @@ export type DesktopBridge = {
   retryIndex(): Promise<void>;
   dismissInput(id: string): Promise<void>;
   dismissTask(id: string): Promise<void>;
+  dismissAllTasks(): Promise<void>;
   dismissAllInputs(insightIds?: string[]): Promise<void>;
   restoreInput(id: string): Promise<void>;
   restoreTask(id: string): Promise<void>;
   setShortcut(accelerator: string): Promise<void>;
+  setNavigationShortcuts(shortcuts: import('./navigation.ts').NavigationShortcuts): Promise<void>;
   setKeepOpen(value: boolean): Promise<void>;
   setAutoHide(value: boolean): Promise<void>;
   openExternalLink(url: string): Promise<void>;

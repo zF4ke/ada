@@ -10,6 +10,7 @@ export function useScreenSharing(connected: boolean) {
   const [open, setOpen] = useState(false), [sources, setSources] = useState<ScreenSource[]>([]);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>();
   const [share, setShare] = useState<ScreenShare | null>(null), [muted, setMuted] = useState(false);
+  const [lastFrame, setLastFrame] = useState<{ src: string; at: string }>();
   const [query, setQuery] = useState('');
   const active = useRef<{ share: ScreenShare; stream: MediaStream; video: HTMLVideoElement; lifetime: AbortController; history: FrameHistory; sampleCallback?: number } | null>(null);
   const generation = useRef(0), selecting = useRef(false);
@@ -26,7 +27,7 @@ export function useScreenSharing(connected: boolean) {
       current.video.pause(); current.video.srcObject = null; current.video.remove();
     }
     if (stoppedId) void window.ada.stopScreen(stoppedId).catch(() => undefined);
-    setShare(null); setMuted(false); setBusy(false);
+    setShare(null); setLastFrame(undefined); setMuted(false); setBusy(false);
   }
   async function capture(request: FrameRequest) {
     const current = active.current;
@@ -38,11 +39,13 @@ export function useScreenSharing(connected: boolean) {
       const frame = await window.ada.captureScreenFrame(request);
       const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(frame.jpeg), value => value.charCodeAt(0))], { type: 'image/jpeg' }));
       let signature: Uint8Array;
-      try { signature = visualSignature(bitmap); } finally { bitmap.close(); }
+      let preview: string;
+      try { signature = visualSignature(bitmap); preview = `data:image/jpeg;base64,${snapshot(bitmap, frame.presentedAt, 320).frame.jpeg}`; } finally { bitmap.close(); }
       if (track.muted || track.readyState !== 'live') throw new Error('Unavailable');
       if (active.current !== current || lifetime.signal.aborted) return;
       const history = request.includeHistory ? current.history.select(frame, signature) : [];
       await window.ada.sendScreenFrame({ ...frame, requestId: request.id, shareId: request.shareId, ...(history.length ? { history } : {}) });
+      if (active.current === current && !lifetime.signal.aborted) setLastFrame({ src: preview, at: frame.presentedAt });
       if (request.includeHistory && active.current === current) current.history.acknowledge(frame.presentedAt);
     } catch {
       if (active.current === current) await window.ada.sendScreenFrame({ shareId: request.shareId, requestId: request.id, unavailable: true }).catch(() => undefined);
@@ -100,17 +103,19 @@ export function useScreenSharing(connected: boolean) {
     open,
     share,
     muted,
+    lastFrame,
+    toggle: () => { if (share || selecting.current) stop(); else if (open) setOpen(false); else if (connected && !busy) void list(); },
     stop,
     close: () => setOpen(false),
     control: <IconButton ref={trigger} icon="screen" label={share ? `Sharing ${share.name}` : 'Share screen or window'} aria-expanded={open} aria-pressed={Boolean(share)} disabled={!connected || busy} onClick={() => { if (open) setOpen(false); else void list(); }} />,
     panel: <>
-      {share && <div className="screen-share-status" role="status"><Icon name="screen" /><span>{muted ? 'Unavailable' : 'Sharing'} · {share.name}</span><TextButton icon="stop" onClick={() => stop()}>Stop</TextButton></div>}
+      {share && <div className="screen-share-status" role="status"><span className="sharing-dot" aria-hidden="true" /><span>{muted ? 'Unavailable' : 'Sharing'} {share.name}</span><TextButton className="stop-sharing" icon="stop" onClick={() => stop()}>Stop sharing</TextButton></div>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
       <AnimatePresence>{open && <Panel className="screen-share-panel" role="region" aria-label="Choose what to share" onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); if (selecting.current) stop(); setOpen(false); trigger.current?.focus(); } }}>
         <div className="screen-share-content"><div className="screen-share-heading"><h2>Share with Ada</h2><IconButton icon="close" label="Close screen picker" onClick={() => { if (selecting.current) stop(); setOpen(false); trigger.current?.focus(); }} /></div>
           <p>Choose a screen or window. No audio.</p>
           <input className="screen-source-search" aria-label="Find a screen or window" placeholder="Find a window…" value={query} onChange={event => setQuery(event.target.value)} />
-          {busy && <p role="status">{selecting.current ? 'Starting share…' : 'Finding windows…'}</p>}
+          {busy && <div className="share-preparing" role="status"><span className="sharing-dot" aria-hidden="true" />{selecting.current ? 'Preparing screen sharing…' : 'Finding windows…'}</div>}
           <div className="screen-source-grid">{sources.filter(source => source.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(source => <button className="screen-source" key={source.id} disabled={busy} onClick={() => { void select(source); }}>
             <img src={source.thumbnail} alt="" /><span><Icon name={source.kind === 'screen' ? 'screen' : 'window'} />{source.name}</span>
           </button>)}</div>

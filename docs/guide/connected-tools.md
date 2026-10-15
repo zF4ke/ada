@@ -18,7 +18,7 @@ Cancelling an HTTP request cannot undo a remote write. A dropped response is not
 
 ## Open an independent project
 
-Registered projects appear under **Apps > On this PC**. Choose **Open** for the installed executable or **Source folder** for the separate checkout. Missing paths disable their actions. Opening a source folder does not launch the program.
+Registered projects appear under **Apps > On this PC**. Choose **Open** for the installed executable or **Source folder** for the separate checkout. Installed executables supply their own icons. Missing or unreadable icons use Ada's standard app symbol. Missing paths disable their actions. Opening a source folder does not launch the program.
 
 These buttons act on the desktop PC. Ada's host-inventory tool describes projects on the server PC; those can be different machines. Project registration is local and does not travel through knowledge sync.
 

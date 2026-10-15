@@ -4,6 +4,8 @@ import type { NavigationBridge, NavigationState } from '../../../../packages/pro
 import { Icon, type IconName } from './design-system/components.tsx';
 import { panelSpring } from './design-system/disclosure.tsx';
 import './navigation.css';
+import { useNavigationShortcuts } from './use-navigation-shortcuts.ts';
+import { navigationBinding } from '../../../../packages/protocol/src/navigation.ts';
 
 declare global { interface Window { adaNavigation: NavigationBridge } }
 const entries: { id: NavigationState['destination']; label: string; icon: IconName }[] = [
@@ -19,6 +21,7 @@ const entries: { id: NavigationState['destination']; label: string; icon: IconNa
 
 export function NavigationRail() {
   const [state, setState] = useState<NavigationState>({ destination: 'conversation', revision: -1, openTasks: 0 });
+  useNavigationShortcuts(window.adaNavigation.shortcut, state.shortcuts);
   const reduced = useReducedMotion();
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -40,7 +43,7 @@ export function NavigationRail() {
     }
   }}>
     <motion.span className="rail-selection" aria-hidden="true" initial={false} animate={{ y: selected * 50 }} transition={reduced ? { duration: 0 } : panelSpring} />
-    {entries.map(item => <motion.button type="button" key={item.id} title={item.id === 'tasks' && state.openTasks ? `${item.label} · ${state.openTasks} open` : item.label}
+    {entries.map(item => <motion.button type="button" key={item.id} title={`${item.label}${navigationBinding(item.id, state.shortcuts) ? `, ${navigationBinding(item.id, state.shortcuts)}` : ''}${item.id === 'tasks' && state.openTasks ? `, ${state.openTasks} open` : ''}`} aria-keyshortcuts={navigationBinding(item.id, state.shortcuts)?.replace('Ctrl+', 'Control+') ?? undefined}
       aria-label={item.label} aria-description={item.id === 'tasks' && state.openTasks ? `${state.openTasks} open` : undefined} aria-current={state.destination === item.id ? 'page' : undefined}
       whileTap={reduced ? undefined : { scale: .92 }} transition={panelSpring} onClick={() => {
         setError(false); void window.adaNavigation.select(item.id).catch(() => setError(true));

@@ -14,6 +14,8 @@ Open **Tasks** or **Open task thread** in chat to read its full progress. The th
 
 Tool rows show an icon, a readable name and a short command or target. Open a row to read its arguments and output. Closed rows stay compact; opened details get more space. A request and its execution share one visible entry when their recorded call IDs match. Failed attempts and retries remain separate.
 
+Completed calls have no status marker. Running, requested and unsuccessful calls show their status beside the command.
+
 | State | Meaning |
 | --- | --- |
 | Ready or running | Work is queued or executing |
@@ -40,6 +42,8 @@ When Ada asks a question, answer in chat or use the task's answer form. It waits
 Ada must compare the result with your original request and later corrections. A passing command or child task alone is not enough.
 
 The conversation can read findings and give a tailored answer. It can also request linked continuation when a concrete part of the original job remains unfinished. Pending owner messages are reconciled before completion is published.
+
+Delayed task answers arrive at the end of chat with a link to their task. A tailored answer replaces the generic completion summary.
 
 ## Long tasks and context
 

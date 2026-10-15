@@ -92,7 +92,8 @@ internal static partial class AdaScreen
                 } else if (request.target != null && request.target != "foreground") throw new InvalidOperationException("Choose the foreground window, Ada, or a returned window.");
                 Capture(selected, request.includeAccessibility); return 0;
             }
-            Check(request.observation); PerformInput(request, ref dispatched);
+            Check(request.observation);
+            using (var indicator = AdaControlIndicator.Show(request.observation)) PerformInput(request, ref dispatched);
             Console.WriteLine(Json.Serialize(new { accepted = true, effectMayHaveOccurred = dispatched, goalVerified = false })); return 0;
         } catch (Exception error) { Console.WriteLine(Json.Serialize(new { error = error.Message, effectMayHaveOccurred = dispatched, focusMayHaveChanged = focusRequested })); return 1; }
     }

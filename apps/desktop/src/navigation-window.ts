@@ -1,7 +1,7 @@
 import { BrowserWindow, ipcMain, screen } from 'electron';
 import { join } from 'node:path';
 import { attachMaterial } from './material.ts';
-import { destinations, type Destination, type NavigationState } from '../../../packages/protocol/src/navigation.ts';
+import { destinations, shortcutActions, type ShortcutAction, type Destination, type NavigationState, type NavigationShortcuts } from '../../../packages/protocol/src/navigation.ts';
 
 const width = 56, height = 16 + destinations.length * 44 + (destinations.length - 1) * 6, gap = 12;
 const mainUrl = 'ada://app/index.html', railUrl = 'ada://app/index.html?navigation';
@@ -54,6 +54,7 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
     state = { ...state, openTasks };
     if (!rail.isDestroyed()) rail.webContents.send('ada:navigation-change', state);
   };
+  ipcMain.handle('ada:shortcut', (event, action: ShortcutAction) => { guard(event); if (!shortcutActions.includes(action)) throw new Error('Unknown shortcut action.'); if (destinations.includes(action as Destination)) navigate(action as Destination); else { owner.focus(); owner.webContents.send('ada:shortcut-action', action); } });
   ipcMain.handle('ada:navigate', (event, destination: Destination) => { guard(event); navigate(destination); });
   ipcMain.handle('ada:navigation-focus-main', event => { guard(event, true); owner.focus(); });
   owner.on('move', follow); owner.on('moved', fit); owner.on('resize', follow);
@@ -70,5 +71,5 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
   await rail.loadURL(railUrl);
   loaded = true;
   fit();
-  return { rail, navigate, setOpenTasks, setCompact(value: boolean) { compact = value; if (value) conceal(); else reveal(); }, focused: () => !rail.isDestroyed() && rail.isFocused() };
+  return { rail, navigate, setOpenTasks, setShortcuts(shortcuts: NavigationShortcuts) { state = { ...state, shortcuts }; if (!rail.isDestroyed()) rail.webContents.send('ada:navigation-change', state); }, setCompact(value: boolean) { compact = value; if (value) conceal(); else reveal(); }, focused: () => !rail.isDestroyed() && rail.isFocused() };
 }

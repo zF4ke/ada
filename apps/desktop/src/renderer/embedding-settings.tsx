@@ -2,19 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { embeddingCandidate, type ModelConfiguration, type ModelMetadata } from '../../../../packages/protocol/src/models.ts';
 import type { IndexState } from '../../../../packages/protocol/src/retrieval.ts';
 import { Icon, InlineNotice } from './design-system/components.tsx';
-import { Disclosure } from './design-system/disclosure.tsx';
 import { SelectField } from './design-system/select.tsx';
 
-export function EmbeddingSettings({ configuration, metadata, busy, onChange }: {
+export function EmbeddingSettings({ configuration, metadata, busy, visible = true, onChange }: {
   configuration: ModelConfiguration; metadata: ModelMetadata | null; busy: boolean;
+  visible?: boolean;
   onChange(embedding: ModelConfiguration['embedding']): void;
 }) {
   const current = configuration.embedding;
-  const [open, setOpen] = useState(false), [status, setStatus] = useState<IndexState | null>(null), [error, setError] = useState('');
+  const [status, setStatus] = useState<IndexState | null>(null), [error, setError] = useState('');
   const [retrying, setRetrying] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const trigger = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (!open || !current) return;
+    if (!current || !visible) return;
     let active = true, timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = async () => {
       try { const next = await window.ada.indexStatus(); if (active) { setStatus(next); setError(''); } }
@@ -22,7 +22,7 @@ export function EmbeddingSettings({ configuration, metadata, busy, onChange }: {
       if (active) timer = setTimeout(() => { void refresh(); }, 1500);
     };
     void refresh(); return () => { active = false; clearTimeout(timer); };
-  }, [open, current?.generation]);
+  }, [current?.generation, visible]);
   const [dimensions, setDimensions] = useState(current?.dimensions ?? 1536);
   const [provider, setProvider] = useState(current?.providers[0] ?? 'openai');
   const endpoint = metadata?.endpoints.find(endpoint => endpoint.provider === provider);
@@ -44,22 +44,18 @@ export function EmbeddingSettings({ configuration, metadata, busy, onChange }: {
   const changed = current && (dimensions !== current.dimensions || provider !== current.providers[0]);
   const apply = () => onChange({ model: embeddingCandidate, providers: [provider], dimensions,
     generation: current?.model === embeddingCandidate && current.dimensions === dimensions ? current.generation : crypto.randomUUID() });
-  return <Disclosure triggerRef={trigger} className="model-details section-card embedding-settings"
-    title={<span className="section-card-title"><Icon name="spark" />Memory search<small>{current ? 'On' : 'Off'} · Find memories by meaning</small></span>}
-    open={open} onOpenChange={setOpen}>
+  return <section className="embedding-settings" aria-label="Memory search">
+    <h3>Memory search</h3>
+    <label className="setting-toggle"><input ref={trigger} type="checkbox" role="switch" className="ui-switch" checked={Boolean(current)} disabled={busy || !current && (!endpoint || Boolean(metadata?.error))} onChange={() => current ? onChange(null) : apply()} />Find memories by meaning</label>
     <p className="setting-detail">{cost}</p>
     {current && status?.generation === current.generation && <p role="status">{status.running ? 'Indexing' : 'Indexed'} {status.indexed.toLocaleString()} of {status.segments.toLocaleString()} passages.</p>}
     {(error || status?.error) && <InlineNotice tone="danger">{error || status?.error}</InlineNotice>}
-    {failures.length > 0 && <Disclosure className="embedding-problems" title={<span className="nested-setting-title"><Icon name="alert" />{failures.length} indexing {failures.length === 1 ? 'problem' : 'problems'}</span>}>
+    {failures.length > 0 && <section className="embedding-problems" aria-label="Indexing problems"><h4>{failures.length} indexing {failures.length === 1 ? 'problem' : 'problems'}</h4>
       <div className="embedding-problem-list">{failures.map((failure, index) => <p key={index}>{failure.error}</p>)}</div>
       <button className="text-button" disabled={busy || retrying} onClick={event => void retry(event.currentTarget)}>Retry failed requests</button>
       <p>Retries create new requests with separate usage charges.</p>
-    </Disclosure>}
-    <div className="embedding-actions">
-      {current ? <button className="text-button" disabled={busy} onClick={() => onChange(null)}>Turn off</button>
-        : <button className="text-button" disabled={busy || !endpoint || Boolean(metadata?.error)} onClick={apply}>Turn on</button>}
-    </div>
-    <Disclosure className="embedding-advanced" title={<span className="nested-setting-title"><Icon name="grid" />Advanced search settings</span>}>
+    </section>}
+    <section className="embedding-advanced" aria-label="Search configuration"><h4>Search configuration</h4>
       <p className="setting-detail">{embeddingCandidate} via OpenRouter</p>
       <div className="embedding-fields">
         <SelectField label="Provider" icon="connections" value={provider} disabled={busy} onChange={setProvider}
@@ -69,9 +65,9 @@ export function EmbeddingSettings({ configuration, metadata, busy, onChange }: {
       </div>
       {current && dimensions !== current.dimensions && <p>Changing dimensions rebuilds the index.</p>}
       {changed && <button className="text-button" disabled={busy || !endpoint || Boolean(metadata?.error)} onClick={apply}>Apply changes</button>}
-      {current && <Disclosure className="embedding-rebuild" title={<span className="nested-setting-title"><Icon name="refresh" />Rebuild index</span>}><p>Processes all memories again, with new usage charges.</p>
+      {current && <section className="embedding-rebuild"><p className="setting-detail">Rebuilding processes all memories again, with new usage charges.</p>
         <button className="text-button" disabled={busy || !endpoint || Boolean(metadata?.error)} onClick={() => onChange({ ...current, generation: crypto.randomUUID() })}><Icon name="refresh" />Rebuild</button>
-      </Disclosure>}
-    </Disclosure>
-  </Disclosure>;
+      </section>}
+    </section>
+  </section>;
 }

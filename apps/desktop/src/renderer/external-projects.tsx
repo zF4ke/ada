@@ -24,7 +24,7 @@ export function ExternalProjects({ refresh = 0, bridge = window.ada }: { refresh
     {error && <InlineNotice tone="danger">{error}</InlineNotice>}
     {!projects && !error && <p className="toolkit-muted" role="status">Loading project launchers…</p>}
     {projects?.map(project => <article className="external-project" key={project.id}>
-      <div className="external-project-heading"><Icon name="window" /><h4>{project.name}</h4><span>{project.launchStatus === 'available' ? 'Installed' : 'App unavailable'}</span></div>
+      <div className="external-project-heading">{project.icon ? <img className="external-project-icon" src={project.icon} alt="" draggable={false} /> : <Icon name="window" />}<h4>{project.name}</h4><span>{project.launchStatus === 'available' ? 'Installed' : 'App unavailable'}</span></div>
       <p>{project.purpose}</p>
       {project.sourceRoot && <p className="external-project-path" title={project.sourceRoot}>{project.sourceRoot}</p>}
       <div className="external-project-actions"><TextButton icon="arrow" disabled={Boolean(busy) || project.launchStatus !== 'available'} onClick={() => void act(project, 'launch')}>{busy === project.id ? 'Opening…' : `Open ${project.name}`}</TextButton>

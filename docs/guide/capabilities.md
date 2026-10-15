@@ -32,11 +32,13 @@ If sign-in needs you, use **Open browser**, complete the interaction and choose 
 
 ## Screensharing versus computer use
 
-Sharing supplies fresh frames when requested. It does not mean Ada watches continuously, captures audio or has been asked to act.
+Sharing supplies fresh frames when requested. A preparation indicator appears while capture starts. The compact sharing window has a blinking indicator, a red **Stop sharing** button and a preview of the last image sent to Ada. Before the first request it says that no image has been sent.
+
+This preview is not continuous model vision. Sharing captures no audio and does not itself ask Ada to act. [The screen-sharing comparison](../research/screen-sharing-live-video-2026-10-15.md) explains the current choice of on-demand images over persistent live inference.
 
 For requested computer work, Ada can list windows, select a returned identity and capture a fresh observation. Optional accessibility descriptions provide control names and rectangles when the app exposes them.
 
-Native actions include typing, scrolling, shortcuts, pointer movement, dragging, mouse buttons and double-clicks. Each action checks the observed window and consumes its observation. Chords and drags release held input before returning.
+Native actions include typing, scrolling, shortcuts, pointer movement, dragging, mouse buttons and double-clicks. Each action checks the observed window and consumes its observation. Chords and drags release held input before returning. A click-through aqua border appears on the target monitor during native input. It does not take focus, and closes when that action ends.
 
 Windows may refuse focus, protected input or capture. Ada must report that failure. It cannot treat accepted input as proof that the intended UI result happened. See [Verification](validation.md) for the current test limits.
 

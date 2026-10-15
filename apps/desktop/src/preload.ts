@@ -11,6 +11,9 @@ async function invokeRequest<T>(channel: string, ...args: unknown[]): Promise<T>
 }
 
 const bridge: DesktopBridge = {
+  shortcut: action => ipcRenderer.invoke('ada:shortcut', action),
+  onShortcutAction: listener => { const receive = (_event: Electron.IpcRendererEvent, action: import('../../../packages/protocol/src/navigation.ts').ShortcutAction) => listener(action); ipcRenderer.on('ada:shortcut-action', receive); return () => ipcRenderer.removeListener('ada:shortcut-action', receive); },
+  onWindowSizing: listener => { const receive = (_event: Electron.IpcRendererEvent, active: boolean) => listener(active); ipcRenderer.on('ada:window-sizing', receive); return () => ipcRenderer.removeListener('ada:window-sizing', receive); },
   devices: () => ipcRenderer.invoke('ada:devices'),
   deviceCommand: command => ipcRenderer.invoke('ada:device-command', command),
   management: () => ipcRenderer.invoke('ada:management'),
@@ -74,7 +77,7 @@ const bridge: DesktopBridge = {
   stopInput: id => ipcRenderer.invoke('ada:stop-input', id),
   conversationContext: () => ipcRenderer.invoke('ada:conversation-context'),
   conversationProgress: () => ipcRenderer.invoke('ada:conversation-progress'),
-  dismissedConversation: before => ipcRenderer.invoke('ada:dismissed-conversation', before),
+  dismissedConversation: (before, query) => ipcRenderer.invoke('ada:dismissed-conversation', before, query),
   inspectInput: id => ipcRenderer.invoke('ada:inspect-input', id),
   knowledgeNeighborhood: (id, revision, after) => ipcRenderer.invoke('ada:knowledge-neighborhood', id, revision, after),
   knowledgeGraphSearch: (query, kind, after) => ipcRenderer.invoke('ada:knowledge-graph-search', query, kind, after),
@@ -101,10 +104,12 @@ const bridge: DesktopBridge = {
   indexStatus: () => ipcRenderer.invoke('ada:index-status'),
   retryIndex: () => ipcRenderer.invoke('ada:index-retry'),
   dismissInput: id => ipcRenderer.invoke('ada:dismiss-input', id),
+  dismissAllTasks: () => ipcRenderer.invoke('ada:dismiss-all-tasks'),
   dismissTask: id => ipcRenderer.invoke('ada:dismiss-task', id),
   restoreTask: id => ipcRenderer.invoke('ada:restore-task', id),
   dismissAllInputs: insightIds => ipcRenderer.invoke('ada:dismiss-all-inputs', insightIds),
   restoreInput: id => ipcRenderer.invoke('ada:restore-input', id),
+  setNavigationShortcuts: shortcuts => ipcRenderer.invoke('ada:navigation-shortcuts', shortcuts),
   setShortcut: accelerator => ipcRenderer.invoke('ada:set-shortcut', accelerator),
   setKeepOpen: value => ipcRenderer.invoke('ada:keep-open', value),
   setAutoHide: value => ipcRenderer.invoke('ada:auto-hide', value),

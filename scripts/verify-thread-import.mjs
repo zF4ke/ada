@@ -34,12 +34,12 @@ export async function verifyThreadImport({ desktop, page, fixture, audit, waitFo
   fixture.state.empty = false;
   await section.getByRole('button', { name: 'Review conversations', exact: true }).click();
   await section.getByText('1 conversation, more available from the last 30 days.', { exact: true }).waitFor();
-  assert.equal(await section.getByRole('checkbox').count(), 2, 'One range control and one canonical conversation appear');
-  await section.getByRole('group', { name: 'Choose conversations', exact: true }).getByRole('checkbox').first().uncheck();
+  assert.equal(await section.getByRole('switch').count(), 2, 'One range control and one canonical conversation appear');
+  await section.getByRole('group', { name: 'Choose conversations', exact: true }).getByRole('switch').first().uncheck();
   await section.getByRole('button', { name: 'Show more conversations', exact: true }).click();
   await section.getByText('2 conversations from the last 30 days.', { exact: true }).waitFor();
   await section.getByRole('button', { name: 'Import selected (1)', exact: true }).waitFor();
-  assert.equal(await section.getByRole('group', { name: 'Choose conversations', exact: true }).getByRole('checkbox').first().isChecked(), false, 'Later pages preserve an earlier deselection');
+  assert.equal(await section.getByRole('group', { name: 'Choose conversations', exact: true }).getByRole('switch').first().isChecked(), false, 'Later pages preserve an earlier deselection');
   assert.equal(await section.getByRole('group', { name: 'Choose conversations', exact: true }).count(), 1);
   assert.ok(fixture.state.listCalls.some(call => call.provider === 'codex' && call.cursor === 'next-page'), 'Show more requests later metadata pages');
   await geometry(); await screenshot('populated-460'); await audit(page, 'thread-import-populated-460');
@@ -73,9 +73,9 @@ export async function verifyThreadImport({ desktop, page, fixture, audit, waitFo
   await section.getByText('1 conversation from the last 30 days.', { exact: true }).waitFor();
   await section.getByText(/Codex history is unavailable on this PC/).waitFor();
   assert.doesNotMatch(await section.innerText(), /Error invoking remote method|ada:recent-threads/, 'Transport implementation details stay out of the owner-facing warning');
-  assert.equal(await section.getByRole('checkbox').count(), 2, 'One unavailable provider does not hide the other history or range control');
+  assert.equal(await section.getByRole('switch').count(), 2, 'One unavailable provider does not hide the other history or range control');
   await resize(460); await geometry(); await screenshot('failed-provider-460'); await audit(page, 'thread-import-failed-provider-460');
-  await section.getByRole('checkbox', { name: 'Include conversations older than 30 days', exact: true }).check();
+  await section.getByRole('switch', { name: 'Include conversations older than 30 days', exact: true }).check();
   await section.getByRole('textbox', { name: 'Search conversation messages', exact: true }).fill('calendar');
   await section.getByRole('button', { name: 'Search', exact: true }).click();
   await section.getByText(/More messages remain\./).waitFor();

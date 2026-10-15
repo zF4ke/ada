@@ -1,3 +1,4 @@
+import { openModelView } from './model-view-navigation.mjs';
 import assert from 'node:assert/strict';
 
 export async function verifyProviderConnections(page, audit, desktop) {
@@ -14,8 +15,8 @@ export async function verifyProviderConnections(page, audit, desktop) {
   await page.getByRole('button', { name: 'Close environment setup', exact: true }).click();
   const key = openrouter.getByLabel('OpenRouter API key', { exact: true });
   await key.fill('fixture-rejected-key');
-  await page.locator('#model-tab-models').click();
-  await page.locator('#model-tab-settings').click();
+  await openModelView(page, 'models');
+  await openModelView(page, 'settings');
   assert.equal(await key.inputValue(), 'fixture-rejected-key', 'Tabs preserve credential drafts');
   await openrouter.getByRole('button', { name: 'Update key', exact: true }).click();
   await page.getByRole('alert').waitFor();

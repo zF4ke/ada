@@ -8,6 +8,7 @@ import { GoogleCalendarSettings } from './google-calendar-settings.tsx';
 import { RecentThreadSettings } from './recent-thread-settings.tsx';
 import { MediaSettings } from './media-settings.tsx';
 import { Dialog } from './design-system/dialog.tsx';
+import { ConnectionStatus } from './connection-status.tsx';
 
 export function ModelConnections({ state, busy, setState, action }: { state: ModelState; busy: boolean; setState(state: ModelState): void; action(work: () => Promise<void>): Promise<void> }) {
   const [acceptedPolicy, setAcceptedPolicy] = useState('');
@@ -17,13 +18,13 @@ export function ModelConnections({ state, busy, setState, action }: { state: Mod
   return <section className="provider-connections" aria-label="Connections">
     <h3>Connections</h3>
     <section className="provider-connection" aria-label="OpenRouter connection">
-      <div className="provider-heading"><BrandIcon brand="openrouter" compact /><h4>OpenRouter</h4><span>{(connections?.openrouter ?? state.configured) ? 'Connected' : 'Not connected'}</span></div>
+      <div className="provider-heading"><BrandIcon brand="openrouter" compact /><h4>OpenRouter</h4><ConnectionStatus connected={connections?.openrouter ?? state.configured} /></div>
       <ProviderKeyForm provider="OpenRouter" configured={connections?.openrouter ?? state.configured} busy={busy} action={action} save={async key => setState(await window.ada.connectOpenRouter(key))} />
     </section>
     <section className="provider-connection" aria-label="OpenCode connection">
-      <div className="provider-heading"><BrandIcon brand="opencode" compact /><h4>OpenCode</h4><span>{connections?.zen ? 'Connected' : 'Not connected'}</span></div>
+      <div className="provider-heading"><BrandIcon brand="opencode" compact /><h4>OpenCode</h4><ConnectionStatus connected={Boolean(connections?.zen)} /></div>
       <ProviderKeyForm provider="Zen" configured={Boolean(connections?.zen)} busy={busy} allowed={accepted} action={action} save={async key => setState(await window.ada.connectZen(key, state.zenPolicy!.revision))}>
-        <label className="data-use"><input type="checkbox" checked={accepted} disabled={busy || !state.zenPolicy} onChange={event => {
+        <label className="data-use"><input type="checkbox" role="switch" className="ui-switch" checked={accepted} disabled={busy || !state.zenPolicy} onChange={event => {
           const revision = event.target.checked ? state.zenPolicy!.revision : '';
           if (connections?.zen) void action(async () => { setState(await window.ada.configureModels({ ...state.configuration, zenPolicy: revision || undefined })); setAcceptedPolicy(''); });
           else setAcceptedPolicy(revision);
@@ -33,7 +34,7 @@ export function ModelConnections({ state, busy, setState, action }: { state: Mod
       {state.configuration.zenCharge && <InlineNotice tone="danger">Zen reported a ${state.configuration.zenCharge.cost} charge. Requests are paused.<button className="text-button" disabled={busy} onClick={() => void action(async () => setState(await window.ada.reviewZenCharge()))}>Resume after billing review</button></InlineNotice>}
     </section>
     <section className="provider-connection" aria-label="Codex connection">
-      <div className="provider-heading"><BrandIcon brand="openai" compact /><h4>Codex</h4><span>{connections?.codex ? 'Connected' : 'Not connected'}</span></div>
+      <div className="provider-heading"><BrandIcon brand="openai" compact /><h4>Codex</h4><ConnectionStatus connected={Boolean(connections?.codex)} /></div>
       <p className="setting-detail">Sign in through Codex on the Ada server PC.</p>
       {state.codex?.error && <InlineNotice tone="warning">{state.codex.error}</InlineNotice>}
       {state.codex?.usedPercent != null && <p className="setting-detail">{state.codex.usedPercent}% of current allowance used</p>}

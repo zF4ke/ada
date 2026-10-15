@@ -1,4 +1,5 @@
 import type { BrowserWindow, Rectangle } from 'electron';
+import { windowSizing } from './window-sizing.ts';
 
 const motion = { stiffness: 420, damping: 38, maximumStepSeconds: .032, positionTolerance: .5, velocityTolerance: 2 } as const;
 const axes = ['x', 'y', 'width', 'height'] as const;
@@ -10,7 +11,7 @@ export function windowBoundsMotion(view: BrowserWindow, frameInterval: () => num
   let timer: ReturnType<typeof setTimeout> | undefined, lastFrame = 0;
   let active = false;
   let completed: (() => void) | undefined;
-  const stop = () => { clearTimeout(timer); timer = undefined; completed = undefined; active = false; };
+  const stop = () => { clearTimeout(timer); timer = undefined; completed = undefined; active = false; windowSizing(view, false); };
   const apply = () => view.setBounds({ x: Math.round(position.x), y: Math.round(position.y), width: Math.round(position.width), height: Math.round(position.height) });
   const finish = () => {
     if (!active) return;
@@ -30,6 +31,6 @@ export function windowBoundsMotion(view: BrowserWindow, frameInterval: () => num
   return { stop, finish, move(bounds: Rectangle, reducedMotion: boolean, done?: () => void) {
     target = { ...bounds }; completed = done; active = true;
     if (reducedMotion || !view.isVisible()) { finish(); return; }
-    if (!timer) { position = view.getBounds(); velocity = { x: 0, y: 0, width: 0, height: 0 }; lastFrame = performance.now(); timer = setTimeout(step, 0); }
+    if (!timer) { windowSizing(view, true); position = view.getBounds(); velocity = { x: 0, y: 0, width: 0, height: 0 }; lastFrame = performance.now(); timer = setTimeout(step, 0); }
   } };
 }

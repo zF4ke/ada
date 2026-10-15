@@ -11,6 +11,33 @@ import { LocalStateStore } from '../apps/desktop/src/local-state.ts';
 import type { ConversationEvent } from '../packages/protocol/src/index.ts';
 import { ConversationStore } from '../apps/server/src/store.ts';
 import { mergeConversationPage, mergeEvent, type InputAcceptedEvent, type Snapshot } from '../packages/protocol/src/index.ts';
+import { parseModelRequest } from '../apps/server/src/models/request.ts';
+
+test('dismissed search finds older input and reply text with bounded matching pages', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada dismissed search ')), store = new ConversationStore(join(directory, 'ada.sqlite'));
+  try {
+    const ids: string[] = [];
+    for (let index = 0; index < 105; index++) {
+      const commandId = randomUUID(); ids.push(commandId);
+      const content = index === 0 ? 'The old Minecraft screenshot' : `Unrelated message ${index}`;
+      store.accept({ version: 1, conversationId: 'main', commandId, content });
+      {
+        const request = parseModelRequest({ id: randomUUID(), model: 'fixture', messages: [{ role: 'user', content }], tools: [] });
+        store.interpretation.prepare(commandId, request);
+        store.interpretation.commit(commandId, request.id, index === 1 ? [{ kind: 'reply', text: 'Your Minecraft image is ready.', span: { start: 0, end: content.length, quote: content } }] : []);
+      }
+    }
+    assert.equal(store.snapshot({ limit: 100, included: ids }).messages.some(message => message.commandId === ids[0]), false);
+    const result = store.snapshot({ limit: 1, included: ids, query: 'MINECRAFT' });
+    assert.equal(result.messages[0]?.commandId, ids[1]);
+    assert.ok(result.history?.olderCursor);
+    assert.equal(store.snapshot({ limit: 1, included: ids, query: 'Minecraft', before: result.history!.olderCursor! }).messages[0]?.commandId, ids[0]);
+    assert.equal(store.snapshot({ limit: 100, included: [ids[0]!], query: 'Minecraft' }).messages.length, 1);
+    assert.equal(store.snapshot({ limit: 100, included: [], query: 'Minecraft' }).messages.length, 0);
+    assert.equal(store.snapshot({ limit: 100, included: ids, query: '%' }).messages.length, 0, 'Search treats SQL wildcard characters literally.');
+    assert.throws(() => store.snapshot({ limit: 100, query: 'x'.repeat(501) }), /Invalid conversation page/);
+  } finally { store.close(); await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+});
 
 test('live replies survive deferred page responses and a failed latest request preserves history mode', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada history races '));

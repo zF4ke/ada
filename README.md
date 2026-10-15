@@ -24,14 +24,15 @@ Setup needs no administrator rights and preserves retained data during updates. 
 
 ## What you can do
 
-- **Talk and save notes.** Keep original messages, corrections and useful memory.
-- **Ask for work.** Follow a full-window task thread, inspect tool results, stop execution and read delivered Markdown in chat.
+- **Talk and save notes.** Keep original messages, search dismissed history and restore useful exchanges.
+- **Ask for work.** Follow compact tool activity with visible commands, open full results, stop execution and read delivered Markdown in chat.
 - **Bring earlier work along.** Search T3 Code and Codex history, then import the conversations that matter.
 - **Use real tools.** Work with files, browser sessions, desktop applications and generated documents.
 - **Explore answers.** Adjust native calculators, charts and comparisons directly in a reply.
 - **Connect more tools.** Enable MCP servers, keep JavaScript state during a task, and open independent projects from Apps.
 - **Work with images and audio.** Configure a media API account for image creation, editing, transcription and generated speech.
 - **Choose your models.** Use supported subscriptions, API routes or a model you loaded locally.
+- **Make it fit.** Configure keyboard shortcuts, expand the window and choose sound, notification and auto-hide settings.
 - **Improve Ada.** Evaluate source changes and verify the adopted runtime.
 
 Skills and specialized tools load when needed. Long tasks retain recoverable context instead of appending everything to every call.

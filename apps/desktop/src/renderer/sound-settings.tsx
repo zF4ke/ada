@@ -28,13 +28,13 @@ export function SoundSettings() {
   const disabled = busy || !saved;
   const options = [{ value: 'chime', label: 'Chime' }, { value: 'pulse', label: 'Pulse' }, { value: 'none', label: 'No sound' }];
   return <section className="sound-settings" aria-label="Sound and notifications">
-    <h3>Sound and notifications</h3>
-    <label><input type="checkbox" checked={preferences.muted} disabled={disabled} onChange={event => setPreferences({ ...preferences, muted: event.target.checked })} />Mute alert sounds</label>
-    <label>Volume, {preferences.volume}%<input aria-label="Alert volume" type="range" min="0" max="100" value={preferences.volume} disabled={disabled} onChange={event => setPreferences({ ...preferences, volume: Number(event.target.value) })} /></label>
+    <h3>Sound</h3>
+    <label><input type="checkbox" role="switch" className="ui-switch" checked={preferences.muted} disabled={disabled} onChange={event => setPreferences({ ...preferences, muted: event.target.checked })} />Mute alert sounds</label>
+    <label>Volume<input aria-label="Alert volume" type="range" min="0" max="100" value={preferences.volume} disabled={disabled} onChange={event => setPreferences({ ...preferences, volume: Number(event.target.value) })} /><output>{preferences.volume}%</output></label>
     {(['tasks', 'messages'] as const).map(kind => { const field = kind === 'tasks' ? 'taskSound' : 'messageSound'; const label = kind === 'tasks' ? 'Task completion' : 'Ada messages'; return <div className="sound-setting" key={kind}>
-      <label><input type="checkbox" checked={preferences[kind]} disabled={disabled} onChange={event => setPreferences({ ...preferences, [kind]: event.target.checked })} />{label} notifications</label>
-      <SelectField label={`${label} sound`} value={preferences[field]} options={options} disabled={disabled} onChange={sound => setPreferences({ ...preferences, [field]: sound as AlertSound })} />
-      <button className="text-button" disabled={disabled || preferences.muted || preferences.volume === 0 || preferences[field] === 'none'} onClick={() => { void playAlertSound(preferences[field], preferences.volume).catch(() => setError('Sound could not play. Check your audio output.')); }}>Preview {label.toLowerCase()} sound</button>
+      <label><input type="checkbox" role="switch" className="ui-switch" checked={preferences[kind]} disabled={disabled} onChange={event => setPreferences({ ...preferences, [kind]: event.target.checked })} />{label} notifications</label>
+      <div className="sound-options"><SelectField hideLabel label={`${label} sound`} value={preferences[field]} options={options} disabled={disabled} onChange={sound => setPreferences({ ...preferences, [field]: sound as AlertSound })} />
+      <button className="text-button" aria-label={`Preview ${label.toLowerCase()} sound`} disabled={disabled || preferences.muted || preferences.volume === 0 || preferences[field] === 'none'} onClick={() => { void playAlertSound(preferences[field], preferences.volume).catch(() => setError('Sound could not play. Check your audio output.')); }}>Preview</button></div>
     </div>; })}
     <p className="setting-detail">Notification switches do not mute sounds. Unread alerts appear in the window title.</p>
     <button className="text-button" disabled={disabled || JSON.stringify(saved) === JSON.stringify(preferences)} onClick={() => void save()}>Save sound settings</button>

@@ -4,6 +4,7 @@ export type ExternalProjectDefinition = {
   capabilities: string[]; documentation: string[];
 };
 export type ExternalProject = ExternalProjectDefinition & {
+  icon?: string;
   kind: 'external-project'; host: string;
   sourceStatus: 'available' | 'missing'; launchStatus: 'available' | 'missing';
 };

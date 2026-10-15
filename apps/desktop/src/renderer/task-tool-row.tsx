@@ -13,7 +13,7 @@ export function TaskToolRow({ taskId, attemptId, name, preview, outcome, call, a
       aria-label={`${presentation.label}${preview ? `: ${preview}` : ''}. ${status}`} onClick={() => setOpen(value => !value)}>
       <Icon name={presentation.icon} /><span className="task-tool-label">{presentation.label}</span>
       {preview && <code className="task-tool-preview" title={preview}>{preview}</code>}
-      <span className="task-tool-status" title={status}>{outcome === 'succeeded' ? <Icon name="check" /> : outcome === 'pending' ? <><Icon name="clock" /><span>{status}</span></> : outcome === 'proposed' ? <span>{status}</span> : <><Icon name="alert" /><span>{status}</span></>}</span>
+      {outcome !== 'succeeded' && <span className="task-tool-status" title={status}>{outcome === 'pending' ? <><Icon name="clock" /><span>{status}</span></> : outcome === 'proposed' ? <span>{status}</span> : <><Icon name="alert" /><span>{status}</span></>}</span>}
       <time dateTime={at}>{new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
     </button>
     {open && <div id={details} className="task-tool-details"><TaskThreadEvidence taskId={taskId} attemptId={attemptId} call={call} /></div>}

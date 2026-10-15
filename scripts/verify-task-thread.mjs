@@ -72,6 +72,7 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
   await audit(page, 'task-thread');
   const reader = dialog.locator('.task-thread-reader');
   assert.equal(await reader.locator('.task-thread-evidence').count(), 0, 'Closed rows do not mount or retrieve full evidence.');
+  assert.equal(await reader.locator('.task-thread-tool[data-outcome="succeeded"] .task-tool-status').count(), 0, 'Completed tools have no visual status marker.');
   assert.equal(await dialog.getByRole('button', { name: 'Tool calls', exact: true }).count(), 0);
   assert.equal(await dialog.getByRole('button', { name: 'Tool details', exact: true }).count(), 0);
   assert.ok(await reader.locator('.task-tool-preview', { hasText: 'rg source' }).count() > 0, 'Commands are visible before opening details.');
@@ -136,7 +137,7 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
   await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
   const trigger = page.locator('.task-row > .disclosure > .disclosure-trigger').first();
   if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
-  await page.getByText(completedTask.continuation.result.summary, { exact: true }).waitFor();
+  await detail.getByText(completedTask.continuation.result.summary, { exact: true }).waitFor();
   const completedSpacing = await detail.evaluate(element => {
     const children = [...element.children].filter(child => child.getBoundingClientRect().height > 0);
     return children.slice(1).map((child, index) => child.getBoundingClientRect().top - children[index].getBoundingClientRect().bottom);

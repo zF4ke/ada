@@ -1,3 +1,4 @@
+import { openModelView } from './model-view-navigation.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { verifyLocalModelDiscovery } from './verify-local-model-discovery.mjs';
@@ -23,7 +24,7 @@ export async function verifyModelPicker({ desktop, page, audit, waitForStableVie
   const unknown = page.locator('.model-option').filter({ has: page.locator('.model-price-combined', { hasText: 'Not published' }) }).first();
   assert.ok(await unknown.count(), 'A model with unknown pricing is not labeled unavailable');
   await mkdir('tmp/desktop', { recursive: true });
-  await page.locator('#model-tab-settings').click();
+  await openModelView(page, 'settings');
   await page.waitForFunction(() => {
     const content = document.querySelector('.model-panel-content'), body = document.querySelector('.model-panel-scroll');
     return body.clientHeight <= content.scrollHeight + 2;
@@ -36,7 +37,7 @@ export async function verifyModelPicker({ desktop, page, audit, waitForStableVie
   assert.ok(settingsFit.bodyHeight <= settingsFit.contentHeight + 2, 'Settings scroll their real content without an empty footer');
   await verifyProviderConnections(page, audit, desktop);
   await page.screenshot({ path: 'tmp/desktop/model-picker-native-settings-fit.png' });
-  await page.locator('#model-tab-models').click();
+  await openModelView(page, 'models');
   for (const width of [720, 380, 320]) {
     await desktop.evaluate(({ BrowserWindow }, width) => {
       const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
@@ -57,28 +58,20 @@ export async function verifyModelPicker({ desktop, page, audit, waitForStableVie
   }
   await page.locator('.model-panel-scroll').evaluate(body => { body.scrollTop = 180; });
   const position = await page.locator('.model-panel-scroll').evaluate(body => body.scrollTop);
-  const frames = await page.evaluate(async () => {
-    document.querySelector('#model-tab-settings').click();
-    const frames = [];
-    for (let index = 0; index < 24; index++) {
-      await new Promise(requestAnimationFrame);
-      frames.push({ opacity: Number(getComputedStyle(document.querySelector('#model-panel-settings')).opacity),
-        selection: document.querySelector('.model-tab-selection').getBoundingClientRect().left });
-    }
-    return frames;
-  });
-  assert.ok(frames.some(frame => frame.opacity > 0 && frame.opacity < 1), 'Tab content visibly enters');
-  assert.ok(Math.max(...frames.map(frame => frame.selection)) - Math.min(...frames.map(frame => frame.selection)) > 1, 'Tab selection moves between controls');
-  await page.locator('#model-tab-settings').focus();
-  await page.keyboard.press('ArrowLeft');
-  assert.equal(await page.locator('#model-tab-models').evaluate(tab => document.activeElement === tab), true);
-  assert.equal(await page.locator('.model-panel-scroll').evaluate(body => body.scrollTop), position, 'Tab scroll is restored');
+  await openModelView(page, 'settings');
+  await page.getByRole('tab', { name: 'Connections', exact: true }).focus();
+  await page.keyboard.press('End');
+  assert.equal(await page.getByRole('tab', { name: 'Sound', exact: true }).evaluate(tab => document.activeElement === tab), true);
+  await page.keyboard.press('Home');
+  assert.equal(await page.getByRole('tab', { name: 'Connections', exact: true }).evaluate(tab => document.activeElement === tab), true);
+  await openModelView(page, 'models');
+  assert.equal(await page.locator('.model-panel-scroll').evaluate(body => body.scrollTop), position, 'Returning to Models restores its scroll.');
   await page.locator('.model-trigger').click();
   await page.locator('.model-panel').waitFor({ state: 'detached' });
   await page.locator('.model-trigger').click();
   assert.equal(await page.locator('.model-panel-scroll').evaluate(body => body.scrollTop), position, 'Closing preserves scroll');
   await page.getByRole('radio', { name: /Local model/ }).click();
-  await page.locator('#model-tab-settings').click();
+  await openModelView(page, 'settings');
   await page.getByLabel('Model ID', { exact: true }).fill('draft-local-model');
   await page.getByRole('radio', { name: 'Qwen 3.5 recommended', exact: true }).check();
   assert.equal(await page.getByRole('button', { name: 'Context and images', exact: true }).count(), 0, 'Context settings are direct controls rather than another disclosure');
@@ -99,9 +92,9 @@ export async function verifyModelPicker({ desktop, page, audit, waitForStableVie
   assert.equal(await page.getByLabel('Loaded context tokens', { exact: true }).inputValue(), '32768', 'A different server does not inherit model limits');
   await page.getByLabel('Server URL', { exact: true }).fill(`${serverUrl.replace(/\/$/, '')}/`);
   assert.equal(await page.getByLabel('Loaded context tokens', { exact: true }).inputValue(), '40960', 'Normalized endpoints restore their model draft');
-  await page.locator('#model-tab-settings').click();
-  await page.locator('#model-tab-models').click();
-  await page.locator('#model-tab-settings').click();
+  await openModelView(page, 'settings');
+  await openModelView(page, 'models');
+  await openModelView(page, 'settings');
   assert.equal(await page.getByLabel('Model ID', { exact: true }).inputValue(), 'draft-local-model', 'Tabs preserve local drafts');
   assert.equal(await page.getByRole('radio', { name: 'Qwen 3.5 recommended', exact: true }).isChecked(), true, 'Tabs preserve generation drafts');
   await page.getByRole('button', { name: 'Use model', exact: true }).click();
@@ -126,16 +119,18 @@ export async function verifyModelPicker({ desktop, page, audit, waitForStableVie
     await window.ada.configureModels({ ...configuration, local: { ...configuration.local, model: 'external-local-model' } });
   });
   await page.locator('.model-trigger').click();
+  await openModelView(page, 'settings');
+  await page.getByRole('tab', { name: 'Local models', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.local-model-form input[autocomplete="off"]')?.value === 'external-local-model');
   assert.equal(await page.getByLabel('Model ID', { exact: true }).inputValue(), 'external-local-model', 'Opening the picker refreshes external configuration changes');
   await verifyLocalModelDiscovery(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.locator('#model-tab-settings').click();
+  await openModelView(page, 'settings');
   await page.waitForFunction(() => getComputedStyle(document.querySelector('#model-panel-settings')).opacity === '1');
   assert.equal(await page.locator('#model-panel-settings').evaluate(panel => getComputedStyle(panel).transform), 'none');
   await audit(page, 'model-picker-settings');
-  await page.locator('#model-tab-settings').click();
+  await openModelView(page, 'settings');
   await audit(page, 'model-picker-local-draft');
   await page.screenshot({ path: 'tmp/desktop/model-picker-native-local.png' });
-  console.log('Native picker widths, fixed header, tab motion, keyboard, scroll restoration, per-model drafts, restored settings and reduced motion passed.');
+  console.log('Native picker widths, fixed header, sidebar and category keyboard navigation, scroll restoration, per-model drafts, restored settings and reduced motion passed.');
 }

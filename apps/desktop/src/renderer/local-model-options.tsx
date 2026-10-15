@@ -18,7 +18,7 @@ export function LocalModelOptions({ configuration, loadedContext, busy, change }
         <label>Maximum output tokens<input type="number" min={localModelLimits.minOutput} max={configuration.contextLength - 1} value={configuration.maxOutputTokens} disabled={busy} onChange={event => change({ maxOutputTokens: Number(event.target.value) })} /></label></div>
       <p className="setting-detail">{loadedContext ? 'Read from the loaded runtime. Reload the model there to change context.' : 'Match the context loaded in your runtime. More context uses more GPU memory.'}</p>
       {configuration.maxOutputTokens >= configuration.contextLength && <InlineNotice tone="warning">Lower maximum output tokens below {configuration.contextLength.toLocaleString()} to fit the loaded context.</InlineNotice>}
-      <label className="local-image-option"><input type="checkbox" checked={configuration.images} disabled={busy} onChange={event => change({ images: event.target.checked })} />This model accepts images</label>
+      <label className="local-image-option"><input type="checkbox" role="switch" className="ui-switch" checked={configuration.images} disabled={busy} onChange={event => change({ images: event.target.checked })} />This model accepts images</label>
     </div>
   </>;
 }

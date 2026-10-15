@@ -6,8 +6,9 @@ import { IconButton, InlineNotice, TextButton } from './design-system/components
 import './share-companion.css';
 import { InteractiveView } from './interactive-view.tsx';
 
-export function ShareCompanion({ share, muted, snapshot, outbox = [], draft, attachments, submitting, error, onDraft, onSubmit, stop }: {
+export function ShareCompanion({ share, muted, lastFrame, snapshot, outbox = [], draft, attachments, submitting, error, onDraft, onSubmit, stop }: {
   share: ScreenShare; muted: boolean; snapshot?: Snapshot; outbox?: PendingInput[]; draft: string; submitting: boolean; error?: string;
+  lastFrame?: { src: string; at: string };
   attachments: ReturnType<typeof useAttachments>;
   onDraft(text: string): void; onSubmit(): void; stop(): void;
 }) {
@@ -21,10 +22,11 @@ export function ShareCompanion({ share, muted, snapshot, outbox = [], draft, att
   return <main className="share-companion" data-file-drag={attachments.dragging} {...attachments.drop}>
     <div className="drag-strip" aria-hidden="true" />
     <header className="share-companion-header">
-      <span className="share-companion-title">Ada</span>
-      <TextButton onClick={stop}>Stop sharing</TextButton>
+      <span className="share-companion-title"><span className="sharing-dot" data-muted={muted} aria-hidden="true" />{muted ? 'Sharing unavailable' : 'Sharing with Ada'}</span>
+      <TextButton className="stop-sharing" onClick={stop}>Stop sharing</TextButton>
     </header>
     <p className="share-companion-source" title={share.name}>{share.name}</p>
+    <div className="share-last-frame" role="status">{lastFrame ? <><img src={lastFrame.src} alt="Last image sent to Ada" draggable={false} /><span>Last image sent<time dateTime={lastFrame.at}>{new Date(lastFrame.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time></span></> : <span>Ready. No image sent yet.</span>}</div>
     <div className="share-companion-replies" ref={scroll} aria-label="Conversation" aria-live="polite">
       {taskText && <p className="share-companion-task">{taskText}</p>}
       {recent.map(message => {

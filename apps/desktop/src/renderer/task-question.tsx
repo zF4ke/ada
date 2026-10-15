@@ -28,7 +28,7 @@ export function TaskQuestion({ task, controls }: { task: Task; controls?: LocalS
         {question.mode !== 'text' && <>
           <p className="question-hint">{question.mode === 'multiple' ? 'Choose any that apply, or write your own answer.' : 'Choose one, or write your own answer.'}</p>
           <div className="question-options">{question.options.map(option => <label key={option.label} className="question-option" data-selected={selected.includes(option.label)}>
-            <input type={question.mode === 'single' ? 'radio' : 'checkbox'} name={`${id}-choice`} value={option.label} checked={selected.includes(option.label)} onChange={event => {
+            <input role={question.mode === 'multiple' ? 'switch' : undefined} className={question.mode === 'multiple' ? 'ui-switch' : undefined} type={question.mode === 'single' ? 'radio' : 'checkbox'} name={`${id}-choice`} value={option.label} checked={selected.includes(option.label)} onChange={event => {
               setSelected(question.mode === 'single' ? [option.label] : event.target.checked ? [...selected, option.label] : selected.filter(value => value !== option.label));
             }} />
             <span>{option.label}{option.description && <small>{option.description}</small>}</span>

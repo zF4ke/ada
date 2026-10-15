@@ -1,3 +1,4 @@
+import { parseNavigationShortcuts } from '../../../packages/protocol/src/navigation.ts';
 import { parseAlertPreferences } from '../../../packages/protocol/src/desktop-alerts.ts';
 import { mkdir, open, readFile, rename } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -42,6 +43,7 @@ export class LocalStateStore {
     if (value.shortcut !== undefined && (typeof value.shortcut !== 'string' || value.shortcut.length > 80)) throw new Error('The saved shortcut could not be read.');
     if (value.keepOpen !== undefined && typeof value.keepOpen !== 'boolean') throw new Error('The saved window setting could not be read.');
     if (value.autoHide !== undefined && typeof value.autoHide !== 'boolean') throw new Error('The saved auto-hide setting could not be read.');
+    if (value.navigationShortcuts !== undefined) parseNavigationShortcuts(value.navigationShortcuts);
     if (value.alertPreferences !== undefined) parseAlertPreferences(value.alertPreferences);
     if (value.alertLedger !== undefined && (!value.alertLedger || typeof value.alertLedger !== 'object' || Array.isArray(value.alertLedger) || Object.entries(value.alertLedger).some(([host, ledger]) => host.length > 300 || !ledger || !Number.isSafeInteger(ledger.cursor) || ledger.cursor < 0 || !Number.isSafeInteger(ledger.unread) || ledger.unread < 0 || !Array.isArray(ledger.claims) || ledger.claims.some(id => typeof id !== 'string' || id.length > 200)))) throw new Error('The saved alert state could not be read.');
     this.value = value;

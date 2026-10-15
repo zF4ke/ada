@@ -32,7 +32,7 @@ const server = createServer(async (request, response) => {
       const event = { kind: 'input.accepted', commandId: value.commandId, content: value.content, sequence: messages.length + 1, receivedAt: new Date().toISOString(), handling: 'pending' };
       messages.push(event); return answer(event);
     }
-    if (url.pathname === '/v1/screen/start') { starts++; return answer(screens.start(value)); }
+    if (url.pathname === '/v1/screen/start') { starts++; await new Promise(resolve => setTimeout(resolve, 500)); return answer(screens.start(value)); }
     if (url.pathname === '/v1/screen/stop') { screens.stop(value.id); return answer({}); }
     if (url.pathname === '/v1/screen/frame') { screens.deliver(value); frames++; return answer({}); }
     if (url.pathname === '/v1/screen/fail') { screens.fail(value.id, value.requestId); return answer({}); }
@@ -41,10 +41,12 @@ const server = createServer(async (request, response) => {
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 await writeFile(join(directory, 'connection.json'), JSON.stringify({ version: 1, instanceId, token, port: server.address().port, pid: process.pid }));
-const env = { ...process.env, ADA_DATA_DIR: directory }; delete env.ELECTRON_RUN_AS_NODE; delete env.OPENROUTER_API_KEY;
+await mkdir(join(directory, 'desktop'), { recursive: true });
+await writeFile(join(directory, 'desktop/input.json'), JSON.stringify({ version: 1, draft: '', outbox: [], shortcut: 'Control+Alt+Shift+F10' }));
+const env = { ...process.env, ADA_DATA_DIR: directory, ...(process.env.ADA_DESKTOP_ENTRY ? { ADA_NODE_PATH: process.execPath } : {}) }; delete env.ELECTRON_RUN_AS_NODE; delete env.OPENROUTER_API_KEY;
 let desktop;
 try {
-  desktop = await electron.launch({ executablePath: resolve(process.env.ADA_PACKAGE_DIR ?? 'release/Ada-screen-sharing', 'Ada.exe'), env });
+  desktop = await electron.launch(process.env.ADA_DESKTOP_ENTRY ? { executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve(process.env.ADA_DESKTOP_ENTRY)], env } : { executablePath: resolve(process.env.ADA_PACKAGE_DIR ?? 'release/Ada-screen-sharing', 'Ada.exe'), env });
   await desktop.firstWindow();
   let page;
   for (let index = 0; index < 100; index++) { page = desktop.windows().find(page => page.url() === 'ada://app/index.html'); if (page) break; await new Promise(resolve => setTimeout(resolve, 50)); }
@@ -65,6 +67,8 @@ try {
   assert.equal(await page.locator('.composer').evaluate(element => Math.round(element.getBoundingClientRect().top)), 0, 'Focusing the picker during expansion preserves the composer position');
   await mkdir('tmp/desktop', { recursive: true });
   await page.getByRole('button', { name: 'Ada capture fixture', exact: true }).click();
+  await page.getByText('Preparing screen sharing…', { exact: true }).waitFor();
+  await page.screenshot({ path: 'tmp/desktop/screen-sharing-preparing.png' });
   await page.locator('.share-companion').waitFor();
   await page.waitForTimeout(350);
   const compact = await desktop.evaluate(({ BrowserWindow }) => {
@@ -79,6 +83,10 @@ try {
   assert.equal(await page.evaluate(() => document.querySelector('video').srcObject.getAudioTracks().length), 0);
   const first = await screens.observe(new AbortController().signal);
   assert.equal(first.share.name, 'Ada capture fixture'); assert.ok(first.frame.width > 0);
+  await page.getByRole('img', { name: 'Last image sent to Ada' }).waitFor();
+  assert.equal(await page.locator('.sharing-dot').count(), 1);
+  const stopStyle = await page.getByRole('button', { name: 'Stop sharing', exact: true }).evaluate(button => ({ background: getComputedStyle(button).backgroundColor, color: getComputedStyle(button).color }));
+  assert.deepEqual(stopStyle, { background: 'rgb(168, 39, 54)', color: 'rgb(255, 255, 255)' });
   assert.equal(await page.locator('.share-companion-status').count(), 0, 'The panel has no persistent status footer');
   await page.getByRole('textbox', { name: 'Message Ada' }).fill('Can you see this message?');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();

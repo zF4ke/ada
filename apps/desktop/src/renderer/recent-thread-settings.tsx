@@ -80,7 +80,7 @@ export function RecentThreadSettings() {
       <input aria-label="Search conversation messages" placeholder="Search a topic in saved messages" value={query} disabled={busy} maxLength={256} onChange={event => { setQuery(event.target.value); reset(); }} />
       <TextButton type="submit" icon={query.trim() ? 'search' : 'history'} disabled={busy}>{query.trim() ? 'Search' : 'Review conversations'}</TextButton>
     </form>
-    <label className="thread-history-range"><input type="checkbox" checked={allHistory} disabled={busy} onChange={event => { setAllHistory(event.target.checked); reset(); }} />Include conversations older than 30 days</label>
+    <label className="thread-history-range"><input type="checkbox" role="switch" className="ui-switch" checked={allHistory} disabled={busy} onChange={event => { setAllHistory(event.target.checked); reset(); }} />Include conversations older than 30 days</label>
     {threads && <div className="thread-import-actions">
       <TextButton disabled={busy || !selected.length} onClick={() => void ingest()}>Import selected{selected.length ? ` (${selected.length})` : ''}</TextButton>
       <TextButton disabled={busy || !threads.length} onClick={() => setSelected(threads.map(identity))}>Select shown</TextButton>
@@ -88,7 +88,7 @@ export function RecentThreadSettings() {
       {importing && <TextButton onClick={() => { cancel.current = true; }}>Stop import</TextButton>}
     </div>}
     {threads && threads.length > 0 && <div className="recent-thread-list" role="group" aria-label="Choose conversations">{threads.map(thread => <div className="recent-thread-row" key={identity(thread)}>
-      <label><input type="checkbox" checked={selected.includes(identity(thread))} disabled={busy} onChange={event => setSelected(values => event.target.checked ? [...values, identity(thread)] : values.filter(value => value !== identity(thread)))} />
+      <label><input type="checkbox" role="switch" className="ui-switch" checked={selected.includes(identity(thread))} disabled={busy} onChange={event => setSelected(values => event.target.checked ? [...values, identity(thread)] : values.filter(value => value !== identity(thread)))} />
         <span><span className="recent-thread-title">{thread.title}</span><small>{providerName(thread)}{thread.project ? ` in ${thread.project.split(/[\\/]/).filter(Boolean).at(-1)}` : ''}{thread.archived ? ', archived' : ''}</small>
           {excerpts[identity(thread)] && <span className="thread-history-excerpt">{excerpts[identity(thread)]}</span>}</span></label>
       <TextButton disabled={busy} onClick={() => void inspect(thread)}>Preview</TextButton>

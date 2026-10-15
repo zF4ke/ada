@@ -6,7 +6,7 @@ export function WindowSettings({ autoHide }: { autoHide: boolean }) {
   const [checked, setChecked] = useState(autoHide);
   useEffect(() => { setChecked(autoHide); }, [autoHide]);
   return <section className="window-settings">
-    <label><input type="checkbox" checked={checked} disabled={saving} onChange={event => {
+    <label><input type="checkbox" role="switch" className="ui-switch" checked={checked} disabled={saving} onChange={event => {
       const value = event.target.checked; setChecked(value); setSaving(true); setError(false);
       void window.ada.setAutoHide(value).catch(() => { setChecked(autoHide); setError(true); }).finally(() => setSaving(false));
     }} />Hide Ada when it loses focus</label>
