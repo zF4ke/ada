@@ -25,6 +25,7 @@ import { AccountingStore } from './models/accounting-store.ts';
 import { MemoryReviewJobs } from './knowledge/review-jobs.ts';
 import { ScheduleStore } from './scheduling/store.ts';
 import { MemoryInsights } from './knowledge/insights.ts';
+import { publicHandling } from './conversation/handling-presentation.ts';
 
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const eventQuery = `SELECT e.sequence, c.command_id AS commandId, c.received_at AS receivedAt,
@@ -231,14 +232,14 @@ export class ConversationStore {
             JSON.stringify(page.included ?? []), page.limit + 1) as InputAcceptedEvent[];
         const more = rows.length > page.limit, messages = rows.slice(0, page.limit).reverse().map(decodeInput);
         const handling = (this.database.prepare('SELECT value FROM input_handling WHERE command_id IN (SELECT value FROM json_each(?)) ORDER BY rowid')
-          .all(JSON.stringify(messages.map(message => message.commandId))) as { value: string }[]).map(row => JSON.parse(row.value));
+          .all(JSON.stringify(messages.map(message => message.commandId))) as { value: string }[]).map(row => publicHandling(JSON.parse(row.value)));
         const sequence = (this.database.prepare('SELECT coalesce(max(sequence),0) AS n FROM client_event').get() as { n: number }).n;
         return { version: 1, sequence, messages, handling, ...(page.before === undefined ? { tasks: this.desktopTasks().tasks } : {}), history: { olderCursor: more ? messages[0]!.sequence : null, pageSize: page.limit } };
       }
       const messages = this.database.prepare(`${eventQuery} WHERE e.kind='input.accepted' AND p.deleted_at IS NULL ORDER BY e.sequence`).all() as InputAcceptedEvent[];
       const deletedInputs = (this.database.prepare(`${eventQuery} WHERE e.kind='input.accepted' AND p.deleted_at IS NOT NULL`).all() as InputAcceptedEvent[]).map(row => row.commandId);
       const sequence = (this.database.prepare('SELECT coalesce(max(sequence),0) AS n FROM client_event').get() as { n: number }).n;
-      return { version: 1, sequence, messages: messages.map(decodeInput), tasks: this.desktopTasks().tasks, handling: this.interpretation.snapshot(), ...(deletedInputs.length ? { deletedInputs } : {}) };
+      return { version: 1, sequence, messages: messages.map(decodeInput), tasks: this.desktopTasks().tasks, handling: this.interpretation.snapshot().map(publicHandling), ...(deletedInputs.length ? { deletedInputs } : {}) };
     })();
   }
   events(after: number): ConversationEvent[] {
@@ -249,7 +250,7 @@ export class ConversationStore {
       return presentTask({ ...task, ...taskClock(this.database, task.id, task.revision) });
     };
     return rows.map(row => row.kind === 'task.changed' ? { kind: 'task.changed', sequence: row.sequence, task: taskEvent(row.value!) } :
-      row.kind === 'input.handled' ? { kind: 'input.handled', sequence: row.sequence, handling: JSON.parse(row.value!) } :
+      row.kind === 'input.handled' ? { kind: 'input.handled', sequence: row.sequence, handling: publicHandling(JSON.parse(row.value!)) } :
       this.acceptedEvent('e.sequence=?', row.sequence));
   }
   private acceptedEvent(predicate: 'e.sequence=?' | 'c.command_id=?', value: string | number): InputAcceptedEvent {

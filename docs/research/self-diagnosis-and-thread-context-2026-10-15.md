@@ -19,6 +19,8 @@ The difference between Ada and this coding thread was partly evidence access. Th
 - Image inspection defaults to the task's route and exposes alternative charging and price evidence. Its separate native session is released afterward, preserving the parent's pending tool continuation.
 - Screen navigation includes scrolling and explicit navigation keys. Ada can target its own installed window using normal Windows foreground focus and verified executable identity.
 - Recent local conversation messages can be previewed, read directly or imported in pages. Imports preserve speaker and origin, skip unchanged content, revise edited messages under stable identities and recognize T3/Codex overlap where available.
+- Desktop snapshots, conversation history and new client events exclude internal inference requests. The durable handling record still retains those requests for recovery. A test uses a 500,000-character receipt to check both properties and prevent repeated transcript copies in the client event log.
+- Image viewers fit the verified image dimensions when opening. Landscape images no longer leave a large empty area above the footer. Portrait images fit the display, and refreshing preserves manual window resizing.
 
 ## Reference mechanisms
 

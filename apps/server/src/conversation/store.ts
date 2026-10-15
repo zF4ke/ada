@@ -17,6 +17,7 @@ import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
 import { modelRetryDelay, restartedInference } from '../models/retry.ts';
 import { conversationDiagnostics } from './diagnostics.ts';
 import { FollowThroughStore } from './follow-through-store.ts';
+import { publicHandling } from './handling-presentation.ts';
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
 
 export type InterpretationJob = { commandId: string; content: string; receivedAt: string; sourceRevisionId: string; targetId: string | null; attemptId: string | null; attemptNumber: number; request: ModelRequest | null; retryAt?: string | null };
@@ -69,7 +70,7 @@ export class InterpretationStore {
     this.db.prepare('UPDATE input_handling SET revision=?,status=?,value=? WHERE command_id=?').run(next.revision, next.status, JSON.stringify(next), commandId);
     this.db.prepare('UPDATE input_command SET handling=? WHERE command_id=?').run(next.status, commandId);
     this.db.prepare("INSERT INTO client_event(event_id,conversation_id,command_id,kind,value,committed_at) VALUES(?,'main',?,'input.handled',?,?)")
-      .run(randomUUID(), commandId, JSON.stringify(next), new Date().toISOString());
+      .run(randomUUID(), commandId, JSON.stringify(publicHandling(next)), new Date().toISOString());
     return next;
   }
   prepare(commandId: string, request: ModelRequest): InterpretationJob {
@@ -153,7 +154,7 @@ export class InterpretationStore {
       JOIN payload p ON p.payload_id=r.content_payload_id LEFT JOIN input_handling h USING(command_id)
       WHERE e.kind='input.accepted' AND ${range}(?,(SELECT sequence FROM client_event WHERE command_id=? AND kind='input.accepted'))
       AND p.deleted_at IS NULL AND instr(lower(p.inline_text),lower(?))>0 ORDER BY e.sequence ${direction === 'before' ? 'DESC' : 'ASC'} LIMIT 13`).all(boundary, commandId, query) as { sequence: number; commandId: string; receivedAt: string; content: string; handling: string | null }[];
-    return { items: items.slice(0, 12).map(item => ({ ...item, handling: item.handling ? JSON.parse(item.handling) as Handling : null })),
+    return { items: items.slice(0, 12).map(item => ({ ...item, handling: item.handling ? publicHandling(JSON.parse(item.handling)) : null })),
       direction, nextCursor: items.length > 12 ? items[11]!.sequence : null };
   }
   continue(commandId: string, attemptId: string, request: ModelRequest, retryAt?: string) {

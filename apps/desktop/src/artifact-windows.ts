@@ -1,9 +1,10 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron';
+import { BrowserWindow, dialog, ipcMain, nativeImage, screen } from 'electron';
 import { basename, dirname, join } from 'node:path';
 import { open, rename, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import type { ConversationClient } from './conversation.ts';
 import { floatingWindow } from './floating-window.ts';
+import { artifactImageWindowSize } from './artifact-image-size.ts';
 
 export function attachArtifactWindows(owner: BrowserWindow, client: ConversationClient, guardOwner: (event: Electron.IpcMainInvokeEvent) => void) {
   ipcMain.handle('ada:read-delivered-file', (event, taskId: string, path: string) => {
@@ -18,10 +19,12 @@ export function attachArtifactWindows(owner: BrowserWindow, client: Conversation
   };
   ipcMain.handle('ada:open-artifact', async (event, taskId: string, path: string) => {
     guardOwner(event);
-    await client.artifact(taskId, path);
+    const artifact = await client.artifact(taskId, path);
     const existing = [...windows.values()].find(item => item.taskId === taskId && item.path === path);
     if (existing) { existing.view.show(); existing.view.focus(); return; }
-    const id = randomUUID(), view = floatingWindow(owner, basename(path), 'artifact-preload.cjs');
+    const pixels = artifact.mediaType.startsWith('image/') ? nativeImage.createFromBuffer(Buffer.from(artifact.base64, 'base64')) : undefined;
+    const size = pixels && !pixels.isEmpty() ? artifactImageWindowSize(pixels.getSize(), screen.getDisplayMatching(owner.getBounds()).workArea) : undefined;
+    const id = randomUUID(), view = floatingWindow(owner, basename(path), 'artifact-preload.cjs', size);
     windows.set(id, { view, taskId, path });
     let sequence = client.state().snapshot.sequence;
     const publish = () => { const next = client.state().snapshot.sequence; if (sequence !== next && !view.isDestroyed()) { sequence = next; view.webContents.send('ada:artifact-change'); } };
