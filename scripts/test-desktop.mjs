@@ -298,13 +298,13 @@ public static class AdaTestKeyboard {
   await page.screenshot({ path: join(screenshotDirectory, 'narrow-history.png') });
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(680, 500));
   await page.getByRole('button', { name: 'Free models', exact: false }).click();
-  await page.getByRole('dialog', { name: 'Model settings' }).waitFor();
+  await page.getByRole('dialog', { name: 'Models and Settings' }).waitFor();
   const selectedModel = page.getByRole('radio', { name: /Free models/ });
   await selectedModel.focus();
   await page.keyboard.press('ArrowDown');
   assert.equal(await page.getByRole('radio', { name: /GLM 5.3 Flash/ }).evaluate(button => document.activeElement === button), true);
   await page.screenshot({ path: join(screenshotDirectory, 'model-picker.png') });
-  const modelRows = page.getByRole('dialog', { name: 'Model settings' }).getByRole('radio');
+  const modelRows = page.getByRole('dialog', { name: 'Models and Settings' }).getByRole('radio');
   for (const name of ['GPT-6-Astra', 'GPT-6-Luna', 'GPT-6.1-Sol']) assert.equal(await modelRows.filter({ hasText: name }).count(), 1);
   assert.equal(await modelRows.filter({ hasText: 'GPT-6-Sol' }).count(), 0, 'Retired Sol is absent');
   for (const row of await modelRows.all()) {
@@ -313,6 +313,7 @@ public static class AdaTestKeyboard {
     await until(() => row.locator('.brand-icon img').evaluate(image => image.complete && image.naturalWidth > 0));
   }
   await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
   const connectionLogo = page.getByRole('region', { name: 'OpenRouter connection', exact: true }).locator('.brand-icon img');
   assert.equal(await connectionLogo.count(), 1, 'The connection has its provider logo');
   await until(() => connectionLogo.evaluate(image => image.complete && image.naturalWidth > 0));
@@ -321,7 +322,7 @@ public static class AdaTestKeyboard {
   await until(() => page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth));
   await page.screenshot({ path: join(screenshotDirectory, 'model-picker-narrow.png') });
   await page.keyboard.press('Escape');
-  await page.getByRole('dialog', { name: 'Model settings' }).waitFor({ state: 'hidden' });
+  await page.getByRole('dialog', { name: 'Models and Settings' }).waitFor({ state: 'hidden' });
   const taskConnection = await descriptor();
   const command = { commandId: randomUUID(), taskId: randomUUID(), kind: 'start', goal: 'Verify task controls', model: 'openrouter/free' };
   const started = await fetch(`http://127.0.0.1:${taskConnection.port}/v1/tasks/command`, { method: 'POST',
