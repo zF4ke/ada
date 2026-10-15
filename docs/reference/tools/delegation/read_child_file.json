@@ -1,0 +1,30 @@
+{
+  "type": "function",
+  "function": {
+    "name": "read_child_file",
+    "description": "Read a UTF-8 artifact delivered by a completed direct child. Supply its reported path and hash. Rejects changed files. Read and verify child output before integrating it in this task workspace. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "taskId",
+        "path",
+        "hash"
+      ]
+    }
+  }
+}

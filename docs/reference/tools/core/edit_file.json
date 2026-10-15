@@ -1,0 +1,32 @@
+{
+  "type": "function",
+  "function": {
+    "name": "edit_file",
+    "description": "Replace one exact oldString with newString in a UTF-8 workspace file. Include enough surrounding text to identify one match. Keeps other bytes unchanged and rejects ambiguous or missing matches. Use read_file first to obtain exact text. Optional expectedHash rejects changes since that read. No shell quoting needed.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "oldString": {
+          "type": "string",
+          "minLength": 1
+        },
+        "newString": {
+          "type": "string"
+        },
+        "expectedHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "path",
+        "oldString",
+        "newString"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

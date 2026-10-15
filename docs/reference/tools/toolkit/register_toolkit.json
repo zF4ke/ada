@@ -1,0 +1,27 @@
+{
+  "type": "function",
+  "function": {
+    "name": "register_toolkit",
+    "description": "Validate and register a versioned local Node program built in this task workspace. Read toolkit development instructions first. Every action runs its manifest checks with disposable state before the version becomes available. Existing application data is preserved. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "manifestPath": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        }
+      },
+      "required": [
+        "manifestPath",
+        "expectedRevision"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

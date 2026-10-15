@@ -1,0 +1,30 @@
+{
+  "type": "function",
+  "function": {
+    "name": "delegate_task",
+    "description": "Create owned child work for a distinct part of this task. It inherits this task model and original owner source, gets its own workspace, and stops when its parent stops. Supply a complete goal and relevant context. Dependencies may name existing direct children. Creation is not completion. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "goal": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64000
+        },
+        "dependencies": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 100,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+          }
+        }
+      },
+      "required": [
+        "goal"
+      ]
+    }
+  }
+}

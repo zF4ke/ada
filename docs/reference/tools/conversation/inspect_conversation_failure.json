@@ -1,0 +1,22 @@
+{
+  "type": "function",
+  "function": {
+    "name": "inspect_conversation_failure",
+    "description": "Inspect recent failed conversation requests, precise retained errors, model route and proposed tool calls. Use this to diagnose Ada failures directly in chat. Filter by commandId or page with nextCursor. Older code-only failures explicitly identify missing detail. Reading does not retry a request or start work.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "before": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}

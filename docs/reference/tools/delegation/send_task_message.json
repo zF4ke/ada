@@ -1,0 +1,36 @@
+{
+  "type": "function",
+  "function": {
+    "name": "send_task_message",
+    "description": "Send a short observation to your parent, direct child, sibling, or an explicitly linked owner root task shown by inspect_task_coordination. Only roots can send across owner root tasks. Supply observed target and parent revisions. For a direct child or related root, parentRevision is your own current root revision; inspect coordination for target revisions. Cannot send to stopped or owner-paused work. Do not create a message loop. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "parentRevision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "taskId",
+        "revision",
+        "parentRevision",
+        "message"
+      ]
+    }
+  }
+}

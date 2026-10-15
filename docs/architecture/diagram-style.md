@@ -1,17 +1,32 @@
-# Diagram source and scope
+# Diagram style
 
-The current collection uses Ada's near-black background, quiet teal focus and Segoe UI. One panel explains one owner outcome, with five or six nodes. Supporting implementation details belong in the component reference.
+The current atlas uses Ada's accepted near-black, gray and aqua visual language. It shares the product's Segoe UI typography and quiet borders. Color indicates focus rather than decorating every category.
 
-The 13 existing filenames retain their subjects and inbound links. Their dense containers were replaced with short conceptual steps or paired relationships. Four additional panels explain devices and sync, scheduled work, server-home transfer and background learning. The earlier seven-sheet atlas remains historical.
+| Role | Color |
+| --- | --- |
+| Canvas | `#08090a` |
+| Surface | `#121416` |
+| Raised surface | `#1b1e20` |
+| Text | `#e7ebee` |
+| Secondary text | `#aab3bb` |
+| Rule | `#3a4248` |
+| Aqua accent | `#9ed6c6` |
+| Accent surface | `#172824` |
 
-## Semantic conventions
+## Choose a form that explains the mechanism
 
-An arrow means the next step or the relationship described by the adjacent labels. Parallel rows describe separate relationships. Teal identifies a focal operation; a dark green surface identifies retained data. Text carries the meaning, so color is supplementary.
+Containers explain server ownership and runtime boundaries. An illustrative evidence graph explains source support and later revisions. A cross-section explains working context without inventing fixed quotas. A phase ribbon explains repeated execution. Document stacks retain the distinction between original files and derived indexes. Ledgers explain identities and attempts. Lifelines explain reconnection. A loop explains review and learning.
 
-The diagrams deliberately omit individual API calls, table columns and retry iterations. Original bytes, current evidence, task identity, observed attempts, durable Stop, permanent erasure and uncertain external effects remain explicit in the diagrams or linked reference. The self-change diagram distinguishes request, evaluation, adoption and observation. Knowledge exchange and whole-home migration have separate panels.
+Do not turn every subject into the same grid of rounded boxes. Cards identify components that need boundaries; ordinary steps can use unboxed labels. Shapes have a consistent meaning within each view. Mint marks a small number of focal elements.
 
-## Reproduction
+## Geometry and reading order
 
-`atlas-content.json` is the editable label and layout source. `build-system-maps.py` validates source paths and writes accessible standalone SVG directly. Editable draw.io pages preserve nodes and connectors. `render-system-maps.mjs` renders PNGs from each SVG in memory, checks text bounds and overlap, validates editable exports, and verifies narrow-screen display without a network connection. It uses installed Chrome through Playwright.
+The canvas is 960 by 600 pixels with a 40-pixel outer inset. Titles use 32 pixels; node titles use 17â€“20 pixels; explanations use 14â€“16 pixels. PNG exports use twice the display resolution. Process connectors follow orthogonal routes with explicit rounded corners. The evidence graph uses two curved refinement links to distinguish revision from source support. They stop at component boundaries and avoid unrelated labels. Dashed links need a reading-guide explanation.
 
-Diagram assets contain no scripts or external dependencies. Reading documentation uses Markdown and PDF. Rendering may use an in-memory wrapper for image export, but writes no HTML files. Geometry and export reports are under `artifacts/atlas`. Read [validation](../guide/validation.md) for product acceptance evidence.
+A diagram has at most nine major nodes and twelve connections. Add a second view when extra detail would obscure the argument. No chart implies a measured quantity through position or area without saying what was measured.
+
+## Sources and qualification
+
+The content manifest records source files for every diagram and fails generation if a source is missing. Each SVG contains an accessible title and description. Each HTML preview is self-contained and reads without a network connection. The browser collection links to individual views.
+
+After changes, rebuild, render in the product browser, check the geometry report and inspect the images. Text must stay inside its component and canvas; a one-pixel glyph-bearing tolerance is allowed. Inspect connectors, reading order and semantic accuracy separately. A successful renderer proves layout, not runtime behavior.

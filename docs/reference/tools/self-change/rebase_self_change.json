@@ -1,0 +1,21 @@
+{
+  "type": "function",
+  "function": {
+    "name": "rebase_self_change",
+    "description": "Carry this task's current draft or evaluated candidate edits onto the currently running source in a new proposal and worktree. Retains the old candidate, its staging index and evaluator. No previous passing evaluation is required to rebase. Resolve returned conflicts, then evaluate both new baseline and candidate and rebuild before staging. Use when another update changed the base; continue the task without asking the owner to retry. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

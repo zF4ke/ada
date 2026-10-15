@@ -12,3 +12,10 @@
 .recent-thread-preview .thread-import-actions strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .recent-thread-preview > p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .recent-thread-preview > p > strong { display: block; margin-bottom: 4px; }
+.thread-history-search { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.thread-history-search > input { flex: 1 1 180px; min-width: 0; min-height: var(--control-size); box-sizing: border-box; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-menu); border-radius: var(--radius-control); background: var(--surface-field); color: var(--text-body); font: inherit; }
+.thread-history-search > input::placeholder { color: var(--text-placeholder); }
+.thread-history-search > input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.recent-thread-settings input[type=checkbox] { accent-color: var(--action-fill); }
+.thread-history-range { display: flex; align-items: center; gap: var(--space-2); color: var(--text-muted); font-size: var(--text-status-size); }
+.thread-history-excerpt { font-size: var(--text-status-size); color: var(--text-body); white-space: pre-wrap; overflow-wrap: anywhere; }

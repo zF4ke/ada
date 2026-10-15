@@ -1,0 +1,36 @@
+{
+  "type": "function",
+  "function": {
+    "name": "extract_document",
+    "description": "Extract searchable text from an exact retained PDF revision, in page ranges. Returns retained interpretation identities and pages needing visual review. Text extraction does not perform OCR or establish visual coverage. Run alone; continue at nextPage until all requested pages are processed.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "recordId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revisionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "firstPage": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "required": [
+        "recordId",
+        "revisionId",
+        "firstPage",
+        "count"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

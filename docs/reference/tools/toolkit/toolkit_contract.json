@@ -1,0 +1,13 @@
+{
+  "type": "function",
+  "function": {
+    "name": "toolkit_contract",
+    "description": "Read the program protocol, manifest format, and verification requirements before building a missing capability. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+}

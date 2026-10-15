@@ -15,11 +15,14 @@ function cursor(value: unknown): number {
   const number = typeof value === 'string' ? Number(value) : value ?? 0;
   return typeof number === 'number' && Number.isSafeInteger(number) && number >= 0 ? number : invalid('Invalid thread history cursor.');
 }
+function allHistory(value: string | null) {
+  return value === null ? undefined : value === 'true' ? true : value === 'false' ? false : invalid('Choose recent conversations or all history.');
+}
 
 /** Call inside the server's authenticated request handler and existing maintenance/write tracking. */
 export async function threadHistoryRoute(history: LocalThreadIngestion, method: string | undefined, url: URL,
   read: () => Promise<unknown>): Promise<{ status: number; body: unknown } | null> {
-  if (!['/v1/thread-history', '/v1/thread-history/preview', '/v1/thread-history/import'].includes(url.pathname)) return null;
+  if (!['/v1/thread-history', '/v1/thread-history/search', '/v1/thread-history/preview', '/v1/thread-history/import'].includes(url.pathname)) return null;
   try { return await dispatch(history, method, url, read); }
   catch (error) {
     if (error instanceof ModelError) throw error;
@@ -31,7 +34,12 @@ export async function threadHistoryRoute(history: LocalThreadIngestion, method: 
 async function dispatch(history: LocalThreadIngestion, method: string | undefined, url: URL, read: () => Promise<unknown>) {
   if (method === 'GET' && url.pathname === '/v1/thread-history') {
     const since = url.searchParams.get('since') ?? undefined, limit = url.searchParams.get('limit'), cursor = url.searchParams.get('cursor') ?? undefined;
-    return { status: 200, body: history.preview(provider(url.searchParams.get('provider')), { since, cursor, ...(limit === null ? {} : { limit: Number(limit) }) }) };
+    return { status: 200, body: history.preview(provider(url.searchParams.get('provider')), { since, cursor, allHistory: allHistory(url.searchParams.get('allHistory')), ...(limit === null ? {} : { limit: Number(limit) }) }) };
+  }
+  if (method === 'GET' && url.pathname === '/v1/thread-history/search') {
+    return { status: 200, body: history.search(provider(url.searchParams.get('provider')), url.searchParams.get('query') ?? '', {
+      since: url.searchParams.get('since') ?? undefined, allHistory: allHistory(url.searchParams.get('allHistory')), cursor: url.searchParams.get('cursor') ?? undefined,
+    }) };
   }
   if (method === 'GET' && url.pathname === '/v1/thread-history/preview') {
     return { status: 200, body: history.page(provider(url.searchParams.get('provider')), identity(url.searchParams.get('id')), cursor(url.searchParams.get('cursor'))) };

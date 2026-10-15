@@ -1,0 +1,13 @@
+{
+  "type": "function",
+  "function": {
+    "name": "create_checkpoint",
+    "description": "Create and verify a local database and asset checkpoint before a requested system change, or when the owner asks. Does not undo external actions. Run alone. Returns the verified checkpoint identity.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+}

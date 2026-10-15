@@ -1,0 +1,27 @@
+{
+  "type": "function",
+  "function": {
+    "name": "web_search",
+    "description": "Search the web using the owner-configured Serper account. Returns bounded search leads with provider, URLs, snippets, retrieval time, and reported credits. Open selected pages with browser tools before citing their content. Does not scrape Google or switch providers. Each request may consume provider credits.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        }
+      },
+      "required": [
+        "query",
+        "count"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

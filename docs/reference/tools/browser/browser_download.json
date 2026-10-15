@@ -1,0 +1,25 @@
+{
+  "type": "function",
+  "function": {
+    "name": "browser_download",
+    "description": "Save a download from this task browser to a new workspace path. Use an identity from the observed downloads list. Waits for download completion and verifies the saved bytes, up to 20 MB. Never replaces an existing file. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "download": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "download",
+        "path"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

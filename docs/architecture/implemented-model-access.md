@@ -1,29 +1,21 @@
-# Model access
+# Model access and accounting
 
-Conversation interpretation, task execution, image inspection and context selection use Ada's model service. Routes can use an OpenRouter account, the local Codex subscription integration, or the installed OpenCode CLI. Each route has its own capability and eligibility checks. Selecting a paid route does not authorize a paid fallback from another route.
+Ada resolves an enabled model route for each attempt. OpenRouter, Codex subscription access, OpenCode and manually loaded local models have different capabilities and account requirements. Catalog discovery does not enable a route or authorize a charged fallback.
 
-The picker refreshes missing catalog information before selection. Prices and benchmark scores retain their source and observation time. A missing score means no score was supplied. Provider scores do not establish performance on the owner's task. Secrets remain in the server host's Windows DPAPI store; knowledge sync does not copy them.
+## One recorded request
 
-## Requests and retries
+The model service reserves request identity before dispatch and retains incremental output, native tool proposals, continuation, usage and terminal outcome. Incomplete tool arguments are never executable. Transport code does not run Ada tools.
 
-The SQLite worker reserves each request identity before dispatch. Duplicate delivery returns the existing attempt; changed input under the same identity fails. The transport preserves incremental text, tool proposals, provider continuation, usage and distinct terminal outcomes. It does not execute Ada's tools.
+Eligible retries and semantic repairs create recorded attempts with their own usage. Authentication, credit exhaustion, unavailable capabilities and owner cancellation stay distinguishable. Retry progress reports the cause and timing instead of leaving a generic thinking label indefinitely.
 
-Ada validates proposed tools before admitting operations. Missing or malformed proposals produce a recorded correction attempt. Transient connection failures retry through the conversation or task loop. Authentication, access and owner Stop remain distinct from retryable failures. Changing the selected model affects subsequent conversation calls and newly started tasks; an existing task retains its recorded model.
+Codex uses a task-scoped native inference session. Dynamic tool calls receive the real Ada result in that session. SQLite remains authoritative for operations and restart. Model, tool or authority changes can rebuild the disposable native cache.
 
-The OpenCode CLI can execute some built-in tools inside its own client. Its current permission-free route checks tool events after dispatch. That check cannot prevent an already executed effect. Issue #37 tracks the remaining boundary work.
+## Cost and local execution
 
-## Cost reconciliation
+The ledger distinguishes observed charge, estimate, unknown cost, pending reconciliation and subscription usage. Billing lookup does not repeat inference or delay a completed answer. Conflicting reports stay visible rather than being summed into a fabricated charge.
 
-Output completion does not wait for billing metadata. An OpenRouter attempt with a generation identity queues a durable metadata lookup. The service uses the [generation endpoint](https://openrouter.ai/docs/api-reference/generations/get-generation) without repeating inference. Missing or delayed accounting retries with backoff. Provider rate limits and Retry-After persist across restart.
+Free-only routes cannot silently use paid providers. Helper work inherits the selected route by default; a simple image check is not an automatic reason to choose the most expensive model. Reasoning selection and context capacity belong to the actual route and model.
 
-Accounting retains the original stream observation and each distinct later report. Confirmed zero, confirmed charge, pending lookup, unknown cost, subscription and unsupported CLI accounting remain separate. Conflicting monetary reports retain both observations, mark cost for review and stop automatic reconciliation. They never become a summed or inferred charge. Costs shows the recorded reports with paging.
+Local inventory can inspect an already-running owner server. Ada never loads a local model automatically, including tests or qualification. Embeddings use a separate explicitly configured generation and report their own coverage and costs.
 
-Restart repairs attempts interrupted before terminal bookkeeping and resumes eligible pending lookups. It does not replay an old model request solely to obtain its cost.
-
-## Embeddings
-
-Semantic memory search is optional and initially disabled. Its generation fixes the model and dimensions. Responses must contain every unique input index and finite vectors of that size. Index commits validate exact source revisions and input hashes. Coverage and embedding costs remain separate from conversation and task calls.
-
-## Evidence
-
-Fixtures cover UTF-8/SSE fragmentation, malformed tools, provider continuation, route admission, retry identity, interrupted recovery, accounting conflicts and rate limits, embedding validation and actual Windows DPAPI round trips. A fixture pass does not prove semantic answer quality or every provider's current behavior. Fresh live model checks and Windows acceptance remain separate release evidence.
+Source: [model service](../../apps/server/src/models/service.ts), [Codex route](../../apps/server/src/codex/route.ts), [ADR 0002](../adr/0002-model-calls-and-delegated-execution.md). See [model setup](../guide/models.md).

@@ -1,0 +1,13 @@
+{
+  "type": "function",
+  "function": {
+    "name": "runtime_state",
+    "description": "Read the active and previous runtime identities plus requested switches and their observed results. A staged release or accepted request is not a deployment. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+}

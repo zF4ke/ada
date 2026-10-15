@@ -1,0 +1,23 @@
+{
+  "type": "function",
+  "function": {
+    "name": "inspect_task_experience",
+    "description": "Inspect actual task observations and the context available at dispatch. Exposure is not approval or causal credit. Read pages with nextCursor before claiming complete history. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "taskId": {
+          "type": "string"
+        },
+        "after": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "taskId"
+      ]
+    }
+  }
+}

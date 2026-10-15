@@ -45,6 +45,8 @@ import { runningSource } from '../self-change/base.ts';
 import { WebSearch, SearchError } from './web-search.ts';
 import { googleCalendar, CalendarError } from './google-calendar.ts';
 import { diagnosticTools, diagnosticToolNames } from './diagnostic-tools.ts';
+import { threadImportTool } from '../thread-history/import-tool.ts';
+import { loadWorkspaceDependencies } from './skill-runtime.ts';
 
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
   type: 'function', function: { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } },
@@ -53,6 +55,8 @@ const text = { type: 'string' };
 const reference = { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' }, bytes: { type: 'integer', minimum: 0 } }, required: ['path', 'hash', 'bytes'], additionalProperties: false };
 export const workTools = [
   ...diagnosticTools,
+  threadImportTool,
+  tool('load_workspace_dependencies', 'Connect this task to the installed open-source document, PDF, spreadsheet and presentation runtime. Returns verified Python/Node executable paths, installed Python package versions, rendering capabilities and a runtime identity receipt. Creates a task-local build directory without downloading, installing or starting software. Read the selected Ada skill references, run builders with the returned paths, and verify generated files. Call alone.', {}, []),
   tool('report_task_progress', 'Send the owner a useful finding or interim answer in Messages while this task continues. State observed facts and remaining uncertainty. Avoid repetitive status chatter. This does not finish or pause the task.', { text: { type: 'string', minLength: 1, maxLength: 64000 } }),
   tool('list_skills', 'Discover conventional installed SKILL.md instructions in known project and global skill roots. Returns names, descriptions and exact identities without skill bodies. Use project null for this task workspace and Ada source, or a known absolute project path. Refresh after an install or update. Skills do not grant tools or override the owner.', { project: { type: ['string', 'null'] } }),
   tool('read_skill', 'Read a discovered skill or its UTF-8 reference file progressively. Use its exact list_skills id and the same project argument. path is relative to that selected skill directory, usually SKILL.md. Follow nextOffset for another chunk. Resolve nested references against the containing file while staying inside this skill.', { project: { type: ['string', 'null'] }, id: { type: 'string', pattern: '^[a-f0-9]{64}$' }, path: text, offset: { type: 'integer', minimum: 0 }, length: { type: 'integer', minimum: 4, maximum: 131072 } }),
@@ -141,6 +145,8 @@ export class LocalTools {
       return resources;
     }
     if (name === 'list_skills' || name === 'read_skill') return [{ key: 'skills', mode: 'read' }];
+    if (name === 'load_workspace_dependencies') return [await files.resource('.ada-artifacts', 'write'), { key: 'local', mode: 'write' }];
+    if (name === 'import_external_thread') return [{ key: 'knowledge/thread-history', mode: 'write' }];
     if (name === 'web_search') return [{ key: 'web/search', mode: 'read' }];
     if (name === 'calendar_list' || name === 'calendar_events') return [{ key: 'google/calendar', mode: 'read' }];
     if (selfChangeToolNames.has(name)) return [{ key: 'local', mode: ['self_change_contract', 'prepare_self_change', 'rebase_self_change', 'evaluate_self_change', 'reassess_self_change', 'qualify_self_change', 'stage_self_change', 'request_runtime_change', 'stage_engine_change', 'request_engine_change'].includes(name) ? 'write' : 'read' }];
@@ -150,7 +156,7 @@ export class LocalTools {
     if (name === 'create_checkpoint') return [{ key: 'checkpoints', mode: 'write' }];
     if (name === 'inspect_image') return [{ key: `knowledge/image/${encodeURIComponent(args.recordId as string)}`, mode: 'read' }];
     if (name === 'extract_document' || name === 'render_document_page') return [{ key: `knowledge/document/${encodeURIComponent(args.recordId as string)}`, mode: 'read' }];
-    if (screenToolNames.has(name)) return [{ key: 'local', mode: name === 'screen_act' || name === 'screen_observe' && args.target === 'ada' ? 'write' : 'read' }];
+    if (screenToolNames.has(name)) return [{ key: 'local', mode: name === 'screen_act' || name === 'screen_observe' && args.target !== undefined && args.target !== 'foreground' ? 'write' : 'read' }];
     if (browserToolNames.has(name)) return [{ key: 'local', mode: 'read' }, { key: `browser/${taskId}`, mode: 'write' }, ...(['browser_upload', 'browser_download'].includes(name) ? [await files.resource(args.path as string, name === 'browser_download' ? 'write' : 'read')] : [])];
     if (name === 'import_sources') return [await files.resource(args.path as string, 'read'), { key: `knowledge/import/${encodeURIComponent(args.namespace as string)}`, mode: 'write' }];
     if (name === 'prepare_discord_import') return [await files.resource('', 'read'), await files.resource(args.output as string, 'write')];
@@ -221,6 +227,10 @@ export class LocalTools {
   async execute(taskId: string, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorizeResume: () => Promise<boolean>): Promise<ToolExecution> {
     signal.throwIfAborted();
     const files = this.workspace(taskId);
+    if (name === 'load_workspace_dependencies') {
+      if (!await authorizeResume() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Runtime preparation stopped.' } };
+      return { outcome: 'succeeded', released: true, value: await loadWorkspaceDependencies(files.root, signal, { dataDirectory: this.directory }) };
+    }
     if (name === 'list_skills' || name === 'read_skill') {
       if (!await authorizeResume() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Skill discovery stopped.' } };
       try {

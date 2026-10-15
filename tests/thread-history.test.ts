@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { LocalThreadHistory } from '../apps/server/src/thread-history/service.ts';
 import { threadHistoryPolicy } from '../apps/server/src/thread-history/types.ts';
 import { validateSource } from '../apps/server/src/knowledge/content.ts';
+import { continuedThreadSelection } from '../apps/desktop/src/renderer/recent-thread-results.ts';
+import type { LocalThread } from '../packages/protocol/src/thread-history.ts';
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'ada-thread-history-'));
@@ -184,4 +186,73 @@ test('recent list cursors bind the provider and time range with actionable inval
     const second = f.service.previewPage('t3code', { cursor: first.nextCursor!, since: '2026-10-14T00:00:00.000Z' });
     assert.equal(second.threads[0]!.id, 't2');
   } finally { f.close(); }
+});
+
+test('default discovery covers thirty days and all history reaches older conversations', () => {
+  const f = fixture();
+  try {
+    const twentyDays = new Date(Date.now() - 20 * 86_400_000).toISOString(), sixtyDays = new Date(Date.now() - 60 * 86_400_000).toISOString();
+    const add = f.t3.prepare('INSERT INTO projection_threads VALUES(?,?,?,?,?,NULL)');
+    add.run('twenty', 'p', 'Twenty days ago', twentyDays, twentyDays);
+    add.run('sixty', 'p', 'Sixty days ago', sixtyDays, sixtyDays);
+    const recent = f.service.previewPage('t3code').threads.map(thread => thread.id);
+    assert.ok(recent.includes('twenty')); assert.ok(!recent.includes('sixty'));
+    assert.ok(f.service.previewPage('t3code', { allHistory: true }).threads.some(thread => thread.id === 'sixty'));
+    assert.throws(() => f.service.previewPage('t3code', { allHistory: true, since: twentyDays }), /all history or/);
+  } finally { f.close(); }
+});
+
+test('topic search matches message words beyond unrelated titles and returns exact readable context', () => {
+  const f = fixture();
+  try {
+    f.addT3('topic', 'The Calendar connector failed during authorization.');
+    f.addT3('noise', 'The server is healthy.');
+    const result = f.service.search('t3code', 'authorization calendar', { allHistory: true });
+    assert.equal(result.matches.length, 1); assert.equal(result.matches[0]!.thread.title, 'Fix notifications');
+    assert.match(result.matches[0]!.excerpt, /Calendar/);
+    assert.equal(result.coverage.searchedMessages, 2); assert.equal(result.coverage.complete, true);
+    const match = result.matches[0]!;
+    assert.equal(f.service.page(match.thread, match.readCursor).records[0]!.id, 't/topic');
+    assert.throws(() => f.service.search('t3code', ''), /Search message text/);
+  } finally { f.close(); }
+});
+
+test('bounded topic search exposes incomplete coverage and continues without missing older matches', () => {
+  const f = fixture();
+  try {
+    f.addT3('old-match', 'The api.env setup details are here.');
+    for (let n = 0; n < 230; n++) f.addT3(`noise-${n}`, 'Unrelated message');
+    const first = f.service.search('t3code', 'api.env', { allHistory: true });
+    assert.equal(first.matches.length, 0); assert.equal(first.coverage.scannedRows, threadHistoryPolicy.searchRowsPerPage);
+    assert.equal(first.coverage.complete, false); assert.ok(first.nextCursor);
+    const second = f.service.search('t3code', 'api.env', { allHistory: true, cursor: first.nextCursor! });
+    assert.equal(second.matches[0]!.messageId, 'old-match'); assert.equal(second.coverage.complete, true);
+    assert.throws(() => f.service.search('t3code', 'another query', { cursor: first.nextCursor! }), /different search/);
+    assert.throws(() => f.service.search('codex', 'api.env', { cursor: first.nextCursor! }), /different search/);
+  } finally { f.close(); }
+});
+
+test('Codex topic search excludes execution logs and reports unreadable message coverage honestly', () => {
+  const f = fixture();
+  try {
+    f.addCodex('user', { type: 'userMessage', content: [{ type: 'text', text: 'Please check calendar permissions.' }] });
+    f.addCodex('tool', { type: 'commandExecution', aggregatedOutput: 'calendar hidden token' }, 'commandExecution');
+    const found = f.service.search('codex', 'calendar', { allHistory: true });
+    assert.equal(found.matches.length, 1); assert.equal(found.coverage.searchedMessages, 1);
+    assert.doesNotMatch(JSON.stringify(found), /hidden token/);
+    f.addT3('large', 'calendar '.repeat(threadHistoryPolicy.maximumMessageCharacters));
+    const skipped = f.service.search('t3code', 'calendar', { allHistory: true });
+    assert.equal(skipped.coverage.skippedMessages, 1); assert.equal(skipped.matches.length, 0);
+    f.addT3('invalid-date', 'calendar permission');
+    f.t3.prepare('UPDATE projection_thread_messages SET created_at=? WHERE message_id=?').run('not-a-date', 'invalid-date');
+    assert.equal(f.service.search('t3code', 'calendar', { allHistory: true }).coverage.skippedMessages, 2);
+  } finally { f.close(); }
+});
+
+test('showing later conversation pages preserves explicit deselections including a canonical replacement', () => {
+  const base: LocalThread = { provider: 'codex', id: 'native', title: 'Shared', project: 'Ada', createdAt: '', updatedAt: '' };
+  const oldOther: LocalThread = { ...base, id: 'other' }, next: LocalThread = { ...base, id: 'new' };
+  const canonical: LocalThread = { ...base, provider: 't3code', id: 't3', nativeThreadId: 'native' };
+  assert.deepEqual(continuedThreadSelection([base, oldOther], ['codex:other'], [canonical, oldOther, next]), ['codex:other', 'codex:new']);
+  assert.deepEqual(continuedThreadSelection([base], ['codex:native'], [canonical]), ['t3code:t3']);
 });

@@ -1,0 +1,30 @@
+{
+  "type": "function",
+  "function": {
+    "name": "render_document_page",
+    "description": "Render one retained PDF page as an image linked to its original. Use inspect_image next for scanned text, diagrams or layout with an enabled vision model. Rendering itself performs no model call. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "recordId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revisionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "firstPage": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "recordId",
+        "revisionId",
+        "firstPage"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

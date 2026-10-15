@@ -1,0 +1,35 @@
+{
+  "type": "function",
+  "function": {
+    "name": "browser_upload",
+    "description": "Choose a workspace file for an observed file input. Use its SHA-256 hash from inspect_file. The exact verified bytes are supplied to the page, which may upload them immediately. Verify the page result before claiming submission. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "observation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "observation",
+        "target",
+        "path",
+        "hash"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

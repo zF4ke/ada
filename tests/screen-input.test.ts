@@ -13,17 +13,25 @@ import { screenObservationRequest } from '../apps/server/src/work/screen-target.
 test('Ada observation derives executable identity internally and rejects arbitrary targets', () => {
   assert.deepEqual(screenObservationRequest('C:/Ada'), { action: 'observe', target: 'foreground' });
   assert.deepEqual(screenObservationRequest('C:/Ada', 'ada'), { action: 'observe', target: 'ada', expectedExecutable: join('C:/Ada', 'app', 'Ada.exe') });
-  for (const target of ['C:/other/App.exe', 'other', {}, null]) assert.throws(() => screenObservationRequest('C:/Ada', target), /foreground window or Ada/);
+  for (const target of ['C:/other/App.exe', 'other', {}, null]) assert.throws(() => screenObservationRequest('C:/Ada', target), /foreground window/);
 });
 
 test('screen navigation accepts bounded wheel steps and explicit keys, rejecting malformed input', () => {
   validateScreenInput({ action: 'scroll', x: 4, y: 5, deltaY: 3 });
   validateScreenInput({ action: 'scroll', x: 4, y: 5, deltaX: -20 });
+  validateScreenInput({ action: 'click', x: 4, y: 5, button: 'right', clickCount: 2, modifiers: ['Shift'] });
+  validateScreenInput({ action: 'drag', x: 4, y: 5, toX: 40, toY: 50, button: 'middle' });
+  validateScreenInput({ action: 'move', x: 4, y: 5 });
+  validateScreenInput({ action: 'key', key: 'A', modifiers: ['Control', 'Shift'] });
+  validateScreenInput({ action: 'key', key: 'E', modifiers: ['Windows'] });
   for (const key of screenNavigationKeys) validateScreenInput({ action: 'key', key });
   for (const args of [
     { action: 'scroll', x: 4, y: 5 }, { action: 'scroll', x: 4, y: 5, deltaY: 21 },
     { action: 'scroll', x: 4, y: 5, deltaY: 1.5 }, { action: 'scroll', x: -1, y: 5, deltaY: 1 },
     { action: 'scroll', deltaY: 1 }, { action: 'key', key: 'Alt+F4' }, { action: 'key' },
+    { action: 'key', key: 'A', modifiers: ['Control', 'Control'] }, { action: 'key', key: 'A', modifiers: ['Other'] },
+    { action: 'click', x: 1, y: 1, button: 'other' }, { action: 'click', x: 1, y: 1, clickCount: 3 },
+    { action: 'drag', x: 1, y: 1, toX: 4 }, { action: 'type', text: 'literal', modifiers: ['Control'] },
   ]) assert.throws(() => validateScreenInput(args));
 });
 
@@ -33,6 +41,8 @@ class FakeScreenProcess extends WindowsProcess {
   override async run(request: ProcessRequest, signal: AbortSignal, authorize: () => Promise<boolean>) {
     assert.equal(signal.aborted, false); assert.equal(await authorize(), true);
     const input = JSON.parse(request.input!.toString()); this.requests.push(input);
+    if (input.action === 'windows') return { outcome: 'exited' as const, started: true, released: true, exitCode: 0,
+      stdout: JSON.stringify({ windows: [{ window: '9', pid: 123, processStartedAt: '2026-10-15T00:00:00Z', executable: 'C:/fixture.exe', title: 'Fake target', observedAt: new Date().toISOString(), minimized: false }], truncated: false }), stderr: '', outputBytes: 0, truncated: false };
     if (input.target === 'ada' && this.denyFocus) return { outcome: 'exited' as const, started: true, released: true, exitCode: 1,
       stdout: JSON.stringify({ error: 'Windows did not grant Ada foreground focus.', effectMayHaveOccurred: false, focusMayHaveChanged: true }), stderr: '', outputBytes: 0, truncated: false };
     const value = input.action === 'observe' ? {
@@ -57,7 +67,7 @@ test('scroll and key use observed foreground metadata, consume identity, and sto
   try {
     const id = await observe('ada');
     assert.deepEqual(processes.requests[0], { action: 'observe', target: 'ada', expectedExecutable: join(directory, 'app', 'Ada.exe') });
-    await assert.rejects(execute('screen_act', { observation: id, action: 'key', key: 'Alt+F4' }), /navigation key/);
+    await assert.rejects(execute('screen_act', { observation: id, action: 'key', key: 'Alt+F4' }), /available key/);
     const scrolled = await execute('screen_act', { observation: id, action: 'scroll', x: 10, y: 20, deltaY: 3 });
     assert.equal(scrolled.outcome, 'succeeded');
     const { observation, ...request } = processes.requests.at(-1)!;
@@ -68,6 +78,17 @@ test('scroll and key use observed foreground metadata, consume identity, and sto
     const next = await observe();
     assert.deepEqual(processes.requests.at(-1), { action: 'observe', target: 'foreground' });
     assert.equal((await execute('screen_act', { observation: next, action: 'key', key: 'Escape' })).outcome, 'succeeded');
+    const inventory = await execute('screen_windows', {});
+    assert.ok(inventory.value && typeof inventory.value === 'object' && 'windows' in inventory.value && Array.isArray(inventory.value.windows));
+    const selected = inventory.value.windows[0];
+    assert.equal(selected.title, 'Fake target'); assert.equal(selected.window, undefined, 'Raw native handles remain internal');
+    await execute('screen_observe', { target: 'window', windowId: selected.id });
+    const selectionRequest = processes.requests.at(-1)!;
+    assert.equal(selectionRequest.target, 'window');
+    assert.ok(selectionRequest.selection && typeof selectionRequest.selection === 'object' && 'window' in selectionRequest.selection);
+    assert.equal(selectionRequest.selection.window, '9');
+    await execute('screen_windows', {});
+    await assert.rejects(execute('screen_observe', { target: 'window', windowId: selected.id }), /latest screen_windows/);
     const last = await observe(); tools.retainOnly(new Set());
     await assert.rejects(execute('screen_act', { observation: last, action: 'scroll', x: 1, y: 1, deltaY: 1 }), /Observe/);
     processes.denyFocus = true;

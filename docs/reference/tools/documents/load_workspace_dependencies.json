@@ -1,0 +1,13 @@
+{
+  "type": "function",
+  "function": {
+    "name": "load_workspace_dependencies",
+    "description": "Connect this task to the installed open-source document, PDF, spreadsheet and presentation runtime. Returns verified Python/Node executable paths, installed Python package versions, rendering capabilities and a runtime identity receipt. Creates a task-local build directory without downloading, installing or starting software. Read the selected Ada skill references, run builders with the returned paths, and verify generated files. Call alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+}

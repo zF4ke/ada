@@ -1,0 +1,63 @@
+\manualpage{Work with files and deliverables}{Ask Ada to inspect the saved result and attach the file.}
+\band{tools}
+\sub{Where files live}
+The task workspace holds scratch files and deliverables. Ada's source checkout is separate. Both are on the server PC, which may differ from the desktop you are using.
+
+Ada can read, edit, patch and search files, then use owned shell sessions to run tools. A long command may return a running session. Stop cancels its owned process tree instead of leaving an abandoned command behind.
+\sub{Get an actual attachment}
+To deliver a file, Ada supplies a verified workspace path, size and hash. A path mentioned in prose is not an attachment. Completed images can appear inline. \textbf{Open} offers a viewer and \textbf{Save a copy}.
+\ask{Create the report in the task workspace, reopen the saved file, check its contents and attach the final version here.}
+\sub{Find missing information}
+Ada can inspect its host, running build, source checkout and metadata for known state, skill and history locations. This returns no credentials or message bodies. It provides starting paths for a focused search.
+
+Ask for the actual failure and retained result when a tool seems to have lost information. Exact evidence should remain retrievable after context compaction or restart.
+\guide{guide/capabilities.md}{Files, tools and computer use}
+
+\manualpage{Create documents and spreadsheets}{Specify the editable format, the important content and the checks.}
+\ask{Make an editable budget workbook. Keep inputs separate from formulas, check the total independently and render the print view before sending the XLSX.}
+\sub{Choose the result you need}
+\begin{choices}
+DOCX & Editable prose, structured sections and tables. Preserve a supplied document's content and structure unless asked to redesign it.\\
+PDF & A fixed page layout for reading, printing or sharing. Check text, page count and rendered pages.\\
+XLSX & An editable workbook. Check formulas, units, dates and calculated values. Inspect the printed output too.\\
+PPTX & Editable slides. Check slide count, text and every rendered slide for clipping or overlap.\\
+\end{choices}
+\sub{Know what the runtime supplies}
+Ada-owned skills use managed open-source packages for these formats. The runtime returns actual executable paths, package versions and a task build directory. Office rendering uses LibreOffice; PDF page rendering uses PDFium.
+
+Setup is explicit. Finding a skill does not install dependencies or make a missing runtime available. Ask Ada to inspect compatibility before following instructions copied from another host.
+\sub{Verify the saved bytes}
+A successful export does not prove a useful artifact. Reopen the saved file, check content against independent expected values and inspect the render when layout matters. Spreadsheet writers may preserve formulas without calculating them. Cached results need a separate check.
+\guide{guide/capabilities.md}{Document and artifact capabilities}
+
+\manualpage{Use skills, templates and personal apps}{Load the instructions for the current job, then verify the program or artifact they produce.}
+\sub{Discover progressively}
+Ada lists skill metadata first, then reads selected instructions and relevant references. Compatibility information distinguishes a found package from a working runtime. Context handoff keeps exact recovery references for guidance already read.
+
+Installed skills guide authorized work. They do not supply unavailable tools, change the owner's request or grant account access. Native packages tied to another service need an appropriate adapter or a real integration.
+\sub{Reuse a template}
+Ask Ada to turn a supplied reference into a named reusable skill. Keep the source material, explain the structure that should stay consistent and include a checked preview. A template update should preserve what the reference means, not merely copy its colors.
+\ask{Use this report as a reusable Ada template. Keep the reference and a rendered preview, then verify that the installed skill and its files can be read.}
+\sub{Build a personal app}
+Ada can build, verify and register a program under \textbf{Apps}. Custom HTML views use its application bridge. A visualization should answer a useful question and respond correctly when you change its controls.
+
+Registration alone does not finish the original task. Ada still needs to use the program and check its result against your request.
+\sub{Check service dependencies}
+Image generation and a live Excel connection need actual integrations and account access. Reading their native skill files cannot connect those services. Use local artifact workflows when the requested result can be produced there.
+\guide{guide/discovery.md}{Skills and runtime discovery}
+
+\manualpage{Use the browser and desktop}{Select the application, observe it and check the effect after each action.}
+\sub{Browser work}
+Ada opens isolated browser sessions. It can inspect pages, fill fields, manage tabs and transfer verified files. It does not silently reuse your personal browser profile.
+
+When sign-in needs you, use \textbf{Open browser}, complete the interaction and choose \textbf{Continue}. \textbf{Stop} closes that session. Keep the requested outcome clear when an action affects an external service.
+\sub{Screen sharing supplies observations}
+Sharing makes fresh frames available when requested. It does not mean Ada watches continuously, captures audio or has been asked to act.
+\sub{Native computer work}
+For requested work, Ada can list application windows and select an exact returned identity. A fresh observation contains a screenshot. Optional accessibility data can add control names and rectangles when the app exposes them.
+
+Native actions include typing, scrolling, shortcuts, pointer movement, dragging, mouse buttons and double-clicks. Each action checks the observed window and consumes that observation. Chords and drags release held input before returning.
+\ask{Find the document window, capture it and inspect the layout. Make the requested change, then observe it again to verify the effect.}
+\sub{When Windows refuses}
+Windows may refuse focus, protected input or capture. Ada must report that specific failure. Accepted input is not proof that the intended button or field changed. Mixed-monitor scaling, protected desktops and every external application's behavior are not comprehensively qualified.
+\guide{guide/validation.md}{Verification and native-control limits}

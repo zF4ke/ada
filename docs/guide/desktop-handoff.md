@@ -32,4 +32,4 @@ The experimental OpenCode connector uses a verified before-execution hook. It is
 
 Run typecheck, source tests and the affected native checks in [development](development.md). Use disposable `ADA_DATA_DIR` data. Package verification separately from the owner's installed app.
 
-Follow the [design system](../design/design-system.md) and inspect the real interface. [Verification](validation.md) records measured behavior and hardware limits. The [original plan map](../architecture/original-plan-status.md) distinguishes implemented memory mechanisms from broader ideas.
+Follow the [design system](../design/design-system.md) and inspect the real interface. [Verification](validation.md) records measured behavior and hardware limits. [Memory policy](../architecture/memory-policy.md) explains current evidence and retrieval rules.

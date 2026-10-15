@@ -1,0 +1,31 @@
+{
+  "type": "function",
+  "function": {
+    "name": "apply_patch",
+    "description": "Apply a Codex-format patch to relative task workspace paths, including changes/<id>/candidate paths. patchText starts with *** Begin Patch and ends with *** End Patch. Use *** Add File: path with + lines, *** Delete File: path, or *** Update File: path with @@ hunks and space/-/+ lines. An update may include *** Move to: path and *** End of File. Include exact surrounding lines for one match. Every change validates before publication. Optional expectedHashes maps affected paths to observed hashes, or null for absent destinations. Returns verified file references. No shell quoting needed.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "patchText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000000
+        },
+        "expectedHashes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      },
+      "required": [
+        "patchText"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

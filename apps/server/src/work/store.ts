@@ -561,6 +561,21 @@ export class WorkStore {
       return this.attempt(attemptId)!;
     })();
   }
+  authorizeExternalImport(claim: TaskClaim, attemptId: string, watermark?: number) {
+    return this.db.transaction(() => {
+      this.requireReviewSelection(this.current(claim));
+      const attempt = this.attempt(attemptId) ?? conflict('Unknown import attempt.');
+      if (attempt.adapter !== 'import_external_thread' || attempt.taskId !== claim.taskId || attempt.taskRevision !== claim.revision ||
+          attempt.generation !== claim.generation || attempt.outcome !== 'pending') conflict('This import no longer owns the task.');
+      const sequence = (this.db.prepare('SELECT coalesce(max(sequence),0) AS n FROM memory_change').get() as { n: number }).n;
+      if (watermark === undefined) { this.markSent(claim, attemptId); return sequence; }
+      if (!attempt.sentAt || !Number.isSafeInteger(watermark) || watermark < 0 || watermark > sequence) invalid('Invalid import dispatch watermark.');
+      if (this.db.prepare('SELECT 1 FROM memory_change WHERE sequence>? AND cause_id<>? LIMIT 1').get(watermark, attemptId)) {
+        throw new CommandError('context_stale', 'Knowledge changed outside this import. Review it before importing more messages.');
+      }
+      return watermark;
+    })();
+  }
   observe(observation: AttemptObservation) {
     if (this.db.prepare('SELECT 1 FROM operation_attempt a JOIN operation o USING(operation_id) JOIN erased_task e USING(task_id) WHERE a.attempt_id=?').get(observation.attemptId)) observation = { ...observation, result: { erased: true } };
     if (!uuid(observation.id) || !['succeeded', 'failed', 'cancelled', 'uncertain'].includes(observation.outcome) || typeof observation.released !== 'boolean') invalid('Invalid attempt observation.');

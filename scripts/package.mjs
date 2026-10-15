@@ -48,6 +48,13 @@ await copyFile('dist/desktop/manager-entry.cjs', join(managerDirectory, 'manager
 await mkdir(join(appDirectory, 'licenses'), { recursive: true });
 await copyFile('apps/desktop/src/renderer/design-system/brands/LICENSE', join(appDirectory, 'licenses/lobe-icons.txt'));
 await cp('dist/server', join(root, 'resources/server'), { recursive: true, filter: runtimeFiles });
+const artifactSetup = join(root, 'resources/server/artifacts');
+await mkdir(artifactSetup, { recursive: true });
+await copyFile('scripts/setup-artifact-runtime.mjs', join(artifactSetup, 'setup-artifact-runtime.mjs'));
+await copyFile('scripts/artifact-python.mjs', join(artifactSetup, 'artifact-python.mjs'));
+await copyFile('scripts/setup-document-renderer.mjs', join(artifactSetup, 'setup-document-renderer.mjs'));
+await copyFile('resources/document-renderer.json', join(artifactSetup, 'document-renderer.json'));
+await cp('resources/skills', join(artifactSetup, 'skills'), { recursive: true });
 const packagedRuntime = JSON.parse(await readFile(join(root, 'resources/server/runtime.json'), 'utf8'));
 const buildCommit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true }).trim();
 if (integratedHead !== buildCommit || packagedRuntime.build?.commit !== buildCommit) throw new Error('The package source changed or its runtime is from an older commit. Rebuild Ada before packaging.');

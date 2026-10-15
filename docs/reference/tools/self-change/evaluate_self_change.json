@@ -1,0 +1,28 @@
+{
+  "type": "function",
+  "function": {
+    "name": "evaluate_self_change",
+    "description": "Run the saved evaluator against the original baseline or current candidate. Retains source fingerprints, every criterion result and observed artifacts. No runtime activation. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "side": {
+          "enum": [
+            "baseline",
+            "candidate"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "side"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

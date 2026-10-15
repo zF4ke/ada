@@ -4,7 +4,7 @@ export function createThreadImportFixture() {
   const shared = { provider: 't3code', id: 't3-shared', title: `Repair notification sounds and inline screenshots ${'VeryLongConversationTitle'.repeat(6)}`,
     project: 'C:/Users/Owner/Projects/ada', nativeThreadId: 'codex-shared', createdAt: now, updatedAt: now };
   const standalone = { ...shared, provider: 'codex', id: 'codex-alone', nativeThreadId: undefined, title: 'Review memory relationships and pending work' };
-  const state = { empty: false, failProvider: null, failPreview: false, failImport: false, holdImports: false, calls: [], listCalls: [], pending: [], saved: new Set() };
+  const state = { empty: false, failProvider: null, failPreview: false, failImport: false, holdImports: false, calls: [], listCalls: [], searchCalls: [], pending: [], saved: new Set() };
   const reply = (response, value, status = 200) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(value)); };
   const release = () => { for (const send of state.pending.splice(0)) send(); };
   function handle(request, response) {
@@ -13,11 +13,21 @@ export function createThreadImportFixture() {
     if (!url.pathname.startsWith('/v1/thread-history')) return false;
     const provider = url.searchParams.get('provider');
     if (url.pathname === '/v1/thread-history') {
-      state.listCalls.push({ provider, cursor: url.searchParams.get('cursor') });
+      state.listCalls.push({ provider, cursor: url.searchParams.get('cursor'), allHistory: url.searchParams.get('allHistory') });
       if (state.failProvider === provider) reply(response, { error: 'source_unavailable', message: `${provider === 'codex' ? 'Codex' : 'T3 Code'} history is unavailable on this PC.` }, 400);
       else if (state.empty) reply(response, { threads: [], nextCursor: null });
       else if (provider === 't3code') reply(response, { threads: [shared], nextCursor: null });
       else reply(response, { threads: url.searchParams.has('cursor') ? [standalone] : [{ ...shared, provider: 'codex', id: shared.nativeThreadId }], nextCursor: url.searchParams.has('cursor') ? null : 'next-page' });
+      return true;
+    }
+    if (url.pathname === '/v1/thread-history/search') {
+      state.searchCalls.push({ provider, query: url.searchParams.get('query'), cursor: url.searchParams.get('cursor'), allHistory: url.searchParams.get('allHistory') });
+      if (state.failProvider === provider) reply(response, { error: 'source_unavailable', message: `${provider === 'codex' ? 'Codex' : 'T3 Code'} history is unavailable on this PC.` }, 400);
+      else {
+        const more = !url.searchParams.has('cursor'), thread = provider === 't3code' ? shared : standalone;
+        reply(response, { matches: more ? [{ thread, messageId: 'topic', readCursor: 0, role: 'user', occurredAt: now, excerpt: 'Read Calendar events without creating or editing them.', start: 0, end: 56 }] : [],
+          nextCursor: more ? 'search-next' : null, coverage: { scannedRows: more ? 200 : 20, searchedMessages: more ? 190 : 20, skippedMessages: 0, complete: !more, since: url.searchParams.get('allHistory') === 'true' ? '1970-01-01T00:00:00.000Z' : now } });
+      }
       return true;
     }
     if (url.pathname === '/v1/thread-history/preview') {

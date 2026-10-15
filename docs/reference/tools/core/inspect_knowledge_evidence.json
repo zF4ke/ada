@@ -1,0 +1,19 @@
+{
+  "type": "function",
+  "function": {
+    "name": "inspect_knowledge_evidence",
+    "description": "Read supporting, challenging and feedback provenance without counting copied interpretations as new sources. These are evidence identities, not a confidence or competence score. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recordId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "recordId"
+      ]
+    }
+  }
+}

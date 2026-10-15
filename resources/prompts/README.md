@@ -22,6 +22,7 @@ Owner-facing tool fields follow the same writing guidance. Review summaries expl
 - `conversation-follow-through.md` turns retained task findings into an answer to the exact owner question. It can retrieve missing evidence or request linked continuation of a concrete unfinished part of the original request. Later corrections and publication checks still apply.
 - `identity.md` states Ada's origin and how prompt, tool, and runtime changes become active. Conversation and work share it.
 - `work.md` directs task execution and verification, including progressive reads of installed `SKILL.md` packages through `list_skills` and `read_skill`. Skill bodies are read when needed, rather than inserted into every model request.
+- Read-only host discovery supplies verified starting paths when needed. External thread discovery defaults to thirty days and supports older history and bounded lexical message searches. Requested imports stream through a journaled task operation; neither full histories nor all installed skills are inserted into ordinary prompts.
 - `self-change.md` defines evaluated source changes, readable commit messages and verified runtime adoption.
 - `toolkit-development.md` defines how task-built programs expose state, actions, and verification checks.
 - `context-handoff.md` requests a task handoff when working history approaches the selected route's context window.

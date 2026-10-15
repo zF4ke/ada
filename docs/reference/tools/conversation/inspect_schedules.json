@@ -1,0 +1,24 @@
+{
+  "type": "function",
+  "function": {
+    "name": "inspect_schedules",
+    "description": "Inspect owner-created schedules and current revisions before interpreting a schedule reference or edit. Lists show bounded text excerpts. Supply scheduleId to read its complete specification before an edit. This lookup does not create or start work.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scheduleId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "before": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "includeFinished": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

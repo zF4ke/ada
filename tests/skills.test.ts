@@ -242,7 +242,7 @@ test('skill tool adapter returns cancellation when discovery completes as the ta
   try {
     const controller = new AbortController();
     InstalledSkills.prototype.catalog = async () => {
-      controller.abort(); return { roots: [], skills: [], errors: [], authority: 'Fixture result completed as Stop arrived.' };
+      controller.abort(); return { roots: [], skills: [], errors: [], runtime: { available: false, reason: 'Fixture runtime unavailable.' }, authority: 'Fixture result completed as Stop arrived.' };
     };
     const result = await tools.execute(randomUUID(), randomUUID(), 'list_skills', { project: f.project }, controller.signal, async () => true);
     assert.equal(result.outcome, 'cancelled'); assert.equal(result.released, true); assert.match((result.value as { error: string }).error, /aborted/);

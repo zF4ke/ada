@@ -1,0 +1,32 @@
+{
+  "type": "function",
+  "function": {
+    "name": "browser_observe",
+    "description": "Observe the current frame again. Choose a page identity from pages to switch to a task-owned tab, or a frame identity from frames to inspect an embedded document. main selects the top-level frame. Read long text using offset and further controls using targetOffset. New observations replace prior target identities. Text and the page viewport screenshot are retained.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "targetOffset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "frame": {
+          "type": "string",
+          "minLength": 1
+        },
+        "page": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "offset"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

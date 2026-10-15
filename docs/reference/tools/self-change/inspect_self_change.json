@@ -1,0 +1,21 @@
+{
+  "type": "function",
+  "function": {
+    "name": "inspect_self_change",
+    "description": "Read a proposed change and all retained evaluations, including failed runs and criterion-by-criterion comparisons. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

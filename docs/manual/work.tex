@@ -1,0 +1,44 @@
+\manualpage{Follow and control a task}{A task keeps its goal while you discuss something else.}
+\band{tasks}
+Open \textbf{Tasks} or \textbf{Open task thread}. The thread contains model responses, supplied thinking, tool calls and retained results. Expand the window for a longer read.
+\begin{choices}
+Ready or running & Work is queued or executing.\\
+Waiting & A question, dependency, process or retry needs to settle.\\
+Recovering & An interrupted action or resource needs reconciliation.\\
+Completed & Ada accepted a result with its recorded evidence.\\
+Failed or blocked & The requested result was not achieved.\\
+\end{choices}
+\sub{Change direction without losing the job}
+\textbf{Steer} changes the goal while keeping unchanged requirements. \textbf{Pause} suspends work at a safe boundary. \textbf{Stop} records that execution must end and cancels owned processes. \textbf{Resume} explicitly starts paused or stopped work again.
+
+Stop survives restart. It cannot undo an external action that already happened. An uncertain effect stays recorded so Ada can inspect it before repeating the action.
+
+When Ada asks a question, answer in chat or use the task's answer form. Waiting for that answer should not repeatedly poll a model.
+\guide{guide/work.md}{Tasks}
+
+\manualpage{Check what completion means}{Compare the delivered result with your request, including later corrections.}
+\diagram{05-task-execution}{One task carries the original goal through checked actions, observations and continuation.}
+\sub{Look for the result you actually asked for}
+A file write, passing command or completed child task is one piece of evidence. Ada still needs to inspect the result and answer your question. If a concrete part remains unfinished, linked work can continue while keeping the completed result.
+
+Pending owner messages must be reconciled before completion is published. A late correction matters even when the last command succeeded.
+\ask{You checked the total, but the file still needs the category names from my correction. Finish that part and send the revised file.}
+\sub{Why changing the subject is safe}
+Task continuity is separate from the current conversation topic. Closing the desktop also leaves a server task running. Use task controls when you want the work to pause or stop.
+\guide{quality.md}{Ada's quality standard}
+
+\manualpage{Keep long work understandable}{Use the task thread to inspect progress and the context indicator to understand what fits.}
+\sub{What Ada keeps}
+Original requests, corrections, tool arguments and exact retained results remain recoverable through task history. Older working material can be compacted into references rather than copied into every call.
+
+The visible conversation is not sent in full each time. Ada selects recent input and relevant memory, then retrieves more when needed. Your current input stays exact. Older optional context can be omitted with recovery references.
+\sub{Read context estimates correctly}
+The indicator beside Send or Stop shows available capacity and the current estimate. Its details explain what is included. The estimate is not the provider's exact tokenizer count.
+
+Input planning reserves room for a response and protocol overhead. That reserve is not a model output ceiling. An explicitly configured output limit is a separate setting.
+\sub{Watch for useful progress}
+A long task should name the actual stage, show elapsed time and keep Stop usable. A retry should explain its cause and countdown. Supplied reasoning can help, but an empty ``Thinking'' panel is not enough feedback.
+
+A yielded command keeps one owned process session. Ada polls that session for new output or completion. It should not start another copy of the command to find out whether the first one finished.
+\ask{Inspect the retained task history and the last error. Explain what finished, what is still waiting and the next action needed.}
+\guide{guide/work.md}{Tasks and long-task context}

@@ -1,0 +1,27 @@
+{
+  "type": "function",
+  "function": {
+    "name": "search_knowledge",
+    "description": "Request another knowledge offer for this task, preserving current selections as direct references. Candidate limits apply to one search, not total investigation. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 64000
+        },
+        "directIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "query",
+        "directIds"
+      ]
+    }
+  }
+}

@@ -1,0 +1,32 @@
+[
+  {
+    "slug": "welcome",
+    "title": "Start with Ada",
+    "width": 1440,
+    "height": 240
+  },
+  {
+    "slug": "memory",
+    "title": "Sources, memory and their connections",
+    "width": 1440,
+    "height": 240
+  },
+  {
+    "slug": "tasks",
+    "title": "Progress through durable work",
+    "width": 1440,
+    "height": 240
+  },
+  {
+    "slug": "tools",
+    "title": "A workbench for files, commands and app interaction",
+    "width": 1440,
+    "height": 240
+  },
+  {
+    "slug": "quality",
+    "title": "Build, check and verify the running result",
+    "width": 1440,
+    "height": 240
+  }
+]

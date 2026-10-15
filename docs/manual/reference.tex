@@ -1,0 +1,39 @@
+\manualpage{Update Ada and check the result}{A successful package build does not prove the new runtime is active.}
+\ask{Fix this behavior, compare it with the current result, test the change and verify that the new runtime is active.}
+Ada prepares isolated source changes, evaluates them, packages exact bytes and requests adoption. It checks server and desktop readiness after the switch. A request to adopt is not proof of adoption.
+
+If the running source changed meanwhile, the candidate needs a rebase and fresh evaluation. Earlier tests do not qualify different code. Prompt changes reach later calls after the new runtime starts.
+\sub{Know where things are}
+\begin{choices}
+Installed application & Normally \texttt{\%LOCALAPPDATA\%\textbackslash Ada\textbackslash app}.\\
+Retained home & Normally \texttt{\%LOCALAPPDATA\%\textbackslash Ada}. Contains saved state, managed files and task workspaces.\\
+Startup failure & Inspect \texttt{server-startup.json} in the data folder and the actual installed build.\\
+Source checkout & Separate from the task workspace. Ask Ada to inspect the configured location.\\
+\end{choices}
+Updating preserves retained data. Uninstall removes the application and keeps the retained home. Do not remove managed source, workspaces or releases while work is using them.
+\sub{For development}
+Read \href{https://github.com/zF4ke/ada/blob/master/CONTEXT.md}{CONTEXT.md} and the architecture decisions. Use the Node version in \texttt{package.json}. Build from the checkout with \texttt{npm run install:dependencies}, \texttt{npm run build}, then \texttt{npm start}.
+
+Use an isolated absolute \texttt{ADA\_DATA\_DIR} for disposable checks. Never point tests at the owner's live database or start competing coordinators on one home. Artifact setup is explicit; the development guide lists its commands.
+\guide{guide/development.md}{Development and setup paths}
+
+\manualpage{Judge a release and find help}{Use concrete evidence for the configuration you run.}
+\sub{Four useful kinds of check}
+\begin{choices}
+Contract check & How Ada handles a request, rejection, interruption or retry.\\
+Rendered check & What the actual interface or generated page looks like.\\
+Live route check & One observed interaction with a real provider.\\
+Installed check & Which build is active and whether retained data survived.\\
+\end{choices}
+None proves every configuration. Release reports keep the actual conditions and remaining limits. Local-model protocol checks use fake servers and never load a model automatically.
+\sub{Read the version sensibly}
+Ada uses major.minor.patch. Before 1.0, a patch fixes or tunes the current feature set. A minor release adds a substantial capability or changes a workflow or contract. A prerelease still needs qualification.
+
+This handbook describes 0.7.0. A version number describes scope, not quality. Reaching 1.0 needs repeated evidence for installation, connection, conversation, useful task completion, context recovery, memory retrieval, cancellation and safe updates.
+\sub{Ask for an investigation}
+\ask{Inspect the retained failure and the running build. Explain the precise error, what work was saved and the next useful recovery action.}
+\sub{Keep these references nearby}
+\href{https://github.com/zF4ke/ada/releases}{Releases} holds downloads and release evidence. The \href{https://github.com/zF4ke/ada/blob/master/docs/README.md}{guide index} leads to focused procedures. The \href{https://github.com/zF4ke/ada/blob/master/docs/quality.md}{quality standard} explains what useful completion must prove. \href{https://github.com/zF4ke/ada/blob/master/docs/versioning.md}{Versioning} records release decisions.
+
+For a visual technical overview, open the \href{https://github.com/zF4ke/ada/blob/master/docs/architecture/system-map.md}{system map}. It includes all seventeen diagrams without expanding this handbook into an architecture reference.
+\guide{guide/validation.md}{Verification and known limits}

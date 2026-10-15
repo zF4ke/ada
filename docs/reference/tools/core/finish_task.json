@@ -1,0 +1,60 @@
+{
+  "type": "function",
+  "function": {
+    "name": "finish_task",
+    "description": "Finish with a plain summary for the owner: what changed and what it means, naming the actual work or notes. Put verification operation IDs in evidence, not in ordinary prose. Use ask_owner when an owner answer can resolve a blocker. Otherwise set outcome to blocked if the requested result was not achieved, and explain why. List delivered files with observed hashes and byte lengths. Empty files/evidence are allowed for a purely textual answer.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "hash": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "path",
+              "hash",
+              "bytes"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "description": "Exact operationId strings from successful tool result receipts that verify the result. Never descriptions, tool names or native tool-call IDs. Use [] for a purely textual answer without executed checks.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "outcome": {
+          "enum": [
+            "completed",
+            "blocked"
+          ]
+        }
+      },
+      "required": [
+        "summary",
+        "files",
+        "evidence",
+        "outcome"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "type": "function",
+  "function": {
+    "name": "write_stdin",
+    "description": "Poll an owned shell session with empty chars, send UTF-8 stdin, or cancel its process tree with cancel true. Use the session.id returned by exec_command as session_id. Returns new output and terminal state when the entire process tree settles. Only this task can control its sessions.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "chars": {
+          "type": "string"
+        },
+        "cancel": {
+          "type": "boolean"
+        },
+        "yield_time_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30000
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

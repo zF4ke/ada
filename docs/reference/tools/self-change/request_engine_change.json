@@ -1,0 +1,72 @@
+{
+  "type": "function",
+  "function": {
+    "name": "request_engine_change",
+    "description": "Request adoption of a staged complete executable package or restoration of the previous package. Use runtime_state.engines identities. The coordinator reaches a saved boundary before a separate handoff process replaces it. Current data is preserved; schema changes are rejected. The desktop saves its draft and follows the selection, with startup fallback. A request is not proof of deployment. Run alone, then inspect runtime_state.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-f0-9-]{36}$"
+            },
+            "hash": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          "required": [
+            "id",
+            "hash"
+          ],
+          "additionalProperties": false
+        },
+        "expected": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-f0-9-]{36}$"
+            },
+            "hash": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          "required": [
+            "id",
+            "hash"
+          ],
+          "additionalProperties": false
+        },
+        "mode": {
+          "enum": [
+            "adopt",
+            "restore"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "target",
+        "expected",
+        "mode",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

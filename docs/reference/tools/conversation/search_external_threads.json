@@ -1,0 +1,39 @@
+{
+  "type": "function",
+  "function": {
+    "name": "search_external_threads",
+    "description": "Search saved conversation message text by topic words, not only thread titles. All query words must appear in the same message, ignoring case. Defaults to 30 days; use allHistory:true or since for older evidence. Each call scans a bounded page. Read coverage and follow nextCursor before claiming the search is complete. skippedMessages counts unreadable messages. Use a match readCursor with read_external_thread to read its full message and following context. No memory import or model call occurs.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "query"
+      ],
+      "properties": {
+        "provider": {
+          "enum": [
+            "t3code",
+            "codex"
+          ]
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 8192
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "allHistory": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

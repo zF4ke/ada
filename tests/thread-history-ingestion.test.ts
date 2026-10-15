@@ -9,6 +9,8 @@ import type { Persistence } from '../apps/server/src/persistence.ts';
 import { LocalThreadHistory } from '../apps/server/src/thread-history/service.ts';
 import { LocalThreadIngestion } from '../apps/server/src/thread-history/ingestion.ts';
 import { threadHistoryRoute } from '../apps/server/src/thread-history/routes.ts';
+import { importExternalThread } from '../apps/server/src/thread-history/import-tool.ts';
+import { randomUUID } from 'node:crypto';
 
 async function fixture(work: (f: Awaited<ReturnType<typeof setup>>) => Promise<void>) {
   const f = await setup();
@@ -36,6 +38,21 @@ async function setup() {
   const add = (id: string, text: string, role = 'user') => t3.prepare('INSERT INTO projection_thread_messages VALUES(?,?,?,?,?,?)').run(id, 'thread', role, text, 0, '2026-10-15T00:00:00Z');
   const count = (table: string) => (observer.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
   return { directory, t3, store, observer, persistence, history, ingestion, add, count, changes: () => changes };
+}
+
+function admittedImport(f: Awaited<ReturnType<typeof setup>>) {
+  const owner = f.store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Import useful saved conversation context.' } });
+  const taskId = randomUUID();
+  f.store.work.apply({ kind: 'start', taskId, commandId: randomUUID(), model: 'fixture', goal: 'Import useful saved conversation context.' });
+  const claim = f.store.work.claim()!;
+  const offer = f.store.context.offer(taskId, claim.revision, { text: 'conversation context', directIds: [owner.recordId] });
+  const activation = f.store.context.accept(taskId, { offerId: offer.id, gaps: [], exclusions: [],
+    selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Original owner request' })),
+    reviews: offer.changes.map(item => ({ sequence: item.sequence, disposition: 'irrelevant', reason: 'No earlier material changes this fixture request.' })) });
+  const attemptId = randomUUID();
+  f.store.work.admit(claim, { id: randomUUID(), adapter: 'import_external_thread', effectKey: randomUUID(),
+    request: { provider: 't3code', id: 'thread' }, resources: [{ key: 'knowledge/thread-history', mode: 'write' }], activationId: activation.id }, attemptId);
+  return { claim, attemptId, activation };
 }
 
 test('thread previews stay read-only; imports preserve roles, provenance, search and source identities', async () => fixture(async f => {
@@ -163,6 +180,83 @@ test('thread routes accept identities and bounded cursors without caller-control
   await assert.rejects(route('GET', '/v1/thread-history/preview?provider=t3code&id=thread'), /unavailable or deleted/);
   assert.equal((await route('DELETE', '/v1/thread-history/import'))?.status, 405);
   assert.equal(await route('GET', '/other'), null);
+}));
+
+test('model imports stream saved pages in one call and stop at the initial message boundary', async () => fixture(async f => {
+  for (let n = 0; n < 51; n++) f.add(`m-${n}`, `Saved message ${n}`);
+  let authorized = 0;
+  const result = await importExternalThread(f.persistence, { provider: 't3code', id: 'thread' }, new AbortController().signal,
+    async () => { if (++authorized === 1) f.add('late', 'Arrived after import began'); return true; }, undefined, f.history);
+  assert.equal(result.imported, 51); assert.equal(result.pages, 2); assert.equal(result.complete, true);
+  assert.equal(f.count('knowledge_record'), 51);
+  assert.equal(f.store.knowledge.sourceIdentity('local-thread-history/t3code', 'thread/late'), undefined);
+  assert.ok(JSON.stringify(result).length < 1500);
+  const refreshed = await importExternalThread(f.persistence, { provider: 't3code', id: 'thread' }, new AbortController().signal, async () => true, undefined, f.history);
+  assert.equal(refreshed.imported, 1); assert.equal(refreshed.unchanged, 51);
+}));
+
+test('model import checks authorization before each capture and resumes saved messages idempotently', async () => fixture(async f => {
+  for (let n = 0; n < 3; n++) f.add(`m-${n}`, `Message ${n}`);
+  let authorizations = 0;
+  await assert.rejects(importExternalThread(f.persistence, { provider: 't3code', id: 'thread' }, new AbortController().signal,
+    async () => ++authorizations < 3, undefined, f.history), /stopped before importing/);
+  assert.equal(f.count('knowledge_record'), 2); assert.equal(f.count('knowledge_search_record'), 2);
+  const resumed = await importExternalThread(f.persistence, { provider: 't3code', id: 'thread' }, new AbortController().signal, async () => true, undefined, f.history);
+  assert.equal(resumed.imported, 1); assert.equal(resumed.unchanged, 2);
+  const stopped = new AbortController(); stopped.abort(new Error('Owner stopped import'));
+  await assert.rejects(importExternalThread(f.persistence, { provider: 't3code', id: 'thread' }, stopped.signal, async () => true, undefined, f.history), /Owner stopped/);
+}));
+
+test('model import can request one bounded page and topic routes retain scope and coverage', async () => fixture(async f => {
+  for (let n = 0; n < 51; n++) f.add(`m-${n}`, n === 0 ? 'Calendar read permissions' : `Message ${n}`);
+  const first = await importExternalThread(f.persistence, { provider: 't3code', id: 'thread', allPages: false }, new AbortController().signal, async () => true, undefined, f.history);
+  assert.equal(first.imported, 50); assert.equal(first.complete, false); assert.ok(first.nextCursor);
+  const route = await threadHistoryRoute(f.ingestion, 'GET', new URL('http://localhost/v1/thread-history/search?provider=t3code&query=calendar&allHistory=true'), async () => undefined);
+  const result = route?.body as { matches: unknown[]; coverage: { searchedMessages: number } };
+  assert.equal(result.matches.length, 1); assert.equal(result.coverage.searchedMessages, 51);
+  await assert.rejects(threadHistoryRoute(f.ingestion, 'GET', new URL('http://localhost/v1/thread-history?provider=t3code&allHistory=maybe'), async () => undefined), /recent conversations or all history/);
+}));
+
+test('an admitted import keeps its real activation fence while importing its own source changes across pages', async () => fixture(async f => {
+  for (let n = 0; n < 51; n++) f.add(`m-${n}`, `Saved context ${n}`);
+  const { claim, attemptId, activation } = admittedImport(f);
+  let watermark: number | undefined, checks = 0;
+  const result = await importExternalThread(f.persistence, { provider: 't3code', id: 'thread' }, new AbortController().signal, async () => {
+    if (++checks === 2) assert.throws(() => f.store.context.assert(claim.taskId, activation.id), /relevance review/,
+      'Ordinary dispatch cannot ignore the import\'s new pending knowledge');
+    watermark = f.store.work.authorizeExternalImport(claim, attemptId, watermark); return true;
+  }, undefined, f.history, attemptId);
+  assert.equal(result.imported, 51); assert.equal(checks, 51); assert.equal(result.pages, 2);
+  assert.equal(f.store.work.attempt(attemptId)?.outcome, 'pending');
+  assert.throws(() => f.store.context.assert(claim.taskId, activation.id), /relevance review/,
+    'The completed import still requires relevance review before unrelated actions');
+}));
+
+test('an admitted import stops before its next source when other knowledge changes', async () => fixture(async f => {
+  f.add('first', 'First saved message'); f.add('second', 'Second saved message');
+  const { claim, attemptId } = admittedImport(f);
+  let watermark: number | undefined, checks = 0;
+  await assert.rejects(importExternalThread(f.persistence, { provider: 't3code', id: 'thread' }, new AbortController().signal, async () => {
+    if (++checks === 2) f.store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'New owner guidance requires review.' } });
+    watermark = f.store.work.authorizeExternalImport(claim, attemptId, watermark); return true;
+  }, undefined, f.history, attemptId), /Knowledge changed outside this import/);
+  assert.ok(f.store.knowledge.sourceIdentity('local-thread-history/t3code', 'thread/first'));
+  assert.equal(f.store.knowledge.sourceIdentity('local-thread-history/t3code', 'thread/second'), undefined);
+}));
+
+for (const action of ['stop', 'steer'] as const) test(`an admitted import respects ${action} even when its abort signal has not arrived`, async () => fixture(async f => {
+  f.add('first', 'First saved message'); f.add('second', 'Second saved message');
+  const { claim, attemptId } = admittedImport(f);
+  let watermark: number | undefined, checks = 0;
+  await assert.rejects(importExternalThread(f.persistence, { provider: 't3code', id: 'thread' }, new AbortController().signal, async () => {
+    if (++checks === 2) {
+      const common = { taskId: claim.taskId, revision: f.store.work.task(claim.taskId)!.revision, commandId: randomUUID() };
+      f.store.work.apply(action === 'stop' ? { ...common, kind: 'stop' } : { ...common, kind: 'steer', goal: 'Explain the retained result instead.' });
+    }
+    watermark = f.store.work.authorizeExternalImport(claim, attemptId, watermark); return true;
+  }, undefined, f.history, attemptId), /claim is stopped, held, or superseded/i);
+  assert.ok(f.store.knowledge.sourceIdentity('local-thread-history/t3code', 'thread/first'));
+  assert.equal(f.store.knowledge.sourceIdentity('local-thread-history/t3code', 'thread/second'), undefined);
 }));
 
 test('route errors explain unavailable history without leaking database paths or SQL', async () => fixture(async f => {

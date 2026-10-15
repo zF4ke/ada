@@ -1,0 +1,13 @@
+{
+  "type": "function",
+  "function": {
+    "name": "await_child_tasks",
+    "description": "Wait without polling the model until direct children complete or need attention. Returns their current status and results. Failed, paused, and blocked children do not count as completed. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    }
+  }
+}

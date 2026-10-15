@@ -1,0 +1,26 @@
+{
+  "type": "function",
+  "function": {
+    "name": "import_asset",
+    "description": "Retain an original workspace file such as a PDF, export, audio recording, or attachment with a verified hash. Does not extract text, run OCR or interpret its contents. Copy authorized external files into the task workspace first. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "path",
+        "purpose"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

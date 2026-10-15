@@ -1,0 +1,43 @@
+{
+  "type": "function",
+  "function": {
+    "name": "qualify_self_change",
+    "description": "Freeze and commit a passing evaluated candidate before building its deployment package. Returns the exact source commit and build source hash. Supply a readable commitMessage. Build and package this same unchanged candidate next, then stage it. Does not build, stage or activate a runtime. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "commitMessage": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "subject": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "body": {
+              "type": "string",
+              "maxLength": 16000
+            }
+          },
+          "required": [
+            "subject",
+            "body"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

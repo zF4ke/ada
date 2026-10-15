@@ -1,77 +1,52 @@
 <div align="center">
 
-<img src="apps/desktop/assets/ada.svg" alt="Ada" width="86" />
+<img src="apps/desktop/assets/ada.svg" alt="Ada" width="76" />
 
 # Ada
 
-Your personal AI assistant and second brain. Persistent memory, independent tasks, and evaluated self-improvement.
+Memory, independent tasks and tools for your Windows PC.
 
-[Download for Windows](https://github.com/zF4ke/ada/releases/latest) | [Get started](docs/guide/getting-started.md) | [Connect your PCs](docs/devices.md) | [Documentation](docs/README.md)
+[Download for Windows](https://github.com/zF4ke/ada/releases/latest) | [Get started](docs/guide/getting-started.md) | [Documentation](docs/README.md) | [PDF manual](output/pdf/ada-manual.pdf)
 
 </div>
 
-## Preview
+<p align="center"><img src="docs/images/client.png" alt="Ada conversation with a completed task and an inline image attachment" width="800" /></p>
 
-<img src="docs/images/server-manager.png" alt="Ada Server, with paired devices and automatic knowledge sync" width="1040" />
+Previews use example data in the current desktop interface.
 
-Previews use example data.
+## Start using it
 
-<img src="docs/images/client.png" alt="Ada's desktop client" width="800" />
+1. Download the installer from [Releases](https://github.com/zF4ke/ada/releases/latest).
+2. Choose **Client + Server** for this PC.
+3. Open **Settings > Connections**, connect a provider and choose a model.
 
-## What it does
+Setup needs no administrator rights and preserves retained data during updates. The Windows build is unsigned. [Full setup guide](docs/guide/getting-started.md).
 
-- Keeps original notes and files alongside evidence-backed interpretations and relationships. Reviews feedback and brings useful findings back to you.
-- Runs tasks independently, asks questions when needed, and reports progress and results.
-- Uses your models and subscriptions, including OpenRouter and Codex.
-- Reads attached files and shared screens, uses tools, and builds applications.
-- Can change its own implementation through evaluated builds and runtime adoption.
-- Syncs knowledge between your Windows PCs over Tailscale. Each server keeps its own copy and catches up when the other comes online.
+## What you can do
 
-## Install
+- **Talk and save notes.** Keep original messages, corrections and useful memory.
+- **Ask for work.** Follow progress, inspect tool results, stop execution and receive files in chat.
+- **Bring earlier work along.** Search T3 Code and Codex history, then import the conversations that matter.
+- **Use real tools.** Work with files, browser sessions, desktop applications and generated documents.
+- **Choose your models.** Use supported subscriptions, API routes or a model you loaded locally.
+- **Improve Ada.** Evaluate source changes and verify the adopted runtime.
 
-1. Download the Windows installer from [Releases](https://github.com/zF4ke/ada/releases/latest).
-2. Run Setup. Choose **Client + Server** for an independent installation, **Server** for a host, or **Client** to connect to another PC.
-3. Open Ada and connect a model. Open **Ada Server** to manage the server, startup, and paired devices.
+Skills and specialized tools load when needed. Long tasks retain recoverable context instead of appending everything to every call.
 
-Setup includes the runtime, needs no administrator rights, and preserves your data during updates. It detects installed components and lets you update either component separately. The Windows build is unsigned.
+<p align="center"><img src="docs/images/task-thread.png" alt="Expanded Ada task thread showing reasoning and tool progress" width="800" /></p>
 
-To use Ada on both a desktop and a laptop while either can be offline, install both components on each PC. Connect both to Tailscale, create a connection code in **Devices**, and paste it on the other PC. [Setup and sync instructions](docs/devices.md).
+[Feature guide](docs/guide/features.md) | [Visual system map](docs/architecture/system-map.md) | [Quality standard](docs/quality.md)
 
-Knowledge and attached files sync. Tasks, model credentials, and machine settings stay local. A client-only installation needs its chosen server online.
+## Use more than one PC
 
-Replacing a PC? [Move its server home](docs/guide/moving-server.md) to carry task history and source commits too.
+An independent server keeps its own knowledge and tasks. A client connects to another server. Pair PCs over Tailscale to sync knowledge and managed files; tasks and credentials stay on their host.
 
-## Recent features
+[Devices and sync](docs/devices.md) | [Move a server to a new PC](docs/guide/moving-server.md)
 
-- Read-only Google Calendar access from Settings after Google configuration and sign-in.
-- Native Codex task continuity, selectable reasoning and compaction that preserves working context.
-- Full task threads with thinking, tool calls, results and an expandable reading window.
-- Direct conversation diagnostics, recoverable tool errors and follow-through that can inspect evidence or continue unfinished work.
-- Recent T3 Code and Codex conversation imports, with speaker attribution and incremental updates.
-- Reply progress with Stop, a context usage wheel and access to dismissed messages.
-- Reply, task and question alerts, volume and mute controls, and a taskbar unread count.
-- File edits, patches, ripgrep and persistent PowerShell sessions, with specialized tools available when needed.
-- Indexed memory retrieval and automatic reviews that revisit older evidence and retain supported relationships.
-- Shared provider connections, consistent dark surfaces with an aqua accent, and source-preserving updates.
+## Build or contribute
 
-[Full feature guide](docs/guide/features.md) | [Release notes](https://github.com/zF4ke/ada/releases) | [Verification](docs/guide/validation.md)
+Start with [Development](docs/guide/development.md), [AGENTS.md](AGENTS.md) and the [versioning rules](docs/versioning.md). Use [Issues](https://github.com/zF4ke/ada/issues) for defects and work specifications.
 
-## Develop
+The [manual sources](docs/manual) build the [PDF manual](output/pdf/ada-manual.pdf) with [scripts/build-manual.py](scripts/build-manual.py).
 
-Windows x64, Node 24.21.x.
-
-```powershell
-npm run install:dependencies
-npm run build
-npm start
-```
-
-```powershell
-npm run typecheck
-npm test
-npm run installer
-```
-
-The installer goes to `release/`. Data lives in `%LOCALAPPDATA%\Ada`, outside the checkout. Use `ADA_DATA_DIR` for a separate development instance.
-
-[System map](docs/architecture/system-map.md) | [Design system](docs/design/design-system.md) | [Development guide](docs/guide/development.md) | [Verification](docs/guide/validation.md) | [Issues](https://github.com/zF4ke/ada/issues)
+Current verification and limits are in the [verification guide](docs/guide/validation.md). Version history belongs in [Releases](https://github.com/zF4ke/ada/releases).

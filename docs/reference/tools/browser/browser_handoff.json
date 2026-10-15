@@ -1,0 +1,26 @@
+{
+  "type": "function",
+  "function": {
+    "name": "browser_handoff",
+    "description": "Open a visible temporary browser for the owner to sign in or complete an interaction. Run alone. Replaces this task browser, preserving its own cookies and local storage but not unsaved forms, old tabs, or downloads. The task waits without model polling until the owner continues it. No other browser profile is used; no screenshots or input are collected during the handoff.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        }
+      },
+      "required": [
+        "url",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

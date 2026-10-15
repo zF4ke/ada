@@ -1,0 +1,31 @@
+{
+  "type": "function",
+  "function": {
+    "name": "write_file",
+    "description": "Write a UTF-8 destination file and read it back to verify its bytes. expectedHash is the hash read from this same destination path, never a source file hash. Use JSON null to create a destination that does not exist.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "expectedHash": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "path",
+        "text",
+        "expectedHash"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

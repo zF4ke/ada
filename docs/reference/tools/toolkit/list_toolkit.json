@@ -1,0 +1,13 @@
+{
+  "type": "function",
+  "function": {
+    "name": "list_toolkit",
+    "description": "List verified toolkit versions, their purpose, available actions, and active version. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,58 @@
+\manualpage{Recall information with its evidence}{Ask for the source when a decision or preference matters.}
+\band{memory}
+\ask{What did we decide about the backup location? Show the original messages and explain whether that is still the current decision.}
+Ada keeps original material separately from its interpretation. That allows a correction to change current understanding without rewriting what you originally said.
+\begin{choices}
+Source & An original message, imported file or observed result.\\
+Interpretation & A statement supported by evidence, with scope and uncertainty.\\
+Relationship & A meaningful connection between records.\\
+Experience & Work, its choices, observed result and later feedback.\\
+\end{choices}
+\sub{Search and inspect}
+Ask Ada directly or search \textbf{Memory}. Open a record to inspect its source, revisions and connections. Lexical retrieval works independently of optional embeddings.
+
+Give corrections in normal conversation. Name the conclusion that was wrong and explain what changed. Retaining an inference does not turn it into your instruction.
+\sub{Read the graph carefully}
+Nearby records are not necessarily related. Similar wording alone does not support an edge. An empty graph can mean there is too little evidence, or it can warrant checking review and retrieval. More edges are not automatically better memory.
+\guide{guide/memory.md}{Memory and dreaming}
+
+\manualpage{Understand revisions and memory review}{Keep the original evidence while refining what it means now.}
+\diagram{03-memory-structure}{Illustrative records show how a request and later feedback support revised guidance. This is not a live memory view.}
+\sub{Dreaming revisits retained evidence}
+Automatic memory review considers changed sources, imports, feedback and task results. It can also revisit older material and retrieve related records. Reviews yield while owner work can run.
+
+\textbf{Memory review settings} expose the interval, idle wait, revisit cadence and batch limits. The current cadence explains why review is queued or waiting. You can request a review directly.
+\sub{Judge the finding}
+A useful review can resolve a contradiction, connect supported records, ask a grounded question or make no change. It should explain the actual evidence in readable language. It should not create relationships merely to fill the graph.
+\guide{guide/memory.md}{Memory review and corrections}
+
+\manualpage{Find earlier T3 Code and Codex work}{Search the saved message text, then read enough context to judge the match.}
+\ask{Find our T3 Code and Codex discussions about context recovery. Include all history. Read the relevant messages before summarizing the decisions.}
+You can ask in chat or use \textbf{Settings > Connections > Conversation history}. The settings view lets you search, preview and select conversations for import.
+\sub{Choose the range}
+Discovery defaults to the last thirty days. Ask for a starting date or all history when you need older or archived work.
+
+Topic search checks case-insensitive words in message text. Every query word must appear in the same message. It is lexical search. If a topic used different wording, try another query and read the context.
+\sub{Read coverage before concluding}
+A result page reports checked records, skipped messages and whether more pages remain. Follow continuation pages before claiming that all history was searched. No matches on one page does not prove the discussion never happened.
+
+Opening a match lets Ada read full messages and following context. Preserve who said what. An assistant suggestion is not automatically a decision you made.
+\sub{Use the right host}
+Saved history belongs to the server PC. Ada can inspect known history locations without starting T3 Code or Codex. A missing conventional path is a starting point for investigation, not proof that no history exists elsewhere.
+\guide{guide/discovery.md}{History discovery}
+
+\manualpage{Import useful history and files}{Reading evidence does not require importing it. Import when you want it retained in Ada.}
+\ask{Import the useful conversations about context recovery. Preserve speakers and dates, and treat the old requests as history.}
+\sub{What an import preserves}
+External thread imports retain original text, author, thread, project and time when available. They exclude tool traces, hidden reasoning and attachment bytes. Import files or attachments separately when their content matters.
+
+Stable external identities let retries skip unchanged sources. Changed messages become retained revisions. Repeating an interrupted import should recover saved progress rather than duplicate every message.
+\sub{Read the import result}
+Requested thread imports stream selected pages through a task tool. Stop checks remain active. A snapshot taken when import starts prevents a conversation that keeps growing from extending the operation forever.
+
+Check the reported imported and unchanged counts, remaining cursor and any unavailable-history warning. A partial result needs continuation or an explanation of what could not be read.
+\sub{Keep authority clear}
+An imported instruction remains historical text. It cannot silently become a new assignment, account permission or current fact. Ada should separate the evidence from the conclusions it draws from it.
+\sub{Hide, delete or restore}
+Dismissal changes the chat view. Permanent deletion removes a source and affected derivatives after you review its scope. Checkpoints, provider-held copies and external backups are separate. Restoration must keep newer deletion and Stop state in force.
+\guide{guide/discovery.md}{Discovery and imports}

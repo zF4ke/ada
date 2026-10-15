@@ -1,36 +1,33 @@
 # Ada documentation
 
+Start with what you want to do. These pages describe the current product.
+
+Prefer one document? Read the [PDF manual](../output/pdf/ada-manual.pdf).
+
 ## Use Ada
 
-- [Get started](guide/getting-started.md)
-- [Devices, server management, and knowledge sync](devices.md)
-- [Install, update, and run a server](guide/server-setup.md)
-- [Move a server to another PC](guide/moving-server.md)
-- [Conversation and notes](guide/conversation.md)
-- [Recent T3 Code and Codex conversation imports](guide/conversation.md#recent-t3-code-and-codex-conversations)
-- [Memory and learning](guide/memory.md)
-- [Tasks and coordination](guide/work.md)
-- [Reminders and scheduled tasks](guide/schedules.md)
-- [Models and costs](guide/models.md)
-- [Files, screens, and tools](guide/capabilities.md)
-- [Web search](web-search.md)
-- [Recovery and self-change](guide/recovery.md)
-- [Feature directory](guide/features.md)
+| I want to… | Read |
+| --- | --- |
+| Install Ada and send a first message | [Get started](guide/getting-started.md) |
+| Understand notes, replies and chat history | [Conversation](guide/conversation.md) |
+| Start work, follow progress or stop it | [Tasks](guide/work.md) |
+| Understand memory and dreaming | [Memory](guide/memory.md) |
+| Choose a model or connect an account | [Models and connections](guide/models.md) |
+| Find old threads, files or skills | [Discovery](guide/discovery.md) |
+| Use files, browser tools and computer control | [Capabilities](guide/capabilities.md) |
+| Set a reminder or future task | [Schedules](guide/schedules.md) |
+| Use more than one PC | [Devices and sync](devices.md) |
+| Replace a PC or recover data | [Move a server](guide/moving-server.md), [Recovery](guide/recovery.md) |
 
-## Build and inspect
+## Understand or change Ada
 
-- [Development](guide/development.md)
-- [Verification and limits](guide/validation.md)
-- [October 15 self-diagnosis and thread context investigation](research/self-diagnosis-and-thread-context-2026-10-15.md)
-- [October 14 handoff and release state](guide/handoff-2026-10-14.md)
-- [October 12 screenshot context fix](guide/handoff-2026-10-12.md)
-- [System map](architecture/system-map.md)
-- [Component reference](architecture/components.md)
-- [Tool reference](guide/tool-reference.md)
-- [Design system](design/design-system.md)
-- [Architecture decisions](adr/)
-- [Domain vocabulary](../CONTEXT.md)
+- [Visual system map](architecture/system-map.md). How the parts fit together.
+- [Development](guide/development.md). Code locations, builds and checks.
+- [Quality standard](quality.md). What a feature must prove before release.
+- [Versioning](versioning.md). When a change becomes a patch, minor or major release.
+- [Verification](guide/validation.md). What is tested and what remains unverified.
+- [Tool reference](guide/tool-reference.md). Exact model-facing schemas.
+- [Architecture decisions](adr). The reasons behind lasting choices.
+- [Manual sources](manual). The editable chapters behind the [PDF manual](../output/pdf/ada-manual.pdf), built with [build-manual.py](../scripts/build-manual.py).
 
-The [PDF manual](../output/pdf/ada-manual.pdf) combines the Markdown guides for offline reading. The [diagram directory](architecture/system-map.md) links the supporting images and editable sources.
-
-The latest execution evidence is recorded in [screenshot context accounting](research/image-context-accounting-2026-10-12.md), the [native Codex integration](research/native-codex-tools-2026-10-09.md), [model-authored repair](research/codex-repair-qualification-2026-10-09.md), [memory-review qualification](research/memory-review-quality-2026-10-09.md) and [retrieval and context redesign](research/harness-efficiency-pipelines-2026-10-09.md). Dated handoffs and research preserve earlier observations; use the current guides for setup and behavior.
+Release history belongs in [GitHub Releases](https://github.com/zF4ke/ada/releases).

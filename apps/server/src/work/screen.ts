@@ -7,13 +7,15 @@ import { KnowledgeAssets } from '../knowledge/assets.ts';
 import { SharedScreen } from './shared-screen.ts';
 import { validateScreenInput } from './screen-input.ts';
 import { screenObservationRequest } from './screen-target.ts';
+import { ScreenWindowSelections, type ScreenWindow } from './screen-windows.ts';
 
 type WindowObservation = { window: string; focusedControl: string; pid: number; processStartedAt: string; title: string; observedAt: string; dpi: number; bounds: { left: number; top: number; right: number; bottom: number } };
 export { screenTools, screenToolNames } from './screen-schema.ts';
 export class ScreenTools {
   private readonly observations = new Map<string, { id: string; value: WindowObservation }>();
+  private readonly windows = new ScreenWindowSelections();
   constructor(private readonly helper = join(__dirname, 'AdaScreen.exe'), private readonly processes = new WindowsProcess(undefined, 32_000_000), private readonly shared = new SharedScreen()) {}
-  retainOnly(taskIds: Set<string>) { for (const id of this.observations.keys()) if (!taskIds.has(id)) this.observations.delete(id); }
+  retainOnly(taskIds: Set<string>) { for (const id of this.observations.keys()) if (!taskIds.has(id)) this.observations.delete(id); this.windows.retainOnly(taskIds); }
   async execute(persistence: Persistence, directory: string, taskId: string, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>): Promise<ToolExecution> {
     if (name === 'observe_shared_screen') {
       if (!await authorize()) return { outcome: 'cancelled', released: true, value: { error: 'Screen observation stopped.' } };
@@ -36,25 +38,29 @@ export class ScreenTools {
       validateScreenInput(args);
     }
     this.observations.delete(taskId);
-    const request = name === 'screen_observe' ? screenObservationRequest(directory, args.target) : { ...args, observation: previous!.value };
+    const request = name === 'screen_windows' ? { action: 'windows' } : name === 'screen_observe'
+      ? { ...screenObservationRequest(directory, args.target, args.target === 'window' ? this.windows.get(taskId, args.windowId) : undefined), ...(args.includeAccessibility === true ? { includeAccessibility: true } : {}) }
+      : { ...args, observation: previous!.value };
     const result = await this.processes.run({ attempt: attemptId, executable: this.helper, arguments: [], cwd: dirname(this.helper), input: Buffer.from(JSON.stringify(request)) }, signal, authorize);
     if (!result.released) return { outcome: 'uncertain', released: false, value: { error: 'Screen adapter cleanup is unconfirmed.' } };
     if (result.outcome !== 'exited' || result.truncated) return { outcome: name === 'screen_act' && result.started ? 'uncertain' : signal.aborted ? 'cancelled' : 'failed', released: true,
       value: { error: result.error ?? 'Screen operation did not return a complete observation.', effectMayHaveOccurred: name === 'screen_act' && result.started } };
-    let value: { observation?: WindowObservation; png?: string; scope?: string; error?: string; effectMayHaveOccurred?: boolean; accepted?: boolean };
+    let value: { observation?: WindowObservation; windows?: ScreenWindow[]; truncated?: boolean; accessibility?: unknown; png?: string; scope?: string; error?: string; effectMayHaveOccurred?: boolean; accepted?: boolean };
     try { value = JSON.parse(result.stdout); }
     catch { return { outcome: name === 'screen_act' ? 'uncertain' : 'failed', released: true, value: { error: 'Invalid screen adapter response.' } }; }
     if (result.exitCode !== 0 || value.error) return { outcome: value.effectMayHaveOccurred ? 'uncertain' : 'failed', released: true, value };
+    if (name === 'screen_windows') return { outcome: 'succeeded', released: true, value: { windows: this.windows.replace(taskId, value.windows!), truncated: Boolean(value.truncated) } };
     if (name === 'screen_act') return { outcome: value.accepted ? 'succeeded' : 'uncertain', released: true, value: { ...value, goalVerified: false } };
     if (!value.observation || !value.png || value.scope !== 'foreground-window-screen-rectangle') throw new Error('Missing screen capture metadata.');
     signal.throwIfAborted();
     const id = randomUUID(), assets = new KnowledgeAssets(directory, persistence), asset = await assets.stage(Buffer.from(value.png, 'base64'));
     const source = await persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'observation',
-      text: JSON.stringify({ scope: value.scope, ...value.observation }), occurredAt: value.observation.observedAt, external: { namespace: `ada/screen/${taskId}`, id } } });
+      text: JSON.stringify({ scope: value.scope, ...value.observation, ...(value.accessibility ? { accessibility: value.accessibility } : {}) }), occurredAt: value.observation.observedAt, external: { namespace: `ada/screen/${taskId}`, id } } });
     const [image] = await persistence.knowledge('commit', { id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
       content: { kind: 'asset', name: value.observation.title || 'Foreground window', mediaType: 'image/png', ...asset, purpose: `${value.scope} at ${value.observation.observedAt}; physical pixels, may include occluding windows` },
       links: [{ recordId: source.recordId, revisionId: source.revisionId, role: 'derived_from' }] }] });
     this.observations.set(taskId, { id, value: value.observation });
-    return { outcome: 'succeeded', released: true, value: { observation: id, ...value.observation, scope: value.scope, image: { recordId: image!.recordId, revisionId: image!.revisionId, ...asset } } };
+    return { outcome: 'succeeded', released: true, value: { observation: id, ...value.observation, scope: value.scope,
+      ...(value.accessibility ? { accessibility: value.accessibility } : {}), image: { recordId: image!.recordId, revisionId: image!.revisionId, ...asset } } };
   }
 }

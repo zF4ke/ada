@@ -42,6 +42,7 @@ import { liveShellEffect } from './shell-effect.ts';
 import { ShellObservations } from './shell-observations.ts';
 import { registeredDeferredTools, resolveToolDiscovery, taskToolCatalog } from './tool-catalog.ts';
 import { taskGuidanceMessage } from './task-guidance.ts';
+import { importExternalThread } from '../thread-history/import-tool.ts';
 
 type Continuation = {
   reviewRoute?: ReviewRouteBinding;
@@ -156,6 +157,10 @@ export class WorkCoordinator extends EventEmitter {
       }
       if (attempt.outcome === 'uncertain' && attempt.adapter === 'import_sources') {
         await this.persistence.importing('recover', attempt.id); continue;
+      }
+      if (attempt.outcome === 'uncertain' && ['import_external_thread', 'load_workspace_dependencies'].includes(attempt.adapter)) {
+        await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
+          result: { error: 'This idempotent preparation or import was interrupted. Retained sources and runtime bindings remain available. Inspect the result or repeat the same request to continue safely.' } }); continue;
       }
       if (attempt.outcome !== 'uncertain' || attempt.adapter !== 'model') continue;
       let result = await this.models.attempt(attempt.id);
@@ -532,7 +537,7 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];
-    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => selfChangeToolNames.has(proposal.name) || toolkitToolNames.has(proposal.name) || contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || screenToolNames.has(proposal.name) || ['revise_knowledge', 'consolidate_knowledge', 'report_memory_insight', 'import_sources', 'prepare_discord_import', 'extract_document', 'render_document_page', 'import_image', 'import_asset', 'inspect_image', 'create_checkpoint', 'read_task_history', 'compact_task_context', 'browser_upload', 'browser_download', 'browser_handoff'].includes(proposal.name))) {
+    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => selfChangeToolNames.has(proposal.name) || toolkitToolNames.has(proposal.name) || contextToolNames.has(proposal.name) || delegationToolNames.has(proposal.name) || screenToolNames.has(proposal.name) || ['revise_knowledge', 'consolidate_knowledge', 'report_memory_insight', 'import_sources', 'import_external_thread', 'load_workspace_dependencies', 'prepare_discord_import', 'extract_document', 'render_document_page', 'import_image', 'import_asset', 'inspect_image', 'create_checkpoint', 'read_task_history', 'compact_task_context', 'browser_upload', 'browser_download', 'browser_handoff'].includes(proposal.name))) {
       for (const proposal of state.proposals!) messages.push({ role: 'tool', tool_call_id: proposal.id,
         content: JSON.stringify({ error: 'Use knowledge, image, screen, checkpoint, and coordination tools individually. This entire batch was rejected before dispatch.' }) });
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
@@ -737,6 +742,12 @@ export class WorkCoordinator extends EventEmitter {
             execution = { outcome: 'succeeded' as const, released: true, value };
           } else if (proposal.name === 'import_sources') {
             const value = await this.tools.importSources(this.persistence, claim, attempt.id, proposal.arguments, signal);
+            execution = { outcome: 'succeeded' as const, released: true, value };
+          } else if (proposal.name === 'import_external_thread') {
+            let watermark: number | undefined;
+            const value = await importExternalThread(this.persistence, proposal.arguments, signal, async () => {
+              signal.throwIfAborted(); watermark = await this.persistence.work('authorizeExternalImport', claim, attempt!.id, watermark); return !signal.aborted;
+            }, () => this.emit('change'), undefined, attempt.id);
             execution = { outcome: 'succeeded' as const, released: true, value };
           } else if (screenToolNames.has(proposal.name)) {
             execution = await this.tools.screenOperation(this.persistence, task.id, attempt.id, proposal.name, proposal.arguments, signal, async () => {

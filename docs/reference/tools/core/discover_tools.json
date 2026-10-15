@@ -1,0 +1,94 @@
+{
+  "type": "function",
+  "function": {
+    "name": "discover_tools",
+    "description": "Load specialized tools for the next model request by family or exact name. Empty arguments list all available families. Loaded tools stay available for this task across restart, history compaction and steering. Discovery does not authorize actions. Call alone. Available families:\ndiagnostics: Find server host paths, inspect Ada failures, and read or search saved T3 Code and Codex threads. Tools: inspect_conversation_failure, inspect_host_environment, inspect_recent_threads, read_external_thread, search_external_threads.\nbrowser: Open and inspect web pages, interact with sites and transfer browser files. Tools: browser_act, browser_close, browser_download, browser_handoff, browser_observe, browser_open, browser_upload.\nscreen: Inspect and control the desktop with verified screen observations. Tools: observe_shared_screen, screen_act, screen_observe, screen_windows.\nimports: Retain original files, images and structured or saved external conversations. Tools: import_asset, import_external_thread, import_image, import_sources, prepare_discord_import.\ndocuments: Extract documents, render PDF pages, inspect images and connect artifact builder runtimes. Tools: extract_document, inspect_image, load_workspace_dependencies, render_document_page.\ntoolkit: Build, register, inspect and invoke the owner's personal programs. Tools: list_toolkit, register_toolkit, restore_toolkit, toolkit_action, toolkit_contract, toolkit_state.\nself-change: Inspect Ada's change contract, prepare and verify source changes, checkpoints and runtime adoption. Tools: create_checkpoint, evaluate_self_change, inspect_self_change, prepare_self_change, qualify_self_change, reassess_self_change, rebase_self_change, request_engine_change, request_runtime_change, runtime_state, self_change_contract, stage_engine_change, stage_self_change.\ndelegation: Create child tasks, coordinate related work and verify their artifacts. Tools: await_child_tasks, copy_task_artifact, delegate_task, inspect_child_tasks, inspect_task_coordination, read_child_file, send_task_message, steer_child_task.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "families": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "enum": [
+              "diagnostics",
+              "browser",
+              "screen",
+              "imports",
+              "documents",
+              "toolkit",
+              "self-change",
+              "delegation"
+            ]
+          }
+        },
+        "names": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 52,
+          "items": {
+            "type": "string",
+            "enum": [
+              "await_child_tasks",
+              "browser_act",
+              "browser_close",
+              "browser_download",
+              "browser_handoff",
+              "browser_observe",
+              "browser_open",
+              "browser_upload",
+              "copy_task_artifact",
+              "create_checkpoint",
+              "delegate_task",
+              "evaluate_self_change",
+              "extract_document",
+              "import_asset",
+              "import_external_thread",
+              "import_image",
+              "import_sources",
+              "inspect_child_tasks",
+              "inspect_conversation_failure",
+              "inspect_host_environment",
+              "inspect_image",
+              "inspect_recent_threads",
+              "inspect_self_change",
+              "inspect_task_coordination",
+              "list_toolkit",
+              "load_workspace_dependencies",
+              "observe_shared_screen",
+              "prepare_discord_import",
+              "prepare_self_change",
+              "qualify_self_change",
+              "read_child_file",
+              "read_external_thread",
+              "reassess_self_change",
+              "rebase_self_change",
+              "register_toolkit",
+              "render_document_page",
+              "request_engine_change",
+              "request_runtime_change",
+              "restore_toolkit",
+              "runtime_state",
+              "screen_act",
+              "screen_observe",
+              "screen_windows",
+              "search_external_threads",
+              "self_change_contract",
+              "send_task_message",
+              "stage_engine_change",
+              "stage_self_change",
+              "steer_child_task",
+              "toolkit_action",
+              "toolkit_contract",
+              "toolkit_state"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

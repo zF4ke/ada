@@ -1,0 +1,50 @@
+{
+  "type": "function",
+  "function": {
+    "name": "ask_owner",
+    "description": "Ask one concise question needed to continue this task. The question appears in chat and the task waits for the owner. Use when missing information or a decision can resolve a blocker. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "mode": {
+          "enum": [
+            "text",
+            "single",
+            "multiple"
+          ]
+        },
+        "options": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 400
+              }
+            },
+            "required": [
+              "label"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "question"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -7,11 +7,11 @@ import { delegationToolNames } from './delegation.ts';
 import { diagnosticToolNames } from './diagnostic-tools.ts';
 
 const families = [
-  { id: 'diagnostics', description: 'Inspect Ada conversation failures and saved recent T3 Code or Codex threads.', names: diagnosticToolNames },
+  { id: 'diagnostics', description: 'Find server host paths, inspect Ada failures, and read or search saved T3 Code and Codex threads.', names: diagnosticToolNames },
   { id: 'browser', description: 'Open and inspect web pages, interact with sites and transfer browser files.', names: browserToolNames },
   { id: 'screen', description: 'Inspect and control the desktop with verified screen observations.', names: screenToolNames },
-  { id: 'imports', description: 'Retain original files, images and structured message collections.', names: new Set(['import_image', 'import_asset', 'prepare_discord_import', 'import_sources']) },
-  { id: 'documents', description: 'Extract retained documents, render PDF pages and inspect images.', names: new Set(['extract_document', 'render_document_page', 'inspect_image']) },
+  { id: 'imports', description: 'Retain original files, images and structured or saved external conversations.', names: new Set(['import_image', 'import_asset', 'prepare_discord_import', 'import_sources', 'import_external_thread']) },
+  { id: 'documents', description: 'Extract documents, render PDF pages, inspect images and connect artifact builder runtimes.', names: new Set(['extract_document', 'render_document_page', 'inspect_image', 'load_workspace_dependencies']) },
   { id: 'toolkit', description: 'Build, register, inspect and invoke the owner\'s personal programs.', names: toolkitToolNames },
   { id: 'self-change', description: 'Inspect Ada\'s change contract, prepare and verify source changes, checkpoints and runtime adoption.', names: new Set([...selfChangeToolNames, 'create_checkpoint']) },
   { id: 'delegation', description: 'Create child tasks, coordinate related work and verify their artifacts.', names: delegationToolNames },

@@ -1,0 +1,70 @@
+{
+  "type": "function",
+  "function": {
+    "name": "browser_act",
+    "description": "Click or fill a target from the latest observation, or select a dropdown option by its observed value. The observation and target must still match. Optional dialog responds once to an exact type and message during this action; unexpected dialogs are dismissed and recorded. After an uncertain result, inspect the actual outcome before repeating any effect. Filling and selecting may trigger application effects.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "observation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "enum": [
+            "click",
+            "fill",
+            "select"
+          ]
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 100000
+        },
+        "dialog": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "enum": [
+                "alert",
+                "confirm",
+                "prompt",
+                "beforeunload"
+              ]
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 100000
+            },
+            "action": {
+              "enum": [
+                "accept",
+                "dismiss"
+              ]
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 100000
+            }
+          },
+          "required": [
+            "type",
+            "message",
+            "action"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "observation",
+        "target",
+        "action"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

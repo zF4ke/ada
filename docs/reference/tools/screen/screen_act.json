@@ -1,0 +1,197 @@
+{
+  "type": "function",
+  "function": {
+    "name": "screen_act",
+    "description": "Perform one action in the unchanged foreground window from the latest screen observation, at most two minutes old. click supports left/right/middle button and clickCount 1 or 2. move and drag use physical-pixel image coordinates; drag ends at toX/toY. key uses an explicit key and optional Control/Shift/Alt/Windows modifiers, such as key A with modifiers [Control]. Modifiers also apply to mouse actions. Presses and drags release their keys/buttons before returning; no indefinite holds persist. type sends literal Unicode text. Scroll deltaX/deltaY are wheel steps, positive right/down, at most 20 per axis. Each action consumes the observation. Observe again to verify its effect. Input acceptance is not task success.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "observation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "enum": [
+            "click",
+            "type",
+            "scroll",
+            "key",
+            "move",
+            "drag"
+          ]
+        },
+        "x": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "toX": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "toY": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "button": {
+          "enum": [
+            "left",
+            "right",
+            "middle"
+          ]
+        },
+        "clickCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "modifiers": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 4,
+          "items": {
+            "enum": [
+              "Control",
+              "Shift",
+              "Alt",
+              "Windows"
+            ]
+          }
+        },
+        "key": {
+          "enum": [
+            "Escape",
+            "Enter",
+            "Tab",
+            "Space",
+            "ArrowUp",
+            "ArrowDown",
+            "ArrowLeft",
+            "ArrowRight",
+            "Home",
+            "End",
+            "PageUp",
+            "PageDown",
+            "Backspace",
+            "Delete",
+            "Insert",
+            "CapsLock",
+            "PrintScreen",
+            "Pause",
+            "ScrollLock",
+            "NumLock",
+            "F1",
+            "F2",
+            "F3",
+            "F4",
+            "F5",
+            "F6",
+            "F7",
+            "F8",
+            "F9",
+            "F10",
+            "F11",
+            "F12",
+            "F13",
+            "F14",
+            "F15",
+            "F16",
+            "F17",
+            "F18",
+            "F19",
+            "F20",
+            "F21",
+            "F22",
+            "F23",
+            "F24",
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "I",
+            "J",
+            "K",
+            "L",
+            "M",
+            "N",
+            "O",
+            "P",
+            "Q",
+            "R",
+            "S",
+            "T",
+            "U",
+            "V",
+            "W",
+            "X",
+            "Y",
+            "Z",
+            "0",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "Comma",
+            "Period",
+            "Slash",
+            "Backslash",
+            "Semicolon",
+            "Quote",
+            "Minus",
+            "Equal",
+            "BracketLeft",
+            "BracketRight",
+            "Backquote",
+            "Numpad0",
+            "Numpad1",
+            "Numpad2",
+            "Numpad3",
+            "Numpad4",
+            "Numpad5",
+            "Numpad6",
+            "Numpad7",
+            "Numpad8",
+            "Numpad9",
+            "NumpadAdd",
+            "NumpadSubtract",
+            "NumpadMultiply",
+            "NumpadDivide",
+            "NumpadDecimal",
+            "NumpadEnter"
+          ]
+        },
+        "deltaX": {
+          "type": "integer",
+          "minimum": -20,
+          "maximum": 20
+        },
+        "deltaY": {
+          "type": "integer",
+          "minimum": -20,
+          "maximum": 20
+        }
+      },
+      "required": [
+        "observation",
+        "action"
+      ]
+    }
+  }
+}

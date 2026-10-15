@@ -5,16 +5,16 @@ import { mkdir, readFile, writeFile, readdir, stat, unlink } from 'node:fs/promi
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { fileURLToPath } from 'node:url';
 
 // Explicit setup only. Runtime discovery never downloads or starts software.
 if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('This renderer package requires Windows x64.');
-const metadata = JSON.parse(await readFile(new URL('../resources/document-renderer.json', import.meta.url), 'utf8'));
+const metadata = JSON.parse(await readFile(new URL('./document-renderer.json', import.meta.url), 'utf8')
+  .catch(error => { if (error.code !== 'ENOENT') throw error; return readFile(new URL('../resources/document-renderer.json', import.meta.url), 'utf8'); }));
 const configured = process.env.ADA_DATA_DIR ?? (process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Ada') : undefined);
 if (!configured) throw new Error('Choose an Ada data directory with ADA_DATA_DIR.');
 const managed = resolve(configured, 'tools', 'libreoffice'), target = join(managed, metadata.version);
 const installer = join(managed, `LibreOffice-${metadata.version}.msi`);
-const log = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'artifacts', 'document-renderer-setup.log');
+const log = join(managed, 'setup.log');
 const inside = path => { const part = relative(managed, resolve(path)); if (!part || part === '..' || part.startsWith(`..${sep}`)) throw new Error('Unexpected managed renderer path.'); };
 inside(target); inside(installer);
 await mkdir(managed, { recursive: true }); await mkdir(dirname(log), { recursive: true });

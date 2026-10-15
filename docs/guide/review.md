@@ -1,12 +1,20 @@
-# Code review
+# Review a change
 
-The 30 September 2026 review covers the entire codebase, including current changes. Reviewers checked two separate questions: whether the implementation follows Ada's documented standards, and whether it satisfies the specifications and owner requests.
+Review the owner's requested result first. Then inspect the code that produces it.
 
-- [Standards findings and corrections](../reviews/2026-09-30-standards.md)
-- [Specification findings and corrections](../testing/full-codebase-spec-review.md)
-- [Verification evidence and limits](validation.md)
-- [Original memory and brain plan](../architecture/original-plan-status.md)
+## Questions to answer
 
-The reports name reviewed module groups and retain the limits of their coverage. A source review does not establish clean-PC installation, every display arrangement or universal model reliability.
+- Does the result meet the full request and later corrections?
+- Are responsibilities separated behind useful interfaces?
+- Can rejected tools, interruption and stale context recover correctly?
+- Do tests judge the result rather than mirror implementation details?
+- Has the running UI or artifact been inspected where appearance matters?
+- Does the package include current adopted source and preserve retained data?
 
-Earlier OpenCode session notes remain in [the September 26 record](../notes/session-review-2026-09-26.md). Current runtime contracts belong in the guides and ADRs.
+Use the [quality standard](../quality.md) for failure cases and evidence. Follow [Versioning](../versioning.md) when a change affects a workflow or contract.
+
+## Report useful findings
+
+Name the concrete trigger, resulting behavior and responsible code. Explain the consequence and how to reproduce it. Separate a verified defect from a design concern or untested limit.
+
+After a fix, retain a regression at the level where the bug occurred. A fake callback returning success would not catch an authorization failure in the real persistence code.

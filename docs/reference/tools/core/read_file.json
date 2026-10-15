@@ -1,0 +1,27 @@
+{
+  "type": "function",
+  "function": {
+    "name": "read_file",
+    "description": "Read a UTF-8 workspace file. Optional startLine and lineCount select a line range, counting from 1. Returns totalLines, nextLine and the whole-file hash for later edits. Omit the range to read all text.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "startLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "lineCount": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

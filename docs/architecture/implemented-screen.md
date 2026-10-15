@@ -1,19 +1,25 @@
-# Foreground screen capture and input
+# Desktop observation and input
 
-`screen_observe` captures the current visible foreground window's screen rectangle as a PNG. The owner must focus the intended application. It records window and focused-control handles, process ID and start time, title, physical bounds, DPI, capture time, and scope. The image is retained with an exact observation source link. Other windows can cover part of the rectangle, so the scope does not claim an unobstructed application render.
+Ada can inventory visible Windows applications, select a task-scoped target and observe it. The target may be the foreground window, Ada itself or a window identity returned by `screen_windows`. The owner does not need to scroll Ada manually when the available desktop tools can do it.
 
-`screen_act` clicks physical-pixel coordinates relative to that image or types Unicode text into the captured focused control. It accepts only the latest observation for that task and consumes it once. Stop, Pause, completion, and runtime replacement invalidate those in-memory identities. A new observation is needed for subsequent actions.
+Selecting a window uses normal Windows activation, followed by a bounded accessibility focus request if needed. The helper verifies the selected window and process afterward. An already-focused target is left focused, preserving editor selection. If neither request establishes verified foreground focus, the tool fails clearly. It does not bypass elevated or secure desktop restrictions.
 
-The Windows helper checks visibility, foreground identity, process lifetime, focus, bounds, DPI, and a two-minute age limit. It rejects held mouse buttons and modifiers. Clicks also check that the point belongs to the captured root window. Mouse coordinates are normalized over the physical virtual desktop. Typing checks focus between UTF-16 units and submits each down/up pair together. A title change caused by typing is allowed after initial validation; a changed process or focus is not.
+## Fresh evidence
 
-The helper runs inside the existing Windows job through durable task admission. Screen input takes an exclusive local resource claim, conflicting with shell and browser dispatch. Stop terminates an in-flight helper. An interruption after it starts or an error after input submission leaves the effect uncertain. A receipt says whether Windows accepted events, never whether the application's requested outcome succeeded.
+An observation records window, process lifetime, bounds, DPI, capture time and an image. Optional accessibility inspection returns a bounded tree and excludes password values. A tree failure leaves the screenshot available for visual inspection.
 
-## Verification and limits
+Input requires the latest valid observation and consumes it. The helper rechecks foreground window, process, focus, bounds and DPI. Available actions include clicks, pointer movement, drag, scrolling, Unicode typing and keyboard chords. Chords release every submitted key; held owner modifiers are rejected.
 
-The test creates a disposable WinForms target, captures it, confirms its PID before any test input, clicks the textbox, types Unicode, and verifies the actual textbox change through the target's output file. Reused observation IDs, changed PID, changed focus, changed DPI, and old capture times are rejected. The captured PNG was visually inspected.
+## Effects and limits
 
-The fixture initially inherited a hidden startup window. Foreground identity alone did not establish that its pixels were visible. The fixture now explicitly shows its own window, and the adapter rejects invisible windows. No input was dispatched to another application's window during the failed tests.
+Input runs through durable operation admission and an owned Windows helper. Stop can terminate the helper. An interrupted dispatched action remains uncertain until the application is observed again. Windows accepting input is not proof that the requested result occurred.
 
-This is not continuous observation or arbitrary window takeover. It does not yet select a background application, supply keyboard shortcuts or drag gestures, support secure desktops or elevated application input, or establish semantic target freshness inside a changing application. Physical window checks reduce stale input but cannot prove that a button's meaning has not changed. Mixed-monitor and DPI-transition tests remain open. Partly offscreen windows must be moved fully onto the desktop before capture.
+Native compilation and protocol, key mapping and popup ownership checks pass. The isolated live fixture also passes capture, window selection, accessibility inspection, Unicode typing, right and middle clicks, double click, pointer movement, drag and Ctrl+A replacement. It rejects consumed observations and changed process, focus, DPI or observation age.
 
-Microsoft documents [SendInput's event acceptance and integrity restrictions](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) and [per-monitor DPI awareness](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setprocessdpiawarenesscontext). The helper sets its DPI mode before screen APIs. It does not request elevation or bypass Windows input restrictions.
+The fixture defines its Ctrl+A binding explicitly. The legacy .NET Framework single-line text control can ignore that shortcut even when the correct chord arrives. The check proves native chord delivery and its effect in an application with a defined binding. It does not establish every application's shortcuts or every monitor and integrity level.
+
+Live editing qualification requires `ADA_NATIVE_SCREEN_TEST=1` and an idle desktop. Unexpected ordinary keyboard events abort the remaining qualification and report an inconclusive skip. Normal test runs do not open or focus the fixture.
+
+Pointer input can reach the observed window and its verified same-process owned popups within the captured rectangle. Popups outside that rectangle remain unavailable. A fresh observation is required after each input; the model must inspect the result rather than treating input acceptance as task success.
+
+Source: [schema](../../apps/server/src/work/screen-schema.ts), [adapter](../../apps/server/src/work/screen.ts), [native helper](../../apps/server/native/AdaScreen.cs). See [capabilities](../guide/capabilities.md).

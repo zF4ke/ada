@@ -1,0 +1,64 @@
+{
+  "type": "function",
+  "function": {
+    "name": "report_memory_insight",
+    "description": "Tell the owner about a material contradiction, useful connection, or question found during this memory review. Cite exact current selected evidence and actual trigger record IDs. Preserve uncertainty and scope. Routine processing, speculative filler and repeated findings stay silent. Call alone after context selection.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "contradiction",
+            "question",
+            "connection"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "recordId": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+              },
+              "revisionId": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+              }
+            },
+            "required": [
+              "recordId",
+              "revisionId"
+            ]
+          }
+        },
+        "triggerRecordIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "text",
+        "evidence",
+        "triggerRecordIds"
+      ]
+    }
+  }
+}

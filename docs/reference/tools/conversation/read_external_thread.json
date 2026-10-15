@@ -1,0 +1,32 @@
+{
+  "type": "function",
+  "function": {
+    "name": "read_external_thread",
+    "description": "Read a page of saved owner and assistant messages from a local T3 Code or Codex thread. Preserve who said what. Follow nextCursor for more; an excerpt is not complete historical coverage. No model call or memory import occurs.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "id"
+      ],
+      "properties": {
+        "provider": {
+          "enum": [
+            "t3code",
+            "codex"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

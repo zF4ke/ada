@@ -1,0 +1,20 @@
+{
+  "type": "function",
+  "function": {
+    "name": "inspect_task_progress",
+    "description": "Read a task’s current status, waiting reason, recent progress and result. Use this to answer status questions while work continues. Progress is an observation, not verified completion.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "taskId"
+      ]
+    }
+  }
+}

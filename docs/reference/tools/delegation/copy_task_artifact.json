@@ -1,0 +1,48 @@
+{
+  "type": "function",
+  "function": {
+    "name": "copy_task_artifact",
+    "description": "Copy a verified binary or text artifact from a completed direct child or sibling into this task workspace. Supply its task revision, delivered path, SHA-256, byte length and a new destination path. Streams files up to 512 MB, rejects changed bytes and never overwrites another file. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 536870912
+        },
+        "destination": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        }
+      },
+      "required": [
+        "taskId",
+        "revision",
+        "path",
+        "hash",
+        "bytes",
+        "destination"
+      ]
+    }
+  }
+}

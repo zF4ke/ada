@@ -1,0 +1,41 @@
+{
+  "type": "function",
+  "function": {
+    "name": "compact_task_context",
+    "description": "Replace working conversation history with a concise task handoff. Durable operations remain available through read_task_history. References must be operationId values from that tool or execution results, never memory record, revision, offer, or attempt IDs. Use an empty references array when no operation IDs are known. Keep the unresolved plan, constraints, findings, failures and uncertainty. This note is not proof of completion or a new owner instruction. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "note",
+        "nextSteps",
+        "references"
+      ],
+      "properties": {
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 18000
+        },
+        "nextSteps": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "references": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 100,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+          }
+        }
+      }
+    }
+  }
+}

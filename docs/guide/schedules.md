@@ -1,15 +1,31 @@
 # Reminders and future tasks
 
-Ask Ada explicitly to remind you or start work at a specific time. "The report is due Friday" saves information. "Remind me Friday at 10 to check the report" creates a reminder. "Write the report Friday at 10" creates future work when that is your actual request.
+Say what should happen and when.
 
-A reminder delivers its text and starts no task. Future work starts a normal task on the model route selected when you created the schedule. Its existing Pause and Stop controls still apply. Ada asks when the action or time is unclear.
+| Request | Result |
+| --- | --- |
+| "The report is due Friday. Just noting it." | Retained information |
+| "Remind me Friday at 10 to check the report." | A reminder |
+| "Start drafting the report Friday at 10." | A future task |
 
-Open Tasks, then Scheduled, to inspect upcoming schedules. You can edit their text, local date and time, time zone and recurrence. Pause keeps a schedule without firing it. Cancel prevents its future occurrences. Neither control stops work that has already started. Show history reveals finished and cancelled schedules.
+Ada asks when the action or time is materially unclear. A reminder delivers text; it does not start work.
 
-The time zone is an IANA name such as `Europe/Lisbon` or `America/New_York`. Changing your PC's time zone does not move an existing schedule. Daily, weekly and monthly recurrence stays anchored to the original local date and time. Clocks sometimes skip a local time or repeat it. Ada asks for another time when the first date falls in a skipped interval. Later recurrence skips those intervals and uses the earlier instant when clocks repeat a time. A monthly schedule for the 31st skips months without that date.
+## Manage a schedule
 
-Schedules survive server restarts. When the server resumes after an overdue time, Ada delivers one catch-up occurrence for each overdue schedule, then advances recurring schedules to their next future date. It does not replay every missed day. The delivery shows the original due time and the actual firing time in the retained record. Each occurrence has a durable receipt; repeated polls and restarts cannot create the same task again.
+Open **Tasks > Scheduled**. Edit its text, local time, time zone or recurrence. Pause keeps it without firing; Cancel prevents future occurrences. Neither control stops a task already started.
 
-The desktop sends each new reminder to Windows once on that PC. It commits a delivery cursor before sending the notification, so a crash in that small interval can suppress the popup. The retained reminder remains in Tasks until you dismiss it. More reminders and First reminders page through a large unread backlog. Notification delivery has its own cursor and continues even when you leave older reminders unread. Dismissal acknowledges the reminder on its server. A standalone client receives reminders from its selected server. Schedules execute on their creating server and do not replicate as runnable work through knowledge sync.
+Future tasks start on the route selected when the schedule was created. Their normal task controls still apply.
 
-Restoring earlier memory preserves schedule controls and occurrence receipts. Deleting the source request cancels its pending schedule and removes its retained reminder text. Schedules require the server to be running; the installer can start the server with Windows. Offline delivery catches up when that server next runs.
+## Time and offline behavior
+
+Schedules keep their chosen time zone, such as `Europe/Lisbon`. Changing the PC's zone does not move them.
+
+Daily, weekly and monthly recurrence stays at the chosen local time. Later occurrences skip nonexistent clock-change times and missing month dates. Repeated clock times use the earlier instant.
+
+The server must be running. After an overdue schedule, it delivers one catch-up occurrence and advances to the next future date. It does not replay every missed day.
+
+Each occurrence has a durable receipt to prevent duplicate tasks after retries or restart. Schedules stay on their creating server; knowledge sync does not duplicate executable work.
+
+## Notifications
+
+The desktop sends each new reminder to Windows once on that PC. Notification delivery can fail, so the retained reminder also stays in Tasks until dismissed. Use history for finished and cancelled schedules.

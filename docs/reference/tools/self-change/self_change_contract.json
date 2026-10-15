@@ -1,0 +1,13 @@
+{
+  "type": "function",
+  "function": {
+    "name": "self_change_contract",
+    "description": "Read the development and evaluation contract and source checkout location before changing Ada itself, including desktop UI, chat colors, prompts, or tools. An empty task workspace is normal. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+}

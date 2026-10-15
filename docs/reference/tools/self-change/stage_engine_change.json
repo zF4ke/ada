@@ -1,0 +1,49 @@
+{
+  "type": "function",
+  "function": {
+    "name": "stage_engine_change",
+    "description": "Stage an evaluated complete Windows package including Node, Electron and launchers. packagePath is the portable package root relative to the candidate. Supply commitMessage with a concise subject and useful body describing the actual evaluated edits. Qualification records changed files, checks and proposal/evaluation traceability. Older callers can omit it for a descriptive fallback. Checks exact files and both executable identities using disposable storage. Does not deploy. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "packagePath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "commitMessage": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "subject": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "body": {
+              "type": "string",
+              "maxLength": 16000
+            }
+          },
+          "required": [
+            "subject",
+            "body"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "packagePath"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

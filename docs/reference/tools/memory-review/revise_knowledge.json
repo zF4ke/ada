@@ -1,0 +1,463 @@
+{
+  "type": "function",
+  "function": {
+    "name": "revise_knowledge",
+    "description": "Create or revise evidence-backed statements, relationships, experiences, or groups. Search for existing understanding first. New records omit recordId and baseRevisionId; revisions supply both. Every change needs derived_from links with exact original source recordId and revisionId. Relationships also need two distinct participant links; membership does not replace source evidence. Do not invent owner authority or treat repeated use as evidence of usefulness. Sources remain unchanged. Returns committed identities. Use alone after selecting context.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "changes"
+      ],
+      "properties": {
+        "changes": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "content",
+              "links"
+            ],
+            "properties": {
+              "recordId": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+              },
+              "baseRevisionId": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+              },
+              "content": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "mode",
+                      "text",
+                      "uncertainty",
+                      "scope"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "statement"
+                      },
+                      "mode": {
+                        "enum": [
+                          "assertion",
+                          "instruction",
+                          "preference",
+                          "inference"
+                        ]
+                      },
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200000
+                      },
+                      "uncertainty": {
+                        "enum": [
+                          "asserted",
+                          "tentative",
+                          "unknown"
+                        ]
+                      },
+                      "scope": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "mode",
+                          "basis",
+                          "description",
+                          "entities"
+                        ],
+                        "properties": {
+                          "mode": {
+                            "enum": [
+                              "global",
+                              "contextual",
+                              "unknown"
+                            ],
+                            "description": "Required. Whether the statement applies generally, in a specific context, or has unknown scope. This is separate from the statement mode."
+                          },
+                          "basis": {
+                            "enum": [
+                              "explicit",
+                              "inferred"
+                            ]
+                          },
+                          "description": {
+                            "type": "string",
+                            "maxLength": 64000
+                          },
+                          "entities": {
+                            "type": "array",
+                            "uniqueItems": true,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200000
+                            }
+                          },
+                          "targets": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [],
+                            "properties": {
+                              "taskIds": {
+                                "type": "array",
+                                "minItems": 1,
+                                "uniqueItems": true,
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                                }
+                              },
+                              "applications": {
+                                "type": "array",
+                                "minItems": 1,
+                                "uniqueItems": true,
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200000
+                                }
+                              }
+                            },
+                            "minProperties": 1
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "relation",
+                      "description",
+                      "state",
+                      "scope"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "relationship"
+                      },
+                      "relation": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200000
+                      },
+                      "description": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200000
+                      },
+                      "state": {
+                        "enum": [
+                          "proposed",
+                          "supported",
+                          "disputed"
+                        ]
+                      },
+                      "scope": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "mode",
+                          "basis",
+                          "description",
+                          "entities"
+                        ],
+                        "properties": {
+                          "mode": {
+                            "enum": [
+                              "global",
+                              "contextual",
+                              "unknown"
+                            ],
+                            "description": "Required. Whether the statement applies generally, in a specific context, or has unknown scope. This is separate from the statement mode."
+                          },
+                          "basis": {
+                            "enum": [
+                              "explicit",
+                              "inferred"
+                            ]
+                          },
+                          "description": {
+                            "type": "string",
+                            "maxLength": 64000
+                          },
+                          "entities": {
+                            "type": "array",
+                            "uniqueItems": true,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200000
+                            }
+                          },
+                          "targets": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [],
+                            "properties": {
+                              "taskIds": {
+                                "type": "array",
+                                "minItems": 1,
+                                "uniqueItems": true,
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                                }
+                              },
+                              "applications": {
+                                "type": "array",
+                                "minItems": 1,
+                                "uniqueItems": true,
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200000
+                                }
+                              }
+                            },
+                            "minProperties": 1
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "taskId",
+                      "summary",
+                      "attempts",
+                      "attribution"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "experience"
+                      },
+                      "taskId": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                      },
+                      "summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200000
+                      },
+                      "attempts": {
+                        "type": "array",
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                        }
+                      },
+                      "attribution": {
+                        "enum": [
+                          "unassessed",
+                          "unresolved",
+                          "supported",
+                          "challenged"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "name",
+                      "mediaType",
+                      "hash",
+                      "bytes",
+                      "purpose"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "asset"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200000
+                      },
+                      "mediaType": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200000
+                      },
+                      "hash": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "bytes": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "purpose": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200000
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "name",
+                      "purpose",
+                      "abilityEvidence"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "group"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200000
+                      },
+                      "purpose": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200000
+                      },
+                      "abilityEvidence": {
+                        "enum": [
+                          "unassessed",
+                          "observed"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              },
+              "links": {
+                "type": "array",
+                "maxItems": 1000,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "recordId",
+                    "role"
+                  ],
+                  "properties": {
+                    "recordId": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                    },
+                    "revisionId": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                    },
+                    "role": {
+                      "enum": [
+                        "derived_from",
+                        "supports",
+                        "challenges",
+                        "supersedes",
+                        "qualifies",
+                        "participant",
+                        "choice",
+                        "outcome",
+                        "feedback",
+                        "member",
+                        "related"
+                      ]
+                    },
+                    "span": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "start",
+                        "end",
+                        "quote"
+                      ],
+                      "properties": {
+                        "start": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "end": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "quote": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200000
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "validFrom": {
+                "type": "string"
+              },
+              "validUntil": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "reviews": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "causeSequence",
+              "recordId",
+              "revisionId",
+              "reason",
+              "rationale"
+            ],
+            "properties": {
+              "causeSequence": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "recordId": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+              },
+              "revisionId": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+              },
+              "reason": {
+                "enum": [
+                  "new-material",
+                  "evidence-changed"
+                ]
+              },
+              "rationale": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200000
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

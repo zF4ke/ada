@@ -1,0 +1,28 @@
+{
+  "type": "function",
+  "function": {
+    "name": "screen_observe",
+    "description": "Capture a window rectangle in physical pixels. target window selects windowId from this task's latest screen_windows inventory and requests normal foreground focus. target ada finds the already running installed Ada chat window. Neither launches an app or bypasses Windows focus restrictions. Default foreground captures the current application without switching focus. includeAccessibility adds a bounded tree of control names, focused/enabled state and window-relative rectangles when the app exposes them. Password values are not read. Tree indices are descriptive, not durable element handles. Other windows covering the target may appear in the image. Returns an exact retained image revision; use inspect_image to understand it. Refresh after every action.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "enum": [
+            "foreground",
+            "ada",
+            "window"
+          ]
+        },
+        "windowId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "includeAccessibility": {
+          "type": "boolean"
+        }
+      },
+      "required": []
+    }
+  }
+}

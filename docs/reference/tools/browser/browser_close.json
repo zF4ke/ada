@@ -1,0 +1,13 @@
+{
+  "type": "function",
+  "function": {
+    "name": "browser_close",
+    "description": "Close this task's browser and discard its temporary session.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+}

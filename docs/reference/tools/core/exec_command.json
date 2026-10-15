@@ -1,0 +1,24 @@
+{
+  "type": "function",
+  "function": {
+    "name": "exec_command",
+    "description": "Start a Windows PowerShell command in this task workspace. Returns output and an owned session ID if still running after yield_time_ms. Use write_stdin to poll that session or provide stdin. The running command retains exclusive local resources until its whole process tree exits. Stop cancels that tree. Do not launch persistent services or local model inference automatically.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "cmd": {
+          "type": "string"
+        },
+        "yield_time_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30000
+        }
+      },
+      "required": [
+        "cmd"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

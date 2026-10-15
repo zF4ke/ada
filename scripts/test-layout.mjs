@@ -308,11 +308,13 @@ const server = createServer((request, response) => {
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 await writeFile(join(directory, 'connection.json'), JSON.stringify({ version: 1, instanceId, token, port: server.address().port, pid: process.pid }));
-const env = { ...process.env, ADA_DATA_DIR: directory };
+const env = { ...process.env, ADA_DATA_DIR: directory, ...(process.env.ADA_DESKTOP_ENTRY ? { ADA_NODE_PATH: process.execPath } : {}) };
 delete env.ELECTRON_RUN_AS_NODE; delete env.OPENROUTER_API_KEY;
 let desktop;
 try {
-  desktop = await electron.launch({ executablePath: resolve(process.env.ADA_PACKAGE_DIR ?? 'release/Ada', 'Ada.exe'), env });
+  desktop = await electron.launch(process.env.ADA_DESKTOP_ENTRY
+    ? { executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve(process.env.ADA_DESKTOP_ENTRY)], env }
+    : { executablePath: resolve(process.env.ADA_PACKAGE_DIR ?? 'release/Ada', 'Ada.exe'), env });
   await desktop.firstWindow();
   const deadline = Date.now() + 10000;
   while (!desktop.windows().some(view => view.url() === 'ada://app/index.html')) {

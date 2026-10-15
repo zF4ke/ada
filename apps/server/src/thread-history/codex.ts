@@ -14,7 +14,7 @@ export function codexThreads(db: Database.Database, since: string, limit: number
     createdAt: new Date(created_at * 1000).toISOString(), updatedAt: new Date(updated_at * 1000).toISOString() }));
 }
 
-function codexText(raw: string): { role: 'user' | 'assistant'; text: string } {
+export function codexMessageText(raw: string): { role: 'user' | 'assistant'; text: string } {
   if (raw.length > threadHistoryPolicy.maximumMessageJsonCharacters) {
     throw new ThreadHistoryError('This Codex message exceeds the thread import page limit. Its text was not truncated.');
   }
@@ -26,17 +26,17 @@ function codexText(raw: string): { role: 'user' | 'assistant'; text: string } {
   return { role: 'user', text: messageText(text) };
 }
 
-export function codexMessages(db: Database.Database, threadId: string, after = 0): ThreadMessagePage {
+export function codexMessages(db: Database.Database, threadId: string, after = 0, through = Number.MAX_SAFE_INTEGER): ThreadMessagePage {
   const rows = db.prepare(`SELECT rowid AS cursor,item_id AS id,turn_id AS turnId,created_at_ms AS timestamp,
-    substr(item_json,1,?) AS json FROM thread_items WHERE thread_id=? AND rowid>?
+    substr(item_json,1,?) AS json FROM thread_items WHERE thread_id=? AND rowid>? AND rowid<=?
     AND item_type IN ('userMessage','agentMessage') ORDER BY rowid LIMIT ?`)
-    .iterate(threadHistoryPolicy.maximumMessageJsonCharacters + 1, threadId, historyCursor(after), threadHistoryPolicy.messagesPerPage + 1) as
+    .iterate(threadHistoryPolicy.maximumMessageJsonCharacters + 1, threadId, historyCursor(after), historyCursor(through), threadHistoryPolicy.messagesPerPage + 1) as
     Iterable<{ cursor: number; id: string; turnId: string; timestamp: number; json: string }>;
   const messages: ThreadMessagePage['messages'] = [];
   let length = 0, cursor = after;
   for (const row of rows) {
     if (messages.length === threadHistoryPolicy.messagesPerPage) return { messages, nextCursor: cursor };
-    const item = codexText(row.json);
+    const item = codexMessageText(row.json);
     if (messages.length && length + item.text.length > threadHistoryPolicy.maximumPageCharacters) return { messages, nextCursor: cursor };
     messages.push({ id: `${row.turnId}/${row.id}`, occurredAt: new Date(row.timestamp).toISOString(), ...item });
     length += item.text.length; cursor = row.cursor;

@@ -1,0 +1,289 @@
+{
+  "type": "function",
+  "function": {
+    "name": "consolidate_knowledge",
+    "description": "Merge redundant statement or relationship interpretations with the same scope, authority, uncertainty and validity, or undo a merge. Relationships also need the same relation, evidence state and exact participants. Preserves original evidence, qualifications and revision history. Inspect each meaning and direction first. Call alone after context selection.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "const": "merge"
+            },
+            "records": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "recordId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                  },
+                  "revisionId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                  }
+                },
+                "required": [
+                  "recordId",
+                  "revisionId"
+                ]
+              }
+            },
+            "content": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "mode",
+                    "text",
+                    "uncertainty",
+                    "scope"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "statement"
+                    },
+                    "mode": {
+                      "enum": [
+                        "assertion",
+                        "instruction",
+                        "preference",
+                        "inference"
+                      ]
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200000
+                    },
+                    "uncertainty": {
+                      "enum": [
+                        "asserted",
+                        "tentative",
+                        "unknown"
+                      ]
+                    },
+                    "scope": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "mode",
+                        "basis",
+                        "description",
+                        "entities"
+                      ],
+                      "properties": {
+                        "mode": {
+                          "enum": [
+                            "global",
+                            "contextual",
+                            "unknown"
+                          ],
+                          "description": "Required. Whether the statement applies generally, in a specific context, or has unknown scope. This is separate from the statement mode."
+                        },
+                        "basis": {
+                          "enum": [
+                            "explicit",
+                            "inferred"
+                          ]
+                        },
+                        "description": {
+                          "type": "string",
+                          "maxLength": 64000
+                        },
+                        "entities": {
+                          "type": "array",
+                          "uniqueItems": true,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200000
+                          }
+                        },
+                        "targets": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [],
+                          "properties": {
+                            "taskIds": {
+                              "type": "array",
+                              "minItems": 1,
+                              "uniqueItems": true,
+                              "items": {
+                                "type": "string",
+                                "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                              }
+                            },
+                            "applications": {
+                              "type": "array",
+                              "minItems": 1,
+                              "uniqueItems": true,
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200000
+                              }
+                            }
+                          },
+                          "minProperties": 1
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "relation",
+                    "description",
+                    "state",
+                    "scope"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "relationship"
+                    },
+                    "relation": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200000
+                    },
+                    "description": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200000
+                    },
+                    "state": {
+                      "enum": [
+                        "proposed",
+                        "supported",
+                        "disputed"
+                      ]
+                    },
+                    "scope": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "mode",
+                        "basis",
+                        "description",
+                        "entities"
+                      ],
+                      "properties": {
+                        "mode": {
+                          "enum": [
+                            "global",
+                            "contextual",
+                            "unknown"
+                          ],
+                          "description": "Required. Whether the statement applies generally, in a specific context, or has unknown scope. This is separate from the statement mode."
+                        },
+                        "basis": {
+                          "enum": [
+                            "explicit",
+                            "inferred"
+                          ]
+                        },
+                        "description": {
+                          "type": "string",
+                          "maxLength": 64000
+                        },
+                        "entities": {
+                          "type": "array",
+                          "uniqueItems": true,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200000
+                          }
+                        },
+                        "targets": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [],
+                          "properties": {
+                            "taskIds": {
+                              "type": "array",
+                              "minItems": 1,
+                              "uniqueItems": true,
+                              "items": {
+                                "type": "string",
+                                "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                              }
+                            },
+                            "applications": {
+                              "type": "array",
+                              "minItems": 1,
+                              "uniqueItems": true,
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200000
+                              }
+                            }
+                          },
+                          "minProperties": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "rationale": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64000
+            }
+          },
+          "required": [
+            "action",
+            "records",
+            "content",
+            "rationale"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "const": "undo"
+            },
+            "recordId": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+            },
+            "revisionId": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+            },
+            "rationale": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64000
+            }
+          },
+          "required": [
+            "action",
+            "recordId",
+            "revisionId",
+            "rationale"
+          ]
+        }
+      ]
+    }
+  }
+}

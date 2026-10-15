@@ -22,12 +22,12 @@ export function t3Threads(db: Database.Database, since: string, limit: number, i
     });
 }
 
-export function t3Messages(db: Database.Database, threadId: string, after = 0): ThreadMessagePage {
+export function t3Messages(db: Database.Database, threadId: string, after = 0, through = Number.MAX_SAFE_INTEGER): ThreadMessagePage {
   const rows = db.prepare(`SELECT rowid AS cursor,message_id AS id,role,
     substr(text,1,?) AS text,created_at AS occurredAt
-    FROM projection_thread_messages WHERE thread_id=? AND rowid>? AND is_streaming=0
+    FROM projection_thread_messages WHERE thread_id=? AND rowid>? AND rowid<=? AND is_streaming=0
     AND role IN ('user','assistant') ORDER BY rowid LIMIT ?`)
-    .iterate(threadHistoryPolicy.maximumMessageCharacters + 1, threadId, historyCursor(after), threadHistoryPolicy.messagesPerPage + 1) as
+    .iterate(threadHistoryPolicy.maximumMessageCharacters + 1, threadId, historyCursor(after), historyCursor(through), threadHistoryPolicy.messagesPerPage + 1) as
     Iterable<{ cursor: number; id: string; role: 'user' | 'assistant'; text: string; occurredAt: string }>;
   const messages: ThreadMessagePage['messages'] = [];
   let length = 0, cursor = after;

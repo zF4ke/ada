@@ -1,0 +1,21 @@
+{
+  "type": "function",
+  "function": {
+    "name": "report_task_progress",
+    "description": "Send the owner a useful finding or interim answer in Messages while this task continues. State observed facts and remaining uncertainty. Avoid repetitive status chatter. This does not finish or pause the task.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64000
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

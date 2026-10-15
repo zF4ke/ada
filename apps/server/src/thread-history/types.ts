@@ -7,9 +7,10 @@ export type ThreadMessage = {
 export type ThreadMessagePage = { messages: ThreadMessage[]; nextCursor: number | null };
 export type ThreadHistoryLocations = { t3Database: string; codexDatabase: string; codexHistoryDatabase: string };
 export const threadHistoryPolicy = {
-  recentDays: 7, previewThreads: 40, maximumThreads: 100, messagesPerPage: 50,
+  recentDays: 30, previewThreads: 40, maximumThreads: 100, messagesPerPage: 50,
   maximumMessageCharacters: 256_000, maximumPageCharacters: 1_000_000,
   maximumMessageJsonCharacters: 2_000_000,
+  searchRowsPerPage: 200, searchMatchesPerPage: 20, searchPageCharacters: 4_000_000, searchExcerptCharacters: 320,
 } as const;
 
 export function historyCursor(value = 0) {

@@ -1,0 +1,24 @@
+{
+  "type": "function",
+  "function": {
+    "name": "toolkit_state",
+    "description": "Read authoritative application state, its current version and revision, action schemas, and up to 100 change events after a cursor. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "application": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$"
+        },
+        "after": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "application"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "type": "function",
+  "function": {
+    "name": "stage_self_change",
+    "description": "Verify the passing candidate and packaged build, then retain an immutable runtime release. packagePath is the packaged resources/server folder relative to the candidate. Supply commitMessage with a concise subject and a useful body describing the actual evaluated edits. Qualification records changed files, checks and proposal/evaluation traceability. Older callers can omit it for a descriptive fallback. Does not activate it. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "packagePath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "commitMessage": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "subject": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "body": {
+              "type": "string",
+              "maxLength": 16000
+            }
+          },
+          "required": [
+            "subject",
+            "body"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "packagePath"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "type": "function",
+  "function": {
+    "name": "import_image",
+    "description": "Retain a PNG, JPEG, WebP, or GIF file from this task workspace as original image evidence. Copy an authorized external image here first. Returns exact record and revision identities for inspect_image. Does not run a model.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "path",
+        "purpose"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

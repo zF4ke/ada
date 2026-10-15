@@ -1,0 +1,100 @@
+\manualpage{Install and connect}{Get Ada running on the PC that will do the work.}
+\band{welcome}
+\begin{enumerate}
+\item Download the Windows installer from \href{https://github.com/zF4ke/ada/releases/latest}{Releases}.
+\item Choose \textbf{Client + Server} for a PC that will keep its own knowledge and run tasks. Choose \textbf{Client} when another PC will be its server.
+\item Open Ada. Go to \textbf{Settings > Connections} and connect a provider or sign in to a supported subscription route.
+\item Choose an enabled model in the composer, then send a simple question.
+\end{enumerate}
+Setup includes Ada's Node runtime and does not need administrator rights. The build is unsigned, so Windows may show a publisher warning. Updates preserve retained data.
+\sub{Choose the right installation}
+\begin{choices}
+Client + Server & The usual choice for a personal PC. It can work independently.\\
+Server & A background host for another desktop client.\\
+Client & A view into another PC's server. That server must be online.\\
+\end{choices}
+\sub{Know which PC is working}
+Files, commands, browser sessions and native desktop actions run on the \textbf{server PC}. A client connected over the network may be showing work that happens elsewhere.
+
+Open \textbf{Ada Server} to manage startup at login or start and stop the server. Closing that management window leaves it running. A manual stop stays stopped until you start it again.
+\guide{guide/getting-started.md}{Get started}
+
+\manualpage{Make your first useful request}{Ask for a small result with a clear check.}
+\ask{Create a CSV with rows for 12, 18 and 25. Add the total, read the file back, check the result and send it here.}
+\sub{Follow the result}
+\begin{enumerate}
+\item Send the request. The saved checkmark means the server committed your message.
+\item Open \textbf{Tasks} or \textbf{Open task thread} to see the work. Read the actual stage and retained tool results.
+\item Open the delivered file. Check that the total is 55 and that the file contains the requested rows.
+\item Give a concrete correction if something is missing. Name the task when several tasks are active.
+\end{enumerate}
+A saved message is not a completed model response. A completed task is not your approval of its result. Both are useful distinctions when a provider is slow or a file needs another pass.
+\sub{Find the main views}
+\begin{choices}
+Conversation & Notes, questions, requests and follow-ups.\\
+Tasks & Work, questions, results and scheduled actions.\\
+Memory & Retained information, source evidence and revisions.\\
+Apps & Programs Ada built and registered.\\
+Costs & Available token records and known charges.\\
+Recovery & Checkpoints and runtime recovery.\\
+Settings & Connections, models, sound and preferences.\\
+\end{choices}
+The composer stays available while you move between views. Its context indicator sits beside Send or Stop.
+\guide{guide/walkthrough.md}{One request through Ada}
+
+\manualpage{Keep notes and steer the conversation}{Say whether you are saving an idea, asking a question or assigning work.}
+\ask{My spare key is in the blue cabinet. Just saving this note.}
+Ada should retain the note quietly. A tentative thought should stay tentative. Writing ``Maybe I should learn Italian'' does not automatically assign a study plan.
+\sub{Make your intent easy to follow}
+\begin{choices}
+Save information & ``Just noting that the report is due Friday.''\\
+Recall a decision & ``What did we decide about the backup? Show the source.''\\
+Request work & ``Draft the outline, verify the file and send it here.''\\
+Correct work & ``For the budget task, use euros and keep the original categories.''\\
+\end{choices}
+A to-do list, a quotation or an old imported request is evidence. It is not automatically a new instruction to execute everything inside it.
+\sub{Read reply activity}
+Active replies show their stage and elapsed time with Stop nearby. Expand supplied thinking when it is available. A provider may expose reasoning text, a summary or neither. Ada should not invent missing steps.
+
+A retry should name its cause and show the delay. If a reply fails, use the specific recovery action or ask Ada to inspect the retained failure. Repeating an unchanged failed call is rarely useful.
+\sub{Move through history}
+\textbf{Earlier messages} loads older retained input. \textbf{Latest messages} returns to recent conversation. Dismissing a message hides it from the current view. It does not delete its source or stop a task. The dismissed-message view can restore it.
+\guide{guide/conversation.md}{Conversation}
+
+\manualpage{Choose a model route}{Connect the account first. Then choose the model and its reasoning level.}
+\sub{Connect once}
+Open \textbf{Settings > Connections}. Provider credentials live together there; selecting a different model should not be necessary just to find its key field. Environment-based setup is available separately.
+\begin{choices}
+Codex subscription & A supported signed-in Codex installation on the server PC.\\
+API provider & A configured account and a usable endpoint, such as an enabled OpenRouter route.\\
+Local model & An already running compatible server and a model you loaded manually.\\
+\end{choices}
+The picker shows enabled routes, available price evidence and supported reasoning choices. A route being listed does not guarantee that its provider will serve a request right now.
+\sub{Choose deliberately}
+Use the model controls to select a supported reasoning level. Context and output settings belong to the exact model and endpoint. Different models may need different limits.
+
+Ada's task tools remain its own across providers. The provider proposes an action; Ada checks and records it before dispatch. Interrupted or invalid responses cannot execute partial proposals.
+\sub{When access fails}
+Read the actual error. A missing key, unavailable endpoint, rate limit and malformed response need different fixes. Ask Ada to inspect the failed request if the visible message lacks enough detail.
+
+An unavailable free route does not authorize a silent paid fallback. Sign-in and machine-protected keys stay on their PC, including when two servers exchange knowledge.
+\guide{guide/models.md}{Models and connections}
+
+\manualpage{Use local models and understand cost}{Load a local model yourself. Treat cost records as evidence with limits.}
+\sub{Connect to an already running local server}
+\begin{enumerate}
+\item Open LM Studio yourself and load the model you want.
+\item Configure its exact endpoint and model in Ada's local settings.
+\item Discover the running server and inspect the loaded model's context and capabilities.
+\item Save the settings. Use \textbf{Test model} only when you intend to run that explicit check.
+\end{enumerate}
+Saving fields does not run a test. A saved manual context value is a fallback, not a request to reload a model. Ada must never automatically load a local model or start real local inference during tests or qualification.
+
+Disable just-in-time loading if you want requests to be unable to start an unloaded model. An unavailable server stays unavailable during discovery.
+\sub{Read cost records}
+\textbf{Costs} shows recorded usage and known charges. Unknown pricing remains unknown. Subscription tokens are not converted into invented dollar amounts. A local route's zero provider bill excludes hardware and electricity.
+
+Image inspection defaults to the task's selected route. Another route needs a concrete capability or quality reason, with available cost evidence. A supporting call should not disrupt the task's own model session.
+\sub{Embeddings are separate}
+Optional embeddings can help retrieve related wording. They have their own provider, indexing state, cost and hardware use. Basic note retention and lexical retrieval do not require them.
+\guide{guide/models.md}{Models and connections}

@@ -1,0 +1,39 @@
+{
+  "type": "function",
+  "function": {
+    "name": "inspect_knowledge",
+    "description": "Read an original or derived revision, using exact revisionId for evidence. Sources return UTF-16 passages with nextOffset; start/end read up to 64000 units. To discover connected interpretations and evidence, supply connectionsAfter: 0 instead of passage offsets, then page with nextCursor. Connection pages retain exact revision identities. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recordId": {
+          "type": "string"
+        },
+        "revisionId": {
+          "type": "string"
+        },
+        "start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "connectionsAfter": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "connectionLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 40
+        }
+      },
+      "required": [
+        "recordId"
+      ]
+    }
+  }
+}

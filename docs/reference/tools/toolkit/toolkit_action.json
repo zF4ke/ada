@@ -1,0 +1,36 @@
+{
+  "type": "function",
+  "function": {
+    "name": "toolkit_action",
+    "description": "Run a verified toolkit action against the exact observed application revision. Ada commits returned state and change events atomically with this operation outcome. Re-read state after a conflict. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "application": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$"
+        },
+        "releaseId": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "action": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$"
+        },
+        "input": {}
+      },
+      "required": [
+        "application",
+        "releaseId",
+        "expectedRevision",
+        "action",
+        "input"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

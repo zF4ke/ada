@@ -1,0 +1,35 @@
+# Versioning and release decisions
+
+Ada uses `major.minor.patch`. The number describes the change; the verification report describes its quality.
+
+## Before 1.0
+
+| Release | Use it for | Example |
+| --- | --- | --- |
+| Patch, `0.7.1` | Fixes, tuning, wording and visual polish within the current feature set | Repair an import retry or a spacing defect |
+| Minor, `0.8.0` | A substantial new capability or a changed workflow or contract | Add a new connector or redesign task execution |
+| Prerelease, `0.8.0-rc.1` | A candidate that still needs release qualification | Exercise a new runtime before marking it latest |
+
+The discovery, history, skill runtime and computer-control work is **0.7.0**. It adds capabilities beyond the 0.6 series. A docs-only edit would not require that bump.
+
+During 0.x, a minor release may change an unstable contract. Explain the change and provide a migration or recovery path. Preserve retained data and explicit Stop or deletion state.
+
+## When 1.0 is justified
+
+Make an explicit release decision. A date, a large feature list or a clean build is insufficient.
+
+The core experience must repeatedly pass the [quality standard](quality.md): installation, model connection, ordinary conversation, useful task completion, context recovery, memory retrieval, cancellation and a source-preserving update. Supported configurations and remaining limits must be clear.
+
+Use the representative task suite and real installed checks. Known failures that prevent normal completion need a fix or a clearly excluded configuration before 1.0.
+
+After 1.0, incompatible public behavior or data contracts require a major release. Backward-compatible capabilities are minor releases; compatible fixes are patches.
+
+## Release procedure
+
+1. Choose the version from the final scope. Update `package.json` and the lockfile together.
+2. Complete the relevant tests and rendered checks. Record concrete limits.
+3. Commit the source before packaging. The package records its commit and source hash.
+4. Verify startup, replacement and data preservation. Confirm the installed identity after adoption.
+5. Publish the installer, checksums and verification report with concise release notes.
+
+Keep the README focused on current capabilities. Put version history in Releases, not a growing stack of "Earlier changes" sections.

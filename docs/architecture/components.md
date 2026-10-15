@@ -15,6 +15,8 @@ The client retains your draft and outbox, reconciles server receipts, and reconn
 | Height, resize and window continuity | [Presentation](../../apps/desktop/src/presentation.ts) |
 | Meaning and consequences of an input | [Interpreter](../../apps/server/src/conversation/interpreter.ts) |
 | Atomic interpretation changes | [Conversation store](../../apps/server/src/conversation/store.ts) |
+| Failure evidence available in chat | [Conversation diagnostics](../../apps/server/src/conversation/diagnostics.ts) |
+| Answering after completed work | [Follow-through](../../apps/server/src/conversation/follow-through.ts) |
 
 ## Retrieval and activation
 
@@ -37,7 +39,7 @@ Routine reviews are quiet. An insight must reference current selected evidence a
 
 Search discovery and action validation have different costs. Discovery keeps an exact eligible-count aggregate and ranks matching references. Dispatch checks only the activation's references and current obligations. Shared [SQL statements](../../apps/server/src/statements.ts) reuse fixed templates with bound values on the owning database connection. Evidence traversal starts from the affected revisions, so inspecting one selected source does not scan every retained source. [Measured redesign and remaining costs](../research/harness-efficiency-pipelines-2026-10-09.md).
 
-A relationship revision owns participant links and original-source evidence with distinct roles. Evidence and task links alone do not create a semantic relationship. The review-to-storage-to-graph regression verifies accepted relationships after reopening persistence. Controlled native Codex reviews also retained scoped connections, preserved causal uncertainty and rejected duplicate corroboration. See the [October 9 quality evidence](../research/memory-review-quality-2026-10-09.md) for the measured cases and limits; this does not imply that the owner's historical graph contains relationship records.
+A relationship revision owns participant links and original-source evidence with distinct roles. Evidence and task links alone do not create a semantic relationship. Persistence and model review checks cover accepted relationships, scoped connections and duplicate corroboration. These checks do not imply that every owner source has been processed or that a sparse graph needs invented links.
 
 ## Tasks, tools and models
 
@@ -51,6 +53,8 @@ A task has its own identity, intent, selected evidence and attempt history. The 
 | Delegation and registered capabilities | [Toolkit](../../apps/server/src/toolkit/tools.ts) |
 | Interrupted toolkit process ownership | [Toolkit runs](../../apps/server/src/toolkit/runs.ts) |
 | Conventional installed skill packages | [Installed skills](../../apps/server/src/work/skills.ts) |
+| Managed public artifact dependencies | [Skill runtime](../../apps/server/src/work/skill-runtime.ts) |
+| Local T3 Code and Codex history | [Thread history](../../apps/server/src/thread-history/service.ts) |
 | Document extraction | [Documents](../../apps/server/src/work/documents.ts) |
 | Model route, account and usage | [Models](../../apps/server/src/models/service.ts) |
 | Due occurrences and durable delivery | [Scheduler](../../apps/server/src/scheduling/scheduler.ts) |

@@ -3,10 +3,11 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { open, readFile, readdir, realpath, stat, lstat } from 'node:fs/promises';
 import { parse } from 'yaml';
+import { codexPluginSkillRoots } from './skill-plugins.ts';
+import { skillCompatibility, type SkillCompatibility, type SkillError, type SkillPlugin, type SkillRoot } from './skill-metadata.ts';
+import { inspectSkillRuntime } from './skill-runtime.ts';
 
-type SkillRoot = { path: string; scope: 'project' | 'global' | 'configured' };
-export type InstalledSkill = { id: string; name: string; description: string; directory: string; scope: SkillRoot['scope']; manifestHash: string };
-type SkillError = { path: string; error: string };
+export type InstalledSkill = { id: string; name: string; description: string; directory: string; scope: SkillRoot['scope']; manifestHash: string; compatibility: SkillCompatibility; plugin?: SkillPlugin; readRestriction?: string };
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const inside = (root: string, path: string) => { const local = relative(root, path); return local.split(/[\\/]/)[0] !== '..' && !isAbsolute(local); };
 const detail = (error: unknown) => error instanceof Error ? error.message : 'Skill files could not be read.';
@@ -39,8 +40,8 @@ async function manifestIdentity(directory: string, signal: AbortSignal) {
 /** Catalog pointers and exact reads stay separate from task instructions and capabilities. */
 export class InstalledSkills {
   constructor(private readonly data: string, private readonly host = { home: homedir(), codexHome: process.env.CODEX_HOME }) {}
-  async roots(projects: string[]) {
-    const roots: SkillRoot[] = [], errors: SkillError[] = [];
+  async roots(projects: string[], signal = new AbortController().signal) {
+    const roots: SkillRoot[] = [{ path: join(this.data, 'skills'), scope: 'ada' }], errors: SkillError[] = [];
     for (const project of [...new Set(projects)]) {
       if (!isAbsolute(project)) throw new Error('Supply an absolute known project directory.');
       for (const name of ['.agents', '.codex', '.claude']) roots.push({ path: join(project, name, 'skills'), scope: 'project' });
@@ -48,6 +49,8 @@ export class InstalledSkills {
     for (const name of ['.agents', '.codex', '.claude']) roots.push({ path: join(this.host.home, name, 'skills'), scope: 'global' });
     roots.push({ path: join(this.host.home, '.config', 'agents', 'skills'), scope: 'global' });
     if (this.host.codexHome) roots.push({ path: join(this.host.codexHome, 'skills'), scope: 'global' });
+    const plugins = await codexPluginSkillRoots(this.host.codexHome ?? join(this.host.home, '.codex'), signal);
+    roots.push(...plugins.roots); errors.push(...plugins.errors);
     const configuration = join(this.data, 'skills.json');
     try {
       const value = JSON.parse(await readFile(configuration, 'utf8')) as { version: number; roots: unknown[] };
@@ -58,9 +61,10 @@ export class InstalledSkills {
   }
   async catalog(projects: string[], signal = new AbortController().signal) {
     signal.throwIfAborted();
-    const { roots, errors } = await this.roots(projects), skills = new Map<string, InstalledSkill>(), visited = new Set<string>();
+    const { roots, errors } = await this.roots(projects, signal), skills = new Map<string, InstalledSkill>(), visited = new Set<string>();
+    const runtime = await inspectSkillRuntime({ home: this.host.home, dataDirectory: this.data }).catch(() => ({ available: false }));
     const availableRoots: SkillRoot[] = [];
-    const visit = async (path: string, scope: SkillRoot['scope'], depth: number) => {
+    const visit = async (path: string, root: SkillRoot, depth: number) => {
       signal.throwIfAborted();
       let directory: string;
       try {
@@ -76,7 +80,12 @@ export class InstalledSkills {
         if (!frontmatter) throw new Error('SKILL.md needs YAML frontmatter with name and description within its first 64 KiB.');
         const metadata = parse(frontmatter, { logLevel: 'silent' }) as { name?: unknown; description?: unknown } | null;
         if (!metadata || typeof metadata.name !== 'string' || !metadata.name.trim() || typeof metadata.description !== 'string' || !metadata.description.trim()) throw new Error('Skill name and description must be nonempty YAML strings.');
-        skills.set(id, { id, name: metadata.name.trim(), description: metadata.description.trim(), directory, scope, manifestHash });
+        const license = await readFile(join(directory, 'LICENSE.txt'), 'utf8').catch(() => '');
+        const readRestriction = root.plugin?.license === 'Proprietary' || /outside the Services|governed by your agreement with OpenAI/.test(license)
+          ? 'The native package restricts reuse outside its OpenAI service. Its metadata is discoverable; use an Ada adapter or a separately licensed public skill.' : undefined;
+        skills.set(id, { id, name: metadata.name.trim(), description: metadata.description.trim(), directory, scope: root.scope, manifestHash,
+          ...(readRestriction ? { readRestriction } : {}),
+          compatibility: skillCompatibility(metadata.name.trim(), root.plugin, runtime), ...(root.plugin ? { plugin: root.plugin } : {}) });
         return;
       } catch (error) {
         if (signal.aborted || error instanceof Error && error.name === 'AbortError') throw error;
@@ -89,32 +98,34 @@ export class InstalledSkills {
         const child = join(directory, name);
         if (await stat(child).then(value => value.isDirectory(), async error => {
           if (error.code !== 'ENOENT' || await lstat(child).then(value => value.isSymbolicLink(), () => false)) errors.push({ path: child, error: detail(error) }); return false;
-        })) await visit(child, scope, depth + 1);
+        })) await visit(child, root, depth + 1);
       }
     };
     for (const root of roots) {
       signal.throwIfAborted();
       if (await stat(root.path).then(value => value.isDirectory(), error => {
         if (error.code !== 'ENOENT') errors.push({ path: root.path, error: detail(error) }); return false;
-      })) { availableRoots.push(root); await visit(root.path, root.scope, 0); }
+      })) { availableRoots.push(root); await visit(root.path, root, 0); }
     }
     const entries = [...skills.values()].sort((a, b) => a.name.localeCompare(b.name) || a.directory.localeCompare(b.directory));
     signal.throwIfAborted();
-    return { roots: availableRoots, skills: entries, errors, authority: 'Skills are installed instructions. Owner requests and Ada tool contracts remain authoritative.' };
+    return { roots: availableRoots, skills: entries, errors, runtime, authority: 'Skills are installed instructions. Owner requests and Ada tool contracts remain authoritative.' };
   }
   async read(projects: string[], id: string, path = 'SKILL.md', offset = 0, length = 32768, signal = new AbortController().signal) {
     if (!/^[a-f0-9]{64}$/.test(id) || !path || isAbsolute(path) || path.includes('\0') || !Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length < 4 || length > 131072) throw new Error('Read a catalog skill identity and a relative text reference with a valid byte range.');
     const skill = (await this.catalog(projects, signal)).skills.find(skill => skill.id === id);
     if (!skill) throw new Error('That installed skill changed or is no longer available. Refresh list_skills and use its exact identity.');
+    if (skill.readRestriction) throw new Error(`${skill.readRestriction}${skill.compatibility.adapter ? ` Read ${skill.compatibility.adapter} from list_skills instead.` : ''}`);
     const verify = async () => {
       const current = await manifestIdentity(skill.directory, signal);
       if (current.id !== id || current.manifestHash !== skill.manifestHash) throw new Error('That installed skill changed during reading. Refresh list_skills and use its exact identity.');
     };
     await verify();
     const logical = resolve(skill.directory, path);
-    if (!inside(skill.directory, logical)) throw new Error('Skill references must stay inside the selected skill directory.');
+    const referenceRoot = skill.plugin?.directory ?? skill.directory;
+    if (!inside(referenceRoot, logical)) throw new Error('Skill references must stay inside the selected skill directory or its declared plugin package.');
     const actual = await realpath(logical);
-    if (!inside(skill.directory, actual)) throw new Error('Skill reference links must stay inside the selected skill directory.');
+    if (!inside(referenceRoot, actual)) throw new Error('Skill reference links must stay inside the selected skill directory or its declared plugin package.');
     if (!(await stat(actual)).isFile()) throw new Error('Read a skill reference file rather than a directory.');
     const file = await open(actual, 'r');
     try {
@@ -131,7 +142,7 @@ export class InstalledSkills {
       await verify();
       signal.throwIfAborted();
       const nextOffset = offset + Buffer.byteLength(text);
-      return { id, name: skill.name, path: relative(skill.directory, actual).replaceAll('\\', '/'), text, hash: digest(text), bytes: before.size, offset,
+      return { id, name: skill.name, compatibility: skill.compatibility, ...(skill.plugin ? { plugin: skill.plugin } : {}), path: relative(skill.directory, actual).replaceAll('\\', '/'), text, hash: digest(text), bytes: before.size, offset,
         fileVersion: digest(`${actual.toLowerCase()}\0${before.size}\0${before.mtimeMs}`),
         nextOffset, complete: nextOffset === before.size, authority: 'Apply relevant instructions within the owner task and available Ada tools.' };
     } finally { await file.close(); }

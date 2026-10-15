@@ -1,0 +1,19 @@
+{
+  "type": "function",
+  "function": {
+    "name": "list_files",
+    "description": "List one workspace directory. Empty path means the workspace root.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

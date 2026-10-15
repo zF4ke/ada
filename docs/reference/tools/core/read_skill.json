@@ -1,0 +1,42 @@
+{
+  "type": "function",
+  "function": {
+    "name": "read_skill",
+    "description": "Read a discovered skill or its UTF-8 reference file progressively. Use its exact list_skills id and the same project argument. path is relative to that selected skill directory, usually SKILL.md. Follow nextOffset for another chunk. Resolve nested references against the containing file while staying inside this skill.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "path": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 4,
+          "maximum": 131072
+        }
+      },
+      "required": [
+        "project",
+        "id",
+        "path",
+        "offset",
+        "length"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
