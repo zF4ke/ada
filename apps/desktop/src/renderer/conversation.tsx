@@ -1,4 +1,5 @@
 import { AttachmentChips } from './attachments.tsx';
+import { DeliveredFile } from './delivered-files.tsx';
 import { TaskQuestion } from './task-question.tsx';
 import { taskQuestion } from '../../../../packages/protocol/src/questions.ts';
 import { useEffect, useMemo, useState } from 'react';
@@ -55,8 +56,10 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
         <li className="ada-response" key={index}><span className="response-author">Ada</span><p>{item.kind === 'hold' ? item.question : item.text}</p></li> : null)}
       {!history && snapshot.tasks?.filter(task => !task.parentId && task.purpose !== 'memory-review' && task.sourceCommandId === message.commandId).map(task => <TaskMessages key={task.id} task={task} />)}
       {snapshot.tasks?.filter(task => !task.parentId && task.sourceCommandId === message.commandId && ['completed', 'failed'].includes(task.status)).map(task => {
-        const result = (task.continuation as { result?: { summary?: string } } | null)?.result;
-        return <li className="task-finish-response" data-status={task.status} key={task.id}><Icon name={task.status === 'failed' ? 'alert' : 'check'} /><span><small>{task.status === 'failed' ? 'Task could not finish' : 'Task finished'}</small>{result?.summary ?? task.waitReason ?? task.goal}</span></li>;
+        const result = (task.continuation as { result?: { summary?: string; files?: { path: string; hash: string; bytes: number }[] } } | null)?.result;
+        return <li className="task-finish-response" data-status={task.status} key={task.id}><Icon name={task.status === 'failed' ? 'alert' : 'check'} /><span><small>{task.status === 'failed' ? 'Task could not finish' : 'Task finished'}</small>{result?.summary ?? task.waitReason ?? task.goal}
+          {task.status === 'completed' && result?.files?.map(file => <DeliveredFile key={file.path} taskId={task.id} file={file} />)}
+        </span></li>;
       })}
       {!history && handling?.status === 'failed' && <HandlingError id={message.commandId} message={handling.error} />}
       {!history && handling?.stopped && <HandlingError id={message.commandId} stopped />}
