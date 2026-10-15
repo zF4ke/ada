@@ -60,6 +60,10 @@ try {
     const main = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html');
     main.show(); main.focus();
   });
+  if (process.argv.includes('--expanded')) {
+    await page.evaluate(()=>window.ada.expandTaskThread(true,true));
+    await page.getByRole('button',{name:'Compact window',exact:true}).waitFor();
+  }
   await page.getByRole('button', { name: 'Share screen or window', exact: true }).click();
   await page.getByRole('textbox', { name: 'Find a screen or window' }).fill('Ada capture fixture');
   await page.waitForFunction(() => innerHeight > 360, undefined, { timeout: 20000 });
@@ -70,7 +74,7 @@ try {
   await page.getByText('Preparing screen sharing…', { exact: true }).waitFor();
   await page.screenshot({ path: 'tmp/desktop/screen-sharing-preparing.png' });
   await page.locator('.share-companion').waitFor();
-  await page.waitForTimeout(350);
+  await page.waitForFunction(()=>innerWidth<=320&&innerHeight<=400);
   const compact = await desktop.evaluate(({ BrowserWindow }) => {
     const main = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html');
     return { bounds: main.getBounds(), onTop: main.isAlwaysOnTop(), railVisible: BrowserWindow.getAllWindows().some(window => window.getTitle() === 'Ada navigation' && window.isVisible()) };
@@ -147,12 +151,21 @@ try {
   await page.getByRole('button', { name: 'Stop sharing' }).click();
   await page.locator('.composer').waitFor();
   assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), 'A draft while sharing');
-  await page.waitForTimeout(350);
+  for(let attempt=0;attempt<60;attempt++) {
+    if(await desktop.evaluate(({BrowserWindow})=>!BrowserWindow.getAllWindows().find(window=>window.webContents.getURL()==='ada://app/index.html').isAlwaysOnTop()))break;
+    await page.waitForTimeout(25);
+  }
   const restored = await desktop.evaluate(({ BrowserWindow }) => {
     const main = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html');
     return { bounds: main.getBounds(), onTop: main.isAlwaysOnTop(), railVisible: BrowserWindow.getAllWindows().some(window => window.getTitle() === 'Ada navigation' && window.isVisible()) };
   });
   assert.ok(restored.bounds.width >= 460, 'Ada restores the regular window width');
+  if(process.argv.includes('--expanded')) {
+    await page.evaluate(()=>window.ada.fitContent(180,true,'expanded-sharing-restore'));
+    const bounds=await desktop.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().find(window=>window.webContents.getURL()==='ada://app/index.html').getBounds());
+    assert.equal(bounds.width,1040);assert.equal(bounds.height,900,'Stopping sharing retains expanded mode when content changes.');
+    await page.evaluate(()=>window.ada.expandTaskThread(false,true));
+  }
   assert.equal(restored.onTop, false);
   assert.equal(restored.railVisible, true);
   await page.waitForFunction(() => !document.querySelector('video'));

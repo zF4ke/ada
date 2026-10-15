@@ -14,11 +14,16 @@ export function useResizeScrollbars() {
       for (const element of previous.keys()) if (!current.includes(element as HTMLElement)) previous.delete(element);
       for (const element of current) previous.set(element, element.scrollHeight > element.clientHeight);
     };
-    const refresh = () => { clearTimeout(timer); timer = setTimeout(remember, 100); };
+    const quiet = () => {
+      for (const element of elements()) if (!element.dataset.scrollbarPending && !element.dataset.scrollbarExisting) {
+        if (previous.get(element)) element.dataset.scrollbarExisting = 'true'; else element.dataset.scrollbarPending = 'true';
+      }
+    };
+    const refresh = () => { if (active) quiet(); clearTimeout(timer); timer = setTimeout(remember, 100); };
     const unsubscribe = window.ada.onWindowSizing(value => {
       cancelAnimationFrame(frame); active = value;
       if (value) {
-        for (const element of elements()) { if (previous.get(element)) element.dataset.scrollbarExisting = 'true'; else element.dataset.scrollbarPending = 'true'; }
+        quiet();
       } else {
         frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => {
           if (active) return;

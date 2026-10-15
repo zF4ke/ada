@@ -13,7 +13,7 @@ export function attachPresentation(view: BrowserWindow) {
   let directResize = false;
   let manualSize = false;
   let contentRevision: string | undefined;
-  let suspended = false;
+  let suspended = false, externallySuspended = false;
   const cancel = () => { clearTimeout(timer); timer = undefined; windowSizing(view, false); };
   const frameInterval = () => {
     // Match the display the window is on: a fixed 60 Hz cadence looks laggy on high-refresh monitors.
@@ -21,7 +21,7 @@ export function attachPresentation(view: BrowserWindow) {
     return Number.isFinite(frequency) && frequency > 0 ? 1000 / frequency : 1000 / 60;
   };
   const reader = taskReaderWindow(view, frameInterval, value => {
-    suspended = value; cancel(); position = view.getBounds().height; velocity = 0;
+    suspended = value || externallySuspended; cancel(); position = view.getBounds().height; velocity = 0;
   });
   const applyHeight = (height: number) => {
     const bounds = view.getBounds();
@@ -65,5 +65,5 @@ export function attachPresentation(view: BrowserWindow) {
   view.on('resized', () => { directResize = false; position = view.getBounds().height; });
   view.on('hide', () => { cancel(); reader.finish(); if (suspended) return; manualSize = false; position = target; velocity = 0; applyHeight(target); });
   view.on('closed', () => { cancel(); reader.stop(); });
-  return { fit, expanded: reader.expanded, reading: reader.reading, suspend(value: boolean) { suspended = value; cancel(); if (!value) { position = view.getBounds().height; velocity = 0; manualSize = false; contentRevision = undefined; } } };
+  return { fit, expanded: reader.expanded, reading: reader.reading, suspend(value: boolean) { externallySuspended = value; suspended = value || reader.expanded(); cancel(); if (!suspended) { position = view.getBounds().height; velocity = 0; manualSize = false; contentRevision = undefined; } } };
 }
