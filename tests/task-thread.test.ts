@@ -5,19 +5,53 @@ import { readTaskThread, taskThreadPolicy, redactTaskText } from '../apps/server
 import { readThreadEvidence } from '../apps/server/src/work/task-thread-evidence.ts';
 import { emptyThreadPages, mergeEarlierThread, mergeLatestThread } from '../apps/desktop/src/renderer/task-thread-pages.ts';
 import type { TaskThreadItem } from '../packages/protocol/src/task-thread.ts';
+import { representedThreadCalls, pendingThreadCalls } from '../apps/desktop/src/renderer/task-tool-presentation.ts';
 
 function fixture() {
   const db = new Database(':memory:');
-  db.exec(`CREATE TABLE operation(operation_id TEXT,task_id TEXT,adapter TEXT,request TEXT);
+  db.exec(`CREATE TABLE operation(operation_id TEXT,task_id TEXT,adapter TEXT,request TEXT,effect_key TEXT);
     CREATE TABLE operation_attempt(operation_id TEXT,attempt_id TEXT,attempt_number INTEGER,admitted_at TEXT,ended_at TEXT,outcome TEXT,retry_at TEXT,result TEXT);
     CREATE TABLE model_attempt(attempt_id TEXT,value TEXT);
     CREATE TABLE erased_task(task_id TEXT);`);
   const add = (id: string, adapter: string, result: unknown, task = 'task', request: unknown = {}) => {
-    db.prepare('INSERT INTO operation VALUES(?,?,?,?)').run(id, task, adapter, JSON.stringify(request));
+    db.prepare('INSERT INTO operation(operation_id,task_id,adapter,request) VALUES(?,?,?,?)').run(id, task, adapter, JSON.stringify(request));
     db.prepare('INSERT INTO operation_attempt VALUES(?,?,1,?,NULL,?,NULL,?)').run(id, id, '2026-10-14T05:00:00Z', 'succeeded', JSON.stringify(result));
   };
   return { db, add };
 }
+test('thread rows expose bounded redacted commands and exact proposal/execution identities', () => {
+  const { db, add } = fixture();
+  try {
+    add('model', 'model', { tools: [{ id: 'call-shell', name: 'exec_command', arguments: { cmd: 'npm run build', api_key: 'PRIVATE' } }, { id: 'call-file', name: 'read_file', arguments: { path: 'src/main.ts' } }] });
+    add('execution', 'exec_command', { stdout: 'Not loaded in the list.' }, 'task', { cmd: 'npm run build; api_key=PRIVATE' });
+    db.prepare('UPDATE operation SET effect_key=? WHERE operation_id=?').run('tool:model:call-shell', 'execution');
+    const items = readTaskThread(db, 'task').items;
+    assert.equal(items[0]!.calls?.[0]?.preview, 'npm run build');
+    assert.equal(items[0]!.calls?.[1]?.preview, 'src/main.ts');
+    assert.equal(items[1]!.preview, 'npm run build; api_key=[redacted]');
+    assert.deepEqual(items[1]!.origin, { modelAttemptId: 'model', callId: 'call-shell' });
+    assert.deepEqual(pendingThreadCalls(items[0]!, representedThreadCalls(items)).map(call => call.name), ['read_file']);
+    assert.equal(pendingThreadCalls(items[0]!, representedThreadCalls([{ ...items[1]!, origin: { modelAttemptId: 'other', callId: 'call-shell' } }])).length, 2, 'A different model turn cannot hide this call.');
+    assert.ok(!JSON.stringify(items).includes('PRIVATE')); assert.ok(!JSON.stringify(items).includes('Not loaded'));
+    const details = readThreadEvidence(db, 'task', 'model', { call: 1 });
+    assert.ok(details.fields.some(field => field.text === 'src/main.ts'));
+    assert.ok(!JSON.stringify(details).includes('npm run build'));
+    assert.throws(() => readThreadEvidence(db, 'task', 'execution', { call: 0 }), /model/);
+  } finally { db.close(); }
+});
+test('tool previews are bounded before full evidence is transferred', () => {
+  const { db, add } = fixture();
+  try {
+    add('large', 'run_shell', { stdout: 'Do not transfer me'.repeat(100000) }, 'task', { command: 'x'.repeat(50000), password: 'SECRET' });
+    const page = readTaskThread(db, 'task');
+    assert.equal(page.items[0]!.preview?.length, taskThreadPolicy.previewCharacters + 1);
+    assert.ok(page.items[0]!.preview?.endsWith('…'));
+    assert.ok(JSON.stringify(page).length < 1000);
+    add('unicode', 'read_file', {}, 'task', { path: '🧠'.repeat(300) });
+    const unicode = readTaskThread(db, 'task').items.at(-1)!.preview!;
+    assert.equal(unicode, '🧠'.repeat(taskThreadPolicy.previewCharacters) + '…');
+  } finally { db.close(); }
+});
 test('task thread pages its entire durable activity in chronological order without cross-task rows', () => {
   const { db, add } = fixture();
   try {

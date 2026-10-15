@@ -71,6 +71,12 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
   await page.screenshot({ path: 'tmp/desktop/task-thread.png' });
   await audit(page, 'task-thread');
   const reader = dialog.locator('.task-thread-reader');
+  assert.equal(await reader.locator('.task-thread-evidence').count(), 0, 'Closed rows do not mount or retrieve full evidence.');
+  assert.equal(await dialog.getByRole('button', { name: 'Tool calls', exact: true }).count(), 0);
+  assert.equal(await dialog.getByRole('button', { name: 'Tool details', exact: true }).count(), 0);
+  assert.ok(await reader.locator('.task-tool-preview', { hasText: 'rg source' }).count() > 0, 'Commands are visible before opening details.');
+  const rowHeight = await reader.locator('.task-tool-row').first().evaluate(element => element.getBoundingClientRect().height);
+  assert.ok(rowHeight <= 36 && rowHeight >= 32, `Closed tool rows stay compact: ${rowHeight}`);
   assert.equal(await reader.locator('[data-attempt="operation-10"]').getByText('Working', { exact: true }).count(), 1);
   await reader.evaluate(element => { element.scrollTop = 40; element.dispatchEvent(new Event('scroll')); });
   const scroll = await reader.evaluate(element => element.scrollTop);
@@ -84,12 +90,12 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
   await dialog.getByText('Started by inspecting the current source.', { exact: true }).waitFor();
   await dialog.getByRole('button', { name: 'Thinking', exact: true }).last().click();
   await dialog.getByText('The current result is present. I can implement the correction.', { exact: true }).waitFor();
-  await dialog.getByRole('button', { name: 'Tool calls', exact: true }).first().click();
+  await dialog.getByRole('button', { name: /^Read task history\. Requested/ }).first().click();
   await dialog.getByText('read_task_history', { exact: true }).waitFor();
   await dialog.getByText('8000', { exact: true }).waitFor();
-  await dialog.getByRole('button', { name: 'Tool details', exact: true }).first().click();
+  await dialog.getByRole('button', { name: /^Terminal: rg source\. Completed/ }).first().click();
   await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
-  await dialog.getByText('rg source', { exact: true }).waitFor();
+  await dialog.locator('.task-tool-details').getByText('rg source', { exact: true }).waitFor();
   await dialog.getByRole('button', { name: 'Read more', exact: true }).click();
   await dialog.getByText('remaining command output', { exact: true }).waitFor();
   assert.notEqual(await dialog.locator('pre').last().evaluate(element => getComputedStyle(element).userSelect), 'none');

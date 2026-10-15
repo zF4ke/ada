@@ -48,7 +48,7 @@ export function MemoryInsights({ insights, onInspect }: { insights: ReturnType<t
       <span className="response-author">Ada</span><p>{insight.text}</p>
       <div className="message-actions">
         {insight.evidence.map((reference, index) => <button className="text-button" key={reference.recordId} onClick={() => onInspect(reference)}><Icon name="document" />{insight.evidence.length === 1 ? 'Evidence' : `Evidence ${index + 1}`}</button>)}
-        <IconButton icon="close" label="Dismiss insight" disabled={dismissing} onClick={() => void dismiss([insight.id])} />
+        <IconButton icon="archive" label="Dismiss insight" disabled={dismissing} onClick={() => void dismiss([insight.id])} />
       </div>
     </li>)}
     {(after > 0 || page.nextCursor !== null) && <li className="history-actions">

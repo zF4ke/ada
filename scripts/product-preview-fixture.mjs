@@ -24,8 +24,18 @@ export function productPreviewFixture() {
   const thread = [
     { name: 'model', text: 'I will check the installed build, then test a reply and a delivered file.', thinking: null },
     { name: 'run_shell', text: null },
+    { name: 'read_file', preview: 'apps/desktop/src/renderer/settings-categories.tsx', text: null, thinking: null },
+    { name: 'read_file', preview: 'apps/desktop/src/renderer/models.css', text: null, thinking: null },
+    { name: 'edit_file', preview: 'apps/desktop/src/renderer/models.css', text: null, thinking: null },
+    { name: 'exec_command', preview: 'npm run build', text: null, thinking: null },
+    { name: 'exec_command', preview: 'node scripts/test-markdown-settings.mjs', text: null, thinking: null },
+    { name: 'write_file', preview: 'docs/guide/conversation.md', text: null, thinking: null },
     { name: 'model', text: 'Startup passed. The desktop is using the expected version. I am checking the reply and file preview next.', thinking: 'The startup check confirms the build identity. It does not yet verify the conversation or the image viewer.' },
-  ].map((item, index) => ({ ...item, cursor: index + 1, id: `preview-${index}`, at: now, outcome: 'succeeded', proposals: item.name === 'model' ? [index ? 'screen_observe' : 'run_shell'] : [], truncated: false }));
+  ].map((item, index) => ({ ...item, cursor: index + 1, id: `preview-${index}`, at: now, outcome: 'succeeded',
+    preview: item.preview ?? (item.name === 'run_shell' ? 'node scripts/test-login-startup.mjs' : null),
+    ...(index === 1 ? { origin: { modelAttemptId: 'preview-0', callId: 'startup' } } : {}),
+    calls: item.name === 'model' ? [{ id: index ? 'screen' : 'startup', name: index ? 'screen_observe' : 'run_shell', preview: index ? 'Ada' : 'node scripts/test-login-startup.mjs' }] : [],
+    proposals: item.name === 'model' ? [index ? 'screen_observe' : 'run_shell'] : [], truncated: false }));
   const answer = (res, value) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); };
   return { snapshot, clients, running, setImage(bytes) {
     png = bytes;

@@ -165,7 +165,7 @@ const server = createServer((request, response) => {
     const latestStart = ++taskThreadReads > 1 ? 65 : 10;
     const start = before === 65 ? 35 : before === 35 ? 10 : latestStart;
     response.end(JSON.stringify({ olderCursor: before === 10 ? null : start, items: before === 10 ? [{ cursor: 1, id: 'earlier', at: '2026-10-14T05:00:00Z', name: 'model', outcome: 'succeeded', text: 'Started by inspecting the current source.', thinking: null, proposals: [], truncated: false }] :
-      Array.from({ length: before === 65 ? 30 : 25 }, (_, n) => ({ cursor: n + start, id: `operation-${n + start}`, at: '2026-10-14T05:01:00Z', name: n % 2 ? 'run_shell' : 'model', outcome: taskThreadReads === 1 && n === 0 ? 'pending' : 'succeeded', text: n % 2 ? null : 'I found the delivery problem in the context fitter.', thinking: n % 2 ? null : 'The current result is present. I can implement the correction.', proposals: n % 2 ? [] : ['read_task_history'], truncated: false })) }));
+      Array.from({ length: before === 65 ? 30 : 25 }, (_, n) => ({ cursor: n + start, id: `operation-${n + start}`, at: '2026-10-14T05:01:00Z', name: n % 2 ? 'run_shell' : 'model', preview: n % 2 ? 'rg source' : null, outcome: taskThreadReads === 1 && n === 0 ? 'pending' : 'succeeded', text: n % 2 ? null : 'I found the delivery problem in the context fitter.', thinking: n % 2 ? null : 'The current result is present. I can implement the correction.', proposals: n % 2 ? [] : ['read_task_history'], truncated: false })) }));
   }
   else if (path === '/v1/tasks/thread-evidence') {
     const query = new URL(request.url, 'http://localhost').searchParams, more = query.has('field');

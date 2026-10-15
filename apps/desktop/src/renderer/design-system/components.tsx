@@ -1,8 +1,11 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode, Ref } from 'react';
 import './components.css';
 
-export type IconName = 'image' | 'screen' | 'window' | 'close' | 'send' | 'check' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs' | 'connections' | 'group' | 'checkpoint' | 'pin' | 'trash' | 'alert' | 'spark' | 'grid' | 'server' | 'devices' | 'laptop' | 'copy' | 'plus' | 'settings' | 'minimize' | 'arrow' | 'search';
+export type IconName = 'archive' | 'terminal' | 'edit' | 'image' | 'screen' | 'window' | 'close' | 'send' | 'check' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs' | 'connections' | 'group' | 'checkpoint' | 'pin' | 'trash' | 'alert' | 'spark' | 'grid' | 'server' | 'devices' | 'laptop' | 'copy' | 'plus' | 'settings' | 'minimize' | 'arrow' | 'search';
 const paths: Record<IconName, string> = {
+  archive: 'M4 9h16v11H4V9ZM3 4h18v5H3V4ZM9 13h6',
+  terminal: 'm4 6 6 6-6 6M13 18h7',
+  edit: 'm14 4 6 6M4 20l5-1L21 7l-4-4L5 15l-1 5Z',
   search: 'M10.5 3a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15ZM16 16l5 5',
   server: 'M4 3h16v7H4zM4 14h16v7H4zM7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6',
   devices: 'M2 4h14v11H2zM6 19h6M9 15v4M19 8h3v13h-7v-3',
@@ -68,7 +71,7 @@ export function MessageRow({ children, metadata, pending = false, onDismiss, onI
   return <li className={`message ${pending ? 'pending' : ''}`}><p>{children}</p><div className="message-aside"><span className="receipt">{metadata}</span>
     {(onInspect || onDismiss || onRestore) && <span className="message-actions">
       {onInspect && <IconButton icon="document" label="Inspect saved source" onClick={onInspect} />}
-      {onDismiss && <IconButton icon="close" label="Dismiss saved input" onClick={onDismiss} />}
+      {onDismiss && <IconButton icon="archive" label="Dismiss saved input" onClick={onDismiss} />}
       {onRestore && <IconButton icon="history" label="Restore to conversation" onClick={onRestore} />}
     </span>}
   </div></li>;

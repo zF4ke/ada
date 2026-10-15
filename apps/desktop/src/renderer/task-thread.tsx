@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Task } from '../../../../packages/protocol/src/work.ts';
 import { Dialog } from './design-system/dialog.tsx';
 import { InlineNotice, TextButton } from './design-system/components.tsx';
@@ -7,6 +7,8 @@ import './task-thread.css';
 import { TaskThreadEvidence } from './task-thread-evidence.tsx';
 import { useTaskThread } from './use-task-thread.ts';
 import { Markdown } from './markdown.tsx';
+import { TaskToolRow } from './task-tool-row.tsx';
+import { representedThreadCalls, pendingThreadCalls } from './task-tool-presentation.ts';
 
 const taskThreadReaderPolicy = { followDistance: 48 } as const;
 
@@ -15,7 +17,7 @@ export function TaskThread({ task, onClose }: { task: Task; onClose(): void }) {
   const reader = useRef<HTMLDivElement>(null), follow = useRef(true), anchor = useRef<{ id: string; top: number } | undefined>(undefined);
   const { items, older, gaps, error, loading, earlier, retry } = useTaskThread(task.id, () => {
     const bounds = reader.current?.getBoundingClientRect();
-    const visible = bounds && [...reader.current!.querySelectorAll<HTMLLIElement>('li[data-attempt]')].find(item => item.getBoundingClientRect().bottom > bounds.top);
+    const visible = bounds && [...reader.current!.querySelectorAll<HTMLLIElement>('li[data-attempt]')].find(item => item.getBoundingClientRect().height > 0 && item.getBoundingClientRect().bottom > bounds.top);
     if (visible) anchor.current = { id: visible.dataset.attempt!, top: visible.getBoundingClientRect().top };
     follow.current = false;
   });
@@ -37,6 +39,7 @@ export function TaskThread({ task, onClose }: { task: Task; onClose(): void }) {
     catch { setResizeError('Could not resize the task reader.'); }
   }
   const result = task.continuation as { result?: { summary?: string; files?: { path: string }[] } } | null;
+  const represented = useMemo(() => representedThreadCalls(items), [items]);
   return <Dialog title="Task thread" onClose={onClose}>
     <section className="task-thread" data-expanded={expanded}>
       <div className="task-thread-toolbar"><TextButton icon={expanded ? 'minimize' : 'window'} onClick={() => void resize()}>{expanded ? 'Compact view' : 'Expand window'}</TextButton>
@@ -49,14 +52,14 @@ export function TaskThread({ task, onClose }: { task: Task; onClose(): void }) {
         {!loading && !items.length && <p>No recorded activity yet.</p>}
         <ol>{items.map(item => <li key={item.id} data-attempt={item.id} data-outcome={item.outcome}>
           {gaps.filter(gap => gap.before === item.cursor).map(gap => <TextButton key={gap.before} icon="history" disabled={loading} onClick={() => void earlier(gap)}>Load missing activity</TextButton>)}
-          <div className="task-thread-meta"><strong>{item.name === 'model' ? 'Ada' : item.name.replaceAll('_', ' ')}</strong>{(item.name !== 'model' || item.outcome !== 'succeeded') && <span>{item.outcome === 'pending' ? 'Working' : item.outcome === 'succeeded' ? 'Done' : item.outcome}</span>}<time dateTime={item.at}>{new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></div>
-          {item.text && <Markdown text={item.text} />}
-          {item.thinking && <Disclosure title="Thinking"><pre>{item.thinking}</pre></Disclosure>}
-          {item.proposals?.length > 0 && <>
-            <p className="task-thread-proposals">Requested {item.proposals.map(name => name.replaceAll('_', ' ')).join(', ')}.</p>
-            <Disclosure title="Tool calls"><TaskThreadEvidence taskId={task.id} attemptId={item.id} /></Disclosure>
-          </>}
-          {item.name !== 'model' && <Disclosure title="Tool details"><TaskThreadEvidence taskId={task.id} attemptId={item.id} /></Disclosure>}
+          {item.name === 'model' || item.name === 'report_task_progress' ? <>
+            {(item.text || item.thinking || item.outcome === 'pending' || item.outcome === 'failed') && <div className="task-thread-narrative">
+              <div className="task-thread-meta"><strong>Ada</strong>{item.outcome !== 'succeeded' && <span>{item.outcome === 'pending' ? 'Working' : item.outcome}</span>}<time dateTime={item.at}>{new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></div>
+              {item.text && <Markdown text={item.text} />}
+              {item.thinking && <Disclosure title="Thinking"><pre>{item.thinking}</pre></Disclosure>}
+            </div>}
+            {pendingThreadCalls(item, represented).map(call => <TaskToolRow key={call.id ?? call.index} taskId={task.id} attemptId={item.id} name={call.name} preview={call.preview} outcome="proposed" call={call.index} at={item.at} />)}
+          </> : <TaskToolRow taskId={task.id} attemptId={item.id} name={item.name} preview={item.preview} outcome={item.outcome} at={item.at} />}
           {item.name === 'model' && item.truncated && <Disclosure title="Read full text"><TaskThreadEvidence taskId={task.id} attemptId={item.id} /></Disclosure>}
           {item.retryAt && <p>Retry scheduled for {new Date(item.retryAt).toLocaleTimeString()}.</p>}
         </li>)}</ol>

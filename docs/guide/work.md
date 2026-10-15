@@ -12,6 +12,8 @@ Ask for the result you want, including the checks that matter.
 
 Open **Tasks** or **Open task thread** in chat to read its full progress. The thread includes model responses, supplied thinking, tool calls and retained results. Expand the window for a longer read.
 
+Tool rows show an icon, a readable name and a short command or target. Open a row to read its arguments and output. Closed rows stay compact; opened details get more space. A request and its execution share one visible entry when their recorded call IDs match. Failed attempts and retries remain separate.
+
 | State | Meaning |
 | --- | --- |
 | Ready or running | Work is queued or executing |

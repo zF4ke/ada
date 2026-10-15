@@ -36,6 +36,8 @@ Under **Settings > General**, turn off **Hide Ada when it loses focus** to keep 
 
 **Dismiss all messages** also clears the dreaming findings currently shown. Their memories and evidence stay saved, and other devices keep their own dismissal state. Findings on another page or arriving later remain available.
 
+Dismiss actions use the Archive icon. They hide items from view without deleting memory or stopping a task. Restore hidden messages from dismissed history.
+
 The visible chat is not sent in full on every call. Ada keeps a growing window of recent messages and its answers. Recent conversation takes priority over optional retrieved memory. When that window fills, Ada starts a smaller window and can retrieve older exchanges. No age limit applies to retained memory.
 
 The Codex route continues the same native thread while its context remains compatible. OpenRouter receives a stable session hint. Stable history comes before changing runtime details to help provider caching. A cache hit depends on the provider; Ada does not assume a discount.

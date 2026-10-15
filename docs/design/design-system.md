@@ -80,6 +80,10 @@ Task rows show goal and status together. Keep Stop and Pause visible while work 
 
 An open task thread fills the native window. Keep its normal content gutter, header and scrolling history, with no inset dialog frame, border or second corner radius. Expanded and compact sizes use the same layout. Windows continues to own the outer edge.
 
+Use compact tool rows with a consistent icon, readable name and command or target. Keep arguments and output behind the row itself rather than a separate generic Tool calls label. Closed tool rows have a 32px target and no separator around every entry. Open details gain spacing below their row. Match model proposals to recorded executions by call identity before hiding duplicates; similar tool names do not establish a match. Fetch full results only on demand.
+
+Dismiss uses the Archive icon for messages, tasks and findings. Reserve the trash icon for deletion. The icon change does not change dismissal's reversible hiding behavior.
+
 Questions remain inline, with native radio buttons or checkboxes and nothing selected initially. Make the entire option label clickable. Always allow a written answer, require an answer before sending and preserve it after failure. Long questions use the normal conversation scrolling area.
 
 Keep useful content selectable, including messages, errors, logs and paths. Prevent accidental selection and native dragging of decorative artwork and app chrome.

@@ -65,6 +65,7 @@ try {
   const dialog = page.getByRole('dialog', { name: 'Task thread', exact: true });
   await dialog.getByText('Startup passed. The desktop is using the expected version. I am checking the reply and file preview next.', { exact: true }).waitFor();
   await resize();
+  assert.equal(await dialog.getByText('node scripts/test-login-startup.mjs', { exact: true }).count(), 1, 'A recorded execution replaces its matching proposed row.');
   await dialog.getByRole('button', { name: 'Thinking', exact: true }).last().click();
   await page.waitForTimeout(200); await dialog.locator('.task-thread-reader').evaluate(element => { element.scrollTop = 0; });
   await page.screenshot({ path: 'docs/images/task-thread.png' });

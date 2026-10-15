@@ -65,7 +65,7 @@ function TaskRow({ task, controls, onTarget, onDismiss, childrenByParent, depth 
           <IconButton icon="pause" label="Pause task" disabled={busy || Boolean(pending)} onClick={() => void control('pause')} />}
         {task.intent !== 'stop' && <IconButton icon="stop" label="Stop task" disabled={busy || Boolean(pending)} onClick={() => void control('stop')} />}
       </>}
-      <IconButton icon="trash" label="Dismiss task" onClick={() => onDismiss(task.id)} />
+      <IconButton icon="archive" label="Dismiss task" onClick={() => onDismiss(task.id)} />
     </div>
     {(error || rejected?.error) && <InlineNotice tone="danger">{error ?? rejected?.error}</InlineNotice>}
     {threadOpen && <TaskThread task={task} onClose={() => setThreadOpen(false)} />}
