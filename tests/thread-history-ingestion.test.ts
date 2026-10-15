@@ -103,6 +103,52 @@ test('importing both T3 and its Codex session retains one canonical source colle
   } finally { codex.close(); }
 }));
 
+test('Codex imports remain usable when optional T3 history has an incompatible schema', async () => fixture(async f => {
+  const codex = new Database(join(f.directory, 'missing.sqlite'));
+  const history = new Database(join(f.directory, 'missing-history.sqlite'));
+  try {
+    codex.exec(`CREATE TABLE threads(id TEXT,title TEXT,cwd TEXT,created_at INTEGER,updated_at INTEGER,archived INTEGER);
+      INSERT INTO threads VALUES('native','Independent Codex history','C:/projects/ada',1792022400,1792022400,0);`);
+    history.exec('CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT,created_at_ms INTEGER,item_type TEXT,item_json TEXT)');
+    history.prepare('INSERT INTO thread_items VALUES(?,?,?,?,?,?)').run('native', 'turn', 'owner-message', 1792022400000,
+      'userMessage', JSON.stringify({ type: 'userMessage', content: [{ type: 'text', text: 'Keep Codex imports working independently.' }] }));
+    f.t3.exec('DROP TABLE provider_session_runtime');
+    assert.equal(f.ingestion.preview('codex', { since: '2026-10-14T00:00:00Z' }).threads.length, 1);
+    assert.equal(f.ingestion.page('codex', 'native').records.length, 1);
+    const imported = await f.ingestion.importPage('codex', 'native');
+    assert.equal(imported.imported, 1); assert.equal(imported.thread.provider, 'codex');
+    assert.equal(imported.thread.overlapCheck, 'unavailable');
+    const source = f.store.knowledge.sourceIdentity('local-thread-history/codex', 'native/turn/owner-message');
+    assert.equal(source?.content.kind, 'source');
+    if (source?.content.kind !== 'source') throw Error('Expected retained Codex source.');
+    assert.match(source.content.text, /Keep Codex imports working independently/);
+    assert.equal(f.count('task'), 0); assert.equal(f.count('input_command'), 0);
+    const repeated = await f.ingestion.importPage('codex', 'native');
+    assert.equal(repeated.imported, 0); assert.equal(repeated.unchanged, 1);
+    assert.equal(repeated.thread.overlapCheck, 'unavailable');
+    assert.equal(f.count('knowledge_record'), 1);
+  } finally { history.close(); codex.close(); }
+}));
+
+test('canonical preview and import cursors stay bound to the returned thread identity', async () => fixture(async f => {
+  for (let index = 0; index < 55; index++) f.add(`message-${index}`, `Shared message ${index}`);
+  const codex = new Database(join(f.directory, 'missing.sqlite'));
+  try {
+    codex.exec(`CREATE TABLE threads(id TEXT,title TEXT,cwd TEXT,created_at INTEGER,updated_at INTEGER,archived INTEGER);
+      INSERT INTO threads VALUES('native','Native copy','C:/projects/ada',1792022400,1792022400,0);`);
+    f.t3.prepare('INSERT INTO provider_session_runtime VALUES(?,?,?)').run('thread', 'codex', JSON.stringify({ threadId: 'native' }));
+    const preview = f.ingestion.page('codex', 'native');
+    assert.equal(preview.thread.provider, 't3code'); assert.equal(preview.thread.id, 'thread');
+    assert.equal(preview.records.length, 50); assert.ok(preview.nextCursor);
+    assert.throws(() => f.ingestion.page('codex', 'native', preview.nextCursor!), /returned by the first page/);
+    await assert.rejects(f.ingestion.importPage('codex', 'native', preview.nextCursor!), /returned by the first page/);
+    const first = await f.ingestion.importPage('codex', 'native');
+    const rest = await f.ingestion.importPage(first.thread.provider, first.thread.id, first.nextCursor!);
+    assert.equal(first.imported + rest.imported, 55); assert.equal(rest.nextCursor, null);
+    assert.equal(f.count('knowledge_record'), 55);
+  } finally { codex.close(); }
+}));
+
 test('thread routes accept identities and bounded cursors without caller-controlled metadata or paths', async () => fixture(async f => {
   f.add('u', 'A historical message');
   const route = (method: string, path: string, body?: unknown) => threadHistoryRoute(f.ingestion, method, new URL(path, 'http://localhost'), async () => body);

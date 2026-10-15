@@ -5,6 +5,8 @@ import type { Handling } from '../../../../packages/protocol/src/interpretation.
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
 import type { WorkStore } from '../work/store.ts';
 import type { InterpretationJob, FollowThroughJob, FollowThroughHandling } from './store.ts';
+import { followThroughPolicy } from './follow-through-policy.ts';
+import { followThroughChain } from './follow-through-chain.ts';
 
 type Conversation = {
   get(id: string): Handling | undefined; snapshot(): Handling[]; next(): unknown; holds(): unknown[];
@@ -42,14 +44,19 @@ export class FollowThroughStore {
   requestFollowThroughContinuation(job: FollowThroughJob, request: { goal: string; reason: string }): boolean {
     return this.db.transaction(() => {
       const current = this.current(job); if (!current) return false;
-      if (typeof request.goal !== 'string' || !request.goal.trim() || request.goal.length > 32_000 ||
-          typeof request.reason !== 'string' || !request.reason.trim() || request.reason.length > 4000) {
+      if (typeof request.goal !== 'string' || !request.goal.trim() || request.goal.length > followThroughPolicy.maximumContinuationGoalCharacters ||
+          typeof request.reason !== 'string' || !request.reason.trim() || request.reason.length > followThroughPolicy.maximumContinuationReasonCharacters) {
         throw new CommandError('invalid_input', 'Describe the unfinished part of the original request and the observed reason it remains unfinished.');
       }
       const { task, handling } = current;
+      const chain = followThroughChain(handling, task.id);
+      if (chain.requests.some(previous => previous.goal === request.goal && previous.reason === request.reason)) {
+        throw new CommandError('invalid_input', 'That continuation was already requested for this owner input. An unchanged blocker does not justify repeating it. Identify a new actionable step or explain the retained result to the owner.');
+      }
+      const originalGoal = this.work.task(chain.rootId)?.goal ?? current.source.content;
       const taskId = randomUUID();
       const goal = `Continue the unfinished part of the original owner request. Earlier task: ${task.id}.\n` +
-        `Original task goal:\n${task.goal}\n\nRemaining authorized work:\n${request.goal}\n\nObserved gap:\n${request.reason}\n` +
+        `Original task: ${chain.rootId}.\nOriginal task goal:\n${originalGoal}\n\nRemaining authorized work:\n${request.goal}\n\nObserved gap:\n${request.reason}\n` +
         'Inspect the earlier task experience and completed findings before acting. Preserve completed work and owner constraints. Do not repeat completed steps or add unrelated work.';
       this.work.apply({ kind: 'start', commandId: randomUUID(), taskId, sourceCommandId: job.commandId, model: job.request.model, goal });
       this.conversation.change(job.commandId, { taskIds: [...handling.taskIds, taskId],
@@ -84,10 +91,10 @@ export class FollowThroughStore {
         if (!source) continue;
         const existing = handling.followThrough?.[task.id]?.job;
         if (existing?.taskRevision === task.revision && existing.watermark === watermark) {
-          if ((handling.followThrough?.[task.id]?.failures ?? 0) >= 3) continue;
+          if ((handling.followThrough?.[task.id]?.failures ?? 0) >= followThroughPolicy.maximumFailures) continue;
           return existing;
         }
-        const bounded = (value: unknown, limit = 16_000): unknown => {
+        const bounded = (value: unknown, limit: number = followThroughPolicy.taskPreviewCharacters): unknown => {
           const serialized = JSON.stringify(value) ?? 'null';
           return serialized.length <= limit ? value : { truncated: true, totalCharacters: serialized.length, excerpt: serialized.slice(0, limit) };
         };
@@ -98,16 +105,20 @@ export class FollowThroughStore {
             JOIN input_command c USING(command_id) JOIN knowledge_revision r ON r.revision_id=c.source_revision_id
             JOIN payload p ON p.payload_id=r.content_payload_id WHERE e.kind='input.accepted' AND p.deleted_at IS NULL
             AND e.sequence ${comparison} (SELECT sequence FROM client_event WHERE kind='input.accepted' AND command_id=?)
-            ORDER BY e.sequence DESC LIMIT ?`).all(source.commandId, direction === 'before' ? 24 : 32) as { commandId: string; content: string; sequence: number }[];
-          return rows.reverse().map(row => ({ ...row, content: bounded(row.content, 1000), consequences: bounded(this.conversation.get(row.commandId)?.consequences, 1000) }));
+            ORDER BY e.sequence DESC LIMIT ?`).all(source.commandId, direction === 'before' ? followThroughPolicy.historyBefore : followThroughPolicy.historyAfter) as { commandId: string; content: string; sequence: number }[];
+          return rows.reverse().map(row => ({ ...row, content: bounded(row.content, followThroughPolicy.historyCharacters), consequences: bounded(this.conversation.get(row.commandId)?.consequences, followThroughPolicy.historyCharacters) }));
         });
-        const observations = this.db.prepare(`SELECT o.operation_id AS operationId,o.adapter,a.outcome,substr(a.result,1,4000) AS result,length(a.result)>4000 AS truncated FROM operation o JOIN operation_attempt a USING(operation_id)
-          WHERE o.task_id=? AND o.adapter!='model' AND a.attempt_number=(SELECT max(attempt_number) FROM operation_attempt WHERE operation_id=o.operation_id) ORDER BY o.rowid DESC LIMIT 12`).all(task.id);
+        const observations = this.db.prepare(`SELECT o.operation_id AS operationId,o.adapter,a.outcome,substr(a.result,1,?) AS result,length(a.result)>? AS truncated FROM operation o JOIN operation_attempt a USING(operation_id)
+          WHERE o.task_id=? AND o.adapter!='model' AND a.attempt_number=(SELECT max(attempt_number) FROM operation_attempt WHERE operation_id=o.operation_id) ORDER BY o.rowid DESC LIMIT ?`).all(followThroughPolicy.observationCharacters, followThroughPolicy.observationCharacters, task.id, followThroughPolicy.observationEntries);
         const state = task.continuation as { result?: unknown; messages?: unknown[] } | null;
+        const chain = followThroughChain(handling, task.id);
         const job: FollowThroughJob = { commandId: source.commandId, taskId: task.id, taskRevision: task.revision, watermark,
           request: { id: randomUUID(), model: task.model, sessionId: `conversation-follow-through-${task.id}`, tools, messages: [{ role: 'system', content: instructions }, { role: 'user', content: JSON.stringify({
-            originalQuestion: source.content, history, contextLimits: { before: 24, after: 32, historyCharacters: 1000, observations: 12, observationCharacters: 4000 }, task: { ...task, continuation: bounded(task.continuation), result: bounded(state?.result), recentMessages: state?.messages?.slice(-12).map(item => bounded(item, 1500)) }, observations,
-            childResults: tasks.filter(child => child.parentId === task.id).slice(-16).map(child => ({ id: child.id, goal: child.goal, status: child.status, result: bounded((child.continuation as { result?: unknown } | null)?.result ?? child.continuation, 4000) })),
+            originalQuestion: source.content, history, originalTaskId: chain.rootId,
+            priorContinuations: { total: chain.requests.length, items: chain.requests.slice(-followThroughPolicy.continuationHistoryEntries)
+              .map(item => ({ ...item, goal: bounded(item.goal, followThroughPolicy.continuationHistoryCharacters), reason: bounded(item.reason, followThroughPolicy.continuationHistoryCharacters) })) },
+            contextLimits: { before: followThroughPolicy.historyBefore, after: followThroughPolicy.historyAfter, historyCharacters: followThroughPolicy.historyCharacters, observations: followThroughPolicy.observationEntries, observationCharacters: followThroughPolicy.observationCharacters }, task: { ...task, continuation: bounded(task.continuation), result: bounded(state?.result), recentMessages: state?.messages?.slice(-followThroughPolicy.recentMessageEntries).map(item => bounded(item, followThroughPolicy.recentMessageCharacters)) }, observations,
+            childResults: tasks.filter(child => child.parentId === task.id).slice(-followThroughPolicy.childEntries).map(child => ({ id: child.id, goal: child.goal, status: child.status, result: bounded((child.continuation as { result?: unknown } | null)?.result ?? child.continuation, followThroughPolicy.childResultCharacters) })),
           }) }] } };
         const next = { ...handling, followThrough: { ...handling.followThrough, [task.id]: { job } } };
         this.db.prepare('UPDATE input_handling SET value=? WHERE command_id=?').run(JSON.stringify(next), source.commandId);
@@ -120,7 +131,7 @@ export class FollowThroughStore {
     const handling = this.conversation.get(job.commandId) as FollowThroughHandling | undefined;
     const saved = handling?.followThrough?.[job.taskId];
     if (!handling || !saved || saved.committed || saved.job.request.id !== job.request.id) return;
-    const next = { ...handling, followThrough: { ...handling.followThrough, [job.taskId]: { failures: (saved.failures ?? 0) + 1, error: error.slice(0, 1000), job: { ...job, request: { ...job.request, id: randomUUID() } } } } };
+    const next = { ...handling, followThrough: { ...handling.followThrough, [job.taskId]: { failures: (saved.failures ?? 0) + 1, error: error.slice(0, followThroughPolicy.errorCharacters), job: { ...job, request: { ...job.request, id: randomUUID() } } } } };
     this.db.prepare('UPDATE input_handling SET value=? WHERE command_id=?').run(JSON.stringify(next), job.commandId);
   }
   commitFollowThrough(job: FollowThroughJob, text: string): boolean {
@@ -133,7 +144,7 @@ export class FollowThroughStore {
       const source = this.db.prepare(`${sourceQuery} WHERE c.command_id=? AND p.deleted_at IS NULL`).get(job.commandId) as InterpretationJob | undefined;
       if (!handling || handling.deleted || handling.stopped || handling.status !== 'handled' || !source || this.conversation.next() || this.conversation.holds().length || !task || task.parentId || task.intent !== 'run' ||
           !['completed', 'failed'].includes(task.status) || task.revision !== job.taskRevision || watermark !== job.watermark || saved?.job.request.id !== job.request.id) return false;
-      if (typeof text !== 'string' || !text.trim() || text.length > 64_000) throw new CommandError('invalid_input', 'The task answer is empty or too long.');
+      if (typeof text !== 'string' || !text.trim() || text.length > followThroughPolicy.maximumReplyCharacters) throw new CommandError('invalid_input', 'The task answer is empty or too long.');
       const consequence = { kind: 'reply' as const, text, span: { start: 0, end: source.content.length, quote: source.content } };
       this.conversation.change(job.commandId, { consequences: [...handling.consequences, consequence], taskReplies: [...handling.taskReplies ?? [], { ordinal: handling.consequences.length, taskId: task.id }],
         followThrough: { ...handling.followThrough, [task.id]: { job, committed: true } } } as Partial<FollowThroughHandling>);

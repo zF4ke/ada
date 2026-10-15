@@ -135,3 +135,53 @@ test('T3 native thread identity prevents importing its Codex copy twice', () => 
     assert.equal(f.service.canonicalThread('codex', 'c').provider, 'codex');
   } finally { f.close(); }
 });
+
+test('recent T3 thread metadata pages beyond forty with stable timestamp ties', () => {
+  const f = fixture();
+  try {
+    const add = f.t3.prepare('INSERT INTO projection_threads VALUES(?,?,?,?,?,NULL)');
+    for (let n = 0; n < 90; n++) add.run(`thread-${String(n).padStart(3, '0')}`, 'p', `Thread ${n}`,
+      '2026-10-14T00:00:00Z', '2026-10-15T00:00:00Z');
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = f.service.previewPage('t3code', { since: '2026-10-14T00:00:00Z', limit: 13, cursor });
+      assert.ok(page.threads.length <= 13);
+      ids.push(...page.threads.map(thread => thread.id)); cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    assert.equal(ids.length, 91); assert.equal(new Set(ids).size, 91);
+    assert.deepEqual(ids, [...ids].sort());
+  } finally { f.close(); }
+});
+
+test('Codex recent metadata includes archived conversations and orders keyset pages', () => {
+  const f = fixture();
+  try {
+    const add = f.codex.prepare('INSERT INTO threads VALUES(?,?,?,?,?,?)');
+    add.run('a', 'Archived recent', 'C:/projects/ada', 1791936000, 1792022400, 1);
+    add.run('b', 'Newest', 'C:/projects/ada', 1791936000, 1792022500, 0);
+    add.run('old', 'Old archived', 'C:/projects/ada', 1600000000, 1600000000, 1);
+    const first = f.service.previewPage('codex', { since: '2026-10-14T00:00:00Z', limit: 2 });
+    assert.deepEqual(first.threads.map(thread => thread.id), ['b', 'a']);
+    assert.equal(first.threads[1]!.archived, true);
+    assert.equal(f.service.thread('codex', 'a').archived, true);
+    const second = f.service.previewPage('codex', { cursor: first.nextCursor!, limit: 2 });
+    assert.deepEqual(second.threads.map(thread => thread.id), ['c']);
+    assert.equal(second.nextCursor, null);
+  } finally { f.close(); }
+});
+
+test('recent list cursors bind the provider and time range with actionable invalid-cursor errors', () => {
+  const f = fixture();
+  try {
+    f.t3.prepare('INSERT INTO projection_threads VALUES(?,?,?,?,?,NULL)').run('t2', 'p', 'Next', '2026-10-14T00:00:00Z', '2026-10-15T00:00:00Z');
+    const first = f.service.previewPage('t3code', { since: '2026-10-14T00:00:00Z', limit: 1 });
+    assert.ok(first.nextCursor);
+    assert.throws(() => f.service.previewPage('codex', { cursor: first.nextCursor! }), /different list/);
+    assert.throws(() => f.service.previewPage('t3code', { cursor: first.nextCursor!, since: '2026-10-13T00:00:00Z' }), /different list/);
+    assert.throws(() => f.service.previewPage('t3code', { cursor: '../secrets' }), /cursor/);
+    assert.throws(() => f.service.previewPage('t3code', { cursor: Buffer.from('{}').toString('base64url') }), /cursor/);
+    const second = f.service.previewPage('t3code', { cursor: first.nextCursor!, since: '2026-10-14T00:00:00.000Z' });
+    assert.equal(second.threads[0]!.id, 't2');
+  } finally { f.close(); }
+});

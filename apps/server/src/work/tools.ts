@@ -150,7 +150,7 @@ export class LocalTools {
     if (name === 'create_checkpoint') return [{ key: 'checkpoints', mode: 'write' }];
     if (name === 'inspect_image') return [{ key: `knowledge/image/${encodeURIComponent(args.recordId as string)}`, mode: 'read' }];
     if (name === 'extract_document' || name === 'render_document_page') return [{ key: `knowledge/document/${encodeURIComponent(args.recordId as string)}`, mode: 'read' }];
-    if (screenToolNames.has(name)) return [{ key: 'local', mode: name === 'screen_act' ? 'write' : 'read' }];
+    if (screenToolNames.has(name)) return [{ key: 'local', mode: name === 'screen_act' || name === 'screen_observe' && args.target === 'ada' ? 'write' : 'read' }];
     if (browserToolNames.has(name)) return [{ key: 'local', mode: 'read' }, { key: `browser/${taskId}`, mode: 'write' }, ...(['browser_upload', 'browser_download'].includes(name) ? [await files.resource(args.path as string, name === 'browser_download' ? 'write' : 'read')] : [])];
     if (name === 'import_sources') return [await files.resource(args.path as string, 'read'), { key: `knowledge/import/${encodeURIComponent(args.namespace as string)}`, mode: 'write' }];
     if (name === 'prepare_discord_import') return [await files.resource('', 'read'), await files.resource(args.output as string, 'write')];

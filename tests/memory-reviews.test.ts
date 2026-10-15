@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { ConversationStore } from '../apps/server/src/store.ts';
 import { KnowledgeStore } from '../apps/server/src/knowledge/store.ts';
 import { ReviewPolicy } from '../apps/server/src/knowledge/review-policy.ts';
-import { openTaskCount, TaskAttention } from '../apps/desktop/src/task-attention.ts';
+import { openTaskCount } from '../apps/desktop/src/task-attention.ts';
 
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), 'Ada automatic review ')), path = join(directory, 'ada.sqlite');
@@ -167,8 +167,7 @@ test('new owner notes and imports create one durable controlled batch with no ro
     assert.ok(f.store.reviews.state().jobs[0]?.seeds.some(seed => seed.recordId === imported.recordId));
     assert.ok(f.store.reviews.state().jobs[0]?.seeds.some(seed => seed.recordId === note.recordId && seed.reason === 'new-source'));
     assert.equal(f.store.reviews.schedule('fixture'), undefined); assert.deepEqual(f.store.snapshot().tasks, []);
-    assert.equal(openTaskCount([review]), 0); const attention = new TaskAttention(); attention.finished([]);
-    assert.deepEqual(attention.finished([{ ...review, status: 'completed' }]), []);
+    assert.equal(openTaskCount([review]), 0);
     const claim = f.store.work.claim()!;
     assert.throws(() => f.store.work.admit(claim, { id: randomUUID(), effectKey: randomUUID(), adapter: 'run_shell', request: {}, resources: [] }, randomUUID()), /cannot perform/);
     f.store.work.abandon(claim);

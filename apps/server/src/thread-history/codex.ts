@@ -1,13 +1,16 @@
 import type Database from 'better-sqlite3';
 import { ThreadHistoryError, historyCursor, messageText, threadHistoryPolicy } from './types.ts';
-import type { LocalThread, ThreadMessagePage } from './types.ts';
+import type { LocalThread, ThreadListPosition, ThreadMessagePage } from './types.ts';
 
-export function codexThreads(db: Database.Database, since: string, limit: number, id?: string): LocalThread[] {
-  const rows = db.prepare(`SELECT id,title,cwd AS project,created_at,updated_at
-    FROM threads WHERE archived=0 AND updated_at>=? ${id === undefined ? '' : 'AND id=?'} ORDER BY updated_at DESC,id LIMIT ?`)
-    .all(...(id === undefined ? [Math.floor(Date.parse(since) / 1000), limit] : [Math.floor(Date.parse(since) / 1000), id, limit])) as
-    { id: string; title: string; project: string; created_at: number; updated_at: number }[];
-  return rows.map(({ created_at, updated_at, ...row }) => ({ provider: 'codex', ...row,
+export function codexThreads(db: Database.Database, since: string, limit: number, id?: string, after?: ThreadListPosition): LocalThread[] {
+  const afterSeconds = after ? Math.floor(Date.parse(after.updatedAt) / 1000) : 0;
+  const rows = db.prepare(`SELECT id,title,cwd AS project,created_at,updated_at,archived
+    FROM threads WHERE updated_at>=? ${id === undefined ? '' : 'AND id=?'}
+    ${after ? 'AND (updated_at<? OR (updated_at=? AND id>?))' : ''} ORDER BY updated_at DESC,id ASC LIMIT ?`)
+    .all(Math.floor(Date.parse(since) / 1000), ...(id === undefined ? [] : [id]),
+      ...(after ? [afterSeconds, afterSeconds, after.id] : []), limit) as
+    { id: string; title: string; project: string; created_at: number; updated_at: number; archived: number }[];
+  return rows.map(({ created_at, updated_at, archived, ...row }) => ({ provider: 'codex', ...row, ...(archived ? { archived: true } : {}),
     createdAt: new Date(created_at * 1000).toISOString(), updatedAt: new Date(updated_at * 1000).toISOString() }));
 }
 

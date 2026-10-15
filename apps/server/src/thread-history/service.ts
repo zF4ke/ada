@@ -7,6 +7,7 @@ import { t3Messages, t3Threads } from './t3code.ts';
 import { codexMessages, codexThreads } from './codex.ts';
 import { ThreadHistoryError, threadHistoryPolicy } from './types.ts';
 import type { LocalThread, ThreadHistoryLocations, ThreadHistoryProvider, ThreadMessage } from './types.ts';
+import { readThreadListCursor, threadListCursor } from './list-cursor.ts';
 
 export type ThreadSourceRecord = { id: string; author: string; occurredAt: string; text: string };
 export function threadSourceRecord(thread: LocalThread, message: ThreadMessage): ThreadSourceRecord {
@@ -29,14 +30,23 @@ export class LocalThreadHistory {
   }) {}
 
   preview(provider: ThreadHistoryProvider, options: { since?: string; limit?: number } = {}) {
+    return this.previewPage(provider, options).threads;
+  }
+
+  previewPage(provider: ThreadHistoryProvider, options: { since?: string; limit?: number; cursor?: string } = {}) {
     this.provider(provider);
-    const since = options.since ?? new Date(Date.now() - threadHistoryPolicy.recentDays * 86_400_000).toISOString();
+    const after = readThreadListCursor(options.cursor, provider, options.since);
+    const since = after?.since ?? options.since ?? new Date(Date.now() - threadHistoryPolicy.recentDays * 86_400_000).toISOString();
     const limit = options.limit ?? threadHistoryPolicy.previewThreads;
     if (!Number.isFinite(Date.parse(since)) || !Number.isInteger(limit) || limit < 1 || limit > threadHistoryPolicy.maximumThreads) {
       throw new ThreadHistoryError('Invalid recent thread preview range.');
     }
-    return this.read(provider === 't3code' ? this.locations.t3Database : this.locations.codexDatabase,
-      db => provider === 't3code' ? t3Threads(db, new Date(since).toISOString(), limit) : codexThreads(db, since, limit));
+    const normalizedSince = new Date(since).toISOString();
+    const rows = this.read(provider === 't3code' ? this.locations.t3Database : this.locations.codexDatabase,
+      db => provider === 't3code' ? t3Threads(db, normalizedSince, limit + 1, undefined, undefined, after) : codexThreads(db, normalizedSince, limit + 1, undefined, after));
+    const threads = rows.slice(0, limit), last = threads.at(-1);
+    return { threads, nextCursor: rows.length > limit && last
+      ? threadListCursor(provider, normalizedSince, { updatedAt: last.updatedAt, id: last.id }) : null };
   }
 
   thread(provider: ThreadHistoryProvider, id: string) {
@@ -52,8 +62,12 @@ export class LocalThreadHistory {
   canonicalThread(provider: ThreadHistoryProvider, id: string) {
     const thread = this.thread(provider, id);
     if (provider !== 'codex' || !existsSync(this.locations.t3Database)) return thread;
-    return this.read(this.locations.t3Database,
-      db => t3Threads(db, '1970-01-01T00:00:00.000Z', 1, undefined, id)[0]) ?? thread;
+    try {
+      return this.read(this.locations.t3Database,
+        db => t3Threads(db, '1970-01-01T00:00:00.000Z', 1, undefined, id)[0]) ?? thread;
+    } catch {
+      return { ...thread, overlapCheck: 'unavailable' as const };
+    }
   }
 
   page(thread: LocalThread, cursor = 0, knownFingerprints: Readonly<Record<string, string>> = {}) {

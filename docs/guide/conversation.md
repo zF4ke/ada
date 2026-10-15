@@ -14,6 +14,8 @@ Use Stop beside the send control to cancel the active interpretation. Its saved 
 
 When a message starts a task, Ada shows that task and its goal below the message. When the task finishes or reports a blocker, its saved result appears there too. If the task changes during interpretation, Ada reloads the current task state and retries without asking you to resend the message.
 
+Ada can investigate retained conversation failures directly in chat. A rejected read returns its precise validation error to the model, so it can correct the arguments and continue. Persistent failures retain their explanation and model/tool identities for later inspection. Older failures may contain only an error code; Ada must distinguish that missing evidence from an established diagnosis. Reasoning and reading evidence do not require a task.
+
 ## Examples
 
 | Say | Intended handling |
@@ -54,5 +56,15 @@ Explicit Stops survive desktop dismissal, process restart and restoration. A new
 ## Attention and writing
 
 Clear note capture can be quiet. Ada should not add ritual acknowledgments, infer approval from silence or turn every tentative idea into a plan. Shared writing guidance lives in `resources/prompts/writing.md`; reusable prompts are Markdown resources imported at build time.
+
+Task questions use your configured task sound and notification settings, including questions from child tasks. Each distinct question alerts once. When Ada is unfocused, unread alerts update the Windows taskbar overlay and the window title, such as `Ada (1)`. Focusing Ada clears that count. Sound, notifications, mute and volume remain separate preferences.
+
+## Recent T3 Code and Codex conversations
+
+Open **Settings > Connections > Recent conversations** and choose **Review conversations**. Ada reads saved thread metadata from the server PC for the last seven days. Review the selected threads or preview their first messages, then choose **Import selected**. Imports proceed in bounded pages; Stop import keeps already saved messages. Repeat the import to pick up new messages or edits. Unchanged messages are skipped.
+
+Imported messages retain the speaker, project, thread and timestamp. Matching T3 and Codex copies share a source identity when their native thread relationship is available. If T3 history cannot be checked, Codex remains usable and the interface reports that duplicate checking was unavailable. System prompts, hidden reasoning, execution traces and attachment bytes are not imported by this message importer.
+
+The conversation can also inspect specific saved external threads without importing them. These histories provide evidence about prior work. They do not turn quoted requests into new commands, and full external histories are not appended to every model request. Imported sources become available to normal retrieval and memory review.
 
 Explicit requests can create [reminders and scheduled tasks](schedules.md). Retaining a date or a to-do list does not schedule anything. Automatic memory review revisits new evidence between owner tasks; it does not begin external work or a background conversation.

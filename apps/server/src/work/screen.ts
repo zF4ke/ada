@@ -6,6 +6,7 @@ import type { Persistence } from '../persistence.ts';
 import { KnowledgeAssets } from '../knowledge/assets.ts';
 import { SharedScreen } from './shared-screen.ts';
 import { validateScreenInput } from './screen-input.ts';
+import { screenObservationRequest } from './screen-target.ts';
 
 type WindowObservation = { window: string; focusedControl: string; pid: number; processStartedAt: string; title: string; observedAt: string; dpi: number; bounds: { left: number; top: number; right: number; bottom: number } };
 export { screenTools, screenToolNames } from './screen-schema.ts';
@@ -35,7 +36,7 @@ export class ScreenTools {
       validateScreenInput(args);
     }
     this.observations.delete(taskId);
-    const request = name === 'screen_observe' ? { action: 'observe' } : { ...args, observation: previous!.value };
+    const request = name === 'screen_observe' ? screenObservationRequest(directory, args.target) : { ...args, observation: previous!.value };
     const result = await this.processes.run({ attempt: attemptId, executable: this.helper, arguments: [], cwd: dirname(this.helper), input: Buffer.from(JSON.stringify(request)) }, signal, authorize);
     if (!result.released) return { outcome: 'uncertain', released: false, value: { error: 'Screen adapter cleanup is unconfirmed.' } };
     if (result.outcome !== 'exited' || result.truncated) return { outcome: name === 'screen_act' && result.started ? 'uncertain' : signal.aborted ? 'cancelled' : 'failed', released: true,

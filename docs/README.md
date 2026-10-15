@@ -7,6 +7,7 @@
 - [Install, update, and run a server](guide/server-setup.md)
 - [Move a server to another PC](guide/moving-server.md)
 - [Conversation and notes](guide/conversation.md)
+- [Recent T3 Code and Codex conversation imports](guide/conversation.md#recent-t3-code-and-codex-conversations)
 - [Memory and learning](guide/memory.md)
 - [Tasks and coordination](guide/work.md)
 - [Reminders and scheduled tasks](guide/schedules.md)
@@ -20,6 +21,7 @@
 
 - [Development](guide/development.md)
 - [Verification and limits](guide/validation.md)
+- [October 15 self-diagnosis and thread context investigation](research/self-diagnosis-and-thread-context-2026-10-15.md)
 - [October 14 handoff and release state](guide/handoff-2026-10-14.md)
 - [October 12 screenshot context fix](guide/handoff-2026-10-12.md)
 - [System map](architecture/system-map.md)

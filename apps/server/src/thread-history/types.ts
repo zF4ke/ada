@@ -1,5 +1,6 @@
 export type { ThreadHistoryProvider, LocalThread } from '../../../../packages/protocol/src/thread-history.ts';
 export class ThreadHistoryError extends Error {}
+export type ThreadListPosition = { updatedAt: string; id: string };
 export type ThreadMessage = {
   id: string; role: 'user' | 'assistant'; text: string; occurredAt: string;
 };

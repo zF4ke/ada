@@ -29,7 +29,7 @@ export function imageResult(attempt: ModelAttempt): ToolExecution {
 
 export class ImageInspector {
   constructor(private readonly persistence: Persistence, private readonly directory: string,
-    private readonly models: Pick<ModelService, 'invoke' | 'attempt'> & Partial<Pick<ModelService, 'state'>>) {}
+    private readonly models: Pick<ModelService, 'invoke' | 'attempt'> & Partial<Pick<ModelService, 'state' | 'releaseSession'>>) {}
   available(parentModel?: string) {
     const state = this.models.state?.();
     const freeOnly = parentModel !== undefined && state?.configuration.routes.find(route => route.model === parentModel)?.charging !== 'paid';
@@ -53,14 +53,17 @@ export class ImageInspector {
     signal.throwIfAborted();
     if (!await this.persistence.knowledge('inspect', record.recordId, record.revisionId)) throw new Error('The image evidence is no longer available.');
     if (!await authorize() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before image inference.' } };
-    let result = await this.models.invoke({ id: attemptId, model, sessionId: taskId, messages: [
-      { role: 'system', content: `${instructions}\n${writing}` },
-      { role: 'user', content: [{ type: 'text', text: JSON.stringify({ question: args.question, image: { recordId: record.recordId, revisionId: record.revisionId, name: asset.name, purpose: asset.purpose, recordedAt: record.recordedAt } }) },
-        { type: 'image_url', image_url: { url: `data:${asset.mediaType};base64,${bytes.toString('base64')}`, detail: 'high' } }] },
-    ] }, signal);
-    while (result.status === 'running') {
-      await new Promise(resolve => setTimeout(resolve, 30)); result = await this.models.attempt(attemptId) ?? result;
-    }
-    return imageResult(result);
+    const sessionId = `image-inspection-${taskId}-${attemptId}`;
+    try {
+      let result = await this.models.invoke({ id: attemptId, model, sessionId, messages: [
+        { role: 'system', content: `${instructions}\n${writing}` },
+        { role: 'user', content: [{ type: 'text', text: JSON.stringify({ question: args.question, image: { recordId: record.recordId, revisionId: record.revisionId, name: asset.name, purpose: asset.purpose, recordedAt: record.recordedAt } }) },
+          { type: 'image_url', image_url: { url: `data:${asset.mediaType};base64,${bytes.toString('base64')}`, detail: 'high' } }] },
+      ] }, signal);
+      while (result.status === 'running') {
+        await new Promise(resolve => setTimeout(resolve, 30)); result = await this.models.attempt(attemptId) ?? result;
+      }
+      return imageResult(result);
+    } finally { await this.models.releaseSession?.(sessionId); }
   }
 }

@@ -11,6 +11,8 @@ import { verifyUiPolish } from './verify-ui-polish.mjs';
 import { verifyConversationControls } from './verify-conversation-controls.mjs';
 import { verifyModelReasoning } from './verify-model-reasoning.mjs';
 import { verifyTaskThread } from './verify-task-thread.mjs';
+import { verifyThreadImport } from './verify-thread-import.mjs';
+import { createThreadImportFixture } from './thread-import-fixture.mjs';
 
 // Use the actual renderer and native window against an unavailable-model server.
 // This isolates the two reported layout failures from external provider availability.
@@ -101,9 +103,11 @@ const modelState = { configured: true, connections: { openrouter: true, zen: fal
 modelState.configuration.routes.push({ model: 'z-ai/glm-5.3-flash', providers: ['fixture'], charging: 'paid' });
 const modelAttempt = { id: 'accounting-fixture', model, startedAt: new Date().toISOString(), text: 'Fixture reply', status: 'complete',
   accountingPending: true, usage: { inputTokens: 10, outputTokens: 2, cost: null, accounting: 'unknown' } };
+const threadImportFixture = createThreadImportFixture();
 const server = createServer((request, response) => {
   if (request.headers.authorization !== `Bearer ${token}`) { response.writeHead(401); response.end(); return; }
   const path = new URL(request.url, 'http://localhost').pathname;
+  if (process.argv.includes('--thread-import') && threadImportFixture.handle(request, response)) return;
   if (path === '/v1/events') { response.writeHead(200, { 'Content-Type': 'text/event-stream' }); response.write(': ready\n\n'); eventClients.add(response); response.on('close', () => eventClients.delete(response)); return; }
   response.setHeader('Content-Type', 'application/json');
   if (path === '/v1/health') response.end(JSON.stringify({ version: 1, instanceId }));
@@ -349,6 +353,10 @@ try {
     modelState.zenPolicy = { revision: 'a'.repeat(64), text: 'Fixture terms: prompts and replies may be used for model training.', source: 'fixture', observedAt: new Date().toISOString() };
     await verifyModelPicker({ desktop, page, audit, waitForStableViewport });
     assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), [], 'Accessibility violations; see tmp/desktop/accessibility.json');
+  } else if (process.argv.includes('--thread-import')) {
+    modelsAvailable = true;
+    await verifyThreadImport({ desktop, page, fixture: threadImportFixture, audit, waitForStableViewport });
+    assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), []);
   } else if (process.argv.includes('--task-thread')) {
     await verifyTaskThread({ desktop, page, rail, conversation, eventClients, audit, waitForStableViewport });
     assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), []);

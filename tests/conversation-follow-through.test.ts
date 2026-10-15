@@ -365,3 +365,82 @@ test('repeated continuation decisions start only one linked task', async () => f
   assert.equal(store.interpretation.prepareFollowThrough('Instructions', followThroughTools), undefined);
   assert.equal(store.work.task(source.taskId)?.status, 'completed');
 }));
+
+test('continuation chains retain prior requests and use the original goal without recursive nesting', async () => fixture(async store => {
+  const source = message(store, 'Measure and verify the total.', true); finish(store);
+  const first = { goal: 'Check the source total.', reason: 'The source was not checked.' };
+  const second = { goal: 'Compare the independent count.', reason: 'The source total is checked, but the independent count differs.' };
+  const rootJob = store.interpretation.prepareFollowThrough('Instructions', followThroughTools)!;
+  store.interpretation.requestFollowThroughContinuation(rootJob, first); finish(store);
+  const nextJob = store.interpretation.prepareFollowThrough('Instructions', followThroughTools)!;
+  const context = JSON.parse(nextJob.request.messages[1]!.content as string);
+  assert.equal(context.originalTaskId, source.taskId);
+  assert.equal(context.priorContinuations.total, 1);
+  assert.equal(context.priorContinuations.items[0].goal, first.goal);
+  store.interpretation.requestFollowThroughContinuation(nextJob, second); finish(store);
+  const lastJob = store.interpretation.prepareFollowThrough('Instructions', followThroughTools)!;
+  const lastTask = store.work.task(lastJob.taskId)!;
+  assert.equal((lastTask.goal.match(/Continue the unfinished part/g) ?? []).length, 1);
+  assert.match(lastTask.goal, /Original task goal:\nInvestigate the question/);
+  assert.throws(() => store.interpretation.requestFollowThroughContinuation(lastJob, first), /already requested/);
+  assert.equal(store.work.snapshot().tasks.length, 3);
+  assert.equal(store.work.task(source.taskId)?.status, 'completed');
+}));
+
+test('a rejected duplicate continuation gives immediate corrective feedback before a new actionable step', async () => fixture(async store => {
+  const source = message(store, 'Measure and verify the total.', true); finish(store);
+  const duplicate = { goal: 'Check the source total.', reason: 'The source was not checked.' };
+  store.interpretation.requestFollowThroughContinuation(store.interpretation.prepareFollowThrough('Instructions')!, duplicate);
+  finish(store);
+  let calls = 0;
+  const worker = new ConversationFollowThrough(bridge(store), { invoke: async raw => {
+    const request = parseModelRequest(raw); calls++;
+    if (calls === 1) return proposed(request.id, [{ id: 'duplicate', name: 'request_task_continuation', arguments: duplicate }]);
+    const receipt = JSON.parse(request.messages.at(-1)!.content as string);
+    assert.equal(receipt.error.code, 'invalid_input');
+    assert.match(receipt.error.message, /already requested/);
+    assert.equal(JSON.parse(request.messages[1]!.content as string).originalQuestion, source.content);
+    return proposed(request.id, [{ id: 'corrected', name: 'request_task_continuation', arguments: {
+      goal: 'Compare the independent count.', reason: 'The source check succeeded, but an independent count differs.',
+    } }]);
+  }, attempt: async () => undefined });
+  try {
+    worker.kick(); await until(() => store.work.snapshot().tasks.length === 3);
+    assert.equal(calls, 2);
+  } finally { await worker.close(); }
+}));
+
+test('malformed continuation arguments become model feedback without retrying the same call on a timer', async () => fixture(async store => {
+  const source = message(store, 'Explain the total.', true); finish(store);
+  let calls = 0;
+  const worker = new ConversationFollowThrough(bridge(store), { invoke: async raw => {
+    const request = parseModelRequest(raw); calls++;
+    if (calls === 1) return proposed(request.id, [{ id: 'empty', name: 'request_task_continuation', arguments: { goal: '', reason: 'Missing check' } }]);
+    const receipt = JSON.parse(request.messages.at(-1)!.content as string);
+    assert.match(receipt.error.message, /nonempty goal/);
+    return completed(request.id, 'The retained total is 42.');
+  }, attempt: async () => undefined });
+  try {
+    worker.kick(); await until(() => !!store.interpretation.get(source.commandId)?.taskReplies?.length);
+    assert.equal(calls, 2); assert.equal(store.work.snapshot().tasks.length, 1);
+  } finally { await worker.close(); }
+}));
+
+test('a provider input limit shrinks optional answer context before retrying and releases the isolated session', async () => fixture(async store => {
+  for (let index = 0; index < 24; index++) message(store, `Earlier detail ${index}: ${'context '.repeat(150)}`);
+  const source = message(store, 'Explain the measured result.', true); finish(store);
+  const requests: ReturnType<typeof parseModelRequest>[] = [], released: string[] = [];
+  const worker = new ConversationFollowThrough(bridge(store), { contextWindow: async () => 50000,
+    releaseSession: async id => { released.push(id); }, invoke: async raw => {
+      const request = parseModelRequest(raw); requests.push(request);
+      return requests.length === 1 ? { ...completed(request.id, ''), status: 'failed', failure: { code: 'input_limit', retryable: false } }
+        : completed(request.id, 'The verified total is 42.');
+    }, attempt: async () => undefined });
+  try {
+    worker.kick(); await until(() => !!store.interpretation.get(source.commandId)?.taskReplies?.length);
+    assert.equal(requests.length, 2);
+    assert.ok(JSON.stringify(requests[1]!.messages).length < JSON.stringify(requests[0]!.messages).length);
+    assert.equal(JSON.parse(requests[1]!.messages[1]!.content as string).originalQuestion, source.content);
+    assert.deepEqual(released, [`conversation-follow-through-${source.taskId}`]);
+  } finally { await worker.close(); }
+}));

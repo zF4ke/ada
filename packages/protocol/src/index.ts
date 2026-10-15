@@ -142,7 +142,7 @@ export type DesktopBridge = {
   connectZen(key: string, policy: string): Promise<ModelState>;
   webSearch(key?: string): Promise<import('./web-search.ts').WebSearchState>;
   googleCalendar(input?: { action: 'configure' | 'authorize' | 'disconnect'; clientId?: string; clientSecret?: string }): Promise<import('./google-calendar.ts').CalendarState>;
-  recentThreads(provider: import('./thread-history.ts').ThreadHistoryProvider): Promise<import('./thread-history.ts').ThreadHistoryPreview>;
+  recentThreads(provider: import('./thread-history.ts').ThreadHistoryProvider, cursor?: string): Promise<import('./thread-history.ts').ThreadHistoryPreview>;
   previewThread(input: import('./thread-history.ts').ThreadHistoryRequest): Promise<import('./thread-history.ts').ThreadHistoryPage>;
   importThread(input: import('./thread-history.ts').ThreadHistoryRequest): Promise<import('./thread-history.ts').ThreadHistoryImport>;
   olderConversation(): Promise<void>;

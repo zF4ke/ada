@@ -46,8 +46,10 @@ Replacing a PC? [Move its server home](docs/guide/moving-server.md) to carry tas
 - Read-only Google Calendar access from Settings after Google configuration and sign-in.
 - Native Codex task continuity, selectable reasoning and compaction that preserves working context.
 - Full task threads with thinking, tool calls, results and an expandable reading window.
+- Direct conversation diagnostics, recoverable tool errors and follow-through that can inspect evidence or continue unfinished work.
+- Recent T3 Code and Codex conversation imports, with speaker attribution and incremental updates.
 - Reply progress with Stop, a context usage wheel and access to dismissed messages.
-- Separate reply and task sounds, volume and mute controls, and a taskbar unread count.
+- Reply, task and question alerts, volume and mute controls, and a taskbar unread count.
 - File edits, patches, ripgrep and persistent PowerShell sessions, with specialized tools available when needed.
 - Indexed memory retrieval and automatic reviews that revisit older evidence and retain supported relationships.
 - Shared provider connections, consistent dark surfaces with an aqua accent, and source-preserving updates.

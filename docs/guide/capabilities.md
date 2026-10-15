@@ -1,5 +1,9 @@
 # Tools, screens and personal applications
 
+Desktop navigation includes targeted scrolling and navigation keys such as Escape, PageUp and PageDown. Each action still consumes a fresh observation and must be checked afterward. Ordinary image inspection inherits the task's model. Alternatives remain available when needed, with charging and price evidence; they do not require a new owner approval step. Nested inspection uses a separate native session so it does not replace the task's working thread.
+
+For Ada's own interface, `screen_observe` can target the existing installed Ada window and request focus before capturing it. The model can then scroll or dismiss an ordinary popup through the observed-window controls. Missing or ambiguous windows and Windows focus refusal return explicit failures. This does not launch Ada or select an arbitrary background application.
+
 [Guide index](../../README.md) | [Complete tool reference](tool-reference.md)
 
 Ask for the outcome through chat. Ada chooses structured tools within a task, validates current intent and records their results. Tool availability is not a promise that every website, file format or native application will work.

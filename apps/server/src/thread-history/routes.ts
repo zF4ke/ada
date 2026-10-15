@@ -30,8 +30,8 @@ export async function threadHistoryRoute(history: LocalThreadIngestion, method: 
 
 async function dispatch(history: LocalThreadIngestion, method: string | undefined, url: URL, read: () => Promise<unknown>) {
   if (method === 'GET' && url.pathname === '/v1/thread-history') {
-    const since = url.searchParams.get('since') ?? undefined, limit = url.searchParams.get('limit');
-    return { status: 200, body: history.preview(provider(url.searchParams.get('provider')), { since, ...(limit === null ? {} : { limit: Number(limit) }) }) };
+    const since = url.searchParams.get('since') ?? undefined, limit = url.searchParams.get('limit'), cursor = url.searchParams.get('cursor') ?? undefined;
+    return { status: 200, body: history.preview(provider(url.searchParams.get('provider')), { since, cursor, ...(limit === null ? {} : { limit: Number(limit) }) }) };
   }
   if (method === 'GET' && url.pathname === '/v1/thread-history/preview') {
     return { status: 200, body: history.page(provider(url.searchParams.get('provider')), identity(url.searchParams.get('id')), cursor(url.searchParams.get('cursor'))) };

@@ -1,9 +1,10 @@
 export type ThreadHistoryProvider = 't3code' | 'codex';
 export type LocalThread = {
   provider: ThreadHistoryProvider; id: string; title: string; project: string;
-  createdAt: string; updatedAt: string; nativeThreadId?: string;
+  createdAt: string; updatedAt: string; nativeThreadId?: string; archived?: boolean;
+  overlapCheck?: 'unavailable';
 };
-export type ThreadHistoryPreview = { threads: LocalThread[] };
+export type ThreadHistoryPreview = { threads: LocalThread[]; nextCursor: string | null };
 export type ThreadHistoryPage = {
   thread: LocalThread; namespace: string;
   records: { id: string; author: string; occurredAt: string; text: string }[];

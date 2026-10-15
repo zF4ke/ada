@@ -21,6 +21,10 @@ Make an explicit request with an outcome and constraints. In **Tasks**, inspect 
 
 A task waiting for a browser handoff or child task does not keep making model calls just to poll. Failed or uncertain actions remain visible. "Completed" means Ada reports the requested result with observed evidence, not that the owner approved every design choice. If the result was not achieved, Ada can finish with a blocked outcome and retain the reason under a failed task status.
 
+Before recording completion, Ada resolves newer pending owner input that could steer the task. The existing finish receipt is retained while it waits, so this check does not make another model call or repeat the finish operation. A later correction still invalidates stale work through normal revision checks.
+
+After completion, Ada can read more evidence before answering the original question. If it finds a concrete unfinished part of the authorized request, it can start linked follow-on work while preserving the completed task and result. This is a model decision based on the original request and retained findings, not an automatic second review of every task. Owner corrections, deletion, pauses, cancellation and newer-input checks still apply.
+
 The Tasks icon shows how many top-level tasks remain open, including paused tasks. When one completes or reports a blocker, Ada shows its saved result in chat and Windows shows a notification. Opening the notification takes you to Tasks. Finished tasks found during Ada's first startup snapshot do not produce old notifications.
 
 Selected evidence shows the current task activation. Excluded evidence lists reasons for leaving offered records out of that activation, with a count and batches of reasons. It is not a growing list of every exclusion across all past tasks. Retained decisions remain available for review, and a large set of applicable guidance can still make one activation costly to inspect.

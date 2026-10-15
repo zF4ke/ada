@@ -20,8 +20,8 @@ async function fixture(bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQA
   const state: ModelState = { configuration: { version: 1, selected: 'text', routes: [{ model: 'vision', charging: 'paid', providers: ['fixture'] }, { model: 'text', charging: 'free', providers: ['fixture'] }], embedding: null },
     catalog: [{ id: 'vision', name: 'Vision fixture', observedAt: new Date().toISOString(), modalities: ['text', 'image'], endpoints: [], intelligence: null },
       { id: 'text', name: 'Text fixture', observedAt: new Date().toISOString(), modalities: ['text'], endpoints: [], intelligence: null }], embeddingMetadata: null, configured: true, liveVerified: [] };
-  const attempts = new Map<string, ModelAttempt>(), requests: unknown[] = [];
-  const models = { state: () => state, attempt: async (id: string) => attempts.get(id), async invoke(raw: unknown): Promise<ModelAttempt> {
+  const attempts = new Map<string, ModelAttempt>(), requests: unknown[] = [], released: string[] = [];
+  const models = { state: () => state, attempt: async (id: string) => attempts.get(id), releaseSession: async (id: string) => { released.push(id); }, async invoke(raw: unknown): Promise<ModelAttempt> {
     requests.push(raw); const request = raw as { id: string; model: string; messages: ChatMessage[] };
     assert.equal(request.messages[0]!.role, 'system'); assert.match(request.messages[0]!.content as string, /external evidence/);
     const content = request.messages[1]!.content; assert.ok(Array.isArray(content));
@@ -29,7 +29,7 @@ async function fixture(bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQA
     const attempt: ModelAttempt = { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: 'complete', text: 'Fixture image observation.', usage: { inputTokens: 35, outputTokens: 4, cost: 0.0001, accounting: 'observed' } };
     attempts.set(attempt.id, attempt); return attempt;
   } };
-  return { inspector: new ImageInspector(persistence, directory, models), requests, state, record: record!, directory, persistence, bytes, async close() {
+  return { inspector: new ImageInspector(persistence, directory, models), requests, released, state, record: record!, directory, persistence, bytes, async close() {
     await persistence.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada images '));
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   } };
@@ -71,6 +71,9 @@ test('routine image inspection inherits the task model without an explicit model
     const result = await f.inspector.inspect('fixture', randomUUID(), { recordId: f.record.recordId, revisionId: f.record.revisionId, question: 'Is the image visible?' }, new AbortController().signal, async () => true, 'vision');
     assert.equal(result.outcome, 'succeeded');
     assert.equal((f.requests[0] as { model: string }).model, 'vision');
+    assert.match((f.requests[0] as { sessionId: string }).sessionId, /^image-inspection-/);
+    assert.notEqual((f.requests[0] as { sessionId: string }).sessionId, 'fixture', 'Nested vision must not replace the parent task native thread.');
+    assert.deepEqual(f.released, [(f.requests[0] as { sessionId: string }).sessionId]);
   } finally { await f.close(); }
 });
 

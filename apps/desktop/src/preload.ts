@@ -2,6 +2,14 @@ import type { NavigationState } from '../../../packages/protocol/src/navigation.
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { DesktopBridge, DesktopState } from '../../../packages/protocol/src/index.ts';
 
+async function invokeRequest<T>(channel: string, ...args: unknown[]): Promise<T> {
+  try { return await ipcRenderer.invoke(channel, ...args) as T; }
+  catch (error) {
+    const message = error instanceof Error ? error.message : 'Ada could not complete the request.';
+    throw new Error(message.replace(/^Error invoking remote method 'ada:[^']+': (?:Error: )?/, ''));
+  }
+}
+
 const bridge: DesktopBridge = {
   devices: () => ipcRenderer.invoke('ada:devices'),
   deviceCommand: command => ipcRenderer.invoke('ada:device-command', command),
@@ -113,9 +121,9 @@ const bridge: DesktopBridge = {
   connectZen: (key, policy) => ipcRenderer.invoke('ada:zen-key', { key, policy }),
   webSearch: key => ipcRenderer.invoke('ada:web-search', key),
   googleCalendar: input => ipcRenderer.invoke('ada:google-calendar', input),
-  recentThreads: provider => ipcRenderer.invoke('ada:recent-threads', provider),
-  previewThread: input => ipcRenderer.invoke('ada:preview-thread', input),
-  importThread: input => ipcRenderer.invoke('ada:import-thread', input),
+  recentThreads: (provider, cursor) => invokeRequest('ada:recent-threads', provider, cursor),
+  previewThread: input => invokeRequest('ada:preview-thread', input),
+  importThread: input => invokeRequest('ada:import-thread', input),
   olderConversation: () => ipcRenderer.invoke('ada:conversation-older'),
   latestConversation: () => ipcRenderer.invoke('ada:conversation-latest'),
   reviewZenCharge: () => ipcRenderer.invoke('ada:zen-review-charge'),

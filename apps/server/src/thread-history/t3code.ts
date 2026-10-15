@@ -1,10 +1,10 @@
 import type Database from 'better-sqlite3';
 import { historyCursor, messageText, threadHistoryPolicy } from './types.ts';
-import type { LocalThread, ThreadMessagePage } from './types.ts';
+import type { LocalThread, ThreadListPosition, ThreadMessagePage } from './types.ts';
 
 const nativeIdSql = `coalesce(CASE WHEN s.provider_name='codex' THEN s.provider_thread_id END,
   CASE WHEN r.provider_name='codex' AND json_valid(r.resume_cursor_json) THEN json_extract(r.resume_cursor_json,'$.threadId') END)`;
-export function t3Threads(db: Database.Database, since: string, limit: number, id?: string, nativeId?: string): LocalThread[] {
+export function t3Threads(db: Database.Database, since: string, limit: number, id?: string, nativeId?: string, after?: ThreadListPosition): LocalThread[] {
   return db.prepare(`SELECT t.thread_id AS id,t.title,p.workspace_root AS project,
     t.created_at AS createdAt,t.updated_at AS updatedAt,${nativeIdSql} AS nativeThreadId FROM projection_threads t
     JOIN projection_projects p ON p.project_id=t.project_id
@@ -13,7 +13,9 @@ export function t3Threads(db: Database.Database, since: string, limit: number, i
     WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL AND t.updated_at>=?
     ${id === undefined ? '' : 'AND t.thread_id=?'}
     ${nativeId === undefined ? '' : `AND ${nativeIdSql}=?`}
-    ORDER BY t.updated_at DESC,t.thread_id LIMIT ?`).all(since, ...(id === undefined ? [] : [id]), ...(nativeId === undefined ? [] : [nativeId]), limit)
+    ${after ? 'AND (t.updated_at<? OR (t.updated_at=? AND t.thread_id>?))' : ''}
+    ORDER BY t.updated_at DESC,t.thread_id ASC LIMIT ?`).all(since, ...(id === undefined ? [] : [id]), ...(nativeId === undefined ? [] : [nativeId]),
+      ...(after ? [after.updatedAt, after.updatedAt, after.id] : []), limit)
     .map(row => {
       const { nativeThreadId, ...thread } = row as Omit<LocalThread, 'provider'> & { nativeThreadId: string | null };
       return { provider: 't3code', ...thread, ...(typeof nativeThreadId === 'string' ? { nativeThreadId } : {}) };

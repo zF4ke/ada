@@ -8,6 +8,13 @@ import { ScreenTools } from '../apps/server/src/work/screen.ts';
 import { validateScreenInput, screenNavigationKeys } from '../apps/server/src/work/screen-input.ts';
 import { WindowsProcess, type ProcessRequest } from '../apps/server/src/work/process.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
+import { screenObservationRequest } from '../apps/server/src/work/screen-target.ts';
+
+test('Ada observation derives executable identity internally and rejects arbitrary targets', () => {
+  assert.deepEqual(screenObservationRequest('C:/Ada'), { action: 'observe', target: 'foreground' });
+  assert.deepEqual(screenObservationRequest('C:/Ada', 'ada'), { action: 'observe', target: 'ada', expectedExecutable: join('C:/Ada', 'app', 'Ada.exe') });
+  for (const target of ['C:/other/App.exe', 'other', {}, null]) assert.throws(() => screenObservationRequest('C:/Ada', target), /foreground window or Ada/);
+});
 
 test('screen navigation accepts bounded wheel steps and explicit keys, rejecting malformed input', () => {
   validateScreenInput({ action: 'scroll', x: 4, y: 5, deltaY: 3 });
@@ -22,9 +29,12 @@ test('screen navigation accepts bounded wheel steps and explicit keys, rejecting
 
 class FakeScreenProcess extends WindowsProcess {
   readonly requests: Record<string, unknown>[] = [];
+  denyFocus = false;
   override async run(request: ProcessRequest, signal: AbortSignal, authorize: () => Promise<boolean>) {
     assert.equal(signal.aborted, false); assert.equal(await authorize(), true);
     const input = JSON.parse(request.input!.toString()); this.requests.push(input);
+    if (input.target === 'ada' && this.denyFocus) return { outcome: 'exited' as const, started: true, released: true, exitCode: 1,
+      stdout: JSON.stringify({ error: 'Windows did not grant Ada foreground focus.', effectMayHaveOccurred: false, focusMayHaveChanged: true }), stderr: '', outputBytes: 0, truncated: false };
     const value = input.action === 'observe' ? {
       observation: { window: 'fake', focusedControl: 'control', pid: 123, processStartedAt: '2026-10-15T00:00:00Z', title: 'Fake target', observedAt: new Date().toISOString(), dpi: 96, bounds: { left: 0, top: 0, right: 400, bottom: 300 } },
       png: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1sAAAAASUVORK5CYII=', scope: 'foreground-window-screen-rectangle',
@@ -39,13 +49,14 @@ test('scroll and key use observed foreground metadata, consume identity, and sto
   const processes = new FakeScreenProcess(), tools = new ScreenTools('fake-helper.exe', processes);
   const signal = new AbortController().signal;
   const execute = (name: string, args: Record<string, unknown>) => tools.execute(persistence, directory, 'fixture', randomUUID(), name, args, signal, async () => true);
-  const observe = async () => {
-    const capture = await execute('screen_observe', {});
+  const observe = async (target?: 'foreground' | 'ada') => {
+    const capture = await execute('screen_observe', target ? { target } : {});
     assert.ok(capture.value && typeof capture.value === 'object' && 'observation' in capture.value);
     return capture.value.observation;
   };
   try {
-    const id = await observe();
+    const id = await observe('ada');
+    assert.deepEqual(processes.requests[0], { action: 'observe', target: 'ada', expectedExecutable: join(directory, 'app', 'Ada.exe') });
     await assert.rejects(execute('screen_act', { observation: id, action: 'key', key: 'Alt+F4' }), /navigation key/);
     const scrolled = await execute('screen_act', { observation: id, action: 'scroll', x: 10, y: 20, deltaY: 3 });
     assert.equal(scrolled.outcome, 'succeeded');
@@ -55,9 +66,14 @@ test('scroll and key use observed foreground metadata, consume identity, and sto
     assert.equal(observation.window, 'fake');
     await assert.rejects(execute('screen_act', { observation: id, action: 'key', key: 'Escape' }), /Observe/);
     const next = await observe();
+    assert.deepEqual(processes.requests.at(-1), { action: 'observe', target: 'foreground' });
     assert.equal((await execute('screen_act', { observation: next, action: 'key', key: 'Escape' })).outcome, 'succeeded');
     const last = await observe(); tools.retainOnly(new Set());
     await assert.rejects(execute('screen_act', { observation: last, action: 'scroll', x: 1, y: 1, deltaY: 1 }), /Observe/);
+    processes.denyFocus = true;
+    const denied = await execute('screen_observe', { target: 'ada' });
+    assert.equal(denied.outcome, 'failed', 'A rejected focus request must not strand the task as an uncertain input effect');
+    assert.deepEqual(denied.value, { error: 'Windows did not grant Ada foreground focus.', effectMayHaveOccurred: false, focusMayHaveChanged: true });
   } finally {
     await persistence.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir()));
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
