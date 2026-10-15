@@ -77,6 +77,9 @@ try {
   });
   assert.ok(compact.bounds.width <= 320 && compact.bounds.height <= 400, 'Sharing changes Ada to a compact panel');
   assert.equal(compact.onTop, true);
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html').setAlwaysOnTop(false));
+  await page.waitForFunction(() => document.querySelector('.share-companion'));
+  assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html').isAlwaysOnTop()), true, 'An active share restores a lost always-on-top state.');
   assert.equal(compact.railVisible, false);
   assert.equal(await page.evaluate(async () => { try { await navigator.mediaDevices.getUserMedia({ audio: true }); return false; } catch { return true; } }), true, 'Sharing does not grant microphone access');
   assert.equal(starts, 1); assert.equal(frames, 0, 'Starting a share does not request or upload an observation');

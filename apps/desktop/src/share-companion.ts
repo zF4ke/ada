@@ -41,5 +41,8 @@ export function attachShareCompanion(view: BrowserWindow, presentation: ReturnTy
       animate(bounds, () => { view.setMinimumSize(460, 76); presentation.suspend(false); navigation.setCompact(false); view.setAlwaysOnTop(keepOpen()); });
     }
   };
+  view.on('always-on-top-changed', (_event, onTop) => {
+    if (original && !onTop && !view.isDestroyed()) view.setAlwaysOnTop(true);
+  });
   return { setShare, active: () => Boolean(original), dispose: () => { clearTimeout(timer); generation++; } };
 }
