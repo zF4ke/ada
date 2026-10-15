@@ -1,12 +1,14 @@
 import { EventEmitter } from 'node:events';
-import type { Persistence } from '../persistence.ts';
 import type { ModelService } from '../models/service.ts';
 import { waitForModelAttempt } from '../models/wait.ts';
 import instructions from '../../../../resources/prompts/conversation-follow-through.md';
 import identity from '../../../../resources/prompts/identity.md';
 import writing from '../../../../resources/prompts/writing.md';
+import { followThroughReads, followThroughTools, taskContinuation, type FollowThroughPersistence } from './follow-through-tools.ts';
+import { semanticRepairExhausted } from '../models/repair-policy.ts';
+import type { SemanticIndex } from '../knowledge/indexer.ts';
 
-type Models = Pick<ModelService, 'invoke' | 'attempt'> & Partial<Pick<ModelService, 'settle'>>;
+type Models = Pick<ModelService, 'invoke' | 'attempt'> & Partial<Pick<ModelService, 'settle' | 'contextWindow'>>;
 /** Task findings become conversation replies only after a revision-fenced commit. */
 export class ConversationFollowThrough extends EventEmitter {
   private readonly lifetime = new AbortController();
@@ -14,7 +16,8 @@ export class ConversationFollowThrough extends EventEmitter {
   private dirty = false;
   private retryTimer?: ReturnType<typeof setTimeout>;
   private suspended = false;
-  constructor(private readonly persistence: Pick<Persistence, 'interpretation'>, private readonly models: Models) { super(); }
+  constructor(private readonly persistence: FollowThroughPersistence, private readonly models: Models,
+    private readonly retrieval?: Pick<SemanticIndex, 'query'>) { super(); }
   kick() {
     if (this.retryTimer) return;
     this.dirty = true;
@@ -25,7 +28,7 @@ export class ConversationFollowThrough extends EventEmitter {
   private async drain() {
     this.dirty = false;
     while (!this.suspended && !this.lifetime.signal.aborted) {
-      const job = await this.persistence.interpretation('prepareFollowThrough', `${instructions}\n${identity}\n${writing}`);
+      const job = await this.persistence.interpretation('prepareFollowThrough', `${instructions}\n${identity}\n${writing}`, followThroughTools);
       if (!job) return;
       let result;
       try {
@@ -37,14 +40,33 @@ export class ConversationFollowThrough extends EventEmitter {
         this.emit('fault', error);
         return;
       }
-      if (result.status !== 'complete' || !result.text?.trim() || result.text.length > 64_000 || result.tools?.length) {
+      if (this.suspended) return;
+      if (result.status === 'complete' && result.tools?.length) {
+        try {
+          const continuation = taskContinuation(result);
+          if (continuation) {
+            if (await this.persistence.interpretation('requestFollowThroughContinuation', job, continuation)) this.emit('change');
+          } else {
+            const { messages, rejected } = await followThroughReads(this.persistence, job, result, this.lifetime.signal,
+              await this.models.contextWindow?.(job.request.model), this.retrieval);
+            if (rejected && semanticRepairExhausted(job.request.semanticRepairs ?? 0)) throw new Error('The task answer could not correct its read arguments.');
+            if (this.suspended) return;
+            await this.persistence.interpretation('continueFollowThrough', job, messages, rejected);
+          }
+          continue;
+        } catch (error) {
+          if (this.lifetime.signal.aborted) return;
+          await this.persistence.interpretation('retryFollowThrough', job, String(error));
+          this.scheduleRetry(); this.emit('fault', error); return;
+        }
+      }
+      if (result.status !== 'complete' || !result.text?.trim() || result.text.length > 64_000) {
         await this.persistence.interpretation('retryFollowThrough', job);
         this.scheduleRetry();
         this.emit('fault', new Error('The task answer did not complete. Its findings remain retained for retry.'));
         this.dirty = false;
         return;
       }
-      if (this.suspended) return;
       if (await this.persistence.interpretation('commitFollowThrough', job, result.text)) this.emit('change');
     }
   }

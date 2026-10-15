@@ -12,7 +12,8 @@ internal static class AdaScreen
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 32000000 };
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int left, top, right, bottom; }
     public class Observation { public string window, focusedControl, processStartedAt, title, observedAt; public int pid; public uint dpi; public Rect bounds; }
-    public class Request { public string action, text; public int x, y; public Observation observation; }
+    public class Request { public string action, text, key; public int x, y, deltaX, deltaY; public Observation observation; }
+    const int MaximumWheelSteps = 20, WheelDelta = 120;
     [StructLayout(LayoutKind.Sequential)] struct Mouse { public int x, y; public uint data, flags, time; public UIntPtr extra; }
     [StructLayout(LayoutKind.Sequential)] struct Keyboard { public ushort key, scan; public uint flags, time; public UIntPtr extra; }
     [StructLayout(LayoutKind.Explicit)] struct Union { [FieldOffset(0)] public Mouse mouse; [FieldOffset(0)] public Keyboard keyboard; }
@@ -56,6 +57,26 @@ internal static class AdaScreen
         foreach (int key in new[] { 1, 2, 4, 16, 17, 18, 91, 92 }) if ((GetAsyncKeyState(key) & 0x8000) != 0) throw new InvalidOperationException("An input button or modifier is held. Wait for the owner.");
     }
     static void Send(Input[] inputs) { if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input))) != inputs.Length) throw new InvalidOperationException("Windows did not accept all input events."); }
+    static Input PointerMove(Request request)
+    {
+        Rect r = request.observation.bounds;
+        if (request.x < 0 || request.y < 0 || request.x >= r.right-r.left || request.y >= r.bottom-r.top) throw new InvalidOperationException("The point lies outside the captured window.");
+        Point point = new Point { x = r.left+request.x, y = r.top+request.y };
+        if (GetAncestor(WindowFromPoint(point), 2).ToInt64().ToString() != request.observation.window) throw new InvalidOperationException("Another window covers that point.");
+        int x = (int)Math.Round((point.x-GetSystemMetrics(76))*65535.0/(GetSystemMetrics(78)-1));
+        int y = (int)Math.Round((point.y-GetSystemMetrics(77))*65535.0/(GetSystemMetrics(79)-1));
+        return new Input { value = new Union { mouse = new Mouse { x=x, y=y, flags=0xC001 } } };
+    }
+    static ushort NavigationKey(string key)
+    {
+        switch (key) {
+            case "Escape": return 0x1B; case "Enter": return 0x0D; case "Tab": return 0x09; case "Space": return 0x20;
+            case "ArrowUp": return 0x26; case "ArrowDown": return 0x28; case "ArrowLeft": return 0x25; case "ArrowRight": return 0x27;
+            case "Home": return 0x24; case "End": return 0x23; case "PageUp": return 0x21; case "PageDown": return 0x22;
+            case "Backspace": return 0x08; case "Delete": return 0x2E;
+            default: throw new InvalidOperationException("Supply an available navigation key. Keyboard shortcuts are not supported.");
+        }
+    }
     public static int Main()
     {
         bool dispatched = false;
@@ -78,14 +99,24 @@ internal static class AdaScreen
             }
             Check(request.observation);
             if (request.action == "click") {
-                Rect r = request.observation.bounds;
-                if (request.x < 0 || request.y < 0 || request.x >= r.right-r.left || request.y >= r.bottom-r.top) throw new InvalidOperationException("The point lies outside the captured window.");
-                Point point = new Point { x = r.left+request.x, y = r.top+request.y };
-                if (GetAncestor(WindowFromPoint(point), 2).ToInt64().ToString() != request.observation.window) throw new InvalidOperationException("Another window covers that point.");
-                int x = (int)Math.Round((point.x-GetSystemMetrics(76))*65535.0/(GetSystemMetrics(78)-1));
-                int y = (int)Math.Round((point.y-GetSystemMetrics(77))*65535.0/(GetSystemMetrics(79)-1));
+                Input move = PointerMove(request);
                 Check(request.observation); dispatched = true;
-                Send(new[] { new Input { value = new Union { mouse = new Mouse { x=x, y=y, flags=0xC001 } } }, new Input { value = new Union { mouse = new Mouse { flags=2 } } }, new Input { value = new Union { mouse = new Mouse { flags=4 } } } });
+                Send(new[] { move, new Input { value = new Union { mouse = new Mouse { flags=2 } } }, new Input { value = new Union { mouse = new Mouse { flags=4 } } } });
+            } else if (request.action == "scroll") {
+                if (Math.Abs((long)request.deltaX) > MaximumWheelSteps || Math.Abs((long)request.deltaY) > MaximumWheelSteps || request.deltaX == 0 && request.deltaY == 0) throw new InvalidOperationException("Supply nonzero wheel steps, at most 20 per axis.");
+                Input move = PointerMove(request);
+                Check(request.observation); dispatched = true;
+                Send(new[] { move });
+                Check(request.observation);
+                if (request.deltaY != 0) Send(new[] { new Input { value = new Union { mouse = new Mouse { data=unchecked((uint)(-request.deltaY*WheelDelta)), flags=0x0800 } } } });
+                Check(request.observation);
+                if (request.deltaX != 0) Send(new[] { new Input { value = new Union { mouse = new Mouse { data=unchecked((uint)(request.deltaX*WheelDelta)), flags=0x1000 } } } });
+            } else if (request.action == "key") {
+                ushort key = NavigationKey(request.key);
+                // Navigation keys use extended-key events; other listed keys do not.
+                uint flags = key >= 0x21 && key <= 0x28 || key == 0x2E ? 1u : 0u;
+                Check(request.observation); dispatched = true;
+                Send(new[] { new Input { type=1, value = new Union { keyboard = new Keyboard { key=key, flags=flags } } }, new Input { type=1, value = new Union { keyboard = new Keyboard { key=key, flags=flags|2 } } } });
             } else if (request.action == "type") {
                 if (request.text == null || request.text.Length > 1000) throw new InvalidOperationException("Type at most 1000 UTF-16 units per action.");
                 foreach (char character in request.text) {

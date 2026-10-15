@@ -20,6 +20,7 @@ import { liveShellEffect, liveShellEffectSql } from './shell-effect.ts';
 import { projectTaskProgress, taskProgressPolicy, type ProgressAttempt } from './task-progress.ts';
 import { registeredDeferredTools, resolveToolDiscovery } from './tool-catalog.ts';
 import { discoveredToolNames } from './tool-discovery-store.ts';
+import { completionInputWaitReason, deferredCompletion, hasPendingCompletionInput, pendingCompletionInputSql } from './completion-input.ts';
 import type { Task, TaskClaim, TaskCommand, TaskEvent, WorkSnapshot, OperationRequest, WorkAttempt, AttemptObservation, Resource } from '../../../../packages/protocol/src/work.ts';
 
 const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -390,6 +391,7 @@ export class WorkStore {
       const candidate = this.db.prepare(`SELECT t.task_id AS id FROM task t WHERE t.intent='run' AND t.status='ready' AND t.worker_generation IS NULL
         AND t.task_id NOT IN (SELECT value FROM json_each(?))
         AND NOT EXISTS(SELECT 1 FROM control_hold h WHERE h.task_id=t.task_id)
+        AND NOT (coalesce(t.wait_reason,'')='${completionInputWaitReason}' AND ${pendingCompletionInputSql})
         AND NOT EXISTS(SELECT 1 FROM task_dependency d JOIN task p ON p.task_id=d.prerequisite_id WHERE d.task_id=t.task_id AND p.status<>'completed')
         AND NOT EXISTS(SELECT 1 FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=t.task_id
           AND (a.released=0 OR a.outcome IN ('pending','uncertain')) AND NOT (${liveShellEffectSql}))
@@ -595,6 +597,10 @@ export class WorkStore {
       const task = this.current(claim);
       if (this.hasUnreleased(task.id, status === 'ready' || status === 'waiting') || this.attempts(task.id).some(attempt => attempt.taskRevision === task.revision && ['pending', 'uncertain'].includes(attempt.outcome))) conflict('Resolve all operations before advancing the task.');
       if (status === 'completed' && this.db.prepare("SELECT 1 FROM task WHERE parent_task_id=? AND status<>'completed' LIMIT 1").get(task.id)) conflict('Resolve owned child work before completing its parent.');
+      if (['completed', 'failed'].includes(status) && hasPendingCompletionInput(this.db, task)) {
+        return this.change(task, 'task.advanced', { status: 'ready', continuation: deferredCompletion(continuation), generation: null,
+          waitReason: completionInputWaitReason });
+      }
       const advanced = this.change(task, 'task.advanced', { status, continuation, generation: null, waitReason: reason });
       if (status === 'completed' || status === 'failed') this.observeTerminal(advanced);
       return advanced;

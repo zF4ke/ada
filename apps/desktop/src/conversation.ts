@@ -395,6 +395,16 @@ export class ConversationClient extends EventEmitter {
     if (!response.ok) throw new Error(value.message ?? 'Model settings are unavailable.');
     return value as T;
   }
+  async threadHistoryRequest(path: string, payload?: unknown): Promise<unknown> {
+    const connection = this.connection;
+    const response = await this.request(`/v1/thread-history${path}`, payload === undefined ? {} : {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    const value = await response.json() as { message?: string; error?: string };
+    if (!response.ok) throw new Error(value.message ?? value.error ?? 'Conversation history is unavailable.');
+    if (connection !== this.connection) throw new Error('The selected server changed while reading conversation history.');
+    return value;
+  }
   async dispose() {
     this.lifetime.abort();
     this.requestController?.abort();

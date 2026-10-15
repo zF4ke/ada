@@ -35,6 +35,7 @@ import { retryableFailure, modelRetryDelay, unclassifiedConnectionFailure, resta
 import { waitForModelAttempt } from '../models/wait.ts';
 import { rejectedToolFeedback } from '../models/tool-feedback.ts';
 import { CompletionEvidenceError, validateCompletionEvidence } from './completion-evidence.ts';
+import { diagnosticToolNames, readDiagnosticTool } from './diagnostic-tools.ts';
 import { memoryReviewContextPolicy } from '../models/context-budget.ts';
 import { candidateCleanupPolicy } from '../self-change/cleanup.ts';
 import { liveShellEffect } from './shell-effect.ts';
@@ -48,6 +49,7 @@ type Continuation = {
   proposals?: NonNullable<ModelAttempt['tools']>; modelAttemptId?: string;
   ownerQuestion?: string; ownerQuestionId?: string; ownerQuestionMode?: OwnerQuestion['mode']; ownerQuestionOptions?: OwnerQuestion['options']; blocked?: boolean; resources?: boolean; result?: unknown;
   children?: boolean;
+  ownerInput?: boolean;
   joinChildren?: boolean;
   offerId?: string;
   directToolkit?: import('../../../../packages/protocol/src/toolkit.ts').ToolkitAction;
@@ -329,10 +331,10 @@ export class WorkCoordinator extends EventEmitter {
       const previous = continuation((await this.persistence.work('task', claim.taskId))!);
       if (previous?.coordinationCursor !== undefined) state = { ...state, coordinationCursor: previous.coordinationCursor };
     }
-    await this.persistence.work('advance', claim, status, state, reason);
-    if (status !== 'ready') await this.models.releaseSession?.(claim.taskId);
-    if (status === 'completed') await this.wakeChildren();
-    if (status === 'completed' || status === 'failed') await this.cleanBrowsers();
+    const advanced = await this.persistence.work('advance', claim, status, state, reason);
+    if (advanced.status !== 'ready') await this.models.releaseSession?.(claim.taskId);
+    if (advanced.status === 'completed') await this.wakeChildren();
+    if (advanced.status === 'completed' || advanced.status === 'failed') await this.cleanBrowsers();
     this.emit('change');
   }
   private async step(claim: TaskClaim, signal: AbortSignal) {
@@ -345,7 +347,7 @@ export class WorkCoordinator extends EventEmitter {
     if (!saved || saved.blocked && saved.stage === 'model') {
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages: saved?.messages ?? [], ...(task.purpose === 'memory-review' && configuration ? { reviewRoute: reviewRouteBinding(configuration.selected, configuration.local) } : {}) }); return;
     }
-    const state = { ...saved, resources: undefined, children: undefined, joinChildren: undefined, browserOwner: undefined };
+    const state = { ...saved, resources: undefined, children: undefined, joinChildren: undefined, ownerInput: undefined, browserOwner: undefined };
     if (state.directToolkit) { await this.directToolkitStep(task, claim, state, signal); return; }
     if (state.stage === 'model') await this.modelStep(task, claim, state, signal);
     else await this.toolStep(task, claim, state, signal);
@@ -756,6 +758,9 @@ export class WorkCoordinator extends EventEmitter {
               if (signal.aborted) return false;
               await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
             }, proposal.name === 'import_image');
+          } else if (diagnosticToolNames.has(proposal.name)) {
+            await this.persistence.work('markSent', claim, attempt.id); signal.throwIfAborted();
+            execution = { outcome: 'succeeded' as const, released: true, value: await readDiagnosticTool(this.persistence, proposal.name, proposal.arguments) };
           } else if (proposal.name === 'inspect_image') {
             if (!this.images) throw new Error('Image inspection is unavailable.');
             execution = await this.images.inspect(task.id, attempt.id, proposal.arguments, signal, async () => {
@@ -778,6 +783,19 @@ export class WorkCoordinator extends EventEmitter {
       }
       signal.throwIfAborted();
       if (!attempt.released && !liveShellEffect(attempt) || attempt.outcome === 'uncertain') return;
+      if (proposal.name === 'finish_task' && attempt.outcome === 'succeeded') {
+        // Completion has no next model turn to expose its receipt to. Reconcile newer
+        // owner input atomically before making the task terminal instead.
+        messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ operationId: attempt.operationId, outcome: attempt.outcome, result: attempt.result }) });
+        try { await this.advance(claim, proposal.arguments.outcome === 'blocked' ? 'failed' : 'completed', { ...state, messages, result: attempt.result }); }
+        catch (error) {
+          if (!(error instanceof Error) || error.message !== 'conflict') throw error;
+          // A child may have been created while verification ran. Reconsider completion after it finishes.
+          const next: Continuation = { version: 1, step: randomUUID(), stage: 'model', messages, children: true };
+          if (!await this.persistence.work('waitForChildren', claim, next)) await this.advance(claim, 'ready', next);
+        }
+        return;
+      }
       await this.persistence.context('expose', claim, attempt.result);
       messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ operationId: attempt.operationId, outcome: attempt.outcome, result: attempt.result }) });
       if (proposal.name === 'browser_handoff' && attempt.outcome === 'succeeded') {
@@ -788,16 +806,6 @@ export class WorkCoordinator extends EventEmitter {
       if (proposal.name === 'ask_owner' && attempt.outcome === 'succeeded') {
         const question = parseOwnerQuestion(proposal.arguments);
         await this.advance(claim, 'waiting', { version: 1, step: randomUUID(), stage: 'model', messages, ownerQuestion: question.question, ownerQuestionId: attempt.operationId, ownerQuestionMode: question.mode, ownerQuestionOptions: question.options }, question.question);
-        return;
-      }
-      if (proposal.name === 'finish_task' && attempt.outcome === 'succeeded') {
-        try { await this.advance(claim, proposal.arguments.outcome === 'blocked' ? 'failed' : 'completed', { ...state, messages, result: attempt.result }); }
-        catch (error) {
-          if (!(error instanceof Error) || error.message !== 'conflict') throw error;
-          // A child may have been created while verification ran. Reconsider completion after it finishes.
-          const next: Continuation = { version: 1, step: randomUUID(), stage: 'model', messages, children: true };
-          if (!await this.persistence.work('waitForChildren', claim, next)) await this.advance(claim, 'ready', next);
-        }
         return;
       }
     }

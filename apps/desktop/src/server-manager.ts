@@ -8,6 +8,7 @@ import { serveManagerWindow } from './manager-launch.ts';
 import { discoverTailscale } from '../../server/src/devices/tailscale.ts';
 import { buildIdentity } from '../../server/src/build-identity.ts';
 import type { DevicesState } from '../../../packages/protocol/src/devices.ts';
+import { registerThreadHistory } from './thread-history.ts';
 
 export async function openServerManager(directory: string, headless = false) {
   await app.whenReady();
@@ -46,6 +47,16 @@ export async function openServerManager(directory: string, headless = false) {
     return value;
   };
   ipcMain.handle('ada:devices', event => { guard(event); return request(); });
+  registerThreadHistory(guard, async (path, payload) => {
+    const target = await connection();
+    const response = await fetch(`http://127.0.0.1:${target.port}/v1/thread-history${path}`, {
+      headers: { Authorization: `Bearer ${target.token}`, 'Content-Type': 'application/json' },
+      ...(payload === undefined ? {} : { method: 'POST', body: JSON.stringify(payload) }), signal: AbortSignal.timeout(20_000),
+    });
+    const value = await response.json() as { message?: string; error?: string };
+    if (!response.ok) throw new Error(value.message ?? value.error ?? 'Conversation history is unavailable.');
+    return value;
+  });
   ipcMain.handle('ada:device-command', (event, command: unknown) => { guard(event); return request(command); });
   ipcMain.handle('ada:web-search', async (event, key?: string) => {
     guard(event); const target = await connection();

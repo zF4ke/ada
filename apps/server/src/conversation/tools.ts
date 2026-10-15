@@ -1,6 +1,8 @@
 import type { ToolSchema } from '../models/request.ts';
 import { interpretationKnowledgeSchema } from './knowledge.ts';
 import { knowledgeTools } from '../knowledge/tools.ts';
+import { conversationFailureTool } from './diagnostics.ts';
+import { threadHistoryTools } from '../thread-history/tools.ts';
 
 const span = { type: 'object', additionalProperties: false, required: ['start', 'end', 'quote'], properties: {
   start: { type: 'integer', minimum: 0 }, end: { type: 'integer', minimum: 1 }, quote: { type: 'string', minLength: 1 },
@@ -18,6 +20,8 @@ const kinds = {
   hold: { taskId: string, revision, question: string }, resolve: { taskId: string, sourceCommandId: string, resolution: { enum: ['applied', 'withdrawn'] } },
 };
 export const interpretationTools: ToolSchema[] = [
+  ...threadHistoryTools,
+  conversationFailureTool,
   { type: 'function', function: { name: 'inspect_task_progress', description: 'Read a task’s current status, waiting reason, recent progress and result. Use this to answer status questions while work continues. Progress is an observation, not verified completion.', parameters: {
     type: 'object', additionalProperties: false, properties: { taskId: string }, required: ['taskId'],
   } } },

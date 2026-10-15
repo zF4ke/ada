@@ -4,8 +4,10 @@ import { screenToolNames } from './screen-schema.ts';
 import { toolkitToolNames } from '../toolkit/tools.ts';
 import { selfChangeToolNames } from '../self-change/tools.ts';
 import { delegationToolNames } from './delegation.ts';
+import { diagnosticToolNames } from './diagnostic-tools.ts';
 
 const families = [
+  { id: 'diagnostics', description: 'Inspect Ada conversation failures and saved recent T3 Code or Codex threads.', names: diagnosticToolNames },
   { id: 'browser', description: 'Open and inspect web pages, interact with sites and transfer browser files.', names: browserToolNames },
   { id: 'screen', description: 'Inspect and control the desktop with verified screen observations.', names: screenToolNames },
   { id: 'imports', description: 'Retain original files, images and structured message collections.', names: new Set(['import_image', 'import_asset', 'prepare_discord_import', 'import_sources']) },

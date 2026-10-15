@@ -1,7 +1,8 @@
 import type { ConversationEvent, Snapshot } from '../../../packages/protocol/src/index.ts';
 import { defaultAlerts, type AlertPreferences, type AlertLedger } from '../../../packages/protocol/src/desktop-alerts.ts';
+import { taskQuestion } from '../../../packages/protocol/src/questions.ts';
 import type { LocalStateStore } from './local-state.ts';
-export type DesktopAlert = { kind: 'tasks' | 'messages'; text: string; failed?: boolean };
+export type DesktopAlert = { kind: 'tasks' | 'messages'; text: string; failed?: boolean; question?: boolean };
 /** Commit claims before native effects. Snapshots establish a baseline, never alerts. */
 export class DesktopAlerts {
   private tail: Promise<void> = Promise.resolve();
@@ -11,7 +12,11 @@ export class DesktopAlerts {
     await this.local.change(state => {
       const previous = state.alertLedger?.[host];
       const claims = new Set(previous?.claims ?? []);
-      for (const task of snapshot.tasks ?? []) if (task.status === 'completed' || task.status === 'failed') claims.add(`t:${task.id}`);
+      for (const task of snapshot.tasks ?? []) {
+        if (task.status === 'completed' || task.status === 'failed') claims.add(`t:${task.id}`);
+        const question = taskQuestion(task);
+        if (question) claims.add(`q:${task.id}:${question.id}`);
+      }
       for (const handling of snapshot.handling ?? []) handling.consequences.forEach((item, ordinal) => { if (item.kind === 'reply' || item.kind === 'clarify') { claims.add(`m:${handling.commandId}:${ordinal}`); const task = handling.taskReplies?.find(reply => reply.ordinal === ordinal); if (task) claims.add(`t:${task.taskId}`); } });
       return { ...state, alertLedger: { ...state.alertLedger, [host]: { cursor: Math.max(previous?.cursor ?? 0, snapshot.sequence), claims: [...claims], unread: this.foreground() ? 0 : previous?.unread ?? 0 } } };
     });
@@ -27,6 +32,8 @@ export class DesktopAlerts {
       if (event.kind === 'task.changed') {
         const task = event.task;
         if (!task.parentId && task.purpose !== 'memory-review' && task.intent !== 'stop' && task.intent !== 'pause' && (task.status === 'completed' || task.status === 'failed') && claim(`t:${task.id}`)) alerts.push({ kind: 'tasks', text: task.goal, failed: task.status === 'failed' });
+        const question = taskQuestion(task);
+        if (question && task.purpose !== 'memory-review' && task.intent !== 'stop' && task.intent !== 'pause' && claim(`q:${task.id}:${question.id}`)) alerts.push({ kind: 'tasks', text: question.question, question: true });
       }
       if (event.kind === 'input.handled') event.handling.consequences.forEach((item, ordinal) => {
         if (event.handling.deleted || event.handling.stopped) return;

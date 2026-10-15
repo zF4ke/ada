@@ -48,6 +48,40 @@ async function fixture(respond: (request: Invocation, signal?: AbortSignal) => P
 }
 const start = (goal: string): TaskCommand => ({ commandId: randomUUID(), kind: 'start', taskId: randomUUID(), goal, model: 'fixture' });
 
+test('a pending owner message holds an existing finish receipt without another model call', async () => {
+  let complete!: () => void, entered!: () => void, calls = 0;
+  const gate = new Promise<void>(resolve => { complete = resolve; });
+  const invoking = new Promise<void>(resolve => { entered = resolve; });
+  const f = await fixture(async request => {
+    calls++;
+    return response(request, [proposal('finish_task', { summary: 'Verified the fixture.', files: [], evidence: [] })]);
+  });
+  const execute = f.tools.execute.bind(f.tools);
+  f.tools.execute = async (...args) => {
+    const result = await execute(...args);
+    if (args[2] === 'finish_task') { entered(); await gate; }
+    return result;
+  };
+  try {
+    const command = start('Finish only after newer owner input has been interpreted.');
+    await f.work.command(command); await invoking;
+    const source = { version: 1 as const, conversationId: 'main' as const, commandId: randomUUID(), content: 'Also inspect this detail.', targetTaskId: command.taskId };
+    await f.persistence.accept(source); complete();
+    await until(async () => (await f.persistence.work('task', command.taskId))?.waitReason === 'Reading your newer message before finishing.');
+    const before = await f.persistence.work('attempts', command.taskId);
+    assert.equal(before.filter(attempt => attempt.adapter === 'finish_task').length, 1);
+    assert.equal(calls, 1);
+    const request = { id: randomUUID(), model: 'fixture', messages: [{ role: 'user' as const, content: source.content }], tools: [] };
+    await f.persistence.interpretation('prepare', source.commandId, request);
+    await f.persistence.interpretation('fail', source.commandId, request.id, 'Fixture interpretation failure.');
+    await f.work.refresh();
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.equal(calls, 1, 'Finishing reuses the retained successful receipt');
+    assert.equal((await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'finish_task').length, 1);
+    assert.deepEqual(f.faults, []);
+  } finally { complete(); await f.close(); }
+});
+
 test('paged memory inspection discovers omitted interpretations and retains their exposure', async () => {
   let sourceId = '', cursor = 0, inspecting = false;
   const discovered = new Set<string>();

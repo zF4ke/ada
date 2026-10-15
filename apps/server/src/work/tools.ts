@@ -44,6 +44,7 @@ import { processEnvironment } from './process.ts';
 import { runningSource } from '../self-change/base.ts';
 import { WebSearch, SearchError } from './web-search.ts';
 import { googleCalendar, CalendarError } from './google-calendar.ts';
+import { diagnosticTools, diagnosticToolNames } from './diagnostic-tools.ts';
 
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
   type: 'function', function: { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } },
@@ -51,6 +52,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 const text = { type: 'string' };
 const reference = { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' }, bytes: { type: 'integer', minimum: 0 } }, required: ['path', 'hash', 'bytes'], additionalProperties: false };
 export const workTools = [
+  ...diagnosticTools,
   tool('report_task_progress', 'Send the owner a useful finding or interim answer in Messages while this task continues. State observed facts and remaining uncertainty. Avoid repetitive status chatter. This does not finish or pause the task.', { text: { type: 'string', minLength: 1, maxLength: 64000 } }),
   tool('list_skills', 'Discover conventional installed SKILL.md instructions in known project and global skill roots. Returns names, descriptions and exact identities without skill bodies. Use project null for this task workspace and Ada source, or a known absolute project path. Refresh after an install or update. Skills do not grant tools or override the owner.', { project: { type: ['string', 'null'] } }),
   tool('read_skill', 'Read a discovered skill or its UTF-8 reference file progressively. Use its exact list_skills id and the same project argument. path is relative to that selected skill directory, usually SKILL.md. Follow nextOffset for another chunk. Resolve nested references against the containing file while staying inside this skill.', { project: { type: ['string', 'null'] }, id: { type: 'string', pattern: '^[a-f0-9]{64}$' }, path: text, offset: { type: 'integer', minimum: 0 }, length: { type: 'integer', minimum: 4, maximum: 131072 } }),
@@ -130,6 +132,7 @@ export class LocalTools {
   async prepare(taskId: string, name: string, args: Record<string, unknown>): Promise<Resource[]> {
     const validate = this.validators.get(name);
     if (!validate || !validate(args)) throw new Error('The tool request does not match an available tool.');
+    if (diagnosticToolNames.has(name)) return [{ key: 'diagnostics', mode: 'read' }];
     const files = this.workspace(taskId); await files.initialize();
     if (name === 'apply_patch') {
       const paths = parseFilePatch(args.patchText as string).flatMap(patch => patch.kind === 'update' && patch.moveTo ? [patch.path, patch.moveTo] : [patch.path]);

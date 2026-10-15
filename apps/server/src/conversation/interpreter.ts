@@ -8,6 +8,8 @@ import { knowledgeToolResultForModel } from '../knowledge/presentation.ts';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Persistence } from '../persistence.ts';
+import { persistenceDetail } from '../persistence.ts';
+import { readConversationTool } from './retrieval.ts';
 import type { ModelService } from '../models/service.ts';
 import { cliChoice } from '../../../../packages/protocol/src/models.ts';
 import type { ChatMessage } from '../models/request.ts';
@@ -58,6 +60,7 @@ export class ConversationInterpreter extends EventEmitter {
   async stop(commandId: string) {
     const handling = await this.persistence.interpretation('stop', commandId);
     if (handling.stopped) this.control.stop(commandId);
+    await this.work.refresh();
     this.emit('change'); this.kick();
   }
   private async run() {
@@ -143,36 +146,21 @@ export class ConversationInterpreter extends EventEmitter {
         const messages: ChatMessage[] = [...job.request!.messages, result.continuation as ChatMessage];
         const window = await this.contextWindow(job.request!.model);
         const resultBytes = interpreterToolResultBytes(window, result.tools.length);
+        let rejectedRead = false;
         for (const tool of result.tools) {
           this.activity.stage(job, 'retrieving', tool.name);
-          let value;
-          if (tool.name === 'inspect_task_progress') {
-            const task = await this.persistence.work('task', tool.arguments.taskId as string);
-            const result = (task?.continuation as { result?: unknown } | null)?.result;
-            value = task ? { taskId: task.id, purpose: task.purpose, goal: task.goal, intent: task.intent, status: task.status, waitReason: task.waitReason, updatedAt: task.updatedAt,
-              progress: await this.persistence.work('progress', task.id), result } : { unavailable: true };
-          }
-          else if (tool.name === 'conversation_history') value = await this.persistence.interpretation('history', job.commandId, tool.arguments.query as string, tool.arguments.cursor as number | undefined, tool.arguments.direction as 'before' | 'after' | undefined);
-          else if (tool.name === 'inspect_schedules') {
-            if (tool.arguments.scheduleId !== undefined) value = await this.persistence.schedules('get', tool.arguments.scheduleId as string) ?? { unavailable: true };
-            else {
-              const page = await this.persistence.schedules('page', tool.arguments.before as number | undefined, tool.arguments.includeFinished as boolean | undefined);
-              value = { items: page.items.map(schedule => ({ ...schedule, text: schedule.text.slice(0, 500), textTruncated: schedule.text.length > 500 })), nextCursor: page.nextCursor };
-            }
-          }
-          else if (tool.name === 'search_knowledge') {
-            const query = { text: tool.arguments.query as string, directIds: tool.arguments.directIds as string[], ...(job.targetId ? { taskId: job.targetId } : {}) };
-            value = await this.persistence.search('query', this.retrieval ? await this.retrieval.query(query, this.control.signal) : query);
-          }
-          else if (tool.name === 'inspect_task_experience') value = await this.persistence.experience('inspect', tool.arguments.taskId as string, tool.arguments.after as number | undefined);
-          else if (tool.name === 'inspect_knowledge_evidence') value = await this.persistence.experience('evidence', tool.arguments.recordId as string);
-          else if (tool.name === 'inspect_knowledge') value = await this.persistence.knowledge('inspectPassage', tool.arguments.recordId as string, tool.arguments.revisionId as string | undefined, tool.arguments.start as number | undefined, tool.arguments.end as number | undefined) ?? { unavailable: true };
-          else throw new Error('The interpreter proposed an unavailable tool.');
+          const { value, rejected } = await readConversationTool(this.persistence, tool, job, this.control.signal, this.retrieval);
+          rejectedRead ||= rejected;
           const presented = resultBytes ? boundedInterpreterToolResult(tool.name, value, resultBytes) : knowledgeToolResultForModel(tool.name, value);
           messages.push({ role: 'tool', tool_call_id: tool.id, content: JSON.stringify(presented) });
         }
+        const repairs = rejectedRead ? (job.request!.semanticRepairs ?? 0) + 1 : 0;
+        if (rejectedRead && semanticRepairExhausted(job.request!.semanticRepairs ?? 0)) {
+          const last = messages.at(-1)?.content;
+          throw new Error(`Ada could not correct its read arguments. ${typeof last === 'string' ? last : ''}`);
+        }
         await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...job.request!, id: randomUUID(), messages,
-          semanticRepairs: 0, connectionFailures: 0, retryReason: undefined });
+          semanticRepairs: repairs, connectionFailures: 0, retryReason: undefined });
       }
       this.emit('change');
     } catch (error) {
@@ -185,8 +173,9 @@ export class ConversationInterpreter extends EventEmitter {
         }
         return;
       }
-      const message = error instanceof Error ? error.message : 'Interpretation failed.';
+      const message = persistenceDetail(error, 'Interpretation failed.');
       await this.persistence.interpretation('fail', job.commandId, job.attemptId!, message);
+      await this.work.refresh();
       this.emit('change');
     }
   }

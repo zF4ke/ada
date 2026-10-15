@@ -1,4 +1,5 @@
 import { DesktopAlerts } from './desktop-alerts.ts';
+import { registerThreadHistory } from './thread-history.ts';
 import { defaultAlerts, parseAlertPreferences } from '../../../packages/protocol/src/desktop-alerts.ts';
 import { lstat, realpath } from 'node:fs/promises';
 import { registerAttachments } from './attachment-bridge.ts';
@@ -24,7 +25,7 @@ import { attachShareCompanion } from './share-companion.ts';
 import { attachToolkitViews } from './toolkit-views.ts';
 import { attachPinnedWindows } from './pinned-windows.ts';
 import { attachArtifactWindows } from './artifact-windows.ts';
-import { openTaskCount, TaskAttention } from './task-attention.ts';
+import { openTaskCount } from './task-attention.ts';
 import type { ScreenShare } from '../../../packages/protocol/src/screen-sharing.ts';
 
 const dataDirectory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
@@ -100,6 +101,7 @@ async function main() {
   ipcMain.handle('ada:devices', event => { guard(event); return installation.components.server ? conversation.deviceRequest() : remote.state(); });
   ipcMain.handle('ada:device-command', async (event, command: import('../../../packages/protocol/src/devices.ts').DevicesCommand) => { guard(event); if (installation.components.server) return conversation.deviceRequest(command); const next = await remote.command(command); conversation.retry(); return next; });
   registerManagement(view, dataDirectory, guard);
+  registerThreadHistory(guard, (path, payload) => conversation.threadHistoryRequest(path, payload));
   ipcMain.handle('ada:toolkit', event => { guard(event); return conversation.toolkit(); });
   ipcMain.handle('ada:toolkit-action', (event, command: unknown) => { guard(event); return conversation.runToolkit(parseToolkitCommand(command)); });
   ipcMain.handle('ada:checkpoints', event => { guard(event); return conversation.checkpointRequest(); });
@@ -199,14 +201,13 @@ async function main() {
   const navigation = await createNavigationWindow(view, hide, () => readyToQuit);
   if (!installation.components.server && await remote.needsSetup()) navigation.navigate('devices');
   companion = attachShareCompanion(view, presentation, navigation, () => Boolean(local.read().keepOpen));
-  const attention = new TaskAttention();
   const notices = new Set<Notification>();
   let alertHost = '';
   const foreground = () => view.isVisible() && !view.isMinimized() && view.isFocused();
   const alerts = new DesktopAlerts(local, foreground, (alert, preferences) => {
     if (!preferences.muted && preferences.volume > 0) view.webContents.send('ada:alert-sound', { sound: alert.kind === 'tasks' ? preferences.taskSound : preferences.messageSound, volume: preferences.volume });
     if (!preferences[alert.kind] || foreground() || !Notification.isSupported()) return;
-    const notice = new Notification({ title: alert.failed ? 'Ada could not finish a task' : alert.kind === 'tasks' ? 'Ada finished a task' : 'Ada', body: alert.text.split('\n')[0]!.slice(0, 180), silent: true, icon: join(__dirname, 'assets', 'ada.ico') });
+    const notice = new Notification({ title: alert.question ? 'Ada needs your answer' : alert.failed ? 'Ada could not finish a task' : alert.kind === 'tasks' ? 'Ada finished a task' : 'Ada', body: alert.text.split('\n')[0]!.slice(0, 180), silent: true, icon: join(__dirname, 'assets', 'ada.ico') });
     notices.add(notice); notice.on('close', () => notices.delete(notice));
     notice.on('click', () => { navigation.navigate(alert.kind === 'tasks' ? 'tasks' : 'conversation'); show(); }); notice.show();
   }, count => {
@@ -248,19 +249,7 @@ async function main() {
   };
   app.once('will-quit', () => { remindersClosed = true; clearTimeout(reminderTimer); });
   void pollReminders();
-  conversation.on('state', state => {
-    navigation.setOpenTasks(openTaskCount(state.snapshot.tasks ?? []));
-    if (state.connection !== 'connected') return;
-    for (const task of attention.finished(state.snapshot.tasks ?? [])) {
-      if (task.status === 'completed' || task.status === 'failed' || !Notification.isSupported()) continue;
-      const result = (task.continuation as { result?: { summary?: string } } | null)?.result;
-      const notice = new Notification({ title: task.status === 'waiting' ? 'Ada needs your answer' : 'Ada task update', body: (result?.summary ?? task.waitReason ?? task.goal).split('\n')[0]!.slice(0, 180), icon: join(__dirname, 'assets', 'ada.ico') });
-      notices.add(notice);
-      notice.on('close', () => notices.delete(notice));
-      notice.on('click', () => { navigation.navigate('tasks'); show(); });
-      notice.show();
-    }
-  });
+  conversation.on('state', state => navigation.setOpenTasks(openTaskCount(state.snapshot.tasks ?? [])));
   pinned = attachPinnedWindows(view, conversation, guard, toolkitViews.attach, () => { navigation.navigate('tasks'); show(); });
   attachArtifactWindows(view, conversation, guard);
   const toggle = () => { if (view.isVisible() && (view.isFocused() || navigation.focused())) void hide(); else show(); };

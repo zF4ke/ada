@@ -242,7 +242,7 @@ export class KnowledgeStore {
     if (record.content.kind !== 'source') return record;
     const text = record.content.text, through = end ?? Math.min(text.length, start + 12_000);
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(through) || start < 0 || through < start || through > text.length || through - start > 64_000 ||
-      [start, through].some(position => position > 0 && position < text.length && /[\uDC00-\uDFFF]/.test(text[position]!) && /[\uD800-\uDBFF]/.test(text[position - 1]!))) invalid('Invalid source passage offsets.');
+      [start, through].some(position => position > 0 && position < text.length && /[\uDC00-\uDFFF]/.test(text[position]!) && /[\uD800-\uDBFF]/.test(text[position - 1]!))) invalid(`Invalid source passage offsets. This source has ${text.length} UTF-16 units. Use 0 <= start <= end <= ${text.length}, at most 64000 units per read, and do not split a surrogate pair. Omit end to read the next available passage.`);
     return { ...record, content: { ...record.content, text: '' }, sourceTextOmitted: true,
       passages: [{ recordId, revisionId: record.revisionId, start, end: through, text: text.slice(start, through), totalLength: text.length,
         complete: start === 0 && through === text.length, offsetUnit: 'utf16' as const }], nextOffset: through < text.length ? through : null };
@@ -306,6 +306,11 @@ export class KnowledgeStore {
       links: [{ recordId: source.recordId, revisionId: source.revisionId, role: 'derived_from' }],
     })) });
     return source;
+  }
+  sourceIdentity(namespace: string, id: string) {
+    if (typeof namespace !== 'string' || !namespace.length || namespace.length > 256 || typeof id !== 'string' || !id.length || id.length > 4096) invalid('Invalid source identity.');
+    const identity = this.statements.prepare('SELECT record_id AS id FROM source_identity WHERE namespace=? AND external_id=?').get(namespace, id) as { id: string } | undefined;
+    return identity ? this.inspect(identity.id) : undefined;
   }
   capture(request: SourceCapture) {
     const source = request.source;

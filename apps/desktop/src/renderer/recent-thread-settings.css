@@ -1,0 +1,14 @@
+.recent-thread-settings { display: flex; flex-direction: column; gap: 12px; }
+.recent-thread-settings > p { margin: 0; }
+.thread-import-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.recent-thread-list { max-height: 280px; overflow: auto; }
+.recent-thread-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border-divider); }
+.recent-thread-row:last-child { border-bottom: 0; }
+.recent-thread-row label { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; }
+.recent-thread-row label > span { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.recent-thread-title { overflow-wrap: anywhere; }
+.recent-thread-row small { color: var(--text-muted); }
+.recent-thread-preview { display: flex; flex-direction: column; gap: 12px; padding-top: 4px; }
+.recent-thread-preview .thread-import-actions strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.recent-thread-preview > p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.recent-thread-preview > p > strong { display: block; margin-bottom: 4px; }

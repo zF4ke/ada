@@ -5,6 +5,7 @@ import type { ToolExecution } from './tools.ts';
 import type { Persistence } from '../persistence.ts';
 import { KnowledgeAssets } from '../knowledge/assets.ts';
 import { SharedScreen } from './shared-screen.ts';
+import { validateScreenInput } from './screen-input.ts';
 
 type WindowObservation = { window: string; focusedControl: string; pid: number; processStartedAt: string; title: string; observedAt: string; dpi: number; bounds: { left: number; top: number; right: number; bottom: number } };
 export { screenTools, screenToolNames } from './screen-schema.ts';
@@ -31,7 +32,7 @@ export class ScreenTools {
     const previous = this.observations.get(taskId);
     if (name === 'screen_act') {
       if (!previous || previous.id !== args.observation) throw new Error('Observe the screen again before acting.');
-      if (args.action === 'click' && (!Number.isInteger(args.x) || !Number.isInteger(args.y)) || args.action === 'type' && typeof args.text !== 'string') throw new Error('Supply click coordinates or the text to type.');
+      validateScreenInput(args);
     }
     this.observations.delete(taskId);
     const request = name === 'screen_observe' ? { action: 'observe' } : { ...args, observation: previous!.value };

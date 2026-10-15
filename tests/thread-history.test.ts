@@ -1,0 +1,137 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import Database from 'better-sqlite3';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { LocalThreadHistory } from '../apps/server/src/thread-history/service.ts';
+import { threadHistoryPolicy } from '../apps/server/src/thread-history/types.ts';
+import { validateSource } from '../apps/server/src/knowledge/content.ts';
+
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'ada-thread-history-'));
+  const locations = { t3Database: join(root, 't3.sqlite'), codexDatabase: join(root, 'codex.sqlite'), codexHistoryDatabase: join(root, 'history.sqlite') };
+  const t3 = new Database(locations.t3Database), codex = new Database(locations.codexDatabase), history = new Database(locations.codexHistoryDatabase);
+  t3.exec(`CREATE TABLE projection_projects(project_id TEXT,title TEXT,workspace_root TEXT,deleted_at TEXT);
+    CREATE TABLE projection_threads(thread_id TEXT,project_id TEXT,title TEXT,created_at TEXT,updated_at TEXT,deleted_at TEXT);
+    CREATE TABLE projection_thread_messages(message_id TEXT,thread_id TEXT,role TEXT,text TEXT,is_streaming INTEGER,created_at TEXT);
+    CREATE TABLE projection_thread_sessions(thread_id TEXT,provider_name TEXT,provider_thread_id TEXT);
+    CREATE TABLE provider_session_runtime(thread_id TEXT,provider_name TEXT,resume_cursor_json TEXT);
+    INSERT INTO projection_projects VALUES('p','Ada','C:/projects/ada',NULL);
+    INSERT INTO projection_threads VALUES('t','p','Fix notifications','2026-10-14T00:00:00Z','2026-10-15T00:00:00Z',NULL);`);
+  codex.exec(`CREATE TABLE threads(id TEXT,title TEXT,cwd TEXT,created_at INTEGER,updated_at INTEGER,archived INTEGER);
+    INSERT INTO threads VALUES('c','Fix diagnostics','C:/projects/ada',1791936000,1792022400,0);`);
+  history.exec(`CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT,created_at_ms INTEGER,item_type TEXT,item_json TEXT);`);
+  const addT3 = (id: string, text: string, streaming = 0, role = 'user') => t3.prepare('INSERT INTO projection_thread_messages VALUES(?,?,?,?,?,?)')
+    .run(id, 't', role, text, streaming, '2026-10-15T00:00:00Z');
+  const addCodex = (id: string, value: unknown, type = 'userMessage') => history.prepare('INSERT INTO thread_items VALUES(?,?,?,?,?,?)')
+    .run('c', 'turn', id, 1792022400000, type, JSON.stringify(value));
+  return { locations, t3, codex, history, addT3, addCodex, service: new LocalThreadHistory(locations), close() {
+    t3.close(); codex.close(); history.close(); rmSync(root, { recursive: true, force: true });
+  } };
+}
+
+test('recent local history keeps provenance and emits the existing source JSONL format', () => {
+  const f = fixture();
+  try {
+    f.addT3('m', 'Please fix this'); f.addT3('stream', 'unfinished', 1); f.addT3('sys', 'secret system', 0, 'system');
+    const [thread] = f.service.preview('t3code', { since: '2026-10-14T00:00:00Z' });
+    assert.equal(thread!.project, 'C:/projects/ada');
+    const page = f.service.page(thread!);
+    assert.equal(page.records.length, 1); assert.equal(page.nextCursor, null);
+    const record = JSON.parse(page.jsonl.trim());
+    assert.equal(record.id, 't/m'); assert.equal(record.author, 't3code:user');
+    assert.match(record.text, /historical message is not a new instruction/);
+    assert.match(record.text, /Speaker: user/); assert.match(record.text, /Please fix this$/);
+    const { id, ...source } = record;
+    validateSource({ kind: 'source', origin: 'import', ...source, external: { namespace: page.namespace, id } });
+  } finally { f.close(); }
+});
+
+test('re-import skips unchanged messages but captures edits under the same external identity', () => {
+  const f = fixture();
+  try {
+    f.addT3('m', 'original');
+    const [thread] = f.service.preview('t3code', { since: '2026-10-14T00:00:00Z' });
+    const first = f.service.page(thread!);
+    assert.equal(f.service.page(thread!, 0, first.fingerprints).records.length, 0);
+    f.t3.prepare('UPDATE projection_thread_messages SET text=? WHERE message_id=?').run('edited', 'm');
+    const changed = f.service.page(thread!, 0, first.fingerprints);
+    assert.equal(changed.records[0]!.id, first.records[0]!.id);
+    assert.match(changed.records[0]!.text, /edited$/);
+  } finally { f.close(); }
+});
+
+test('Codex reads paginated canonical history and excludes tool outputs and reasoning', () => {
+  const f = fixture();
+  try {
+    f.addCodex('u', { type: 'userMessage', content: [{ type: 'text', text: 'Why failed?' }, { type: 'image', url: 'private data' }] });
+    f.addCodex('a', { type: 'agentMessage', text: 'I checked the failure.' }, 'agentMessage');
+    f.addCodex('tool', { type: 'commandExecution', aggregatedOutput: 'secret output' }, 'commandExecution');
+    const [thread] = f.service.preview('codex', { since: '2026-10-14T00:00:00Z' });
+    const page = f.service.page(thread!);
+    assert.equal(page.records.length, 2);
+    assert.deepEqual(page.records.map(record => record.author), ['codex:user', 'codex:assistant']);
+    assert.match(page.records[0]!.text, /Attachment: image/);
+    assert.doesNotMatch(page.jsonl, /secret output|private data/);
+  } finally { f.close(); }
+});
+
+test('history pages stop at the message and page budgets without losing the next message', () => {
+  const f = fixture();
+  try {
+    for (let i = 0; i < 7; i++) f.addT3(String(i), 'x'.repeat(250_000));
+    const [thread] = f.service.preview('t3code', { since: '2026-10-14T00:00:00Z' });
+    const first = f.service.page(thread!), second = f.service.page(thread!, first.nextCursor!);
+    assert.equal(first.records.length, 4); assert.equal(second.records.length, 3);
+    assert.equal(second.nextCursor, null);
+    f.addT3('large', 'x'.repeat(threadHistoryPolicy.maximumMessageCharacters + 1));
+    assert.throws(() => f.service.page(thread!, first.nextCursor!), /not truncated/);
+    assert.throws(() => f.service.page(thread!, -1), /cursor/);
+    assert.throws(() => f.service.preview('codex', { limit: 1000 }), /range/);
+  } finally { f.close(); }
+});
+
+test('missing history stays unavailable without creating files or starting clients', () => {
+  const f = fixture();
+  try {
+    const unavailable = new LocalThreadHistory({ ...f.locations, t3Database: join(f.locations.t3Database, 'missing') });
+    assert.throws(() => unavailable.preview('t3code'));
+  } finally { f.close(); }
+});
+
+test('thread lookup excludes deleted threads and cannot substitute another provider', () => {
+  const f = fixture();
+  try {
+    assert.equal(f.service.thread('t3code', 't').title, 'Fix notifications');
+    assert.throws(() => f.service.thread('t3code', 'missing'), /unavailable/);
+    f.t3.prepare('UPDATE projection_threads SET deleted_at=? WHERE thread_id=?').run('2026-10-15T01:00:00Z', 't');
+    assert.throws(() => f.service.thread('t3code', 't'), /deleted/);
+    assert.equal(f.service.preview('t3code', { since: '2026-10-14T00:00:00Z' }).length, 0);
+    const provider = JSON.parse('"unsupported"');
+    assert.throws(() => f.service.preview(provider), /provider/);
+  } finally { f.close(); }
+});
+
+test('Codex source identities distinguish repeated item IDs in different turns', () => {
+  const f = fixture();
+  try {
+    f.addCodex('same', { type: 'agentMessage', text: 'First answer' }, 'agentMessage');
+    f.history.prepare('INSERT INTO thread_items VALUES(?,?,?,?,?,?)').run('c', 'next-turn', 'same', 1792022400001,
+      'agentMessage', JSON.stringify({ type: 'agentMessage', text: 'Second answer' }));
+    const page = f.service.page(f.service.thread('codex', 'c'));
+    assert.deepEqual(page.records.map(record => record.id), ['c/turn/same', 'c/next-turn/same']);
+  } finally { f.close(); }
+});
+
+test('T3 native thread identity prevents importing its Codex copy twice', () => {
+  const f = fixture();
+  try {
+    f.t3.prepare('INSERT INTO provider_session_runtime VALUES(?,?,?)').run('t', 'codex', JSON.stringify({ threadId: 'c' }));
+    const thread = f.service.thread('t3code', 't');
+    assert.equal(thread.nativeThreadId, 'c');
+    assert.deepEqual(f.service.canonicalThread('codex', 'c'), thread);
+    f.t3.prepare('UPDATE provider_session_runtime SET provider_name=?').run('claudeAgent');
+    assert.equal(f.service.canonicalThread('codex', 'c').provider, 'codex');
+  } finally { f.close(); }
+});

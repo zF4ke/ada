@@ -30,7 +30,7 @@ export async function startRuntime(persistence: Persistence, dataDirectory: stri
     await models.initialize(!probe);
     await persistence.interpretation('initializeFollowThrough');
     followThrough = new ConversationFollowThrough(persistence, models);
-    followThrough.on('change', changed);
+    followThrough.on('change', () => { changed(); void work?.refresh(); });
     followThrough.on('fault', changed);
     if (suspended || probe) await followThrough.suspend();
     indexing = new SemanticIndex(persistence, models); if (suspended) await indexing.suspend(); await indexing.initialize();

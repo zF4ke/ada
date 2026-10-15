@@ -63,6 +63,17 @@ test('unsupported, disabled, missing, and stopped image requests cannot dispatch
   } finally { await f.close(); }
 });
 
+test('routine image inspection inherits the task model without an explicit model choice', async () => {
+  const f = await fixture();
+  try {
+    const available = f.inspector.available('vision');
+    assert.equal(available[0]?.preferred, true);
+    const result = await f.inspector.inspect('fixture', randomUUID(), { recordId: f.record.recordId, revisionId: f.record.revisionId, question: 'Is the image visible?' }, new AbortController().signal, async () => true, 'vision');
+    assert.equal(result.outcome, 'succeeded');
+    assert.equal((f.requests[0] as { model: string }).model, 'vision');
+  } finally { await f.close(); }
+});
+
 test('declaring text as an image does not bypass image format verification', async () => {
   const f = await fixture(Buffer.from('not a PNG'));
   try {

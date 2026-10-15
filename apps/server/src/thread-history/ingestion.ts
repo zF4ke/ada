@@ -1,0 +1,53 @@
+import { randomUUID } from 'node:crypto';
+import type { SourceContent } from '../../../../packages/protocol/src/knowledge.ts';
+import type { Persistence } from '../persistence.ts';
+import { LocalThreadHistory } from './service.ts';
+import { historyCursor } from './types.ts';
+import type { ThreadHistoryProvider } from './types.ts';
+
+/** Captures selected message pages as original evidence, without creating owner tasks. */
+export class LocalThreadIngestion {
+  constructor(private readonly persistence: Pick<Persistence, 'knowledge' | 'search'>,
+    private readonly history = new LocalThreadHistory(), private readonly changed: () => void = () => {}) {}
+
+  preview(provider: ThreadHistoryProvider, options: { since?: string; limit?: number } = {}) {
+    return { threads: this.history.preview(provider, options) };
+  }
+
+  page(provider: ThreadHistoryProvider, id: string, cursor = 0) {
+    const thread = this.history.thread(provider, id);
+    const page = this.history.page(thread, historyCursor(cursor));
+    return { thread, namespace: page.namespace, records: page.records, nextCursor: page.nextCursor };
+  }
+
+  async importPage(provider: ThreadHistoryProvider, id: string, cursor = 0) {
+    const thread = this.history.canonicalThread(provider, id);
+    const page = this.page(thread.provider, thread.id, cursor), causeId = randomUUID();
+    const records: { externalId: string; recordId: string; revisionId: string }[] = [];
+    let imported = 0, unchanged = 0;
+    try {
+      for (const { id: externalId, ...message } of page.records) {
+        const source: SourceContent = { kind: 'source', origin: 'import', ...message, external: { namespace: page.namespace, id: externalId } };
+        const previous = await this.persistence.knowledge('sourceIdentity', page.namespace, externalId);
+        const old = previous?.content;
+        if (previous && old?.kind === 'source' && old.origin === source.origin && old.text === source.text &&
+          old.author === source.author && old.occurredAt === source.occurredAt && old.attachments === undefined &&
+          old.external?.namespace === source.external!.namespace && old.external.id === externalId) {
+          unchanged++;
+          records.push({ externalId, recordId: previous.recordId, revisionId: previous.revisionId });
+          continue;
+        }
+        const record = await this.persistence.knowledge('capture', { id: randomUUID(), causeId, source,
+          ...(previous ? { baseRevisionId: previous.revisionId } : {}) });
+        if (record.revisionId === previous?.revisionId) unchanged++; else imported++;
+        records.push({ externalId, recordId: record.recordId, revisionId: record.revisionId });
+      }
+    } finally {
+      // Repeating the page recovers committed records after interruption through source identity deduplication.
+      if (imported) {
+        try { await this.persistence.search('synchronize'); } finally { this.changed(); }
+      }
+    }
+    return { thread: page.thread, imported, unchanged, nextCursor: page.nextCursor, records };
+  }
+}

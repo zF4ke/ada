@@ -11,6 +11,10 @@ import { unreadBitmap } from '../apps/desktop/src/unread-badge.ts';
 const snapshot = (sequence = 10, extra = {}) => ({ sequence, tasks: [], handling: [], ...extra }) as unknown as Snapshot;
 const task = (sequence: number, id = 'task', extra = {}) => ({ kind: 'task.changed', sequence, task: { id, goal: 'Find an answer', status: 'completed', ...extra } }) as unknown as ConversationEvent;
 const reply = (sequence: number, texts = ['Answer'], extra = {}) => ({ kind: 'input.handled', sequence, handling: { commandId: 'command', consequences: texts.map(text => ({ kind: 'reply', text })), ...extra } }) as unknown as ConversationEvent;
+const question = (sequence: number, id = 'task', questionId = 'question', extra = {}) => task(sequence, id, {
+  status: 'waiting', revision: sequence, intent: 'run',
+  continuation: { ownerQuestionId: questionId, ownerQuestion: 'Which calendar should I connect?', ownerQuestionMode: 'text' }, ...extra,
+});
 async function fixture(work: (local: LocalStateStore, path: string) => Promise<void>) {
   const folder = await mkdtemp(join(tmpdir(), 'ada-alert-test-'));
   try { const path = join(folder, 'local.json'); const local = new LocalStateStore(path); await local.load(); await work(local, path); }
@@ -31,6 +35,34 @@ test('new consequence ordinals alert once and survive restart', async () => fixt
   const restored = new LocalStateStore(path); await restored.load(); alerts = make(restored);
   await alerts.seed('host', snapshot(12)); await alerts.event('host', reply(13, ['Answer', 'More findings']));
   assert.equal(delivered.length, 2); assert.equal(restored.read().alertLedger?.host?.unread, 2);
+}));
+test('owner questions deliver sound alerts and unread badges once per question, including choice questions', async () => fixture(async (local, path) => {
+  const delivered: DesktopAlert[] = [], badges: number[] = [];
+  const make = (store: LocalStateStore) => new DesktopAlerts(store, () => false, alert => delivered.push(alert), count => badges.push(count));
+  let alerts = make(local); await alerts.seed('host', snapshot());
+  await alerts.event('host', question(11)); await alerts.event('host', question(12));
+  assert.deepEqual(delivered, [{ kind: 'tasks', text: 'Which calendar should I connect?', question: true }]);
+  assert.equal(badges.at(-1), 1);
+  const restored = new LocalStateStore(path); await restored.load(); alerts = make(restored);
+  await alerts.seed('host', snapshot(12)); await alerts.event('host', question(13));
+  assert.equal(delivered.length, 1);
+  await alerts.event('host', question(14, 'task', 'another', { continuation: { ownerQuestionId: 'another', ownerQuestion: 'Which account?', ownerQuestionMode: 'single', ownerQuestionOptions: [{ label: 'Personal' }, { label: 'Work' }] } }));
+  assert.equal(delivered.length, 2); assert.equal(badges.at(-1), 2);
+  await alerts.event('host', task(15));
+  assert.equal(delivered.length, 3); assert.equal(delivered[2]?.question, undefined);
+}));
+test('baseline owner questions do not replay and unrelated waiting states stay quiet', async () => fixture(async local => {
+  const delivered: DesktopAlert[] = []; const alerts = new DesktopAlerts(local, () => false, alert => delivered.push(alert), () => {});
+  const waiting = question(10) as Extract<ConversationEvent, { kind: 'task.changed' }>;
+  await alerts.seed('host', snapshot(10, { tasks: [waiting.task] }));
+  await alerts.event('host', question(11));
+  await alerts.event('host', task(12, 'resource', { status: 'waiting', waitReason: 'Waiting for shell' }));
+  await alerts.event('host', question(13, 'review', 'review-question', { purpose: 'memory-review' }));
+  await alerts.event('host', question(14, 'paused', 'paused-question', { intent: 'pause' }));
+  await alerts.event('host', question(15, 'stopped', 'stopped-question', { intent: 'stop' }));
+  assert.deepEqual(delivered, []);
+  await alerts.event('host', question(16, 'child', 'child-question', { parentId: 'parent' }));
+  assert.equal(delivered.length, 1);
 }));
 test('completion and tailored reply coalesce in either arrival order', async () => fixture(async local => {
   for (const taskFirst of [true, false]) {

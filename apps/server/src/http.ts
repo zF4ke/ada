@@ -32,6 +32,8 @@ import type { DevicesOptions } from './devices/service.ts';
 import { WebSearch } from './work/web-search.ts';
 import { googleCalendar } from './work/google-calendar.ts';
 import { presentTask } from './work/presentation.ts';
+import { LocalThreadIngestion } from './thread-history/ingestion.ts';
+import { threadHistoryRoute } from './thread-history/routes.ts';
 
 async function readJson(request: import('node:http').IncomingMessage, limit = 400_000) {
   if (request.headers['content-type'] !== 'application/json') throw new ModelError('invalid_request', 'Expected JSON.');
@@ -58,6 +60,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
   const sharedScreen = new SharedScreen();
   let services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit'), options.suspended, sharedScreen, options.probe).catch(async error => { await persistence.close(); throw error; });
   changes.on('commit', () => services.indexing.kick());
+  const threadHistory = new LocalThreadIngestion(persistence, undefined, () => changes.emit('commit'));
   let maintenance: Promise<unknown> | undefined, closing = false, runtimeFailed = false, activeWrites = 0;
   let switchingRuntime = false;
   let devices: Devices | undefined, devicesReady: Promise<void> | undefined;
@@ -129,6 +132,8 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
     };
     try {
       if (closing || (maintenance || runtimeFailed) && request.method === 'POST' && !duringMaintenance) throw new ModelError('maintenance', 'Ada is finishing local maintenance. Try again shortly.');
+      const historyResult = await threadHistoryRoute(threadHistory, request.method, url, read);
+      if (historyResult) { answer(response, historyResult.status, historyResult.body); return; }
       if (request.method === 'GET' && url.pathname === '/v1/health') {
         answer(response, 200, { version: 1, instanceId, runtime, maintenance: Boolean(maintenance), runtimeFailed, features: ['models', 'tasks', 'interpretation'] });
       } else if (request.method === 'POST' && url.pathname === '/v1/shutdown') {
