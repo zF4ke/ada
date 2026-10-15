@@ -78,6 +78,10 @@ export class WorkStore {
   }
   private change(task: Task, kind: string, patch: Partial<Pick<Task, 'model' | 'goal' | 'intent' | 'status' | 'continuation' | 'generation' | 'waitReason'>>) {
     const next = { ...task, ...patch, revision: task.revision + 1, updatedAt: new Date().toISOString() };
+    if (['completed', 'failed'].includes(next.status) && next.status !== task.status) {
+      const sequence = (this.db.prepare('SELECT coalesce(max(sequence),0)+1 AS sequence FROM client_event').get() as { sequence: number }).sequence;
+      next.continuation = { ...(next.continuation && typeof next.continuation === 'object' ? next.continuation : {}), answerDelivery: { sequence, at: next.updatedAt } };
+    }
     this.db.prepare(`UPDATE task SET model=?,goal=?,intent=?,status=?,continuation=?,worker_generation=?,wait_reason=?,revision=?,updated_at=? WHERE task_id=? AND revision=?`)
       .run(next.model, next.goal, next.intent, next.status, JSON.stringify(next.continuation), next.generation, next.waitReason, next.revision, next.updatedAt, task.id, task.revision);
     this.record(next, kind); return next;

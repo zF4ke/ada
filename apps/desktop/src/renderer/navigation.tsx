@@ -14,6 +14,7 @@ const entries: { id: NavigationState['destination']; label: string; icon: IconNa
   { id: 'devices', label: 'Devices', icon: 'devices' },
   { id: 'costs', label: 'Costs', icon: 'costs' },
   { id: 'recovery', label: 'Recovery', icon: 'checkpoint' },
+  { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
 export function NavigationRail() {

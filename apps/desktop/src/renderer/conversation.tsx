@@ -42,11 +42,25 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
     const result = (task.continuation as { result?: { files?: { path: string }[] } } | null)?.result;
     return result?.files?.map(file => ({ taskId: task.id, path: file.path })) ?? [];
   }), [snapshot.tasks]);
-  return <AnimatePresence initial={false}>{snapshot.messages.filter(message => dismissed.has(message.commandId) === history).map(message => {
+  const timeline: { sequence: number; node: React.ReactNode }[] = [];
+  const legacySequence = (at: string) => (snapshot.messages.filter(message => message.receivedAt <= at).at(-1)?.sequence ?? 0) + .5;
+  snapshot.messages.filter(message => dismissed.has(message.commandId) === history).forEach(message => {
     const handling = handlingById.get(message.commandId);
     const relatedTaskIds = new Set([...(handling?.taskIds ?? []), ...(snapshot.tasks ?? []).filter(task => task.sourceCommandId === message.commandId).map(task => task.id)]);
     const relatedFiles = files.filter(file => relatedTaskIds.has(file.taskId));
-    return <motion.li key={message.commandId} data-command-id={message.commandId} className="conversation-turn" initial={false}
+    handling?.consequences.forEach((item, index) => {
+      if (!['reply', 'clarify', 'hold'].includes(item.kind)) return;
+      const taskId = handling.taskReplies?.find(reply => reply.ordinal === index)?.taskId;
+      const task = snapshot.tasks?.find(task => task.id === taskId);
+      timeline.push({ sequence: handling.deliveries?.[index]?.sequence ?? (task ? legacySequence(task.updatedAt) : message.sequence + .1), node:
+        <motion.li className="ada-response" key={`reply/${message.commandId}/${index}`} data-task-id={taskId} data-source-command-id={message.commandId} initial={false}>
+          <span className="response-author">Ada</span><Markdown text={item.kind === 'hold' ? item.question : 'text' in item ? item.text : ''} files={taskId ? files.filter(file => file.taskId === taskId) : relatedFiles.length ? relatedFiles : files} />
+          {item.kind === 'reply' && item.view && <InteractiveView document={item.view} disabled={history} />}
+          {taskId && <small className="task-answer-origin">{task?.goal ?? 'Task answer'}</small>}
+          {task?.status === 'completed' && (task.continuation as { result?: { files?: { path: string; hash: string; bytes: number }[] } } | null)?.result?.files?.map(file => <DeliveredFile key={file.path} taskId={task.id} file={file} />)}
+        </motion.li> });
+    });
+    timeline.push({ sequence: message.sequence, node: <motion.li key={message.commandId} data-command-id={message.commandId} className="conversation-turn" initial={false}
       exit={{ opacity: 0, y: reduced ? 0 : -6, transition: { duration: reduced ? 0 : .18 } }}>
       <ol className="turn-messages">
       <MessageRow onDismiss={!history && onDismiss ? () => onDismiss(message.commandId) : undefined} onRestore={history && onRestore ? () => onRestore(message.commandId) : undefined} onInspect={() => onInspect(message.commandId)} metadata={<>
@@ -60,19 +74,25 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
       </motion.li>}</AnimatePresence>
       {handling?.consequences.map((item, index) => item.kind === 'start' ? <li className="task-start-response" key={index}>
         <Icon name="tasks" /><span><small>Ada started a task</small>{item.goal}</span>
-      </li> : (item.kind === 'reply' || item.kind === 'clarify' || item.kind === 'hold') ?
-        <li className="ada-response" key={index}><span className="response-author">Ada</span><Markdown text={item.kind === 'hold' ? item.question : item.text} files={relatedFiles.length ? relatedFiles : files} />{item.kind === 'reply' && item.view && <InteractiveView document={item.view} disabled={history} />}</li> : null)}
+      </li> : null)}
       {!history && snapshot.tasks?.filter(task => !task.parentId && task.purpose !== 'memory-review' && task.sourceCommandId === message.commandId).map(task => <TaskMessages key={task.id} task={task} />)}
-      {snapshot.tasks?.filter(task => !task.parentId && task.sourceCommandId === message.commandId && ['completed', 'failed'].includes(task.status)).map(task => {
-        const result = (task.continuation as { result?: { summary?: string; files?: { path: string; hash: string; bytes: number }[] } } | null)?.result;
-        return <li className="task-finish-response" data-status={task.status} key={task.id}><Icon name={task.status === 'failed' ? 'alert' : 'check'} /><div><small>{task.status === 'failed' ? 'Task could not finish' : 'Task finished'}</small><Markdown text={result?.summary ?? task.waitReason ?? task.goal} files={files.filter(file => file.taskId === task.id)} />
-          {task.status === 'completed' && result?.files?.map(file => <DeliveredFile key={file.path} taskId={task.id} file={file} />)}
-        </div></li>;
-      })}
       {!history && handling?.status === 'failed' && <HandlingError id={message.commandId} message={handling.error} />}
       {!history && handling?.stopped && <HandlingError id={message.commandId} stopped />}
-    </ol></motion.li>;
-  })}
+    </ol></motion.li> });
+  });
+  const replied = new Set(snapshot.handling?.flatMap(handling => handling.taskReplies?.map(reply => reply.taskId) ?? []));
+  for (const task of snapshot.tasks ?? []) {
+    if (task.parentId || task.purpose === 'memory-review' || !['completed', 'failed'].includes(task.status) || replied.has(task.id)) continue;
+    if (task.sourceCommandId && dismissed.has(task.sourceCommandId) !== history || !task.sourceCommandId && history) continue;
+    const state = task.continuation as { answerDelivery?: { sequence: number; at: string }; result?: { summary?: string; files?: { path: string; hash: string; bytes: number }[] } } | null;
+    timeline.push({ sequence: state?.answerDelivery?.sequence ?? legacySequence(task.updatedAt), node:
+      <motion.li className="ada-response task-finish-response" data-task-id={task.id} data-source-command-id={task.sourceCommandId} data-status={task.status} key={`answer/${task.id}`} initial={false}>
+        <div><span className="response-author">Ada</span><small className="task-answer-origin">{task.goal}</small><Markdown text={state?.result?.summary ?? task.waitReason ?? task.goal} files={files.filter(file => file.taskId === task.id)} />
+          {task.status === 'completed' && state?.result?.files?.map(file => <DeliveredFile key={file.path} taskId={task.id} file={file} />)}
+        </div>
+      </motion.li> });
+  }
+  return <AnimatePresence initial={false}>{timeline.sort((a, b) => a.sequence - b.sequence).map(item => item.node)}
     {!history && snapshot.tasks?.filter(task => taskQuestion(task)).map(task =>
       <TaskQuestion key={taskQuestion(task)!.id} task={task} controls={controls} />)}</AnimatePresence>;
 }
