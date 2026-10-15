@@ -9,7 +9,7 @@ import { requireDesktopEntry } from './desktop-preflight.mjs';
 
 await requireDesktopEntry();
 const data = await mkdtemp(join(tmpdir(), 'Ada insight ui '));
-execFileSync(process.execPath, [resolve('dist/tests/seed-memory-insights.cjs'), data], { encoding: 'utf8', windowsHide: true });
+const seeded = JSON.parse(execFileSync(process.execPath, [resolve('dist/tests/seed-memory-insights.cjs'), data], { encoding: 'utf8', windowsHide: true }));
 const installation = { version: 1, components: { client: true, server: true }, startup: { clientAtLogin: false, serverAtLogin: false }, serverPaused: false };
 await writeFile(join(data, 'installation.json'), JSON.stringify(installation));
 await writeFile(join(data, 'devices.json'), JSON.stringify({ version: 1, id: randomUUID(), enabled: false, port: 43127, peers: [] }));
@@ -24,10 +24,12 @@ try {
   await wait(async () => (await page.evaluate(() => window.ada.state())).connection === 'connected');
   await page.getByText('Does explicit approval still apply to audit layouts? Routine drafts have a different rule.', { exact: true }).waitFor();
   assert.equal((await page.evaluate(() => window.ada.state())).snapshot.messages.length, 0);
+  assert.equal(await page.getByRole('button', { name: 'Dismiss all messages', exact: true }).count(), 1, 'Dismiss all remains available when only dreaming findings are visible.');
   let connection = JSON.parse(await readFile(join(data, 'connection.json'), 'utf8'));
   const request = path => fetch(`http://127.0.0.1:${connection.port}${path}`, { headers: { Authorization: `Bearer ${connection.token}` } });
   assert.equal((await fetch(`http://127.0.0.1:${connection.port}/v1/knowledge/insights`)).status, 401);
   const state = await page.evaluate(() => window.ada.state()), clientId = state.local.insightClientId;
+  await page.evaluate(() => window.ada.setKeepOpen(true));
   await wait(async () => (await (await request(`/v1/knowledge/insights?clientId=${clientId}&receipt=notified`)).json()).items.length === 0);
   assert.equal((await page.evaluate(() => window.ada.memoryInsights())).items.length, 1, 'Notification receipt leaves the chat finding visible.');
   const epoch = state.connectionEpoch;
@@ -39,14 +41,23 @@ try {
   connection = JSON.parse(await readFile(join(data, 'connection.json'), 'utf8'));
   await page.getByText('Does explicit approval still apply to audit layouts? Routine drafts have a different rule.', { exact: true }).waitFor();
   assert.equal((await (await request(`/v1/knowledge/insights?clientId=${clientId}&receipt=notified`)).json()).items.length, 0);
+  await page.locator('.memory-insight').hover();
   await page.getByRole('button', { name: 'Evidence', exact: true }).click();
   await page.getByText('The audit requires approval. Routine drafts may use automatic styling.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Close source details', exact: true }).click();
-  await page.getByRole('button', { name: 'Dismiss insight', exact: true }).click();
+  await mkdir('artifacts/memory', { recursive: true });
+  await page.screenshot({ path: 'artifacts/memory/insight-before-dismiss.png' });
+  await page.getByRole('button', { name: 'Dismiss all messages', exact: true }).click();
   await wait(async () => (await page.evaluate(() => window.ada.memoryInsights())).items.length === 0);
+  await wait(async () => await page.locator('.memory-insight').count() === 0);
+  await new Promise(done => setTimeout(done, 2300));
+  assert.equal(await page.locator('.memory-insight').count(), 0, 'Polling does not restore dismissed findings.');
+  assert.equal(await page.getByRole('button', { name: 'Dismiss all messages', exact: true }).count(), 0, 'An empty conversation has no dismissal action.');
+  const evidence = await page.evaluate(id => window.ada.knowledgeRecord(id), seeded.sourceId);
+  assert.ok(evidence, 'Dismissing findings preserves the original evidence.');
   assert.deepEqual(errors, []);
   await mkdir('artifacts/memory', { recursive: true }); await page.screenshot({ path: 'artifacts/memory/insight-dismissed.png' });
-  console.log('Native chat finding, exact evidence inspection, authenticated API, durable notification receipt, real server reconnect and view-only dismissal passed. No model response was injected or invoked.');
+  console.log('Native chat finding, exact evidence inspection, authenticated API, durable notification receipt, real server reconnect and bulk view-only dismissal passed. No model response was injected or invoked.');
 } finally {
   const exited = new Promise(done => { if (desktop.process().exitCode !== null) done(); else desktop.process().once('exit', done); });
   await Promise.race([desktop.evaluate(({ app }) => app.quit()).catch(() => {}), new Promise(done => setTimeout(done, 3000))]);

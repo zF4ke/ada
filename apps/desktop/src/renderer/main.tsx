@@ -8,7 +8,7 @@ import { Recovery } from './recovery.tsx';
 import { Toolkit } from './toolkit.tsx';
 import { PinnedApplication } from './pinned.tsx';
 import { Memory } from './memory.tsx';
-import { MemoryInsights } from './memory-insights.tsx';
+import { MemoryInsights, useMemoryInsights } from './memory-insights.tsx';
 import { ArtifactWindow } from './artifact.tsx';
 import { NavigationRail } from './navigation.tsx';
 import type { Destination } from '../../../../packages/protocol/src/navigation.ts';
@@ -90,6 +90,7 @@ function App() {
   }, [state?.snapshot.messages, state?.snapshot.history?.olderCursor]);
   const ready = state !== undefined;
   const serverReady = state?.connection === 'connected';
+  const memoryInsights = useMemoryInsights(serverReady, state?.connectionEpoch ?? 0);
   useEffect(() => { if (ready) field.current?.focus(); }, [ready]);
   useEffect(() => {
     let alive = true;
@@ -174,8 +175,8 @@ function App() {
       {target && <div className="task-target"><Icon name="reply" /><span>{target.goal}</span><IconButton icon="close" label="Clear task target" onClick={() => void targetTask()} /></div>}
       <ModelPicker closeRevision={closeModels} connected={state?.connection === 'connected'} shortcut={state?.local.shortcut} onOpenChange={open => { setModelsOpen(open); if (open) { setInspected(undefined); screenSharing.close(); } }} trailing={<>{screenSharing.control}<IconButton icon="pin" className="pin-toggle" label={state?.local.keepOpen ? 'Resume hiding when focus changes' : 'Keep Ada open while using other windows'} aria-pressed={Boolean(state?.local.keepOpen)} onClick={() => {
         void window.ada.setKeepOpen(!state?.local.keepOpen).catch(() => setError('Could not change the window setting.'));
-      }} />{(dismissed.size > 0 || showDismissed) && <IconButton icon="history" label={showDismissed ? 'Show conversation' : 'Show dismissed messages'} aria-pressed={showDismissed} onClick={() => setShowDismissed(value => !value)} />}{!showDismissed && state?.snapshot.messages.some(message => !dismissed.has(message.commandId)) && <IconButton icon="trash" label="Dismiss all messages" onClick={() => {
-        void window.ada.dismissAllInputs().catch(() => setError('Could not dismiss messages. Try again.'));
+      }} />{(dismissed.size > 0 || showDismissed) && <IconButton icon="history" label={showDismissed ? 'Show conversation' : 'Show dismissed messages'} aria-pressed={showDismissed} onClick={() => setShowDismissed(value => !value)} />}{!showDismissed && (memoryInsights.page.items.length > 0 || state?.snapshot.messages.some(message => !dismissed.has(message.commandId))) && <IconButton icon="trash" label="Dismiss all messages" disabled={memoryInsights.dismissing} onClick={() => {
+        void memoryInsights.dismissAll();
       }} />}</>} />
       {screenSharing.panel}
       {state?.connection !== 'connected' && <div className="connection-progress" role="status"><span className="loading-dot" aria-hidden="true" />{state?.connection === 'disconnected' ? 'Reconnecting… Your messages are saved.' : 'Starting Ada…'}</div>}
@@ -208,7 +209,7 @@ function App() {
       {state?.snapshot.history?.awayFromLatest && <button className="text-button history-load" onClick={() => { historyAnchor.current = null; follow.current = true; void window.ada.latestConversation().catch(() => setError('Could not load recent messages.')); }}><Icon name="chevron" />Latest messages</button>}
       </div>}
       <ol className="messages" aria-label="Conversation">
-        <MemoryInsights ready={serverReady} connectionEpoch={state?.connectionEpoch ?? 0} onInspect={reference => { inspect(reference.recordId); setInspectedRevision(reference.revisionId); }} />
+        <MemoryInsights insights={memoryInsights} onInspect={reference => { inspect(reference.recordId); setInspectedRevision(reference.revisionId); }} />
         {state && <Conversation controls={state.local.controls} snapshot={state.snapshot} dismissed={dismissed} onInspect={inspect} onDismiss={id => {
           void window.ada.dismissInput(id).catch(() => setError('Could not dismiss this input. Try again.'));
         }} />}

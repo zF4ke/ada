@@ -8,6 +8,7 @@ import { readAttachment } from '../../../packages/protocol/src/attachment-files.
 import { parseTaskAction, parseTaskControl, type TaskControl } from '../../../packages/protocol/src/work.ts';
 import type { InputKnowledge, KnowledgeNeighborhood } from '../../../packages/protocol/src/knowledge.ts';
 import type { IndexState } from '../../../packages/protocol/src/retrieval.ts';
+import { memoryInsightPageSize } from '../../../packages/protocol/src/memory-insights.ts';
 
 /** Owns connection/replay and outbox delivery. Renderer state is a projection. */
 export class ConversationClient extends EventEmitter {
@@ -174,7 +175,8 @@ export class ConversationClient extends EventEmitter {
     return value;
   }
   async acknowledgeMemoryInsight(id: string, kind: 'notified' | 'dismissed' = 'dismissed') {
-    const clientId = await this.insightClient(), connection = this.connection;
+    const connection = this.connection, clientId = await this.insightClient();
+    if (connection !== this.connection) throw new Error('The selected server changed. Check the original server for this insight.');
     const response = await this.request('/v1/knowledge/insights/ack', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientId, id, kind }) });
     if (!response.ok) throw new Error('Could not acknowledge this insight.');
     if (connection !== this.connection) throw new Error('The selected server changed. Check the original server for this insight.');
@@ -307,8 +309,13 @@ export class ConversationClient extends EventEmitter {
     await this.local.change(state => ({ ...state, dismissedTasks: (state.dismissedTasks ?? []).filter(value => value !== id) }));
     this.publish();
   }
-  async dismissAllInputs() {
+  async dismissAllInputs(insightIds: string[] = []) {
+    if (!Array.isArray(insightIds) || insightIds.length > memoryInsightPageSize || insightIds.some(id => typeof id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)))
+      throw new Error('Choose findings from the current page.');
     const ids = this.snapshot.messages.map(message => message.commandId);
+    const connection = this.connection;
+    await Promise.all([...new Set(insightIds)].map(id => this.acknowledgeMemoryInsight(id)));
+    if (connection !== this.connection) throw new Error('The selected server changed while messages were being dismissed.');
     await this.local.change(state => ({ ...state, dismissed: [...new Set([...(state.dismissed ?? []), ...ids])] }));
     this.publish();
   }

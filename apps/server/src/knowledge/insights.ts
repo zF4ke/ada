@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import Ajv from 'ajv';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
-import type { MemoryInsight, MemoryInsightPage } from '../../../../packages/protocol/src/memory-insights.ts';
+import { memoryInsightPageSize, type MemoryInsight, type MemoryInsightPage } from '../../../../packages/protocol/src/memory-insights.ts';
 import type { KnowledgeStore } from './store.ts';
 import type { KnowledgeContext } from './activation.ts';
 import type { WorkStore } from '../work/store.ts';
@@ -86,14 +86,14 @@ export class MemoryInsights {
         WHERE r.insight_id=i.insight_id AND (k.deleted_at IS NOT NULL OR k.current_revision_id<>r.revision_id OR v.status IN ('superseded','deleted')
           OR EXISTS(SELECT 1 FROM knowledge_review q WHERE q.record_id=k.record_id AND q.revision_id=k.current_revision_id AND q.reason='evidence-changed' AND q.state<>'complete')
           OR EXISTS(SELECT 1 FROM knowledge_sync_conflict c WHERE c.record_id=k.record_id)))
-      ORDER BY sequence LIMIT 21`).all(after, clientId, kind) as (Omit<MemoryInsight, 'evidence' | 'triggerRecordIds'> & { sequence: number })[];
-    const items = rows.slice(0, 20).map(({ sequence: _sequence, ...row }) => {
+      ORDER BY sequence LIMIT ?`).all(after, clientId, kind, memoryInsightPageSize + 1) as (Omit<MemoryInsight, 'evidence' | 'triggerRecordIds'> & { sequence: number })[];
+    const items = rows.slice(0, memoryInsightPageSize).map(({ sequence: _sequence, ...row }) => {
       const refs = this.db.prepare('SELECT role,record_id AS recordId,revision_id AS revisionId FROM memory_insight_reference WHERE insight_id=? ORDER BY record_id')
         .all(row.id) as { role: string; recordId: string; revisionId: string }[];
       return { ...row, evidence: refs.filter(ref => ref.role === 'evidence').map(({ role: _role, ...ref }) => ref),
         triggerRecordIds: refs.filter(ref => ref.role === 'trigger').map(ref => ref.recordId) };
     });
-    return { items, nextCursor: rows.length > 20 ? rows[19]!.sequence : null };
+    return { items, nextCursor: rows.length > memoryInsightPageSize ? rows[memoryInsightPageSize - 1]!.sequence : null };
   }
   acknowledge(clientId: string, insightId: string, kind: 'notified' | 'dismissed') {
     if (!id.test(clientId) || !id.test(insightId) || !['notified', 'dismissed'].includes(kind)) throw new CommandError('invalid_input', 'Invalid insight receipt.');

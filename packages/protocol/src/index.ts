@@ -123,7 +123,7 @@ export type DesktopBridge = {
   retryIndex(): Promise<void>;
   dismissInput(id: string): Promise<void>;
   dismissTask(id: string): Promise<void>;
-  dismissAllInputs(): Promise<void>;
+  dismissAllInputs(insightIds?: string[]): Promise<void>;
   restoreInput(id: string): Promise<void>;
   restoreTask(id: string): Promise<void>;
   setShortcut(accelerator: string): Promise<void>;

@@ -166,7 +166,7 @@ async function main() {
   ipcMain.handle('ada:dismiss-input', (event, id: string) => { guard(event); return conversation.dismissInput(id); });
   ipcMain.handle('ada:dismiss-task', (event, id: string) => { guard(event); return conversation.dismissTask(id); });
   ipcMain.handle('ada:restore-task', (event, id: string) => { guard(event); return conversation.restoreTask(id); });
-  ipcMain.handle('ada:dismiss-all-inputs', event => { guard(event); return conversation.dismissAllInputs(); });
+  ipcMain.handle('ada:dismiss-all-inputs', (event, insightIds?: string[]) => { guard(event); return conversation.dismissAllInputs(insightIds); });
   ipcMain.handle('ada:restore-input', (event, id: string) => { guard(event); return conversation.restoreInput(id); });
   ipcMain.handle('ada:retry', event => { guard(event); conversation.retry(); });
   ipcMain.handle('ada:hide', async event => { guard(event); await hide(); });
