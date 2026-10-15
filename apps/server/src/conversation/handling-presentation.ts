@@ -5,6 +5,7 @@ export function publicHandling(value: Handling): Handling {
   return {
     commandId: value.commandId, revision: value.revision, status: value.status,
     consequences: value.consequences, taskIds: value.taskIds,
+    ...(value.deliveries ? { deliveries: value.deliveries } : {}),
     ...(value.taskReplies !== undefined ? { taskReplies: value.taskReplies } : {}),
     ...(value.knowledgeIds !== undefined ? { knowledgeIds: value.knowledgeIds } : {}),
     ...(value.error !== undefined ? { error: value.error } : {}),

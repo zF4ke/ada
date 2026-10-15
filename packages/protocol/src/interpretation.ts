@@ -17,6 +17,7 @@ export type Consequence = Evidence & (
   { kind: 'resolve'; taskId: string; sourceCommandId: string; resolution: 'applied' | 'withdrawn' }
 );
 export type Handling = {
+  deliveries?: { sequence: number; at: string }[];
   commandId: string; revision: number; status: 'pending' | 'interpreting' | 'handled' | 'needs_input' | 'failed';
   taskReplies?: { ordinal: number; taskId: string }[];
   consequences: Consequence[]; taskIds: string[]; knowledgeIds?: string[]; error?: string; deleted?: true; retryAt?: string; stopped?: true;

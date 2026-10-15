@@ -67,6 +67,8 @@ export class InterpretationStore {
     const prior = this.get(commandId);
     if (!prior) throw new CommandError('conflict', 'Unknown interpretation.');
     const next = { ...prior, ...patch, revision: prior.revision + 1 };
+    const delivery = { sequence: (this.db.prepare('SELECT coalesce(max(sequence),0)+1 AS sequence FROM client_event').get() as { sequence: number }).sequence, at: new Date().toISOString() };
+    next.deliveries = next.consequences.map((item, index) => JSON.stringify(item) === JSON.stringify(prior.consequences[index]) && prior.deliveries?.[index] ? prior.deliveries[index]! : delivery);
     if (next.error === undefined) delete next.error;
     if (next.retryAt === undefined) delete next.retryAt;
     this.db.prepare('UPDATE input_handling SET revision=?,status=?,value=? WHERE command_id=?').run(next.revision, next.status, JSON.stringify(next), commandId);

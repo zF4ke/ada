@@ -3,7 +3,7 @@ import type { Task, WorkSnapshot } from '../../../../packages/protocol/src/work.
 import { taskClock } from './task-clock.ts';
 export { taskActiveTime } from './task-clock.ts';
 
-const continuationFields = ['ownerQuestion', 'ownerQuestionId', 'ownerQuestionMode', 'ownerQuestionOptions', 'browserOwner'] as const;
+const continuationFields = ['ownerQuestion', 'ownerQuestionId', 'ownerQuestionMode', 'ownerQuestionOptions', 'browserOwner', 'answerDelivery'] as const;
 const object = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 /** Public task state excludes model messages, proposals, and private working context. */
 export function presentTask(task: Task): Task {
