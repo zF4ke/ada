@@ -1,5 +1,10 @@
 .ada-response { padding: var(--space-4) var(--space-6) var(--space-6); border-top: 1px solid var(--border-divider); background: var(--surface-ada-message); animation: arrive var(--motion-enter) var(--ease-enter) both; }
 .response-author { color: var(--text-muted); font-size: var(--text-meta-size); }
+.memory-insight-heading { position: relative; display: flex; align-items: center; min-height: calc(var(--text-meta-size) * var(--line-body)); }
+.dreaming-label { display: inline-flex; align-items: center; padding: 0 6px; border: 1px solid var(--border-dreaming); border-radius: 5px; background: var(--surface-dreaming); color: var(--text-dreaming); font-size: var(--text-meta-size); font-weight: 500; line-height: 1.5; }
+.memory-insight-heading .message-actions { position: absolute; top: 50%; right: -2px; max-width: calc(100% - 88px); padding: 2px; overflow-x: auto; scrollbar-width: none; background: var(--surface-ada-message); transform: translate(4px, -50%); pointer-events: none; }
+.memory-insight:is(:hover, :focus-within) .message-actions { opacity: 1; transform: translateY(-50%); pointer-events: auto; }
+@media (hover: none) { .memory-insight-heading .message-actions { opacity: 1; transform: translateY(-50%); pointer-events: auto; } }
 .ada-response p { margin: var(--space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-body-size); line-height: var(--line-body); color: var(--text-body); }
 .task-start-response { display: flex; align-items: flex-start; gap: 10px; padding: var(--space-3) var(--space-6); border-top: 1px solid var(--border-divider); color: var(--text-body); font-size: var(--text-status-size); line-height: 1.5; }
 .task-start-response > .ui-icon { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--text-success); }

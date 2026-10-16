@@ -2,7 +2,7 @@ import { AnimatePresence } from 'motion/react';
 import { DismissibleItem } from './design-system/dismissible-item.tsx';
 import { useEffect, useRef, useState } from 'react';
 import type { MemoryInsightPage } from '../../../../packages/protocol/src/memory-insights.ts';
-import { Icon, IconButton, InlineNotice } from './design-system/components.tsx';
+import { IconButton, InlineNotice } from './design-system/components.tsx';
 
 export function useMemoryInsights(ready: boolean, connectionEpoch: number) {
   const [page, setPage] = useState<MemoryInsightPage>({ items: [], nextCursor: null }), [after, setAfter] = useState(0);
@@ -47,11 +47,11 @@ export function MemoryInsights({ insights, onInspect }: { insights: ReturnType<t
   const { page, after, setAfter, error, dismissing, dismiss } = insights;
   return <>
     <AnimatePresence initial={false}>{page.items.map(insight => <DismissibleItem className="ada-response memory-insight" key={insight.id} data-insight-id={insight.id}>
-      <span className="response-author">Ada</span><p>{insight.text}</p>
+      <div className="memory-insight-heading"><span className="response-author dreaming-label">Dreaming</span>
       <div className="message-actions">
-        {insight.evidence.map((reference, index) => <button className="text-button" key={reference.recordId} onClick={() => onInspect(reference)}><Icon name="document" />{insight.evidence.length === 1 ? 'Evidence' : `Evidence ${index + 1}`}</button>)}
+        {insight.evidence.map((reference, index) => <IconButton icon="document" key={reference.recordId} label={insight.evidence.length === 1 ? 'Evidence' : `Evidence ${index + 1}`} onClick={() => onInspect(reference)} />)}
         <IconButton icon="archive" label="Dismiss insight" disabled={dismissing} onClick={() => void dismiss([insight.id])} />
-      </div>
+      </div></div><p>{insight.text}</p>
     </DismissibleItem>)}</AnimatePresence>
     {(after > 0 || page.nextCursor !== null) && <li className="history-actions">
       {after > 0 && <button className="text-button" onClick={() => setAfter(0)}>First insights</button>}

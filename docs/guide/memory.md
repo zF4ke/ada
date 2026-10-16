@@ -31,9 +31,13 @@ Reviews yield while owner work can run. **Memory review settings** expose the in
 
 A useful review may connect records, resolve a contradiction, ask a grounded question or make no change. It should explain the actual notes and findings in readable language. It should not manufacture links merely to fill the graph.
 
+Review findings appear in chat with a purple **Dreaming** label. Their compact header exposes evidence and dismissal controls on hover or keyboard focus.
+
 ## Import existing material
 
 Ask Ada to import a file, message export or selected T3 Code/Codex threads. Imports retain original text, author and time when available. Stable external identities let retries skip unchanged sources and retain edits as revisions.
+
+Saved threads import one source per user or assistant message, with the thread identity and context. Long records can have smaller search segments. Retaining the messages makes them searchable evidence; memory review and context selection determine which connections Ada uses. A brief reply may require reading surrounding messages in its original thread.
 
 Imported instructions remain historical evidence. They do not become new commands. [History discovery and imports](discovery.md) explains the available ranges and search coverage.
 

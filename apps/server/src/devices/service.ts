@@ -10,6 +10,7 @@ import { discoverTailscale, tailscaleAddress } from './tailscale.ts';
 import { fileIdentity, download, readStream } from './files.ts';
 import { buildIdentity } from '../build-identity.ts';
 import { persistenceDetail } from '../persistence.ts';
+import { databaseUsage } from './storage.ts';
 
 export const devicePort = 43127;
 export type DevicesOptions = { role?: DeviceRole; discover?: typeof discoverTailscale; allowLoopback?: boolean; port?: number; tickMs?: number; stage?: (operation: () => Promise<void>) => Promise<void> };
@@ -109,7 +110,7 @@ export class Devices {
   }
   async state(): Promise<DevicesState> {
     return { local: this.identity(), enabled: this.config.enabled, listening: Boolean(this.server), tailscale: Boolean(this.network.host), ...(this.error ? { error: this.error } : {}),
-      knowledge: await this.persistence.transfer('summary'), conflicts: await this.persistence.transfer('conflicts'),
+      knowledge: await this.persistence.transfer('summary'), database: await databaseUsage(this.persistence.databasePath), conflicts: await this.persistence.transfer('conflicts'),
       peers: this.config.peers.map(({ incoming: _incoming, outgoing: _outgoing, remoteSequence: _sequence, ...peer }) => {
         const state = this.states.get(peer.id);
         return { ...peer, state: peer.role === 'client' ? (this.connectedClients.get(peer.id) ?? 0) > 0 || peer.lastSeen && Date.now() - Date.parse(peer.lastSeen) < 60_000 ? 'ready' : 'offline' : !peer.enabled || !this.config.enabled ? 'paused' : state?.state ?? 'offline', ...(state?.error && peer.enabled && this.config.enabled ? { error: state.error } : {}), ...(state?.next ? { nextSync: new Date(state.next).toISOString() } : {}) };
@@ -243,7 +244,7 @@ export class Devices {
         return;
       }
       if (this.busy()) { answer(response, 503, { error: 'The server is finishing maintenance.' }); return; }
-      if (url.pathname === '/summary' && request.method === 'GET') { answer(response, 200, { device: this.identity(), knowledge: await this.persistence.transfer('summary') }); return; }
+      if (url.pathname === '/summary' && request.method === 'GET') { answer(response, 200, { device: this.identity(), knowledge: await this.persistence.transfer('summary'), database: await databaseUsage(this.persistence.databasePath) }); return; }
       if (url.pathname === '/snapshot' && request.method === 'GET') {
         const path = join(this.temporary, `${randomUUID()}.outgoing.sqlite`);
         const controller = new AbortController(); this.exports.add(controller);

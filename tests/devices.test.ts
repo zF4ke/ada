@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile, stat } from 'node:fs/promises';
 import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -8,6 +8,21 @@ import { Persistence } from '../apps/server/src/persistence.ts';
 import { Devices } from '../apps/server/src/devices/service.ts';
 import { KnowledgeAssets } from '../apps/server/src/knowledge/assets.ts';
 import { startServer } from '../apps/server/src/http.ts';
+import { databaseUsage } from '../apps/server/src/devices/storage.ts';
+
+test('database usage distinguishes an unavailable file from absent optional journals', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada database size ')), path = join(directory, 'size.sqlite');
+  try {
+    assert.equal(await databaseUsage(path), null);
+    await writeFile(path, Buffer.alloc(4096));
+    assert.deepEqual(await databaseUsage(path), { mainBytes: 4096, walBytes: 0, sharedMemoryBytes: 0, totalBytes: 4096 });
+    await writeFile(path + '-wal', Buffer.alloc(8192)); await writeFile(path + '-shm', Buffer.alloc(128));
+    assert.deepEqual(await databaseUsage(path), { mainBytes: 4096, walBytes: 8192, sharedMemoryBytes: 128, totalBytes: 12416 });
+  } finally {
+    assert.equal(dirname(resolve(directory)), resolve(tmpdir()));
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test('refresh discovers changed device state without starting knowledge transfers', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada device refresh '));
@@ -20,6 +35,13 @@ test('refresh discovers changed device state without starting knowledge transfer
   try {
     await devices.initialize(); busy = false;
     const initial = await devices.state(); assert.equal(initial.discovered[0]?.online, false);
+    const databaseFiles = await Promise.all(['ada.sqlite', 'ada.sqlite-wal', 'ada.sqlite-shm'].map(name => stat(join(directory, name)).then(value => value.size, error => { if (error.code === 'ENOENT') return 0; throw error; })));
+    assert.equal(initial.database?.totalBytes, databaseFiles.reduce((sum, bytes) => sum + bytes, 0), 'The displayed database includes its active journal and shared-memory files.');
+    assert.ok(initial.database!.totalBytes > initial.knowledge.assetBytes, 'Attachment bytes are not the full database size.');
+    await persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Retained text without an attachment. '.repeat(6000) } });
+    const grown = await devices.state();
+    assert.ok(grown.database!.totalBytes > initial.database!.totalBytes, 'Database usage reflects growth from retained text and its WAL.');
+    assert.equal(grown.knowledge.assetBytes, 0);
     const refreshed = await devices.command({ action: 'refresh' }); assert.ok('local' in refreshed);
     assert.equal(refreshed.local.name, 'PC 2'); assert.equal(refreshed.discovered[0]?.online, true);
     assert.equal(refreshed.peers[0]?.state, 'offline'); assert.equal(refreshed.peers[0]?.lastSynced, undefined);

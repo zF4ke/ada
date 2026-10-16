@@ -52,6 +52,8 @@ try {
   await page.reload();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.waitForFunction(() => document.querySelector('.device-stats strong')?.textContent.replace(/\D/g, '') === '1284');
+  assert.equal(await page.locator('.device-database-size strong').textContent(), '1.3 GB');
+  assert.equal(await page.locator('.device-database-size span').textContent(), 'Database');
   await page.waitForTimeout(300);
   assert.equal(await page.locator('.device-address').first().textContent(), 'Client and server100.64.0.10');
   assert.equal(await page.locator('.manager-main').evaluate(element => element.scrollHeight > element.clientHeight + 1), false, 'The populated network fits the initial window.');

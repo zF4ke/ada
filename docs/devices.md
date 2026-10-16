@@ -2,6 +2,8 @@
 
 Use independent servers when both PCs should work offline. Use a client-only installation when one PC should use another server's knowledge and tasks.
 
+The **Database** total includes the SQLite file and its current write-ahead log and shared-memory file. It excludes attachments, checkpoints and workspaces. The knowledge view reports attachment storage separately. An unavailable measurement is shown as unavailable, rather than zero.
+
 ## Connect two PCs
 
 1. Install Ada on both PCs. Enable Server on each PC that needs its own retained knowledge.

@@ -2,7 +2,7 @@ import { readFile, writeFile, rename, rm, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID, randomBytes } from 'node:crypto';
 import type { Connection } from '../../../packages/protocol/src/index.ts';
-import type { DeviceIdentity, DevicesCommand, DevicesState, KnowledgeCounts } from '../../../packages/protocol/src/devices.ts';
+import type { DatabaseUsage, DeviceIdentity, DevicesCommand, DevicesState, KnowledgeCounts } from '../../../packages/protocol/src/devices.ts';
 import { decodeInvitation } from '../../server/src/devices/service.ts';
 import { discoverTailscale, tailscaleAddress } from '../../server/src/devices/tailscale.ts';
 import { buildIdentity } from '../../server/src/build-identity.ts';
@@ -35,14 +35,14 @@ export class RemoteConnection {
   }
   async state(): Promise<DevicesState> {
     const [profile, network] = await Promise.all([this.profile(), discoverTailscale()]);
-    let knowledge = emptyKnowledge, online = false;
+    let knowledge = emptyKnowledge, online = false, database: DatabaseUsage | null = null;
     if (profile.server && profile.enabled) {
       try {
         const response = await fetch(`http://${profile.server.host}:${profile.server.port}/summary`, { headers: { Authorization: `Bearer ${profile.token}` }, signal: AbortSignal.timeout(2500), redirect: 'error' });
-        if (response.ok) { const value = await response.json() as { device: DeviceIdentity; knowledge: KnowledgeCounts }; if (value.device.id !== profile.server.id) throw new Error('A different server answered.'); knowledge = value.knowledge; online = true; }
+        if (response.ok) { const value = await response.json() as { device: DeviceIdentity; knowledge: KnowledgeCounts; database?: DatabaseUsage | null }; if (value.device.id !== profile.server.id) throw new Error('A different server answered.'); knowledge = value.knowledge; database = value.database ?? null; online = true; }
       } catch { /* Keep the remembered server visible while it is offline. */ }
     }
-    return { local: { id: profile.id, name: network.name, host: network.host ?? '', port: 0, role: 'client', version: buildIdentity.version }, enabled: profile.enabled, listening: online, tailscale: Boolean(network.host), knowledge, conflicts: [],
+    return { local: { id: profile.id, name: network.name, host: network.host ?? '', port: 0, role: 'client', version: buildIdentity.version }, enabled: profile.enabled, listening: online, tailscale: Boolean(network.host), knowledge, database, conflicts: [],
       peers: profile.server ? [{ ...profile.server, enabled: profile.enabled, intervalSeconds: 60, state: online ? 'ready' : profile.enabled ? 'offline' : 'paused', knowledge, ...(online ? { lastSeen: new Date().toISOString() } : {}) }] : [], discovered: network.devices.filter(device => device.host !== profile.server?.host) };
   }
   async command(command: DevicesCommand) {

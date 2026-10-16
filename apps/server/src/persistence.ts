@@ -30,7 +30,9 @@ export class Persistence {
   private readonly pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
   readonly ready: Promise<RuntimeInfo>;
   readonly dataDirectory: string;
+  readonly databasePath: string;
   constructor(path: string) {
+    this.databasePath = resolve(path);
     this.dataDirectory = dirname(resolve(path));
     this.ready = new Promise((resolve, reject) => this.pending.set(0, { resolve: value => resolve(value as RuntimeInfo), reject }));
     this.worker = new Worker(join(__dirname, 'worker.cjs'), { workerData: { path } });

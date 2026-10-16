@@ -119,7 +119,7 @@ const server = createServer((request, response) => {
   response.setHeader('Content-Type', 'application/json');
   if (path === '/v1/health') response.end(JSON.stringify({ version: 1, instanceId }));
   else if (path === '/v1/devices') response.end(JSON.stringify({ local: { id: instanceId, name: 'Fixture desktop', host: '127.0.0.1', port: server.address().port, role: 'client-server', version: 'fixture' },
-    enabled: false, listening: false, tailscale: false, knowledge: { records: 8, revisions: 12, assets: 1, assetBytes: 7, sequence: conversation.sequence }, peers: [], discovered: [], conflicts: [] }));
+    enabled: false, listening: false, tailscale: false, knowledge: { records: 8, revisions: 12, assets: 1, assetBytes: 7, sequence: conversation.sequence }, database: { mainBytes: 1073741824, walBytes: 268435456, sharedMemoryBytes: 32768, totalBytes: 1342210048 }, peers: [], discovered: [], conflicts: [] }));
   else if (process.argv.includes('--ui-polish') && ['/v1/schedules', '/v1/schedules/reminders'].includes(path)) response.end(JSON.stringify({ items: [], nextCursor: null, reminders: [], nextReminderCursor: null }));
   else if (path === '/v1/conversation/context') response.end(JSON.stringify({ model: modelState.configuration.selected, contextTokens: 32000, outputReserve: 4096, inputBudget: 24000,
     request: { id: 'fixture-context', commandId: noteId, status: 'finished', inputTokens: 900, counting: 'reported', historySources: 1, followUpSources: 0, omitted: false } }));
@@ -340,7 +340,20 @@ try {
   page.on("pageerror", error => console.error("Renderer error", error));
   await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
   await page.locator('.model-trigger').waitFor();
-  if (process.argv.includes('--dismiss-motion')) {
+  if (process.argv.includes('--database-size')) {
+    await rail.getByRole('button', { name: 'Devices', exact: true }).click();
+    await page.locator('.device-database-size').waitFor();
+    await mkdir('artifacts/devices', { recursive: true });
+    for (const width of [460, 760]) {
+      await desktop.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(width, 620), width);
+      await waitForStableViewport(page);
+      assert.equal(await page.locator('.device-database-size strong').textContent(), '1.3 GB');
+      assert.equal(await page.locator('.device-database-size span').textContent(), 'Database');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.screenshot({ path: `artifacts/devices/database-${width}.png` });
+    }
+    console.log('Compact Devices shows database plus journals, separately from attachment bytes, at narrow and normal widths.');
+  } else if (process.argv.includes('--dismiss-motion')) {
     await verifyDismissMotion({ desktop, page });
   } else if (process.argv.includes('--conversation-controls')) {
     await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(460, 620));

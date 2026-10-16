@@ -1,12 +1,13 @@
 export type DeviceRole = 'client-server' | 'server' | 'client';
 export type DeviceIdentity = { id: string; name: string; host: string; port: number; role: DeviceRole; version: string };
 export type KnowledgeCounts = { records: number; revisions: number; assets: number; assetBytes: number; sequence: number };
+export type DatabaseUsage = { mainBytes: number; walBytes: number; sharedMemoryBytes: number; totalBytes: number };
 export type SyncPeer = DeviceIdentity & { enabled: boolean; intervalSeconds: number; state: 'offline' | 'ready' | 'syncing' | 'paused' | 'error';
   lastSeen?: string; lastSynced?: string; nextSync?: string; error?: string; knowledge?: KnowledgeCounts; received?: number };
 export type DiscoveredDevice = { name: string; host: string; online: boolean; os: string };
 export type SyncConflict = { recordId: string; label: string; revisions: { revisionId: string; label: string; recordedAt: string }[] };
 export type DevicesState = { local: DeviceIdentity; enabled: boolean; listening: boolean; error?: string; tailscale: boolean;
-  knowledge: KnowledgeCounts; peers: SyncPeer[]; discovered: DiscoveredDevice[]; conflicts: SyncConflict[] };
+  knowledge: KnowledgeCounts; database: DatabaseUsage | null; peers: SyncPeer[]; discovered: DiscoveredDevice[]; conflicts: SyncConflict[] };
 export type DevicesCommand = { action: 'refresh' } | { action: 'enable'; enabled: boolean } | { action: 'invite' } | { action: 'pair'; code: string } |
   { action: 'configure'; id: string; enabled: boolean; intervalSeconds: number } | { action: 'sync'; id?: string; ids?: string[] } |
   { action: 'remove'; id: string } | { action: 'resolve'; recordId: string; revisionId: string };
