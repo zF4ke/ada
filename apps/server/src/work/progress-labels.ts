@@ -7,7 +7,7 @@ const milestones: Record<string, string> = {
   write_file: 'Edited a file', edit_file: 'Edited a file', apply_patch: 'Patched files',
   run_shell: 'Ran a command', exec_command: 'Ran a command', write_stdin: 'Checked command output',
   javascript: 'Evaluated JavaScript', javascript_poll: 'Checked JavaScript output', javascript_reset: 'Closed the JavaScript session',
-  screen_observe: 'Inspected the shared screen', inspect_image: 'Inspected an image',
+  screen_observe: 'Inspected the shared screen', inspect_image: 'Inspected an image', launch_application: 'Opened an application',
 };
 const activities: Record<string, string> = {
   image_generate: 'Generating an image', image_edit: 'Editing an image', transcribe_audio: 'Transcribing audio', synthesize_speech: 'Creating generated speech',
@@ -19,7 +19,7 @@ const activities: Record<string, string> = {
   run_shell: 'Running a command', exec_command: 'Running a command', write_stdin: 'Checking command output',
   javascript: 'Evaluating JavaScript', javascript_poll: 'Waiting for JavaScript output', javascript_reset: 'Closing the JavaScript session',
   read_file: 'Reading a file', list_files: 'Listing files', search_files: 'Searching files', inspect_file: 'Inspecting a file',
-  screen_observe: 'Inspecting the shared screen', inspect_image: 'Inspecting an image',
+  screen_observe: 'Inspecting the shared screen', inspect_image: 'Inspecting an image', launch_application: 'Opening an application',
 };
 
 /** Labels depend only on admitted adapter identity, never command arguments or credentials. */

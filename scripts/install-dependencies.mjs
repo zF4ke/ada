@@ -33,7 +33,7 @@ async function installedPackages(repository) {
 
 export async function dependencyIdentity(repository) {
   const source = createHash('sha256');
-  for (const path of ['package-lock.json', 'package.json', 'apps/desktop/package.json', 'apps/server/package.json', 'packages/protocol/package.json']) {
+  for (const path of ['package-lock.json', 'package.json', 'apps/desktop/package.json', 'apps/server/package.json', 'packages/protocol/package.json', 'packages/security/package.json']) {
     source.update(path).update('\0').update(await readFile(join(repository, path)));
   }
   source.update(await readFile(fileURLToPath(import.meta.url)));
@@ -49,9 +49,11 @@ export async function validateDependencies(repository) {
   };
   for (const name of ['better-sqlite3', 'sqlite-vec', '@napi-rs/canvas', 'esbuild', 'electron']) await local(name);
   const sqlitePath = join(root, 'better-sqlite3'), sqliteMetadata = JSON.parse(await readFile(join(sqlitePath, 'package.json'), 'utf8'));
+  assert.equal(sqliteMetadata.name, 'better-sqlite3-multiple-ciphers', 'Install the locked encrypted SQLite binding.');
   const prebuild = join(sqlitePath, 'prebuilds', `${process.platform}-${process.arch}.node`);
   if (sqliteMetadata.version === '13.0.3') assert.ok(await exists(prebuild), 'The locked better-sqlite3 package is missing its official platform prebuild.');
   const Database = require('better-sqlite3'), database = new Database(':memory:');
+  assert.equal(typeof Database.prototype.key, 'function', 'The SQLite binding has no encryption support.');
   let sqlite, vector;
   try {
     assert.equal(database.prepare('SELECT 19 + 23 AS result').get().result, 42);
@@ -84,7 +86,7 @@ export async function dependencyLifecyclePlan(repository) {
   const rebuild = new Set();
   for (const { folder, metadata } of await installedPackages(repository)) {
     const scripts = metadata.scripts ?? {};
-    if (metadata.name === 'better-sqlite3' && metadata.version === '13.0.3' && !lifecycle.some(name => typeof scripts[name] === 'string')) {
+    if (metadata.name === 'better-sqlite3-multiple-ciphers' && metadata.version === '13.0.3' && !lifecycle.some(name => typeof scripts[name] === 'string')) {
       assert.ok(await exists(join(folder, 'prebuilds', `${process.platform}-${process.arch}.node`)), 'The locked SQLite package is missing its official prebuild.');
       continue;
     }

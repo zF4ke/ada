@@ -1,16 +1,17 @@
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, writeFile, rename, rm, readdir } from 'node:fs/promises';
+import { mkdir, rm, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { Persistence } from '../persistence.ts';
 import type { DeviceIdentity, DevicesState, DevicesCommand, SyncPeer, KnowledgeCounts, DeviceRole } from '../../../../packages/protocol/src/devices.ts';
 import { KnowledgeAssets } from '../knowledge/assets.ts';
 import { discoverTailscale, tailscaleAddress } from './tailscale.ts';
-import { fileIdentity, download, readStream } from './files.ts';
+import { fileIdentity, download, readStream, storedStream } from './files.ts';
 import { buildIdentity } from '../build-identity.ts';
 import { persistenceDetail } from '../persistence.ts';
 import { databaseUsage } from './storage.ts';
+import { loadProtectedJson, saveProtectedJson } from '../security/protected-json.ts';
 
 export const devicePort = 43127;
 export type DevicesOptions = { role?: DeviceRole; discover?: typeof discoverTailscale; allowLoopback?: boolean; port?: number; tickMs?: number; stage?: (operation: () => Promise<void>) => Promise<void> };
@@ -55,7 +56,7 @@ export class Devices {
   private error?: string;
   private readonly temporary: string;
   constructor(private readonly directory: string, private readonly persistence: Persistence,
-    private readonly merge: (path: string, signal?: AbortSignal) => Promise<{ added: number; conflicts: number }>,
+    private readonly merge: (path: string, signal?: AbortSignal, secret?: string) => Promise<{ added: number; conflicts: number }>,
     private readonly proxy: (request: IncomingMessage, response: ServerResponse) => Promise<void>,
     private readonly busy: () => boolean,
     private readonly options: DevicesOptions = {}) {
@@ -65,19 +66,22 @@ export class Devices {
   private identity(): DeviceIdentity { return { id: this.config.id, name: this.network.name, host: this.address || this.network.host || '', port: this.config.port,
     role: this.options.role ?? 'client-server', version: buildIdentity.version }; }
   private async save() {
-    const bytes = JSON.stringify(this.config);
+    const value = structuredClone(this.config);
     const operation = this.configWrites.then(async () => {
-      const path = join(this.directory, 'devices.json'), temp = `${path}.${randomUUID()}.staging`;
-      try { await writeFile(temp, bytes, { mode: 0o600 }); await rename(temp, path); } finally { await rm(temp, { force: true }); }
+      await saveProtectedJson(join(this.directory, 'devices.json'), value);
     });
     this.configWrites = operation.catch(() => {}); await operation;
   }
   async initialize() {
     await mkdir(this.temporary, { recursive: true });
     for (const entry of await readdir(this.temporary, { withFileTypes: true })) if (entry.isFile() && /^[a-f0-9-]{36}\.(?:(?:incoming|outgoing)\.sqlite|asset)$/.test(entry.name)) await rm(join(this.temporary, entry.name), { force: true });
-    try { this.config = JSON.parse(await readFile(join(this.directory, 'devices.json'), 'utf8')) as Configuration; }
+    const validate = (input: unknown) => {
+      const value = input as Configuration;
+      if (!value || value.version !== 1 || !/^[a-f0-9-]{36}$/.test(value.id) || typeof value.enabled !== 'boolean' || !Number.isInteger(value.port) || value.port < 0 || value.port > 65535 || !Array.isArray(value.peers) || value.peers.some(peer => !identityValid(peer) || !this.validHost(peer.host) || !/^[a-f0-9]{64}$/.test(peer.incoming) || !/^[a-f0-9]{64}$/.test(peer.outgoing))) throw new Error('Ada device configuration is invalid.');
+      return value;
+    };
+    try { this.config = await loadProtectedJson(join(this.directory, 'devices.json'), validate); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; this.config = { version: 1, id: randomUUID(), enabled: true, port: this.options.port ?? devicePort, peers: [] }; await this.save(); }
-    if (this.config.version !== 1 || !/^[a-f0-9-]{36}$/.test(this.config.id) || !Array.isArray(this.config.peers) || this.config.peers.some(peer => !identityValid(peer) || !this.validHost(peer.host) || !/^[a-f0-9]{64}$/.test(peer.incoming) || !/^[a-f0-9]{64}$/.test(peer.outgoing))) throw new Error('Ada device configuration is invalid.');
     await this.tick();
     this.timer = setInterval(() => { void this.tick(); }, this.options.tickMs ?? 10_000); this.timer.unref();
   }
@@ -187,10 +191,11 @@ export class Devices {
     this.incomingPaths.set(peer.id, path);
     try {
       const snapshot = await request('/snapshot');
+      if (snapshot.headers.get('x-ada-encryption') !== 'peer-v1') throw new Error('Update both Ada servers before syncing encrypted knowledge.');
       const sequence = Number(snapshot.headers.get('x-ada-sequence')), expected = snapshot.headers.get('x-ada-hash') ?? '';
       if (!Number.isSafeInteger(sequence) || !/^[a-f0-9]{64}$/.test(expected)) throw new Error('The knowledge transfer has no verified identity.');
       await download(snapshot, path, 256 * 1024 * 1024, signal, expected);
-      const plan = await this.persistence.transfer('inspectSnapshot', path);
+      const plan = await this.persistence.transfer('inspectSnapshot', path, peer.outgoing);
       const assets = new KnowledgeAssets(this.directory, this.persistence);
       for (const file of plan.assets) {
         let present = false;
@@ -198,11 +203,11 @@ export class Devices {
         if (!present) {
           const temporary = join(this.temporary, `${randomUUID()}.asset`);
           try {
-            const received = await download(await request(`/asset?hash=${file.hash}`), temporary, file.bytes, signal, file.hash);
+            const received = await download(await request(`/asset?hash=${file.hash}`), temporary, file.bytes, signal, file.hash, true);
             if (received !== file.bytes) throw new Error('The attached file was truncated.');
             const stage = async () => {
               signal.throwIfAborted();
-              if (!(await this.persistence.transfer('inspectSnapshot', path)).assets.some(current => current.hash === file.hash)) return;
+              if (!(await this.persistence.transfer('inspectSnapshot', path, peer.outgoing)).assets.some(current => current.hash === file.hash)) return;
               signal.throwIfAborted();
               const staged = file.bytes ? await assets.stageFile(temporary, signal) : await assets.stage(Buffer.alloc(0));
               if (staged.hash !== file.hash || staged.bytes !== file.bytes) throw new Error('The attached file failed verification.');
@@ -213,7 +218,7 @@ export class Devices {
       }
       signal.throwIfAborted();
       if (!this.config.peers.includes(peer) || !this.config.enabled || !force && !peer.enabled) return;
-      const result = await this.merge(path, signal); peer.received = (peer.received ?? 0) + result.added; peer.remoteSequence = sequence;
+      const result = await this.merge(path, signal, peer.outgoing); peer.received = (peer.received ?? 0) + result.added; peer.remoteSequence = sequence;
       peer.lastSynced = new Date().toISOString(); await this.save();
     } finally { this.incomingPaths.delete(peer.id); await rm(path, { force: true }); }
   }
@@ -250,8 +255,8 @@ export class Devices {
         const controller = new AbortController(); this.exports.add(controller);
         const signal = AbortSignal.any([this.lifetime.signal, controller.signal]);
         try {
-          const summary = await this.persistence.transfer('writeSnapshot', path), file = await fileIdentity(path, signal);
-          response.writeHead(200, { 'Content-Type': 'application/vnd.ada.knowledge', 'Content-Length': file.bytes, 'X-Ada-Hash': file.hash, 'X-Ada-Sequence': summary.sequence, 'Cache-Control': 'no-store' });
+          const summary = await this.persistence.transfer('writeSnapshot', path, peer.incoming), file = await fileIdentity(path, signal);
+          response.writeHead(200, { 'Content-Type': 'application/vnd.ada.knowledge', 'Content-Length': file.bytes, 'X-Ada-Hash': file.hash, 'X-Ada-Sequence': summary.sequence, 'X-Ada-Encryption': 'peer-v1', 'Cache-Control': 'no-store' });
           await pipeline(readStream(path), response, { signal });
         } finally { await rm(path, { force: true }); this.exports.delete(controller); }
         return;
@@ -262,10 +267,9 @@ export class Devices {
         try {
         const file = await this.persistence.transfer('asset', url.searchParams.get('hash') ?? '');
         if (!file) { answer(response, 404, { error: 'This file is unavailable.' }); return; }
-        const verified = await fileIdentity(file.path, signal);
-        if (verified.hash !== url.searchParams.get('hash') || verified.bytes !== file.bytes) throw new Error('The attached file failed verification.');
+        const input = await new KnowledgeAssets(this.directory, this.persistence).openVerified(url.searchParams.get('hash')!, file.bytes, signal);
         response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': file.bytes, 'Cache-Control': 'no-store' });
-        await pipeline(readStream(file.path), response, { signal }); return;
+        await pipeline(storedStream(input, signal), response, { signal }); return;
         } finally { this.exports.delete(controller); }
       }
       answer(response, 404, { error: 'Unknown device request.' });

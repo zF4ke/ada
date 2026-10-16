@@ -9,16 +9,33 @@ import * as vector from 'sqlite-vec';
 import { SchemaMigrations, parseSchemaMigration } from '../apps/server/src/self-change/schema-migrations.ts';
 import { ConversationStore } from '../apps/server/src/store.ts';
 import { currentStorageSchema } from '../packages/protocol/src/storage-schema.ts';
+import { createDataKey, forgetDataKey } from '../packages/security/src/data-key.ts';
+import { openDatabase, ordinaryDatabase } from '../apps/server/src/security/database.ts';
 
 const additive = { version: 1, from: currentStorageSchema, to: currentStorageSchema + 1, forward: ['ALTER TABLE input_command ADD COLUMN migration_note TEXT'], reverse: ['ALTER TABLE input_command DROP COLUMN migration_note'] };
-async function fixture() {
+async function fixture(encrypted = false) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada schema fixture ')), path = join(directory, 'ada.sqlite');
+  if (encrypted) { const key = await createDataKey(directory); key.fill(0); }
   const store = new ConversationStore(path);
   store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Keep this source and its original wording.' } });
   store.close();
-  return { path, async close() { await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } };
+  return { path, async close() { forgetDataKey(directory); await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } };
 }
 const migrations = (plan: unknown = additive) => new SchemaMigrations(plan, db => vector.load(db));
+
+test('encrypted schema evaluation and reversal preserve canonical evidence without a plaintext temporary copy', { skip: process.platform !== 'win32' }, async () => {
+  const f = await fixture(true);
+  try {
+    const runner = migrations();
+    await runner.evaluate(f.path, 'forward'); await runner.apply(f.path, 'forward', randomUUID());
+    await runner.evaluate(f.path, 'reverse'); await runner.apply(f.path, 'reverse', randomUUID());
+    assert.equal(ordinaryDatabase(f.path), false);
+    assert.equal((await readFile(f.path)).includes(Buffer.from('Keep this source and its original wording.')), false);
+    const db = openDatabase(f.path, { readonly: true });
+    try { assert.equal(db.pragma('user_version', { simple: true }), currentStorageSchema); assert.equal(db.prepare('SELECT count(*) n FROM knowledge_record').get() && (db.prepare('SELECT count(*) n FROM knowledge_record').get() as { n: number }).n, 1); }
+    finally { db.close(); }
+  } finally { await f.close(); }
+});
 
 test('packaged memory indexes upgrade schema 20 reversibly and retain canonical evidence', async () => {
   const f = await fixture();

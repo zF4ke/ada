@@ -52,6 +52,7 @@ import { McpRuntime } from '../mcp/runtime.ts';
 import { mcpTools, mcpToolNames } from '../mcp/tools.ts';
 import { launchExternalProjectTool } from '../toolkit/external-project-tools.ts';
 import { launchExternalProject } from '../toolkit/external-project-launch.ts';
+import { applicationRequest, launchApplication, launchApplicationTool } from './applications.ts';
 import { MediaConfiguration } from '../media/configuration.ts';
 import { MediaService } from '../media/service.ts';
 import { mediaTools, mediaToolNames } from '../media/tools.ts';
@@ -64,7 +65,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 const text = { type: 'string' };
 const reference = { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' }, bytes: { type: 'integer', minimum: 0 } }, required: ['path', 'hash', 'bytes'], additionalProperties: false };
 export const workTools = [
-  ...mcpTools, ...mediaTools, launchExternalProjectTool,
+  ...mcpTools, ...mediaTools, launchExternalProjectTool, launchApplicationTool,
   ...diagnosticTools,
   ...javascriptTools,
   threadImportTool,
@@ -95,7 +96,7 @@ export const workTools = [
   tool('inspect_file', 'Stream a regular workspace file up to 512 MB and return its exact SHA-256 hash and byte length without converting binary content to text. Use before delivering a file. Individual upload tools have their own smaller size limits.', { path: text }),
   tool('list_files', 'List one workspace directory. Empty path means the workspace root.', { path: text }),
   tool('write_file', 'Write a UTF-8 destination file and read it back to verify its bytes. expectedHash is the hash read from this same destination path, never a source file hash. Use JSON null to create a destination that does not exist.', { path: text, text, expectedHash: { type: ['string', 'null'], pattern: '^[a-f0-9]{64}$' } }),
-  tool('run_shell', 'Run Windows PowerShell 5.1 in this task workspace, initially with ErrorActionPreference Stop. Search a known file or narrow directory with rg before scanning a broader tree. Avoid recursive searches of the user profile for a file whose path is already known. Descendants are owned and cancelled together. It has normal user access; do not delegate persistent work to services or other machines through this tool. Exit code alone does not verify the task goal.', { script: text }),
+  tool('run_shell', 'Run Windows PowerShell 5.1 in this task workspace, initially with ErrorActionPreference Stop. Returns an owned session ID after at most one second if still running. Use write_stdin to poll or cancel it. Search a known file or narrow directory with rg before scanning a broader tree. Descendants remain owned and cancelled together. Use launch_application for a requested desktop app that should stay open after this task, including media playback. Exit code alone does not verify the task goal.', { script: text }),
   tool('exec_command', 'Start a Windows PowerShell command in this task workspace. Returns output and an owned session ID if still running after yield_time_ms. Use write_stdin to poll that session or provide stdin. The running command retains exclusive local resources until its whole process tree exits. Stop cancels that tree. Do not launch persistent services or local model inference automatically.', { cmd: text, yield_time_ms: { type: 'integer', minimum: 0, maximum: shellSessionPolicy.maxYieldMs } }, ['cmd']),
   tool('write_stdin', 'Poll an owned shell session with empty chars, send UTF-8 stdin, or cancel its process tree with cancel true. Use the session.id returned by exec_command as session_id. Returns new output and terminal state when the entire process tree settles. Only this task can control its sessions.', { session_id: text, chars: text, cancel: { type: 'boolean' }, yield_time_ms: { type: 'integer', minimum: 0, maximum: shellSessionPolicy.maxYieldMs } }, ['session_id']),
   tool('ask_owner', 'Ask one concise question needed to continue this task. The question appears in chat and the task waits for the owner. Use when missing information or a decision can resolve a blocker. Run alone.', { question: { type: 'string', minLength: 1, maxLength: 2000 }, mode: { enum: ['text', 'single', 'multiple'] }, options: { type: 'array', maxItems: 8, items: { type: 'object', properties: { label: { type: 'string', minLength: 1, maxLength: 120 }, description: { type: 'string', maxLength: 400 } }, required: ['label'], additionalProperties: false } } }, ['question']),
@@ -203,7 +204,8 @@ export class LocalTools {
     if (browserToolNames.has(name)) return [{ key: 'local', mode: 'read' }, { key: `browser/${taskId}`, mode: 'write' }, ...(['browser_upload', 'browser_download'].includes(name) ? [await files.resource(args.path as string, name === 'browser_download' ? 'write' : 'read')] : [])];
     if (name === 'import_sources') return [await files.resource(args.path as string, 'read'), { key: `knowledge/import/${encodeURIComponent(args.namespace as string)}`, mode: 'write' }];
     if (name === 'prepare_discord_import') return [await files.resource('', 'read'), await files.resource(args.output as string, 'write')];
-    if (name === 'run_shell') return [{ key: 'local', mode: 'write' }];
+    if (name === 'launch_application') { applicationRequest(args); return [{ key: 'local', mode: 'write' }]; }
+    if (name === 'run_shell') return [{ key: 'local', mode: 'write' }, await files.resource('', 'write')];
     if (name === 'exec_command') return [{ key: 'local', mode: 'write' }, await files.resource('', 'write')];
     if (name === 'write_stdin') { this.shells.assertOwned(taskId, args.session_id as string); return []; }
     if (name === 'report_task_progress') return [];
@@ -288,6 +290,7 @@ export class LocalTools {
       if (!await authorizeResume()) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before launching the project.' } };
       return { outcome: 'succeeded', released: true, value: { ...await launchExternalProject(this.directory, args.id as string), goalVerified: false } };
     }
+    if (name === 'launch_application') return { outcome: 'succeeded', released: true, value: await launchApplication(args, signal, authorizeResume) };
     if (name === 'load_workspace_dependencies') {
       if (!await authorizeResume() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Runtime preparation stopped.' } };
       return { outcome: 'succeeded', released: true, value: await loadWorkspaceDependencies(files.root, signal, { dataDirectory: this.directory }) };
@@ -379,11 +382,11 @@ export class LocalTools {
       return { ...shellExecution(result), released: true };
     }
     if (name === 'run_shell') {
-      const result = await this.processes.run({ attempt: attemptId,
+      const result = await this.shells.start(taskId, { attempt: attemptId,
         ...powershellCommand(args.script as string), cwd: files.root,
         environment: processEnvironment(this.directory),
-      }, signal, authorizeResume);
-      return { outcome: result.outcome === 'exited' ? result.exitCode === 0 ? 'succeeded' : 'failed' : result.outcome, released: result.released, value: { ...result, goalVerified: false } };
+      }, authorizeResume, { signal, yieldTimeMs: 1000 });
+      return shellExecution(result);
     }
     if (!await authorizeResume() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before dispatch.' } };
     let value: unknown;

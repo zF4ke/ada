@@ -1,6 +1,6 @@
 import { lstat, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import Database from 'better-sqlite3';
+import { openDatabase } from './security/database.ts';
 
 export const checkpointRetentionPolicy = { maximumUnpinned: 1, maximumUnpinnedBytes: 1024 ** 3, minimumFreeBytes: 512 * 1024 ** 2 };
 export type CheckpointRetentionPolicy = typeof checkpointRetentionPolicy;
@@ -9,7 +9,7 @@ const identity = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 /** VACUUM INTO copies live pages, including WAL state, rather than the old file's free pages. */
 export function checkpointDatabaseBytes(path: string): number {
-  const db = new Database(path, { readonly: true, fileMustExist: true });
+  const db = openDatabase(path, { readonly: true, fileMustExist: true });
   try {
     const pageSize = Number(db.pragma('page_size', { simple: true }));
     const pages = Number(db.pragma('page_count', { simple: true }));

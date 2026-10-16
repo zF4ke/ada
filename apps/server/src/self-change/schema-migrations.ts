@@ -1,8 +1,8 @@
-import Database from 'better-sqlite3';
+import type Database from 'better-sqlite3';
+import { openDatabase, copyDatabase } from '../security/database.ts';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { parseSchemaMigration, schemaMigrationIdentity, type SchemaMigration, type MigrationDirection } from './schema-contract.ts';
 export { parseSchemaMigration } from './schema-contract.ts';
@@ -61,7 +61,7 @@ export class SchemaMigrations {
     this.plan = parseSchemaMigration(plan); this.identity = schemaMigrationIdentity(this.plan);
   }
   private open(path: string) {
-    const db = new Database(path, { fileMustExist: true });
+    const db = openDatabase(path, { fileMustExist: true });
     try {
       this.loadExtensions(db); db.pragma('busy_timeout = 5000'); db.pragma('synchronous = FULL');
       // Table rebuilding may temporarily violate references. Check every reference before committing.
@@ -98,24 +98,24 @@ export class SchemaMigrations {
     }).immediate();
   }
   async evaluate(path: string, direction: MigrationDirection) {
-    const directory = await mkdtemp(join(tmpdir(), 'Ada schema evaluation '));
+    const directory = await mkdtemp(join(dirname(path), '.ada-schema-evaluation-'));
     const copy = join(directory, 'evaluation.sqlite'); let source: Database.Database | undefined, candidate: Database.Database | undefined;
     try {
       source = this.open(path);
       healthy(source);
       if (version(source) !== this.versions(direction).from) throw new Error('The migration does not match the current schema.');
-      await source.backup(copy);
+      copyDatabase(source, copy);
       candidate = this.open(copy); receiptTable(candidate);
       const before = inventory(candidate);
       if (this.expected && before.schema !== (direction === 'forward' ? this.expected.fromSchema : this.expected.toSchema)) throw new Error('The source schema differs from its evaluated identity.');
       const protection = this.protection(candidate, direction);
       const after = this.mutate(candidate, direction, 'evaluation', protection);
       if (this.expected && after.schema !== (direction === 'forward' ? this.expected.toSchema : this.expected.fromSchema)) throw new Error('The target schema differs from its evaluated identity.');
-      if (this.probe) { const probePath = join(directory, 'target.sqlite'); await candidate.backup(probePath); await this.probe(probePath, this.versions(direction).to); }
+      if (this.probe) { const probePath = join(directory, 'target.sqlite'); copyDatabase(candidate, probePath); await this.probe(probePath, this.versions(direction).to); }
       this.mutate(candidate, direction === 'forward' ? 'reverse' : 'forward', 'evaluation', protection);
       const restored = inventory(candidate);
       if (restored.schema !== before.schema || JSON.stringify(restored.tables) !== JSON.stringify(before.tables)) throw new Error('Migration roundtrip would lose or change current data.');
-      if (this.probe) { const probePath = join(directory, 'source.sqlite'); await candidate.backup(probePath); await this.probe(probePath, this.versions(direction).from); }
+      if (this.probe) { const probePath = join(directory, 'source.sqlite'); copyDatabase(candidate, probePath); await this.probe(probePath, this.versions(direction).from); }
       return { migration: this.identity, direction, source: before, target: after, protection };
     } finally {
       candidate?.close(); source?.close();

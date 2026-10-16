@@ -1,13 +1,13 @@
 import { createServer } from 'node:net';
 import { readFile, mkdtemp, copyFile, rm } from 'node:fs/promises';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import * as vector from 'sqlite-vec';
 import { ownershipName } from './self-change/engine-handoff.ts';
 import { SchemaMigrations } from './self-change/schema-migrations.ts';
 import { processEnvironment } from './work/process.ts';
+import { requireStorageProtectionFile } from '../../../packages/security/src/capability.ts';
 
 async function main() {
   const [directory, planPath, direction, handoff, mode, settings] = process.argv.slice(2);
@@ -16,7 +16,8 @@ async function main() {
   const plan = JSON.parse(await readFile(planPath, 'utf8'));
   const probe = async (path: string, schema: number) => {
     const root = schema === plan.from ? options.lower : options.higher;
-    const isolated = await mkdtemp(join(tmpdir(), 'Ada migrated runtime probe '));
+    await requireStorageProtectionFile(directory, join(root, 'resources/server/runtime.json'));
+    const isolated = await mkdtemp(join(dirname(path), 'Ada migrated runtime probe '));
     try {
       await copyFile(path, join(isolated, 'ada.sqlite'));
       const result = await promisify(execFile)(join(root, 'resources/server/node.exe'), [join(root, 'resources/server/engine-probe.cjs'), 'node', isolated],

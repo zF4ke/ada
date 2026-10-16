@@ -10,6 +10,7 @@ import { EnginePackages } from './engine-packages.ts';
 import { RuntimeReleases, sameRelease } from './releases.ts';
 import { processEnvironment, WindowsProcess } from '../work/process.ts';
 import { parseSchemaMigration, schemaMigrationIdentity } from './schema-contract.ts';
+import { requireStorageProtection, requireStorageProtectionFile } from '../../../../packages/security/src/capability.ts';
 
 export const engineDelay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 export async function ownershipName(directory: string, kind: 'coordinator' | 'handoff') {
@@ -37,8 +38,9 @@ export class EngineHandoffWorker {
     this.state = new EngineState(directory); this.packages = new EnginePackages(directory);
   }
   private async executable(reference: ReleaseReference | null, installed: EngineInstallation) {
-    if (!reference) return installed;
-    const { root } = await this.packages.verify(reference);
+    if (!reference) { await requireStorageProtectionFile(this.directory, join(dirname(installed.server), 'runtime.json')); return installed; }
+    const { root, manifest } = await this.packages.verify(reference);
+    requireStorageProtection(this.directory, manifest);
     return { node: join(root, 'resources/server/node.exe'), server: join(root, 'resources/server/main.cjs'), desktop: join(root, 'Ada.exe') };
   }
   private async healthy(ready: EngineReady | null, id: string, side: EngineReady['side']) {
@@ -151,6 +153,7 @@ export class EngineHandoffWorker {
   private async prepareDatabase(value: EngineHandoff, side: EngineReady['side']) {
     if (!value.migration) return;
     const { root } = await this.packages.verify(value.migration.package);
+    await requireStorageProtectionFile(this.directory, join(root, 'resources/server/runtime.json'));
     const path = join(root, 'resources/server/schema-change.json');
     const plan = parseSchemaMigration(JSON.parse(await readFile(path, 'utf8')));
     if (schemaMigrationIdentity(plan) !== value.migration.hash) throw new Error('The evaluated schema migration changed.');

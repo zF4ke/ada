@@ -25,12 +25,13 @@ await build({ bundle: true, platform: 'node', target: 'node24', format: 'esm', l
 try { await copyFile('resources/schema-change.json', 'dist/server/schema-change.json'); }
 catch (error) { if (error.code !== 'ENOENT') throw error; await rm('dist/server/schema-change.json', { force: true }); }
 await build({ ...common, format: 'esm', entryPoints: ['apps/server/src/document-worker.ts'], outfile: 'dist/server/document-worker.mjs', external: ['pdfjs-dist/*', '@napi-rs/canvas'] });
-await writeFile('dist/server/runtime.json', JSON.stringify({ protocol: 1, schema: currentStorageSchema, build: identity }));
+await writeFile('dist/server/runtime.json', JSON.stringify({ protocol: 1, schema: currentStorageSchema, storageProtection: 1, build: identity }));
 await buildNative();
 await mkdir('dist/desktop/renderer', { recursive: true });
-await writeFile('dist/desktop/desktop.json', JSON.stringify({ protocol: 1, electron: JSON.parse(await readFile('node_modules/electron/package.json', 'utf8')).version, build: identity }));
+await writeFile('dist/desktop/desktop.json', JSON.stringify({ protocol: 1, storageProtection: 1, electron: JSON.parse(await readFile('node_modules/electron/package.json', 'utf8')).version, build: identity }));
 await build({ ...common, entryPoints: ['apps/server/src/main.ts', 'apps/server/src/worker.ts'], outdir: 'dist/server', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['apps/server/src/home-worker.ts'], outfile: 'dist/server/home-worker.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await build({ ...common, entryPoints: ['apps/server/src/data-protection-worker.ts'], outfile: 'dist/server/data-protection-worker.cjs', external: ['better-sqlite3'] });
 await build({ ...common, entryPoints: ['apps/server/src/runtime-entry.ts'], outdir: 'dist/server', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['apps/server/src/engine-probe.ts'], outfile: 'dist/server/engine-probe.cjs', external: ['./runtime-entry.cjs', 'better-sqlite3'] });
 await build({ ...common, entryPoints: ['apps/server/src/engine-worker.ts'], outfile: 'dist/server/engine-worker.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
@@ -72,11 +73,15 @@ await copyFile('apps/server/src/migration-19.sql', 'dist/server/migration-19.sql
 await copyFile('apps/server/src/migration-20.sql', 'dist/server/migration-20.sql');
 await copyFile('apps/server/src/migration-21.sql', 'dist/server/migration-21.sql');
 await copyFile('apps/desktop/src/renderer/index.html', 'dist/desktop/renderer/index.html');
+await copyFile('apps/desktop/src/renderer/data-security-progress.html', 'dist/desktop/renderer/data-security-progress.html');
 await mkdir('dist/desktop/assets', { recursive: true });
 for (const name of ['ada.png', 'ada.ico', 'tray.png']) await copyFile(`apps/desktop/assets/${name}`, `dist/desktop/assets/${name}`);
 const tests = await readdir('tests').catch(() => []);
 if (tests.length) {
   await mkdir('dist/tests', { recursive: true });
+  for (const name of await readdir('dist/tests')) {
+    if (/\.test\.cjs(?:\.map)?$/.test(name) && !tests.includes(name.replace(/\.test\.cjs(?:\.map)?$/, '.test.ts'))) await rm(`dist/tests/${name}`);
+  }
   await copyFile('dist/server/opencode-response.mjs', 'dist/tests/opencode-response.mjs');
   await build({ ...common, entryPoints: tests.filter(name => name.endsWith('.test.ts')).map(name => `tests/${name}`), outdir: 'dist/tests', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
   await copyFile('dist/server/worker.cjs', 'dist/tests/worker.cjs');

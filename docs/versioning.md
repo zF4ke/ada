@@ -18,6 +18,8 @@ Dreaming row height, its identifying label and full database storage accounting 
 
 Sidebar visibility after startup and returning focus is a **0.9.5** repair to the existing native navigation lifecycle.
 
+Encrypted retained storage with master-password recovery is **0.10.0**, a new storage and recovery contract. The candidate also repairs desktop launch waits, screenshot delivery and Codex tool exposure. It is not adopted by the running installation until the owner permits its restart. Encrypted whole-home migration remains excluded pending transfer qualification; ordinary paired knowledge sync remains supported.
+
 During 0.x, a minor release may change an unstable contract. Explain the change and provide a migration or recovery path. Preserve retained data and explicit Stop or deletion state.
 
 ## When 1.0 is justified

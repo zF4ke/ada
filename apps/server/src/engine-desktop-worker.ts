@@ -1,6 +1,7 @@
 import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
 import { join, isAbsolute } from 'node:path';
+import { requireStorageProtectionFile } from '../../../packages/security/src/capability.ts';
 import { EngineState } from './self-change/engine-state.ts';
 import { ownershipName, engineDelay } from './self-change/engine-handoff.ts';
 import { processEnvironment } from './work/process.ts';
@@ -23,6 +24,7 @@ async function run(directory: string, id: string) {
       await engineDelay(100);
     }
     const start = async (fallback: boolean) => {
+      await requireStorageProtectionFile(directory, join(fallback ? request.fallback : request.target, '..', 'resources', 'app', 'desktop.json'));
       const child = spawn(fallback ? request.fallback : request.target, [...roleArguments(role), '--ada-engine-desktop', id, request.nonce, ...(fallback ? ['--ada-engine-desktop-fallback'] : [])], {
         detached: true, stdio: 'ignore', windowsHide: true, env: { ...processEnvironment(), ADA_DATA_DIR: directory },
       });

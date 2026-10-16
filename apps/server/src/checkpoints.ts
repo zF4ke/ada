@@ -1,8 +1,8 @@
 import { currentStorageSchema, minimumCheckpointStorageSchema } from '../../../packages/protocol/src/storage-schema.ts';
-import Database from 'better-sqlite3';
+import { openDatabase } from './security/database.ts';
 import * as vector from 'sqlite-vec';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, open, readFile, readdir, rename, rm, statfs } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, rename, rm, statfs } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { Persistence } from './persistence.ts';
 import { KnowledgeAssets } from './knowledge/assets.ts';
@@ -12,6 +12,7 @@ import type { BuildIdentity } from '../../../packages/protocol/src/recovery.ts';
 import { buildIdentity } from './build-identity.ts';
 import type { ModelConfiguration } from '../../../packages/protocol/src/models.ts';
 import { checkpointDatabaseBytes, checkpointRemovalCandidates, checkpointRetentionPolicy, protectedCheckpoints, type CheckpointRetentionPolicy, type RetentionPoint } from './checkpoint-retention.ts';
+import { openStoredFile, readStoredFile, writeStoredFile, writeStoredChunks } from '../../../packages/security/src/files.ts';
 const identity = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const noSignal = new AbortController().signal;
 
@@ -19,9 +20,9 @@ async function regularFile(path: string) {
   const stat = await lstat(path);
   if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Checkpoint content must be a regular file.');
 }
-async function fingerprint(path: string, signal: AbortSignal): Promise<FileIdentity> {
+async function fingerprint(path: string, signal: AbortSignal, content = false): Promise<FileIdentity> {
   await regularFile(path);
-  const file = await open(path, 'r'), hash = createHash('sha256'), buffer = Buffer.alloc(64 * 1024);
+  const file = content ? await openStoredFile(path, false) : await open(path, 'r'), hash = createHash('sha256'), buffer = Buffer.alloc(64 * 1024);
   let bytes = 0;
   try {
     const before = await file.stat();
@@ -37,7 +38,7 @@ async function fingerprint(path: string, signal: AbortSignal): Promise<FileIdent
   } finally { await file.close(); }
 }
 function databaseContents(path: string) {
-  const db = new Database(path, { readonly: true, fileMustExist: true });
+  const db = openDatabase(path, { readonly: true, fileMustExist: true });
   try {
     vector.load(db);
     const foreignKeys = db.pragma('foreign_key_check') as unknown[];
@@ -74,7 +75,7 @@ export class Checkpoints {
   async modelConfiguration(id: string, validateHistory: (database: string) => Promise<unknown>) {
     return this.withVerified(id, async path => {
       const database = join(path, 'ada.sqlite'); await validateHistory(database);
-      const db = new Database(database, { readonly: true, fileMustExist: true });
+      const db = openDatabase(database, { readonly: true, fileMustExist: true });
       try {
         const row = db.prepare('SELECT value FROM model_configuration WHERE singleton=1').get() as { value: string } | undefined;
         if (!row) throw new Error('This checkpoint has no saved model settings.');
@@ -112,17 +113,16 @@ export class Checkpoints {
       for (const asset of contents.assets) {
         const input = await source.openVerified(asset.hash, asset.bytes, signal);
         try {
-          const output = await open(join(staging, 'assets', asset.hash), 'wx', 0o600);
-          try {
+          const chunks = async function* () {
             const buffer = Buffer.alloc(64 * 1024); let offset = 0;
             while (true) {
               signal.throwIfAborted();
               const { bytesRead } = await input.read(buffer, 0, buffer.length, offset);
               if (!bytesRead) break;
-              await output.writeFile(buffer.subarray(0, bytesRead)); offset += bytesRead;
+              yield buffer.subarray(0, bytesRead); offset += bytesRead;
             }
-            await output.sync();
-          } finally { await output.close(); }
+          };
+          await writeStoredChunks(join(staging, 'assets', asset.hash), asset.bytes, chunks(), signal);
         } finally { await input.close(); }
       }
       const dbFile = await open(path, 'r+');
@@ -130,8 +130,7 @@ export class Checkpoints {
       const checkpoint: Checkpoint = { version: 1, id, createdAt: new Date().toISOString(), runtimeVersion: typeof this.build === 'string' ? this.build : this.build.version,
         ...(typeof this.build === 'string' ? {} : { build: this.build }),
         ...contents, database: await fingerprint(path, signal) };
-      const manifest = await open(join(staging, 'manifest.json'), 'wx', 0o600);
-      try { await manifest.writeFile(JSON.stringify(checkpoint)); await manifest.sync(); } finally { await manifest.close(); }
+      await writeStoredFile(join(staging, 'manifest.json'), Buffer.from(JSON.stringify(checkpoint)));
       await this.verifyDirectory(staging, id, signal);
       signal.throwIfAborted();
       await rename(staging, join(this.root, id));
@@ -149,7 +148,7 @@ export class Checkpoints {
   private async verifyDirectory(path: string, id: string, signal: AbortSignal): Promise<Checkpoint> {
     if ((await lstat(path)).isSymbolicLink() || (await lstat(join(path, 'assets'))).isSymbolicLink()) throw new Error('Checkpoint directories cannot be links.');
     const manifestPath = join(path, 'manifest.json'); await regularFile(manifestPath);
-    const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Checkpoint;
+    const manifest = JSON.parse((await readStoredFile(manifestPath)).toString('utf8')) as Checkpoint;
     if (manifest.version !== 1 || manifest.id !== id || !Number.isFinite(Date.parse(manifest.createdAt)) || typeof manifest.runtimeVersion !== 'string') throw new Error('Invalid checkpoint manifest.');
     const databasePath = join(path, 'ada.sqlite'), actual = await fingerprint(databasePath, signal);
     if (actual.hash !== manifest.database?.hash || actual.bytes !== manifest.database?.bytes) throw new Error('Checkpoint database content does not match its manifest.');
@@ -157,7 +156,7 @@ export class Checkpoints {
     if (contents.schema !== manifest.schema || JSON.stringify(contents.assets) !== JSON.stringify(manifest.assets)) throw new Error('Checkpoint asset references do not match the database.');
     for (const asset of contents.assets) {
       if (!/^[a-f0-9]{64}$/.test(asset.hash)) throw new Error('Invalid checkpoint asset identity.');
-      const actual = await fingerprint(join(path, 'assets', asset.hash), signal);
+      const actual = await fingerprint(join(path, 'assets', asset.hash), signal, true);
       if (actual.hash !== asset.hash || actual.bytes !== asset.bytes) throw new Error('Checkpoint asset content does not match its manifest.');
     }
     return manifest;
@@ -176,7 +175,7 @@ export class Checkpoints {
       const pinned = await this.pinned(id);
       try {
         const checkpoint = await this.verify(id);
-        const db = new Database(join(this.root, id, 'ada.sqlite'), { readonly: true, fileMustExist: true });
+        const db = openDatabase(join(this.root, id, 'ada.sqlite'), { readonly: true, fileMustExist: true });
         let deletedRecords: number;
         try { deletedRecords = (db.prepare('SELECT count(*) AS n FROM knowledge_record WHERE deleted_at IS NULL AND record_id IN (SELECT value FROM json_each(?))').get(JSON.stringify(erased)) as { n: number }).n; }
         finally { db.close(); }
@@ -224,7 +223,7 @@ export class Checkpoints {
         if ((await lstat(path)).isSymbolicLink() || (await lstat(join(path, 'assets'))).isSymbolicLink()) continue;
         const manifestPath = join(path, 'manifest.json'); await regularFile(manifestPath);
         if ((await lstat(manifestPath)).size > 16_000_000) continue;
-        const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Checkpoint;
+        const manifest = JSON.parse((await readStoredFile(manifestPath)).toString('utf8')) as Checkpoint;
         if (manifest.id !== id || manifest.version !== 1 || !Number.isFinite(Date.parse(manifest.createdAt)) || !Array.isArray(manifest.assets)) continue;
         await regularFile(join(path, 'ada.sqlite'));
         const databaseBytes = (await lstat(join(path, 'ada.sqlite'))).size;
@@ -234,7 +233,9 @@ export class Checkpoints {
           if (!/^[a-f0-9]{64}$/.test(asset.hash)) throw new Error('Invalid checkpoint asset identity.');
           const file = join(path, 'assets', asset.hash); await regularFile(file);
           const size = (await lstat(file)).size;
-          if (size !== asset.bytes) throw new Error('Invalid checkpoint asset size.');
+          const contents = await openStoredFile(file, false);
+          try { if ((await contents.stat()).size !== asset.bytes) throw new Error('Invalid checkpoint asset size.'); }
+          finally { await contents.close(); }
           bytes += size;
         }
         points.push({ id, createdAt: manifest.createdAt, bytes, pinned: await this.pinned(id) });
@@ -253,7 +254,7 @@ export class Checkpoints {
     const previous = points[0];
     let previousAssets = 0;
     if (previous) {
-      const manifest = JSON.parse(await readFile(join(this.root, previous.id, 'manifest.json'), 'utf8')) as Checkpoint;
+      const manifest = JSON.parse((await readStoredFile(join(this.root, previous.id, 'manifest.json'))).toString('utf8')) as Checkpoint;
       previousAssets = manifest.assets.reduce((sum, asset) => sum + asset.bytes, 0);
     }
     const space = await statfs(this.root);

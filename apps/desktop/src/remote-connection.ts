@@ -1,4 +1,3 @@
-import { readFile, writeFile, rename, rm, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID, randomBytes } from 'node:crypto';
 import type { Connection } from '../../../packages/protocol/src/index.ts';
@@ -6,23 +5,28 @@ import type { DatabaseUsage, DeviceIdentity, DevicesCommand, DevicesState, Knowl
 import { decodeInvitation } from '../../server/src/devices/service.ts';
 import { discoverTailscale, tailscaleAddress } from '../../server/src/devices/tailscale.ts';
 import { buildIdentity } from '../../server/src/build-identity.ts';
+import { loadProtectedJson, saveProtectedJson } from '../../server/src/security/protected-json.ts';
 
 type Profile = { version: 1; id: string; enabled: boolean; server?: DeviceIdentity; token?: string; lastSeen?: string };
 const emptyKnowledge: KnowledgeCounts = { records: 0, revisions: 0, assets: 0, assetBytes: 0, sequence: 0 };
 export class RemoteConnection {
+  private cached?: Profile;
   constructor(private directory: string) {}
   async needsSetup() { return !(await this.profile()).server; }
   private async profile() {
+    if (this.cached) return this.cached;
     try {
-      const value = JSON.parse(await readFile(join(this.directory, 'client-server.json'), 'utf8')) as Profile;
-      if (value.version !== 1 || typeof value.id !== 'string' || typeof value.enabled !== 'boolean' || value.server && (!tailscaleAddress(value.server.host) || !Number.isInteger(value.server.port) || value.server.port < 1 || value.server.port > 65535 || !/^[a-f0-9]{64}$/.test(value.token ?? ''))) throw new Error('The server connection settings are invalid.');
+      const value = await loadProtectedJson(join(this.directory, 'client-server.json'), input => {
+      const value = input as Profile;
+      if (!value || value.version !== 1 || typeof value.id !== 'string' || typeof value.enabled !== 'boolean' || value.server && (!tailscaleAddress(value.server.host) || !Number.isInteger(value.server.port) || value.server.port < 1 || value.server.port > 65535 || !/^[a-f0-9]{64}$/.test(value.token ?? ''))) throw new Error('The server connection settings are invalid.');
       return value;
+      });
+      return this.cached = value;
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; const value: Profile = { version: 1, id: randomUUID(), enabled: true }; await this.save(value); return value; }
   }
   private async save(value: Profile) {
-    await mkdir(this.directory, { recursive: true });
-    const path = join(this.directory, 'client-server.json'), temp = `${path}.${randomUUID()}.staging`;
-    try { await writeFile(temp, JSON.stringify(value), { mode: 0o600 }); await rename(temp, path); } finally { await rm(temp, { force: true }); }
+    await saveProtectedJson(join(this.directory, 'client-server.json'), value);
+    this.cached = value;
   }
   async connect(signal?: AbortSignal): Promise<Connection> {
     const profile = await this.profile();

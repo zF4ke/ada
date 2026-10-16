@@ -1,5 +1,6 @@
 import { supportsHomeStorageSchema } from '../../../packages/protocol/src/storage-schema.ts';
-import Database from 'better-sqlite3';
+import type Database from 'better-sqlite3';
+import { openDatabase, copyDatabase } from './security/database.ts';
 import * as vector from 'sqlite-vec';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
@@ -13,6 +14,7 @@ import { readInstallation, writeInstallation } from '../../desktop/src/installat
 import { fileIdentity } from './devices/files.ts';
 import { EngineState } from './self-change/engine-state.ts';
 import { RuntimeReleases } from './self-change/releases.ts';
+import { protectedStorageRequired } from '../../../packages/security/src/capability.ts';
 
 type Entry = { path: string; hash: string; bytes: number };
 export type HomeMigration = { version: 1; id: string; createdAt: string; sourceDirectory: string; sourceRepository?: string;
@@ -62,7 +64,7 @@ async function locked<T>(data: string, use: () => Promise<T>) {
   } finally { for (const lock of locks.reverse()) await new Promise<void>(accept => lock.close(() => accept())); }
 }
 function database(path: string, readonly = true) {
-  const db = new Database(path, { readonly, fileMustExist: true });
+  const db = openDatabase(path, { readonly, fileMustExist: true });
   try {
     vector.load(db); db.pragma('foreign_keys=ON');
     if (db.pragma('integrity_check', { simple: true }) !== 'ok' || (db.pragma('foreign_key_check') as unknown[]).length) throw new Error('The migrated database failed integrity checks.');
@@ -100,6 +102,7 @@ async function sourceRepository(data: string) {
 
 /** An explicit offline move carries execution history. Ordinary sync never carries runnable work. */
 export async function exportHomeServer(data: string, destination: string) {
+  if (protectedStorageRequired(data)) throw new Error('Offline home transfers do not yet support encrypted storage. Use paired-device knowledge sync. No transfer was created.');
   data = await realpath(resolve(data)); destination = await realpath(resolve(destination)); await directory(destination);
   if (contained(data, destination) || data === destination) throw new Error("Save the transfer outside Ada's data folder.");
   return locked(data, async () => {
@@ -120,7 +123,7 @@ export async function exportHomeServer(data: string, destination: string) {
         if (db.prepare("SELECT 1 FROM input_handling WHERE status IN ('pending','interpreting') LIMIT 1").get()) throw new Error('Finish interpreting saved inputs before stopping and exporting this server. No queued request was moved or retried.');
         if (db.prepare("SELECT 1 FROM knowledge_deletion_job WHERE state='files_pending' LIMIT 1").get()) throw new Error('Finish local deletion cleanup before moving this server, so erased workspace copies cannot enter the transfer.');
         if (db.prepare("SELECT 1 FROM operation_attempt WHERE outcome IN ('pending','uncertain') OR released=0 LIMIT 1").get()) throw new Error('Resolve unfinished external effects before moving this server. No task was retried.');
-        summary = counts(db); schema = Number(db.pragma('user_version', { simple: true })); await db.backup(join(staging, 'ada.sqlite'));
+        summary = counts(db); schema = Number(db.pragma('user_version', { simple: true })); copyDatabase(db, join(staging, 'ada.sqlite'));
       } finally { db.close(); }
       const snapshot = database(join(staging, 'ada.sqlite'), false);
       try { snapshot.pragma('journal_mode=DELETE'); } finally { snapshot.close(); }
@@ -233,6 +236,7 @@ async function relocate(staging: string, data: string, manifest: HomeMigration) 
 }
 
 export async function importHomeServer(data: string, bundle: string) {
+  if (protectedStorageRequired(data)) throw new Error('Offline home imports do not yet support encrypted storage. Use paired-device knowledge sync. Existing data was preserved.');
   data = await realpath(resolve(data)); bundle = await realpath(resolve(bundle));
   if (data === bundle || contained(data, bundle) || contained(bundle, data)) throw new Error("Choose a transfer outside Ada's data folder.");
   return locked(data, async () => {

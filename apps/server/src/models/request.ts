@@ -7,7 +7,7 @@ import { modelReasoningEfforts, type ModelReasoningEffort } from '../../../../pa
 export type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string; detail?: 'auto' | 'low' | 'high' } };
 export type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
 export type NativeContinuation = { connector: 'zen'; model: string; output: Record<string, unknown>[]; replayable?: boolean };
-export type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string | ContentPart[] | null; tool_call_id?: string; reasoning?: string; reasoning_details?: Record<string, unknown>[]; tool_calls?: ToolCall[]; refusal?: string; native?: NativeContinuation; local?: { baseUrl: string; model: string } };
+export type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string | ContentPart[] | null; images?: { recordId: string; revisionId: string }[]; tool_call_id?: string; reasoning?: string; reasoning_details?: Record<string, unknown>[]; tool_calls?: ToolCall[]; refusal?: string; native?: NativeContinuation; local?: { baseUrl: string; model: string } };
 export type ToolSchema = { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } };
 const identifier = /^[a-zA-Z0-9_-]{1,64}$/;
 const invalid = () => new ModelError('invalid_request', 'Invalid model messages or tool definitions.');
@@ -43,6 +43,14 @@ export function parseModelRequest(raw: unknown) {
     if (content === null && (role !== 'assistant' || value.content !== null)) throw invalid();
     if (Array.isArray(content) && role !== 'user' && content.some(part => part.type === 'image_url')) throw invalid();
     const message: ChatMessage = { role, content };
+    if (value.images !== undefined) {
+      if (role !== 'user' || !Array.isArray(value.images) || value.images.length < 1 || value.images.length > 4) throw invalid();
+      message.images = value.images.map(raw => {
+        const image = object(raw), uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+        if (typeof image.recordId !== 'string' || typeof image.revisionId !== 'string' || !uuid.test(image.recordId) || !uuid.test(image.revisionId) || Object.keys(image).some(key => !['recordId', 'revisionId'].includes(key))) throw invalid();
+        return { recordId: image.recordId, revisionId: image.revisionId };
+      });
+    }
     if (role === 'tool') {
       if (typeof value.tool_call_id !== 'string' || !value.tool_call_id || typeof content !== 'string') throw invalid();
       message.tool_call_id = value.tool_call_id;

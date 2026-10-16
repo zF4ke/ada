@@ -10,6 +10,7 @@ type Input = { messages: ChatMessage[] };
 export function modelInputSize(request: Input) {
   let images = 0;
   const messages = request.messages.map(message => {
+    images += message.images?.length ?? 0;
     if (!Array.isArray(message.content)) return message;
     return { ...message, content: message.content.map(part => {
       if (part.type !== 'image_url') return part;

@@ -20,8 +20,12 @@ export function codexContinuityKey(request: CodexProposalRequest) {
   return createHash('sha256').update(JSON.stringify({ model: request.model, effort: request.effort, tools: request.tools,
     toolChoice: request.toolChoice, instructions: request.messages.filter(message => message.role === 'system'),
     goal: request.messages.find(message => message.role === 'user')?.content,
-    images: request.messages.flatMap(message => Array.isArray(message.content) ? message.content.filter(part => part.type === 'image_url').map(part => createHash('sha256').update(JSON.stringify(part)).digest('hex')) : []),
     knowledge: effectiveKnowledge(context.knowledge) })).digest('hex');
+}
+
+export function codexImageMessages(messages: ChatMessage[]) {
+  return messages.filter(message => message.role === 'user' && Array.isArray(message.content) && message.content.some(part => part.type === 'image_url'))
+    .map(message => ({ key: createHash('sha256').update(JSON.stringify(message)).digest('hex'), message }));
 }
 
 export function additionalTaskMessages(request: CodexProposalRequest) {

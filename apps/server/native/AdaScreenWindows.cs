@@ -16,6 +16,27 @@ internal static partial class AdaScreen
     [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visitor, IntPtr parameter);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int command);
+    [DllImport("user32.dll", SetLastError=true)] static extern bool AttachThreadInput(uint first, uint second, bool attach);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    static object FocusEvidence;
+    static bool AwaitForeground(Func<bool> ready, int maximumMs)
+    {
+        Stopwatch clock = Stopwatch.StartNew();
+        do { if (ready()) return true; Thread.Sleep(10); } while (clock.ElapsedMilliseconds < maximumMs);
+        return ready();
+    }
+    static bool AttachedActivation(IntPtr selected)
+    {
+        IntPtr foreground = GetForegroundWindow(); if (foreground == IntPtr.Zero) return false;
+        uint unused, foregroundThread = GetWindowThreadProcessId(foreground, out unused), own = GetCurrentThreadId();
+        if (foregroundThread == 0 || foregroundThread == own) return false;
+        if (!AttachThreadInput(own, foregroundThread, true)) return false;
+        // This can block on the other queue. The owning process enforces a deadline.
+        // No UIA calls, capture or input run while the queues are attached.
+        try { return SetForegroundWindow(selected); }
+        finally { if (!AttachThreadInput(own, foregroundThread, false)) throw new InvalidOperationException("The foreground input queues could not be detached. No capture or input was performed."); }
+    }
     static WindowIdentity Identify(IntPtr window)
     {
         StringBuilder title = new StringBuilder(2048); GetWindowText(window, title, title.Capacity);
@@ -68,7 +89,14 @@ internal static partial class AdaScreen
         Thread worker = new Thread(delegate() {
             try {
                 IntPtr selected = CheckSelection(expected, true);
-                AutomationElement.FromHandle(selected).SetFocus();
+                AutomationElement root = AutomationElement.FromHandle(selected), focus = root;
+                if (!root.Current.IsKeyboardFocusable) focus = root.FindFirst(TreeScope.Descendants, new AndCondition(
+                    new PropertyCondition(AutomationElement.IsKeyboardFocusableProperty, true),
+                    new PropertyCondition(AutomationElement.IsEnabledProperty, true),
+                    new PropertyCondition(AutomationElement.IsOffscreenProperty, false),
+                    new PropertyCondition(AutomationElement.IsPasswordProperty, false)));
+                if (focus == null) throw new InvalidOperationException("The app exposes no focusable accessibility control.");
+                focus.SetFocus();
             } catch (Exception error) { failure = error.GetType().Name + ": " + error.Message; }
         });
         worker.IsBackground = true; worker.SetApartmentState(ApartmentState.MTA); worker.Start();
@@ -80,14 +108,25 @@ internal static partial class AdaScreen
         IntPtr selected = CheckSelection(expected); CheckHeldInput();
         if (GetForegroundWindow() == selected) return selected;
         focusRequested = true;
-        ShowWindow(selected, IsIconic(selected) ? 9 : 5);
-        SetForegroundWindow(selected);
-        if (GetForegroundWindow() != selected) {
-            // UI Automation is a normal provider-supported focus request, not a foreground bypass.
+        Stopwatch clock = Stopwatch.StartNew();
+        ShowWindowAsync(selected, IsIconic(selected) ? 9 : 5);
+        bool accepted = SetForegroundWindow(selected);
+        string method = "standard";
+        bool settled = AwaitForeground(() => GetForegroundWindow() == selected, 300);
+        if (!settled) {
+            CheckSelection(expected, true); CheckHeldInput();
+            method = "attached-input-queues";
+            bool attached = AttachedActivation(selected);
+            settled = AwaitForeground(() => GetForegroundWindow() == selected, 300);
+            FocusEvidence = new { method, standardAccepted = accepted, attachedAccepted = attached, elapsedMs = clock.ElapsedMilliseconds };
+        }
+        if (!settled) {
+            method = "accessibility";
             string failure = AccessibilityFocus(expected);
-            if (GetForegroundWindow() != selected) throw new InvalidOperationException("Windows did not grant the selected app foreground focus after standard and accessibility focus requests. " +
+            if (!AwaitForeground(() => GetForegroundWindow() == selected, 300)) throw new InvalidOperationException("Windows did not grant the selected app foreground focus after bounded activation and accessibility requests. " +
                 (failure == null ? "The app did not become foreground." : failure) + " No capture or input was performed.");
         }
+        FocusEvidence = new { method, standardAccepted = accepted, elapsedMs = clock.ElapsedMilliseconds };
         CheckSelection(expected, true);
         if (GetForegroundWindow() != selected) throw new InvalidOperationException("The selected window lost foreground focus before capture.");
         return selected;

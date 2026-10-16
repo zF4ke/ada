@@ -103,7 +103,8 @@ test('structured knowledge cannot promote tentative notes or commit separately f
     assert.throws(() => store.interpretation.commit(first.commandId, attempt.id, consequences, [unassigned]), /must identify/);
     assert.equal(store.work.snapshot().tasks.length, 0); assert.equal(store.knowledge.browse().records.length, 1);
     changes[0]!.content.mode = 'inference'; changes[0]!.content.uncertainty = 'tentative';
-    changes[0]!.links[0]!.span.quote = 'Invented source';
+    // This is a valid original passage, but it does not cite the tentative note's exact evidence.
+    changes[0]!.links[0]!.span = { start: 0, end: 5, quote: first.content.slice(0, 5) };
     assert.throws(() => store.interpretation.commit(first.commandId, attempt.id, consequences, changes), /cite the note/);
     assert.equal(store.work.snapshot().tasks.length, 0); assert.equal(store.knowledge.browse().records.length, 1);
   } finally { store.close(); await cleanup(dir); }

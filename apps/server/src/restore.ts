@@ -1,5 +1,6 @@
 import { currentStorageSchema, minimumCheckpointStorageSchema } from '../../../packages/protocol/src/storage-schema.ts';
-import Database from 'better-sqlite3';
+import type Database from 'better-sqlite3';
+import { openDatabase } from './security/database.ts';
 import { CommandError } from '../../../packages/protocol/src/index.ts';
 import type { RestoreResult } from '../../../packages/protocol/src/recovery.ts';
 import { KnowledgeStore } from './knowledge/store.ts';
@@ -16,7 +17,7 @@ export class CheckpointRestoration {
     return row ? JSON.parse(row.result) as RestoreResult : undefined;
   }
   private inspect(path: string) {
-    const checkpoint = new Database(path, { readonly: true, fileMustExist: true });
+    const checkpoint = openDatabase(path, { readonly: true, fileMustExist: true });
     try {
       const version = Number(checkpoint.pragma('user_version', { simple: true }));
       if (version < minimumCheckpointStorageSchema || version > currentStorageSchema) throw new CommandError('conflict', 'This checkpoint needs a compatible runtime.');

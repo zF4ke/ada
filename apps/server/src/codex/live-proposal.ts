@@ -5,14 +5,16 @@ import { launchCodex, CodexRpcError } from './client.ts';
 import { requestedCodexModel } from './discovery.ts';
 import { NativeCodexTurn } from './native-turn.ts';
 import { codexInput } from './input.ts';
-import { additionalTaskMessages, codexContinuityKey, conversationSources, nativeObservedResult } from './continuity-key.ts';
+import { additionalTaskMessages, codexContinuityKey, codexImageMessages, conversationSources, nativeObservedResult } from './continuity-key.ts';
 import { codexTurnError } from './errors.ts';
 import { ModelError, ToolProposalError } from '../models/json.ts';
 import { progressStream } from '../models/progress-stream.ts';
 import type { ModelStreamEvent } from '../models/stream.ts';
 import type { CodexProposalRequest } from './proposal.ts';
+import { assertCodexItemTypes } from './item-policy.ts';
+import { CodexObservedResult } from './tool-result.ts';
 
-type Live = { key: string; threadId: string; turn: NativeCodexTurn; cleanup(): Promise<unknown>; inUse: boolean; messages: Set<string>; compactionSequence: number; sources: ReturnType<typeof conversationSources> };
+type Live = { key: string; threadId: string; turn: NativeCodexTurn; cleanup(): Promise<unknown>; inUse: boolean; messages: Set<string>; images: Set<string>; compactionSequence: number; sources: ReturnType<typeof conversationSources> };
 
 /** Native sessions are inference caches. Canonical Ada history remains the restart authority. */
 export class LiveCodexProposals {
@@ -30,13 +32,15 @@ export class LiveCodexProposals {
     signal.throwIfAborted();
     const id = request.sessionId!, model = request.model ?? requestedCodexModel, key = codexContinuityKey(request);
     let live = this.sessions.get(id);
+    const images = codexImageMessages(request.messages), imageKeys = new Set(images.map(item => item.key));
+    const changedImages = live && [...live.images].some(key => !imageKeys.has(key));
     const sources = conversationSources(request.messages);
     const changedSources = live && [...live.sources].some(([id, previous]) => {
       const current = sources.get(id);
       return !current || current.content !== previous.content || previous.reply !== undefined && current.reply !== previous.reply;
     });
     if (live?.inUse) throw new ModelError('codex_session_busy', 'This task already has active Codex inference.');
-    if (live && (live.key !== key || changedSources || !live.turn.pending.size || [...live.turn.pending.values()].some(call => nativeObservedResult(request.messages, call.proposal) === undefined))) {
+    if (live && (live.key !== key || changedSources || changedImages || !live.turn.pending.size || [...live.turn.pending.values()].some(call => nativeObservedResult(request.messages, call.proposal) === undefined))) {
       await this.release(id); live = undefined;
     }
     let bootstrapping: NativeCodexTurn | undefined;
@@ -55,7 +59,7 @@ export class LiveCodexProposals {
           turn = bootstrapping = new NativeCodexTurn(client, model);
           const system = request.messages.filter(message => message.role === 'system').map(message => message.content).join('\n');
           const started = await turn.start(cwd, `${instructions}\n${system}`, request.tools ?? []);
-          live = { key, threadId: started.threadId, turn, cleanup: input.cleanup, inUse: false, messages: new Set(additionalTaskMessages(request).map(item => item.key)), compactionSequence: 0, sources }; this.sessions.set(id, live);
+          live = { key, threadId: started.threadId, turn, cleanup: input.cleanup, inUse: false, messages: new Set(additionalTaskMessages(request).map(item => item.key)), images: imageKeys, compactionSequence: 0, sources }; this.sessions.set(id, live);
           bootstrapping = undefined; signal.throwIfAborted();
         } catch (error) { try { await turn?.close(); } finally { await input.cleanup(); } throw error; }
       }
@@ -69,6 +73,8 @@ export class LiveCodexProposals {
         if (input) current.turn.run(input.input, request.effort ?? 'medium');
         else {
           const extra = additionalTaskMessages(request).filter(item => !current.messages.has(item.key));
+          const freshImages = images.filter(item => !current.images.has(item.key));
+          for (const item of freshImages) current.images.add(item.key);
           for (const item of extra) current.messages.add(item.key);
           const compacted = current.turn.session.observation().compactionSequence > current.compactionSequence;
           let selectedSkillGuidance: unknown;
@@ -76,12 +82,13 @@ export class LiveCodexProposals {
             try { selectedSkillGuidance ??= JSON.parse(message.content).selectedSkillGuidance; } catch {}
           }
           current.compactionSequence = current.turn.session.observation().compactionSequence;
-          for (const call of [...current.turn.pending.values()]) {
+          for (const [index, call] of [...current.turn.pending.values()].entries()) {
             const value = nativeObservedResult(request.messages, call.proposal);
             let clock: unknown;
             const context = request.messages.at(-1);
             if (context?.role === 'user' && typeof context.content === 'string') try { clock = JSON.parse(context.content).clock; } catch {}
-            current.turn.supply(call.proposal.id, (clock || extra.length || selectedSkillGuidance) && value && typeof value === 'object' && !Array.isArray(value) ? { ...value, adaContextUpdate: { clock, messages: extra.map(item => item.message), selectedSkillGuidance } } : value);
+            const observed = (clock || extra.length || selectedSkillGuidance) && value && typeof value === 'object' && !Array.isArray(value) ? { ...value, adaContextUpdate: { clock, messages: extra.map(item => item.message), selectedSkillGuidance } } : value;
+            current.turn.supply(call.proposal.id, freshImages.length && index === 0 ? new CodexObservedResult(observed, freshImages.map(item => item.message)) : observed);
           }
         }
         return current.turn.next();
@@ -90,8 +97,7 @@ export class LiveCodexProposals {
       if (boundary.contextWindow) this.observedCapacity(boundary.contextWindow, model);
       yield { kind: 'usage', usage: { ...boundary.usage, cost: null, accounting: 'unknown', billing: 'subscription' } };
       if (boundary.completed && boundary.completed.status !== 'completed') throw codexTurnError(boundary.completed.errorCode);
-      const allowed = new Set(['userMessage', 'agentMessage', 'reasoning', 'dynamicToolCall', 'contextCompaction']);
-      if (boundary.itemTypes.some(type => !allowed.has(type))) throw new ModelError('codex_boundary', 'Codex used an unsupported item. No proposed action was executed.');
+      assertCodexItemTypes(boundary.itemTypes);
       if (!boundary.tools.length && (request.toolChoice === 'required' || current.turn.rejection)) {
         if (current.turn.rejection) throw new ToolProposalError(current.turn.rejection);
         throw new ModelError('codex_response', 'Codex did not return a valid native Ada tool proposal. No proposed action was executed.');

@@ -8,6 +8,9 @@ import { startBackupCleanup } from './setup/backup-cleanup.ts';
 import { readInstallationSync } from './installation.ts';
 import { desktopRole } from './launch-role.ts';
 import { startBackgroundServer } from './start-server.ts';
+import { protectDataDirectory } from '../../server/src/security/data-directory.ts';
+import { finishDataProtection } from './data-security.ts';
+import { requireStorageProtectionFile } from '../../../packages/security/src/capability.ts';
 
 const isSetup = process.argv.includes('--ada-setup');
 const directory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
@@ -19,6 +22,9 @@ if (!isSetup) app.setPath('userData', join(directory, isServerStart ? 'server-st
 const ownsInstance = isSetup || app.requestSingleInstanceLock();
 
 async function boot() {
+  await protectDataDirectory(directory);
+  await requireStorageProtectionFile(directory, join(__dirname, 'desktop.json'));
+  await finishDataProtection(directory, isManager);
   const engine = new DesktopEngine(directory, role), target = await engine.target();
   if (target) {
     try { await engine.redirect(target); return; }
@@ -60,6 +66,6 @@ if (isSetup) void import('./setup/main.ts').then(({ openSetup }) => openSetup())
 else if (ownsInstance) {
   void startBackupCleanup(process.execPath, directory).catch(error => console.warn('Ada backup cleanup could not start:', error));
   if (isServerStart && !process.argv.includes('--ada-engine-desktop')) void startBackgroundServer(directory);
-  else void boot();
+  else void boot().catch(error => { dialog.showErrorBox('Ada could not open', error instanceof Error ? error.message : 'Startup failed.'); app.quit(); });
 }
 else app.quit();

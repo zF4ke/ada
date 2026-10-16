@@ -1,4 +1,4 @@
-import type { FileHandle } from 'node:fs/promises';
+import type { StoredReader } from '../../../../packages/security/src/files.ts';
 import type { Persistence } from '../persistence.ts';
 import type { TaskClaim } from '../../../../packages/protocol/src/work.ts';
 import type { SourceContent } from '../../../../packages/protocol/src/knowledge.ts';
@@ -8,7 +8,7 @@ import { KnowledgeAssets } from './assets.ts';
 import { validateSource } from './content.ts';
 
 const maximumLineBytes = 24_000_000;
-async function* lines(file: FileHandle, offset: number, signal: AbortSignal) {
+async function* lines(file: StoredReader, offset: number, signal: AbortSignal) {
   let parts: Buffer[] = [], length = 0, position = offset, start = offset;
   while (true) {
     signal.throwIfAborted();

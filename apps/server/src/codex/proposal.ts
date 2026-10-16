@@ -12,6 +12,7 @@ import type { ModelStreamEvent } from '../models/stream.ts';
 import { progressStream, type ModelProgressReport } from '../models/progress-stream.ts';
 import { LiveCodexProposals } from './live-proposal.ts';
 import { codexInput } from './input.ts';
+import { assertCodexItemTypes } from './item-policy.ts';
 
 export type CodexProposalRequest = { model?: string; effort?: CodexEffort; sessionId?: string; messages: ChatMessage[]; tools?: ToolSchema[]; toolChoice?: 'required' };
 type Request = CodexProposalRequest;
@@ -27,7 +28,7 @@ export class CodexProposals {
   async recoverImages() {
     const folder = join(this.directory, 'codex-workspace');
     const entries = await readdir(folder, { withFileTypes: true }).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
-    for (const entry of entries) if (entry.isFile() && /^image-[a-f0-9-]{36}\.(png|jpeg|webp|gif)$/.test(entry.name)) await unlink(join(folder, entry.name));
+    for (const entry of entries) if (entry.isFile() && (/^image-[a-f0-9-]{36}\.(png|jpeg|webp|gif)$/.test(entry.name) || /^model-tools-[a-f0-9-]{36}\.json$/.test(entry.name))) await unlink(join(folder, entry.name));
   }
   async *chat(request: Request, signal: AbortSignal): AsyncGenerator<ModelStreamEvent> {
     signal.throwIfAborted();
@@ -64,9 +65,8 @@ export class CodexProposals {
       if (turn.contextWindow) this.observedCapacity(turn.contextWindow, model);
       yield { kind: 'usage', usage: { inputTokens: turn.usage.inputTokens, outputTokens: turn.usage.outputTokens, cost: null, accounting: 'unknown', billing: 'subscription' } };
       signal.throwIfAborted();
-      const allowed = new Set(['userMessage', 'agentMessage', 'reasoning', 'dynamicToolCall', 'contextCompaction']);
       if (turn.status !== 'completed') throw codexTurnError(turn.errorCode);
-      if (turn.itemTypes.some(type => !allowed.has(type))) throw new ModelError('codex_boundary', 'Codex used an unsupported item. No proposed action was executed.');
+      assertCodexItemTypes(turn.itemTypes);
       const tools = [...proposals.values()];
       if (!tools.length && (request.toolChoice === 'required' || rejection)) {
         if (rejection) throw new ToolProposalError(rejection);

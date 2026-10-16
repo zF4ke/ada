@@ -9,6 +9,7 @@ import { Dialog } from './design-system/dialog.tsx';
 import './devices.css';
 import { openModelSettings } from './model-settings-events.ts';
 import adaLogo from '../../assets/ada.svg';
+import { DataSecuritySettings } from './data-security-settings.tsx';
 
 const roles = { 'client-server': 'Client and server', server: 'Server', client: 'Client' };
 const statuses = { ready: 'Connected', syncing: 'Syncing', paused: 'Paused', offline: 'Offline', error: 'Waiting to reconnect' };
@@ -164,6 +165,7 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
         </section>}
       </section>}
     </>}
+    {!compact && showSettings && <DataSecuritySettings />}
     {syncingPeers && state && <Dialog title="Sync knowledge" onClose={() => setSyncingPeers(undefined)}>
       <p>Exchange knowledge with these servers.</p>
       <ul className="device-sync-targets">{state.peers.filter(peer => syncingPeers.includes(peer.id) && peer.role !== 'client').map(peer => <li key={peer.id}><Icon name="server" /><span>{peer.name}<code>{peer.host}</code></span></li>)}</ul>

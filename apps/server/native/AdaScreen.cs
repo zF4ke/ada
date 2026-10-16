@@ -90,7 +90,7 @@ internal static partial class AdaScreen
             using (Graphics graphics = Graphics.FromImage(bitmap)) graphics.CopyFromScreen(r.left, r.top, 0, 0, new Size(width,height));
             object accessibility = includeAccessibility ? Accessibility(observation) : null;
             Check(observation);
-            using (MemoryStream stream = new MemoryStream()) { bitmap.Save(stream, ImageFormat.Png); Console.WriteLine(Json.Serialize(new { observation, accessibility, png = Convert.ToBase64String(stream.ToArray()), scope = "foreground-window-screen-rectangle" })); }
+            using (MemoryStream stream = new MemoryStream()) { bitmap.Save(stream, ImageFormat.Png); Console.WriteLine(Json.Serialize(new { observation, accessibility, focus = FocusEvidence, png = Convert.ToBase64String(stream.ToArray()), scope = "foreground-window-screen-rectangle" })); }
         }
     }
     public static int Main()
@@ -116,7 +116,7 @@ internal static partial class AdaScreen
             Check(request.observation);
             using (var indicator = AdaControlIndicator.Show(request.observation)) PerformInput(request, ref dispatched);
             Console.WriteLine(Json.Serialize(new { accepted = true, effectMayHaveOccurred = dispatched, goalVerified = false })); return 0;
-        } catch (Exception error) { Console.WriteLine(Json.Serialize(new { error = error.Message, effectMayHaveOccurred = dispatched, focusMayHaveChanged = focusRequested,
+        } catch (Exception error) { Console.WriteLine(Json.Serialize(new { error = error.Message, effectMayHaveOccurred = dispatched, focusMayHaveChanged = focusRequested, focus = FocusEvidence,
             deferred = request != null && request.action == "observe", stateToken = request != null && request.action == "observe" ? ScreenStateToken(request) : null })); return 1; }
     }
 }

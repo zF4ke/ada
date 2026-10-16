@@ -4,6 +4,25 @@ import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { screenModifiers, screenNavigationKeys } from '../apps/server/src/work/screen-keys.ts';
 
+test('native activation waits for an asynchronous foreground transition and bounds a true refusal without input', () => {
+  const script = `
+$ErrorActionPreference = 'Stop'
+$type = [Reflection.Assembly]::LoadFrom([Console]::In.ReadToEnd()).GetType('AdaScreen', $true)
+$method = $type.GetMethod('AwaitForeground', [Reflection.BindingFlags]'Static,NonPublic')
+$script:checks = 0
+$ready = [Func[bool]] { $script:checks++; return $script:checks -ge 4 }
+$settled = $method.Invoke($null,[object[]]@($ready,1000))
+$never = [Func[bool]] { return $false }
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$refused = $method.Invoke($null,[object[]]@($never,40))
+@{settled=$settled;checks=$script:checks;refused=$refused;elapsed=$clock.ElapsedMilliseconds} | ConvertTo-Json -Compress
+`;
+  const result = JSON.parse(execFileSync(join(process.env.SystemRoot!, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { input: resolve('dist/server/AdaScreen.exe'), encoding: 'utf8', windowsHide: true, timeout: 10000 }));
+  assert.equal(result.settled, true); assert.ok(result.checks >= 4);
+  assert.equal(result.refused, false); assert.ok(result.elapsed >= 40 && result.elapsed < 1000);
+});
+
 test('native passive target selection never requests activation, including a background second-monitor window', () => {
   const script = `
 $ErrorActionPreference = 'Stop'

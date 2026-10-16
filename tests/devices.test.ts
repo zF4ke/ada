@@ -57,10 +57,10 @@ test('paired servers verify files, survive offline periods and restart, and reje
   const aDir = join(root, 'a'), bDir = join(root, 'b');
   const { mkdir } = await import('node:fs/promises'); await mkdir(aDir); await mkdir(bDir);
   const a = new Persistence(join(aDir, 'ada.sqlite')), b = new Persistence(join(bDir, 'ada.sqlite')); await Promise.all([a.ready, b.ready]);
-  const make = (directory: string, persistence: Persistence, name: string) => new Devices(directory, persistence, async path => {
-    const plan = await persistence.transfer('inspectSnapshot', path);
+  const make = (directory: string, persistence: Persistence, name: string) => new Devices(directory, persistence, async (path, _signal, secret) => {
+    const plan = await persistence.transfer('inspectSnapshot', path, secret);
     for (const id of plan.localErasureRoots) { const deletion = await persistence.deletionPlan([id]); await persistence.eraseKnowledge(randomUUID(), [id], deletion.fingerprint); }
-    return persistence.transfer('mergeSnapshot', path, join(directory, 'assets'));
+    return persistence.transfer('mergeSnapshot', path, join(directory, 'assets'), secret);
   }, async (_request, response) => { response.writeHead(200); response.end('proxy fixture'); }, () => false,
   { allowLoopback: true, port: 0, tickMs: 100, discover: async () => ({ name, host: '127.0.0.1', devices: [] }) });
   let first = make(aDir, a, 'Desktop'), second = make(bDir, b, 'Laptop');

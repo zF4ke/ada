@@ -6,6 +6,7 @@ import { EngineState } from './engine-state.ts';
 import { RuntimeReleases } from './releases.ts';
 import { coordinatorPresent, ownershipName } from './engine-handoff.ts';
 import { processEnvironment } from '../work/process.ts';
+import { requireStorageProtectionFile } from '../../../../packages/security/src/capability.ts';
 
 /** An old shortcut can recover an interrupted handoff without opening the database itself. */
 export async function routeEngineStartup(directory: string, currentEntry: string) {
@@ -20,6 +21,7 @@ export async function routeEngineStartup(directory: string, currentEntry: string
     if (!pending && !selected?.current) {
       if (selected) {
         const installed = await state.installation();
+        await requireStorageProtectionFile(directory, join(installed.server, '..', 'runtime.json'));
         if (resolve(currentEntry).toLowerCase() !== resolve(installed.server).toLowerCase()) {
           await new Promise<void>(resolve => lock.close(() => resolve()));
           const child = spawn(installed.node, [installed.server, directory], { detached: true, stdio: 'ignore', windowsHide: true, env: processEnvironment() });
@@ -30,6 +32,7 @@ export async function routeEngineStartup(directory: string, currentEntry: string
       return false;
     }
     const installed = await state.installation();
+    await requireStorageProtectionFile(directory, join(installed.server, '..', 'runtime.json'));
     const handoff = pending ?? await state.prepare({ version: 1, installed, checkpointId: selected!.checkpointId, startup: true,
       module: (await new RuntimeReleases(directory).selection())?.current ?? null, phase: 'prepared', ...(selected?.migration ? { migration: selected.migration } : {}),
       request: { id: randomUUID(), taskId: null, target: selected!.current, expected: selected!.previous, mode: 'adopt', reason: 'Resume the selected executable package.', createdAt: new Date().toISOString() } });

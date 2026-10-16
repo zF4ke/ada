@@ -1,0 +1,53 @@
+import Database from 'better-sqlite3';
+import { closeSync, openSync, readSync } from 'node:fs';
+import { dataKeyFor } from './data-key.ts';
+
+const keys = new WeakMap<Database.Database, Buffer>();
+interface CipherDatabase extends Database.Database { key(value: Buffer): number; rekey(value: Buffer): number }
+export function openDatabase(path: string, options: Database.Options = {}, key: Buffer | null | undefined = undefined) {
+  if (key === undefined) key = dataKeyFor(path);
+  const db = new Database(path, options) as CipherDatabase;
+  try {
+    if (key) {
+      db.pragma("cipher='sqlcipher'"); db.key(key);
+      db.pragma('temp_store=MEMORY');
+      keys.set(db, key);
+    }
+    return db;
+  } catch (error) { db.close(); throw error; }
+}
+
+/** VACUUM INTO keeps the source cipher, unlike the binding's unkeyed backup destination. */
+export function copyDatabase(db: Database.Database, destination: string) {
+  const key = keys.get(db);
+  if (key && !dataKeyFor(destination)?.equals(key)) throw new Error('Encrypted database copies require a protected destination with the same data key.');
+  db.prepare('VACUUM INTO ?').run(destination);
+}
+
+export function ordinaryDatabase(path: string) {
+  let file: number;
+  try { file = openSync(path, 'r'); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
+  try { const header = Buffer.alloc(16); return readSync(file, header, 0, 16, 0) === 16 && header.equals(Buffer.from('SQLite format 3\0')); }
+  finally { closeSync(file); }
+}
+
+/** Only call with exclusive ownership of the offline database. SQLite journals the rekey. */
+export function encryptDatabase(path: string, key: Buffer) {
+  if (!ordinaryDatabase(path)) {
+    const db = openDatabase(path, { readonly: true, fileMustExist: true }, key);
+    try { if (db.pragma('integrity_check', { simple: true }) !== 'ok') throw new Error('Encrypted storage failed verification.'); }
+    finally { db.close(); }
+    return;
+  }
+  const db = new Database(path, { fileMustExist: true }) as CipherDatabase;
+  try {
+    if (db.pragma('integrity_check', { simple: true }) !== 'ok') throw new Error('The existing database failed verification.');
+    const checkpoint = db.pragma('wal_checkpoint(TRUNCATE)') as { busy: number }[];
+    if (checkpoint[0]?.busy !== 0 || db.pragma('journal_mode=DELETE', { simple: true }) !== 'delete') throw new Error('Close all database users before encrypting Ada data.');
+    db.pragma("cipher='sqlcipher'"); db.rekey(key);
+    if (db.pragma('integrity_check', { simple: true }) !== 'ok') throw new Error('Encrypted storage failed verification.');
+  } finally { db.close(); }
+  const verified = openDatabase(path, { readonly: true, fileMustExist: true }, key);
+  try { if (verified.pragma('integrity_check', { simple: true }) !== 'ok') throw new Error('Encrypted storage failed verification after reopening.'); }
+  finally { verified.close(); }
+}

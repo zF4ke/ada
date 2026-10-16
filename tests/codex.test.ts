@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm, readdir } from 'node:fs/promises';
 import { join, resolve, dirname, basename } from 'node:path';
 import { tmpdir } from 'node:os';
-import { CodexClient, CodexRpcError, record, resolveCodexCommand } from '../apps/server/src/codex/client.ts';
+import { CodexClient, CodexRpcError, record, resolveCodexCommand, codexEnvironment } from '../apps/server/src/codex/client.ts';
 import { discoverCodex } from '../apps/server/src/codex/discovery.ts';
 import { CodexSession, codexToolNamespace } from '../apps/server/src/codex/session.ts';
 import { CodexProposals } from '../apps/server/src/codex/proposal.ts';
@@ -26,6 +26,12 @@ process.stdin.on('end',()=>process.exit(0));`);
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   } };
 }
+
+test('Codex subprocess preserves its account location but cannot inherit another agent identity or API billing key', () => {
+  const source = { CODEX_HOME: 'owner-account-location', CODEX_SESSION_ID: 'another-session', codex_thread_id: 'another-thread', T3_ACP_MCP_NODE: 'another-host', T3CODE_CLI_PATH: 'another-client', OPENAI_API_KEY: 'unused-fixture-key', HTTPS_PROXY: 'fixture-proxy', PATH: 'fixture-path' };
+  assert.deepEqual(codexEnvironment(source), { CODEX_HOME: source.CODEX_HOME, HTTPS_PROXY: source.HTTPS_PROXY, PATH: source.PATH });
+  assert.equal(source.CODEX_SESSION_ID, 'another-session');
+});
 
 test('Codex transport correlates concurrent responses and rejects errors and stale timed-out responses', async () => {
   const f = await fixture(`if(m.method==='initialize') reply(m,{});
@@ -153,10 +159,28 @@ if(m.method==='config/read') reply(m,{config:{}});
 if(m.method==='thread/start') reply(m,{thread:{id:'thread',ephemeral:m.params.ephemeral,path:null},model:'gpt-6-astra',modelProvider:'openai',sandbox:{type:'readOnly'}});
 `;
 
+for (const live of [false, true]) test(`Codex accepts plan metadata and rejects unknown item types with a precise diagnostic, ${live ? 'native continuation' : 'single turn'}`, async () => {
+  for (const type of ['plan', 'unexpectedFixtureItem']) {
+    const f = await fixture(ready + `if(m.method==='turn/start') {
+      send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}}); reply(m,{turn:{id:'turn'}});
+      send({method:'item/completed',params:{threadId:'thread',turnId:'turn',item:{type:'${type}',id:'metadata',text:'Fixture plan'}}});
+      send({method:'item/completed',params:{threadId:'thread',turnId:'turn',item:{type:'agentMessage',id:'answer',text:'Fixture answer'}}});
+      send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});
+    }`);
+    try {
+      await f.client.initialize(); const adapter = new CodexProposals(f.directory, async () => f.client), events: ModelStreamEvent[] = [];
+      const run = async () => { for await (const event of adapter.chat({ ...(live ? { sessionId: 'fixture' } : {}), messages: [{ role: 'user', content: 'Fixture' }] }, new AbortController().signal)) events.push(event); };
+      if (type === 'plan') { await run(); assert.ok(events.some(event => event.kind === 'result')); }
+      else { await assert.rejects(run, /unsupported item.*unexpectedFixtureItem/); assert.equal(events.some(event => event.kind === 'result'), false); }
+      await adapter.close();
+    } finally { await f.close(); }
+  }
+});
+
 test('Codex registers reserved shell names in its owned namespace and exposes native functions directly', async () => {
   const f = await fixture(ready.replace("if(m.method==='thread/start') reply", `if(m.method==='thread/start') {
  const mode=m.params.config['features.code_mode'];
- if(!mode || mode.enabled!==false || JSON.stringify(mode.direct_only_tool_namespaces)!=='${JSON.stringify([codexToolNamespace])}' || m.params.config['features.code_mode_only_strict_3p_tools']!==false || m.params.config['features.code_mode_host']!==false) process.exit(6);
+ if(!mode || mode.enabled!==false || JSON.stringify(mode.direct_only_tool_namespaces)!=='${JSON.stringify([codexToolNamespace])}' || m.params.config['features.code_mode_only_strict_3p_tools']!==false || m.params.config['features.code_mode_host']!==false || m.params.config['features.sleep_tool']!==false || m.params.config['agents.enabled']!==false || m.params.config['tools.experimental_request_user_input.enabled']!==false || m.params.config['tools.update_plan.enabled']!==false) process.exit(6);
  const namespace=m.params.dynamicTools[0];
  if(m.params.dynamicTools.length!==1 || namespace.type!=='namespace' || namespace.name!=='${codexToolNamespace}' || namespace.tools.length!==1 || namespace.tools[0].name!=='exec_command') process.exit(7);
 }

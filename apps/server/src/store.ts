@@ -3,7 +3,8 @@ import { KnowledgeExperience } from './knowledge/experience.ts';
 import { KnowledgeDeletion } from './knowledge/deletion.ts';
 import { CheckpointRestoration } from './restore.ts';
 import { summarizeCosts } from './models/costs.ts';
-import Database from 'better-sqlite3';
+import type Database from 'better-sqlite3';
+import { openDatabase } from './security/database.ts';
 import * as vector from 'sqlite-vec';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -59,7 +60,7 @@ export class ConversationStore {
   readonly insights: MemoryInsights;
 
   constructor(path: string, migration = readFileSync(join(__dirname, 'migration.sql'), 'utf8')) {
-    this.database = new Database(path);
+    this.database = openDatabase(path);
     try {
       this.database.pragma('foreign_keys = ON');
       this.database.pragma('journal_mode = WAL');

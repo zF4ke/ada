@@ -96,6 +96,7 @@ const bridge: DesktopBridge = {
   revealKnowledgeAsset: (id, revision) => ipcRenderer.invoke('ada:reveal-knowledge-asset', id, revision),
   browseKnowledge: (query, kind, after) => ipcRenderer.invoke('ada:knowledge-browse', query, kind, after),
   sourceImports: after => ipcRenderer.invoke('ada:source-imports', after),
+  dataSecurity: input => invokeRequest('ada:data-security', input),
   taskContext: id => ipcRenderer.invoke('ada:task-context', id),
   taskProgress: id => ipcRenderer.invoke('ada:task-progress', id),
   taskThread: (id, before, watch) => ipcRenderer.invoke('ada:task-thread', id, before, watch),

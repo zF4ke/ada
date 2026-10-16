@@ -501,10 +501,10 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
     if (!address || typeof address === 'string') throw new Error('No local server address.');
     const connection: Connection = { version: 1, port: address.port, token, instanceId, pid: process.pid };
     if (!options.probe && (options.devices ?? process.env.ADA_ENABLE_DEVICES === '1')) {
-      const merge = async (path: string, signal?: AbortSignal) => {
+      const merge = async (path: string, signal?: AbortSignal, secret?: string) => {
         signal?.throwIfAborted();
         if (maintenance || closing || runtimeFailed) throw new Error('The server is busy. Ada will retry the knowledge transfer.');
-        const plan = await persistence.transfer('inspectSnapshot', path);
+        const plan = await persistence.transfer('inspectSnapshot', path, secret);
         for (let index = 0; index < plan.localErasureRoots.length; index += 100) {
           signal?.throwIfAborted();
           const roots = plan.localErasureRoots.slice(index, index + 100), deletion = await persistence.deletionPlan(roots);
@@ -516,7 +516,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         if (maintenance || closing || runtimeFailed) throw new Error('The server is busy. Ada will retry.');
         signal?.throwIfAborted();
         activeWrites++;
-        try { const result = await persistence.transfer('mergeSnapshot', path, join(dataDirectory, 'assets')); changes.emit('commit'); return result; }
+        try { const result = await persistence.transfer('mergeSnapshot', path, join(dataDirectory, 'assets'), secret); changes.emit('commit'); return result; }
         finally { activeWrites--; }
       };
       devices = new Devices(dataDirectory, persistence, merge, (request, response) => new Promise<void>((resolve, reject) => {

@@ -3,6 +3,7 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import { Transform, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { writeStoredChunks, type StoredReader } from '../../../../packages/security/src/files.ts';
 export async function fileIdentity(path: string, signal: AbortSignal) {
   const info = await lstat(path);
   if (!info.isFile() || info.isSymbolicLink()) throw new Error('Knowledge transfer requires a regular file.');
@@ -16,9 +17,25 @@ export async function fileIdentity(path: string, signal: AbortSignal) {
     return { hash: digest.digest('hex'), bytes };
   } finally { await file.close(); }
 }
-export async function download(response: Response, path: string, limit: number, signal: AbortSignal, expectedHash?: string) {
+export async function download(response: Response, path: string, limit: number, signal: AbortSignal, expectedHash?: string, protectedAsset = false) {
   if (!response.ok || !response.body) throw new Error(response.status === 401 ? 'This device is no longer paired. Connect it again.' : 'The other Ada server could not provide its knowledge.');
   let size = 0; const digest = createHash('sha256');
+  if (protectedAsset) {
+    const reader = response.body.getReader();
+    try {
+      const chunks = async function* () {
+        while (true) {
+          signal.throwIfAborted(); const next = await reader.read(); if (next.done) break;
+          const bytes = Buffer.from(next.value); size += bytes.length;
+          if (size > limit) throw new Error('The knowledge transfer exceeded its declared size.');
+          digest.update(bytes); yield bytes;
+        }
+      };
+      await writeStoredChunks(path, limit, chunks(), signal);
+      if (expectedHash && digest.digest('hex') !== expectedHash) throw new Error('The transferred file failed verification.');
+      return size;
+    } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+  }
   const bounded = new Transform({ transform(chunk: Buffer, _encoding, callback) {
     size += chunk.length;
     if (size > limit) { callback(new Error('The knowledge transfer exceeded its declared size.')); return; }
@@ -29,3 +46,15 @@ export async function download(response: Response, path: string, limit: number, 
   return size;
 }
 export function readStream(path: string) { return createReadStream(path); }
+export function storedStream(file: StoredReader, signal: AbortSignal) {
+  return Readable.from((async function* () {
+    let offset = 0;
+    try {
+      while (true) {
+        signal.throwIfAborted(); const buffer = Buffer.alloc(64 * 1024);
+        const { bytesRead } = await file.read(buffer, 0, buffer.length, offset); if (!bytesRead) break;
+        offset += bytesRead; yield buffer.subarray(0, bytesRead);
+      }
+    } finally { await file.close(); }
+  })());
+}

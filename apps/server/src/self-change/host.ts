@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { startServer } from '../http.ts';
 import { RuntimeReleases, sameRelease, type RuntimeSwitch, type ReleaseReference } from './releases.ts';
 import { requireCurrentBase } from './base.ts';
+import { requireStorageProtection } from '../../../../packages/security/src/capability.ts';
 
 type Server = Awaited<ReturnType<typeof startServer>>;
 type Factory = typeof startServer;
@@ -35,16 +36,18 @@ export class RuntimeHost {
         const interrupted = await this.releases.beginBoot(selection.current);
         if (sameRelease(interrupted, selection.current)) throw new Error('The previous attempt to start this runtime did not finish.');
         const verified = await this.releases.verify(selection.current);
+        requireStorageProtection(this.directory, verified.release.metadata);
         if (verified.release.metadata.build.node !== process.version) throw new Error('This code release requires a different Node engine.');
         this.factory = this.load(verified.root); this.active = selection.current;
       }
       this.server = await this.factory(this.directory, this.factoryOptions());
     } catch (error) {
       if (!selection?.current) throw error;
-      const prior = selection.previous ? await this.releases.verify(selection.previous) : null;
-      this.factory = prior ? this.load(prior.root) : this.initial; this.active = selection.previous;
+      let prior = selection.previous ? await this.releases.verify(selection.previous) : null;
+      if (prior) { try { requireStorageProtection(this.directory, prior.release.metadata); } catch { prior = null; } }
+      this.factory = prior ? this.load(prior.root) : this.initial; this.active = prior ? selection.previous : null;
       this.server = await this.factory(this.directory, this.factoryOptions());
-      await this.releases.select(selection.previous, selection.current, selection.checkpointId, 'Previous version restored because the update could not start.');
+      await this.releases.select(this.active, selection.current, selection.checkpointId, 'Compatible version restored because the update could not start.');
     }
     await this.changed(this.server);
     if (!options.initialOnly) await this.releases.finishBoot();
@@ -81,6 +84,7 @@ export class RuntimeHost {
     try {
       if (!sameRelease(request.expected, previous)) throw new Error('The runtime changed before this request reached its safe point.');
       const target = request.target ? await this.releases.verify(request.target) : null;
+      if (target) requireStorageProtection(this.directory, target.release.metadata);
       if (request.mode === 'adopt') await requireCurrentBase(this.directory, target?.release.base);
       if (target && target.release.metadata.build.node !== process.version) throw new Error('This code release requires a different Node engine.');
       if (this.closing) throw new Error('The host is shutting down.');

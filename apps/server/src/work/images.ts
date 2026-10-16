@@ -6,20 +6,14 @@ import type { Persistence } from '../persistence.ts';
 import { KnowledgeAssets } from '../knowledge/assets.ts';
 import type { ToolSchema } from '../models/request.ts';
 import type { ToolExecution } from './tools.ts';
+import { imageMediaType } from '../knowledge/image-format.ts';
+export { imageMediaType } from '../knowledge/image-format.ts';
 
 export const imageTool: ToolSchema = { type: 'function', function: { name: 'inspect_image',
   description: 'Inspect an exact retained image revision. Omit model to use this task model. Prefer that route when it supports images; a routine screenshot check does not need a stronger model. Choose another enabled availableVisionModels route only for a concrete capability or quality need, considering its charging and price evidence. Its call is charged to the normal cost ledger. The result is an observation, not live state or proof of an action. Call alone.',
   parameters: { type: 'object', additionalProperties: false, properties: {
     recordId: { type: 'string', minLength: 1 }, revisionId: { type: 'string', minLength: 1 }, model: { type: 'string', minLength: 1 }, question: { type: 'string', minLength: 1, maxLength: 32_000 },
   }, required: ['recordId', 'revisionId', 'question'] } } };
-
-export function imageMediaType(bytes: Buffer): string | undefined {
-  if (bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png';
-  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
-  if (['GIF87a', 'GIF89a'].includes(bytes.subarray(0, 6).toString())) return 'image/gif';
-  if (bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP') return 'image/webp';
-  return undefined;
-}
 
 export function imageResult(attempt: ModelAttempt): ToolExecution {
   return { outcome: attempt.status === 'complete' ? 'succeeded' : attempt.status === 'interrupted' ? 'cancelled' : 'failed', released: true,

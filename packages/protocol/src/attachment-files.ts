@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, open, lstat, rename, rm } from 'node:fs/promises';
+import { mkdir, lstat, rename, rm } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { maxAttachmentBytes, type Attachment, type AttachmentInput } from './attachments.ts';
+import { openStoredFile, writeStoredFile } from '../../security/src/files.ts';
 
 export async function readAttachment(path: string): Promise<Buffer> {
-  const file = await open(path, 'r');
+  const file = await openStoredFile(path);
   try {
     const before = await file.stat();
     if (!before.isFile() || before.size > maxAttachmentBytes) throw new Error('Choose a file up to 20 MB. Folders cannot be attached.');
@@ -45,8 +46,7 @@ export class Attachments {
     if ((await lstat(this.directory)).isSymbolicLink() || (await lstat(directory)).isSymbolicLink()) throw new Error('Attachment storage cannot be a link.');
     const temporary = join(directory, `${hash}.${id}.staging`);
     try {
-      const file = await open(temporary, 'wx', 0o600);
-      try { await file.writeFile(bytes); await file.sync(); } finally { await file.close(); }
+      await writeStoredFile(temporary, bytes);
       await rename(temporary, path);
     } finally { await rm(temporary, { force: true }); }
     if (createHash('sha256').update(await readAttachment(path)).digest('hex') !== hash) throw new Error('The saved attachment failed verification.');

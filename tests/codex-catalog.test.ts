@@ -1,0 +1,46 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, dirname, basename, resolve } from 'node:path';
+import { adaCodexCatalog, prepareCodexCatalog, CodexCatalogError } from '../apps/server/src/codex/catalog.ts';
+
+const model = (slug = 'fixture-sol') => ({ slug, default_reasoning_level: 'high', supported_reasoning_levels: [{ effort: 'low', description: 'Fast' }, { effort: 'high', description: 'Careful' }], context_window: 500000, max_context_window: 1000000, input_modalities: ['text', 'image'], base_instructions: 'Retain the exact model instructions.', model_messages: { instructions: 'Retain all nested metadata.' }, multi_agent_version: 'v2', tool_mode: 'code_mode_only', experimental_supported_tools: ['clock'], node_repl_disabled: false, supports_search_tool: true });
+
+test('Codex catalog preserves every model and inference setting while removing native tool exposure', () => {
+  const original = { models: [model(), model('fixture-astra')], identity: { privateAccountField: 'must-not-copy' } };
+  const before = structuredClone(original), result = adaCodexCatalog(original, 'fixture-sol');
+  assert.deepEqual(original, before);
+  assert.deepEqual(result, { models: before.models.map(item => ({ ...item, tool_mode: 'direct', experimental_supported_tools: [], node_repl_disabled: true, supports_search_tool: false })) });
+  assert.deepEqual(adaCodexCatalog(original), result);
+  assert.equal('identity' in result, false);
+});
+
+test('Codex catalog rejects absent routes, malformed model metadata, and unknown tool modes', () => {
+  for (const value of [null, {}, { models: [] }, { models: [model(), model()] }, { models: [{ ...model(), context_window: 0 }] }, { models: [{ ...model(), supported_reasoning_levels: [] }] }, { models: [{ ...model(), input_modalities: null }] }, { models: [{ ...model(), tool_mode: 'future-executor' }] }, { models: [{ ...model(), experimental_supported_tools: [1] }] }]) assert.throws(() => adaCodexCatalog(value), /refresh its model catalog/);
+  assert.throws(() => adaCodexCatalog({ models: [model()] }, 'different-model'), /refresh its model catalog/);
+});
+
+test('Codex catalog reads a custom owner home without changing it and cleans only its own temporary files', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada Codex catalog '));
+  try {
+    const source = join(directory, 'models_cache.json'), original = JSON.stringify({ models: [model()] });
+    await writeFile(source, original);
+    const cwd = join(directory, 'workspace');
+    const first = await prepareCodexCatalog(cwd, 'fixture-sol', { codexHome: directory });
+    const second = await prepareCodexCatalog(cwd, undefined, { codexHome: directory });
+    assert.notEqual(first.path, second.path);
+    assert.deepEqual(JSON.parse(await readFile(first.path, 'utf8')), adaCodexCatalog(JSON.parse(original)));
+    assert.equal(await readFile(source, 'utf8'), original);
+    await first.cleanup(); await first.cleanup();
+    assert.equal((await readdir(cwd)).length, 1);
+    await second.cleanup(); assert.deepEqual(await readdir(cwd), []);
+    await writeFile(source, '{');
+    await assert.rejects(prepareCodexCatalog(cwd, undefined, { codexHome: directory }), error => error instanceof CodexCatalogError && error.reason === 'incompatible');
+    assert.deepEqual(await readdir(cwd), []);
+    await assert.rejects(prepareCodexCatalog(cwd, undefined, { codexHome: join(directory, 'missing') }), error => error instanceof CodexCatalogError && error.reason === 'missing');
+  } finally {
+    assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada Codex catalog '));
+    await rm(directory, { recursive: true, force: true });
+  }
+});

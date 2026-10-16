@@ -3,6 +3,7 @@ import type { Task } from '../../../../packages/protocol/src/work.ts';
 import { presentTask } from './task-projection.ts';
 import { parseOwnerAnswer } from '../../../../packages/protocol/src/questions.ts';
 import { randomUUID } from 'node:crypto';
+import { copyDatabase } from '../security/database.ts';
 
 export type JournalCompaction = { after: number; scanned: number; changed: number; bytesBefore: number; bytesAfter: number; done: boolean };
 
@@ -50,7 +51,7 @@ export function compactDatabaseCopy(db: Database.Database, destination: string) 
   if (db.inTransaction) throw new Error('A compact database copy must run outside a transaction.');
   if (!destination || destination.includes('\0')) throw new Error('Provide a database copy destination.');
   // SQLite refuses an existing nonempty destination. Bind the path as data.
-  db.prepare('VACUUM main INTO ?').run(destination);
+  copyDatabase(db, destination);
   // Cursor identities include implicit rowids. Verify the exported mapping rather
   // than relying on VACUUM behavior across storage-engine upgrades.
   const alias = `ada_compact_${randomUUID().replaceAll('-', '')}`;

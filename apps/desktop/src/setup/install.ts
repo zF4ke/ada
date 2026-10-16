@@ -9,6 +9,7 @@ import { EnginePackages } from '../../../server/src/self-change/engine-packages.
 import { randomUUID } from 'node:crypto';
 import { retainedClient } from './retained-client.ts';
 import { requirePreservedSource } from './source-preservation.ts';
+import { requireStorageProtectionFile } from '../../../../packages/security/src/capability.ts';
 
 const run = promisify(execFile);
 
@@ -47,6 +48,8 @@ export async function installAda(source: string, data: string, report: (percent:
   if (resolve(source).toLowerCase() === resolve(target).toLowerCase()) throw new Error('Run the installer, not the installed application.');
   if (await runningInstalledAda(target)) throw new Error('Ada is still open. Choose Quit desktop from its tray icon, then try again.');
   await requirePreservedSource(source, data);
+  if (updates.server) await requireStorageProtectionFile(data, join(source, 'resources', 'server', 'runtime.json'));
+  if (updates.client) await requireStorageProtectionFile(data, join(source, 'resources', 'app', 'desktop.json'));
   report(3, 'Preparing the update');
   const stop = join(source, 'resources', 'server', 'stop-server.cjs');
   const node = join(source, 'resources', 'server', 'node.exe');

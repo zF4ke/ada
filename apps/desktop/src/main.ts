@@ -29,6 +29,7 @@ import { attachPinnedWindows } from './pinned-windows.ts';
 import { attachArtifactWindows } from './artifact-windows.ts';
 import { openTaskCount } from './task-attention.ts';
 import type { ScreenShare } from '../../../packages/protocol/src/screen-sharing.ts';
+import { holdDraftWriter } from '../../server/src/security/configuration-lock.ts';
 
 const dataDirectory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
 app.setPath('userData', join(dataDirectory, 'desktop'));
@@ -55,6 +56,8 @@ async function hide() {
 }
 async function main() {
   await app.whenReady();
+  const draftWriter = await holdDraftWriter(dataDirectory);
+  app.once('will-quit', () => draftWriter.close());
   app.setAppUserModelId('Ada.Desktop');
   Menu.setApplicationMenu(null);
   session.defaultSession.setSpellCheckerLanguages(['en-US', 'pt-PT']);
@@ -107,7 +110,7 @@ async function main() {
   ipcMain.handle('ada:state', event => { guard(event); return conversation.state(); });
   ipcMain.handle('ada:devices', event => { guard(event); return installation.components.server ? conversation.deviceRequest() : remote.state(); });
   ipcMain.handle('ada:device-command', async (event, command: import('../../../packages/protocol/src/devices.ts').DevicesCommand) => { guard(event); if (installation.components.server) return conversation.deviceRequest(command); const next = await remote.command(command); conversation.retry(); return next; });
-  registerManagement(view, dataDirectory, guard);
+  registerManagement(view, dataDirectory, guard, restartDesktop);
   registerExternalProjects(dataDirectory, guard);
   registerThreadHistory(guard, (path, payload) => conversation.threadHistoryRequest(path, payload));
   ipcMain.handle('ada:toolkit', event => { guard(event); return conversation.toolkit(); });

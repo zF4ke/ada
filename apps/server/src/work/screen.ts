@@ -59,8 +59,10 @@ export class ScreenTools {
       } };
       this.refusals.get(taskId)?.delete(observationTarget);
     }
-    const result = await this.processes.run({ attempt: attemptId, executable: this.helper, arguments: [], cwd: dirname(this.helper), input: Buffer.from(JSON.stringify(request)) }, signal, authorize);
+    const deadline = name === 'screen_observe' ? AbortSignal.timeout(5000) : undefined;
+    const result = await this.processes.run({ attempt: attemptId, executable: this.helper, arguments: [], cwd: dirname(this.helper), input: Buffer.from(JSON.stringify(request)) }, deadline ? AbortSignal.any([signal, deadline]) : signal, authorize);
     if (!result.released) return { outcome: 'uncertain', released: false, value: { error: 'Screen adapter cleanup is unconfirmed.' } };
+    if (deadline?.aborted && !signal.aborted) return { outcome: 'failed', released: true, value: { error: 'The app did not respond to the screen request within five seconds. No input was performed. Refresh the window inventory before retrying.', focusMayHaveChanged: true, effectMayHaveOccurred: false } };
     if (result.outcome !== 'exited' || result.truncated) return { outcome: name === 'screen_act' && result.started ? 'uncertain' : signal.aborted ? 'cancelled' : 'failed', released: true,
       value: { error: result.error ?? 'Screen operation did not return a complete observation.', effectMayHaveOccurred: name === 'screen_act' && result.started } };
     let value: { observation?: WindowObservation; windows?: ScreenWindow[]; truncated?: boolean; accessibility?: unknown; png?: string; scope?: string; error?: string; effectMayHaveOccurred?: boolean; accepted?: boolean; stateToken?: string; deferred?: boolean };

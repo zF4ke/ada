@@ -21,6 +21,7 @@ import { admitFreeRouter } from './free-router.ts';
 import { routeGeneration } from './generation-policy.ts';
 import { AttemptProgress } from './attempt-progress.ts';
 import { appendThinking } from './visible-thinking.ts';
+import { resolveRetainedImages } from './retained-images.ts';
 
 export { defaultConfiguration, validateConfiguration } from './configuration.ts';
 import { defaultConfiguration, validateConfiguration, retainLocalModelSettings } from './configuration.ts';
@@ -51,7 +52,7 @@ export class ModelService extends EventEmitter {
     void pending.then(() => this.preparing.delete(pending), () => this.preparing.delete(pending));
     return pending;
   }
-  constructor(private readonly persistence: Persistence, directory: string, readonly catalog = new ModelCatalog(), private readonly adapter = new OpenRouter(), credentials = new ModelCredentials(directory), zen?: { catalog: ZenCatalog; adapter: Zen; credentials: ModelCredentials }, cli?: OpenCodeCli, local = new LocalModels()) {
+  constructor(private readonly persistence: Persistence, private readonly directory: string, readonly catalog = new ModelCatalog(), private readonly adapter = new OpenRouter(), credentials = new ModelCredentials(directory), zen?: { catalog: ZenCatalog; adapter: Zen; credentials: ModelCredentials }, cli?: OpenCodeCli, local = new LocalModels()) {
     super(); this.credentials = credentials; this.codex = new CodexRoute(directory); this.cli = cli ?? new OpenCodeCli(); this.local = local;
     this.accounting = new AccountingReconciler(persistence, adapter, credentials, attempt => this.emit('attempt', attempt));
     this.zen = zen ?? { catalog: new ZenCatalog(), adapter: new Zen(), credentials: new ModelCredentials(directory, process.env.OPENCODE_API_KEY ?? '', 'zen') };
@@ -197,7 +198,7 @@ export class ModelService extends EventEmitter {
     const fingerprint = createHash('sha256').update(JSON.stringify({ model: input.model, messages: canonicalMessages, tools: tools ?? [], ...(input.sessionId ? { sessionId: input.sessionId } : {}), ...(input.toolChoice ? { toolChoice: input.toolChoice } : {}), ...(input.generation ? { generation: input.generation } : {}) })).digest('hex');
     const previous = await this.persistence.modelAttempt(input.id);
     if (previous) return (await this.persistence.beginModelAttempt(previous, fingerprint)).attempt;
-    const messages = cacheableConversationMessages(canonicalMessages);
+    const messages = await resolveRetainedImages(cacheableConversationMessages(canonicalMessages), this.persistence, this.directory, signal);
     signal.throwIfAborted();
     const usingZen = input.model === zenChoice.id, usingCodex = isCodexModel(input.model), usingCli = isCliModel(input.model), usingLocal = isLocalModel(input.model);
     if (!usingLocal && messages.some(message => message.local)) throw new ModelError('continuation_mismatch', 'Rebuild context before changing model connectors.');

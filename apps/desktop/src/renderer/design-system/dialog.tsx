@@ -10,7 +10,7 @@ export function Dialog({ title, children, onClose }: { title: string; children: 
     element.showModal();
     return () => { element.close(); if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
   }, []);
-  return <dialog ref={dialog} className="app-dialog" aria-labelledby={heading} onCancel={event => { event.preventDefault(); onClose(); }}>
+  return <dialog ref={dialog} className="app-dialog" aria-labelledby={heading} onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }} onCancel={event => { event.preventDefault(); event.stopPropagation(); onClose(); }}>
     <header><h2 id={heading}>{title}</h2><IconButton icon="close" label={`Close ${title.toLowerCase()}`} onClick={onClose} /></header>
     {children}
   </dialog>;

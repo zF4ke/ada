@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { access } from 'node:fs/promises';
 import { OwnedStdio } from '../work/owned-stdio.ts';
 import { buildIdentity } from '../build-identity.ts';
+import { CodexCatalogError, prepareCodexCatalog } from './catalog.ts';
 
 export type RpcObject = Record<string, unknown>;
 export const record = (value: unknown): RpcObject => {
@@ -28,7 +29,8 @@ export class CodexClient extends EventEmitter {
   private failure?: Error;
   private readonly exited: Promise<void>;
   private handler?: (method: string, params: RpcObject) => Promise<unknown>;
-  constructor(launch: Launch) {
+  private closing?: Promise<void>;
+  constructor(launch: Launch, private readonly cleanup?: () => Promise<unknown>) {
     super();
     this.child = launch.owned ? new OwnedStdio(launch) : spawn(launch.executable, launch.arguments, { cwd: launch.cwd, env: launch.env, windowsHide: true, stdio: 'pipe' });
     const decoder = new StringDecoder('utf8');
@@ -107,10 +109,12 @@ export class CodexClient extends EventEmitter {
     const result = await this.request('initialize', { clientInfo: { name: 'ada', title: 'Ada', version: buildIdentity.version }, capabilities: { experimentalApi: true } });
     this.send({ method: 'initialized' }); return record(result);
   }
-  async close() {
-    if (!this.failure) this.child.stdin.end();
-    const timer = setTimeout(() => this.child.kill(), 2000);
-    try { await this.exited; } finally { clearTimeout(timer); }
+  close() {
+    return this.closing ??= (async () => {
+      if (!this.failure) this.child.stdin.end();
+      const timer = setTimeout(() => this.child.kill(), 2000);
+      try { await this.exited; } finally { clearTimeout(timer); await this.cleanup?.(); }
+    })();
   }
 }
 
@@ -135,9 +139,28 @@ async function codexCommand(): Promise<CodexCommand> {
   return resolveCodexCommand(installed, await find('codex.exe'), await find('codex.cmd'), process.execPath);
 }
 export async function launchCodex(cwd: string) {
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) if (key.toUpperCase() === 'OPENAI_API_KEY') delete env[key];
+  const env = codexEnvironment(process.env);
   const command = await codexCommand();
-  const client = new CodexClient({ executable: command.executable, arguments: [...command.arguments, 'app-server', '--stdio'], cwd, env, owned: true });
+  const launch = (configuration: string[]) => ({ executable: command.executable, arguments: [...command.arguments, '-c', 'model_provider="openai"', ...configuration, 'app-server', '--stdio'], cwd, env, owned: true });
+  const prepare = () => prepareCodexCatalog(cwd, undefined, { codexHome: env.CODEX_HOME });
+  let catalog;
+  try { catalog = await prepare(); }
+  catch (error) {
+    if (!(error instanceof CodexCatalogError) || error.reason !== 'missing') throw error;
+    // Initial setup may need the CLI to fetch account model metadata. No turn runs here.
+    const discovery = new CodexClient(launch([]));
+    try { await discovery.initialize(); await discovery.request('model/list', { includeHidden: true }); }
+    finally { await discovery.close(); }
+    catalog = await prepare();
+  }
+  const client = new CodexClient(launch(['-c', `model_catalog_json=${JSON.stringify(catalog.path)}`]), catalog.cleanup);
   try { await client.initialize(); return client; } catch (error) { await client.close(); throw error; }
+}
+
+/** Keep account location and network configuration, without inheriting another agent's live identity. */
+export function codexEnvironment(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(source).filter(([key]) => {
+    const name = key.toUpperCase();
+    return name !== 'OPENAI_API_KEY' && (!name.startsWith('CODEX_') || name === 'CODEX_HOME') && !name.startsWith('T3_') && !name.startsWith('T3CODE_');
+  }));
 }

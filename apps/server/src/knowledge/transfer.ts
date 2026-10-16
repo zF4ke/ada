@@ -1,4 +1,5 @@
-import Database from 'better-sqlite3';
+import type Database from 'better-sqlite3';
+import { openDatabase } from '../security/database.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
@@ -12,6 +13,7 @@ type Head = { recordId: string; kind: KnowledgeRevision['kind']; heads: string[]
 type File = { hash: string; bytes: number };
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+const transferKey = (secret?: string) => secret === undefined ? undefined : createHash('sha256').update('Ada/knowledge-transfer/peer-v1\0').update(secret).digest();
 const invalid = (message: string): never => { throw new CommandError('invalid_input', message); };
 function canonical(value: unknown): string {
   const order = (item: unknown): unknown => Array.isArray(item) ? item.map(order) : item && typeof item === 'object' ?
@@ -67,8 +69,8 @@ export class KnowledgeTransfer {
     }
     return result;
   }
-  writeSnapshot(path: string) {
-    const output = new Database(path);
+  writeSnapshot(path: string, secret?: string) {
+    const output = openDatabase(path, {}, transferKey(secret));
     try {
       output.pragma('journal_mode = DELETE');
       output.exec(`CREATE TABLE meta(value TEXT NOT NULL); CREATE TABLE records(id TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -92,8 +94,8 @@ export class KnowledgeTransfer {
       })())();
     } finally { output.close(); }
   }
-  private open(path: string) {
-    const remote = new Database(path, { readonly: true, fileMustExist: true });
+  private open(path: string, secret?: string) {
+    const remote = openDatabase(path, { readonly: true, fileMustExist: true }, transferKey(secret));
     try {
       remote.pragma('trusted_schema=OFF');
       const schema = remote.prepare("SELECT name,type FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all();
@@ -103,8 +105,8 @@ export class KnowledgeTransfer {
       return remote;
     } catch (error) { remote.close(); throw error; }
   }
-  inspectSnapshot(path: string) {
-    const remote = this.open(path);
+  inspectSnapshot(path: string, secret?: string) {
+    const remote = this.open(path, secret);
     try {
       const erased = remote.prepare('SELECT id,at FROM erased').all() as { id: string; at: string }[];
       const assets = remote.prepare('SELECT hash,bytes FROM assets').all() as File[];
@@ -181,10 +183,10 @@ export class KnowledgeTransfer {
       UNION SELECT p.parent_revision_id FROM ancestors a JOIN knowledge_sync_parent p ON p.revision_id=a.id
     ) SELECT 1 FROM ancestors WHERE id=?`).get(newer, older));
   }
-  mergeSnapshot(path: string, assetRoot: string) {
-    const plan = this.inspectSnapshot(path);
+  mergeSnapshot(path: string, assetRoot: string, secret?: string) {
+    const plan = this.inspectSnapshot(path, secret);
     if (plan.localErasureRoots.length) invalid('Erase matching local source identities before merging this transfer.');
-    const remote = this.open(path);
+    const remote = this.open(path, secret);
     try { return this.db.transaction(() => {
       const erased = new Set([...this.knowledge.erasedRecords(), ...plan.erased]);
       let deletionChanged = false;

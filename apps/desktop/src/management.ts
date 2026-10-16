@@ -8,12 +8,14 @@ import { readConnection, ensureServer } from './connection.ts';
 import type { ManagementSettings } from '../../../packages/protocol/src/devices.ts';
 import { assertHomeAvailable } from '../../server/src/home-availability.ts';
 import { launchManagerWindow } from './manager-launch.ts';
+import { registerDataSecurity } from './data-security.ts';
 
 const run = promisify(execFile);
 export function launchManager(directory: string) {
   return launchManagerWindow({ directory, executable: process.execPath, packaged: app.isPackaged, appPath: app.getAppPath() });
 }
-export function registerManagement(view: BrowserWindow, directory: string, guard: (event: Electron.IpcMainInvokeEvent) => void) {
+export function registerManagement(view: BrowserWindow, directory: string, guard: (event: Electron.IpcMainInvokeEvent) => void, restart = async () => { app.relaunch(); app.quit(); }) {
+  registerDataSecurity(view, directory, guard, restart);
   ipcMain.handle('ada:management', async event => {
     guard(event); const value = await readInstallation(directory);
     const running = value.components.server && !value.serverPaused && await readConnection(directory).then(() => true, () => false);

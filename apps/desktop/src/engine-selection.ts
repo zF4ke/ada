@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { EngineState } from '../../server/src/self-change/engine-state.ts';
 import { EnginePackages } from '../../server/src/self-change/engine-packages.ts';
+import { requireStorageProtection, requireStorageProtectionFile } from '../../../packages/security/src/capability.ts';
 import { sameRelease } from '../../server/src/self-change/releases.ts';
 import type { ReleaseReference } from '../../../packages/protocol/src/self-change.ts';
 import { processEnvironment } from '../../server/src/work/process.ts';
@@ -24,10 +25,14 @@ export class DesktopEngine {
     let fallback = Boolean(reference && (failed && sameRelease(failed.reference, reference) || installedClient && sameRelease(installedClient.reference, reference)));
     if (!selected) return null;
     const installed = await this.state.installation();
+    await requireStorageProtectionFile(this.directory, join(installed.desktop, '..', 'resources', 'app', 'desktop.json'));
     let executable = installed.desktop;
     if (reference && !fallback) {
       try {
-        if (!this.cached || !sameRelease(this.cached.reference, reference)) this.cached = { reference, executable: join((await new EnginePackages(this.directory).verify(reference)).root, 'Ada.exe') };
+        if (!this.cached || !sameRelease(this.cached.reference, reference)) {
+          const packaged = await new EnginePackages(this.directory).verify(reference); requireStorageProtection(this.directory, packaged.manifest);
+          this.cached = { reference, executable: join(packaged.root, 'Ada.exe') };
+        }
         executable = this.cached.executable;
       } catch (error) {
         fallback = true;

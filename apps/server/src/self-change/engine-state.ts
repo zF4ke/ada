@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, readdir, rename, link, unlink } from 'node:fs/promises';
+import { mkdir, open, readdir, rename, link, unlink } from 'node:fs/promises';
 import { join, resolve, isAbsolute, basename } from 'node:path';
 import type { ReleaseReference, RuntimeSwitch } from '../../../../packages/protocol/src/self-change.ts';
 import { sameRelease } from './releases.ts';
+import { readStoredFile, writeStoredFile } from '../../../../packages/security/src/files.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { requireCurrentBase, sourceManifest } from './base.ts';
 
@@ -42,14 +43,14 @@ export class EngineState {
   }
   async read<T>(path: string): Promise<T | null> {
     try {
-      const value = JSON.parse(await readFile(path, 'utf8')) as T;
+      const value = JSON.parse((await readStoredFile(path)).toString('utf8')) as T;
       if (!validState(path, value)) throw new Error('Invalid retained engine state.');
       return value;
     } catch (error) {
       const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
       if (critical(path)) {
         try {
-          const recovery = JSON.parse(await readFile(`${path}.recovery`, 'utf8'));
+          const recovery = JSON.parse((await readStoredFile(`${path}.recovery`)).toString('utf8'));
           if (recovery.hash !== digest(recovery.value) || !validState(path, recovery.value)) throw new Error('The recovery state is invalid.');
           return recovery.value as T;
         } catch (failure) { if ((failure as NodeJS.ErrnoException).code !== 'ENOENT') throw failure; }
@@ -64,8 +65,12 @@ export class EngineState {
       const previous = await this.read(path) ?? value;
       await this.write(`${path}.recovery`, { value: previous, hash: digest(previous) });
     }
-    const temporary = `${path}.${randomUUID()}.tmp`, file = await open(temporary, 'wx', 0o600);
-    try { await file.writeFile(JSON.stringify(value)); await file.sync(); } finally { await file.close(); }
+    const temporary = `${path}.${randomUUID()}.tmp`, bytes = Buffer.from(JSON.stringify(value));
+    if (bytes.includes(Buffer.from('"token":'))) await writeStoredFile(temporary, bytes);
+    else {
+      const file = await open(temporary, 'wx', 0o600);
+      try { await file.writeFile(bytes); await file.sync(); } finally { await file.close(); }
+    }
     if (exclusive) {
       try { await link(temporary, path); } finally { await unlink(temporary); }
       if (critical(path)) await this.write(`${path}.recovery`, { value, hash: digest(value) });

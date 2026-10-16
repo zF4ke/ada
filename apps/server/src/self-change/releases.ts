@@ -9,7 +9,7 @@ import { refreshSourcePackage } from './source-package.ts';
 import { WindowsProcess } from '../work/process.ts';
 export type { ReleaseReference, RuntimeSelection, RuntimeSwitch } from '../../../../packages/protocol/src/self-change.ts';
 
-export type RuntimeMetadata = { protocol: 1; schema: number; build: BuildIdentity; desktop?: { electron: string; sourceHash: string } };
+export type RuntimeMetadata = { protocol: 1; schema: number; storageProtection?: 1; build: BuildIdentity; desktop?: { electron: string; sourceHash: string; storageProtection?: 1 } };
 export type RuntimeRelease = { version: 1; id: string; proposalId: string; evaluationId: string; createdAt: string; sourceHash: string;
   sourceCommit?: string; base?: ChangeBase;
   metadata: RuntimeMetadata; files: { path: string; hash: string; bytes: number }[] };
@@ -47,6 +47,7 @@ export class RuntimeReleases {
     if (!within || within.startsWith('..') || isAbsolute(within)) throw new Error('Stage a packaged server from inside the evaluated candidate.');
     const metadata = JSON.parse(await readFile(join(source, 'runtime.json'), 'utf8')) as RuntimeMetadata;
     delete metadata.desktop;
+    if (![undefined, 1].includes(metadata.storageProtection)) throw new Error('Unsupported runtime data protection capability.');
     if (metadata.protocol !== 1 || !Number.isSafeInteger(metadata.schema) || metadata.build?.sourceHash !== qualified.buildSourceHash || metadata.build.node !== process.version) throw new Error('Build the evaluated source with the current Node runtime before staging it.');
     if (metadata.build.commit !== qualified.sourceCommit) {
       throw new Error(`Qualification committed the evaluated source as ${qualified.sourceCommit}, but the server package was built at another commit. Run the candidate's build and package commands again, then retry stage_self_change with this same proposal. Keep the saved evaluator and evaluations; do not change package metadata by hand.`);
@@ -77,10 +78,11 @@ export class RuntimeReleases {
       await copy('', sourcePackage, 'development/source');
     }
     const desktop = join(source, '..', 'app');
-    let desktopMetadata: { protocol: number; electron: string; build: BuildIdentity } | undefined;
+    let desktopMetadata: { protocol: number; electron: string; storageProtection?: 1; build: BuildIdentity } | undefined;
     try { desktopMetadata = JSON.parse(await readFile(join(desktop, 'desktop.json'), 'utf8')); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     if (desktopMetadata) {
+      if (![undefined, 1].includes(desktopMetadata.storageProtection) || desktopMetadata.storageProtection !== metadata.storageProtection) throw new Error('Package server and desktop components with matching data protection support.');
       const desktopRoot = await realpath(desktop), inside = relative(candidateRoot, desktopRoot);
       if (!inside || inside.startsWith('..') || isAbsolute(inside) || desktopMetadata.protocol !== 1 || desktopMetadata.build.sourceHash !== qualified.buildSourceHash || !/^\d+\.\d+\.\d+$/.test(desktopMetadata.electron)) throw new Error('The desktop must be built from the same evaluated candidate.');
       if (desktopMetadata.build.commit !== qualified.sourceCommit) {
@@ -88,7 +90,7 @@ export class RuntimeReleases {
       }
       if (!(await lstat(join(desktopRoot, 'desktop-entry.cjs'))).isFile()) throw new Error('The desktop package has no entry.');
       await mkdir(join(staging, 'desktop')); await copy('', desktopRoot, 'desktop');
-      metadata.desktop = { electron: desktopMetadata.electron, sourceHash: desktopMetadata.build.sourceHash };
+      metadata.desktop = { electron: desktopMetadata.electron, sourceHash: desktopMetadata.build.sourceHash, ...(desktopMetadata.storageProtection === 1 ? { storageProtection: 1 } : {}) };
     }
     const current = await candidates.qualify(proposalId, signal, authorize);
     if (current.evaluation.id !== qualified.evaluation.id) throw new Error('The candidate evaluation changed while staging.');
@@ -102,6 +104,7 @@ export class RuntimeReleases {
     const root = this.path(reference.id), bytes = await readFile(join(root, 'release.json'));
     if (digest(bytes) !== reference.hash) throw new Error('The runtime release manifest changed.');
     const release = JSON.parse(bytes.toString('utf8')) as RuntimeRelease;
+    if (![undefined, 1].includes(release.metadata?.storageProtection) || ![undefined, 1].includes(release.metadata?.desktop?.storageProtection)) throw new Error('Unsupported runtime data protection capability.');
     if (release.version !== 1 || release.id !== reference.id || !Array.isArray(release.files) || new Set(release.files.map(file => file.path)).size !== release.files.length) throw new Error('Invalid runtime release manifest.');
     const inventory: string[] = [];
     const walk = async (folder = '') => {

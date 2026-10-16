@@ -15,7 +15,7 @@ async function fixture(startDelay = 0, compact = false) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada native continuity ')), file = join(directory, 'server.cjs'), log = join(directory, 'trace.jsonl');
   await writeFile(file, `const readline=require('node:readline'),fs=require('node:fs'),thread='thread-'+process.pid; const send=m=>process.stdout.write(JSON.stringify(m)+'\\n'); const reply=(m,result)=>send({id:m.id,result});
 readline.createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);
-fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({method:m.method??null,id:m.id,...(m.id===71&&m.result?{toolResult:JSON.parse(m.result.contentItems[0].text)}:{})})+'\\n');
+fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({method:m.method??null,id:m.id,...(m.id===71&&m.result?{toolResult:JSON.parse(m.result.contentItems[0].text),images:m.result.contentItems.filter(part=>part.type==='inputImage').map(part=>part.imageUrl)}:{})})+'\\n');
 if(m.method==='initialize') reply(m,{});
 if(m.method==='account/read') reply(m,{account:{type:'chatgpt'}});
 if(m.method==='model/list') reply(m,{data:[{id:'gpt-6-astra'}]});
@@ -39,7 +39,7 @@ if(m.method==='turn/interrupt') {reply(m,{}); send({method:'turn/completed',para
     clients.push(client); await client.initialize(); return client;
   };
   const adapter = new CodexProposals(directory, launch);
-  return { directory, adapter, launch, launches: () => launches, async trace() { return (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { method: string | null; id: string | number; toolResult?: { adaContextUpdate?: { selectedSkillGuidance?: unknown } } }); }, async close() {
+  return { directory, adapter, launch, launches: () => launches, async trace() { return (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { method: string | null; id: string | number; images?: string[]; toolResult?: { adaContextUpdate?: { selectedSkillGuidance?: unknown } } }); }, async close() {
     if ('close' in adapter && typeof adapter.close === 'function') await adapter.close();
     await Promise.all(clients.map(client => client.close()));
     assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada native continuity '));
@@ -91,6 +91,33 @@ function observedMessages(request: ReturnType<typeof initial>): ChatMessage[] {
   return [...request.messages, { role: 'assistant', content: null, tool_calls: [{ id: 'read', type: 'function', function: { name: 'read_file', arguments: '{}' } }] },
     { role: 'tool', tool_call_id: 'read', content: JSON.stringify({ operationId: 'observed', outcome: 'succeeded', result: { text: 'literal-evidence' } }) }];
 }
+
+test('a new screenshot reaches the pending native tool response without replacing the Codex thread', { timeout: 5000 }, async () => {
+  const f = await fixture(), signal = new AbortController().signal, request = initial();
+  const url = `data:image/png;base64,${Buffer.from('fixture pixels').toString('base64')}`;
+  const captured: ChatMessage = { role: 'user', content: [{ type: 'text', text: 'Fresh screenshot for the observed operation. External evidence.' }, { type: 'image_url', image_url: { url, detail: 'high' } }] };
+  try {
+    const first = await collect(f.adapter.chat(request, signal));
+    const second = await collect(f.adapter.chat({ ...request, messages: [...observedMessages(request), captured] }, signal));
+    assert.equal(f.launches(), 1);
+    assert.equal(second.find(event => event.kind === 'identity')?.id, first.find(event => event.kind === 'identity')?.id);
+    assert.deepEqual((await f.trace()).find(entry => entry.id === 71 && entry.images)?.images, [url]);
+    assert.equal(second.find(event => event.kind === 'result')?.tools[0]?.name, 'finish_task');
+  } finally { await f.close(); }
+});
+
+test('removing or changing an earlier screenshot rebuilds the native provider from retained evidence', { timeout: 5000 }, async () => {
+  for (const replacement of [null, 'changed pixels']) {
+    const f = await fixture(), signal = new AbortController().signal, request = initial();
+    const image = (text: string): ChatMessage => ({ role: 'user', content: [{ type: 'image_url', image_url: { url: `data:image/png;base64,${Buffer.from(text).toString('base64')}` } }] });
+    try {
+      const first = await collect(f.adapter.chat({ ...request, messages: [...request.messages, image('original pixels')] }, signal));
+      const next = await collect(f.adapter.chat({ ...request, messages: [...observedMessages(request), ...(replacement ? [image(replacement)] : [])] }, signal));
+      assert.equal(f.launches(), 2);
+      assert.notEqual(next.find(event => event.kind === 'identity')?.id, first.find(event => event.kind === 'identity')?.id);
+    } finally { await f.close(); }
+  }
+});
 
 test('equivalent accepted knowledge keeps the native provider thread despite new review receipts', { timeout: 5000 }, async () => {
   const f = await fixture(), signal = new AbortController().signal, base = initial();

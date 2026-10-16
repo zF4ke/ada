@@ -5,6 +5,7 @@ import { launchCodex } from './client.ts';
 import { discoverCodex } from './discovery.ts';
 import { CodexProposals } from './proposal.ts';
 import { ModelError } from '../models/json.ts';
+import { CodexCatalogError } from './catalog.ts';
 
 export class CodexRoute {
   readonly adapter: CodexProposals;
@@ -38,8 +39,8 @@ export class CodexRoute {
       const error = available ? undefined : accountError ?? 'The configured Codex models are not available in this account.';
       this.status = { available, usedPercent: result.quota.primaryUsedPercent, ...(error ? { error } : {}) };
       this.discoveredAt = this.now();
-    } catch {
-      this.status = { available: false, usedPercent: null, error: 'Ada could not start Codex. Check the Codex CLI installation, then check this connection again.' };
+    } catch (error) {
+      this.status = { available: false, usedPercent: null, error: error instanceof CodexCatalogError ? error.message : 'Ada could not start Codex. Check the Codex CLI installation, then check this connection again.' };
       this.metadata = this.metadata.map(metadata => ({ ...metadata, endpoints: [], error: this.status.error }));
     } finally { await client?.close(); }
   }

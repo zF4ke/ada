@@ -170,7 +170,8 @@ test('managed file deletion resumes after reopening storage and new checkpoints 
     await persistence.knowledge('commit', { id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
       content: { kind: 'asset', ...asset, mediaType: 'text/plain', name: 'Private attachment', purpose: 'Original fixture bytes.' },
       links: [{ role: 'derived_from', recordId: original.recordId, revisionId: original.revisionId }] }] });
-    const before = await new Checkpoints(directory, persistence, 'fixture').create();
+    const savedCopies = new Checkpoints(directory, persistence, 'fixture'), before = await savedCopies.create();
+    await savedCopies.pin(before.id, true); // Keep this historical copy under the one-automatic-checkpoint policy.
     const plan = await persistence.deletionPlan([original.recordId]), id = randomUUID();
     await persistence.eraseKnowledge(id, plan.roots, plan.fingerprint);
     await assert.rejects(persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source }));

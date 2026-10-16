@@ -1,35 +1,11 @@
-import { spawn } from 'node:child_process';
+import { protect as windowsProtect } from '../../../../packages/security/src/dpapi.ts';
 import { open, readFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ModelError } from './json.ts';
 
-// The key travels through stdin, never command-line arguments or error messages.
-const script = `Add-Type -AssemblyName System.Security
-$inputData = [Console]::In.ReadToEnd() | ConvertFrom-Json
-$bytes = [Convert]::FromBase64String($inputData.value)
-$entropy = [Text.Encoding]::UTF8.GetBytes('Ada/provider-credentials/v1')
-if ($inputData.operation -eq 'protect') {
-  $result = [Security.Cryptography.ProtectedData]::Protect($bytes,$entropy,[Security.Cryptography.DataProtectionScope]::CurrentUser)
-} else {
-  $result = [Security.Cryptography.ProtectedData]::Unprotect($bytes,$entropy,[Security.Cryptography.DataProtectionScope]::CurrentUser)
-}
-[Console]::Out.Write([Convert]::ToBase64String($result))`;
 export async function protect(operation: 'protect' | 'unprotect', value: Buffer): Promise<Buffer> {
-  if (process.platform !== 'win32') throw new ModelError('credentials_unavailable', 'Encrypted credential storage requires Windows.');
-  return new Promise((resolve, reject) => {
-    const child = spawn(join(process.env.SystemRoot ?? 'C:/Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
-    let result = '';
-    const timeout = setTimeout(() => child.kill(), 15_000);
-    child.stdout.on('data', data => { result += data.toString(); if (result.length > 50_000) child.kill(); });
-    child.on('error', () => { clearTimeout(timeout); reject(new ModelError('credentials_unavailable', 'Windows credential protection is unavailable.')); });
-    child.on('close', code => {
-      clearTimeout(timeout);
-      if (code !== 0 || !result) reject(new ModelError('credentials_unavailable', 'Windows could not protect or open the API key.'));
-      else resolve(Buffer.from(result, 'base64'));
-    });
-    child.stdin.on('error', () => { /* The close/error event reports failure without exposing input. */ });
-    child.stdin.end(JSON.stringify({ operation, value: value.toString('base64') }));
-  });
+  try { return await windowsProtect(operation, value); }
+  catch { throw new ModelError('credentials_unavailable', 'Windows could not protect or open the credential.'); }
 }
 
 export class ModelCredentials {

@@ -6,12 +6,12 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { ConversationStore } from '../apps/server/src/store.ts';
 
-async function fixture() {
+async function fixture(adapter = 'exec_command') {
   const directory = await mkdtemp(join(tmpdir(), 'Ada shell effects '));
   const store = new ConversationStore(join(directory, 'ada.sqlite')), work = store.work;
   const task = work.apply({ kind: 'start', commandId: randomUUID(), taskId: randomUUID(), goal: 'Run a managed command.', model: 'fixture' })[0]!;
   const claim = work.claim()!;
-  const launch = work.admit(claim, { id: randomUUID(), effectKey: randomUUID(), adapter: 'exec_command',
+  const launch = work.admit(claim, { id: randomUUID(), effectKey: randomUUID(), adapter,
     request: { script: 'fixture' }, resources: [{ key: 'local', mode: 'write' }] }, randomUUID()).attempt;
   work.markSent(claim, launch.id);
   work.observe({ id: randomUUID(), attemptId: launch.id, outcome: 'succeeded', released: false,
@@ -22,8 +22,8 @@ async function fixture() {
   } };
 }
 
-test('a yielded shell permits model continuation while retaining exclusive resources and forbidding completion', async () => {
-  const f = await fixture();
+for (const adapter of ['exec_command', 'run_shell']) test(`a yielded ${adapter} permits model continuation while retaining exclusive resources and forbidding completion`, async () => {
+  const f = await fixture(adapter);
   try {
     assert.throws(() => f.work.advance(f.claim, 'completed', null, null), /Resolve all operations/);
     f.work.advance(f.claim, 'ready', { version: 1, stage: 'model', messages: [] }, null);

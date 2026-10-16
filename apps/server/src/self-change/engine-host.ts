@@ -4,6 +4,7 @@ import { readFile, lstat } from 'node:fs/promises';
 import type { startServer } from '../http.ts';
 import { EngineState, type EngineInstallation } from './engine-state.ts';
 import { EnginePackages } from './engine-packages.ts';
+import { requireStorageProtection } from '../../../../packages/security/src/capability.ts';
 import { RuntimeReleases, sameRelease } from './releases.ts';
 import { coordinatorPresent, engineDelay } from './engine-handoff.ts';
 import { processEnvironment, WindowsProcess } from '../work/process.ts';
@@ -45,6 +46,7 @@ export class EngineHost {
           if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Retain a complete installed recovery package before changing engines.');
         }
         const metadata = packaged?.manifest ?? JSON.parse(await readFile(join(installed.server, '..', 'runtime.json'), 'utf8'));
+        requireStorageProtection(this.directory, metadata);
         const checkpoint = await server.prepareRuntimeSwitch();
         if (mode === 'adopt') await requireCurrentBase(this.directory, packaged?.manifest.base);
         let migration: EngineMigration | undefined;

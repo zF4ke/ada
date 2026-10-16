@@ -5,6 +5,7 @@ import type { ToolSchema } from '../models/request.ts';
 import Ajv from 'ajv';
 import { codexErrorCode } from './errors.ts';
 import type { ModelProgressReport } from '../models/progress-stream.ts';
+import { CodexObservedResult } from './tool-result.ts';
 export type CodexInput = { type: 'text'; text: string } | { type: 'image'; url: string; detail?: 'auto' | 'low' | 'high' } | { type: 'localImage'; path: string; detail?: 'auto' | 'low' | 'high' };
 
 export const codexToolNamespace = 'ada';
@@ -17,6 +18,8 @@ export const minimalCodexConfig: RpcObject = {
   'features.memories': false, 'features.goals': false, 'features.computer_use': false,
   'features.browser_use': false, 'features.browser_use_external': false, 'features.in_app_browser': false,
   'features.image_generation': false, 'features.view_image': false, 'features.code_mode_host': false,
+  'features.sleep_tool': false,
+  'agents.enabled': false, 'tools.experimental_request_user_input.enabled': false, 'tools.update_plan.enabled': false,
   'features.code_mode': { enabled: false, direct_only_tool_namespaces: [codexToolNamespace] },
   'features.code_mode_only_strict_3p_tools': false,
   'features.skill_search': false, 'features.skill_mcp_dependency_install': false,
@@ -135,7 +138,14 @@ export class CodexSession {
       }
       const identity = { threadId: this.threadId!, turnId: params.turnId, callId: params.callId };
       const result = (async () => {
-        try { return { contentItems: [{ type: 'inputText', text: JSON.stringify(await handler(params.tool as string, args, identity)) }], success: true }; }
+        try {
+          const result = await handler(params.tool as string, args, identity);
+          const contentItems: ({ type: 'inputText'; text: string } | { type: 'inputImage'; imageUrl: string })[] = [{ type: 'inputText', text: JSON.stringify(result instanceof CodexObservedResult ? result.value : result) }];
+          if (result instanceof CodexObservedResult) for (const message of result.imageMessages) if (Array.isArray(message.content)) for (const part of message.content) {
+            contentItems.push(part.type === 'text' ? { type: 'inputText', text: part.text } : { type: 'inputImage', imageUrl: part.image_url.url });
+          }
+          return { contentItems, success: true };
+        }
         catch (error) { return { contentItems: [{ type: 'inputText', text: error instanceof CodexToolRejection ? error.message : 'The tool did not complete. Reconcile its observed outcome before repeating an effect.' }], success: false }; }
       })();
       this.toolCalls.set(key, { fingerprint, result });

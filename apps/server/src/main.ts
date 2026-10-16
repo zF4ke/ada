@@ -13,6 +13,9 @@ import { assertHomeAvailable } from './home-availability.ts';
 import { startupReporter, startupFailure } from './startup-status.ts';
 import { Persistence } from './persistence.ts';
 import { recoverToolkitRuns } from './toolkit/runs.ts';
+import { protectDataDirectory } from './security/data-directory.ts';
+import { activateDataProtection } from './security/data-protection.ts';
+import { requireStorageProtectionFile } from '../../../packages/security/src/capability.ts';
 
 const reportStartup = startupReporter(process.argv[2], process.argv.slice(3));
 async function main() {
@@ -20,6 +23,7 @@ async function main() {
   const directory = process.argv[2];
   if (!directory) throw new Error('A local data directory is required.');
   await mkdir(resolve(directory), { recursive: true });
+  await protectDataDirectory(resolve(directory));
   const dataDirectory = await realpath(resolve(directory));
   await reportStartup('checking-home');
   await assertHomeAvailable(dataDirectory);
@@ -39,6 +43,8 @@ async function main() {
     ownership.listen(String.raw`\\.\pipe\ada-${name}`, accept);
   });
   await reportStartup('opening-storage');
+  await requireStorageProtectionFile(dataDirectory, join(__dirname, 'runtime.json'));
+  await activateDataProtection(dataDirectory);
   const recovery = new Persistence(join(dataDirectory, 'ada.sqlite'));
   try { await recovery.ready; await reportStartup('recovering-work'); await recoverToolkitRuns(dataDirectory, recovery); }
   finally { await recovery.close(); }

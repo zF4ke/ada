@@ -16,7 +16,7 @@ const { copyFile, lstat, mkdir, open, readFile, readdir, realpath, rename } = pr
 type FileEntry = { path: string; hash: string; bytes: number };
 export type EngineManifest = { version: 1; id: string; proposalId: string; evaluationId: string; createdAt: string;
   sourceCommit?: string; sourceHash?: string; base?: ChangeBase;
-  platform: 'win32'; arch: 'x64'; protocol: 1; schema: number; build: BuildIdentity; electron: string; files: FileEntry[] };
+  platform: 'win32'; arch: 'x64'; protocol: 1; schema: number; storageProtection?: 1; build: BuildIdentity; electron: string; files: FileEntry[] };
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const hash = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const required = ['Ada.exe', 'resources/app/main.cjs', 'resources/app/desktop-entry.cjs', 'resources/app/desktop.json',
@@ -71,6 +71,7 @@ export class EnginePackages {
     if (!inside || inside.startsWith('..') || isAbsolute(inside)) throw new Error('Choose a complete package inside the evaluated candidate.');
     const runtime = JSON.parse(await readFile(join(source, 'resources/server/runtime.json'), 'utf8'));
     const desktop = JSON.parse(await readFile(join(source, 'resources/app/desktop.json'), 'utf8'));
+    if (![undefined, 1].includes(runtime.storageProtection) || ![undefined, 1].includes(desktop.storageProtection) || runtime.storageProtection !== desktop.storageProtection) throw new Error('Package server and desktop components with matching data protection support.');
     if (runtime.protocol !== 1 || desktop.protocol !== 1 || !Number.isSafeInteger(runtime.schema) || runtime.schema < 1 ||
         runtime.build?.sourceHash !== qualified.buildSourceHash || desktop.build?.sourceHash !== qualified.buildSourceHash ||
         !/^v\d+\.\d+\.\d+$/.test(runtime.build.node) || !/^\d+\.\d+\.\d+$/.test(desktop.electron)) throw new Error('Package both engines from the evaluated source.');
@@ -90,7 +91,7 @@ export class EnginePackages {
       const copied = await fingerprint(target, signal);
       if (copied.bytes !== file.bytes || copied.hash !== file.hash) throw new Error('An engine file changed during staging.');
     }
-    await this.probe(packageRoot, runtime.build.node, desktop.electron, runtime.schema, signal, authorize);
+    await this.probe(packageRoot, runtime.build.node, desktop.electron, runtime.schema, signal, authorize, runtime.storageProtection === 1);
     // A probe may execute candidate code. Check all bytes again before publication.
     const after = await inventory(packageRoot, signal);
     if (JSON.stringify(files) !== JSON.stringify(after)) throw new Error('The engine package changed during its startup check.');
@@ -99,7 +100,7 @@ export class EnginePackages {
     await requireCurrentBase(this.directory, qualified.proposal.base, qualified.proposal.id);
     const manifest: EngineManifest = { version: 1, id, proposalId, evaluationId: qualified.evaluation.id, createdAt: new Date().toISOString(),
       sourceCommit: qualified.sourceCommit, sourceHash: qualified.evaluation.sourceHash, base: qualified.proposal.base,
-      platform: 'win32', arch: 'x64', protocol: 1, schema: runtime.schema, build: runtime.build, electron: desktop.electron, files };
+      platform: 'win32', arch: 'x64', protocol: 1, schema: runtime.schema, ...(runtime.storageProtection === 1 && desktop.storageProtection === 1 ? { storageProtection: 1 } : {}), build: runtime.build, electron: desktop.electron, files };
     const bytes = JSON.stringify(manifest), handle = await open(join(temporary, 'release.json'), 'wx');
     try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
     if (!await authorize()) throw new Error('Stopped before publishing the engine package.'); signal.throwIfAborted();
@@ -115,7 +116,7 @@ export class EnginePackages {
     if (!/^[a-f0-9]{64}$/.test(reference.hash) || hash(bytes) !== reference.hash) throw new Error('The engine manifest changed.');
     const manifest = JSON.parse(bytes.toString('utf8')) as EngineManifest;
     if (manifest.version !== 1 || manifest.id !== reference.id || manifest.platform !== process.platform || manifest.arch !== process.arch ||
-        manifest.protocol !== 1 || !Number.isSafeInteger(manifest.schema) || !Array.isArray(manifest.files) ||
+        manifest.protocol !== 1 || ![undefined, 1].includes(manifest.storageProtection) || !Number.isSafeInteger(manifest.schema) || !Array.isArray(manifest.files) ||
         required.some(path => !manifest.files.some(file => file.path === path))) throw new Error('Invalid engine package manifest.');
     const packageRoot = join(root, 'package'), actual = await inventory(packageRoot, signal);
     const expected = new Map(manifest.files.map(file => [file.path, file]));
@@ -131,16 +132,17 @@ export class EnginePackages {
     }
     return { root: packageRoot, manifest };
   }
-  async probe(root: string, node: string, electron: string, schema: number, signal: AbortSignal, authorize: () => Promise<boolean>) {
+  async probe(root: string, node: string, electron: string, schema: number, signal: AbortSignal, authorize: () => Promise<boolean>, encryptedStorage = false) {
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
     for (const engine of ['node', 'electron'] as const) {
       const result = await this.processes.run({ attempt: randomUUID(), executable: join(root, engine === 'node' ? 'resources/server/node.exe' : 'Ada.exe'),
         arguments: [join(root, 'resources/server/engine-probe.cjs'), engine], cwd: root,
         environment: { ...processEnvironment(), ...(engine === 'electron' ? { ELECTRON_RUN_AS_NODE: '1' } : {}) } }, timeout, authorize);
       if (result.outcome !== 'exited' || result.exitCode !== 0 || !result.released || result.truncated) throw new ChangeExecutionError(`The ${engine} package could not complete its isolated startup check. ${result.error ?? result.stderr}`, result.released);
-      let observed: { node?: string; electron?: string; nativeStorage?: boolean; protocol?: number; schema?: number };
+      let observed: { node?: string; electron?: string; nativeStorage?: boolean; storageProtection?: number; protocol?: number; schema?: number };
       try { observed = JSON.parse(result.stdout); } catch { throw new Error(`Invalid ${engine} startup evidence.`); }
       if (observed.protocol !== 1 || engine === 'node' && (observed.node !== node || observed.nativeStorage !== true || observed.schema !== schema) || engine === 'electron' && observed.electron !== electron) throw new Error(`The packaged ${engine} executable does not match its build metadata.`);
+      if (engine === 'node' && encryptedStorage && observed.storageProtection !== 1) throw new Error('The packaged server did not verify encrypted storage.');
     }
   }
 }

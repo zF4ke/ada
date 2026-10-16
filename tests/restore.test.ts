@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import Database from 'better-sqlite3';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -10,10 +9,13 @@ import { CheckpointRestoration } from '../apps/server/src/restore.ts';
 import { KnowledgeStore } from '../apps/server/src/knowledge/store.ts';
 import { startServer } from '../apps/server/src/http.ts';
 import type { KnowledgeRevision } from '../packages/protocol/src/knowledge.ts';
+import { createDataKey, forgetDataKey } from '../packages/security/src/data-key.ts';
+import { openDatabase } from '../apps/server/src/security/database.ts';
 
-async function fixture() {
+async function fixture(encrypted = false) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada restore ')), path = join(directory, 'ada.sqlite');
-  const store = new ConversationStore(path), db = new Database(path);
+  if (encrypted) { const key = await createDataKey(directory); key.fill(0); }
+  const store = new ConversationStore(path), db = openDatabase(path);
   // Domain writes and restoration must share the same transaction connection.
   const knowledge = new KnowledgeStore(db);
   const recovery = new CheckpointRestoration(db, knowledge);
@@ -24,12 +26,12 @@ async function fixture() {
         content: { kind: 'statement', mode: 'inference', text, uncertainty: 'tentative', scope: { mode: 'unknown', basis: 'inferred', description: '', entities: [] } },
         links: [{ role: 'derived_from', recordId: source.recordId, revisionId: source.revisionId }] }] })[0]!;
     },
-    async close() { db.close(); store.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada restore ')); await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); },
+    async close() { db.close(); store.close(); forgetDataKey(directory); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada restore ')); await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); },
   };
 }
 
-test('restore retains newer input, corrections, explicit stops, effect observations and deletion tombstones', async () => {
-  const f = await fixture();
+for (const encrypted of process.platform === 'win32' ? [false, true] : [false]) test(`restore retains newer input, corrections, explicit stops, effect observations and deletion tombstones${encrypted ? ' in encrypted storage' : ''}`, async () => {
+  const f = await fixture(encrypted);
   try {
     const original = f.source('Original instructions.'), erased = f.source('Later delete this private source.');
     const first = f.statement(original, 'Original interpretation.'), corrected = f.statement(original, 'Earlier understanding.');

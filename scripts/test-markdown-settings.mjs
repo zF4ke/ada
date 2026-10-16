@@ -151,6 +151,26 @@ try {
     assert.equal(await page.evaluate(() => innerWidth), width);
     await page.screenshot({ path: `artifacts/markdown/settings-${width}.png` });
     assert.ok(await page.locator('.settings-categories').evaluate(element => element.scrollWidth <= element.clientWidth));
+    await page.getByRole('tab', { name: 'General', exact: true }).click();
+    await page.getByRole('button', { name: 'Set master password', exact: true }).click();
+    const security = page.getByRole('dialog', { name: 'Encrypt this PC', exact: true });
+    await security.getByLabel('Master password', { exact: true }).fill('disposable UI password fixture');
+    await security.getByLabel('Confirm master password', { exact: true }).fill('different UI password fixture');
+    await security.getByRole('button', { name: 'Encrypt and restart', exact: true }).click();
+    await security.getByText('The master passwords do not match.', { exact: true }).waitFor();
+    assert.ok(await security.evaluate(element => element.scrollWidth <= element.clientWidth));
+    const field = await security.locator('input').first().evaluate(element => { const style = getComputedStyle(element); return { family: style.fontFamily, size: style.fontSize }; });
+    assert.equal(field.family, typography.provider.family); assert.equal(field.size, typography.provider.size);
+    const securityAudit = await new AxeBuilder({ page }).setLegacyMode().include('.app-dialog').withTags(['wcag2a', 'wcag2aa']).analyze();
+    assert.deepEqual(securityAudit.violations.map(rule => rule.id), []);
+    await page.screenshot({ path: `artifacts/markdown/data-protection-${width}.png` });
+    await security.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Set master password', exact: true }).click();
+    assert.equal(await security.getByLabel('Master password', { exact: true }).inputValue(), '');
+    assert.equal(await security.getByLabel('Confirm master password', { exact: true }).inputValue(), '');
+    await page.keyboard.press('Escape');
+    await security.waitFor({ state: 'detached' });
+    await page.getByRole('tab', { name: 'Connections', exact: true }).click();
   }
   await page.getByRole('tab', { name: 'General', exact: true }).click();
   await page.waitForTimeout(700);

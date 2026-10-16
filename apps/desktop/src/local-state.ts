@@ -1,12 +1,13 @@
 import { parseNavigationShortcuts } from '../../../packages/protocol/src/navigation.ts';
 import { parseAlertPreferences } from '../../../packages/protocol/src/desktop-alerts.ts';
-import { mkdir, open, readFile, rename } from 'node:fs/promises';
+import { mkdir, rename, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { parseAttachments, type Attachment } from '../../../packages/protocol/src/attachments.ts';
 import { maxTextLength, parseInput, type LocalState } from '../../../packages/protocol/src/index.ts';
 import { parseTaskAction } from '../../../packages/protocol/src/work.ts';
 import { parseToolkitCommand } from '../../../packages/protocol/src/toolkit.ts';
+import { readStoredFile, writeStoredFile } from '../../../packages/security/src/files.ts';
 
 /** Serialized, replace-on-commit writes keep drafts and retry identities together. */
 export class LocalStateStore {
@@ -18,7 +19,7 @@ export class LocalStateStore {
   async load() {
     await mkdir(dirname(this.path), { recursive: true });
     let text: string;
-    try { text = await readFile(this.path, 'utf8'); }
+    try { text = (await readStoredFile(this.path)).toString('utf8'); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
     const value = JSON.parse(text) as LocalState;
     if (value.version !== 1 || typeof value.draft !== 'string' || value.draft.length > maxTextLength || !Array.isArray(value.outbox)) {
@@ -55,10 +56,9 @@ export class LocalStateStore {
     const write = this.tail.then(async () => {
       const draftAtStart = this.latestDraft;
       const next = update({ ...this.read(), draft: draftAtStart });
-      const temporary = `${this.path}.next`;
-      const file = await open(temporary, 'w', 0o600);
-      try { await file.writeFile(JSON.stringify(next)); await file.sync(); } finally { await file.close(); }
-      await rename(temporary, this.path);
+      const temporary = `${this.path}.${randomUUID()}.next`;
+      try { await writeStoredFile(temporary, Buffer.from(JSON.stringify(next))); await rename(temporary, this.path); }
+      finally { await rm(temporary, { force: true }); }
       this.value = next;
       if (this.latestDraft === draftAtStart) this.latestDraft = next.draft;
       this.writeFailure = undefined;

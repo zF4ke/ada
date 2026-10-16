@@ -13,36 +13,40 @@ async function fixture() { return mkdtemp(join(tmpdir(), 'ada-dependency-test-')
 async function file(root: string, path: string, contents: string) {
   const target = join(root, path); await mkdir(dirname(target), { recursive: true }); await writeFile(target, contents);
 }
-async function dependency(root: string, name: string, version: string, scripts?: Record<string, string>) {
-  await file(root, `node_modules/${name}/package.json`, JSON.stringify({ name, version, scripts }));
+async function dependency(root: string, name: string, version: string, scripts?: Record<string, string>, packageName = name) {
+  await file(root, `node_modules/${name}/package.json`, JSON.stringify({ name: packageName, version, scripts }));
 }
 
-test('dependency setup skips only the locked SQLite implicit rebuild and retains custom lifecycles', async () => {
+test('dependency setup skips only the locked encrypted SQLite implicit rebuild and retains custom lifecycles', async () => {
   const root = await fixture();
   try {
-    await dependency(root, 'better-sqlite3', '13.0.3');
+    await dependency(root, 'better-sqlite3', '13.0.3', undefined, 'better-sqlite3-multiple-ciphers');
     await file(root, 'node_modules/better-sqlite3/binding.gyp', '{}');
     await file(root, `node_modules/better-sqlite3/prebuilds/${process.platform}-${process.arch}.node`, 'fixture');
     await dependency(root, 'custom-install', '1.0.0', { postinstall: 'node setup.js' });
     await dependency(root, 'future-native', '2.0.0'); await file(root, 'node_modules/future-native/binding.gyp', '{}');
     const { dependencyLifecyclePlan } = await setup();
     assert.deepEqual((await dependencyLifecyclePlan(root)).sort(), ['custom-install@1.0.0', 'future-native@2.0.0']);
-    await dependency(root, 'better-sqlite3', '13.0.3', { postinstall: 'node custom.js' });
-    assert.ok((await dependencyLifecyclePlan(root)).includes('better-sqlite3@13.0.3'), 'Explicit future hooks must not be dropped.');
-    await dependency(root, 'better-sqlite3', '14.0.0');
-    assert.ok((await dependencyLifecyclePlan(root)).includes('better-sqlite3@14.0.0'), 'A new native version needs its normal installation.');
+    await dependency(root, 'better-sqlite3', '13.0.3', { postinstall: 'node custom.js' }, 'better-sqlite3-multiple-ciphers');
+    assert.ok((await dependencyLifecyclePlan(root)).includes('better-sqlite3-multiple-ciphers@13.0.3'), 'Explicit future hooks must not be dropped.');
+    await dependency(root, 'better-sqlite3', '14.0.0', undefined, 'better-sqlite3-multiple-ciphers');
+    assert.ok((await dependencyLifecyclePlan(root)).includes('better-sqlite3-multiple-ciphers@14.0.0'), 'A new native version needs its normal installation.');
+    await dependency(root, 'better-sqlite3', '13.0.3');
+    assert.ok((await dependencyLifecyclePlan(root)).includes('better-sqlite3@13.0.3'), 'The stock package must not inherit the encrypted fork\'s prebuild exception from its alias or version.');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test('dependency reuse identity changes with lockfile and workspace installation inputs', async () => {
   const root = await fixture();
   try {
-    for (const path of ['package-lock.json', 'package.json', 'apps/desktop/package.json', 'apps/server/package.json', 'packages/protocol/package.json']) await file(root, path, '{}');
+    for (const path of ['package-lock.json', 'package.json', 'apps/desktop/package.json', 'apps/server/package.json', 'packages/protocol/package.json', 'packages/security/package.json']) await file(root, path, '{}');
     const { dependencyIdentity } = await setup(), initial = await dependencyIdentity(root);
     await file(root, 'package-lock.json', '{"version":2}');
     const changedLock = await dependencyIdentity(root); assert.notEqual(changedLock.sourceHash, initial.sourceHash);
     await file(root, 'apps/server/package.json', '{"postinstall":"node setup.js"}');
-    assert.notEqual((await dependencyIdentity(root)).sourceHash, changedLock.sourceHash);
+    const changedServer = await dependencyIdentity(root); assert.notEqual(changedServer.sourceHash, changedLock.sourceHash);
+    await file(root, 'packages/security/package.json', '{"dependencies":{"fixture-dependency":"1.0.0"}}');
+    assert.notEqual((await dependencyIdentity(root)).sourceHash, changedServer.sourceHash, 'Changing the security workspace must invalidate dependency reuse.');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

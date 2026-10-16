@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { RuntimeReleases, sameRelease } from '../../server/src/self-change/releases.ts';
 import type { ReleaseReference } from '../../../packages/protocol/src/self-change.ts';
 import type { DesktopLaunchRole } from './launch-role.ts';
+import { requireStorageProtection } from '../../../packages/security/src/capability.ts';
 
 /** Desktop code follows the sealed server release while keeping the installed launcher available. */
 export class DesktopRuntime {
@@ -26,6 +27,7 @@ export class DesktopRuntime {
     if (!reference || sameRelease(reference, await this.read('failed')) || sameRelease(reference, await this.read('installed'))) return null;
     if (this.cached && sameRelease(reference, this.cached.reference)) return this.cached.selected;
     const verified = await this.releases.verify(reference);
+    requireStorageProtection(this.directory, verified.release.metadata.desktop);
     if (!verified.release.metadata.desktop) { this.cached = { reference, selected: null }; return null; }
     if (verified.release.metadata.desktop.electron !== this.electron) throw new Error('This desktop update requires a different Electron executable.');
     const selected = { reference, entry: join(verified.root, 'desktop', this.role === 'client' ? 'desktop-entry.cjs' : 'manager-entry.cjs') };

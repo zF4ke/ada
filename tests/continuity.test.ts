@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile, mkdir, rmdir } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -233,26 +233,31 @@ test('desktop allows a selected code runtime to finish cold startup beyond eight
 
 test('failed draft persistence blocks flush, and later successful writes preserve that draft', async () => {
   const directory = await temporary();
-  const path = join(directory, 'input.json');
+  const drafts = join(directory, 'drafts'), savedDrafts = join(directory, 'saved-drafts');
+  const path = join(drafts, 'input.json');
   const local = new LocalStateStore(path); await local.load();
   try {
     await local.saveDraft('Original draft');
-    await mkdir(`${path}.next`); // Block atomic staging without changing the retained file.
+    const originalBytes = await readFile(path);
+    await rename(drafts, savedDrafts); await writeFile(drafts, 'Block writes inside this directory.');
     const write = local.saveDraft('New draft that must not vanish');
     await assert.rejects(write);
     await assert.rejects(local.flush());
-    assert.equal(JSON.parse(await readFile(path, 'utf8')).draft, 'Original draft');
-    await rmdir(`${path}.next`);
+    assert.deepEqual(await readFile(join(savedDrafts, 'input.json')), originalBytes);
+    await rm(drafts); await rename(savedDrafts, drafts);
     await local.acknowledge(new Set()); // Unrelated successful persistence must include the latest draft.
     await local.flush();
     assert.equal(JSON.parse(await readFile(path, 'utf8')).draft, 'New draft that must not vanish');
-    await mkdir(`${path}.next`);
+    const latestBytes = await readFile(path);
+    await rename(drafts, savedDrafts); await writeFile(drafts, 'Block writes inside this directory.');
     await assert.rejects(local.submit('New draft that must not vanish'));
     await assert.rejects(local.flush());
-    await rmdir(`${path}.next`);
+    assert.deepEqual(await readFile(join(savedDrafts, 'input.json')), latestBytes);
+    await rm(drafts); await rename(savedDrafts, drafts);
     await local.acknowledge(new Set());
     assert.equal(local.read().draft, 'New draft that must not vanish');
     assert.equal(local.read().outbox.length, 0, 'A failed submit must not become a second queued command on retry');
+    assert.equal(JSON.parse(await readFile(path, 'utf8')).outbox.length, 0);
   } finally { await removeTemporary(directory); }
 });
 

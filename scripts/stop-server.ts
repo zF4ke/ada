@@ -1,5 +1,5 @@
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { readStoredFile } from '../packages/security/src/files.ts';
 
 // Graceful local server shutdown for version updates. Never kills: if the
 // recorded server does not answer with its own token, this refuses and exits 1.
@@ -30,7 +30,7 @@ async function call(port: number, token: string, path: string, body?: unknown) {
 async function main() {
   let record: { port?: unknown; token?: unknown; pid?: unknown; instanceId?: unknown };
   try {
-    record = JSON.parse(await readFile(join(dataDirectory, 'connection.json'), 'utf8'));
+    record = JSON.parse((await readStoredFile(join(dataDirectory, 'connection.json'))).toString('utf8'));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') { console.log('No server record. Nothing is running.'); return; }
     throw error;

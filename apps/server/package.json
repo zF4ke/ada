@@ -9,7 +9,7 @@
     "@opencode-ai/plugin": "1.18.33",
     "@streamparser/json": "0.0.26",
     "ajv": "^8.20.0",
-    "better-sqlite3": "13.0.3",
+    "better-sqlite3": "npm:better-sqlite3-multiple-ciphers@13.0.3",
     "gpt-tokenizer": "4.0.0",
     "pdfjs-dist": "6.3.289",
     "playwright-core": "^1.63.0",

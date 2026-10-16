@@ -1,5 +1,5 @@
 import { JSONParser, TokenType } from '@streamparser/json';
-import type { FileHandle } from 'node:fs/promises';
+import type { StoredReader } from '../../../../packages/security/src/files.ts';
 import { lstat } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { KnowledgeAssets } from '../knowledge/assets.ts';
@@ -21,7 +21,7 @@ function line(id: string, value: unknown, author?: string, occurredAt?: string) 
   return Buffer.from(JSON.stringify({ id, text, ...(author ? { author } : {}), ...(occurredAt ? { occurredAt } : {}) }) + '\n');
 }
 
-async function* normalize(input: FileHandle, files: WorkspaceFiles, sourcePath: string, original: unknown, signal: AbortSignal,
+async function* normalize(input: StoredReader, files: WorkspaceFiles, sourcePath: string, original: unknown, signal: AbortSignal,
   retain: (path: string) => Promise<RetainedAttachment>, finish: (summary: Summary) => void) {
   const parser = new JSONParser({ paths: ['$.messages.*', ...known.map(key => `$.${key}`)], keepStack: false });
   const metadata: ObjectValue = {}, keys = new Set<string>(), ids = new Set<string>();

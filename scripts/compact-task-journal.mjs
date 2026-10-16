@@ -1,4 +1,5 @@
-import Database from 'better-sqlite3';
+import { openDatabase, copyDatabase } from '../apps/server/src/security/database.ts';
+import { readStoredFile } from '../packages/security/src/files.ts';
 import * as vector from 'sqlite-vec';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, writeFile, rename, unlink, lstat, statfs, realpath } from 'node:fs/promises';
@@ -20,7 +21,7 @@ async function regular(path) {
   return stat;
 }
 function open(path, readonly = false) {
-  const db = new Database(path, { readonly, fileMustExist: true });
+  const db = openDatabase(path, { readonly, fileMustExist: true });
   vector.load(db); db.pragma('foreign_keys=ON'); db.pragma('synchronous=FULL');
   return db;
 }
@@ -54,7 +55,7 @@ if (process.argv.includes('--finalize')) {
 }
 if (!process.argv.includes('--apply')) throw Error('Stop Ada Server and desktop, then pass --apply. The original is retained until --finalize.');
 try {
-  const connection = JSON.parse(await readFile(join(directory, 'connection.json'), 'utf8'));
+  const connection = JSON.parse((await readStoredFile(join(directory, 'connection.json'))).toString());
   if (Number.isSafeInteger(connection.pid)) {
     try { process.kill(connection.pid, 0); throw Error('Ada Server is still running.'); }
     catch (error) { if (error.code !== 'ESRCH') throw error; }
@@ -73,7 +74,7 @@ try {
   console.error('Verifying the original database and canonical records.');
   check(source); const expected = signatures(source);
   console.error('Creating an isolated working copy. The original stays intact.');
-  await source.backup(working); source.close(); source = undefined;
+  copyDatabase(source, working); source.close(); source = undefined;
   stage = open(working); stage.pragma('journal_mode=DELETE');
   let after = 0, changed = 0, bytesBefore = 0, bytesAfter = 0;
   console.error('Compacting duplicate event payloads.');
