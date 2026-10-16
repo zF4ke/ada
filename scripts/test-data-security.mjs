@@ -13,6 +13,7 @@ import { prepareDataProtection, activateDataProtection, dataSecurityState, recov
 import { forgetDataKey } from '../packages/security/src/data-key.ts';
 import { writeStoredFile, readStoredFile } from '../packages/security/src/files.ts';
 import { unwrapRecoveryKey } from '../packages/security/src/recovery.ts';
+import { openDatabase } from '../apps/server/src/security/database.ts';
 
 await requireDesktopEntry();
 const packaged = process.env.ADA_TEST_PACKAGE_DIR ? resolve(process.env.ADA_TEST_PACKAGE_DIR) : undefined;
@@ -45,6 +46,9 @@ async function launch(manager = false) {
 }
 try {
   await mkdir(join(directory, 'desktop')); await mkdir('artifacts/data-security', { recursive: true });
+  const database = openDatabase(join(directory, 'ada.sqlite'));
+  try { database.exec("CREATE TABLE recovery_fixture(value TEXT); INSERT INTO recovery_fixture VALUES ('native database survives recovery');"); }
+  finally { database.close(); }
   await writeFile(join(directory, 'desktop', 'input.json'), JSON.stringify({ version: 1, draft: 'native draft survives recovery', outbox: [], shortcut: 'Control+Alt+Shift+F10' }));
   const installation = { version: 1, components: { client: true, server: true }, startup: { clientAtLogin: false, serverAtLogin: false }, serverPaused: false };
   await writeFile(join(directory, 'installation.json'), JSON.stringify(installation));
@@ -99,7 +103,11 @@ try {
   }
   await recover.getByLabel('Master password', { exact: true }).fill(replacement);
   await recover.getByRole('button', { name: 'Recover and restart', exact: true }).click();
-  await until(async () => (await dataSecurityState(directory)).phase === 'encrypted');
+  try { await until(async () => (await dataSecurityState(directory)).phase === 'encrypted'); }
+  catch (error) { throw new Error(await recover.locator('.inline-notice').innerText(), { cause: error }); }
+  const recoveredDatabase = openDatabase(join(directory, 'ada.sqlite'), { readonly: true });
+  try { assert.equal(recoveredDatabase.prepare('SELECT value FROM recovery_fixture').pluck().get(), 'native database survives recovery'); }
+  finally { recoveredDatabase.close(); }
   assert.equal(JSON.parse((await readStoredFile(join(directory, 'desktop', 'input.json'))).toString()).draft, 'native draft survives recovery');
   await desktop.close(); desktop = undefined;
   await writeFile(join(directory, 'installation.json'), JSON.stringify(installation));
@@ -107,10 +115,14 @@ try {
   await writeFile(markerPath, JSON.stringify({ ...marker, phase: 'migrating' }));
   page = await launch();
   assert.equal((await dataSecurityState(directory)).phase, 'encrypted');
+  await until(() => page.evaluate(async () => (await window.ada.state()).connection === 'connected'));
   assert.equal(await page.evaluate(async () => (await window.ada.state()).local.draft), 'native draft survives recovery');
   console.log(JSON.stringify({ packaged: Boolean(packaged), passwordChange: true, wrongPasswordPreservesData: true, recoveryManager: true, startupWorker: true, draftPreserved: true, managerWidths: [740, 1000] }));
 } finally {
+  console.log('Closing security fixture.');
   if (desktop) { const timer = setTimeout(() => desktop?.process().kill(), 5_000); try { await desktop.close().catch(() => {}); } finally { clearTimeout(timer); } }
+  console.log('Security fixture desktop closed.');
   for (const client of fixture.clients) client.end(); server.closeAllConnections(); await new Promise(done => server.close(done));
+  console.log('Security fixture server closed.');
   forgetDataKey(directory); forgetDataKey(join(directory, 'security')); await rm(directory, { recursive: true, force: true });
 }

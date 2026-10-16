@@ -1,12 +1,21 @@
 import Database from 'better-sqlite3';
-import { closeSync, openSync, readSync } from 'node:fs';
+import { closeSync, openSync, readSync, existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { dataKeyFor } from './data-key.ts';
 
 const keys = new WeakMap<Database.Database, Buffer>();
 interface CipherDatabase extends Database.Database { key(value: Buffer): number; rekey(value: Buffer): number }
+function nativeDatabase(path: string, options: Database.Options) {
+  if (!process.versions.electron) return new Database(path, options) as CipherDatabase;
+  const server = join(process.resourcesPath, 'server', 'main.cjs');
+  const require = createRequire(existsSync(server) ? server : __filename);
+  const nativeBinding = join(dirname(require.resolve('better-sqlite3/package.json')), 'prebuilds', `${process.platform}-${process.arch}.node`);
+  return new Database(path, { ...options, nativeBinding }) as CipherDatabase;
+}
 export function openDatabase(path: string, options: Database.Options = {}, key: Buffer | null | undefined = undefined) {
   if (key === undefined) key = dataKeyFor(path);
-  const db = new Database(path, options) as CipherDatabase;
+  const db = nativeDatabase(path, options);
   try {
     if (key) {
       db.pragma("cipher='sqlcipher'"); db.key(key);
@@ -39,7 +48,7 @@ export function encryptDatabase(path: string, key: Buffer) {
     finally { db.close(); }
     return;
   }
-  const db = new Database(path, { fileMustExist: true }) as CipherDatabase;
+  const db = nativeDatabase(path, { fileMustExist: true });
   try {
     if (db.pragma('integrity_check', { simple: true }) !== 'ok') throw new Error('The existing database failed verification.');
     const checkpoint = db.pragma('wal_checkpoint(TRUNCATE)') as { busy: number }[];

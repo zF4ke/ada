@@ -5,11 +5,20 @@ import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
+import { openDatabase } from '../apps/server/src/security/database.ts';
+import { prepareDataProtection, activateDataProtection } from '../apps/server/src/security/data-protection.ts';
+import { readStoredFile } from '../packages/security/src/files.ts';
 
 const data = await mkdtemp(join(tmpdir(), 'ada-setup-check-'));
 await writeFile(join(data, 'owner-note.txt'), 'keep this');
 await mkdir(join(data, 'app'));
 await writeFile(join(data, 'app', 'old-build.txt'), 'old version');
+const original = openDatabase(join(data, 'ada.sqlite'));
+try { original.exec("CREATE TABLE preserved_fixture(value TEXT); INSERT INTO preserved_fixture VALUES ('encrypted owner data survives setup');"); }
+finally { original.close(); }
+await mkdir(join(data, 'desktop'));
+await writeFile(join(data, 'desktop', 'input.json'), JSON.stringify({ version: 1, draft: 'encrypted draft survives setup', outbox: [] }));
+await prepareDataProtection(data, 'disposable setup master password fixture'); await activateDataProtection(data);
 const hash = value => createHash('sha256').update(value).digest('hex');
 const releaseId = randomUUID(), releaseRoot = join(data, 'runtime-releases', releaseId);
 await mkdir(releaseRoot, { recursive: true });
@@ -17,7 +26,7 @@ const entry = 'exports.startServer = () => {};';
 await writeFile(join(releaseRoot, 'runtime-entry.cjs'), entry);
 const runtime = JSON.parse(await readFile(resolve('release/Ada/resources/server/runtime.json'), 'utf8'));
 const release = { version: 1, id: releaseId, proposalId: randomUUID(), evaluationId: randomUUID(), createdAt: new Date().toISOString(),
-  sourceCommit: runtime.build.commit, sourceHash: 'fixture', metadata: { protocol: 1, schema: runtime.schema, build: runtime.build },
+  sourceCommit: runtime.build.commit, sourceHash: 'fixture', metadata: { protocol: 1, schema: runtime.schema, storageProtection: 1, build: runtime.build },
   files: [{ path: 'runtime-entry.cjs', hash: hash(entry), bytes: Buffer.byteLength(entry) }] };
 const releaseText = JSON.stringify(release), reference = { id: releaseId, hash: hash(releaseText) };
 await writeFile(join(releaseRoot, 'release.json'), releaseText);
@@ -46,13 +55,17 @@ try {
   assert.equal(await page.locator('#error').isHidden(), true, await page.locator('#error').textContent());
   assert.equal(await page.locator('#title').textContent(), 'Ada is ready');
   assert.equal(await readFile(join(data, 'owner-note.txt'), 'utf8'), 'keep this');
+  const retained = openDatabase(join(data, 'ada.sqlite'), { readonly: true });
+  try { assert.equal(retained.prepare('SELECT value FROM preserved_fixture').pluck().get(), 'encrypted owner data survives setup'); }
+  finally { retained.close(); }
+  assert.equal(JSON.parse((await readStoredFile(join(data, 'desktop', 'input.json'))).toString()).draft, 'encrypted draft survives setup');
   assert.ok((await stat(join(data, 'app', 'Ada.exe'))).size > 0);
   const installedSelection = JSON.parse(await readFile(join(data, 'runtime-releases', 'active.json'), 'utf8'));
   assert.equal(installedSelection.current, null, 'Setup activates the merged installed build');
   assert.deepEqual(installedSelection.previous, reference, 'The earlier self-change release stays available');
   await assert.rejects(stat(join(data, 'app', 'old-build.txt')));
   assert.equal(await page.locator('[role="progressbar"]').getAttribute('aria-valuenow'), '100');
-  console.log('Setup copied Ada, replaced the old app, and preserved owner data.');
+  console.log('Setup copied Ada, replaced the old app, and preserved encrypted owner data and draft.');
 } finally {
   await desktop.close();
   await rm(data, { recursive: true, force: true });

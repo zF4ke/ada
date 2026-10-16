@@ -84,6 +84,8 @@ async function copyDependency(name) {
   for (const dependency of Object.keys(metadata.dependencies ?? {})) await copyDependency(dependency);
 }
 await copyDependency('better-sqlite3');
+const sqlitePrebuilds = join(root, 'resources/server/node_modules/better-sqlite3/prebuilds');
+for (const name of await readdir(sqlitePrebuilds)) if (name !== `${process.platform}-${process.arch}.node`) await rm(join(sqlitePrebuilds, name));
 await copyDependency('sqlite-vec');
 await copyDependency('sqlite-vec-windows-x64');
 await copyDependency('ajv');
