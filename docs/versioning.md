@@ -16,6 +16,8 @@ Storage retention, compact task events, recovered evidence, peer-task links and 
 
 Dreaming row height, its identifying label and full database storage accounting are **0.9.4** fixes within the existing conversation and device views.
 
+Sidebar visibility after startup and returning focus is a **0.9.5** repair to the existing native navigation lifecycle.
+
 During 0.x, a minor release may change an unstable contract. Explain the change and provide a migration or recovery path. Preserve retained data and explicit Stop or deletion state.
 
 ## When 1.0 is justified

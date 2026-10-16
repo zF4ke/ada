@@ -36,7 +36,14 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
     } finally { syncing = false; }
   };
   const follow = () => sync(false), fit = () => sync(true);
-  const reveal = () => { if (compact) return; fit(); if (loaded && owner.isVisible() && !owner.isMinimized()) rail.showInactive(); };
+  const reveal = () => {
+    if (compact || owner.isDestroyed() || rail.isDestroyed()) return;
+    fit();
+    if (loaded && owner.isVisible() && !owner.isMinimized()) {
+      rail.showInactive();
+      if (owner.isFocused()) rail.moveTop();
+    }
+  };
   const conceal = () => { if (!rail.isDestroyed()) rail.hide(); };
   const guard = (event: Electron.IpcMainInvokeEvent, railOnly = false) => {
     const sender = event.sender;
@@ -58,18 +65,18 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
   ipcMain.handle('ada:navigate', (event, destination: Destination) => { guard(event); navigate(destination); });
   ipcMain.handle('ada:navigation-focus-main', event => { guard(event, true); owner.focus(); });
   owner.on('move', follow); owner.on('moved', fit); owner.on('resize', follow);
-  owner.on('show', reveal); owner.on('restore', reveal);
+  owner.on('show', reveal); owner.on('restore', reveal); owner.on('focus', reveal);
   owner.on('hide', conceal); owner.on('minimize', conceal);
   screen.on('display-metrics-changed', fit);
   screen.on('display-removed', fit);
   rail.webContents.on('render-process-gone', () => { if (!owner.isDestroyed()) void rail.loadURL(railUrl); });
   rail.on('closed', () => {
-    owner.off('move', follow); owner.off('moved', fit); owner.off('resize', follow); owner.off('show', reveal); owner.off('restore', reveal); owner.off('hide', conceal); owner.off('minimize', conceal);
+    owner.off('move', follow); owner.off('moved', fit); owner.off('resize', follow); owner.off('show', reveal); owner.off('restore', reveal); owner.off('focus', reveal); owner.off('hide', conceal); owner.off('minimize', conceal);
     screen.off('display-metrics-changed', fit); screen.off('display-removed', fit);
     for (const channel of ['ada:navigation-state', 'ada:navigate', 'ada:navigation-focus-main']) ipcMain.removeHandler(channel);
   });
   await rail.loadURL(railUrl);
   loaded = true;
-  fit();
+  reveal();
   return { rail, navigate, setOpenTasks, setShortcuts(shortcuts: NavigationShortcuts) { state = { ...state, shortcuts }; if (!rail.isDestroyed()) rail.webContents.send('ada:navigation-change', state); }, setCompact(value: boolean) { compact = value; if (value) conceal(); else reveal(); }, focused: () => !rail.isDestroyed() && rail.isFocused() };
 }

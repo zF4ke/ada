@@ -41,6 +41,8 @@ The task appears in **Tasks** and its progress remains visible in chat. Open its
 
 The composer stays available as you move between views. Its context indicator sits beside Send or Stop.
 
+The sidebar follows Ada when you switch back from another app. It stays hidden in the compact screen-sharing companion.
+
 ## If something fails
 
 Read the specific error and try the relevant recovery action. You can ask Ada to inspect a retained failure. A missing provider, offline server and invalid tool call need different fixes.
