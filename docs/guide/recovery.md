@@ -44,7 +44,9 @@ Do not remove managed source, workspaces or releases while work is using them. [
 
 ## Disk use
 
-Workspaces contain isolated candidate source, dependencies and build output. Ada checks for obsolete candidates every two minutes. Completed candidates normally become eligible after two minutes, or after thirty seconds when less than 16 GiB is free. It also cleans older superseded candidates while retaining the newest one for an unfinished task. Active workers, unreleased operations, evaluations and runtime rollback references prevent removal. Uncommitted source stays intact; recognized generated dependency and build folders can be cleaned separately when unused.
+Workspaces contain isolated candidate source, dependencies and build output. Ada checks for obsolete candidates every two minutes. Completed candidates normally become eligible after two minutes, or after thirty seconds when less than 16 GiB is free. It also cleans older superseded candidates while retaining the newest one for an unfinished task. A worker can clean its own older candidates between steps, before its next model call, so continuous work does not postpone cleanup until completion. Its exact task claim must still be current, and every task operation must have released its resources. Other active workers, unfinished evaluations and runtime rollback references still prevent removal. Uncommitted source stays intact; recognized generated dependency and build folders can be cleaned separately when unused.
+
+Generated cache cleanup covers ignored, untracked `node_modules`, `dist`, `release` and `artifacts/development/toolchain` folders. Other artifact files and observed evidence remain intact.
 
 Task events retain public state and original owner answers. The current task keeps its working context, and the operation journal keeps original requests and results. Events do not need another full copy of that context on every update.
 

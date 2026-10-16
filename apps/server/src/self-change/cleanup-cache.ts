@@ -12,7 +12,7 @@ export async function pruneGeneratedCaches(workspace: string, git: CleanupGit, a
     const registration = (await git(root, ['worktree', 'list', '--porcelain', '-z'])).split('\0\0')
       .find(record => record.split('\0').some(line => line.startsWith('worktree ') && resolve(line.slice(9)).toLowerCase() === root.toLowerCase()));
     if (!registration || registration.split('\0').some(line => line.startsWith('locked'))) continue;
-    for (const name of ['node_modules', 'dist', 'release']) {
+    for (const name of ['node_modules', 'dist', 'release', 'artifacts/development/toolchain']) {
       const target = resolve(root, name), within = relative(root, target), stat = await lstat(target).catch(() => null);
       if (!within || within.startsWith('..') || isAbsolute(within) || !stat?.isDirectory() || stat.isSymbolicLink()) continue;
       if (resolve(await realpath(target)).toLowerCase() !== target.toLowerCase()) continue;

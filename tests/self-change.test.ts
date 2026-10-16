@@ -150,9 +150,11 @@ test('self-change uses separate worktrees and retains baseline failures, candida
   try {
     const id = randomUUID(), prepared = await f.candidates.create(f.taskId, id, f.input, signal, authorize);
     const baseline = await f.candidates.evaluate(id, randomUUID(), 'baseline', signal, authorize);
+    assert.deepEqual(baseline.executionDesktop, { mode: 'isolated', geometryScope: 'private-desktop', ownerPlacementVerified: false });
     assert.equal(baseline.outcome, 'failed'); assert.deepEqual(baseline.artifacts, [{ name: 'value', value: 1 }]);
     await writeFile(join(prepared.candidate, 'value.txt'), '2');
     const successId = randomUUID(), candidate = await f.candidates.evaluate(id, successId, 'candidate', signal, authorize);
+    assert.deepEqual(candidate.executionDesktop, baseline.executionDesktop);
     assert.equal(candidate.outcome, 'passed'); assert.notEqual(candidate.sourceHash, baseline.sourceHash);
     assert.equal(await readFile(join(f.repository, 'value.txt'), 'utf8'), '1');
     assert.equal(await readFile(join(prepared.baseline, 'value.txt'), 'utf8'), '1');
@@ -356,6 +358,29 @@ test('an installed build uses its recorded source commit even when development H
     const prepared = await f.candidates.create(f.taskId, randomUUID(), f.input, signal, authorize);
     assert.equal(await readFile(join(prepared.baseline, 'value.txt'), 'utf8'), '1');
     assert.equal(await readFile(join(f.repository, 'value.txt'), 'utf8'), '999');
+  } finally { await f.close(); }
+});
+
+test('same-base rebase reuses evaluated workspaces and preserves qualification', async () => {
+  const f = await fixture();
+  try {
+    const id = randomUUID(), unusedId = randomUUID(), prepared = await f.candidates.create(f.taskId, id, f.input, signal, authorize);
+    await writeFile(join(prepared.candidate, 'value.txt'), '2');
+    await f.candidates.evaluate(id, randomUUID(), 'baseline', signal, authorize);
+    await f.candidates.evaluate(id, randomUUID(), 'candidate', signal, authorize);
+    const before = await f.candidates.qualify(id, signal, authorize);
+    const next = await f.candidates.rebase(f.taskId, unusedId, id, signal, authorize);
+    assert.equal(next.proposal.id, id);
+    assert.equal(next.candidate, prepared.candidate);
+    assert.equal(next.requiresEvaluation, false);
+    assert.deepEqual(await f.candidates.qualify(id, signal, authorize), before);
+    await assert.rejects(f.candidates.inspect(unusedId), /ENOENT/);
+    await writeFile(join(prepared.candidate, 'value.txt'), '3');
+    assert.equal((await f.candidates.rebase(f.taskId, randomUUID(), id, signal, authorize)).requiresEvaluation, true);
+    await assert.rejects(f.candidates.rebase(randomUUID(), randomUUID(), id, signal, authorize), /belonging/);
+    await assert.rejects(f.candidates.rebase(f.taskId, randomUUID(), id, signal, async () => false), /authoriz|Stopped/i);
+    const stopped = new AbortController(); stopped.abort();
+    await assert.rejects(f.candidates.rebase(f.taskId, randomUUID(), id, stopped.signal, authorize));
   } finally { await f.close(); }
 });
 

@@ -43,6 +43,10 @@ Large results retain exact task-history references. Test the recovery read after
 
 Explicitly recovered evidence has a bounded working set of four bodies and 16 KiB. Context-only knowledge, coordination and runtime reads do not immediately age it out. Eight subsequent work groups can expire it. Older bodies retain exact retrieval identities, and omitted failed results keep a short diagnostic.
 
+A temporary resource wait retains the pending native model session when authority and its tool proposal remain valid. Resource admission still serializes conflicting effects. Pause, Stop, completion and waits for owner input release the session.
+
+Rebasing onto an unchanged verified runtime and engine reuses the existing proposal and workspaces. Matching source and retained evaluations preserve qualification. A changed base still requires a new candidate and fresh checks. The returned `reused` and `requiresEvaluation` values distinguish these cases.
+
 Related owner tasks can link through structured `coordinateWith` references when created. Links validate task identity and revision and support messages in either direction. A link grants no execution or resumption authority.
 
 ## Compact an older task journal
@@ -75,5 +79,9 @@ These explicit setup commands install managed open-source dependencies. They do 
 Run checks appropriate to the change. `npm run typecheck` checks types; `npm run build` bundles the runtime and fixtures. Native UI and provider tests have separate scripts.
 
 Use fake local servers for protocol tests. Never automatically load a local model or start LM Studio's daemon. See [AGENTS.md](../../AGENTS.md).
+
+Saved self-change evaluators run on a private Windows desktop, including their child processes. Missing isolation proof blocks execution. For an existing Node-based native UI check, run `node scripts/native-background-check.mjs <script> [arguments...]` from its candidate directory. The wrapper defaults to a two-minute timeout and releases its process tree on cancellation.
+
+Private desktops preserve native window coordinates and rendering without taking the owner's foreground focus. Their work area excludes the owner's taskbar. Saved reports mark that scope and do not claim to verify the owner's desktop placement, global hotkeys or physical input. See [native background check evidence](../research/native-background-check-2026-10-16.md).
 
 Commit before `npm run installer`. Packaging rejects a source mismatch and preserves adopted source. Follow [Versioning](../versioning.md) for release decisions.

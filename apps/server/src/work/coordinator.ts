@@ -86,6 +86,15 @@ function continuation(task: Task): Continuation | undefined {
   return state?.version === 1 && typeof state.step === 'string' && Array.isArray(state.messages) && (state.stage === 'model' || state.stage === 'tools') ? state as Continuation : undefined;
 }
 
+function retainNativeSession(task: Task | undefined) {
+  if (!task || task.intent !== 'run') return false;
+  if (task.status === 'ready' || task.status === 'running') return true;
+  const state = continuation(task);
+  return task.status === 'waiting' && state?.resources === true && state.stage === 'tools' &&
+    typeof state.modelAttemptId === 'string' && !!state.proposals?.length && !state.blocked &&
+    !state.ownerQuestion && !state.ownerInput && !state.children && !state.joinChildren && !state.browserOwner;
+}
+
 /** Schedules triggered tasks. It does not initiate autonomous work or infer conversation meaning. */
 export class WorkCoordinator extends EventEmitter {
   private readonly contextMeasurements = new TaskContextMeasurements();
@@ -361,7 +370,7 @@ export class WorkCoordinator extends EventEmitter {
           try {
             await this.persistence.work('abandon', claim);
             const current = await this.persistence.work('task', claim.taskId);
-            if (!current || current.intent !== 'run' || !['ready', 'running'].includes(current.status)) await this.models.releaseSession?.(claim.taskId);
+            if (!retainNativeSession(current)) await this.models.releaseSession?.(claim.taskId);
             await this.wakeChildren();
           }
           catch (error) { this.failure = error instanceof Error ? error : new Error('Task storage failed.'); this.emit('fault', this.failure); }
@@ -379,7 +388,7 @@ export class WorkCoordinator extends EventEmitter {
       if (previous?.coordinationCursor !== undefined) state = { ...state, coordinationCursor: previous.coordinationCursor };
     }
     const advanced = await this.persistence.work('advance', claim, status, state, reason);
-    if (advanced.status !== 'ready') await this.models.releaseSession?.(claim.taskId);
+    if (!retainNativeSession(advanced)) await this.models.releaseSession?.(claim.taskId);
     if (advanced.status === 'completed') await this.wakeChildren();
     if (advanced.status === 'completed' || advanced.status === 'failed') await this.cleanBrowsers();
     this.emit('change');
@@ -396,7 +405,11 @@ export class WorkCoordinator extends EventEmitter {
     }
     const state = { ...saved, resources: undefined, children: undefined, joinChildren: undefined, ownerInput: undefined, browserOwner: undefined };
     if (state.directToolkit) { await this.directToolkitStep(task, claim, state, signal); return; }
-    if (state.stage === 'model') await this.modelStep(task, claim, state, signal);
+    if (state.stage === 'model') {
+      await this.cleanClaimChanges(task, claim, signal);
+      signal.throwIfAborted();
+      await this.modelStep(task, claim, state, signal);
+    }
     else await this.toolStep(task, claim, state, signal);
   }
   private async directToolkitStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
@@ -881,6 +894,18 @@ export class WorkCoordinator extends EventEmitter {
   private async cleanBrowsers() {
     const tasks = await this.persistence.work('schedulingTasks');
     await this.tools.retainBrowsers(new Set(tasks.filter(task => task.intent === 'run' && !['completed', 'failed', 'stopped'].includes(task.status)).map(task => task.id)));
+  }
+  private async cleanClaimChanges(task: Task, claim: TaskClaim, signal: AbortSignal) {
+    const owns = (current: Task | null | undefined) => current?.id === claim.taskId && current.revision === claim.revision &&
+      current.generation === claim.generation && current.intent === 'run' && current.status === 'running' &&
+      !signal.aborted && !this.closed && !this.suspended && this.active.get(claim.taskId)?.claim.generation === claim.generation;
+    try {
+      await this.tools.cleanupClaimChanges(task, claim, async id => {
+        if (id !== claim.taskId || !owns(await this.persistence.work('task', id))) return false;
+        const attempts = await this.persistence.work('attempts', id);
+        return attempts.every(attempt => attempt.released) && owns(await this.persistence.work('task', id));
+      });
+    } catch { /* Housekeeping must not interrupt the task's next step. */ }
   }
   private cleanCompletedChanges() {
     if (this.closed || this.suspended || this.pumping || this.cleanup || !this.tools.cleanupChanges) return;

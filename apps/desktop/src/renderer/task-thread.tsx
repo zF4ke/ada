@@ -45,7 +45,7 @@ export function TaskThread({ task, onClose }: { task: Task; onClose(): void }) {
   const represented = useMemo(() => representedThreadCalls(items), [items]);
   return <Dialog title="Task thread" onClose={onClose}>
     <section className="task-thread" data-expanded={expanded}>
-      <div className="task-thread-toolbar"><TextButton icon={expanded ? 'contract' : 'expand'} onClick={() => void resize()}>{expanded ? 'Compact view' : 'Expand window'}</TextButton>
+      <div className="task-thread-toolbar"><TextButton className="window-expand-toggle" icon="expand" aria-pressed={expanded} aria-label={expanded ? 'Compact window' : 'Expand window'} title={expanded ? 'Compact window' : 'Expand window'} onClick={() => void resize()}>{expanded ? 'Compact window' : 'Expand window'}</TextButton>
         <TextButton icon="arrow" onClick={() => { follow.current = true; reader.current?.scrollTo({ top: reader.current.scrollHeight }); }}>Latest</TextButton></div>
       {(error || resizeError) && <InlineNotice tone="danger">{error ?? resizeError}{error && <TextButton disabled={loading} onClick={() => void retry()}>Retry</TextButton>}</InlineNotice>}
       <div className="task-thread-reader" ref={reader} onScroll={event => { const el = event.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < taskThreadReaderPolicy.followDistance; }} tabIndex={0} aria-label="Task activity">

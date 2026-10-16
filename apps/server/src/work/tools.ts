@@ -125,6 +125,7 @@ export class LocalTools {
       workerPath: join(processes.runtimeDirectory, 'javascript-worker.cjs'), environment: processEnvironment(directory) });
   }
   cleanupChanges(tasks: Task[], authorize: (taskId: string) => Promise<boolean>) { return this.candidateCleanup.run(tasks, authorize); }
+  cleanupClaimChanges(task: Task, claim: TaskClaim, authorize: (taskId: string) => Promise<boolean>) { return this.candidateCleanup.run([task], authorize, claim); }
   async close() { await this.shells.close(); await this.javascript.close(); await this.mcp.close(); this.screen.retainOnly(new Set()); await this.browsers.closeAll(); }
   shellTaskIds() { return this.shells.taskIds(); }
   cancelShellTask(taskId: string) { return this.shells.cancelTask(taskId); }

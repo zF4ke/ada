@@ -38,6 +38,8 @@ Under **Settings > General**, turn off **Hide Ada when it loses focus** to keep 
 
 Dismiss actions use the Archive icon. They hide items from view without deleting memory or stopping a task. Restore hidden messages from dismissed history. Its search checks saved owner messages and Ada replies, including older pages. Clear the search to browse everything.
 
+Dismissed items fade and collapse before Ada fits the remaining content. Reduced motion removes this transition.
+
 The history button follows the current tab. In Tasks it opens searchable dismissed tasks, with a separate restore action. See [Tasks](work.md).
 
 The visible chat is not sent in full on every call. Ada keeps a growing window of recent messages and its answers. Recent conversation takes priority over optional retrieved memory. When that window fills, Ada starts a smaller window and can retrieve older exchanges. No age limit applies to retained memory.
@@ -60,7 +62,7 @@ Reply, task and question alerts use your configured notification, volume and mut
 
 ## Window and keyboard controls
 
-Use **Expand window** immediately left of Dismiss, shown as four outward arrows, to enlarge the normal view from its center. **Compact window** restores the previous size. The task thread shares this expansion state. Enable **Open expanded** in General to use the larger size whenever you open Ada.
+Use **Expand window** immediately left of Dismiss, shown as four outward arrows, to enlarge the normal view from its center. The same upright icon stays selected while expanded. Its label changes to **Compact window**, which restores the previous size. The task thread shares this expansion state. Enable **Open expanded** in General to use the larger size whenever you open Ada.
 
 Open **Settings > General > Keyboard shortcuts** to change, clear or reset the bindings. They work while Ada is focused and preserve the composer draft. The Open Ada shortcut stays separately configurable in General.
 

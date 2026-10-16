@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { verifyWindowExpand } from './verify-window-expand.mjs';
 
 export async function verifyTaskThread({ desktop, page, rail, conversation, eventClients, audit, waitForStableViewport, settlePending }) {
   const settleBounds = () => desktop.evaluate(async ({ BrowserWindow }) => {
@@ -13,6 +14,7 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
     throw new Error('Native reader bounds did not settle.');
   });
   await page.getByRole('button', { name: 'Keep Ada on top' }).click();
+  await verifyWindowExpand({ desktop, page, location: 'toolbar' });
   const task = { id: randomUUID(), parentId: null, sourceCommandId: null, goal: 'Review the tool delivery and implement the correction', model: 'fixture', intent: 'run', status: 'running', revision: 1,
     generation: null, waitReason: null, continuation: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), dependencies: [] };
   conversation.tasks = [task];
@@ -42,6 +44,11 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
   await dialog.getByText('I found the delivery problem in the context fitter.', { exact: true }).first().waitFor();
   await settleBounds();
   await verifyFullWindow();
+  await verifyWindowExpand({ desktop, page, scope: dialog, location: 'task-thread' });
+  if (process.argv.includes('--window-expand-only')) {
+    console.log('Background fixture verified both expand controls and compact size restoration. Live desktop placement and pointer-driven resizing were not tested.');
+    return;
+  }
   await desktop.evaluate(({ BrowserWindow, screen }) => {
     const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
     const bounds = view.getBounds(), area = screen.getDisplayMatching(bounds).workArea;
@@ -102,7 +109,7 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
   await dialog.getByText('remaining command output', { exact: true }).waitFor();
   assert.notEqual(await dialog.locator('pre').last().evaluate(element => getComputedStyle(element).userSelect), 'none');
   await page.screenshot({ path: 'tmp/desktop/task-thread-evidence.png' });
-  await dialog.getByRole('button', { name: 'Compact view', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Compact window', exact: true }).click();
   await waitForStableViewport(page);
   await settleBounds();
   const restored = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').getBounds());
@@ -114,7 +121,7 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
   await waitForStableViewport(page);
   const reducedFrames = await desktop.evaluate(() => globalThis.readerMotionFrames);
   assert.ok(reducedFrames.every(bounds => bounds.width === expanded.width && bounds.height === expanded.height), 'Reduced motion changes bounds immediately');
-  await dialog.getByRole('button', { name: 'Compact view', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Compact window', exact: true }).click();
   await waitForStableViewport(page);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.evaluate(async () => {

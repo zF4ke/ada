@@ -29,6 +29,7 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
     const measure = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
+        if (element.querySelector('[data-dismissing=true]')) return;
         const composer = element.querySelector('.composer')!;
         const bar = element.querySelector('.model-bar')!;
         const barStyle = getComputedStyle(bar);
@@ -43,9 +44,14 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
         const body = openPanel ? Math.min((panel?.scrollHeight ?? 0) + navigation, 440) + 1 : messages?.scrollHeight ?? 0;
         const context = contextOpen ? (element.querySelector('.context-detail')?.getBoundingClientRect().height ?? 0) + 24 : 0;
         const height = chrome + notices + Math.max(body, context);
-        void window.ada.fitContent(height, motion.matches, `${contentRevision}/${openPanel ?? 'conversation'}`).catch(() => undefined);
+        const revision = `${contentRevision}/${openPanel ?? 'conversation'}`;
+        const next = `${height}/${motion.matches}/${revision}`;
+        if (next === lastFit) return;
+        lastFit = next;
+        void window.ada.fitContent(height, motion.matches, revision).catch(() => { if (lastFit === next) lastFit = ''; });
       });
     };
+    let lastFit = '';
     const observer = new ResizeObserver(measure);
     const observe = () => {
       observer.disconnect();

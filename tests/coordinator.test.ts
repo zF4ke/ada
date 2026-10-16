@@ -135,6 +135,53 @@ test('idle maintenance receives completed tasks and authorizes only released com
   } finally { await f.close(); }
 });
 
+for (const pause of [false, true]) test(`owned cleanup finishes before inference and ${pause ? 'Pause revokes its claim' : 'keeps its exact claim'}`, async () => {
+  let release!: () => void, entered = false, calls = 0;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const f = await fixture(async request => { calls++; return waitingResponse(request); });
+  let recheck!: () => Promise<boolean>;
+  f.tools.cleanupClaimChanges = async (task, claim, authorize) => {
+    if (!entered) {
+      assert.equal(task.generation, claim.generation); assert.equal(task.revision, claim.revision);
+      assert.equal(await authorize(task.id), true); assert.equal(await authorize(randomUUID()), false);
+      recheck = () => authorize(task.id); entered = true; await gate;
+    }
+    return { removed: [], skipped: [], errors: [] };
+  };
+  try {
+    const command = start('Wait for safe generated-cache maintenance.');
+    await f.work.command(command); await until(async () => entered);
+    assert.equal(calls, 0);
+    if (pause) {
+      const task = (await f.persistence.work('task', command.taskId))!;
+      await f.work.command({ kind: 'pause', taskId: task.id, revision: task.revision, commandId: randomUUID() });
+      assert.equal(await recheck(), false);
+    } else assert.equal(await recheck(), true);
+    release();
+    if (!pause) await until(async () => calls > 0);
+    else { await new Promise(resolve => setTimeout(resolve, 30)); assert.equal(calls, 0); }
+    assert.deepEqual(f.faults, []);
+  } finally { release(); await f.close(); }
+});
+
+test('owned cleanup refuses an unreleased task operation before the next model call', async () => {
+  let checked = false;
+  const f = await fixture(async request => waitingResponse(request));
+  f.tools.cleanupClaimChanges = async (task, claim, authorize) => {
+    if (!checked) {
+      const attempt = (await f.persistence.work('admit', claim, { id: randomUUID(), effectKey: randomUUID(), adapter: 'run_shell', request: { script: 'Fixture only. Never executed.' }, resources: [] }, randomUUID())).attempt;
+      assert.equal(await authorize(task.id), false);
+      await f.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true, result: { fixture: true } });
+      assert.equal(await authorize(task.id), true); checked = true;
+    }
+    return { removed: [], skipped: [], errors: [] };
+  };
+  try {
+    await f.work.command(start('Preserve paths still owned by a process.'));
+    await until(async () => checked); assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
 test('maintenance can clean a completed task while unrelated inference remains active', async () => {
   let release!: () => void, entered = false, inspected = false;
   const gate = new Promise<void>(resolve => { release = resolve; });

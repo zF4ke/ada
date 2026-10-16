@@ -102,6 +102,34 @@ test('superseded clean workspaces of dormant nonterminal tasks retain only the n
   } finally { await f.close(); }
 });
 
+test('the owning worker prunes superseded caches between model calls even after idle maintenance skipped its generation', async () => {
+  const f = await fixture();
+  try {
+    const latest = await f.addCandidate(new Date().toISOString()), generation = randomUUID();
+    const task = { ...f.task, status: 'running' as const, generation, revision: 12 };
+    await writeFile(join(f.workspace, 'candidate', 'source.txt'), 'Keep this draft');
+    await mkdir(join(f.workspace, 'candidate', 'node_modules'));
+    await writeFile(join(f.workspace, 'candidate', 'node_modules', 'cache.txt'), 'Disposable');
+    assert.deepEqual((await f.cleanup.run([task], async () => true)).removed, []);
+    const result = await f.cleanup.run([task], async () => true, { taskId: task.id, generation, revision: 12 });
+    assert.ok(result.pruned?.some(item => item.id === f.id));
+    assert.equal(await readFile(join(f.workspace, 'candidate', 'source.txt'), 'utf8'), 'Keep this draft');
+    assert.equal((await readdir(join(f.workspace, 'candidate'))).includes('node_modules'), false);
+    assert.ok((await f.registered()).includes(latest.workspace));
+  } finally { await f.close(); }
+});
+
+for (const mismatch of ['revision', 'generation'] as const) test(`a stale owned cleanup ${mismatch} cannot remove active work`, async () => {
+  const f = await fixture();
+  try {
+    await f.addCandidate(new Date().toISOString());
+    const generation = randomUUID(), task = { ...f.task, status: 'running' as const, generation, revision: 12 };
+    const owned = { taskId: task.id, generation: mismatch === 'generation' ? randomUUID() : generation, revision: mismatch === 'revision' ? 11 : 12 };
+    assert.deepEqual((await f.cleanup.run([task], async () => true, owned)).removed, []);
+    assert.ok((await f.registered()).includes(f.workspace));
+  } finally { await f.close(); }
+});
+
 test('low disk pressure shortens settled terminal retention without deleting fresh work', async () => {
   const f = await fixture();
   try {
@@ -144,6 +172,23 @@ for (const guard of ['tracked', 'linked', 'locked', 'evaluation'] as const) test
     await f.cleanup.run([f.task], async () => true);
     assert.equal(await readFile(join(target, 'sentinel'), 'utf8'), guard === 'linked' ? 'External' : 'Retain');
     assert.equal(await readFile(join(f.workspace, 'candidate', 'source.txt'), 'utf8'), 'Retain source draft');
+  } finally { await f.close(); }
+});
+
+for (const guard of ['ignored', 'tracked', 'unignored'] as const) test(`nested generated toolchain cleanup respects ${guard} source and leaves evidence`, async () => {
+  const f = await fixture();
+  try {
+    const root = join(f.workspace, 'candidate'), toolchain = join(root, 'artifacts', 'development', 'toolchain');
+    await mkdir(toolchain, { recursive: true }); await writeFile(join(toolchain, 'node.exe'), 'Generated fixture binary');
+    await writeFile(join(root, 'artifacts', 'evidence.json'), 'Keep observed evidence');
+    if (guard !== 'unignored') {
+      const path = join(root, '.gitignore'); await writeFile(path, (await readFile(path, 'utf8')) + 'artifacts/development/toolchain/\n');
+    }
+    if (guard === 'tracked') await cleanupGit(root, ['add', '--force', 'artifacts/development/toolchain/node.exe']);
+    await f.cleanup.run([f.task], async () => true);
+    assert.equal(await readFile(join(root, 'artifacts', 'evidence.json'), 'utf8'), 'Keep observed evidence');
+    const retained = (await readdir(join(root, 'artifacts', 'development'))).includes('toolchain');
+    assert.equal(retained, guard !== 'ignored');
   } finally { await f.close(); }
 });
 

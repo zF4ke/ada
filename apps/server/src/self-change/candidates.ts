@@ -5,6 +5,7 @@ import type { ChangeCommitMessage, ChangeCriteria, ChangeEvaluation, ChangeObser
 import { WindowsProcess, processEnvironment, type ProcessOutcome } from '../work/process.ts';
 import { WorkspaceFiles } from '../work/files.ts';
 import { requireCurrentBase, runningSource } from './base.ts';
+import { ChangeBaseError } from './base-error.ts';
 import { buildIdentity } from '../build-identity.ts';
 
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
@@ -181,9 +182,25 @@ export class ChangeCandidates {
     return { proposal: retained.proposal, evaluation: candidate, sourceCommit, buildSourceHash: build.digest('hex') };
   }
   async rebase(taskId: string, id: string, previousId: string, signal: AbortSignal, authorize: () => Promise<boolean>) {
+    signal.throwIfAborted();
+    if (!await authorize()) throw new Error('Stopped before rebasing the candidate.');
     const previous = await this.inspect(previousId);
     if (previous.proposal.taskId !== taskId) throw new Error('Rebase only a candidate belonging to this task.');
     const candidate = join(previous.proposal.workspace, 'candidate'), original = await this.source(candidate, signal, authorize);
+    let current = false;
+    try { await requireCurrentBase(this.directory, previous.proposal.base, previousId); current = true; }
+    catch (error) { if (!(error instanceof ChangeBaseError)) throw error; }
+    if (current) {
+      const baseline = join(previous.proposal.workspace, 'baseline'), baselineSource = await this.source(baseline, signal, authorize);
+      const evaluated = previous.evaluations.filter(value => value.side === 'candidate').at(-1);
+      const requiresEvaluation = Boolean(previous.unresolved.length) || !evaluated || evaluated.outcome !== 'passed' || !evaluated.released || evaluated.sourceHash !== original.hash ||
+        !previous.evaluations.some(value => value.side === 'baseline' && value.released && value.sourceHash === baselineSource.hash && value.checks.length === previous.proposal.criteria.length);
+      if ((await this.source(candidate, signal, authorize)).hash !== original.hash) throw new Error('The draft changed while checking its retained evaluation. Retry from the retained work.');
+      await requireCurrentBase(this.directory, previous.proposal.base, previousId);
+      signal.throwIfAborted();
+      if (!await authorize()) throw new Error('Stopped before reusing the candidate.');
+      return { proposal: previous.proposal, baseline, candidate, previousId, previousSourceHash: original.hash, conflicts: [], reused: true, requiresEvaluation };
+    }
     const index = join(this.path(previousId), `rebase-index-${randomUUID()}`), environment = { GIT_INDEX_FILE: index };
     let patch = '', released = true;
     try {
@@ -208,7 +225,7 @@ export class ChangeCandidates {
         if (!conflicts.length) throw error;
       }
     }
-    return { ...next, previousId, previousSourceHash: original.hash, conflicts, requiresEvaluation: true };
+    return { ...next, previousId, previousSourceHash: original.hash, conflicts, reused: false, requiresEvaluation: true };
   }
   async reassess(taskId: string, id: string, revisionId: string, input: { evaluator: { path: string; hash: string }; criteria: ChangeCriteria[]; evaluations: string[]; reason: string }, signal: AbortSignal, authorize: () => Promise<boolean>) {
     if (!uuid.test(taskId) || !uuid.test(revisionId) || !input.reason.trim() || !input.criteria.length ||
@@ -228,7 +245,7 @@ export class ChangeCandidates {
     const reports = [];
     for (const sample of revision.samples) {
       signal.throwIfAborted();
-      const execution = await this.processes.run({ attempt: randomUUID(), executable: process.execPath, arguments: [join(directory, 'evaluator.mjs')], cwd: directory, environment: processEnvironment(this.directory),
+      const execution = await this.processes.run({ attempt: randomUUID(), executable: process.execPath, arguments: [join(directory, 'evaluator.mjs')], cwd: directory, environment: processEnvironment(this.directory), desktop: 'isolated',
         input: Buffer.from(JSON.stringify({ protocol: 1, criteria: input.criteria, artifacts: sample.artifacts })) }, signal, authorize);
       let checks: ChangeObservation['checks'] = [], error: string | undefined;
       try {
@@ -251,11 +268,12 @@ export class ChangeCandidates {
     const before = await this.source(workspace, signal, authorize);
     // Refuse reused evaluation identities before executing anything.
     const reservation = await open(join(directory, `evaluation-${evaluationId}.started`), 'wx'); await reservation.close();
-    const result = await this.processes.run({ attempt: evaluationId, executable: process.execPath, arguments: [join(directory, 'evaluator.mjs')], cwd: workspace, environment: processEnvironment(this.directory),
+    const result = await this.processes.run({ attempt: evaluationId, executable: process.execPath, arguments: [join(directory, 'evaluator.mjs')], cwd: workspace, environment: processEnvironment(this.directory), desktop: 'isolated',
       input: Buffer.from(JSON.stringify({ protocol: 1, criteria: proposal.criteria, side, baselineCommit: proposal.baselineCommit })) }, signal, authorize);
     const evaluation: ChangeEvaluation = { version: 1, id: evaluationId, proposalId: id, createdAt: new Date().toISOString(), side, sourceHash: before.hash,
       evaluatorHash: proposal.evaluator.hash, outcome: result.released ? result.outcome === 'cancelled' ? 'cancelled' : 'failed' : 'uncertain', released: result.released,
-      checks: [], artifacts: [], stdout: result.stdout, stderr: result.stderr };
+      checks: [], artifacts: [], stdout: result.stdout, stderr: result.stderr,
+      ...(result.desktop ? { executionDesktop: { mode: 'isolated' as const, geometryScope: 'private-desktop' as const, ownerPlacementVerified: false as const } } : {}) };
     try {
       if (result.outcome !== 'exited' || result.exitCode !== 0 || result.truncated || !result.released) throw new Error(result.error ?? 'The evaluator did not finish with a complete result.');
       const after = await this.source(workspace, signal, authorize);

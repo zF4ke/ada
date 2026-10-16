@@ -77,14 +77,23 @@ internal static class AdaJob
         if (arguments.Length != 0) return Probe(arguments);
         IntPtr stdinRead = IntPtr.Zero, stdinWrite = IntPtr.Zero, stdoutRead = IntPtr.Zero, stdoutWrite = IntPtr.Zero;
         IntPtr stderrRead = IntPtr.Zero, stderrWrite = IntPtr.Zero, attributes = IntPtr.Zero, jobs = IntPtr.Zero, handles = IntPtr.Zero, environment = IntPtr.Zero;
+        IntPtr desktop = IntPtr.Zero, desktopNamePointer = IntPtr.Zero;
         ProcessInfo process = new ProcessInfo(); bool attributesInitialized = false, created = false, released = false;
         Task output = null, errorOutput = null, input = null;
         try {
             string line = Console.ReadLine(); if (line == null) return 2;
             Request request = Json.Deserialize<Request>(line);
             if (request == null || !Path.IsPathRooted(request.executable) || !Path.IsPathRooted(request.cwd) ||
-                request.job != "Local\\Ada.Work." + request.attempt || !IsGuid(request.attempt) || request.arguments == null || request.environment == null)
+                request.job != "Local\\Ada.Work." + request.attempt || !IsGuid(request.attempt) || request.arguments == null || request.environment == null || request.desktop != null && request.desktop != "isolated")
                 throw new InvalidOperationException("Invalid launch request.");
+            string desktopName = null;
+            if (request.desktop == "isolated") {
+                desktopName = "AdaCheck_" + Guid.NewGuid().ToString("N");
+                // No SWITCHDESKTOP access. Native windows and inherited child processes stay here.
+                desktop = CreateDesktop(desktopName, IntPtr.Zero, IntPtr.Zero, 0, 0xc7, IntPtr.Zero);
+                Check(desktop != IntPtr.Zero);
+                desktopNamePointer = Marshal.StringToHGlobalUni(desktopName);
+            }
             Job = CreateJobObject(IntPtr.Zero, request.job);
             int createError = Marshal.GetLastWin32Error();
             if (Job == IntPtr.Zero) throw new Win32Exception(createError);
@@ -105,11 +114,14 @@ internal static class AdaJob
             Check(UpdateProcThreadAttribute(attributes, 0, new IntPtr(0x2000d), jobs, new IntPtr(IntPtr.Size), IntPtr.Zero, IntPtr.Zero));
             Check(UpdateProcThreadAttribute(attributes, 0, new IntPtr(0x20002), handles, new IntPtr(IntPtr.Size * 3), IntPtr.Zero, IntPtr.Zero));
             StartupInfoEx startup = new StartupInfoEx(); startup.Startup.Size = Marshal.SizeOf(typeof(StartupInfoEx));
+            startup.Startup.Desktop = desktopNamePointer;
             startup.Startup.Flags = 0x100; startup.Startup.StandardInput = stdinRead; startup.Startup.StandardOutput = stdoutWrite; startup.Startup.StandardError = stderrWrite;
             startup.Attributes = attributes;
             StringBuilder command = new StringBuilder(Quote(request.executable));
             foreach (string argument in request.arguments) command.Append(' ').Append(Quote(argument));
             var variables = new SortedDictionary<string, string>(request.environment, StringComparer.OrdinalIgnoreCase);
+            variables.Remove("ADA_CHECK_DESKTOP");
+            if (desktopName != null) variables["ADA_CHECK_DESKTOP"] = desktopName;
             StringBuilder block = new StringBuilder();
             foreach (var variable in variables) {
                 if (String.IsNullOrEmpty(variable.Key) || variable.Key.IndexOfAny(new[] { '=', '\0' }) >= 0 || variable.Value.IndexOf('\0') >= 0) throw new InvalidOperationException("Invalid environment.");
@@ -129,7 +141,7 @@ internal static class AdaJob
                     try { stream.Write(bytes, 0, bytes.Length); } catch (IOException) { /* Child closed input. */ }
                 }
             });
-            Emit(new { kind = "prepared", job = request.job, pid = process.ProcessId });
+            Emit(new { kind = "prepared", job = request.job, pid = process.ProcessId, desktop = desktopName });
             string control = Console.ReadLine();
             if (control != "resume") Cancel();
             else {
@@ -179,10 +191,12 @@ internal static class AdaJob
             if (attributes != IntPtr.Zero) Marshal.FreeHGlobal(attributes); if (jobs != IntPtr.Zero) Marshal.FreeHGlobal(jobs);
             if (handles != IntPtr.Zero) Marshal.FreeHGlobal(handles); if (environment != IntPtr.Zero) Marshal.FreeHGlobal(environment);
             lock (JobLock) { Close(ref Job); }
+            if (desktopNamePointer != IntPtr.Zero) Marshal.FreeHGlobal(desktopNamePointer);
+            if (desktop != IntPtr.Zero) CloseDesktop(desktop);
         }
     }
     private static bool IsGuid(string value) { Guid parsed; return Guid.TryParseExact(value, "D", out parsed); }
-    public sealed class Request { public string attempt; public string job; public string executable; public string[] arguments; public string cwd; public Dictionary<string, string> environment; public string input; public bool duplex; }
+    public sealed class Request { public string attempt; public string job; public string executable; public string[] arguments; public string cwd; public Dictionary<string, string> environment; public string input; public bool duplex; public string desktop; }
     public sealed class InputFrame { public string kind; public string data; }
     [StructLayout(LayoutKind.Sequential)] private struct SecurityAttributes { public int Length; public IntPtr Descriptor; [MarshalAs(UnmanagedType.Bool)] public bool Inherit; }
     [StructLayout(LayoutKind.Sequential)] private struct StartupInfo { public int Size; public IntPtr Reserved, Desktop, Title; public uint X, Y, XSize, YSize, XCountChars, YCountChars, FillAttribute, Flags; public ushort ShowWindow, Reserved2; public IntPtr ReservedPointer, StandardInput, StandardOutput, StandardError; }
@@ -207,4 +221,6 @@ internal static class AdaJob
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool CreateProcess(string application, StringBuilder command, IntPtr processAttributes, IntPtr threadAttributes, bool inherit, uint flags, IntPtr environment, string directory, ref StartupInfoEx startup, out ProcessInfo process);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern uint ResumeThread(IntPtr thread);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetExitCodeProcess(IntPtr process, out uint exitCode);
+    [DllImport("user32.dll", EntryPoint = "CreateDesktopW", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr mode, uint flags, uint access, IntPtr security);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool CloseDesktop(IntPtr desktop);
 }

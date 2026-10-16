@@ -14,6 +14,7 @@ import { verifyModelReasoning } from './verify-model-reasoning.mjs';
 import { verifyTaskThread } from './verify-task-thread.mjs';
 import { verifyThreadImport } from './verify-thread-import.mjs';
 import { createThreadImportFixture } from './thread-import-fixture.mjs';
+import { verifyDismissMotion } from './verify-dismiss-motion.mjs';
 
 // Use the actual renderer and native window against an unavailable-model server.
 // This isolates the two reported layout failures from external provider availability.
@@ -97,6 +98,11 @@ if (process.argv.includes('--window-growth')) {
   conversation.handling[1].consequences = [];
 }
 const model = 'openrouter/free';
+if (process.argv.includes('--dismiss-motion')) {
+  conversation.messages = Array.from({ length: 40 }, (_, index) => ({ kind: 'input.accepted', commandId: randomUUID(), sequence: index + 1, handling: 'pending', receivedAt: new Date().toISOString(), content: `Dismissal fixture ${index}. ${'Readable conversation content. '.repeat(12)}` }));
+  conversation.handling = conversation.messages.map(message => ({ commandId: message.commandId, revision: 1, status: 'handled', taskIds: [], consequences: [] }));
+  conversation.sequence = 40;
+}
 const modelState = { configured: true, connections: { openrouter: true, zen: false }, liveVerified: [], embeddingMetadata: null,
   configuration: { version: 1, selected: model, routes: [{ model, providers: [], routing: 'free-models', charging: 'free' }], embedding: { model: 'openai/text-embedding-3-small', dimensions: 1536, generation: 'fixture-index', providers: ['openai'] } },
   catalog: [{ id: model, name: 'Free models', observedAt: new Date().toISOString(), modalities: ['text'], endpoints: [],
@@ -334,7 +340,9 @@ try {
   page.on("pageerror", error => console.error("Renderer error", error));
   await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
   await page.locator('.model-trigger').waitFor();
-  if (process.argv.includes('--conversation-controls')) {
+  if (process.argv.includes('--dismiss-motion')) {
+    await verifyDismissMotion({ desktop, page });
+  } else if (process.argv.includes('--conversation-controls')) {
     await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(460, 620));
     await waitForStableViewport(page);
     await verifyConversationControls(page, { conversation, eventClients, directory: 'tmp/desktop', setProgress: progress => { conversationProgressOverride = progress; } });

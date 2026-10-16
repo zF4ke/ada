@@ -88,7 +88,9 @@ Automatic retention targets one unpinned checkpoint within 1 GiB. A usable fallb
 \sub{What happens to workspaces}
 Ada checks obsolete candidate workspaces every two minutes. Finished candidates normally become eligible after two minutes, or thirty seconds when less than 16 GiB is free. For unfinished work it retains the newest candidate and protects active drafts, operations, evaluations and runtime references.
 
-Unused generated dependency and build folders can be removed separately. Source commits, evaluation evidence and uncommitted source remain available. Unrelated running tasks do not prevent cleanup of idle workspaces.
+Unused generated dependency and build folders can be removed separately. Source commits, evaluation evidence and uncommitted source remain available. Unrelated running tasks do not prevent cleanup of idle workspaces. A running worker can clean older candidates safely between model steps.
+
+A rebase request reuses the existing candidate and valid evaluation evidence when its verified base is unchanged. Changed code needs fresh checks.
 \sub{What stays in the database}
 The current task retains its working context. The operation journal retains original requests and results. Task events keep compact state and owner answers instead of another full context on every update.
 

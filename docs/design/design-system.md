@@ -124,11 +124,11 @@ Judge the resting screen as well as transitions. A wired control or passing buil
 
 ## Current desktop interaction details
 
-Expand sits immediately left of Dismiss in the toolbar. Use matching four-arrow expand and compact icons. General shows the full shortcut list directly and stores Open expanded separately from the current size. Help text clears both adjacent controls by 16px. Section headings clear the first toggle row by 20px in General, Memory and Sound. Toggle rows center their labels and switches.
+Expand sits immediately left of Dismiss in the toolbar. Keep the same upright four-outward-arrow icon in both states and use the selected background while expanded. Labels and tooltips change between Expand window and Compact window. General shows the full shortcut list directly and stores Open expanded separately from the current size. Help text clears both adjacent controls by 16px. Section headings clear the first toggle row by 20px in General, Memory and Sound. Toggle rows center their labels and switches.
 
 Search clear controls are real, named buttons with pointer cursors. Clearing restores focus to the search input. Calendar setup uses a bordered action opening a focused configuration form. Successful launcher actions add no permanent confirmation paragraph; failures remain visible.
 
-Messages, replies, task rows and findings dismiss with a 240ms fade and height collapse. Exiting controls become inert. Reduced motion removes the animation. Stop reply aligns with the right toolbar gutter.
+Messages, replies, task rows and findings dismiss with a brief fade and 240ms height collapse. The browser interpolates each exit. Batch row measurements before animation writes, and hold intrinsic window fitting until the exits settle. Do not retarget native bounds on every collapse frame or send duplicate settled dimensions. Exiting controls become inert. Reduced motion removes the animation. Stop reply aligns with the right toolbar gutter.
 
 Project icons come from declared local build metadata or favicon links, then common asset paths, then the installed executable. Discovery reads bounded files inside the registered source root and executes nothing. PNG, SVG and ICO artwork stays in the desktop catalog, outside model context.
 

@@ -17,6 +17,7 @@ export type ChangeObservation = {
   artifacts: { name: string; value: unknown }[];
 };
 export type ChangeEvaluation = {
+  executionDesktop?: { mode: 'isolated'; geometryScope: 'private-desktop'; ownerPlacementVerified: false };
   version: 1; id: string; proposalId: string; createdAt: string; evaluatorHash: string;
   side: 'baseline' | 'candidate'; sourceHash: string;
   outcome: 'passed' | 'failed' | 'cancelled' | 'uncertain'; released: boolean;

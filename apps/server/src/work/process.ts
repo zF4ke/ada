@@ -5,12 +5,13 @@ import { StringDecoder } from 'node:string_decoder';
 import { existsSync } from 'node:fs';
 import { delimiter } from 'node:path';
 
-export type ProcessRequest = { attempt: string; executable: string; arguments: string[]; cwd: string; input?: Buffer; environment?: Record<string, string>; duplex?: boolean; outputRetention?: 'bounded' | 'none' };
+export type ProcessRequest = { attempt: string; executable: string; arguments: string[]; cwd: string; input?: Buffer; environment?: Record<string, string>; duplex?: boolean; outputRetention?: 'bounded' | 'none'; desktop?: 'isolated' };
 export type ProcessOutcome = {
   outcome: 'exited' | 'cancelled' | 'uncertain' | 'failed'; started: boolean; released: boolean;
   exitCode: number | null; stdout: string; stderr: string; outputBytes: number; truncated: boolean; error?: string;
+  desktop?: { mode: 'isolated'; name: string };
 };
-type JobEvent = { kind: string; channel?: string; data?: string; exitCode?: number; cancelled?: boolean; released?: boolean; activeProcesses?: number; message?: string };
+type JobEvent = { kind: string; channel?: string; data?: string; exitCode?: number; cancelled?: boolean; released?: boolean; activeProcesses?: number; message?: string; desktop?: string };
 export type OwnedProcess = { ready: Promise<void>; done: Promise<ProcessOutcome>; snapshot(): ProcessOutcome; write(input: string): void; cancel(): void };
 
 export function processEnvironment(directory?: string, runtimeDirectory = __dirname): Record<string, string> {
@@ -50,7 +51,7 @@ export class WindowsProcess {
   }
   start(request: ProcessRequest, signal: AbortSignal, authorizeResume: () => Promise<boolean>, onOutput?: (channel: 'stdout' | 'stderr', text: string) => void): OwnedProcess {
     if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(request.attempt) || !isAbsolute(request.executable) || !isAbsolute(request.cwd) ||
-      !request.arguments.every(value => typeof value === 'string' && !value.includes('\0'))) throw new Error('Invalid process request.');
+      !request.arguments.every(value => typeof value === 'string' && !value.includes('\0')) || request.desktop !== undefined && request.desktop !== 'isolated') throw new Error('Invalid process request.');
     const result: ProcessOutcome = { outcome: 'uncertain', started: false, released: false, exitCode: null, stdout: '', stderr: '', outputBytes: 0, truncated: false };
     if (signal.aborted) {
       result.outcome = 'cancelled'; result.released = true;
@@ -81,6 +82,10 @@ export class WindowsProcess {
         if (invalid || terminal) { fail('Unexpected process-helper response.'); continue; }
         if (event.kind === 'prepared') {
           if (prepared) { fail('Duplicate process preparation.'); continue; }
+          if (request.desktop === 'isolated') {
+            if (typeof event.desktop !== 'string' || !/^AdaCheck_[a-f0-9]{32}$/.test(event.desktop)) { fail('The process helper did not establish an isolated desktop.'); continue; }
+            result.desktop = { mode: 'isolated', name: event.desktop };
+          }
           prepared = true;
           void authorizeResume().then(allowed => {
             if (!allowed || signal.aborted || cancelled || terminal) cancel();
