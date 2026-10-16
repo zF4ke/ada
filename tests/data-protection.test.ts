@@ -32,6 +32,9 @@ test('native data-directory permissions exclude inherited readers and protect ex
     assert.equal(root!.protected, true); assert.equal(root!.sids.length, 3);
     assert.deepEqual([...file!.sids].sort(), [...root!.sids].sort());
     assert.ok(root!.sids.includes('S-1-5-18')); assert.ok(root!.sids.includes('S-1-5-32-544'));
+    await protectDataDirectory(directory);
+    const repeated = await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true });
+    assert.deepEqual(JSON.parse(repeated.stdout), [root, file]);
     await assert.rejects(protectDataDirectory(homedir()), /dedicated folder/);
     assert.equal(await readFile(child, 'utf8'), 'disposable permission fixture');
   } finally { await rm(directory, { recursive: true, force: true }); }
