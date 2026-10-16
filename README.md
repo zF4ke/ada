@@ -4,7 +4,7 @@
 
 # Ada
 
-Memory, independent tasks and tools for your Windows PC.
+A Windows assistant that remembers your notes, sees what you share and works with files, browsers and desktop apps.
 
 [Download for Windows](https://github.com/zF4ke/ada/releases/latest) | [Get started](docs/guide/getting-started.md) | [Documentation](docs/README.md) | [PDF manual](output/pdf/ada-manual.pdf)
 
@@ -22,13 +22,31 @@ Previews use example data in the current desktop interface.
 
 Setup needs no administrator rights and preserves retained data during updates. The Windows build is unsigned. [Full setup guide](docs/guide/getting-started.md).
 
+## Show Ada your screen
+
+Choose **Share screen or window** beside the composer, select what to share, then send a message. Ada can use the current screen and earlier captured frames to answer questions about what you were doing.
+
+> What changed between these two screens, and why is this setting failing?
+
+The compact sharing window keeps a visual timeline you can scrub and a **Stop sharing** button. Frames collect locally while sharing is active; sending a message supplies selected frames to the model. Sharing alone makes no model calls and captures no audio.
+
+## Ask Ada to use your computer
+
+Ask for an action in a Windows application. Ada can find windows, inspect a fresh screenshot and available controls, launch applications, click, type, scroll, use shortcuts and drag. Tool activity and results appear in the task thread, and **Stop** ends its ongoing work.
+
+> Open the player and play this file, then check that playback started.
+
+Sharing your screen supplies context. Computer control takes actions for work you requested. Windows can refuse focus, input or capture; Ada reports the failure instead of treating an attempted action as a completed result. Live foreground control still needs further qualification.
+
+[Screen sharing and computer-use guide](docs/guide/capabilities.md#screensharing-versus-computer-use) | [Verification limits](docs/guide/validation.md)
+
 ## What you can do
 
 - **Talk and save notes.** Keep original messages, search dismissed history and restore useful exchanges.
-- **Ask for work.** Follow compact tool activity with visible commands, open full results, stop execution and read delivered Markdown in chat.
+- **Run independent tasks.** Keep talking while work continues, inspect commands and full results, and stop a task from chat.
 - **Bring earlier work along.** Search T3 Code and Codex history, then import the conversations that matter.
-- **Use real tools.** Work with files, browser sessions, desktop applications and generated documents.
-- **Share visual history.** Collect changed frames while you work, scrub the timeline and ask about what happened. Frame allowance grows with session time.
+- **Work in a browser.** Navigate pages, fill forms and transfer files in an isolated session. Open that browser yourself when a sign-in needs you.
+- **Create and check files.** Read, edit and search files, run commands and tests, and produce documents, PDFs, spreadsheets and presentations with the required runtime installed.
 - **Explore answers.** Adjust native calculators, charts and comparisons directly in a reply.
 - **Connect more tools.** Enable MCP servers, keep JavaScript state during a task, and open independent projects from Apps.
 - **Work with images and audio.** Configure a media API account for image creation, editing, transcription and generated speech.
@@ -42,9 +60,17 @@ Skills and specialized tools load when needed. Long tasks retain recoverable con
 
 [Feature guide](docs/guide/features.md) | [Visual system map](docs/architecture/system-map.md) | [Quality standard](docs/quality.md)
 
+## Protect your data
+
+Open **Settings > General > Data protection** and set a master password to encrypt retained memory, task history, managed attachments, drafts and covered local recovery copies. Windows protects the local key and unlocks it automatically for everyday use. The master password provides recovery if Windows can no longer unlock that key.
+
+Encryption is optional and starts when you enable it. Workspaces, development source and generated tool files are outside its scope. Unrestricted programs running as your Windows account can access unlocked data. [Setup, scope and recovery](docs/guide/data-protection.md).
+
 ## Use more than one PC
 
 An independent server keeps its own knowledge and tasks. A client connects to another server. Pair PCs over Tailscale to sync knowledge and managed files; tasks and credentials stay on their host.
+
+Encrypted sync keeps a separate local key on each server. Update both PCs before using it. Moving an entire encrypted home is currently unavailable.
 
 [Devices and sync](docs/devices.md) | [Move a server to a new PC](docs/guide/moving-server.md)
 
