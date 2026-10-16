@@ -27,9 +27,11 @@ export function openDatabase(path: string, options: Database.Options = {}, key: 
 }
 
 /** VACUUM INTO keeps the source cipher, unlike the binding's unkeyed backup destination. */
-export function copyDatabase(db: Database.Database, destination: string) {
+export function copyDatabase(db: Database.Database, destination: string, destinationKey?: Buffer) {
   const key = keys.get(db);
-  if (key && !dataKeyFor(destination)?.equals(key)) throw new Error('Encrypted database copies require a protected destination with the same data key.');
+  const expected = destinationKey ? Buffer.from(destinationKey) : dataKeyFor(destination);
+  try { if (key && !expected?.equals(key)) throw new Error('Encrypted database copies require a protected destination with the same data key.'); }
+  finally { expected?.fill(0); }
   db.prepare('VACUUM INTO ?').run(destination);
 }
 

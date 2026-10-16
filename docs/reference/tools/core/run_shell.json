@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "run_shell",
-    "description": "Run Windows PowerShell 5.1 in this task workspace, initially with ErrorActionPreference Stop. Search a known file or narrow directory with rg before scanning a broader tree. Avoid recursive searches of the user profile for a file whose path is already known. Descendants are owned and cancelled together. It has normal user access; do not delegate persistent work to services or other machines through this tool. Exit code alone does not verify the task goal.",
+    "description": "Run Windows PowerShell 5.1 in this task workspace, initially with ErrorActionPreference Stop. Returns an owned session ID after at most one second if still running. Use write_stdin to poll or cancel it. Search a known file or narrow directory with rg before scanning a broader tree. Descendants remain owned and cancelled together. Use launch_application for a requested desktop app that should stay open after this task, including media playback. Exit code alone does not verify the task goal.",
     "parameters": {
       "type": "object",
       "properties": {

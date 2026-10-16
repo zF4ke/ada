@@ -10,6 +10,7 @@ import { mcpToolNames } from '../mcp/tools.ts';
 import { mediaToolNames } from '../media/tools.ts';
 
 const families = [
+  { id: 'discord', description: 'Read the owner-connected Discord account, guilds, active DMs, relationships and scoped messages; retain selected messages as imported evidence.', names: new Set(['discord_read', 'capture_discord_messages']) },
   { id: 'media', description: 'Generate or edit images, transcribe audio and synthesize speech with the owner-configured media API account.', names: mediaToolNames },
   { id: 'plugins', description: 'Discover installed plugin dependencies and call explicitly enabled MCP tools through persistent connections.', names: mcpToolNames },
   { id: 'javascript', description: 'Run persistent Node JavaScript with retained variables, awaited imports, structured output and owned cancellation.', names: javascriptToolNames },

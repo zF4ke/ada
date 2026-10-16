@@ -40,11 +40,13 @@ test('encrypted schema evaluation and reversal preserve canonical evidence witho
 test('packaged memory indexes upgrade schema 20 reversibly and retain canonical evidence', async () => {
   const f = await fixture();
   try {
-    const descriptor = JSON.parse(await readFile('resources/schema-change.json', 'utf8'));
+    const descriptor = { version: 1, from: 20, to: 21,
+      forward: (await readFile('apps/server/src/migration-21.sql', 'utf8')).split(';').map(sql => sql.trim()).filter(Boolean),
+      reverse: ['DROP INDEX knowledge_record_live_statement', 'DROP INDEX knowledge_review_decision_cause', 'DROP INDEX knowledge_review_revision', 'DROP INDEX knowledge_link_target_revision'] };
     const older = new Database(f.path);
     try {
-      older.exec(descriptor.reverse.join(';'));
-      older.pragma('user_version = 20'); older.prepare('DELETE FROM schema_version WHERE version=21').run();
+      older.exec('DROP TABLE knowledge_text_sweep'); older.exec(descriptor.reverse.join(';'));
+      older.pragma('user_version = 20'); older.prepare('DELETE FROM schema_version WHERE version>=21').run();
     } finally { older.close(); }
     const runner = migrations(descriptor);
     await runner.evaluate(f.path, 'forward'); await runner.apply(f.path, 'forward', randomUUID());
@@ -59,6 +61,27 @@ test('packaged memory indexes upgrade schema 20 reversibly and retain canonical 
         AND name IN ('knowledge_link_target_revision','knowledge_review_revision','knowledge_review_decision_cause','knowledge_record_live_statement')`).get() as { n: number };
       assert.equal(indexes.n, 4);
     } finally { check.close(); }
+  } finally { await f.close(); }
+});
+
+test('packaged text sweep cursor upgrades schema 21 reversibly without changing evidence', async () => {
+  const f = await fixture();
+  try {
+    const descriptor = JSON.parse(await readFile('resources/schema-change.json', 'utf8'));
+    const older = new Database(f.path);
+    try {
+      older.exec(descriptor.reverse.join(';')); older.pragma('user_version = 21');
+      older.prepare('DELETE FROM schema_version WHERE version>21').run();
+    } finally { older.close(); }
+    const runner = migrations(descriptor);
+    await runner.evaluate(f.path, 'forward'); await runner.apply(f.path, 'forward', randomUUID());
+    await runner.evaluate(f.path, 'reverse'); await runner.apply(f.path, 'reverse', randomUUID());
+    const upgraded = new ConversationStore(f.path);
+    try { assert.equal((upgraded.knowledge.browse().records[0]!.content as { text: string }).text, 'Keep this source and its original wording.'); }
+    finally { upgraded.close(); }
+    const check = new Database(f.path);
+    try { assert.equal(check.pragma('user_version', { simple: true }), currentStorageSchema); assert.deepEqual(check.prepare('SELECT * FROM knowledge_text_sweep').all(), []); }
+    finally { check.close(); }
   } finally { await f.close(); }
 });
 

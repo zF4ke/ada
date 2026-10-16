@@ -15,6 +15,10 @@ import { assertHomeAvailable } from '../apps/server/src/home-availability.ts';
 import { ownershipName } from '../apps/server/src/self-change/engine-handoff.ts';
 import { EngineState } from '../apps/server/src/self-change/engine-state.ts';
 import { writeInstallation, defaultInstallation } from '../apps/desktop/src/installation.ts';
+import { prepareDataProtection, activateDataProtection, dataSecurityState } from '../apps/server/src/security/data-protection.ts';
+import { readStoredFile } from '../packages/security/src/files.ts';
+import { dataKeyFor, forgetDataKey } from '../packages/security/src/data-key.ts';
+import { holdDraftWriter } from '../apps/server/src/security/configuration-lock.ts';
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'Ada home transfer '));
@@ -22,6 +26,82 @@ async function fixture() {
   for (const path of [source, target, output]) { await mkdir(path); await writeInstallation(path, { ...defaultInstallation, serverPaused: true }); }
   return { root, source, target, output, async close() { assert.equal(dirname(resolve(root)), resolve(tmpdir())); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } };
 }
+
+test('encrypted home moves retain history, encrypted assets, drafts and source files under a newly protected local key', { skip: process.platform !== 'win32' }, async () => {
+  const f = await fixture(), password = 'disposable encrypted home master password', taskId = randomUUID(), stoppedId = randomUUID();
+  const p = new Persistence(join(f.source, 'ada.sqlite')); await p.ready;
+  let recordId = '', hash = '';
+  try {
+    const asset = await new KnowledgeAssets(f.source, p).stage(Buffer.from('encrypted migration attachment sentinel')); hash = asset.hash;
+    recordId = (await p.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Encrypted migration source sentinel.', attachments: [{ id: randomUUID(), name: 'note.txt', mediaType: 'text/plain', ...asset, path: join(f.source, 'assets', hash.slice(0, 2), hash) }] } })).recordId;
+    await p.work('apply', { commandId: randomUUID(), taskId, kind: 'start', goal: 'Pause this imported work.', model: 'fixture/model', dependencies: [] });
+    const [stopped] = await p.work('apply', { commandId: randomUUID(), taskId: stoppedId, kind: 'start', goal: 'Preserve explicit Stop.', model: 'fixture/model', dependencies: [] });
+    await p.work('apply', { commandId: randomUUID(), taskId: stoppedId, kind: 'stop', revision: stopped!.revision });
+  } finally { await p.close(); }
+  try {
+    await mkdir(join(f.source, 'desktop')); await writeFile(join(f.source, 'desktop/input.json'), JSON.stringify({ version: 1, draft: 'retained encrypted draft sentinel', outbox: [] }));
+    await mkdir(join(f.source, 'workspaces', taskId), { recursive: true }); await writeFile(join(f.source, 'workspaces', taskId, 'result.txt'), 'private workspace sentinel');
+    await mkdir(join(f.source, 'development/checkout'), { recursive: true }); await writeFile(join(f.source, 'development/checkout', 'example.ts'), 'private source code sentinel');
+    await prepareDataProtection(f.source, password); await activateDataProtection(f.source);
+    const originalWindowsKey = await readFile(join(f.source, 'data-key.json.dpapi'));
+    await assert.rejects(exportHomeServer(f.source, f.output, 'wrong fixture master password'), /incorrect/);
+    await assertHomeAvailable(f.source);
+    const transfer = await exportHomeServer(f.source, f.output, password);
+    await assert.rejects(verifyHomeServer(transfer.bundle, 'wrong fixture master password'), /incorrect/);
+    const manifest = await verifyHomeServer(transfer.bundle, password); assert.equal(manifest.protection?.version, 1);
+    const scan = async (path: string) => { for (const entry of await import('node:fs/promises').then(fs => fs.readdir(path, { withFileTypes: true }))) { const file = join(path, entry.name); if (entry.isDirectory()) await scan(file); else { const bytes = await readFile(file); for (const sentinel of ['Encrypted migration source sentinel', 'private workspace sentinel', 'private source code sentinel', 'retained encrypted draft sentinel']) assert.equal(bytes.includes(Buffer.from(sentinel)), false); assert.equal(bytes.includes(originalWindowsKey), false); } } };
+    await scan(transfer.bundle);
+    await assert.rejects(importHomeServer(f.target, transfer.bundle, 'wrong fixture master password'), /incorrect/);
+    await assert.rejects(readFile(join(f.target, 'home-migration.json')), /ENOENT/);
+    await importHomeServer(f.target, transfer.bundle, password);
+    assert.equal((await dataSecurityState(f.target)).phase, 'encrypted');
+    const sourceKey = dataKeyFor(join(f.source, 'ada.sqlite'))!, destinationKey = dataKeyFor(join(f.target, 'ada.sqlite'))!;
+    try { assert.ok(sourceKey.equals(destinationKey)); } finally { sourceKey.fill(0); destinationKey.fill(0); }
+    assert.equal((await readFile(join(f.target, 'data-key.json.dpapi'))).equals(originalWindowsKey), false, 'The destination protects the recovered key afresh rather than copying the old Windows blob.');
+    const actual = new Persistence(join(f.target, 'ada.sqlite')); await actual.ready;
+    try {
+      const snapshot = await actual.snapshot(); assert.equal(snapshot.tasks!.find(task => task.id === taskId)?.intent, 'pause'); assert.equal(snapshot.tasks!.find(task => task.id === stoppedId)?.intent, 'stop');
+      assert.equal((await actual.knowledge('inspect', recordId))?.content.kind, 'source');
+      assert.equal((await new KnowledgeAssets(f.target, actual).read(hash, Buffer.byteLength('encrypted migration attachment sentinel'))).toString(), 'encrypted migration attachment sentinel');
+    } finally { await actual.close(); }
+    assert.equal(JSON.parse((await readStoredFile(join(f.target, 'desktop/input.json'))).toString()).draft, 'retained encrypted draft sentinel');
+    assert.equal(await readFile(join(f.target, 'workspaces', taskId, 'result.txt'), 'utf8'), 'private workspace sentinel');
+    assert.equal(await readFile(join(f.target, 'development/checkout/example.ts'), 'utf8'), 'private source code sentinel');
+    await importHomeServer(f.target, transfer.bundle, password);
+    const onward = await exportHomeServer(f.target, f.output, password); assert.equal((await verifyHomeServer(onward.bundle, password)).tasks, 2);
+  } finally { forgetDataKey(f.source); forgetDataKey(f.target); await f.close(); }
+});
+
+test('encrypted home publication remains blocked after interruption and resumes the same authenticated transfer', { skip: process.platform !== 'win32' }, async () => {
+  const f = await fixture(), password = 'interrupted encrypted migration password';
+  const source = new Persistence(join(f.source, 'ada.sqlite')); await source.ready;
+  const record = await source.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Interrupted encrypted home evidence.' } }); await source.close();
+  try {
+    await prepareDataProtection(f.source, password); await activateDataProtection(f.source);
+    const transfer = await exportHomeServer(f.source, f.output, password);
+    await writeFile(join(f.target, 'security'), 'fixture blocks the recovery folder publication');
+    await assert.rejects(importHomeServer(f.target, transfer.bundle, password));
+    await assert.rejects(assertHomeAvailable(f.target), /interrupted/);
+    await rm(join(f.target, 'security'));
+    await importHomeServer(f.target, transfer.bundle, password); await assertHomeAvailable(f.target);
+    const target = new Persistence(join(f.target, 'ada.sqlite')); await target.ready;
+    try { assert.equal((await target.knowledge('inspect', record.recordId))?.content.kind, 'source'); } finally { await target.close(); }
+    assert.equal((await dataSecurityState(f.target)).phase, 'encrypted');
+  } finally { forgetDataKey(f.source); forgetDataKey(f.target); await f.close(); }
+});
+
+test('home moves preserve unrelated destination drafts and refuse an active draft writer', async () => {
+  const f = await fixture(), source = new Persistence(join(f.source, 'ada.sqlite')); await source.ready; await source.close();
+  let writer: Awaited<ReturnType<typeof holdDraftWriter>> | undefined;
+  try {
+    writer = await holdDraftWriter(f.source); await assert.rejects(exportHomeServer(f.source, f.output), /Close Ada's client/);
+    await new Promise<void>(accept => writer!.close(() => accept())); writer = undefined;
+    const transfer = await exportHomeServer(f.source, f.output);
+    await mkdir(join(f.target, 'desktop')); const draft = JSON.stringify({ version: 1, draft: 'keep this unsent owner input', outbox: [] }); await writeFile(join(f.target, 'desktop/input.json'), draft);
+    await assert.rejects(importHomeServer(f.target, transfer.bundle), /draft and queued/);
+    assert.equal(await readFile(join(f.target, 'desktop/input.json'), 'utf8'), draft); await assertHomeAvailable(f.target);
+  } finally { if (writer) await new Promise<void>(accept => writer!.close(() => accept())); await f.close(); }
+});
 
 test('home export preserves pending intake and rejects it until interpretation settles', async () => {
   const f = await fixture(), commandId = randomUUID(), content = 'A saved request must not run for the first time on the new host.';

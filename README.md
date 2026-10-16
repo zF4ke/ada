@@ -45,6 +45,7 @@ Sharing your screen supplies context. Computer control takes actions for work yo
 - **Talk and save notes.** Keep original messages, search dismissed history and restore useful exchanges.
 - **Run independent tasks.** Keep talking while work continues, inspect commands and full results, and stop a task from chat.
 - **Bring earlier work along.** Search T3 Code and Codex history, then import the conversations that matter.
+- **Read Discord notes.** Connect read-only access to active DMs, guilds, channels and relationships, then retain selected messages as memories. [Setup and account-policy limits](docs/guide/discord.md).
 - **Work in a browser.** Navigate pages, fill forms and transfer files in an isolated session. Open that browser yourself when a sign-in needs you.
 - **Create and check files.** Read, edit and search files, run commands and tests, and produce documents, PDFs, spreadsheets and presentations with the required runtime installed.
 - **Explore answers.** Adjust native calculators, charts and comparisons directly in a reply.
@@ -70,7 +71,7 @@ Encryption is optional and starts when you enable it. Workspaces, development so
 
 An independent server keeps its own knowledge and tasks. A client connects to another server. Pair PCs over Tailscale to sync knowledge and managed files; tasks and credentials stay on their host.
 
-Encrypted sync keeps a separate local key on each server. Update both PCs before using it. Moving an entire encrypted home is currently unavailable.
+Encrypted sync keeps a separate local key on each server. Update both PCs before using it. To replace a PC, export the complete home and unlock its encrypted transfer on the new PC with your master password.
 
 [Devices and sync](docs/devices.md) | [Move a server to a new PC](docs/guide/moving-server.md)
 

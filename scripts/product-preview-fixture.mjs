@@ -55,6 +55,7 @@ export function productPreviewFixture() {
     else if (url.pathname === '/v1/conversation') answer(res, snapshot);
     else if (url.pathname === '/v1/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.write(': ready\n\n'); clients.add(res); res.on('close', () => clients.delete(res)); }
     else if (url.pathname === '/v1/models' || url.pathname === '/v1/models/refresh') answer(res, models);
+    else if (url.pathname === '/v1/models/discord') answer(res, { connected: false, access: 'read-only' });
     else if (url.pathname === '/v1/tasks/progress') answer(res, url.searchParams.get('id') === running ? [{ at: now, state: 'active', message: true, text: 'The new build starts cleanly. I am checking replies and the file viewer now.' }] : []);
     else if (url.pathname === '/v1/tasks/thread') answer(res, { items: thread, olderCursor: null });
     else if (url.pathname === '/v1/tasks/thread-evidence') answer(res, { fields: [{ cursor: 1, path: '$.arguments.command', text: 'node scripts/test-login-startup.mjs', nextOffset: null }, { cursor: 2, path: '$.result.stdout', text: 'Startup passed. Installed build identity verified.', nextOffset: null }], nextCursor: null });

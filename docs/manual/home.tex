@@ -46,22 +46,37 @@ Closing a client leaves server work running. Closing a server's management windo
 \sub{Replace a PC deliberately}
 Knowledge sync does not transfer an executable task runtime. Use home server migration when replacing the PC that owns your work. The next page describes that procedure.
 
+\manualpage{Protect retained data}{Set a master password once. Windows unlocks the local key during everyday use.}
+Open \textbf{Settings > General > Data protection} and choose \textbf{Set master password}. Installing Ada does not enable content encryption automatically.
+\sub{Enable protection}
+Use at least 12 characters and keep the password somewhere you can recover without this PC. Enter it only in Ada's password dialog. Ada restarts and encrypts existing retained data. Let the progress window finish; interrupted activation resumes on startup.
+
+Protection covers retained memory and task history, managed attachments and imports, drafts and covered local recovery copies. Credentials use Windows account protection. The data folder permits access to the owner, SYSTEM and Administrators.
+\sub{Recover access}
+If Windows cannot unlock the local key, open \textbf{Ada Server} and choose \textbf{Data protection > Recover this PC}. Enter the master password. A wrong password preserves existing data. Losing both the usable Windows key and the password prevents recovery.
+
+Use \textbf{Change master password} in Settings to replace the recovery password. This keeps the retained data and local key.
+\sub{Understand the scope}
+Workspaces, development source, generated tool files, model temporary files and historical operational metadata are outside ordinary content encryption. Unrestricted programs running as your Windows account can access unlocked data. Replacing plaintext files does not prove forensic erasure from an SSD.
+
+An encrypted whole-home transfer protects every included file, including workspace and source files. The next page explains that move. Physical qualification under another Windows identity remains separate from the tested local key rebinding and recovery fixtures.
+
 \manualpage{Move a server to a new PC}{Transfer the home when replacing a host. Keep the old server stopped.}
 \begin{enumerate}
-\item Install the same Ada release on the new PC with Server enabled.
-\item Let the old server settle saved input and external actions. Stop it in \textbf{Ada Server}.
-\item Choose \textbf{Move this server > Export home}. Select a folder outside Ada's data directory.
+\item Install the same release on a new server without existing notes, tasks or drafts. Leave its own data protection unset before an encrypted import.
+\item Let the old server settle queued input and external actions. Quit its desktop client, then stop the server in \textbf{Ada Server}.
+\item Choose \textbf{Settings > Move this server > Export home}. Enter the master password for an encrypted home, then choose a folder outside Ada's data directory.
 \item Copy the complete transfer folder through a trusted connection or drive.
-\item Stop the new server. Choose \textbf{Import home} and select the transfer folder.
+\item Quit the new PC's client and stop its server. Choose \textbf{Import home}, enter the source home's master password if encrypted and select the transfer folder.
 \item Start the new server, reconnect accounts and devices, then resume the work you want.
 \end{enumerate}
-The transfer contains private data and is not encrypted at rest. Keep it until the new home is verified.
+An encrypted transfer protects every included file and its manifest. The destination saves a new Windows-protected copy of the recovered key. An unprotected home still creates a plaintext transfer. Keep it until the new home is verified.
 \sub{Check what moved}
-Notes, revisions, relationships, deletion markers, task history, workspaces, checkpoints, Stop intent, managed files and source releases are preserved.
+Notes, revisions, relationships, deletion markers, task history, workspaces, checkpoints, Stop intent, managed files, drafts and source releases are preserved.
 
 Provider sign-in, machine-protected keys, device pairing, startup settings, external files, applications and build dependencies need setup again. Unfinished tasks and active schedules arrive paused.
 \sub{Recover an interrupted move}
-Use \textbf{Finish import} with the same unchanged transfer. Ada checks the inventory, hashes, database and supported schema before activation.
+Use \textbf{Finish import} with the same unchanged transfer and its master password if encrypted. Ada checks the inventory, authentication, hashes, database and supported schema before activation. Partial publication keeps startup blocked until that same transfer finishes.
 
 Import requires a new server. It does not merge two existing task runtimes. The old host stays stopped so two homes cannot execute the same work. If you abandon the move, cancel it and remove transferred copies before restarting the old server.
 
@@ -80,7 +95,7 @@ Open \textbf{Recovery} to create or inspect a checkpoint. It includes a consiste
 
 Restoration previews the change and preserves newer independent input, Stop intent and deletion markers. Model settings have a separate restore operation. A memory restore does not silently change provider access.
 
-A checkpoint is a local recovery point. It is not an encrypted off-site backup and cannot undo another application's external action.
+A checkpoint is a local recovery point. It cannot undo another application's external action.
 
 \manualpage{Keep local storage small}{Automatic recovery copies and candidate builds need bounded retention.}
 \sub{Why checkpoints appear}

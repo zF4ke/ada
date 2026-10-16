@@ -190,6 +190,7 @@ async function main() {
   ipcMain.handle('ada:zen-key', (event, input: unknown) => { guard(event); return conversation.modelRequest('/zen/key', input, true); });
   ipcMain.handle('ada:web-search', (event, key?: string) => { guard(event); return conversation.modelRequest('/search', key === undefined ? undefined : { key }, key !== undefined); });
   ipcMain.handle('ada:google-calendar', async (event, input) => { guard(event); const { calendarConnection } = await import('./calendar-connection.ts'); return calendarConnection(value => conversation.modelRequest('/calendar', value, value !== undefined), input); });
+  ipcMain.handle('ada:discord', (event, input) => { guard(event); return conversation.modelRequest('/discord', input, input !== undefined); });
   ipcMain.handle('ada:media-connection', (event, input) => { guard(event); return conversation.mediaConnection(input); });
   ipcMain.handle('ada:conversation-older', event => { guard(event); return conversation.olderConversation(); });
   ipcMain.handle('ada:conversation-latest', event => { guard(event); return conversation.latestConversation(); });

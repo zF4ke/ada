@@ -22,6 +22,8 @@ Encrypted retained storage with master-password recovery is **0.10.0**, a new st
 
 Avoiding repeated permission propagation at startup is **0.10.1**, a patch to that release. The installed upgrade exposed the first-change timeout on a large existing data directory. Startup now verifies already-correct permissions and allows more time for the initial change. The installed desktop and server passed readiness checks; encryption activation still requires the owner's master password.
 
+Read-only Discord access with selected message capture and encrypted whole-home moves are **0.11.0**, added connection and migration workflows. The release also adds resumable text-index catch-up and separates verified running-source inspection from a development checkout. Storage schema 22 adds only the text sweep cursor and has a tested reverse migration.
+
 During 0.x, a minor release may change an unstable contract. Explain the change and provide a migration or recovery path. Preserve retained data and explicit Stop or deletion state.
 
 ## When 1.0 is justified

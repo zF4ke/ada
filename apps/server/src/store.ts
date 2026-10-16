@@ -196,6 +196,11 @@ export class ConversationStore {
         this.database.pragma('user_version = 21');
         this.database.prepare('INSERT INTO schema_version VALUES (21,?)').run(new Date().toISOString());
       })();
+      if (version < 22) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-22.sql'), 'utf8'));
+        this.database.pragma('user_version = 22');
+        this.database.prepare('INSERT INTO schema_version VALUES (22,?)').run(new Date().toISOString());
+      })();
       this.insights = new MemoryInsights(this.database, this.knowledge, this.context, this.work);
       this.accounting = new AccountingStore(this.database);
       this.indexing = new KnowledgeIndex(this.database, this.search);

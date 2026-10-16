@@ -31,6 +31,7 @@ import type { DevicesCommand } from '../../../packages/protocol/src/devices.ts';
 import type { DevicesOptions } from './devices/service.ts';
 import { WebSearch } from './work/web-search.ts';
 import { googleCalendar } from './work/google-calendar.ts';
+import { discordConnection, DiscordError } from './work/discord.ts';
 import { presentTask } from './work/presentation.ts';
 import { LocalThreadIngestion } from './thread-history/ingestion.ts';
 import { threadHistoryRoute } from './thread-history/routes.ts';
@@ -334,6 +335,18 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         answer(response, 200, await webSearch.state());
       } else if (request.method === 'GET' && url.pathname === '/v1/models/calendar') {
         answer(response, 200, await googleCalendar(dataDirectory).state());
+      } else if (request.method === 'GET' && url.pathname === '/v1/models/discord') {
+        answer(response, 200, await discordConnection(dataDirectory).state());
+      } else if (request.method === 'POST' && url.pathname === '/v1/models/discord') {
+        const input = await read() as { action?: string; token?: unknown };
+        if (!input || typeof input !== 'object' || Object.keys(input).some(key => !['action', 'token'].includes(key))) throw new ModelError('invalid_request', 'Invalid Discord connection action.');
+        try {
+          const connection = discordConnection(dataDirectory);
+          if (input.action === 'connect') answer(response, 200, await connection.connect(input.token));
+          else if (input.action === 'disconnect' && input.token === undefined) answer(response, 200, await connection.disconnect());
+          else throw new ModelError('invalid_request', 'Choose a Discord connection action.');
+        } catch (error) { if (error instanceof DiscordError) throw new ModelError('discord_unavailable', error.message); throw error; }
+        finally { input.token = undefined; }
       } else if (request.method === 'POST' && url.pathname === '/v1/models/calendar') {
         const input = await read() as { action?: string; clientId?: unknown; clientSecret?: unknown };
         const calendar = googleCalendar(dataDirectory);

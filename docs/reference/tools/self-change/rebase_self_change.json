@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "rebase_self_change",
-    "description": "Carry this task's current draft or evaluated candidate edits onto the currently running source in a new proposal and worktree. Retains the old candidate, its staging index and evaluator. No previous passing evaluation is required to rebase. Resolve returned conflicts, then evaluate both new baseline and candidate and rebuild before staging. Use when another update changed the base; continue the task without asking the owner to retry. Run alone.",
+    "description": "Carry this task's draft or evaluated edits onto changed running source in a new proposal and worktree, retaining the old draft, index and evaluator. If the verified base is unchanged, returns reused=true and the existing proposal/workspaces instead. Continue with the returned proposal ID. requiresEvaluation=false preserves valid evaluation and qualification; do not repeat dependency installation or builds merely for reuse. A real base change requires evaluating both new baseline and candidate and rebuilding before staging. No previous passing evaluation is required. Resolve conflicts and continue without asking the owner to retry. Run alone.",
     "parameters": {
       "type": "object",
       "properties": {

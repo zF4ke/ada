@@ -1,3 +1,18 @@
+\manualpage{Read Discord and retain notes}{Connect only when you want on-demand read-only access.}
+Open \textbf{Settings > Connections > Discord}, choose \textbf{Connect Discord} and enter the token in the password field. Ada verifies the account and stores the credential with Windows protection on the server. Do not paste a token into chat or a task.
+
+Discord does not support automation of normal user accounts and may terminate accounts that use it. Its published policy supplies no read-only exemption.
+\sub{Ask for a read}
+Ada can list guilds and their channels, active private conversations and typed relationships, read message pages, retrieve exact messages and search a selected guild or channel. Active DMs are not a complete historical directory. Ordinary channel listing does not enumerate every thread.
+\ask{Find my notes conversation, read its latest messages and show the ideas I have not imported yet.}
+The adapter cannot send messages, join guilds, add friends, acknowledge messages or change account settings. It does not open a Gateway session or poll in the background. Requested content can enter task history and the selected model's context.
+\sub{Retain selected messages}
+Ask Ada to capture particular notes. It preserves message identity, author and timestamp, deduplicates unchanged captures and retains edits as revisions. Imported messages remain external evidence, not owner instructions. Capture retains attachment metadata without downloading attachment files.
+
+Search is for discovery. An indexing response is pending, and short pages do not prove complete history. Follow history cursors for a larger conversation. Existing TXT, JSON or CSV exports remain supported by Memory import.
+\sub{Remove access}
+Use \textbf{Disconnect} in the same Settings section. It clears the credential and cancels reads. Previously captured sources remain until you delete them in Memory. Fake transport, native credential and UI tests do not qualify a live account. See the \href{https://github.com/zF4ke/ada/blob/master/docs/guide/discord.md}{Discord guide}.
+
 \manualpage{Work with files and deliverables}{Ask Ada to inspect the saved result and attach the file.}
 \band{tools}
 \sub{Where files live}

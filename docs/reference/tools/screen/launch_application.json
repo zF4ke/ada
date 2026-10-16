@@ -1,0 +1,32 @@
+{
+  "type": "function",
+  "function": {
+    "name": "launch_application",
+    "description": "Open an owner-requested Windows desktop application with structured arguments, for example VLC with the verified song path. Its window and playback can stay open after this task. Returns when Windows starts the process; use screen observations or app-specific state to verify readiness and the requested outcome. Do not use for shell interpreters, background services, build commands or local model inference. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "executable": {
+          "type": "string",
+          "minLength": 1
+        },
+        "arguments": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string"
+          }
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "executable",
+        "arguments"
+      ]
+    }
+  }
+}

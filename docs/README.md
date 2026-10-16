@@ -22,6 +22,7 @@ Prefer one document? Read the [PDF manual](../output/pdf/ada-manual.pdf).
 | Set a reminder or future task | [Schedules](guide/schedules.md) |
 | Use more than one PC | [Devices and sync](devices.md) |
 | Encrypt retained data or recover its key | [Data protection](guide/data-protection.md) |
+| Read Discord and retain selected notes | [Discord](guide/discord.md) |
 | Replace a PC or recover data | [Move a server](guide/moving-server.md), [Recovery](guide/recovery.md) |
 
 ## Understand or change Ada

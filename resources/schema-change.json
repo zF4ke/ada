@@ -1,17 +1,11 @@
 {
   "version": 1,
-  "from": 20,
-  "to": 21,
+  "from": 21,
+  "to": 22,
   "forward": [
-    "CREATE INDEX knowledge_link_target_revision ON knowledge_link(target_revision_id)",
-    "CREATE INDEX knowledge_review_revision ON knowledge_review(revision_id,reason,state)",
-    "CREATE INDEX knowledge_review_decision_cause ON knowledge_review_decision(cause_sequence,record_id,reason)",
-    "CREATE INDEX knowledge_record_live_statement ON knowledge_record(record_id,current_revision_id)\n  WHERE kind='statement' AND deleted_at IS NULL"
+    "CREATE TABLE knowledge_text_sweep (singleton INTEGER PRIMARY KEY CHECK(singleton=1), through_sequence INTEGER NOT NULL, cursor_sequence INTEGER NOT NULL, cursor_record TEXT NOT NULL) STRICT"
   ],
   "reverse": [
-    "DROP INDEX knowledge_record_live_statement",
-    "DROP INDEX knowledge_review_decision_cause",
-    "DROP INDEX knowledge_review_revision",
-    "DROP INDEX knowledge_link_target_revision"
+    "DROP TABLE knowledge_text_sweep"
   ]
 }

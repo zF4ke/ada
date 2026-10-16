@@ -9,6 +9,8 @@ import type { ManagementSettings } from '../../../packages/protocol/src/devices.
 import { assertHomeAvailable } from '../../server/src/home-availability.ts';
 import { launchManagerWindow } from './manager-launch.ts';
 import { registerDataSecurity } from './data-security.ts';
+import { protectedStorageRequired } from '../../../packages/security/src/capability.ts';
+import { runHomeTransferWorker } from './home-transfer-worker.ts';
 
 const run = promisify(execFile);
 export function launchManager(directory: string) {
@@ -20,10 +22,10 @@ export function registerManagement(view: BrowserWindow, directory: string, guard
     guard(event); const value = await readInstallation(directory);
     const running = value.components.server && !value.serverPaused && await readConnection(directory).then(() => true, () => false);
     const homeTransfer = await readFile(join(directory, 'home-migration.json'), 'utf8').then(text => { const value = JSON.parse(text) as { direction: string; phase: string }; return { direction: value.direction, phase: value.phase }; }).catch(error => { if (error.code !== 'ENOENT') throw error; return undefined; });
-    return { ...value.startup, components: value.components, dataDirectory: directory, version: app.getVersion(), serverRunning: Boolean(running), ...(homeTransfer ? { homeTransfer } : {}) };
+    return { ...value.startup, components: value.components, dataDirectory: directory, version: app.getVersion(), serverRunning: Boolean(running), encryptedHome: protectedStorageRequired(directory), ...(homeTransfer ? { homeTransfer } : {}) };
   });
   let transferring = false;
-  ipcMain.handle('ada:home-transfer', async (event, action: unknown) => {
+  ipcMain.handle('ada:home-transfer', async (event, action: unknown, password?: string) => {
     guard(event);
     if (!['export', 'import', 'cancel'].includes(action as string)) throw new Error('Choose a home transfer action.');
     if (transferring) throw new Error('Wait for the current home transfer to finish.');
@@ -37,10 +39,10 @@ export function registerManagement(view: BrowserWindow, directory: string, guard
       const node = app.isPackaged ? join(runtime, 'node.exe') : process.env.ADA_NODE_PATH;
       if (!node) throw new Error('The server runtime is unavailable.');
       try {
-        const result = await run(node, [join(runtime, 'home-worker.cjs'), directory, action as string, ...(choice ? [choice.filePaths[0]!] : [])], { windowsHide: true, maxBuffer: 64 * 1024 });
-        return JSON.parse(result.stdout) as import('../../../packages/protocol/src/devices.ts').HomeTransferResult;
-      } catch (error) { throw new Error((error as { stderr?: string }).stderr?.trim() || 'The home transfer failed. Existing data was retained; inspect the transfer receipt before retrying.'); }
-    } finally { transferring = false; }
+        const result = await runHomeTransferWorker(node, [join(runtime, 'home-worker.cjs'), directory, action as string, ...(choice ? [choice.filePaths[0]!] : [])], password);
+        return JSON.parse(result) as import('../../../packages/protocol/src/devices.ts').HomeTransferResult;
+      } catch (error) { throw new Error(error instanceof Error ? error.message : 'The home transfer failed. Existing data was retained; inspect the transfer receipt before retrying.'); }
+    } finally { password = undefined; transferring = false; }
   });
   ipcMain.handle('ada:server-power', async (event, running: boolean) => {
     guard(event);

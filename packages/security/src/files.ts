@@ -70,13 +70,13 @@ export async function openStoredFile(path: string, allowPlaintext = true, recove
 }
 
 /** Each file has a random derived key; nonce zero authenticates its header and subsequent nonces identify chunks. */
-export async function writeStoredChunks(path: string, size: number, input: AsyncIterable<Buffer>, signal?: AbortSignal) {
+export async function writeStoredChunks(path: string, size: number, input: AsyncIterable<Buffer>, signal?: AbortSignal, recoveryKey?: Buffer) {
   if (!Number.isSafeInteger(size) || size < 0 || size > maximumBytes) throw new Error('The protected file size is invalid.');
   const output = await open(path, 'wx', 0o600);
   let key: Buffer | undefined;
   let derived: Buffer | undefined;
   try {
-    key = dataKeyFor(path);
+    key = recoveryKey ? Buffer.from(recoveryKey) : dataKeyFor(path);
     let header: Buffer | undefined;
     if (key) {
       header = Buffer.alloc(headerBytes); magic.copy(header); header.writeBigUInt64BE(BigInt(size), 8); randomBytes(32).copy(header, 16);

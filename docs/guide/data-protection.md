@@ -10,7 +10,7 @@ Windows protects the local data key and unlocks it automatically for your accoun
 
 If Windows can no longer unlock the key, open **Ada Server** from Start and use **Data protection > Recover this PC**. Enter the master password. A wrong password leaves existing data in place. Losing both the usable Windows key and the master password means Ada cannot recover the encrypted content.
 
-Recovery after removing Windows-protected key material has passed on the same host. Recovery under another Windows account or on another PC still needs qualification.
+Recovery after removing Windows-protected key material and migration between independent data directories have passed with native Windows protection. Physical testing under another Windows account or on another PC remains separate qualification.
 
 ## What is protected
 
@@ -22,6 +22,6 @@ Ordinary workspaces, development source, generated tool files, model temporary f
 
 Update both PCs to a release with data-protection support before using encrypted [knowledge sync](../devices.md). Each server keeps its own local key. Pairing does not copy your Windows-protected root key to the other PC.
 
-Encrypted **Export home** and **Import home** are currently blocked. Do not enable protection as a way to prepare a whole-home transfer. See [Move a server](moving-server.md) for the distinction between moving a home and syncing independent PCs.
+From 0.11.0, encrypted **Export home** and **Import home** support a one-time PC move using the source home's master password. The complete transfer is encrypted, including workspace and source files that are outside ordinary retained-content encryption. The new PC protects the recovered key for its own Windows account. Follow [Move a server](moving-server.md); provider credentials and device pairing must be set up again.
 
 The first permission change can take several minutes on a large data folder. Later startup verifies already-correct permissions without repeating the change.

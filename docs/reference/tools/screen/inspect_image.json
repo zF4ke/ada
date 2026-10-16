@@ -1,0 +1,35 @@
+{
+  "type": "function",
+  "function": {
+    "name": "inspect_image",
+    "description": "Inspect an exact retained image revision. Omit model to use this task model. Prefer that route when it supports images; a routine screenshot check does not need a stronger model. Choose another enabled availableVisionModels route only for a concrete capability or quality need, considering its charging and price evidence. Its call is charged to the normal cost ledger. The result is an observation, not live state or proof of an action. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recordId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revisionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32000
+        }
+      },
+      "required": [
+        "recordId",
+        "revisionId",
+        "question"
+      ]
+    }
+  }
+}

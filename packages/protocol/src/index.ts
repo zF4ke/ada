@@ -53,7 +53,8 @@ export type DesktopBridge = {
   revealData(): Promise<void>;
   minimize(): Promise<void>;
   serverPower(running: boolean): Promise<void>;
-  transferHome(action: import('./devices.ts').HomeTransferAction): Promise<import('./devices.ts').HomeTransferResult | null>;
+  transferHome(action: import('./devices.ts').HomeTransferAction, password?: string): Promise<import('./devices.ts').HomeTransferResult | null>;
+  discord(input?: { action: 'connect'; token: string } | { action: 'disconnect' }): Promise<import('./discord.ts').DiscordState>;
   screenSources(): Promise<import('./screen-sharing.ts').ScreenSource[]>;
   selectScreen(id: string): Promise<import('./screen-sharing.ts').ScreenShare>;
   screenReady(id: string): Promise<void>;

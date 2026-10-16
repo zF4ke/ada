@@ -41,6 +41,8 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
   const [expanded, setExpanded] = useState<string>();
   const [syncingPeers, setSyncingPeers] = useState<string[]>();
   const [homeAction, setHomeAction] = useState<'export' | 'import' | 'cancel'>();
+  const [homePassword, setHomePassword] = useState('');
+  useEffect(() => { setHomePassword(''); setError(undefined); }, [homeAction]);
   const [transferMessage, setTransferMessage] = useState<string>();
   const [openingManager, setOpeningManager] = useState(false);
   const [managerError, setManagerError] = useState<string>();
@@ -92,11 +94,11 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
     if (!homeAction || busy) return;
     setBusy(true); setError(undefined); setTransferMessage(undefined);
     try {
-      const result = await window.ada.transferHome(homeAction);
+      const result = await window.ada.transferHome(homeAction, homePassword || undefined);
       if (result) setTransferMessage(result.message);
       setManagement(await window.ada.management()); setHomeAction(undefined);
-    } catch (error) { setError(error instanceof Error ? error.message : 'Could not move this server.'); }
-    finally { setBusy(false); }
+    } catch (error) { setError(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : 'Could not move this server.'); }
+    finally { setHomePassword(''); setBusy(false); }
   }
   async function openManager() {
     if (openingManager) return;
@@ -112,7 +114,7 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
     {compact && <header className="devices-compact-heading"><div><h2>Devices</h2><p>Knowledge across your PCs.</p></div>{state && state.local.role !== 'client' && <IconButton icon={openingManager ? 'clock' : 'window'} label={openingManager ? 'Opening server manager' : 'Open server manager'} disabled={openingManager} aria-busy={openingManager} onClick={() => void openManager()} />}</header>}
     {managerError && <InlineNotice tone="danger">{managerError}</InlineNotice>}
     {!state && !error && <div className="device-loading" role="status"><Icon name="devices" /><span>Finding your devices…</span></div>}
-    {error && <InlineNotice tone="danger">{error}</InlineNotice>}
+    {error && !homeAction && <InlineNotice tone="danger">{error}</InlineNotice>}
     {state && <>
       {showNetwork && <>
         {!compact && <header className="devices-page-heading"><h1>Your network</h1><TextButton icon="plus" disabled={busy || (state.local.role === 'client' ? !state.tailscale : !state.listening)} onClick={() => setPairing(!pairing)}>Connect a device</TextButton></header>}
@@ -174,6 +176,9 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
     </Dialog>}
     {homeAction && <Dialog title={homeAction === 'export' ? 'Export this server’s home' : homeAction === 'import' ? 'Import a server’s home' : 'Cancel this move'} onClose={() => { if (!busy) setHomeAction(undefined); }}>
       <p>{homeAction === 'export' ? 'Choose a folder outside Ada. The verified transfer includes private memory, task history, attached files, checkpoints, and source history. This server will stay stopped.' : homeAction === 'import' ? 'Choose the complete transfer folder on a new Ada server. Existing notes, tasks, or deletion history prevent replacement. Unfinished tasks and schedules arrive paused.' : 'Cancel only if you have not started the imported home elsewhere. Delete any transferred copies before restarting this PC.'}</p>
+      {homeAction !== 'cancel' && (homeAction === 'import' || management?.encryptedHome) && <div className="data-security-form"><label>{homeAction === 'import' ? 'Master password, if the transfer is encrypted' : 'Master password'}<input type="password" autoComplete="current-password" value={homePassword} onChange={event => setHomePassword(event.target.value)} disabled={busy} maxLength={1024} /></label></div>}
+      {homeAction === 'export' && management?.encryptedHome && <p>The transfer is encrypted, including its workspaces and source files. Use this master password on the new PC.</p>}
+      {error && <InlineNotice tone="danger">{error}</InlineNotice>}
       {homeAction !== 'cancel' && <p>Model accounts and device connections need to be connected again on the new PC. Transfer the whole folder through Tailscale or a trusted drive.</p>}
       <footer><TextButton disabled={busy} onClick={() => setHomeAction(undefined)}>Back</TextButton><TextButton icon={busy ? 'clock' : homeAction === 'export' ? 'arrow' : homeAction === 'import' ? 'document' : 'close'} className="dialog-primary" disabled={busy} onClick={() => void transferHome()}>{busy ? 'Moving home…' : homeAction === 'export' ? 'Choose folder' : homeAction === 'import' ? 'Choose transfer' : 'Cancel move'}</TextButton></footer>
     </Dialog>}

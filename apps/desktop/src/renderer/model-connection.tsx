@@ -5,6 +5,7 @@ import { BrandIcon } from './design-system/brand-icon.tsx';
 import { ProviderKeyForm } from './provider-key-form.tsx';
 import { WebSearchSettings } from './web-search-settings.tsx';
 import { GoogleCalendarSettings } from './google-calendar-settings.tsx';
+import { DiscordConnection } from './discord-connection.tsx';
 import { RecentThreadSettings } from './recent-thread-settings.tsx';
 import { MediaSettings } from './media-settings.tsx';
 import { Dialog } from './design-system/dialog.tsx';
@@ -42,6 +43,7 @@ export function ModelConnections({ state, busy, setState, action }: { state: Mod
     </section>
     <WebSearchSettings inline />
     <GoogleCalendarSettings />
+    <DiscordConnection />
     <MediaSettings connection={window.ada.mediaConnection} />
     <RecentThreadSettings />
     <TextButton onClick={() => setDetails('environment')}>Environment setup</TextButton>

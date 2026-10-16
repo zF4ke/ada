@@ -256,6 +256,29 @@
                   "goal": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "coordinateWith": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "description": "Existing owner root tasks whose work the current owner request explicitly asks this new task to coordinate with or preserve. Use observed task identities and revisions. Similar topics alone do not authorize a link.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "taskId",
+                        "revision"
+                      ],
+                      "properties": {
+                        "taskId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "revision": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      }
+                    }
                   }
                 }
               },
@@ -979,7 +1002,8 @@
                             "enum": [
                               "explicit",
                               "inferred"
-                            ]
+                            ],
+                            "description": "explicit means the owner established this scope. It requires a derived_from link to an original owner source with revisionId and an exact UTF-16 start/end/quote span. A clearly stated fact, imported note, observed event, or model-chosen context alone does not establish owner authority. Use inferred for scope inferred from that evidence; keep mode and description precise."
                           },
                           "description": {
                             "type": "string",
@@ -1078,7 +1102,8 @@
                             "enum": [
                               "explicit",
                               "inferred"
-                            ]
+                            ],
+                            "description": "explicit means the owner established this scope. It requires a derived_from link to an original owner source with revisionId and an exact UTF-16 start/end/quote span. A clearly stated fact, imported note, observed event, or model-chosen context alone does not establish owner authority. Use inferred for scope inferred from that evidence; keep mode and description precise."
                           },
                           "description": {
                             "type": "string",
@@ -1294,7 +1319,8 @@
                           "minLength": 1,
                           "maxLength": 200000
                         }
-                      }
+                      },
+                      "description": "Exact passage in the original source, using absolute UTF-16 offsets. end - start must equal quote.length in UTF-16 units. Required on an original owner-source derived_from link for instruction statements or explicit scope. Copy inspected passage offsets; never guess or cite a model summary as owner authority."
                     }
                   }
                 }

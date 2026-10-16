@@ -95,7 +95,8 @@
                           "enum": [
                             "explicit",
                             "inferred"
-                          ]
+                          ],
+                          "description": "explicit means the owner established this scope. It requires a derived_from link to an original owner source with revisionId and an exact UTF-16 start/end/quote span. A clearly stated fact, imported note, observed event, or model-chosen context alone does not establish owner authority. Use inferred for scope inferred from that evidence; keep mode and description precise."
                         },
                         "description": {
                           "type": "string",
@@ -194,7 +195,8 @@
                           "enum": [
                             "explicit",
                             "inferred"
-                          ]
+                          ],
+                          "description": "explicit means the owner established this scope. It requires a derived_from link to an original owner source with revisionId and an exact UTF-16 start/end/quote span. A clearly stated fact, imported note, observed event, or model-chosen context alone does not establish owner authority. Use inferred for scope inferred from that evidence; keep mode and description precise."
                         },
                         "description": {
                           "type": "string",

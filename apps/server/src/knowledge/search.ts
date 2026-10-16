@@ -8,6 +8,7 @@ import { segmentRepresentation } from './segments.ts';
 import { sourcePassages } from './passages.ts';
 import { CandidateIndex, eligibleKnowledge, referenceEligibility } from './candidate-index.ts';
 import { SqlStatements } from '../statements.ts';
+import { TextProjection, type TextProjectionBudget } from './text-projection.ts';
 export { eligibleKnowledge } from './candidate-index.ts';
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -45,26 +46,25 @@ export function vectorBytes(vector: number[], dimensions: number) {
 /** Rebuildable search projections. Canonical revisions remain authoritative at read time. */
 export class KnowledgeSearch {
   private readonly statements: SqlStatements;
-  constructor(private readonly db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'inspect' | 'reference' | 'lineageReferences'>) { this.statements = new SqlStatements(db); }
+  private readonly text: TextProjection;
+  constructor(private readonly db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'inspect' | 'reference' | 'lineageReferences'>) {
+    this.statements = new SqlStatements(db);
+    this.text = new TextProjection(db, recordId => {
+      const record = this.knowledge.inspect(recordId);
+      if (!record) { this.statements.prepare('DELETE FROM knowledge_search_record WHERE record_id=?').run(recordId); return; }
+      const body = searchable(record);
+      this.statements.prepare(`INSERT INTO knowledge_search_record VALUES(?,?,?,?) ON CONFLICT(record_id) DO UPDATE SET revision_id=excluded.revision_id,body=excluded.body,input_hash=excluded.input_hash`)
+        .run(recordId, record.revisionId, body, digest(body));
+    });
+  }
   references(taskId: string, directIds: string[]) {
     return new CandidateIndex(this.db, this.knowledge, { at: new Date().toISOString(), taskId, application: null }).references(directIds);
   }
-  synchronize() {
-    return this.db.transaction(() => {
-      const after = (this.statements.prepare('SELECT coverage_sequence AS n FROM knowledge_search_state WHERE singleton=1').get() as { n: number }).n;
-      const through = (this.statements.prepare('SELECT coalesce(max(sequence),0) AS n FROM memory_change').get() as { n: number }).n;
-      const changed = this.statements.prepare(`SELECT DISTINCT record_id AS recordId FROM knowledge_change_record WHERE change_sequence>? AND change_sequence<=?`).all(after, through) as { recordId: string }[];
-      for (const { recordId } of changed) {
-        const record = this.knowledge.inspect(recordId);
-        if (!record) { this.statements.prepare('DELETE FROM knowledge_search_record WHERE record_id=?').run(recordId); continue; }
-        const body = searchable(record);
-        this.statements.prepare(`INSERT INTO knowledge_search_record VALUES(?,?,?,?) ON CONFLICT(record_id) DO UPDATE SET revision_id=excluded.revision_id,body=excluded.body,input_hash=excluded.input_hash`)
-          .run(recordId, record.revisionId, body, digest(body));
-      }
-      this.statements.prepare('UPDATE knowledge_search_state SET coverage_sequence=? WHERE singleton=1').run(through);
-      return through;
-    })();
-  }
+  textPending() { return this.text.pending(); }
+  synchronizePage(budget?: TextProjectionBudget) { return this.text.page(budget); }
+  // Direct, synchronous stores retain their contract. The persistence worker drains
+  // first with a yielding pump, then calls consumers without an intervening await.
+  synchronize() { let page = this.synchronizePage(); while (!page.complete) page = this.synchronizePage(); return page.coverage; }
   private generation(id: string, allowSegments = false) {
     const space = this.statements.prepare('SELECT generation,model,dimensions FROM embedding_generation WHERE generation=?').get(id) as { generation: string; model: string; dimensions: number } | undefined ?? invalid('Unknown embedding generation.');
     this.statements.prepare("INSERT OR IGNORE INTO knowledge_index_generation VALUES(?,'typed-record-v1','cosine','l2')").run(id);

@@ -1,6 +1,6 @@
 # Read-only Discord connection
 
-Investigated 2026-10-16. This is a proposed implementation, not a working connection. No Discord account, token, live account API, or third-party executable was used. Public documentation and source files were read only.
+Investigated 2026-10-16. The 0.11.0 source now implements an on-demand read-only REST connection, dedicated credential UI and explicit message capture. Fake transport, loopback HTTP and native Windows credential checks cover the implementation. No real Discord account, token, live account API or third-party executable was used. Selected automatic capture and polling remain outside this implementation.
 
 ## Recommendation
 
@@ -71,3 +71,12 @@ No real account or inference is needed for these checks. Inject a transport for 
 - Test guild/channel selection, exclusions, inaccessible threads, relationship types and account changes. Confirm captured third-party messages remain source evidence and cannot become executable owner instructions merely by import.
 
 Live qualification is a later owner-triggered step with the owner supplying credentials through the finished setting. Public code inspection and fake fixtures establish adapter behavior; they cannot certify current account access, enforcement risk or undocumented endpoint stability.
+
+## Implementation contract recheck, 16 October 2026
+
+Reopened the official documentation and pinned DCE source during implementation. No account request or token access was involved.
+
+- Channel history allows 1-100 messages, defaults to 50, and returns the newest first. Supply only one of `before`, `after`, or `around`. An inaccessible history can be empty, so absence alone must not become a deletion claim. Guild search allows 1-25 results, offset through 9975 and content through 1024 characters. Its `202` response reports pending indexing with `retry_after`; zero still requires a delay. Results are nested message arrays. Short pages and changing totals do not prove complete coverage. [Official message contracts](https://docs.discord.com/developers/resources/message#get-channel-messages), [guild search](https://docs.discord.com/developers/resources/message#search-guild-messages).
+- Rate-limit delays use seconds and can be fractional. Read `Retry-After`, JSON `retry_after` and `X-RateLimit-Reset-After`. Track buckets with the route's major channel or guild identity. A global response blocks the account's other routes too. The published 50-per-second allowance describes bots. It does not establish this user adapter's budget. [Official rate limits](https://docs.discord.com/developers/topics/rate-limits).
+- Current-user guild listing allows 1-200 entries and defaults to 200. DCE chooses 100 with an `after` cursor. Its pinned implementation uses the user token as the Authorization value, validates identity with `/users/@me`, enumerates guild channels and active private channels, and uses `around` with an exact-ID check for individual messages. [Official guild pagination](https://docs.discord.com/developers/resources/user#get-current-user-guilds), [pinned DCE source](https://github.com/Tyrrrz/DiscordChatExporter/blob/c9f03750ff1df9baa21eb2f29174bb3ad855f1ad/DiscordChatExporter.Core/Discord/DiscordClient.cs).
+- The observed private-channel list covers active conversations. Guild channel enumeration omits threads and may expose metadata without message access. The guild active-thread endpoint is documented as unavailable to user accounts. Keep thread coverage explicit. Relationship values distinguish friend `1`, blocked `2`, incoming `3`, outgoing `4` and implicit `5`; only `1` means friend. These remain unofficial user-API observations. [Userdoccers channels](https://docs.discord.food/resources/channel#list-private-channels), [relationship types](https://docs.discord.food/resources/relationships#relationship-type).

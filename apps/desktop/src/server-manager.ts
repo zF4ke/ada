@@ -73,6 +73,13 @@ export async function openServerManager(directory: string, headless = false) {
       if (!response.ok) throw new Error('Calendar settings are unavailable.'); return response.json();
     }, input);
   });
+  ipcMain.handle('ada:discord', async (event, input) => {
+    guard(event); const target = await connection();
+    const response = await fetch(`http://127.0.0.1:${target.port}/v1/models/discord`, { headers: { Authorization: `Bearer ${target.token}`, 'Content-Type': 'application/json' }, ...(input === undefined ? {} : { method: 'POST', body: JSON.stringify(input) }), signal: AbortSignal.timeout(30_000) });
+    const value = await response.json() as { message?: string; error?: string };
+    if (!response.ok) throw new Error(value.message ?? value.error ?? 'Discord connection is unavailable.');
+    return value;
+  });
   registerManagement(view, directory, guard);
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   view.webContents.on('will-navigate', event => event.preventDefault());

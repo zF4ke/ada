@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "revise_knowledge",
-    "description": "Create or revise evidence-backed statements, relationships, experiences, or groups. Search for existing understanding first. New records omit recordId and baseRevisionId; revisions supply both. Every change needs derived_from links with exact original source recordId and revisionId. Relationships also need two distinct participant links; membership does not replace source evidence. Do not invent owner authority or treat repeated use as evidence of usefulness. Sources remain unchanged. Returns committed identities. Use alone after selecting context.",
+    "description": "Create or revise evidence-backed statements, relationships, experiences, or groups. Search for existing understanding first. New records omit recordId and baseRevisionId; revisions supply both. Every change needs derived_from links with exact original source recordId and revisionId. Instructions and scope.basis=\"explicit\" also require an exact start/end/quote span from an original owner source. Explicit means owner-established scope, not merely a clearly stated fact. Use inferred for model-inferred scope without widening its context. Relationships also need two distinct participant links; membership does not replace source evidence. Do not invent owner authority or treat repeated use as evidence of usefulness. Sources remain unchanged. Returns committed identities. Use alone after selecting context.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
@@ -88,7 +88,8 @@
                             "enum": [
                               "explicit",
                               "inferred"
-                            ]
+                            ],
+                            "description": "explicit means the owner established this scope. It requires a derived_from link to an original owner source with revisionId and an exact UTF-16 start/end/quote span. A clearly stated fact, imported note, observed event, or model-chosen context alone does not establish owner authority. Use inferred for scope inferred from that evidence; keep mode and description precise."
                           },
                           "description": {
                             "type": "string",
@@ -187,7 +188,8 @@
                             "enum": [
                               "explicit",
                               "inferred"
-                            ]
+                            ],
+                            "description": "explicit means the owner established this scope. It requires a derived_from link to an original owner source with revisionId and an exact UTF-16 start/end/quote span. A clearly stated fact, imported note, observed event, or model-chosen context alone does not establish owner authority. Use inferred for scope inferred from that evidence; keep mode and description precise."
                           },
                           "description": {
                             "type": "string",
@@ -403,7 +405,8 @@
                           "minLength": 1,
                           "maxLength": 200000
                         }
-                      }
+                      },
+                      "description": "Exact passage in the original source, using absolute UTF-16 offsets. end - start must equal quote.length in UTF-16 units. Required on an original owner-source derived_from link for instruction statements or explicit scope. Copy inspected passage offsets; never guess or cite a model summary as owner authority."
                     }
                   }
                 }

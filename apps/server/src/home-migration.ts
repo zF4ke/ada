@@ -15,10 +15,19 @@ import { fileIdentity } from './devices/files.ts';
 import { EngineState } from './self-change/engine-state.ts';
 import { RuntimeReleases } from './self-change/releases.ts';
 import { protectedStorageRequired } from '../../../packages/security/src/capability.ts';
+import { dataKeyFor, dataKeyName, forgetDataKey } from '../../../packages/security/src/data-key.ts';
+import { unwrapRecoveryKey } from '../../../packages/security/src/recovery.ts';
+import { openStoredFile, readStoredFile } from '../../../packages/security/src/files.ts';
+import { saveProtectedJson } from '../../../packages/security/src/protected-json.ts';
+import { dataSecurityState, recoveryPath } from './security/data-protection.ts';
+import { withProtectionLock, withDraftWriterLock } from './security/configuration-lock.ts';
+import { protectDataDirectory } from './security/data-directory.ts';
+import { isEncryptedHomeTransfer, sealHomeTransfer, withUnlockedHomeTransfer } from './security/home-transfer.ts';
 
 type Entry = { path: string; hash: string; bytes: number };
 export type HomeMigration = { version: 1; id: string; createdAt: string; sourceDirectory: string; sourceRepository?: string;
-  files: Entry[]; schema: number; credentials: string[]; tasks: number; records: number; sourceCommit?: string };
+  files: Entry[]; schema: number; credentials: string[]; tasks: number; records: number; sourceCommit?: string;
+  protection?: { version: 1; recoveryHash: string } };
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const roots = ['assets', 'checkpoints', 'workspaces', 'self-changes', 'runtime-releases', 'engine-releases', 'development/checkout'];
 const noSignal = new AbortController().signal;
@@ -29,7 +38,8 @@ function validPath(path: string) {
   return typeof path === 'string' && path.length < 32_000 && !path.includes('\\') && !path.includes(':') && !path.includes('\0') &&
     path.split('/').every(part => part !== '' && part !== '.' && part !== '..' && !/[. ]$/.test(part) && !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part));
 }
-function portable(path: string) { return path === 'ada.sqlite' || roots.some(root => path.startsWith(`${root}/`)); }
+const protectedMetadata = ['data-protection.json', 'security/master-password.json'];
+function portable(path: string) { return path === 'ada.sqlite' || protectedMetadata.includes(path) || /^desktop\/input\.json(?:\.[^/]+)?$/.test(path) || roots.some(root => path.startsWith(`${root}/`)); }
 function omitted(path: string) {
   const sealed = /^(?:engine-releases|runtime-releases)\/[a-f0-9-]{36}\//i.test(path);
   return path.split('/').some(part => part.endsWith('.dpapi') || part === 'node_modules' && !sealed) ||
@@ -60,11 +70,11 @@ async function locked<T>(data: string, use: () => Promise<T>) {
       catch { throw new Error('Stop Ada Server and finish any runtime switch before moving its data.'); }
       locks.push(guard);
     }
-    return await use();
+    return await withProtectionLock(data, () => withDraftWriterLock(data, use));
   } finally { for (const lock of locks.reverse()) await new Promise<void>(accept => lock.close(() => accept())); }
 }
-function database(path: string, readonly = true) {
-  const db = openDatabase(path, { readonly, fileMustExist: true });
+function database(path: string, readonly = true, key?: Buffer) {
+  const db = openDatabase(path, { readonly, fileMustExist: true }, key);
   try {
     vector.load(db); db.pragma('foreign_keys=ON');
     if (db.pragma('integrity_check', { simple: true }) !== 'ok' || (db.pragma('foreign_key_check') as unknown[]).length) throw new Error('The migrated database failed integrity checks.');
@@ -101,11 +111,26 @@ async function sourceRepository(data: string) {
 }
 
 /** An explicit offline move carries execution history. Ordinary sync never carries runnable work. */
-export async function exportHomeServer(data: string, destination: string) {
-  if (protectedStorageRequired(data)) throw new Error('Offline home transfers do not yet support encrypted storage. Use paired-device knowledge sync. No transfer was created.');
+export async function exportHomeServer(data: string, destination: string, password?: unknown) {
+  let key: Buffer | undefined;
+  let recovery: Buffer | undefined;
+  if (protectedStorageRequired(data)) {
+    if ((await dataSecurityState(data)).phase !== 'encrypted') throw new Error('Finish or recover data protection before moving this home.');
+    recovery = await readFile(recoveryPath(data));
+    key = await unwrapRecoveryKey(recovery, password);
+    const local = dataKeyFor(join(data, 'ada.sqlite'));
+    try { if (!local?.equals(key)) throw new Error('The master-password recovery record does not match this home.'); }
+    catch (error) { key.fill(0); throw error; }
+    finally { local?.fill(0); }
+  }
+  try { return await exportHome(data, destination, key, recovery); }
+  finally { key?.fill(0); }
+}
+async function exportHome(data: string, destination: string, key?: Buffer, recovery?: Buffer) {
   data = await realpath(resolve(data)); destination = await realpath(resolve(destination)); await directory(destination);
   if (contained(data, destination) || data === destination) throw new Error("Save the transfer outside Ada's data folder.");
   return locked(data, async () => {
+    if (key) await protectDataDirectory(data);
     if (!(await readInstallation(data)).serverPaused) throw new Error('Stop the server before exporting its home.');
     const previous = await readFile(join(data, 'home-migration.json'), 'utf8').then(text => JSON.parse(text) as { version: number; direction: string; phase: string }).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
     if (previous && (previous.version !== 1 || previous.direction !== 'incoming' || previous.phase !== 'complete')) throw new Error('This server already has a home transfer. Cancel an exported move or finish an interrupted import before exporting again.');
@@ -113,21 +138,29 @@ export async function exportHomeServer(data: string, destination: string) {
     if ((await new EngineState(data).status()).changes.some(value => value.status === 'pending')) throw new Error('Finish or cancel the queued engine switch before moving this server.');
     const modules = new RuntimeReleases(data);
     if ((await modules.switches()).some(value => !value.result) || (await modules.selection())?.provisional) throw new Error('Finish or recover the queued module switch before moving this server.');
-    const id = randomUUID(), target = join(destination, `Ada-home-${id}`), staging = `${target}.staging`;
+    const id = randomUUID(), target = join(destination, `Ada-home-${id}`), publication = `${target}.staging`;
+    const staging = key ? join(data, `home-export-${id}`) : publication;
     await mkdir(staging);
+    let retainedPublication = false;
     try {
-      const db = database(join(data, 'ada.sqlite'));
+      const db = database(join(data, 'ada.sqlite'), true, key);
       let summary: ReturnType<typeof counts>;
       let schema: number;
       try {
         if (db.prepare("SELECT 1 FROM input_handling WHERE status IN ('pending','interpreting') LIMIT 1").get()) throw new Error('Finish interpreting saved inputs before stopping and exporting this server. No queued request was moved or retried.');
         if (db.prepare("SELECT 1 FROM knowledge_deletion_job WHERE state='files_pending' LIMIT 1").get()) throw new Error('Finish local deletion cleanup before moving this server, so erased workspace copies cannot enter the transfer.');
         if (db.prepare("SELECT 1 FROM operation_attempt WHERE outcome IN ('pending','uncertain') OR released=0 LIMIT 1").get()) throw new Error('Resolve unfinished external effects before moving this server. No task was retried.');
-        summary = counts(db); schema = Number(db.pragma('user_version', { simple: true })); copyDatabase(db, join(staging, 'ada.sqlite'));
+        summary = counts(db); schema = Number(db.pragma('user_version', { simple: true })); copyDatabase(db, join(staging, 'ada.sqlite'), key);
       } finally { db.close(); }
-      const snapshot = database(join(staging, 'ada.sqlite'), false);
+      const snapshot = database(join(staging, 'ada.sqlite'), false, key);
       try { snapshot.pragma('journal_mode=DELETE'); } finally { snapshot.close(); }
       const files = await copy(data, await inventory(data, roots), staging);
+      const drafts: string[] = await readdir(join(data, 'desktop')).then(names => names.filter(name => name === 'input.json' || name.startsWith('input.json.')).map(name => `desktop/${name}`)).catch(error => { if (error.code !== 'ENOENT') throw error; return [] as string[]; });
+      if (drafts.includes('desktop/input.json')) {
+        const input = JSON.parse((await readStoredFile(join(data, 'desktop/input.json'), 16 * 1024 * 1024)).toString()) as { outbox?: unknown[]; toolkit?: unknown[]; controls?: unknown[] };
+        if (!Array.isArray(input.outbox) || [input.outbox, input.toolkit, input.controls].some(values => values?.length)) throw new Error('Finish sending queued messages and actions before exporting this home. Your saved input was preserved.');
+      }
+      files.push(...await copy(data, await inventory(data, [...drafts, ...(key ? protectedMetadata : [])]), staging));
       files.push({ path: 'ada.sqlite', ...await fileIdentity(join(staging, 'ada.sqlite'), noSignal) });
       const repository = await sourceRepository(data);
       let sourceCommit: string | undefined;
@@ -141,25 +174,39 @@ export async function exportHomeServer(data: string, destination: string) {
       }
       const credentials: string[] = [];
       for (const name of ['openrouter', 'zen', 'serper']) if (await present(join(data, `${name}.key.dpapi`))) credentials.push(name);
+      if (await present(join(data, 'discord.credentials.dpapi'))) credentials.push('discord');
       const manifest: HomeMigration = { version: 1, id, createdAt: new Date().toISOString(), sourceDirectory: data,
-        ...(repository ? { sourceRepository: repository } : {}), ...(sourceCommit ? { sourceCommit } : {}), files: files.sort((a, b) => a.path.localeCompare(b.path)), schema, credentials, ...summary };
-      await publish(join(staging, 'manifest.json'), manifest); await verifyHomeServer(staging);
+        ...(repository ? { sourceRepository: repository } : {}), ...(sourceCommit ? { sourceCommit } : {}), files: files.sort((a, b) => a.path.localeCompare(b.path)), schema, credentials, ...summary,
+        ...(key ? { protection: { version: 1 as const, recoveryHash: createHash('sha256').update(recovery!).digest('hex') } } : {}) };
+      await publish(join(staging, 'manifest.json'), manifest); await verifyHome(staging, key);
+      if (key) await sealHomeTransfer(staging, publication, key, recovery!);
       // This durable hold prevents the old host from restarting its migrated tasks.
       await publish(join(data, 'home-migration.json'), { version: 1, id, direction: 'outgoing', phase: 'exported', bundle: target, createdAt: manifest.createdAt });
-      await rename(staging, target);
+      retainedPublication = true;
+      await rename(publication, target);
       return { bundle: target, tasks: manifest.tasks, records: manifest.records, credentials, message: 'Transfer saved. This server stays stopped until you cancel the move.' };
-    } finally { await rm(staging, { recursive: true, force: true }); }
+    } finally {
+      if (staging !== publication || !retainedPublication) await rm(staging, { recursive: true, force: true });
+      if (staging !== publication && !retainedPublication) await rm(publication, { recursive: true, force: true });
+    }
   });
 }
 
-export async function verifyHomeServer(bundle: string): Promise<HomeMigration> {
+export async function verifyHomeServer(bundle: string, password?: unknown): Promise<HomeMigration> {
+  if (await isEncryptedHomeTransfer(bundle)) return withUnlockedHomeTransfer(bundle, password, (directory, key, recoveryHash) => verifyHome(directory, key, recoveryHash));
+  return verifyHome(bundle);
+}
+async function verifyHome(bundle: string, key?: Buffer, recoveryHash?: string): Promise<HomeMigration> {
   bundle = await realpath(resolve(bundle)); await directory(bundle);
   const text = await readFile(join(bundle, 'manifest.json'), 'utf8'); if (Buffer.byteLength(text) > 32 * 1024 * 1024) throw new Error('The transfer manifest is too large.');
   const value = JSON.parse(text) as HomeMigration;
+  if (value.protection && (!key || value.protection.version !== 1 || !/^[a-f0-9]{64}$/.test(value.protection.recoveryHash))) throw new Error('This encrypted home requires its master password.');
+  if (recoveryHash && value.protection?.recoveryHash !== recoveryHash) throw new Error('The encrypted transfer recovery record does not match its home.');
+  if (key && !value.protection) throw new Error('The encrypted transfer is missing its protection state.');
   if (value.version !== 1 || !uuid.test(value.id) || typeof value.sourceDirectory !== 'string' || !isAbsolute(value.sourceDirectory) || !supportsHomeStorageSchema(value.schema) || !Array.isArray(value.files) || value.files.length > 250_000 ||
       !Number.isSafeInteger(value.tasks) || value.tasks < 0 || !Number.isSafeInteger(value.records) || value.records < 0 ||
       (value.sourceCommit !== undefined && (typeof value.sourceCommit !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value.sourceCommit))) ||
-      !Array.isArray(value.credentials) || value.credentials.some(name => !['openrouter', 'zen', 'serper'].includes(name)) || !Number.isFinite(Date.parse(value.createdAt))) throw new Error('Invalid Ada home transfer.');
+      !Array.isArray(value.credentials) || value.credentials.some(name => !['openrouter', 'zen', 'serper', 'discord'].includes(name)) || !Number.isFinite(Date.parse(value.createdAt))) throw new Error('Invalid Ada home transfer.');
   if (value.sourceRepository !== undefined && (typeof value.sourceRepository !== 'string' || !isAbsolute(value.sourceRepository))) throw new Error('Invalid source checkout reference.');
   if (value.files.some(file => !file || !validPath(file.path) || !portable(file.path) || omitted(file.path) || !/^[a-f0-9]{64}$/.test(file.hash) || !Number.isSafeInteger(file.bytes) || file.bytes < 0)) throw new Error('Invalid transfer file.');
   const names = value.files.map(file => file.path.toLowerCase());
@@ -171,13 +218,36 @@ export async function verifyHomeServer(bundle: string): Promise<HomeMigration> {
     const actual = await fileIdentity(join(bundle, file.path), noSignal);
     if (actual.hash !== file.hash || actual.bytes !== file.bytes) throw new Error(`The transfer failed verification: ${file.path}`);
   }
-  const db = database(join(bundle, 'ada.sqlite'));
+  if (value.protection) {
+    if (!expected.has('data-protection.json') || !expected.has('security/master-password.json')) throw new Error('The encrypted home is missing recovery metadata.');
+    const recovery = await readFile(join(bundle, 'security/master-password.json'));
+    const marker = JSON.parse(await readFile(join(bundle, 'data-protection.json'), 'utf8')) as { version?: number; phase?: string; recoveryHash?: string };
+    if (createHash('sha256').update(recovery).digest('hex') !== value.protection.recoveryHash || marker.version !== 1 || marker.phase !== 'encrypted' || marker.recoveryHash !== value.protection.recoveryHash) throw new Error('The encrypted home recovery metadata changed.');
+    for (const entry of value.files.filter(file => file.path.startsWith('desktop/input.json'))) {
+      const input = await openStoredFile(join(bundle, entry.path), false, key);
+      try {
+        const bytes = Buffer.alloc(64 * 1024); let position = 0;
+        try { while (true) { const next = await input.read(bytes, 0, bytes.length, position); if (!next.bytesRead) break; position += next.bytesRead; } }
+        finally { bytes.fill(0); }
+      } finally { await input.close(); }
+    }
+  } else if (value.files.some(file => protectedMetadata.includes(file.path))) throw new Error('Unexpected data protection metadata in an unencrypted transfer.');
+  const db = database(join(bundle, 'ada.sqlite'), true, key);
   try {
     const actual = counts(db);
     if (Number(db.pragma('user_version', { simple: true })) !== value.schema || actual.tasks !== value.tasks || actual.records !== value.records) throw new Error('The transfer database does not match its manifest.');
     for (const row of db.prepare('SELECT hash,bytes FROM managed_asset WHERE hash IN (SELECT hash FROM knowledge_asset UNION SELECT asset_hash FROM source_import UNION SELECT json_extract(a.value,\'$.hash\') FROM knowledge_revision r,json_each(r.attributes_json,\'$.attachments\') a)').all() as { hash: string; bytes: number }[]) {
       const file = entries.get(`assets/${row.hash.slice(0, 2)}/${row.hash}`);
-      if (!file || file.hash !== row.hash || file.bytes !== row.bytes) throw new Error('A referenced managed asset is missing from this transfer.');
+      if (!file) throw new Error('A referenced managed asset is missing from this transfer.');
+      if (key) {
+        const reader = await openStoredFile(join(bundle, file.path), false, key);
+        try {
+          const stat = await reader.stat(), digest = createHash('sha256'), buffer = Buffer.alloc(64 * 1024); let offset = 0;
+          while (offset < stat.size) { const read = await reader.read(buffer, 0, Math.min(buffer.length, stat.size - offset), offset); if (!read.bytesRead) throw new Error('The managed asset was truncated.'); digest.update(buffer.subarray(0, read.bytesRead)); offset += read.bytesRead; }
+          buffer.fill(0);
+          if (stat.size !== row.bytes || digest.digest('hex') !== row.hash) throw new Error('A referenced managed asset failed verification.');
+        } finally { await reader.close(); }
+      } else if (file.hash !== row.hash || file.bytes !== row.bytes) throw new Error('A referenced managed asset is missing from this transfer.');
     }
   } finally { db.close(); }
   return value;
@@ -192,9 +262,9 @@ function relocated(value: unknown, mappings: { from: string; to: string }[], fie
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, relocated(item, mappings, key)]));
   return value;
 }
-async function relocate(staging: string, data: string, manifest: HomeMigration) {
+async function relocate(staging: string, data: string, manifest: HomeMigration, key?: Buffer) {
   const mappings = [{ from: manifest.sourceDirectory, to: data }, ...(manifest.sourceRepository ? [{ from: manifest.sourceRepository, to: join(data, 'development/checkout') }] : [])];
-  const db = database(join(staging, 'ada.sqlite'), false);
+  const db = database(join(staging, 'ada.sqlite'), false, key);
   try {
     db.transaction(() => {
       for (const row of db.prepare('SELECT hash,path FROM managed_asset').all() as { hash: string; path: string }[]) db.prepare('UPDATE managed_asset SET path=? WHERE hash=?').run(join(data, 'assets', row.hash.slice(0, 2), row.hash), row.hash);
@@ -235,17 +305,29 @@ async function relocate(staging: string, data: string, manifest: HomeMigration) 
   if (await present(join(staging, 'development/checkout/.git'))) await writeFile(join(staging, 'source-checkout.json'), JSON.stringify({ path: join(data, 'development/checkout') }));
 }
 
-export async function importHomeServer(data: string, bundle: string) {
-  if (protectedStorageRequired(data)) throw new Error('Offline home imports do not yet support encrypted storage. Use paired-device knowledge sync. Existing data was preserved.');
+export async function importHomeServer(data: string, bundle: string, password?: unknown) {
+  data = await realpath(resolve(data)); bundle = await realpath(resolve(bundle));
+  if (data === bundle || contained(data, bundle) || contained(bundle, data)) throw new Error("Choose a transfer outside Ada's data folder.");
+  if (await isEncryptedHomeTransfer(bundle)) return withUnlockedHomeTransfer(bundle, password, (directory, key, recoveryHash) => importHome(data, directory, key, bundle, recoveryHash));
+  return importHome(data, bundle);
+}
+async function importHome(data: string, bundle: string, key?: Buffer, originalBundle = bundle, recoveryHash?: string) {
   data = await realpath(resolve(data)); bundle = await realpath(resolve(bundle));
   if (data === bundle || contained(data, bundle) || contained(bundle, data)) throw new Error("Choose a transfer outside Ada's data folder.");
   return locked(data, async () => {
+    if (key) await protectDataDirectory(data);
     const installation = await readInstallation(data);
     if (!installation.components.server || !installation.serverPaused) throw new Error('Install Ada Server and stop it before importing a home.');
-    const manifest = await verifyHomeServer(bundle), seal = createHash('sha256').update(JSON.stringify(manifest)).digest('hex');
+    const manifest = await verifyHome(bundle, key, recoveryHash), seal = createHash('sha256').update(JSON.stringify(manifest)).digest('hex');
     const receipt = await readFile(join(data, 'home-migration.json'), 'utf8').then(text => JSON.parse(text) as { id: string; direction: string; phase: string; seal: string }).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
     if (receipt && (receipt.direction !== 'incoming' || receipt.id !== manifest.id || receipt.seal !== seal)) throw new Error('This PC already has another home migration. Keep its data intact.');
-    if (receipt?.phase === 'complete') return { bundle, tasks: manifest.tasks, records: manifest.records, credentials: manifest.credentials, message: 'This home was already imported. Current data was kept.' };
+    if (receipt?.phase === 'complete') return { bundle: originalBundle, tasks: manifest.tasks, records: manifest.records, credentials: manifest.credentials, message: 'This home was already imported. Current data was kept.' };
+    if (!receipt && protectedStorageRequired(data)) throw new Error('Import into a new server before enabling its local data protection. Existing encrypted data was preserved.');
+    if (!receipt && await present(join(data, 'desktop/input.json'))) {
+      const input = JSON.parse((await readStoredFile(join(data, 'desktop/input.json'), 16 * 1024 * 1024)).toString()) as { draft?: string; outbox?: unknown[]; draftAttachments?: unknown[]; toolkit?: unknown[]; controls?: unknown[] };
+      if (typeof input.draft !== 'string' || !Array.isArray(input.outbox) || input.draft.length || [input.outbox, input.draftAttachments, input.toolkit, input.controls].some(values => values?.length)) throw new Error('Save or clear this PC\'s draft and queued actions before importing another home. Existing input was preserved.');
+    }
+    if (!receipt && (await readdir(join(data, 'desktop')).catch(error => { if (error.code !== 'ENOENT') throw error; return [] as string[]; })).some(name => name.startsWith('input.json.'))) throw new Error('This PC has retained draft recovery copies. Import into a new server; existing draft backups were preserved.');
     if (!receipt && await present(join(data, 'ada.sqlite'))) {
       const db = database(join(data, 'ada.sqlite'));
       try { const actual = counts(db); if (actual.tasks || actual.records || db.prepare('SELECT 1 FROM input_command LIMIT 1').get() || db.prepare('SELECT 1 FROM knowledge_erasure LIMIT 1').get() || db.prepare('SELECT 1 FROM model_attempt LIMIT 1').get()) throw new Error('Import into a new server. Use knowledge sync to combine existing servers without replacing their tasks, model call history or deletion markers.'); } finally { db.close(); }
@@ -264,15 +346,20 @@ export async function importHomeServer(data: string, bundle: string) {
       const copied = await copy(bundle, manifest.files.map(file => file.path), staging);
       const expected = new Map(manifest.files.map(file => [file.path, file]));
       if (copied.some(file => file.hash !== expected.get(file.path)?.hash || file.bytes !== expected.get(file.path)?.bytes)) throw new Error('The transfer changed after verification. Nothing was imported.');
-      await relocate(staging, data, manifest);
-      await publish(join(data, 'home-migration.json'), { version: 1, id: manifest.id, direction: 'incoming', phase: 'publishing', seal, bundle, createdAt: new Date().toISOString() }); publishing = true;
+      await relocate(staging, data, manifest, key);
+      if (key) await saveProtectedJson(join(staging, dataKeyName), { version: 1, key: key.toString('hex') });
+      await publish(join(data, 'home-migration.json'), { version: 1, id: manifest.id, direction: 'incoming', phase: 'publishing', seal, bundle: originalBundle, createdAt: new Date().toISOString() }); publishing = true;
       for (const root of roots) if (await present(join(staging, root))) { await rm(join(data, root), { recursive: true, force: true }); await mkdir(dirname(join(data, root)), { recursive: true }); await rename(join(staging, root), join(data, root)); }
       if (await present(join(staging, 'source-checkout.json'))) await rename(join(staging, 'source-checkout.json'), join(data, 'source-checkout.json'));
       for (const suffix of ['', '-wal', '-shm']) await rm(join(data, `ada.sqlite${suffix}`), { force: true });
       await rename(join(staging, 'ada.sqlite'), join(data, 'ada.sqlite'));
+      for (const path of manifest.files.map(file => file.path).filter(path => path.startsWith('desktop/input.json') || protectedMetadata.includes(path))) {
+        await mkdir(dirname(join(data, path)), { recursive: true }); await rename(join(staging, path), join(data, path));
+      }
+      if (key) { await rename(join(staging, `${dataKeyName}.dpapi`), join(data, `${dataKeyName}.dpapi`)); forgetDataKey(data); }
       await writeInstallation(data, { ...installation, serverPaused: true });
-      await publish(join(data, 'home-migration.json'), { version: 1, id: manifest.id, direction: 'incoming', phase: 'complete', seal, bundle, sourceDirectory: manifest.sourceDirectory, createdAt: new Date().toISOString(), credentials: manifest.credentials });
-      return { bundle, tasks: manifest.tasks, records: manifest.records, credentials: manifest.credentials, message: 'Home imported. Start the server, reconnect your models, and resume the tasks and schedules you want to continue.' };
+      await publish(join(data, 'home-migration.json'), { version: 1, id: manifest.id, direction: 'incoming', phase: 'complete', seal, bundle: originalBundle, sourceDirectory: manifest.sourceDirectory, createdAt: new Date().toISOString(), credentials: manifest.credentials });
+      return { bundle: originalBundle, tasks: manifest.tasks, records: manifest.records, credentials: manifest.credentials, message: 'Home imported. Start the server, reconnect your models, and resume the tasks and schedules you want to continue.' };
     } finally { if (!publishing || (await readFile(join(data, 'home-migration.json'), 'utf8').then(text => JSON.parse(text) as { phase: string })).phase === 'complete') await rm(staging, { recursive: true, force: true }); }
   });
 }

@@ -30,7 +30,9 @@ None proves every configuration. Keep the test conditions with the result.
 
 ## Current limits
 
-The 0.10.1 installed check confirmed a fresh desktop startup and server health after updating an existing installation. Enabling encryption on that owner's retained content remains a separate action. Cross-PC password recovery and encrypted whole-home migration are not qualified; encrypted home export and import are blocked. See [Data protection](data-protection.md).
+The 0.10.1 installed check confirmed a fresh desktop startup and server health after updating an existing installation. Enabling encryption on that owner's retained content remains a separate action. Encrypted whole-home moves now have disposable-directory, native key-rebinding, interrupted-publication and private worker checks. A physical second-PC run remains separate qualification. See [Data protection](data-protection.md).
+
+Discord reads, rate limits, scoped search and explicit note capture use fake transport responses, including a loopback HTTP wire test and native Windows credential protection. These checks never accessed a live account. The connection's coverage limits are in [Discord](discord.md).
 
 Codex tool registration and inline screenshot delivery were checked with the real 0.163.0 CLI and a fake HTTP provider. This establishes the protocol behavior, not live model reasoning quality.
 

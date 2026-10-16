@@ -197,7 +197,7 @@ export class WorkCoordinator extends EventEmitter {
       if (attempt.outcome === 'uncertain' && attempt.adapter === 'import_sources') {
         await this.persistence.importing('recover', attempt.id); continue;
       }
-      if (attempt.outcome === 'uncertain' && ['import_external_thread', 'load_workspace_dependencies'].includes(attempt.adapter)) {
+        if (attempt.outcome === 'uncertain' && ['import_external_thread', 'capture_discord_messages', 'load_workspace_dependencies'].includes(attempt.adapter)) {
         await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
           result: { error: 'This idempotent preparation or import was interrupted. Retained sources and runtime bindings remain available. Inspect the result or repeat the same request to continue safely.' } }); continue;
       }
@@ -826,6 +826,11 @@ export class WorkCoordinator extends EventEmitter {
             }, proposal.name === 'render_document_page');
           } else if (proposal.name === 'prepare_discord_import') {
             execution = await this.tools.prepareDiscord(this.persistence, task.id, proposal.arguments, signal, async () => {
+              if (signal.aborted) return false;
+              await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
+            });
+          } else if (proposal.name === 'capture_discord_messages') {
+            execution = await this.tools.captureDiscord(this.persistence, proposal.arguments, signal, async () => {
               if (signal.aborted) return false;
               await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
             });

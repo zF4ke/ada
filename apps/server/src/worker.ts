@@ -17,6 +17,7 @@ import { executeReview, type ReviewRequest } from './knowledge/review-jobs.ts';
 import { executeSchedule, type ScheduleRequest } from './scheduling/store.ts';
 import { executeInsight, type InsightRequest } from './knowledge/insights.ts';
 import { storageFailureCode } from './storage-failure.ts';
+import { TextProjectionPump } from './knowledge/text-projection.ts';
 
 export type StoreRequest = { id: number } & (
   { kind: 'insights'; request: InsightRequest } |
@@ -41,9 +42,18 @@ export type StoreRequest = { id: number } & (
 const port = parentPort!;
 try {
   const store = new ConversationStore(workerData.path);
+  const text = new TextProjectionPump({ pending: () => store.search.textPending(), page: () => store.search.synchronizePage() });
   port.postMessage({ id: 0, value: store.runtime });
   port.on('message', async (request: StoreRequest) => {
     try {
+      if (request.kind === 'search' && !['references', 'textPending', 'synchronizePage'].includes(request.request.method) ||
+        request.kind === 'context' && request.request.method === 'offer' ||
+        request.kind === 'indexing' && ['project', 'plan', 'begin', 'finish'].includes(request.request.method) ||
+        request.kind === 'importing' && request.request.method === 'page') {
+        // Recheck after every shared wait. A different request may have changed
+        // canonical evidence while another consumer was waiting for this pump.
+        while (store.search.textPending()) await text.ready();
+      }
       let value;
       switch (request.kind) {
         case 'insights': value = executeInsight(store.insights, request.request); break;

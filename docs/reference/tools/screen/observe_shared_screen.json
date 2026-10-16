@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "observe_shared_screen",
-    "description": "Request a fresh image of the screen or window the owner is currently sharing. Returns a retained image for inspect_image, with scope and frame timing. Does not authorize mouse or keyboard actions. Fails if sharing stopped or a fresh frame is unavailable.",
+    "description": "Request a fresh image of the screen or window the owner is currently sharing. Returns retained image evidence, scope and frame timing. Vision-capable task models receive the pixels directly in their next step; text-only models need inspect_image. Does not authorize mouse or keyboard actions. Fails if sharing stopped or a fresh frame is unavailable.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,

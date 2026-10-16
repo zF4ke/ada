@@ -16,4 +16,5 @@ export type ManagementSettings = { clientAtLogin: boolean; serverAtLogin: boolea
 export type HomeTransferAction = 'export' | 'import' | 'cancel';
 export type HomeTransferResult = { message: string; bundle?: string; tasks?: number; records?: number; credentials?: string[] };
 export type ManagementState = ManagementSettings & { components: { client: boolean; server: boolean }; dataDirectory: string; version: string; serverRunning: boolean;
+  encryptedHome?: boolean;
   homeTransfer?: { direction: 'incoming' | 'outgoing'; phase: string } };
