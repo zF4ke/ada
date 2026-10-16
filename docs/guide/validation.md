@@ -15,6 +15,7 @@ Use the [quality standard](../quality.md) to choose checks. Release-specific cou
 | Artifact runtime | Actual DOCX/PDF/XLSX/PPTX creation, independent content checks and rendered pages |
 | UI | Real Electron renderer with sample data, computed typography, narrow layouts, full-window task threads, Markdown file links, persistent auto-hide controls and accessibility audits |
 | Packaging | Startup, source integration, replacement and owner-data preservation |
+| Data protection | Keyed database opening and copies, interrupted encryption, tampering, password recovery, retained drafts and packaged recovery UI on disposable data |
 
 Local-model protocol tests use fake servers. They do not load a real model or start LM Studio's daemon.
 
@@ -28,6 +29,10 @@ Local-model protocol tests use fake servers. They do not load a real model or st
 None proves every configuration. Keep the test conditions with the result.
 
 ## Current limits
+
+The 0.10.1 installed check confirmed a fresh desktop startup and server health after updating an existing installation. Enabling encryption on that owner's retained content remains a separate action. Cross-PC password recovery and encrypted whole-home migration are not qualified; encrypted home export and import are blocked. See [Data protection](data-protection.md).
+
+Codex tool registration and inline screenshot delivery were checked with the real 0.163.0 CLI and a fake HTTP provider. This establishes the protocol behavior, not live model reasoning quality.
 
 Native screen controls compile and have protocol and key-mapping checks. Window inventory and accessibility output were exercised in an isolated fixture. Rich live input qualification depends on Windows granting the selected fixture foreground focus; a denied focus attempt must send no input to another window. The release report records the final native result.
 

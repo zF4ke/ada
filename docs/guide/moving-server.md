@@ -2,6 +2,8 @@
 
 Use this when replacing the PC that owns your tasks. Use [knowledge sync](../devices.md) when both PCs should remain independent.
 
+Encrypted homes cannot currently be exported or imported. If you enabled [data protection](data-protection.md), this procedure is unavailable. Paired knowledge sync remains supported and does not move the complete task runtime.
+
 ## Move the home
 
 1. Install the same Ada release on the new PC with Server enabled.

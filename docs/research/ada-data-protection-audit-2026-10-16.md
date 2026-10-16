@@ -1,6 +1,6 @@
 # Ada data protection audit
 
-Date: 2026-10-16. The source candidate implements encrypted retained storage and master-password recovery, with disposable-data and native Windows checks described below. Installed Ada 0.9.5 remains running with its original unencrypted storage. It has not been stopped, replaced or migrated. The owner requires permission before stopping or restarting it.
+Date: 2026-10-16. Ada 0.10.1 implements encrypted retained storage and master-password recovery, with disposable-data and native Windows checks described below. The owner subsequently authorized installation. The installed desktop and server are running 0.10.1 with a successful health check. Content encryption has not been enabled on the owner's data; it still requires a master password. The 0.9.5 findings below describe the pre-upgrade audit.
 
 ## Findings
 
@@ -73,6 +73,8 @@ Encrypted configurations currently reject home-server export and import before c
 
 A corrupt SQLite copy under self-change or handoff storage can block activation. The candidate fails closed and preserves it rather than discarding or silently replacing it. Interrupted activation, missing keys and corrupt primary data likewise must not create an empty replacement database.
 
-Password recovery has been tested on the same Windows host after removing fixture DPAPI material. Recovery on another machine or Windows identity, packaged replacement, and the upgrade of this installed data directory remain unverified. Native tests and source capability checks do not substitute for those adoption checks. The owner must authorize any step that stops the installed app.
+Password recovery has been tested on the same Windows host after removing fixture DPAPI material. Packaged recovery with a real encrypted fixture database and packaged replacement preserving encrypted fixture data passed. The authorized upgrade of the owner's installation reached fresh desktop readiness and server health with retained data preserved. Encryption activation on that owner's content and recovery on another machine or Windows identity remain unverified. The owner must authorize any further step that stops the installed app.
+
+The installed upgrade exposed a 30-second timeout while Windows propagated the initial directory permissions. After that change completed, 0.10.1 verified the existing owner-only ACL in 268 ms rather than repeating propagation. The initial change now has a five-minute deadline. All seven data-protection tests passed after the patch, including repeat permission checks.
 
 No Discord account was accessed, no local model was loaded, and no password was requested through chat.
