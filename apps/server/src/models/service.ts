@@ -74,7 +74,7 @@ export class ModelService extends EventEmitter {
   state(): ModelState {
     const connections = { local: Boolean(this.configuration.local), openrouter: this.credentials.configured(), zen: this.zen.credentials.configured(), opencodecli: this.zen.credentials.configured(), codex: this.codex.state().available };
     return { configuration: structuredClone(this.configuration), catalog: [...this.catalog.read(), this.zen.catalog.read(), cliCatalogEntry(), ...this.codex.read(), localMetadata(this.configuration.local)], local: structuredClone(this.localState), embeddingMetadata: this.catalog.readEmbedding(),
-      configured: isLocalModel(this.configuration.selected) ? connections.local : isCodexModel(this.configuration.selected) ? Boolean(this.codex.read().find(model => model.id === this.configuration.selected)?.endpoints.length) : this.configuration.selected === zenChoice.id || this.configuration.selected === cliChoice.id ? connections.zen : connections.openrouter, connections, codex: this.codex.state(), zenPolicy: this.zen.catalog.policy(), liveVerified: [...this.verified] };
+      configured: isLocalModel(this.configuration.selected) ? connections.local : isCodexModel(this.configuration.selected) ? this.codex.configured(this.configuration.selected) : this.configuration.selected === zenChoice.id || this.configuration.selected === cliChoice.id ? connections.zen : connections.openrouter, connections, codex: this.codex.state(), zenPolicy: this.zen.catalog.policy(), liveVerified: [...this.verified] };
   }
   async refresh() { await Promise.allSettled([this.catalog.refresh(), this.zen.catalog.refresh(), this.codex.refresh(), this.refreshLocal()]); return this.state(); }
   async discoverLocal(raw: unknown) {

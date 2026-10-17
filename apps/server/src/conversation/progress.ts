@@ -11,6 +11,7 @@ export class InterpretationProgress {
       attemptNumber: job.attemptNumber, phase, startedAt: this.current?.commandId === job.commandId ? this.current.startedAt : now,
       updatedAt: now, ...(job.retryAt && phase === 'retrying' ? { retryAt: job.retryAt } : {}),
       ...(job.request?.retryReason ? { retryReason: job.request.retryReason } : {}), ...(toolName ? { toolName } : {}) };
+    if (phase === 'retrying' && job.request?.providerFailure) this.current.failure = { ...job.request.providerFailure };
   }
   clear(commandId: string) { if (this.current?.commandId === commandId) this.current = undefined; }
   async read(attempt: (id: string) => Promise<ModelAttempt | undefined>): Promise<ConversationProgress[]> {

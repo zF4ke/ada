@@ -1,6 +1,6 @@
 import type { Task } from '../../../../packages/protocol/src/work.ts';
 
-export const continuationFields = ['ownerQuestion', 'ownerQuestionId', 'ownerQuestionMode', 'ownerQuestionOptions', 'browserOwner', 'answerDelivery'] as const;
+export const continuationFields = ['ownerQuestion', 'ownerQuestionId', 'ownerQuestionMode', 'ownerQuestionOptions', 'browserOwner', 'answerDelivery', 'providerFailure'] as const;
 const object = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 
 /** Public task state excludes model messages, proposals, and private working context. */

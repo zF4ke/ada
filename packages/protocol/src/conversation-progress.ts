@@ -5,5 +5,6 @@ export type ConversationProgress = {
   startedAt: string; updatedAt: string; retryAt?: string; toolName?: string;
   inputTokens?: number; outputTokens?: number;
   thinking?: { text: string; kind: 'reasoning' | 'summary'; truncated?: boolean };
+  failure?: { code: string; message: string };
   retryReason?: 'correction' | 'rate_limited' | 'connection' | 'missing_tool';
 };

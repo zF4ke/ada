@@ -11,6 +11,7 @@ import { CodexRoute } from '../apps/server/src/codex/route.ts';
 import { validateConfiguration } from '../apps/server/src/models/service.ts';
 import type { ModelStreamEvent } from '../apps/server/src/models/stream.ts';
 import { codexErrorCode, codexTurnError } from '../apps/server/src/codex/errors.ts';
+import { ModelError } from '../apps/server/src/models/json.ts';
 
 async function fixture(body: string) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada Codex protocol ')), path = join(directory, 'server.cjs');
@@ -433,7 +434,7 @@ if(m.method==='turn/start') {
     const first = await session.run('First'); assert.equal(first.usage.inputTokens, 10); assert.equal(first.usage.outputTokens, 4);
     const next = await session.run('Next'); assert.equal(next.usage.inputTokens, 3); assert.equal(next.usage.outputTokens, 1);
     assert.equal(next.status, 'failed'); assert.equal(next.errorCode, 'usageLimitExceeded'); assert.equal(next.text, '');
-    assert.equal(next.usage.cost, null); assert.equal(codexTurnError(next.errorCode).retryable, false);
+    assert.equal(next.usage.cost, null); assert.equal(codexTurnError(next.errorCode).retryable, true);
     assert.ok(!JSON.stringify(next).includes('Private provider detail'));
   } finally { await session.close(); await f.close(); }
 });
@@ -471,4 +472,23 @@ test('Codex admission reuses bounded metadata while explicit refresh and expiry 
     assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith('Ada Codex protocol '));
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('Codex quota admission is retryable and discovers a reset without an inference turn', async () => {
+  const fixtures: Awaited<ReturnType<typeof fixture>>[] = [], root = await mkdtemp(join(tmpdir(), 'Ada Codex quota '));
+  let exhausted = true;
+  const route = new CodexRoute(root, async () => {
+    const f = await fixture(exhausted ? ready.replace('ordinaryUsageAllowed:true', 'ordinaryUsageAllowed:false') : ready);
+    fixtures.push(f); await f.client.initialize(); return f.client;
+  });
+  try {
+    await assert.rejects(route.admit('codex/gpt-6-astra', { images: false }), error => {
+      assert.ok(error instanceof ModelError); assert.equal(error.code, 'codex_usageLimitExceeded'); assert.equal(error.retryable, true); assert.equal(error.retryAfterMs, 60_000); return true;
+    });
+    assert.equal(route.configured('codex/gpt-6-astra'), true);
+    assert.equal(route.configured('codex/gpt-6-luna'), false);
+    exhausted = false;
+    assert.ok((await route.admit('codex/gpt-6-astra', { images: false })).endpoints.length);
+    assert.equal(fixtures.length, 2);
+  } finally { for (const f of fixtures) await f.close(); await rm(root, { recursive: true, force: true }); }
 });

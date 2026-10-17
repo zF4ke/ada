@@ -292,7 +292,7 @@ test('startup recovers old terminal rate limits from model evidence while retain
   const dir = await directory(), path = join(dir, 'ada.sqlite'); let store = new ConversationStore(path);
   const ids: Record<string, string> = {}, endedAt = new Date().toISOString();
   try {
-    for (const code of ['rate_limited', 'authentication']) {
+    for (const code of ['rate_limited', 'codex_usageLimitExceeded', 'authentication']) {
       const source = input(`Retain ${code} fixture.`), prepared = request(); ids[code] = source.commandId;
       store.accept(source); store.interpretation.prepare(source.commandId, prepared);
       const result: ModelAttempt = { id: prepared.id, model: prepared.model, startedAt: endedAt, endedAt, status: 'failed', text: '',
@@ -300,7 +300,8 @@ test('startup recovers old terminal rate limits from model evidence while retain
       store.beginModelAttempt(result, prepared.id); store.interpretation.fail(source.commandId, prepared.id, 'Provider refused this attempt.');
     }
     store.close(); store = new ConversationStore(path);
-    assert.equal(store.interpretation.recoverConflicts(), 1);
+    assert.equal(store.interpretation.recoverConflicts(), 2);
+    assert.equal(store.interpretation.get(ids.codex_usageLimitExceeded!)?.status, 'pending');
     assert.equal(store.interpretation.get(ids.rate_limited!)?.status, 'pending');
     assert.equal(Date.parse(store.interpretation.get(ids.rate_limited!)!.retryAt!), Date.parse(endedAt) + 10000);
     assert.equal(store.interpretation.get(ids.authentication!)?.status, 'failed');

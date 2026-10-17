@@ -7,6 +7,7 @@ type ModelRequest = ReturnType<typeof parseModelRequest> & {
   semanticRepairs?: number;
   connectionFailures?: number;
   retryReason?: import('../../../../packages/protocol/src/conversation-progress.ts').ConversationProgress['retryReason'];
+  providerFailure?: { code: string; message: string };
 };
 import type { WorkStore } from '../work/store.ts';
 import type { KnowledgeStore } from '../knowledge/store.ts';
@@ -14,7 +15,7 @@ import type { KnowledgeChange } from '../../../../packages/protocol/src/knowledg
 import { interpretKnowledge } from './knowledge.ts';
 import type { ScheduleStore } from '../scheduling/store.ts';
 import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
-import { modelRetryDelay, restartedInference } from '../models/retry.ts';
+import { modelRetryDelay, restartedInference, codexQuotaExhausted } from '../models/retry.ts';
 import { conversationDiagnostics } from './diagnostics.ts';
 import { FollowThroughStore } from './follow-through-store.ts';
 import { publicHandling } from './handling-presentation.ts';
@@ -117,14 +118,14 @@ export class InterpretationStore {
     return this.db.transaction(() => {
       const rows = this.db.prepare(`SELECT h.command_id AS id,json_extract(h.value,'$.error') AS error,m.value AS model FROM input_handling h LEFT JOIN model_attempt m ON m.attempt_id=h.attempt_id
         WHERE h.status='failed' AND coalesce(json_extract(h.value,'$.deleted'),0)=0 AND
-        (json_extract(h.value,'$.error')=? OR json_extract(m.value,'$.failure.code')='rate_limited' OR json_extract(m.value,'$.status')='interrupted')`)
+        (json_extract(h.value,'$.error')=? OR json_extract(m.value,'$.failure.code') IN ('rate_limited','codex_usageLimitExceeded','codex_unavailable') OR json_extract(m.value,'$.status')='interrupted')`)
         .all('The task changed while Ada was interpreting this message. Retry with the current task state.') as { id: string; error: string; model: string | null }[];
       let recovered = 0;
       for (const row of rows) {
         const model = row.model ? JSON.parse(row.model) as ModelAttempt : undefined;
         if (row.error !== 'The task changed while Ada was interpreting this message. Retry with the current task state.' &&
-          model?.failure?.code !== 'rate_limited' && !(model && restartedInference(model))) continue;
-        const retryAt = model?.failure?.code === 'rate_limited' ? new Date(Math.max(Date.now(),
+          model?.failure?.code !== 'rate_limited' && !(model && (codexQuotaExhausted(model) || restartedInference(model)))) continue;
+        const retryAt = model && (model.failure?.code === 'rate_limited' || codexQuotaExhausted(model)) ? new Date(Math.max(Date.now(),
           Date.parse(model.endedAt ?? model.startedAt) + modelRetryDelay(model.failure, 500))).toISOString() : undefined;
         this.retry(row.id, retryAt);
         recovered++;

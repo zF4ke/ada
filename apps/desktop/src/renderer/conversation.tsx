@@ -16,13 +16,16 @@ import { Markdown } from './markdown.tsx';
 
 function TaskMessages({ task }: { task: Task }) {
   const [items, setItems] = useState<TaskProgress>([]);
+  const state = task.continuation as { providerFailure?: { message: string } } | null;
+  const failure = task.intent === 'run' && task.status === 'waiting' ? state?.providerFailure : undefined;
   useEffect(() => {
     let alive = true;
     const read = () => { void window.ada.taskProgress(task.id).then(items => { if (alive) setItems(items.filter(item => item.message)); }).catch(() => {}); };
     read(); const timer = task.intent === 'run' && !['completed', 'failed', 'stopped'].includes(task.status) ? setInterval(read, 2000) : undefined;
     return () => { alive = false; clearInterval(timer); };
   }, [task.id, task.status, task.intent]);
-  return <>{items.slice().reverse().map(item => <li className="ada-response task-interim-response" key={item.at}><span className="response-author">Ada</span><Markdown text={item.text} /></li>)}</>;
+  return <>{failure && <li className="handling-error task-provider-error"><Icon name="alert" /><span role="alert">{failure.message}</span></li>}
+    {items.slice().reverse().map(item => <li className="ada-response task-interim-response" key={item.at}><span className="response-author">Ada</span><Markdown text={item.text} /></li>)}</>;
 }
 
 function HandlingError({ id, message, stopped = false }: { id: string; message?: string; stopped?: boolean }) {

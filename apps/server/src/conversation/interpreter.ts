@@ -16,7 +16,8 @@ import type { ChatMessage } from '../models/request.ts';
 import type { WorkCoordinator } from '../work/coordinator.ts';
 import type { InterpretationJob } from './store.ts';
 import type { SemanticIndex } from '../knowledge/indexer.ts';
-import { retryableFailure, modelRetryDelay, restartedInference, connectionRetryDelay } from '../models/retry.ts';
+import { retryableFailure, modelRetryDelay, restartedInference, connectionRetryDelay, codexQuotaExhausted } from '../models/retry.ts';
+import { ModelError } from '../models/json.ts';
 import { fitInterpretationContext, shrinkInterpretationContext } from './context-policy.ts';
 import { boundedInterpreterToolResult } from './tool-result.ts';
 import { interpreterToolResultBytes } from '../models/context-budget.ts';
@@ -56,7 +57,16 @@ export class ConversationInterpreter extends EventEmitter {
     const model = this.models.state().configuration.selected;
     return conversationUsage(model, await this.contextLimits(model), await this.persistence.interpretation('contextRequest'));
   }
-  async progress() { return this.activity.read(id => this.models.attempt(id)); }
+  async progress() {
+    const current = await this.activity.read(id => this.models.attempt(id)), state = this.models.state();
+    if (state.configured) return current;
+    const message = state.catalog.find(model => model.id === state.configuration.selected)?.error ??
+      (state.configuration.selected.startsWith('codex/') ? state.codex?.error : undefined);
+    if (!message) return current;
+    const job = await this.persistence.interpretation('next');
+    return job ? [{ commandId: job.commandId, model: state.configuration.selected, attemptNumber: job.attemptNumber,
+      phase: 'waiting' as const, startedAt: job.receivedAt, updatedAt: job.receivedAt, failure: { code: 'model_unavailable', message } }] : current;
+  }
   async stop(commandId: string) {
     const handling = await this.persistence.interpretation('stop', commandId);
     if (handling.stopped) this.control.stop(commandId);
@@ -121,7 +131,8 @@ export class ConversationInterpreter extends EventEmitter {
       if (restartedInference(result) || result.status === 'failed' && retryableFailure(result.failure)) {
         const failures = (job.request!.connectionFailures ?? 0) + 1;
         await this.repeat(job, undefined, undefined, modelRetryDelay(result.failure, this.retryDelay(failures)),
-          result.failure?.code === 'rate_limited' ? 'rate_limited' : 'connection'); return;
+          result.failure?.code === 'rate_limited' || codexQuotaExhausted(result) ? 'rate_limited' : 'connection', [],
+          result.error && result.failure ? { code: result.failure.code, message: result.error } : undefined); return;
       }
       if (result.status !== 'complete' || !result.tools?.length || !result.continuation) {
         if ((result.status === 'complete' && !result.tools?.length || result.status === 'failed' && result.failure?.code === 'codex_response') && job.request!.toolChoice === 'required') {
@@ -169,6 +180,10 @@ export class ConversationInterpreter extends EventEmitter {
     } catch (error) {
       if (this.control.signal.aborted) throw error;
       if (this.suspended) return; // The durable request remains available for recovery.
+      if (error instanceof ModelError && error.code === 'codex_usageLimitExceeded') {
+        await this.repeat(job, undefined, undefined, modelRetryDelay({ code: error.code, retryable: true, retryAfterMs: error.retryAfterMs }, this.retryDelay((job.request!.connectionFailures ?? 0) + 1)), 'rate_limited', [], { code: error.code, message: error.message });
+        return;
+      }
       if (error instanceof Error && ['conflict', 'context_stale'].includes(error.message)) {
         if (await this.persistence.interpretation('rebase', job.commandId, job.attemptId!)) {
           this.emit('change');
@@ -208,7 +223,7 @@ export class ConversationInterpreter extends EventEmitter {
     return true;
   }
   private async repeat(job: InterpretationJob, prompt?: string, diagnostic?: unknown, wait?: number,
-    retryReason?: import('../../../../packages/protocol/src/conversation-progress.ts').ConversationProgress['retryReason'], feedback: ChatMessage[] = []) {
+    retryReason?: import('../../../../packages/protocol/src/conversation-progress.ts').ConversationProgress['retryReason'], feedback: ChatMessage[] = [], providerFailure?: { code: string; message: string }) {
     this.activity.stage(job, prompt ? 'correcting' : 'retrying');
     const selected = this.models.state().configuration.selected;
     const repairs = selected === job.request!.model ? job.request!.semanticRepairs ?? 0 : 0;
@@ -218,6 +233,7 @@ export class ConversationInterpreter extends EventEmitter {
       model: selected, semanticRepairs: prompt ? repairs + 1 : repairs,
       connectionFailures: prompt || selected !== job.request!.model ? 0 : (job.request!.connectionFailures ?? 0) + 1,
       retryReason: prompt ? prompt === missingTool ? 'missing_tool' : 'correction' : retryReason,
+      providerFailure,
       messages: [...messages, ...feedback, ...(prompt ? [{ role: 'system' as const, content: prompt }] : []),
         ...(diagnostic === undefined ? [] : [{ role: 'user' as const, content: JSON.stringify({ toolValidationFailure: diagnostic }) }])] },
       wait ? new Date(Date.now() + wait).toISOString() : undefined);

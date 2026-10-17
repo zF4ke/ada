@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 /** Exercise the real desktop bridge, paging and live events in the native fixture. */
-export async function verifyConversationControls(page, { conversation, eventClients, directory, setProgress }) {
+export async function verifyConversationControls(page, { conversation, eventClients, directory, setProgress, resize }) {
   const pin = page.getByRole('button', { name: 'Keep Ada on top' });
   if (await pin.count()) await pin.click();
   const source = conversation.messages[0];
@@ -40,6 +40,34 @@ export async function verifyConversationControls(page, { conversation, eventClie
   assert.match(await page.locator('.thinking-row .reply-elapsed').first().textContent(), /^in \d+s$/);
   await page.screenshot({ path: `${directory}/reply-retry-reason.png` });
   assert.equal(await page.locator('.reply-thinking').count(), 1, 'The latest provider thinking remains inspectable while retrying');
+  const quotaError = 'Your Codex allowance is currently exhausted.';
+  setProgress({ phase: 'retrying', retryAt: new Date(Date.now() + 43000).toISOString(), retryReason: 'rate_limited', failure: { code: 'codex_usageLimitExceeded', message: quotaError } });
+  await page.locator('.reply-provider-error').getByText(quotaError, { exact: true }).waitFor();
+  assert.equal(await page.locator('.reply-provider-error').getAttribute('role'), 'alert');
+  const task = { id: source.commandId, sourceCommandId: source.commandId, parentId: null, goal: 'Complete the retained fixture task.', model: 'fixture', intent: 'run', status: 'waiting', revision: 1,
+    continuation: { providerFailure: { code: 'codex_usageLimitExceeded', message: 'Your Codex allowance is exhausted. Ada will retry automatically.' } }, generation: null,
+    waitReason: 'Your Codex allowance is exhausted. Ada will retry automatically.', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), purpose: 'owner', dependencies: [] };
+  conversation.tasks = [task];
+  const publishTask = () => { for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'task.changed', sequence: ++conversation.sequence, task })}\n\n`); };
+  publishTask();
+  await page.locator('.task-provider-error').getByText(task.waitReason, { exact: true }).waitFor();
+  const noticeTypography = [];
+  for (const width of [460, 760]) {
+    await resize(width);
+    await page.locator('.reply-provider-error').scrollIntoViewIfNeeded();
+    noticeTypography.push(await page.locator('.reply-provider-error').evaluate(element => {
+      const style = getComputedStyle(element), neighbor = getComputedStyle(document.querySelector('.reply-elapsed'));
+      return { font: style.fontFamily, size: style.fontSize, neighborFont: neighbor.fontFamily, neighborSize: neighbor.fontSize, overflow: document.documentElement.scrollWidth > innerWidth };
+    }));
+    await page.screenshot({ path: `${directory}/provider-error-${width}.png` });
+  }
+  for (const style of noticeTypography) { assert.equal(style.font, style.neighborFont); assert.equal(style.size, style.neighborSize); assert.equal(style.overflow, false); }
+  task.status = 'ready'; task.revision++; task.continuation = null; task.waitReason = null; publishTask();
+  await page.locator('.task-provider-error').waitFor({ state: 'detached' });
+  await resize(460);
+  setProgress({ phase: 'waiting', failure: { code: 'model_unavailable', message: quotaError } });
+  await page.getByText('Provider unavailable', { exact: true }).waitFor();
+  await page.locator('.reply-provider-error').getByText(quotaError, { exact: true }).waitFor();
   publish({ status: 'handled' });
   await page.locator('.thinking-row').first().waitFor({ state: 'detached' });
   setProgress({ phase: 'waiting' });

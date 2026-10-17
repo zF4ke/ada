@@ -31,7 +31,7 @@ import { toolkitToolNames } from '../toolkit/tools.ts';
 import { contextHistoryForModel, knowledgeForModel, knowledgeToolResultForModel } from '../knowledge/presentation.ts';
 import { taskKnowledgePolicy } from './knowledge-preview.ts';
 import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
-import { retryableFailure, modelRetryDelay, unclassifiedConnectionFailure, restartedInference, connectionRetryDelay, modelRetryPolicy } from '../models/retry.ts';
+import { retryableFailure, modelRetryDelay, unclassifiedConnectionFailure, restartedInference, connectionRetryDelay, modelRetryPolicy, codexQuotaExhausted } from '../models/retry.ts';
 import { waitForModelAttempt } from '../models/wait.ts';
 import { rejectedToolFeedback } from '../models/tool-feedback.ts';
 import { CompletionEvidenceError, validateCompletionEvidence } from './completion-evidence.ts';
@@ -68,13 +68,14 @@ type Continuation = {
   coordinationCursor?: number;
   coordinationLoaded?: boolean;
   wakeAt?: string;
+  providerFailure?: { code: string; message: string };
 };
 type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state' | 'contextWindow' | 'contextLimits' | 'settle' | 'releaseSession'>>;
 
 export function retryableModelResult(result: ModelAttempt) {
   if (result.status === 'complete') return !result.tools?.length;
   if (restartedInference(result)) return true;
-  return result.status === 'failed' && (unclassifiedConnectionFailure(result) || retryableFailure(result.failure) || Boolean(result.failure?.toolFailure) ||
+  return result.status === 'failed' && (codexQuotaExhausted(result) || unclassifiedConnectionFailure(result) || retryableFailure(result.failure) || Boolean(result.failure?.toolFailure) ||
     ['codex_response', 'connection_lost', 'incomplete_stream', 'codex_disconnected', 'invalid_tool', 'invalid_stream'].includes(result.failure?.code ?? ''));
 }
 
@@ -427,7 +428,7 @@ export class WorkCoordinator extends EventEmitter {
     if (!saved || saved.blocked && saved.stage === 'model') {
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages: saved?.messages ?? [], ...(task.purpose === 'memory-review' && configuration ? { reviewRoute: reviewRouteBinding(configuration.selected, configuration.local) } : {}) }); return;
     }
-    const state = { ...saved, resources: undefined, children: undefined, joinChildren: undefined, ownerInput: undefined, browserOwner: undefined, wakeAt: undefined };
+    const state = { ...saved, resources: undefined, children: undefined, joinChildren: undefined, ownerInput: undefined, browserOwner: undefined, wakeAt: undefined, providerFailure: undefined };
     if (state.directToolkit) { await this.directToolkitStep(task, claim, state, signal); return; }
     if (state.stage === 'model') {
       await this.cleanClaimChanges(task, claim, signal);
@@ -549,6 +550,11 @@ export class WorkCoordinator extends EventEmitter {
       if (attempt.outcome === 'failed') {
         if (await checkReviewBudget()) return;
         const eligibleAt = result && semanticModelCorrection(result) ? Date.parse(attempt.endedAt ?? result.endedAt ?? attempt.admittedAt) + modelRetryDelay(result.failure, 0) : Date.parse(attempt.retryAt!);
+        if (result && codexQuotaExhausted(result) && Date.now() < eligibleAt) {
+          const message = 'Your Codex allowance is exhausted. Ada will retry automatically.';
+          await this.advance(claim, 'waiting', { ...state, blocked: false, wakeAt: new Date(eligibleAt).toISOString(), providerFailure: { code: result.failure!.code, message } }, message);
+          return;
+        }
         while (!this.suspended && Date.now() < eligibleAt) await delay(Math.min(250, eligibleAt - Date.now()), undefined, { signal });
         // A failed, released inference is a safe boundary. Keep its deadline and work;
         // maintenance must not wait for an unbounded retry chain or pause the task.
@@ -604,9 +610,10 @@ export class WorkCoordinator extends EventEmitter {
       }
     }
     if (attempt.outcome !== 'succeeded' || !result?.continuation) {
-      await this.advance(claim, 'waiting', { ...state, blocked: true }, result?.status === 'limited'
+      const message = result?.status === 'limited'
         ? 'The model reached its output token limit before completing a tool call. Check its output limit and generation settings, then continue this work.'
-        : result?.error ?? 'The model did not produce a complete continuation.'); return;
+        : result?.error ?? 'The model did not produce a complete continuation.';
+      await this.advance(claim, 'waiting', { ...state, blocked: true, providerFailure: { code: result?.failure?.code ?? 'model_incomplete', message } }, message); return;
     }
     const proposals = result.tools ?? [];
     if (!proposals.length) {

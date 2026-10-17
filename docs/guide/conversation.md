@@ -24,6 +24,8 @@ The saved checkmark follows a server receipt. A reply can still be waiting for i
 
 Active replies show their stage and elapsed time, with Stop nearby. Expand supplied thinking when available. A retry should show its actual cause and countdown rather than leave you guessing.
 
+Provider failures appear beside the affected message. Exhausted credits or an unavailable connection remain visible even when no model attempt can start. A task waiting on its model also shows the error in the conversation. Codex allowance waits retry automatically after a retained deadline, including after restart. Authentication failures need you to fix the connection before retrying. The saved receipt means your input was retained; it does not mean processing succeeded.
+
 Task completion should return to your question with an answer based on the findings. If an original requirement remains unfinished, Ada can continue linked work while preserving the completed result.
 
 For comparisons or simple calculations, a reply can include native sliders, choices, charts and tables. Controls update the local view; a named submit action sends selected values as a new message. See [Interactive replies](interactive-replies.md).

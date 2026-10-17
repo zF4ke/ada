@@ -28,6 +28,15 @@ test('conversation stages show model progress and retrieval without exposing pri
   assert.deepEqual(await progress.read(async () => attempt()), []);
 });
 
+test('retry progress exposes the retained provider failure only while waiting to retry', async () => {
+  const progress = new InterpretationProgress(), current = job(), failure = { code: 'codex_usageLimitExceeded', message: 'Your Codex allowance is currently exhausted.' };
+  Object.assign(current.request!, { providerFailure: failure, retryReason: 'rate_limited' });
+  progress.stage(current, 'retrying');
+  assert.deepEqual((await progress.read(async () => undefined))[0]?.failure, failure);
+  progress.stage(current, 'waiting');
+  assert.equal((await progress.read(async () => undefined))[0]?.failure, undefined, 'An active new request must not retain the old error.');
+});
+
 test('awaiting owned inference reads committed model state once instead of polling storage', async () => {
   let reads = 0;
   const initial = attempt(), final = { ...initial, status: 'complete' as const };

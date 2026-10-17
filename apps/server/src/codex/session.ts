@@ -3,7 +3,7 @@ import { discoverCodex, requestedCodexModel } from './discovery.ts';
 import type { CodexEffort, ToolFailure } from '../../../../packages/protocol/src/models.ts';
 import type { ToolSchema } from '../models/request.ts';
 import Ajv from 'ajv';
-import { codexErrorCode } from './errors.ts';
+import { codexErrorCode, codexTurnError } from './errors.ts';
 import type { ModelProgressReport } from '../models/progress-stream.ts';
 import { CodexObservedResult } from './tool-result.ts';
 export type CodexInput = { type: 'text'; text: string } | { type: 'image'; url: string; detail?: 'auto' | 'low' | 'high' } | { type: 'localImage'; path: string; detail?: 'auto' | 'low' | 'high' };
@@ -112,7 +112,8 @@ export class CodexSession {
   private async open(cwd: string, instructions: string, tools: ToolSchema[], handler: ToolHandler, resumeId?: string, ephemeral = false, nativeResults = false) {
     if (this.threadId) throw new Error('This Codex session already has a thread.');
     const discovery = await discoverCodex(this.client, this.model);
-    if (discovery.account !== 'chatgpt' || !discovery.listed || discovery.quota.ordinaryUsageAllowed === false) throw new Error('The requested Codex subscription route is unavailable.');
+    if (discovery.account === 'chatgpt' && discovery.quota.ordinaryUsageAllowed === false) throw codexTurnError('usageLimitExceeded');
+    if (discovery.account !== 'chatgpt' || !discovery.listed) throw new Error('The requested Codex subscription route is unavailable.');
     const effective = record(await this.client.request('config/read', { includeLayers: false }));
     const config = record(effective.config);
     const servers = config.mcp_servers && typeof config.mcp_servers === 'object' ? Object.keys(record(config.mcp_servers)) : [];

@@ -358,7 +358,8 @@ try {
   } else if (process.argv.includes('--conversation-controls')) {
     await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(460, 620));
     await waitForStableViewport(page);
-    await verifyConversationControls(page, { conversation, eventClients, directory: 'tmp/desktop', setProgress: progress => { conversationProgressOverride = progress; } });
+    await verifyConversationControls(page, { conversation, eventClients, directory: 'tmp/desktop', setProgress: progress => { conversationProgressOverride = progress; },
+      resize: async width => { await desktop.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(width, 620), width); await waitForStableViewport(page); } });
     await audit(page, 'conversation-controls');
     assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), [], 'Accessibility violations; see tmp/desktop/accessibility.json');
     console.log('Native conversation Stop, context, dismissed history and flat retry passed.');
