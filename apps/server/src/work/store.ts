@@ -329,7 +329,7 @@ export class WorkStore {
     for (const peer of peers) {
       const task = this.requireTask(peer.taskId);
       if (task.parentId || task.purpose !== 'owner' || task.intent !== 'run' || terminal(task) ||
-        this.db.prepare('SELECT 1 FROM erased_task WHERE task_id=?').get(task.id)) conflict('The coordination target is not active owner root work.');
+        this.db.prepare('SELECT 1 FROM erased_task WHERE task_id=?').get(task.id)) invalid('Coordination requires active owner root work. Omit completed, failed, stopped, paused, child or erased tasks from coordinateWith. Inspect their retained evidence separately; do not resume them to establish a link.');
       if (peer.revision > task.revision) conflict('The coordination target revision was not observed.');
       this.rebaseProgress(task.id, peer.revision);
     }

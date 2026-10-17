@@ -50,6 +50,8 @@ After 1.0, incompatible public behavior or data contracts require a major releas
 
 Exact source-quotation resolution, preserving screen observations across internal resource waits and Codex quota recovery are **0.11.8** fixes. They retain the existing evidence and native-input checks without a storage migration.
 
+Actionable repair feedback for inactive task-coordination links is a **0.11.9** fix. It preserves the existing eligibility guard and uses the bounded semantic-repair path instead of repeatedly treating an invalid link as a revision race.
+
 1. Choose the version from the final scope. Update `package.json` and the lockfile together.
 2. Complete the relevant tests and rendered checks. Record concrete limits.
 3. Commit the source before packaging. The package records its commit and source hash.
