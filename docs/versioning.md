@@ -30,6 +30,8 @@ Persistent computer-use feedback and a labeled pointer target are **0.11.2**, re
 
 Matching the indicator to the app's actual font fallback and centering the original logo by its stroked bounds are **0.11.4** corrections to that appearance.
 
+A smaller 14px indicator mark and semibold status text are **0.11.5** refinements to its visual balance.
+
 During 0.x, a minor release may change an unstable contract. Explain the change and provide a migration or recovery path. Preserve retained data and explicit Stop or deletion state.
 
 ## When 1.0 is justified

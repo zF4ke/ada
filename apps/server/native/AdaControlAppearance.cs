@@ -17,7 +17,12 @@ internal static class AdaControlAppearance
             try { using (var family = new FontFamily(name)) return family.Name; } catch (ArgumentException) { }
         return FontFamily.GenericSansSerif.Name;
     }
-    public static Font StatusFont(float scale) { return new Font(Typeface, 13 * scale, FontStyle.Regular, GraphicsUnit.Pixel); }
+    public static Font StatusFont(float scale)
+    {
+        // Segoe's semibold face matches the renderer's 600-weight labels.
+        try { using (var family = new FontFamily(Typeface + " Semibold")) return new Font(family, 13 * scale, FontStyle.Regular, GraphicsUnit.Pixel); }
+        catch (ArgumentException) { return new Font(Typeface, 13 * scale, FontStyle.Bold, GraphicsUnit.Pixel); }
+    }
     public static string Label(string phase) { return phase == "acting" ? "Controlling" : phase == "waiting" ? "Waiting" : phase == "viewing" ? "Viewing" : "Thinking"; }
     public static Rectangle BadgeBounds(Size size, float scale, string phase)
     {
@@ -65,10 +70,10 @@ internal static class AdaControlAppearance
             var text = highContrast ? SystemColors.WindowText : waiting ? Color.FromArgb(172, 190, 185) : Color.FromArgb(219, 239, 232);
             using (var font = StatusFont(scale)) using (var brush = new SolidBrush(text)) using (var format = new StringFormat(StringFormat.GenericTypographic)) {
                 float textWidth = g.MeasureString(Label(phase), font, PointF.Empty, format).Width;
-                float groupLeft = badge.X + (badge.Width - textWidth - 28 * scale) / 2;
-                DrawMark(g, new RectangleF(groupLeft, badge.Y + (badge.Height - 20 * scale) / 2, 20 * scale, 20 * scale), accent, waiting ? 160 : 255);
+                float groupLeft = badge.X + (badge.Width - textWidth - 22 * scale) / 2;
+                DrawMark(g, new RectangleF(groupLeft, badge.Y + (badge.Height - 14 * scale) / 2, 14 * scale, 14 * scale), accent, waiting ? 160 : 255);
                 format.LineAlignment = StringAlignment.Center; format.FormatFlags |= StringFormatFlags.NoWrap;
-                g.DrawString(Label(phase), font, brush, new RectangleF(groupLeft + 28 * scale, badge.Y, textWidth + scale, badge.Height), format);
+                g.DrawString(Label(phase), font, brush, new RectangleF(groupLeft + 22 * scale, badge.Y, textWidth + scale, badge.Height), format);
             }
             if (target.HasValue) DrawTarget(g, target.Value, scale, accent, effects && !highContrast);
         }
