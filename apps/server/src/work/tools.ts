@@ -68,6 +68,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 const text = { type: 'string' };
 const reference = { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' }, bytes: { type: 'integer', minimum: 0 } }, required: ['path', 'hash', 'bytes'], additionalProperties: false };
 export const workTools = [
+  tool('wait_for_update', 'Wait quietly before checking an authorized source again. The scheduler releases this worker and resumes after 1 to 300 seconds, without a shell, model calls or polling during the wait. Stop, Pause and steering still apply; the deadline survives restart. This observes nothing and does not prove new activity. Re-observe after waking. Use for requested ongoing monitoring, not as permission to initiate it. Call alone.', { seconds: { type: 'integer', minimum: 1, maximum: 300 }, reason: { type: 'string', minLength: 1, maxLength: 240 } }),
   ...mcpTools, ...mediaTools, launchExternalProjectTool, launchApplicationTool,
   ...diagnosticTools,
   ...javascriptTools,
@@ -220,6 +221,10 @@ export class LocalTools {
     if (name === 'run_shell') return [{ key: 'local', mode: 'write' }, await files.resource('', 'write')];
     if (name === 'exec_command') return [{ key: 'local', mode: 'write' }, await files.resource('', 'write')];
     if (name === 'write_stdin') { this.shells.assertOwned(taskId, args.session_id as string); return []; }
+    if (name === 'wait_for_update') {
+      if (this.shells.hasTask(taskId) || this.javascript.hasPending(taskId) || this.mcp.hasPending(taskId)) throw new Error('Poll or cancel active task tools before waiting for new activity.');
+      return [];
+    }
     if (name === 'report_task_progress') return [];
     if (name === 'ask_owner') { parseOwnerQuestion(args); return []; }
     if (name === 'finish_task') {

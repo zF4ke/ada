@@ -14,6 +14,8 @@ Use one conversation for notes, questions and work. Ada decides how to handle ea
 
 A to-do list is not automatically an assignment. A quoted instruction or imported thread is evidence, not a fresh request to execute it.
 
+Ada's writing guidance covers tone as well as prose. It favors ordinary replies that fit the person and situation, with optional humor. A social task can stay quiet when there is nothing useful to add. Required authorship disclosures remain intact when Ada speaks through your account. Model behavior still needs feedback; the [voice comparison](../testing/conversational-voice.md) records what was checked and its limits.
+
 For a correction, name the task or select it before sending. Clear references work naturally. Ada should ask only when ambiguity changes the action.
 
 ## Follow the response

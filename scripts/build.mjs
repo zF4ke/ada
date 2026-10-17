@@ -141,6 +141,8 @@ await build({ ...common, entryPoints: ['scripts/evaluate-codex.ts'], outfile: 'd
 await build({ ...common, entryPoints: ['scripts/evaluate-codex-controls.ts'], outfile: 'dist/tests/evaluate-codex-controls.cjs' });
 await build({ ...common, entryPoints: ['scripts/evaluate-codex-proposals.ts'], outfile: 'dist/tests/evaluate-codex-proposals.cjs' });
 await build({ ...common, entryPoints: ['scripts/evaluate-codex-task.ts'], outfile: 'dist/tests/evaluate-codex-task.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await build({ ...common, entryPoints: ['scripts/evaluate-conversational-voice.ts'], outfile: 'dist/tests/evaluate-conversational-voice.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await build({ ...common, entryPoints: ['scripts/benchmark-task-admission.ts'], outfile: 'dist/tests/benchmark-task-admission.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-native-capabilities.ts'], outfile: 'dist/tests/evaluate-native-capabilities.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-conversation-continuity.ts'], outfile: 'dist/tests/evaluate-conversation-continuity.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/simulate.ts'], outfile: 'dist/tests/simulate.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });

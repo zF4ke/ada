@@ -44,4 +44,6 @@ Image generation, editing, transcription and speech have a shared API integratio
 
 Model answer quality and repeated task-completion performance need representative runs. Keep measuring them rather than treating a larger tool catalog as proof of intelligence.
 
+Monitoring waits have coordinator checks for restart, concurrent work and Stop/Pause. The [interaction investigation](../research/computer-use-efficiency-2026-10-17.md) separates older-build traces from current-source fixes and records a read-only database benchmark. The [voice comparison](../testing/conversational-voice.md) contains eight synthetic cases per variant. Both variants were restrained there; this small sample does not establish natural long conversations or owner preference.
+
 Markdown code blocks use a monospace font without syntax highlighting. Raw HTML and remote images are disabled. Relative file links resolve only to unambiguous delivered task files, and every opened file still passes the recorded hash and byte checks.

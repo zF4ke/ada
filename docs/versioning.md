@@ -24,6 +24,8 @@ Avoiding repeated permission propagation at startup is **0.10.1**, a patch to th
 
 Read-only Discord access with selected message capture and encrypted whole-home moves are **0.11.0**, added connection and migration workflows. The release also adds resumable text-index catch-up and separates verified running-source inspection from a development checkout. Storage schema 22 adds only the text sweep cursor and has a tested reverse migration.
 
+Scheduler waits, narrower long-task checks and contextual voice guidance are **0.11.1**, tuning existing monitoring and conversation behavior. Timed waits retain their deadline in task continuations without a schema change. The voice comparison is a small sample, not owner acceptance.
+
 During 0.x, a minor release may change an unstable contract. Explain the change and provide a migration or recovery path. Preserve retained data and explicit Stop or deletion state.
 
 ## When 1.0 is justified

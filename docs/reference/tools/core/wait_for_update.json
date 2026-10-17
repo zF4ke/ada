@@ -1,0 +1,27 @@
+{
+  "type": "function",
+  "function": {
+    "name": "wait_for_update",
+    "description": "Wait quietly before checking an authorized source again. The scheduler releases this worker and resumes after 1 to 300 seconds, without a shell, model calls or polling during the wait. Stop, Pause and steering still apply; the deadline survives restart. This observes nothing and does not prove new activity. Re-observe after waking. Use for requested ongoing monitoring, not as permission to initiate it. Call alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        }
+      },
+      "required": [
+        "seconds",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

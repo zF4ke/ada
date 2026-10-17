@@ -50,3 +50,23 @@ test('scheduler reads lifecycle and valid waiting flags without hydrating retain
     db.close(); store.close(); await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('ordinary task advancement does not hydrate settled operation history', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada scheduler history '));
+  const store = new ConversationStore(join(directory, 'ada.sqlite'));
+  try {
+    const taskId = randomUUID();
+    store.work.apply({ kind: 'start', commandId: randomUUID(), taskId, goal: 'Keep monitoring efficiently.', model: 'fixture' });
+    const claim = store.work.claim([])!;
+    store.work.attempts = () => { throw new Error('Settled requests and results must not be hydrated to advance a task'); };
+    const { attempt } = store.work.admit(claim, { id: randomUUID(), effectKey: randomUUID(), adapter: 'fixture', request: { text: 'x'.repeat(100_000) }, resources: [] }, randomUUID());
+    assert.throws(() => store.work.advance(claim, 'ready', null, null), /Resolve all operations/);
+    assert.equal(store.work.hasActiveOperations(taskId), true);
+    store.work.observe({ id: randomUUID(), attemptId: attempt.id, outcome: 'succeeded', released: true, result: { done: true } });
+    assert.equal(store.work.hasActiveOperations(taskId), false);
+    assert.deepEqual(store.work.liveTaskEffects(taskId), []);
+    assert.equal(store.work.wakeTimed(randomUUID(), 1), false, 'A removed timer target must not fault the scheduler');
+    const task = store.work.advance(claim, 'waiting', { version: 1, step: randomUUID(), stage: 'model', messages: [] }, 'Fixture waiting.');
+    assert.equal(task.status, 'waiting');
+  } finally { store.close(); await rm(directory, { recursive: true, force: true }); }
+});

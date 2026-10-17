@@ -30,6 +30,8 @@ History and Archive keep their toolbar positions. Archive stays visible but disa
 
 Completed does not mean you approved the work. Check the delivered result and give feedback when something is wrong.
 
+Requested ongoing monitoring can wait quietly between checks. Ada saves a short deadline and frees its worker instead of starting a shell just to sleep. The deadline survives a server restart. Stop and Pause still apply. Waking means it is time to check again, not that new activity occurred.
+
 ## Change direction
 
 - **Steer** changes the goal while retaining unchanged requirements.

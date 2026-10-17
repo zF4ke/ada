@@ -237,6 +237,19 @@ export class WorkStore {
       tasks: (this.db.prepare(`SELECT task_id AS id FROM task ${includeReviews ? '' : "WHERE purpose='owner'"} ORDER BY created_at DESC,task_id DESC`).all() as { id: string }[]).map(row => this.requireTask(row.id)),
     }))();
   }
+  timedWaits() {
+    return this.db.prepare(`SELECT task_id AS id,revision,json_extract(continuation,'$.wakeAt') AS wakeAt FROM task
+      WHERE intent='run' AND status='waiting' AND json_extract(continuation,'$.version')=1
+      AND json_extract(continuation,'$.stage')='model' AND json_type(continuation,'$.step')='text'
+      AND json_type(continuation,'$.messages')='array' AND json_type(continuation,'$.wakeAt')='text'`).all() as { id: string; revision: number; wakeAt: string }[];
+  }
+  wakeTimed(taskId: string, revision: number) {
+    return this.db.transaction(() => {
+      const task = this.task(taskId), state = task?.continuation as { wakeAt?: string } | null | undefined;
+      if (!state?.wakeAt || !Number.isFinite(Date.parse(state.wakeAt)) || Date.parse(state.wakeAt) > Date.now()) return false;
+      return this.wake(taskId, revision);
+    })();
+  }
   /** Scheduling needs lifecycle fields, not retained model messages or timer history. */
   schedulingTasks() {
     const rows = this.db.prepare(`SELECT task_id AS id,parent_task_id AS parentId,intent,status,revision,
@@ -441,6 +454,12 @@ export class WorkStore {
   attempts(taskId: string): WorkAttempt[] {
     return (this.db.prepare('SELECT a.attempt_id AS id FROM operation_attempt a JOIN operation o USING(operation_id) WHERE o.task_id=? ORDER BY a.admitted_at,a.attempt_number').all(taskId) as { id: string }[]).map(row => this.attempt(row.id)!);
   }
+  /** Admission needs live process leases, not completed model transcripts. */
+  liveTaskEffects(taskId: string): WorkAttempt[] {
+    return (this.db.prepare(`SELECT a.attempt_id AS id FROM operation_attempt a JOIN operation o USING(operation_id)
+      WHERE o.task_id=? AND ${liveProcessEffectSql}`).all(taskId) as { id: string }[]).map(row => this.attempt(row.id)!);
+  }
+  hasActiveOperations(taskId: string) { return this.hasUnreleased(taskId); }
   /** Startup reconciles uncertain effects without reading successful model histories. */
   unsettledAttempts(adapters?: string[], unreleasedOnly = false): WorkAttempt[] {
     return (this.db.prepare(`SELECT a.attempt_id AS id FROM operation_attempt a JOIN operation o USING(operation_id)
@@ -634,7 +653,8 @@ export class WorkStore {
     if (!['ready', 'completed', 'failed', 'waiting'].includes(status)) invalid('Invalid task continuation.');
     return this.db.transaction(() => {
       const task = this.current(claim);
-      if (this.hasUnreleased(task.id, status === 'ready' || status === 'waiting') || this.attempts(task.id).some(attempt => attempt.taskRevision === task.revision && ['pending', 'uncertain'].includes(attempt.outcome))) conflict('Resolve all operations before advancing the task.');
+      if (this.hasUnreleased(task.id, status === 'ready' || status === 'waiting') || this.db.prepare(`SELECT 1 FROM operation_attempt a
+        JOIN operation o USING(operation_id) WHERE o.task_id=? AND o.task_revision=? AND a.outcome IN ('pending','uncertain') LIMIT 1`).get(task.id, task.revision)) conflict('Resolve all operations before advancing the task.');
       if (status === 'completed' && this.db.prepare("SELECT 1 FROM task WHERE parent_task_id=? AND status<>'completed' LIMIT 1").get(task.id)) conflict('Resolve owned child work before completing its parent.');
       if (['completed', 'failed'].includes(status) && hasPendingCompletionInput(this.db, task)) {
         return this.change(task, 'task.advanced', { status: 'ready', continuation: deferredCompletion(continuation), generation: null,

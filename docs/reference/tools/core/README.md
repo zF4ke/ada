@@ -31,6 +31,7 @@ Open a schema for its full description and exact input contract.
 | [`run_shell`](run_shell.json) | Run Windows PowerShell 5.1 in this task workspace, initially with ErrorActionPreference Stop. |
 | [`search_knowledge`](search_knowledge.json) | Request another knowledge offer for this task, preserving current selections as direct references. |
 | [`select_knowledge`](select_knowledge.json) | Commit selection for the current knowledge offer. |
+| [`wait_for_update`](wait_for_update.json) | Wait quietly before checking an authorized source again. |
 | [`web_search`](web_search.json) | Search the web using the owner-configured Serper account. |
 | [`write_file`](write_file.json) | Write a UTF-8 destination file and read it back to verify its bytes. |
 | [`write_stdin`](write_stdin.json) | Poll an owned shell session with empty chars, send UTF-8 stdin, or cancel its process tree with cancel true. |
