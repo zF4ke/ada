@@ -121,9 +121,9 @@ Observation is passive by default. It leaves your foreground app and pointer alo
 
 Native input covers typing, scrolling, shortcuts, movement, dragging and mouse clicks. Each action checks and consumes its observation, then releases held input.
 
-An aqua border stays visible between interactive actions. Ada thinking marks the next-step decision; Ada controlling marks input. A labeled pointer and ring briefly identify a requested pointer target without moving your mouse to draw the feedback. Keyboard actions do not invent a pointer location.
+An aqua border stays visible between actions. A pill with Ada's mark shows Thinking or Controlling. A labeled pointer marks the requested target without moving your mouse to draw itself. Keyboard actions do not invent a pointer location.
 
-Ada waiting removes the active border. Stop, Pause, completion and server shutdown clear the feedback. Passive screenshots do not start it. A marker identifies a requested target, not a successful result. Private desktop fixtures check lifetime, rendering, focus and cleanup; live capture exclusion and physical mixed-DPI behavior remain separate checks.
+Waiting removes the active border. Stop, Pause, completion and server shutdown clear the feedback. Passive screenshots do not start it. A marker identifies a requested target, not a successful result. Private desktop fixtures check lifetime, rendering, focus and cleanup; live capture exclusion and physical mixed-DPI behavior remain separate checks.
 \ask{Find the document window, capture it and inspect the layout. Make the requested change, then observe it again to verify the effect.}
 \sub{When Windows refuses}
 Windows may refuse focus, protected input or capture. Ada must report that specific failure. Accepted input is not proof that the intended button or field changed. Mixed-monitor scaling, protected desktops and every external application's behavior are not comprehensively qualified.

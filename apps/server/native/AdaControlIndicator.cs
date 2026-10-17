@@ -12,12 +12,21 @@ internal sealed class AdaControlIndicator : IDisposable
     public class Command { public string id, phase; public AdaScreen.Rect bounds; public Marker point; }
     sealed class Border : Form
     {
-        static readonly Color Accent = Color.FromArgb(182, 224, 218);
         string phase;
         Point? point;
         readonly System.Windows.Forms.Timer markerExpiry = new System.Windows.Forms.Timer { Interval = 900 };
         Rectangle badge;
         float scale = 1;
+        [StructLayout(LayoutKind.Sequential)] struct Position { public int x, y; }
+        [StructLayout(LayoutKind.Sequential)] struct PixelSize { public int width, height; }
+        [StructLayout(LayoutKind.Sequential, Pack = 1)] struct Blend { public byte operation, flags, opacity, format; }
+        [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
+        [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr value);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr value);
+        [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(IntPtr window, IntPtr screen, ref Position destination, ref PixelSize size, IntPtr source, ref Position origin, uint key, ref Blend blend, uint flags);
         protected override bool ShowWithoutActivation { get { return true; } }
         protected override CreateParams CreateParams { get { var value = base.CreateParams; value.ExStyle |= 0x08000000 | 0x80 | 0x20 | 0x80000; return value; } }
         [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowDisplayAffinity(IntPtr window, uint affinity);
@@ -28,10 +37,10 @@ internal sealed class AdaControlIndicator : IDisposable
         {
             StartPosition = FormStartPosition.Manual; FormBorderStyle = FormBorderStyle.None;
             Text = "Ada computer use"; ShowInTaskbar = false; TopMost = true; Enabled = false;
-            BackColor = Color.Magenta; TransparencyKey = BackColor; Opacity = .99; DoubleBuffered = true;
+            DoubleBuffered = true;
             Bounds = marker == null ? Screen.FromRectangle(target).Bounds : Screen.FromPoint(new Point(marker.x, marker.y)).Bounds; phase = state;
             if (marker != null) point = new Point(marker.x, marker.y);
-            markerExpiry.Tick += (sender, args) => { markerExpiry.Stop(); point = null; UpdateRegion(); Invalidate(); };
+            markerExpiry.Tick += (sender, args) => { markerExpiry.Stop(); point = null; UpdateRegion(); Present(); };
         }
         protected override void OnHandleCreated(EventArgs e)
         {
@@ -48,42 +57,46 @@ internal sealed class AdaControlIndicator : IDisposable
             scale = Math.Max(1, GetDpiForWindow(Handle) / 96f); phase = state;
             if (marker != null) { point = new Point(marker.x, marker.y); markerExpiry.Stop(); markerExpiry.Start(); }
             if (state == "waiting") { point = null; markerExpiry.Stop(); }
-            UpdateRegion(); Refresh();
+            AccessibleName = "Ada " + AdaControlAppearance.Label(state).ToLowerInvariant();
+            UpdateRegion(); Present();
         }
         void UpdateRegion()
         {
-            int edge = Math.Max(3, (int)(6 * scale));
+            int edge = Math.Max(3, (int)(14 * scale));
             var next = new Region(); next.MakeEmpty();
             if (phase != "waiting") {
                 next.Union(new Rectangle(0, 0, Width, Height));
                 next.Exclude(new Rectangle(edge, edge, Math.Max(0, Width - edge * 2), Math.Max(0, Height - edge * 2)));
             }
-            int width = Math.Min(Width - 24, (int)(160 * scale)), height = (int)(32 * scale);
-            badge = new Rectangle(Math.Max(12, (Width - width) / 2), Math.Min(12, Math.Max(0, Height - height)), width, height);
-            next.Union(badge);
-            if (point.HasValue) { var p = LocalPoint(); next.Union(new Rectangle(p.X - (int)(18 * scale), p.Y - (int)(18 * scale), (int)(82 * scale), (int)(65 * scale))); }
+            badge = AdaControlAppearance.BadgeBounds(ClientSize, scale, phase);
+            var glow = badge; glow.Inflate((int)(12 * scale), (int)(12 * scale)); next.Union(glow);
+            if (point.HasValue) { var p = LocalPoint(); next.Union(new Rectangle(p.X - (int)(20 * scale), p.Y - (int)(20 * scale), (int)(100 * scale), (int)(80 * scale))); }
             var previous = Region; Region = next; if (previous != null) previous.Dispose();
         }
         Point LocalPoint() { return new Point(point.Value.X - Left, point.Value.Y - Top); }
-        protected override void OnPaint(PaintEventArgs e)
+        static bool EffectsEnabled()
         {
-            base.OnPaint(e); var g = e.Graphics;
-            if (phase != "waiting") for (int inset = 0; inset < (int)(6 * scale); inset++)
-                using (var pen = new Pen(Color.FromArgb(Math.Max(25, Accent.R - inset * 18), Math.Max(40, Accent.G - inset * 21), Math.Max(40, Accent.B - inset * 20))))
-                    g.DrawRectangle(pen, inset, inset, Width - inset * 2 - 1, Height - inset * 2 - 1);
-            using (var fill = new SolidBrush(Color.FromArgb(10, 10, 10))) g.FillRectangle(fill, badge);
-            using (var pen = new Pen(phase == "waiting" ? Color.FromArgb(80, 80, 80) : Accent)) g.DrawRectangle(pen, badge.X, badge.Y, badge.Width - 1, badge.Height - 1);
-            string label = phase == "acting" ? "Ada controlling" : phase == "waiting" ? "Ada waiting" : phase == "viewing" ? "Ada viewing" : "Ada thinking";
-            using (var font = new Font("Segoe UI", 13 * scale, FontStyle.Regular, GraphicsUnit.Pixel))
-                TextRenderer.DrawText(g, label, font, badge, Color.FromArgb(245, 245, 245), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            if (point.HasValue) {
-                var p = LocalPoint(); g.SmoothingMode = SmoothingMode.None;
-                using (var halo = new Pen(Accent, 2 * scale)) g.DrawEllipse(halo, p.X - 12 * scale, p.Y - 12 * scale, 24 * scale, 24 * scale);
-                var arrow = new[] { new PointF(p.X, p.Y), new PointF(p.X + 2 * scale, p.Y + 22 * scale), new PointF(p.X + 8 * scale, p.Y + 16 * scale), new PointF(p.X + 16 * scale, p.Y + 15 * scale) };
-                using (var fill = new SolidBrush(Accent)) g.FillPolygon(fill, arrow);
-                using (var outline = new Pen(Color.Black, 2 * scale)) g.DrawPolygon(outline, arrow);
-                using (var font = new Font("Segoe UI", 13 * scale, FontStyle.Regular, GraphicsUnit.Pixel))
-                    TextRenderer.DrawText(g, "Ada", font, new Point(p.X + (int)(22 * scale), p.Y + (int)(18 * scale)), Accent, Color.FromArgb(10, 10, 10));
+            try { return !Object.Equals(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", 1), 0); }
+            catch (System.Security.SecurityException) { return false; }
+        }
+        Bitmap Render() { return AdaControlAppearance.Render(ClientSize, scale, phase, point.HasValue ? (Point?)LocalPoint() : null, EffectsEnabled(), SystemInformation.HighContrast); }
+        protected override void OnPaintBackground(PaintEventArgs e) { }
+        protected override void OnPaint(PaintEventArgs e) { using (var frame = Render()) e.Graphics.DrawImageUnscaled(frame, 0, 0); }
+        public void Present()
+        {
+            using (var frame = Render()) {
+                IntPtr screen = GetDC(IntPtr.Zero), memory = CreateCompatibleDC(screen), bitmap = IntPtr.Zero, previous = IntPtr.Zero;
+                try {
+                    bitmap = frame.GetHbitmap(Color.FromArgb(0)); previous = SelectObject(memory, bitmap);
+                    var position = new Position { x = Left, y = Top }; var origin = new Position();
+                    var size = new PixelSize { width = Width, height = Height }; var blend = new Blend { opacity = 255, format = 1 };
+                    if (!UpdateLayeredWindow(Handle, screen, ref position, ref size, memory, ref origin, 0, ref blend, 2)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "The computer-use feedback could not render.");
+                } finally {
+                    if (previous != IntPtr.Zero) SelectObject(memory, previous);
+                    if (bitmap != IntPtr.Zero) DeleteObject(bitmap);
+                    if (memory != IntPtr.Zero) DeleteDC(memory);
+                    if (screen != IntPtr.Zero) ReleaseDC(IntPtr.Zero, screen);
+                }
             }
         }
         protected override void Dispose(bool disposing) { if (disposing) markerExpiry.Dispose(); base.Dispose(disposing); }
@@ -97,7 +110,7 @@ internal sealed class AdaControlIndicator : IDisposable
         thread = new Thread(() => {
             try {
                 using (var view = new Border(target, phase, point)) {
-                    border = view; view.Shown += (sender, args) => { view.Refresh(); ready.Set(); };
+                    border = view; view.Shown += (sender, args) => { view.Present(); ready.Set(); };
                     Application.Run(view);
                 }
             } catch (Exception error) { failure = error; }

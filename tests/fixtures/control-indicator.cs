@@ -10,6 +10,10 @@ internal static class AdaScreen {
  public class Observation { public Rect bounds; }
 }
 internal static class IndicatorCheck {
+ static void RenderTo(Form view,Bitmap destination) {
+  using(var frame=(Bitmap)view.GetType().GetMethod("Render",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(view,null))
+  using(var graphics=Graphics.FromImage(destination)) { graphics.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceCopy; graphics.DrawImageUnscaled(frame,0,0); }
+ }
  [StructLayout(LayoutKind.Sequential)] struct Point { public int x,y; }
  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string cls,string title);
@@ -41,31 +45,31 @@ internal static class IndicatorCheck {
    Thread.Sleep(350);
    if(!IsWindowVisible(window))throw new Exception("The glow disappeared between actions.");
    using(var corner=new Bitmap(160,100)) {
-    view.Invoke(new Action(()=>view.DrawToBitmap(corner,new Rectangle(0,0,view.Width,view.Height))));
-    for(int y=6;y<corner.Height;y++)for(int x=6;x<corner.Width;x++)corner.SetPixel(x,y,Color.Black);
+    view.Invoke(new Action(()=>RenderTo(view,corner)));
+    for(int y=14;y<corner.Height;y++)for(int x=14;x<corner.Width;x++)corner.SetPixel(x,y,Color.Black);
     corner.Save("artifacts/control-indicator-corner.png");
     var pixel=corner.GetPixel(2,2); Console.WriteLine("Border pixel "+pixel);
     if(pixel.G<=pixel.R+15 || pixel.G<40)throw new Exception("The visible border did not render aqua.");
    }
    indicator.Update(new AdaControlIndicator.Command {phase="acting",bounds=new AdaScreen.Rect {left=area.Left,top=area.Top,right=area.Right,bottom=area.Bottom},point=new AdaControlIndicator.Marker {x=area.Left+120,y=area.Top+120}});
    using(var marker=new Bitmap(320,240)) {
-    view.Invoke(new Action(()=>view.DrawToBitmap(marker,new Rectangle(0,0,view.Width,view.Height))));
-    marker.MakeTransparent(Color.Magenta); marker.Save("artifacts/control-indicator-target.png");
+    view.Invoke(new Action(()=>RenderTo(view,marker)));
+    marker.Save("artifacts/control-indicator-target.png");
     var pixel=marker.GetPixel(120,108); if(pixel.G<pixel.R+10)throw new Exception("The target halo did not render at the admitted point.");
    }
    indicator.Update(new AdaControlIndicator.Command {phase="thinking",bounds=new AdaScreen.Rect {left=area.Left,top=area.Top,right=area.Right,bottom=area.Bottom}});
    Thread.Sleep(1100);
    if(!IsWindowVisible(window))throw new Exception("The glow disappeared during model thinking.");
    using(var full=new Bitmap(view.Width,view.Height)) {
-    view.Invoke(new Action(()=>view.DrawToBitmap(full,view.ClientRectangle)));
-    full.MakeTransparent(Color.Magenta); full.Save("artifacts/control-indicator-thinking.png");
+    view.Invoke(new Action(()=>RenderTo(view,full)));
+    full.Save("artifacts/control-indicator-thinking.png");
     if(full.GetPixel(120,109).A!=0)throw new Exception("The action marker did not expire.");
    }
    indicator.Update(new AdaControlIndicator.Command {phase="waiting",bounds=new AdaScreen.Rect {left=area.Left,top=area.Top,right=area.Right,bottom=area.Bottom}});
    view.Invoke(new Action(()=> { if(view.Region.IsVisible(2,2))throw new Exception("Waiting must not claim active computer control."); }));
    using(var waiting=new Bitmap(view.Width,view.Height)) {
-    view.Invoke(new Action(()=>view.DrawToBitmap(waiting,view.ClientRectangle)));
-    waiting.MakeTransparent(Color.Magenta); waiting.Save("artifacts/control-indicator-waiting.png");
+    view.Invoke(new Action(()=>RenderTo(view,waiting)));
+    waiting.Save("artifacts/control-indicator-waiting.png");
    }
    view.Invoke(new Action(()=> {
     view.Size=new Size(640,360);
@@ -73,16 +77,28 @@ internal static class IndicatorCheck {
     view.GetType().GetField("scale",reflection).SetValue(view,1.5f);
     view.GetType().GetMethod("UpdateRegion",reflection).Invoke(view,null);
     var badge=(Rectangle)view.GetType().GetField("badge",reflection).GetValue(view);
-    using(var font=new Font("Segoe UI",19.5f,FontStyle.Regular,GraphicsUnit.Pixel)) {
-     var measured=TextRenderer.MeasureText("Ada waiting",font);
-     if(measured.Width+24>badge.Width || measured.Height>badge.Height)throw new Exception("Status typography does not fit the narrow scaled fixture.");
+    using(var font=AdaControlAppearance.StatusFont(1.5f)) using(var canvas=Graphics.FromHwnd(view.Handle)) {
+     var measured=canvas.MeasureString(AdaControlAppearance.Label("waiting"),font,PointF.Empty,StringFormat.GenericTypographic);
+     if(measured.Width+72>badge.Width || measured.Height>badge.Height)throw new Exception("Status typography does not fit the narrow scaled fixture.");
      Console.WriteLine("Native typography: "+font.Name+", "+font.Size+" physical px at 150% fixture scale; badge="+badge.Size+" text="+measured);
     }
-    using(var narrow=new Bitmap(640,360)) { view.DrawToBitmap(narrow,view.ClientRectangle); narrow.MakeTransparent(Color.Magenta); narrow.Save("artifacts/control-indicator-narrow-150.png"); }
+    using(var narrow=new Bitmap(640,360)) { RenderTo(view,narrow); narrow.Save("artifacts/control-indicator-narrow-150.png"); }
    }));
    if(GetForegroundWindow()!=before)throw new Exception("Updating feedback stole foreground focus.");
   }
   if(FindWindow(null,"Ada computer use")!=IntPtr.Zero)throw new Exception("Border did not close.");
+  using(var sheet=new Bitmap(1200,720)) using(var graphics=Graphics.FromImage(sheet)) {
+   var backgrounds=new[] {Color.FromArgb(17,20,24),Color.FromArgb(241,242,244),Color.FromArgb(73,43,129)};
+   var phases=new[] {"thinking","acting","viewing","waiting"};
+   for(int row=0;row<phases.Length;row++)for(int col=0;col<backgrounds.Length;col++) {
+    using(var fill=new SolidBrush(backgrounds[col]))graphics.FillRectangle(fill,col*400,row*180,400,180);
+    using(var frame=AdaControlAppearance.Render(new Size(400,180),1,phases[row],row==1?(System.Drawing.Point?)new System.Drawing.Point(120,110):null,true,false))
+     graphics.DrawImageUnscaled(frame,col*400,row*180);
+   }
+   sheet.Save("artifacts/control-indicator-appearance.png");
+  }
+  using(var fallback=AdaControlAppearance.Render(new Size(640,360),1,"thinking",null,false,true))fallback.Save("artifacts/control-indicator-high-contrast.png");
+  using(var waiting=AdaControlAppearance.Render(new Size(640,360),1.5f,"waiting",null,true,false))waiting.Save("artifacts/control-indicator-waiting-source.png");
   Console.WriteLine("Persistent glow, target marker, marker expiry, quiet waiting and cleanup passed without foreground changes. Rendered the real control into owned bitmaps; no desktop capture."); return 0;
  }
 }

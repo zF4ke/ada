@@ -46,9 +46,9 @@ Observation is passive by default. It leaves your foreground application and poi
 
 Native actions include typing, scrolling, shortcuts, pointer movement, dragging, mouse buttons and double-clicks. Each action checks the observed window and consumes its observation. Chords and drags release held input before returning.
 
-Interactive computer work keeps an aqua border visible between actions, with **Ada thinking** while the task decides its next step and **Ada controlling** during input. A labeled Ada pointer and ring briefly mark the requested click, movement, scroll or drag starting point. The marker does not move your mouse by itself. Keyboard actions do not invent a pointer location. This feedback leaves focus and input with the target application.
+Interactive computer work keeps an aqua border visible between actions. A compact pill with Ada's mark shows **Thinking** while the task decides its next step and **Controlling** during input. A labeled Ada pointer and ring briefly mark the requested click, movement, scroll or drag starting point. The marker does not move your mouse by itself. Keyboard actions do not invent a pointer location. This feedback leaves focus and input with the target application.
 
-When the task waits for you or a scheduled update, **Ada waiting** remains without the active border. Stop, Pause, completion and server shutdown clear the feedback. Passive screenshots and ordinary screen sharing do not start a computer-control glow. A marker identifies a requested target; it does not prove the application accepted the action or that the goal succeeded.
+When the task waits for you or a scheduled update, **Waiting** remains without the active border. Stop, Pause, completion and server shutdown clear the feedback. Passive screenshots and ordinary screen sharing do not start a computer-control glow. A marker identifies a requested target; it does not prove the application accepted the action or that the goal succeeded.
 
 Windows may refuse focus, protected input or capture. Ada must report that failure. It cannot treat accepted input as proof that the intended UI result happened. See [Verification](validation.md) for the current test limits.
 

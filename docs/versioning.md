@@ -26,6 +26,8 @@ Read-only Discord access with selected message capture and encrypted whole-home 
 
 Scheduler waits, narrower long-task checks and contextual voice guidance are **0.11.1**, tuning existing monitoring and conversation behavior. Timed waits retain their deadline in task continuations without a schema change. The voice comparison is a small sample, not owner acceptance.
 
+Persistent computer-use feedback and a labeled pointer target are **0.11.2**, repairing the indicator's lifetime between actions. The rounded status pill, variable typography and alpha-rendered glow are **0.11.3** visual refinements. Independent background input remains research, not a capability supplied by these patches.
+
 During 0.x, a minor release may change an unstable contract. Explain the change and provide a migration or recovery path. Preserve retained data and explicit Stop or deletion state.
 
 ## When 1.0 is justified
