@@ -52,6 +52,17 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
     const handling = handlingById.get(message.commandId);
     const relatedTaskIds = new Set([...(handling?.taskIds ?? []), ...(snapshot.tasks ?? []).filter(task => task.sourceCommandId === message.commandId).map(task => task.id)]);
     const relatedFiles = files.filter(file => relatedTaskIds.has(file.taskId));
+    const tasks = (snapshot.tasks ?? []).filter(task => relatedTaskIds.has(task.id) && !task.parentId && task.purpose !== 'memory-review');
+    const stopped = handling?.stopped || tasks.some(task => task.status === 'stopped');
+    const failed = handling?.status === 'failed' || tasks.some(task => task.status === 'failed');
+    const processing = handling?.status === 'interpreting' || tasks.some(task => !['completed', 'failed', 'stopped'].includes(task.status));
+    const processed = handling?.status === 'handled' && !stopped && !failed && !processing;
+    const receipt = stopped ? { label: 'Stopped', icon: 'stop' as const, state: 'stopped' }
+      : failed ? { label: 'Failed', icon: 'alert' as const, state: 'failed' }
+      : processing ? { label: 'Processing', icon: 'clock' as const, state: 'processing' }
+      : processed ? { label: 'Fully processed', icon: 'check' as const, state: 'processed' }
+      : handling?.status === 'needs_input' ? { label: 'Needs input', icon: 'reply' as const, state: 'needs-input' }
+      : { label: 'Received', icon: 'circle' as const, state: 'received' };
     handling?.consequences.forEach((item, index) => {
       if (!['reply', 'clarify', 'hold'].includes(item.kind)) return;
       const taskId = handling.taskReplies?.find(reply => reply.ordinal === index)?.taskId;
@@ -67,7 +78,7 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
     timeline.push({ sequence: message.sequence, node: <DismissibleItem key={message.commandId} data-command-id={message.commandId} className="conversation-turn">
       <ol className="turn-messages">
       <MessageRow onDismiss={!history && onDismiss ? () => onDismiss(message.commandId) : undefined} onRestore={history && onRestore ? () => onRestore(message.commandId) : undefined} onInspect={() => onInspect(message.commandId)} metadata={<>
-        <span className="sr-only">Saved</span><Icon name="check" />
+        <span className={`message-receipt-status receipt-${receipt.state}`} title={receipt.label}><span className="sr-only">{receipt.label}</span><Icon name={receipt.icon} /></span>
         <time dateTime={message.receivedAt}>{new Date(message.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
       </>}>{message.content}<AttachmentChips items={message.attachments} /></MessageRow>
       <AnimatePresence>{!history && handling && ['pending', 'interpreting'].includes(handling.status) && <motion.li key="thinking" className="thinking-row"

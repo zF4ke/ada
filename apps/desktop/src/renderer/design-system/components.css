@@ -46,6 +46,11 @@
 .message p { padding-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--line-body); font-size: var(--text-body-size); margin: 0; color: var(--text-body); }
 .receipt { color: var(--text-muted); font-size: var(--text-meta-size); display: flex; align-items: center; gap: 7px; padding-top: 5px; line-height: 14px; font-variant-numeric: tabular-nums; }
 .receipt .ui-icon { width: 12px; height: 12px; color: var(--text-success); }
+.message-receipt-status { display: inline-flex; align-items: center; }
+.receipt .message-receipt-status .ui-icon { width: 14px; height: 14px; color: var(--text-muted); }
+.receipt .receipt-processed .ui-icon { color: var(--text-success); }
+.receipt .receipt-failed .ui-icon { color: var(--text-danger); }
+.receipt .receipt-needs-input .ui-icon { color: var(--text-warning); }
 .pending .receipt { color: var(--text-warning); max-width: 160px; }
 .message-aside { display: grid; min-width: 68px; min-height: 32px; align-items: start; justify-items: end; }
 .message-aside > * { grid-area: 1 / 1; }
