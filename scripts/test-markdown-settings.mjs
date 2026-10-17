@@ -67,6 +67,13 @@ try {
   assert.equal(typography.navigation.size, '14px', 'Models and Settings use the shared view-heading scale.');
   assert.equal(typography.navigation.weight, '600');
   assert.equal(typography.provider.family, typography.navigation.family, 'Fields must inherit the UI font.');
+  const fontSession = await desktop.context().newCDPSession(page);
+  await fontSession.send('DOM.enable'); await fontSession.send('CSS.enable');
+  const { root } = await fontSession.send('DOM.getDocument');
+  const { nodeId } = await fontSession.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#settings-tab-connectors' });
+  const platformFonts = await fontSession.send('CSS.getPlatformFontsForNode', { nodeId });
+  console.log(JSON.stringify({ platformFonts }));
+  await fontSession.detach();
   const accessibility = await new AxeBuilder({ page }).setLegacyMode().include('.model-panel').withTags(['wcag2a', 'wcag2aa']).analyze();
   assert.deepEqual(accessibility.violations.map(rule => rule.id), []);
   assert.equal(await page.locator('.connection-status[data-connected=true] .ui-icon').count(), 1);

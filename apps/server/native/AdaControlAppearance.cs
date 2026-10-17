@@ -12,7 +12,8 @@ internal static class AdaControlAppearance
     static readonly string Typeface = ChooseTypeface();
     static string ChooseTypeface()
     {
-        foreach (var name in new[] { "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI" })
+        // Match --font-ui in the renderer, including its fallback order.
+        foreach (var name in new[] { "Segoe UI Variable", "Segoe UI" })
             try { using (var family = new FontFamily(name)) return family.Name; } catch (ArgumentException) { }
         return FontFamily.GenericSansSerif.Name;
     }
@@ -62,26 +63,36 @@ internal static class AdaControlAppearance
                 using (var pen = new Pen(edge, scale)) g.DrawPath(pen, shape);
             }
             var text = highContrast ? SystemColors.WindowText : waiting ? Color.FromArgb(172, 190, 185) : Color.FromArgb(219, 239, 232);
-            DrawMark(g, badge.X + 12 * scale, badge.Y + 8 * scale, scale, accent, waiting ? 160 : 255);
             using (var font = StatusFont(scale)) using (var brush = new SolidBrush(text)) using (var format = new StringFormat(StringFormat.GenericTypographic)) {
+                float textWidth = g.MeasureString(Label(phase), font, PointF.Empty, format).Width;
+                float groupLeft = badge.X + (badge.Width - textWidth - 28 * scale) / 2;
+                DrawMark(g, new RectangleF(groupLeft, badge.Y + (badge.Height - 20 * scale) / 2, 20 * scale, 20 * scale), accent, waiting ? 160 : 255);
                 format.LineAlignment = StringAlignment.Center; format.FormatFlags |= StringFormatFlags.NoWrap;
-                g.DrawString(Label(phase), font, brush, new RectangleF(badge.X + 40 * scale, badge.Y, badge.Width - 48 * scale, badge.Height), format);
+                g.DrawString(Label(phase), font, brush, new RectangleF(groupLeft + 28 * scale, badge.Y, textWidth + scale, badge.Height), format);
             }
             if (target.HasValue) DrawTarget(g, target.Value, scale, accent, effects && !highContrast);
         }
         return bitmap;
     }
-    static void DrawMark(Graphics g, float x, float y, float scale, Color color, int alpha)
+    static void DrawMark(Graphics g, RectangleF box, Color color, int alpha)
     {
-        var saved = g.Save(); g.TranslateTransform(x, y); g.ScaleTransform(20 * scale / 300, 20 * scale / 300); g.TranslateTransform(-125, -125);
         using (var mark = new GraphicsPath()) {
             // The same path as apps/desktop/assets/ada.svg.
             mark.AddBezier(368, 154, 333, 181, 310, 251, 283, 303); mark.AddBezier(283, 303, 261, 345, 236, 361, 207, 353);
             mark.AddBezier(207, 353, 163, 342, 138, 310, 144, 264); mark.AddBezier(144, 264, 150, 214, 183, 172, 226, 171);
             mark.AddBezier(226, 171, 280, 170, 298, 229, 318, 283); mark.AddBezier(318, 283, 335, 331, 356, 355, 385, 343);
-            using (var pen = new Pen(Color.FromArgb(alpha, color), 35)) { pen.StartCap = pen.EndCap = LineCap.Round; pen.LineJoin = LineJoin.Round; g.DrawPath(pen, mark); }
+            using (var pen = new Pen(Color.FromArgb(alpha, color), 40)) {
+                pen.StartCap = pen.EndCap = LineCap.Round; pen.LineJoin = LineJoin.Round;
+                using (var outline = (GraphicsPath)mark.Clone()) {
+                    outline.Widen(pen);
+                    var bounds = outline.GetBounds(); float fit = Math.Min(box.Width / bounds.Width, box.Height / bounds.Height);
+                    var saved = g.Save();
+                    g.TranslateTransform(box.X + box.Width / 2, box.Y + box.Height / 2); g.ScaleTransform(fit, fit);
+                    g.TranslateTransform(-bounds.X - bounds.Width / 2, -bounds.Y - bounds.Height / 2);
+                    g.DrawPath(pen, mark); g.Restore(saved);
+                }
+            }
         }
-        g.Restore(saved);
     }
     static void DrawTarget(Graphics g, Point p, float scale, Color accent, bool effects)
     {
