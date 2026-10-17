@@ -138,14 +138,14 @@ export class LocalTools {
   }
   cleanupChanges(tasks: Task[], authorize: (taskId: string) => Promise<boolean>) { return this.candidateCleanup.run(tasks, authorize); }
   cleanupClaimChanges(task: Task, claim: TaskClaim, authorize: (taskId: string) => Promise<boolean>) { return this.candidateCleanup.run([task], authorize, claim); }
-  async close() { await this.shells.close(); await this.javascript.close(); await this.mcp.close(); this.screen.retainOnly(new Set()); await this.browsers.closeAll(); }
+  async close() { await this.shells.close(); await this.javascript.close(); await this.mcp.close(); await this.screen.close(); await this.browsers.closeAll(); }
   shellTaskIds() { return this.shells.taskIds(); }
   cancelShellTask(taskId: string) { return this.shells.cancelTask(taskId); }
   cancelShells() { return this.shells.cancelAll(); }
   javascriptTaskIds() { return this.javascript.taskIds(); }
   hasPendingJavaScript(taskId: string) { return this.javascript.hasPending(taskId); }
-  async cancelRuntimeTask(taskId: string) { await this.javascript.cancelTask(taskId); await this.mcp.closeTask(taskId); }
-  async cancelRuntimes() { await this.javascript.cancelAll(); await this.mcp.close(); }
+  async cancelRuntimeTask(taskId: string) { await this.screen.taskState(taskId, false, false); await this.javascript.cancelTask(taskId); await this.mcp.closeTask(taskId); }
+  async cancelRuntimes() { await this.screen.retainOnly(new Set()); await this.javascript.cancelAll(); await this.mcp.close(); }
   recoverMcp(taskId: string, attemptId: string, args: Record<string, unknown>) { return this.mcp.recover(taskId, attemptId, args); }
   async javascriptTerminal(taskId: string, cellId: string) { return javaScriptExecution(await this.javascript.terminal(taskId, cellId)); }
   async recoverJavaScript(attemptId: string, sessionIds: string[]) {
@@ -164,7 +164,7 @@ export class LocalTools {
   }
   resumeBrowserOwner(taskId: string) { this.browsers.resumeOwner(taskId); }
   showBrowserOwner(taskId: string) { return this.browsers.showOwner(taskId); }
-  async retainBrowsers(taskIds: Set<string>) { this.shells.retain(taskIds); await this.javascript.retain(taskIds); await this.mcp.retainOnly(taskIds); this.screen.retainOnly(taskIds); await this.browsers.retainOnly(taskIds); }
+  async retainBrowsers(taskIds: Set<string>) { this.shells.retain(taskIds); await this.javascript.retain(taskIds); await this.mcp.retainOnly(taskIds); await this.screen.retainOnly(taskIds); await this.browsers.retainOnly(taskIds); }
   workspace(taskId: string) { return new WorkspaceFiles(join(this.directory, 'workspaces', taskId)); }
   async developmentContext(taskId: string) {
     const checkout = await sourceCheckout(this.directory), projects = [this.workspace(taskId).root, ...(checkout ? [checkout] : [])];
@@ -265,6 +265,7 @@ export class LocalTools {
     return this.screen.execute(persistence, this.directory, taskId, attemptId, name, args, signal, authorize);
   }
   screenOwnerResponse(taskId: string) { this.screen.ownerResponded(taskId); }
+  screenTaskState(taskId: string, running: boolean, waiting: boolean) { return this.screen.taskState(taskId, running, waiting); }
   async browser(persistence: Persistence, taskId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>) {
     return this.browsers.execute(taskId, name, args, signal, authorize, async (observation, screenshot) => {
       const asset = await new KnowledgeAssets(this.directory, persistence).stage(screenshot);

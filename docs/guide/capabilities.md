@@ -44,7 +44,11 @@ For requested computer work, Ada can list windows, select a returned identity an
 
 Observation is passive by default. It leaves your foreground application and pointer alone, and defers a named target that is not already foreground. Passive screenshots do not authorize input. Explicit interactive observation remains available for computer work you request. Ordinary implementation checks use isolated background fixtures. A second monitor still shares your keyboard, pointer and foreground focus. Checks that need those resources are deferred while you work, with the automated evidence and remaining limitation reported separately. A held-input or focus refusal suppresses equivalent captures until desktop state changes or you respond.
 
-Native actions include typing, scrolling, shortcuts, pointer movement, dragging, mouse buttons and double-clicks. Each action checks the observed window and consumes its observation. Chords and drags release held input before returning. A click-through aqua border appears on the target monitor during native input. It does not take focus, and closes when that action ends.
+Native actions include typing, scrolling, shortcuts, pointer movement, dragging, mouse buttons and double-clicks. Each action checks the observed window and consumes its observation. Chords and drags release held input before returning.
+
+Interactive computer work keeps an aqua border visible between actions, with **Ada thinking** while the task decides its next step and **Ada controlling** during input. A labeled Ada pointer and ring briefly mark the requested click, movement, scroll or drag starting point. The marker does not move your mouse by itself. Keyboard actions do not invent a pointer location. This feedback leaves focus and input with the target application.
+
+When the task waits for you or a scheduled update, **Ada waiting** remains without the active border. Stop, Pause, completion and server shutdown clear the feedback. Passive screenshots and ordinary screen sharing do not start a computer-control glow. A marker identifies a requested target; it does not prove the application accepted the action or that the goal succeeded.
 
 Windows may refuse focus, protected input or capture. Ada must report that failure. It cannot treat accepted input as proof that the intended UI result happened. See [Verification](validation.md) for the current test limits.
 

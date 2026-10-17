@@ -8,6 +8,7 @@ import { SharedScreen } from './shared-screen.ts';
 import { validateScreenInput } from './screen-input.ts';
 import { screenObservationRequest } from './screen-target.ts';
 import { ScreenWindowSelections, type ScreenWindow } from './screen-windows.ts';
+import { NativeScreenIndicator, ScreenActivity, type ScreenFeedback } from './screen-feedback.ts';
 
 type WindowObservation = { window: string; focusedControl: string; pid: number; processStartedAt: string; title: string; observedAt: string; dpi: number; bounds: { left: number; top: number; right: number; bottom: number } };
 export { screenTools, screenToolNames } from './screen-schema.ts';
@@ -15,8 +16,13 @@ export class ScreenTools {
   private readonly observations = new Map<string, { id: string; value: WindowObservation; interactive: boolean }>();
   private readonly refusals = new Map<string, Map<string, { stateToken: string; error: string }>>();
   private readonly windows = new ScreenWindowSelections();
-  constructor(private readonly helper = join(__dirname, 'AdaScreen.exe'), private readonly processes = new WindowsProcess(undefined, 32_000_000), private readonly shared = new SharedScreen()) {}
-  retainOnly(taskIds: Set<string>) { for (const id of this.observations.keys()) if (!taskIds.has(id)) this.observations.delete(id); for (const id of this.refusals.keys()) if (!taskIds.has(id)) this.refusals.delete(id); this.windows.retainOnly(taskIds); }
+  constructor(private readonly helper = join(__dirname, 'AdaScreen.exe'), private readonly processes = new WindowsProcess(undefined, 32_000_000), private readonly shared = new SharedScreen(), private readonly feedback: ScreenFeedback = new ScreenActivity(new NativeScreenIndicator(helper))) {}
+  async retainOnly(taskIds: Set<string>) { for (const id of this.observations.keys()) if (!taskIds.has(id)) this.observations.delete(id); for (const id of this.refusals.keys()) if (!taskIds.has(id)) this.refusals.delete(id); this.windows.retainOnly(taskIds); await this.feedback.retainOnly(taskIds); }
+  async taskState(taskId: string, running: boolean, waiting: boolean) {
+    try { await this.feedback.taskState(taskId, running, waiting); }
+    catch { await this.feedback.close().catch(() => {}); }
+  }
+  close() { return this.feedback.close(); }
   ownerResponded(taskId: string) { this.refusals.delete(taskId); this.observations.delete(taskId); }
   async execute(persistence: Persistence, directory: string, taskId: string, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>): Promise<ToolExecution> {
     if (name === 'observe_shared_screen') {
@@ -60,7 +66,18 @@ export class ScreenTools {
       this.refusals.get(taskId)?.delete(observationTarget);
     }
     const deadline = name === 'screen_observe' ? AbortSignal.timeout(5000) : undefined;
-    const result = await this.processes.run({ attempt: attemptId, executable: this.helper, arguments: [], cwd: dirname(this.helper), input: Buffer.from(JSON.stringify(request)) }, deadline ? AbortSignal.any([signal, deadline]) : signal, authorize);
+    if (name === 'screen_act') {
+      const bounds = previous!.value.bounds;
+      const point = ['click', 'move', 'scroll', 'drag'].includes(String(args.action)) && Number(args.x) < bounds.right - bounds.left && Number(args.y) < bounds.bottom - bounds.top
+        ? { x: bounds.left + Number(args.x), y: bounds.top + Number(args.y) } : undefined;
+      await this.feedback.show(taskId, { phase: 'acting', bounds, point });
+      signal.throwIfAborted();
+    }
+    const result = await this.processes.run({ attempt: attemptId, executable: this.helper, arguments: [], cwd: dirname(this.helper), input: Buffer.from(JSON.stringify({ ...request, ...(name === 'screen_act' ? { feedbackVisible: true } : {}) })) }, deadline ? AbortSignal.any([signal, deadline]) : signal, authorize);
+    if (name === 'screen_act') {
+      if (signal.aborted) await this.feedback.taskState(taskId, false, false);
+      else await this.feedback.show(taskId, { phase: 'thinking', bounds: previous!.value.bounds }).catch(() => {});
+    }
     if (!result.released) return { outcome: 'uncertain', released: false, value: { error: 'Screen adapter cleanup is unconfirmed.' } };
     if (deadline?.aborted && !signal.aborted) return { outcome: 'failed', released: true, value: { error: 'The app did not respond to the screen request within five seconds. No input was performed. Refresh the window inventory before retrying.', focusMayHaveChanged: true, effectMayHaveOccurred: false } };
     if (result.outcome !== 'exited' || result.truncated) return { outcome: name === 'screen_act' && result.started ? 'uncertain' : signal.aborted ? 'cancelled' : 'failed', released: true,
@@ -88,6 +105,8 @@ export class ScreenTools {
       links: [{ recordId: source.recordId, revisionId: source.revisionId, role: 'derived_from' }] }] });
     if (observationTarget) this.refusals.get(taskId)?.delete(observationTarget);
     this.observations.set(taskId, { id, value: value.observation, interactive: args.mode === 'interactive' });
+    signal.throwIfAborted();
+    if (args.mode === 'interactive') await this.feedback.show(taskId, { phase: 'thinking', bounds: value.observation.bounds });
     return { outcome: 'succeeded', released: true, value: { observation: id, ...value.observation, scope: value.scope,
       ...(value.accessibility ? { accessibility: value.accessibility } : {}), image: { recordId: image!.recordId, revisionId: image!.revisionId, ...asset } } };
   }

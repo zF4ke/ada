@@ -25,8 +25,10 @@ for (const vision of [true, false]) test(`screen observation ${vision ? 'reaches
     const source = await persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'observation', text: 'Disposable screen capture.' } });
     const [record] = await persistence.knowledge('commit', { id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null, content: { kind: 'asset', name: 'Fixture', purpose: 'Screen capture', mediaType: 'image/png', ...asset }, links: [{ recordId: source.recordId, revisionId: source.revisionId, role: 'derived_from' }] }] });
     const reference = { recordId: record!.recordId, revisionId: record!.revisionId }, observation = randomUUID();
+    const feedbackStates: { running: boolean; waiting: boolean }[] = [];
     class FakeScreen extends ScreenTools {
       override async execute() { return { outcome: 'succeeded' as const, released: true, value: { observation, image: reference, scope: 'foreground-window-screen-rectangle' } }; }
+      override async taskState(_taskId: string, running: boolean, waiting: boolean) { feedbackStates.push({ running, waiting }); }
     }
     const state: ModelState = { configuration: { version: 1, selected: 'fixture', routes: [{ model: 'fixture', charging: 'free', providers: ['fixture'] }], embedding: null }, catalog: [{ id: 'fixture', name: 'Fixture', observedAt: new Date().toISOString(), modalities: vision ? ['text', 'image'] : ['text'], endpoints: [], intelligence: null }], embeddingMetadata: null, configured: true, liveVerified: [] };
     const attempts = new Map<string, ModelAttempt>(), calls: { messages: ChatMessage[] }[] = []; let step = 0;
@@ -60,6 +62,9 @@ for (const vision of [true, false]) test(`screen observation ${vision ? 'reaches
     const deadline = Date.now() + 10000;
     while ((await persistence.work('task', taskId))?.status !== 'waiting') { assert.deepEqual(faults, []); assert.ok(Date.now() < deadline); await new Promise(done => setTimeout(done, 20)); }
     assert.equal(step, 3); assert.ok(calls.length <= 4); assert.ok(!(await persistence.work('attempts', taskId)).some(attempt => attempt.adapter === 'inspect_image'));
+    while (!feedbackStates.some(state => state.running && state.waiting)) { assert.ok(Date.now() < deadline); await new Promise(done => setTimeout(done, 10)); }
+    await work.command({ kind: 'pause', taskId, revision: (await persistence.work('task', taskId))!.revision, commandId: randomUUID() });
+    assert.ok(feedbackStates.some(state => !state.running), 'Pause must clear native feedback even while the task waits for its owner.');
     await assert.rejects(resolveRetainedImages([{ role: 'user', content: 'Missing image', images: [{ ...reference, revisionId: randomUUID() }] }], persistence, directory, new AbortController().signal), /unavailable/);
   } finally { await work?.close(); await persistence.close(); await rm(directory, { recursive: true, force: true }); }
 });

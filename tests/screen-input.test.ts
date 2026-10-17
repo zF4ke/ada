@@ -5,6 +5,7 @@ import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { ScreenTools } from '../apps/server/src/work/screen.ts';
+import { ScreenActivity } from '../apps/server/src/work/screen-feedback.ts';
 import { validateScreenInput, screenNavigationKeys } from '../apps/server/src/work/screen-input.ts';
 import { WindowsProcess, type ProcessRequest } from '../apps/server/src/work/process.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
@@ -56,7 +57,7 @@ class FakeScreenProcess extends WindowsProcess {
 test('scroll and key use observed foreground metadata, consume identity, and stop at cancellation', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada fake screen input '));
   const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
-  const processes = new FakeScreenProcess(), tools = new ScreenTools('fake-helper.exe', processes);
+  const processes = new FakeScreenProcess(), tools = new ScreenTools('fake-helper.exe', processes, undefined, new ScreenActivity({ async render() {} }));
   const signal = new AbortController().signal;
   const execute = (name: string, args: Record<string, unknown>) => tools.execute(persistence, directory, 'fixture', randomUUID(), name, args, signal, async () => true);
   const observe = async (target?: 'foreground' | 'ada') => {
@@ -71,7 +72,7 @@ test('scroll and key use observed foreground metadata, consume identity, and sto
     const scrolled = await execute('screen_act', { observation: id, action: 'scroll', x: 10, y: 20, deltaY: 3 });
     assert.equal(scrolled.outcome, 'succeeded');
     const { observation, ...request } = processes.requests.at(-1)!;
-    assert.deepEqual(request, { action: 'scroll', x: 10, y: 20, deltaY: 3 });
+    assert.deepEqual(request, { action: 'scroll', x: 10, y: 20, deltaY: 3, feedbackVisible: true });
     assert.ok(observation && typeof observation === 'object' && 'window' in observation);
     assert.equal(observation.window, 'fake');
     await assert.rejects(execute('screen_act', { observation: id, action: 'key', key: 'Escape' }), /Observe/);
@@ -89,7 +90,7 @@ test('scroll and key use observed foreground metadata, consume identity, and sto
     assert.equal(selectionRequest.selection.window, '9');
     await execute('screen_windows', {});
     await assert.rejects(execute('screen_observe', { target: 'window', windowId: selected.id }), /latest screen_windows/);
-    const last = await observe(); tools.retainOnly(new Set());
+    const last = await observe(); await tools.retainOnly(new Set());
     await assert.rejects(execute('screen_act', { observation: last, action: 'scroll', x: 1, y: 1, deltaY: 1 }), /Observe/);
     processes.denyFocus = true;
     const denied = await execute('screen_observe', { target: 'ada' });

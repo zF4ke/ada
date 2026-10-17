@@ -383,6 +383,7 @@ export class WorkCoordinator extends EventEmitter {
           try {
             await this.persistence.work('abandon', claim);
             const current = await this.persistence.work('task', claim.taskId);
+            await this.tools.screenTaskState(claim.taskId, !this.closed && !this.suspended && !this.failure && current?.intent === 'run' && !['completed', 'failed', 'stopped'].includes(current.status), current?.status === 'waiting');
             if (!retainNativeSession(current)) await this.models.releaseSession?.(claim.taskId);
             await this.wakeChildren();
           }

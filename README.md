@@ -34,6 +34,8 @@ The compact sharing window keeps a visual timeline you can scrub and a **Stop sh
 
 Ask for an action in a Windows application. Ada can find windows, inspect a fresh screenshot and available controls, launch applications, click, type, scroll, use shortcuts and drag. Tool activity and results appear in the task thread, and **Stop** ends its ongoing work.
 
+An aqua screen border stays visible between computer-use actions. A labeled Ada pointer marks an action's target. **Ada waiting** quiets the border; Stop, Pause or completion clears the feedback.
+
 > Open the player and play this file, then check that playback started.
 
 Sharing your screen supplies context. Computer control takes actions for work you requested. Windows can refuse focus, input or capture; Ada reports the failure instead of treating an attempted action as a completed result. Live foreground control still needs further qualification.

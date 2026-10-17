@@ -13,7 +13,7 @@ internal static partial class AdaScreen
     const int MaximumCapturePixels = 16000000;
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int left, top, right, bottom; }
     public class Observation { public string window, focusedControl, processStartedAt, title, observedAt; public int pid; public uint dpi; public Rect bounds; }
-    public class Request { public string action, text, key, target, mode, expectedExecutable, button; public string[] modifiers; public int x, y, toX, toY, deltaX, deltaY; public int? clickCount; public bool includeAccessibility; public Observation observation; public WindowIdentity selection; }
+    public class Request { public string action, text, key, target, mode, expectedExecutable, button; public string[] modifiers; public int x, y, toX, toY, deltaX, deltaY; public int? clickCount; public bool includeAccessibility, feedbackVisible; public Observation observation; public WindowIdentity selection; }
     [StructLayout(LayoutKind.Sequential)] struct Point { public int x, y; }
     [StructLayout(LayoutKind.Sequential)] struct GuiThread { public int size; public uint flags; public IntPtr active, focus, capture, menuOwner, moveSize, caret; public Rect caretRect; }
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
@@ -93,12 +93,14 @@ internal static partial class AdaScreen
             using (MemoryStream stream = new MemoryStream()) { bitmap.Save(stream, ImageFormat.Png); Console.WriteLine(Json.Serialize(new { observation, accessibility, focus = FocusEvidence, png = Convert.ToBase64String(stream.ToArray()), scope = "foreground-window-screen-rectangle" })); }
         }
     }
-    public static int Main()
+    public static int Main(string[] arguments)
     {
         bool dispatched = false, focusRequested = false; Request request = null;
         try {
             Console.InputEncoding = new UTF8Encoding(false); Console.OutputEncoding = new UTF8Encoding(false);
             if (!SetProcessDpiAwarenessContext(new IntPtr(-4))) throw new InvalidOperationException("Physical-pixel DPI awareness is unavailable.");
+            if (arguments.Length == 1 && arguments[0] == "--indicator-session") return AdaControlIndicator.RunSession();
+            if (arguments.Length != 0) throw new InvalidOperationException("Unknown screen-helper mode.");
             request = Json.Deserialize<Request>(Console.In.ReadToEnd());
             if (request == null) throw new InvalidOperationException("Invalid screen request.");
             if (request.action == "windows") { ListWindows(); return 0; }
@@ -114,7 +116,7 @@ internal static partial class AdaScreen
                 Capture(selected, request.includeAccessibility); return 0;
             }
             Check(request.observation);
-            using (var indicator = AdaControlIndicator.Show(request.observation)) PerformInput(request, ref dispatched);
+            using (var indicator = request.feedbackVisible ? null : AdaControlIndicator.Show(request.observation)) PerformInput(request, ref dispatched);
             Console.WriteLine(Json.Serialize(new { accepted = true, effectMayHaveOccurred = dispatched, goalVerified = false })); return 0;
         } catch (Exception error) { Console.WriteLine(Json.Serialize(new { error = error.Message, effectMayHaveOccurred = dispatched, focusMayHaveChanged = focusRequested, focus = FocusEvidence,
             deferred = request != null && request.action == "observe", stateToken = request != null && request.action == "observe" ? ScreenStateToken(request) : null })); return 1; }
