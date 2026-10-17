@@ -1,6 +1,6 @@
 import Ajv from 'ajv';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
-import type { Consequence } from '../../../../packages/protocol/src/interpretation.ts';
+import { resolveSourceSpan, type Consequence } from '../../../../packages/protocol/src/interpretation.ts';
 import type { KnowledgeChange } from '../../../../packages/protocol/src/knowledge.ts';
 import { knowledgeProposalSchema, prepareKnowledgeChanges } from '../knowledge/content.ts';
 
@@ -14,10 +14,13 @@ const validate = new Ajv({ strict: true }).compile(interpretationKnowledgeSchema
 const invalid = (message: string): never => { throw new CommandError('invalid_input', message); };
 
 /** Binds structured interpretation to this input without copying a second provisional statement. */
-export function interpretKnowledge(raw: unknown, consequences: Consequence[], source: { recordId: string; revisionId: string }) {
+export function interpretKnowledge(raw: unknown, consequences: Consequence[], source: { recordId: string; revisionId: string; text: string }) {
   if (raw === undefined) return { changes: [] as KnowledgeChange[], assigned: new Map<number, KnowledgeChange>() };
   if (!validate(raw)) return invalid('Invalid structured interpretation.');
-  const proposals = raw as (Record<string, unknown> & { consequenceIndex?: number })[];
+  const proposals = structuredClone(raw) as (Record<string, unknown> & { consequenceIndex?: number; links?: { role: string; recordId: string; revisionId?: string; span?: unknown }[] })[];
+  for (const proposal of proposals) for (const link of proposal.links ?? []) {
+    if (link.role === 'derived_from' && link.recordId === source.recordId && link.revisionId === source.revisionId && link.span) link.span = resolveSourceSpan(link.span, source.text);
+  }
   const changes = proposals.length ? prepareKnowledgeChanges(proposals.map(({ consequenceIndex, ...proposal }) => proposal)) : [];
   const assigned = new Map<number, KnowledgeChange>();
   for (const [index, change] of changes.entries()) {

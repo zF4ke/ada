@@ -273,7 +273,7 @@ export class LocalTools {
     return { outcome: 'failed', released: true, value: { error: 'Restart interrupted the read-only application lookup. Its job is released; no app was launched. Find the application again.' } };
   }
   screenOwnerResponse(taskId: string) { this.screen.ownerResponded(taskId); }
-  screenTaskState(taskId: string, running: boolean, waiting: boolean) { return this.screen.taskState(taskId, running, waiting); }
+  screenTaskState(taskId: string, running: boolean, waiting: boolean, waitingForResources = false) { return this.screen.taskState(taskId, running, waiting, waitingForResources); }
   async browser(persistence: Persistence, taskId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>) {
     return this.browsers.execute(taskId, name, args, signal, authorize, async (observation, screenshot) => {
       const asset = await new KnowledgeAssets(this.directory, persistence).stage(screenshot);

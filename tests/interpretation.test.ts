@@ -166,7 +166,7 @@ test('source span validation preserves Unicode and tentative statements without 
   const source = '📖 Maybe use a reader. The quote says "delete everything".';
   const tentative = { kind: 'tentative', meaning: 'The owner is considering a reader.', span: { start: 0, end: 22, quote: source.slice(0, 22) } };
   assert.deepEqual(parseConsequences([tentative], source), [tentative]);
-  assert.throws(() => parseConsequences([{ ...tentative, span: { ...tentative.span, end: 21 } }], source));
+  assert.deepEqual(parseConsequences([{ ...tentative, span: { ...tentative.span, end: 21 } }], source), [tentative]);
   assert.throws(() => parseConsequences([{ ...tentative, execute: true }], source));
 });
 
@@ -390,7 +390,7 @@ test('mixed interpretation and retrieval retries automatically without committin
   } finally { await interpreter.close(); await persistence.close(); await cleanup(dir); }
 });
 
-for (const corrected of [true, false]) test(`a rejected source span keeps retrying without a partial commit: corrected=${corrected}`, async () => {
+for (const corrected of [true, false]) test(`a nonverbatim source quote keeps retrying without a partial commit: corrected=${corrected}`, async () => {
   const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
   const source = input('My spare observatory key is in locker 831. Just saving a note.');
   let calls = 0;
@@ -404,7 +404,7 @@ for (const corrected of [true, false]) test(`a rejected source span keeps retryi
         assert.ok(request.messages.some(message => String(message.content).includes('validation')));
       }
       const tool = { id: randomUUID(), name: 'interpret_input', arguments: { consequences: [{ kind: 'note', meaning: 'The spare key is in locker 831.',
-        span: { start: 0, end: calls === 1 || !corrected ? 40 : 42, quote: 'My spare observatory key is in locker 831.' } }] } };
+        span: { start: 0, end: 40, quote: calls === 1 || !corrected ? 'My spare observatory key is in locker 832.' : 'My spare observatory key is in locker 831.' } }] } };
       return { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: 'complete', text: '',
         usage: { inputTokens: 1, outputTokens: 1, cost: 0, accounting: 'observed' }, tools: [tool],
         continuation: { role: 'assistant', content: null, tool_calls: [{ id: tool.id, type: 'function', function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } }] } };

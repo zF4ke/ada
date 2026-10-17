@@ -21,7 +21,8 @@ export function interpretationValidationDiagnostic(error: unknown, source: strin
 function spanDiagnostics(source: string, consequences: unknown[]) {
   return consequences.flatMap((raw, index) => {
     const span = (raw as { span?: { quote?: unknown; start?: number; end?: number } } | null)?.span;
-    if (!span || typeof span.quote !== 'string' || !span.quote || source.slice(span.start, span.end) === span.quote) return [];
+    if (!span || typeof span.quote !== 'string' || !span.quote || Number.isSafeInteger(span.start) && Number.isSafeInteger(span.end) &&
+        span.start! >= 0 && span.end! <= source.length && span.end! > span.start! && source.slice(span.start, span.end) === span.quote) return [];
     const start = source.indexOf(span.quote), unique = start >= 0 && source.indexOf(span.quote, start + 1) === -1;
     return [{ consequenceIndex: index, exactQuoteFound: start >= 0, ...(unique ? { exactSpan: { start, end: start + span.quote.length } } : {}) }];
   });

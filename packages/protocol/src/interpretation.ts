@@ -26,14 +26,25 @@ export type HandlingEvent = { kind: 'input.handled'; sequence: number; handling:
 
 const uuid = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
 const invalid = (): never => { throw new CommandError('invalid_input', 'Invalid interpretation or source evidence.'); };
+/** Resolve a unique verbatim quotation in this source, without inferring or changing its meaning. */
+export function resolveSourceSpan(raw: unknown, source: string): SourceSpan {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some(key => !['start', 'end', 'quote'].includes(key))) return invalid();
+  const span = raw as SourceSpan;
+  if (!Number.isSafeInteger(span.start) || !Number.isSafeInteger(span.end) || span.start < 0 || span.end <= span.start || typeof span.quote !== 'string' || !span.quote) return invalid();
+  if (span.end <= source.length && source.slice(span.start, span.end) === span.quote) return { ...span };
+  const start = source.indexOf(span.quote);
+  if (start < 0 || source.indexOf(span.quote, start + 1) !== -1) return invalid();
+  return { start, end: start + span.quote.length, quote: span.quote };
+}
 /** Validates the proposal's shape and exact evidence. Semantic quality needs separate evaluation. */
 export function parseConsequences(raw: unknown, source: string): Consequence[] {
   if (!Array.isArray(raw) || raw.length > 64) return invalid();
   const targets = new Set<string>();
-  return raw.map(value => {
+  return raw.map(proposal => {
+    const value = proposal && typeof proposal === 'object' ? { ...proposal } : proposal;
     if (!value || typeof value !== 'object' || !value.span || typeof value.span !== 'object') return invalid();
-    const span = value.span;
-    if (!Number.isSafeInteger(span.start) || !Number.isSafeInteger(span.end) || span.start < 0 || span.end <= span.start || span.end > source.length || source.slice(span.start, span.end) !== span.quote) return invalid();
+    const span = resolveSourceSpan(value.span, source);
+    value.span = span;
     const base = ['kind', 'span'];
     const fields: Record<string, string[]> = {
       note: ['meaning'], tentative: ['meaning'], reply: ['text', 'view'], clarify: ['text'], start: ['goal', 'coordinateWith'],

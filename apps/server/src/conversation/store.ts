@@ -237,7 +237,7 @@ export class InterpretationStore {
       if (!job || job.commandId !== commandId || job.attemptId !== attemptId || !job.request || stored?.status !== 'prepared') throw new CommandError('conflict', 'The interpretation is no longer current.');
       const consequences = parseConsequences(raw, job.content), taskIds: string[] = [];
       const source = this.db.prepare('SELECT record_id AS id FROM knowledge_revision WHERE revision_id=?').get(job.sourceRevisionId) as { id: string };
-      const structured = interpretKnowledge(proposedKnowledge, consequences, { recordId: source.id, revisionId: job.sourceRevisionId });
+      const structured = interpretKnowledge(proposedKnowledge, consequences, { recordId: source.id, revisionId: job.sourceRevisionId, text: job.content });
       const knowledge = structured.assigned;
       const changes = [...structured.changes];
       for (const [index, item] of consequences.entries()) if ((item.kind === 'note' || item.kind === 'tentative') && !knowledge.has(index)) {

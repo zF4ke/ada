@@ -48,6 +48,8 @@ After 1.0, incompatible public behavior or data contracts require a major releas
 
 ## Release procedure
 
+Exact source-quotation resolution and preserving screen observations across internal resource waits are **0.11.8** fixes. They retain the existing evidence and native-input checks without a storage migration.
+
 1. Choose the version from the final scope. Update `package.json` and the lockfile together.
 2. Complete the relevant tests and rendered checks. Record concrete limits.
 3. Commit the source before packaging. The package records its commit and source hash.

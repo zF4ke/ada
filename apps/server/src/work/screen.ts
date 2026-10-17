@@ -22,8 +22,8 @@ export class ScreenTools {
   private readonly windows = new ScreenWindowSelections();
   constructor(private readonly helper = join(__dirname, 'AdaScreen.exe'), private readonly processes = new WindowsProcess(undefined, 32_000_000), private readonly shared = new SharedScreen(), private readonly feedback: ScreenFeedback = new ScreenActivity(new NativeScreenIndicator(helper))) {}
   async retainOnly(taskIds: Set<string>) { for (const id of this.observations.keys()) if (!taskIds.has(id)) this.observations.delete(id); for (const id of this.refusals.keys()) if (!taskIds.has(id)) this.refusals.delete(id); this.windows.retainOnly(taskIds); await this.feedback.retainOnly(taskIds); }
-  async taskState(taskId: string, running: boolean, waiting: boolean) {
-    if (!running || waiting) this.observations.delete(taskId);
+  async taskState(taskId: string, running: boolean, waiting: boolean, waitingForResources = false) {
+    if (!running || waiting && !waitingForResources) this.observations.delete(taskId);
     try { await this.feedback.taskState(taskId, running, waiting); }
     catch { await this.feedback.close().catch(() => {}); }
   }
