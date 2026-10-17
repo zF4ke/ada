@@ -115,15 +115,15 @@ A preparation indicator appears while capture starts. The compact window shows a
 
 Sharing collects changed frames across the session and skips near-duplicates. When you speak, Ada receives the current screen and a spread of older frames. The allowance grows with session duration and fits the model context. Collection alone makes no model calls. Stopping clears the local history; no audio is captured.
 \sub{Native computer work}
-For requested work, Ada can list windows, select an exact identity and take a fresh screenshot. Optional accessibility data supplies control names and bounds when available.
+For requested work, Ada can find installed app executables, list windows, select an exact identity and take a fresh screenshot. Optional accessibility data supplies control names and bounds when available.
 
 Observation is passive by default. It leaves your foreground app and pointer alone. Background targets and checks that need your input are deferred while you work. Ordinary implementation checks use isolated fixtures. Explicit interactive observation remains available for computer work you request.
 
-Native input covers typing, scrolling, shortcuts, movement, dragging and mouse clicks. Each action checks and consumes its observation, then releases held input.
+Native actions check and consume their observation, then release held input. An accepted action returns a fresh screenshot when available. If capture fails, observe again without replaying the input.
 
 An aqua border stays visible between actions. A pill with Ada's mark shows Thinking or Controlling. A labeled pointer marks the requested target without moving your mouse to draw itself. Keyboard actions do not invent a pointer location.
 
-Waiting removes the active border. Stop, Pause, completion and server shutdown clear the feedback. Passive screenshots do not start it. A marker identifies a requested target, not a successful result. Private desktop fixtures check lifetime, rendering, focus and cleanup; live capture exclusion and physical mixed-DPI behavior remain separate checks.
+Waiting removes the active border. Stop, Pause, completion and shutdown clear the feedback. Passive screenshots do not start it. The marker identifies a target; the screenshot supplies evidence of the result.
 \ask{Find the document window, capture it and inspect the layout. Make the requested change, then observe it again to verify the effect.}
 \sub{When Windows refuses}
 Windows may refuse focus, protected input or capture. Ada must report that specific failure. Accepted input is not proof that the intended button or field changed. Mixed-monitor scaling, protected desktops and every external application's behavior are not comprehensively qualified.

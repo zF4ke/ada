@@ -16,7 +16,7 @@ const families = [
   { id: 'javascript', description: 'Run persistent Node JavaScript with retained variables, awaited imports, structured output and owned cancellation.', names: javascriptToolNames },
   { id: 'diagnostics', description: 'Find server host paths, inspect Ada failures, and read or search saved T3 Code and Codex threads.', names: diagnosticToolNames },
   { id: 'browser', description: 'Open and inspect web pages, interact with sites and transfer browser files.', names: browserToolNames },
-  { id: 'screen', description: 'Open requested desktop apps, inspect and control the desktop with verified screen observations.', names: new Set([...screenToolNames, 'launch_application', 'inspect_image']) },
+  { id: 'screen', description: 'Find and open requested desktop apps, inspect and control the desktop with verified screen observations.', names: new Set([...screenToolNames, 'find_application', 'launch_application', 'inspect_image']) },
   { id: 'imports', description: 'Retain original files, images and structured or saved external conversations.', names: new Set(['import_image', 'import_asset', 'prepare_discord_import', 'import_sources', 'import_external_thread']) },
   { id: 'documents', description: 'Extract documents, render PDF pages, inspect images and connect artifact builder runtimes.', names: new Set(['extract_document', 'render_document_page', 'inspect_image', 'load_workspace_dependencies']) },
   { id: 'toolkit', description: 'Build and use personal programs, or launch a registered independent project.', names: new Set([...toolkitToolNames, 'launch_external_project']) },

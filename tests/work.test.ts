@@ -22,6 +22,28 @@ const command = (task: Task, kind: 'stop' | 'pause' | 'resume'): TaskCommand => 
 const operation = (resources: Resource[] = []): OperationRequest => ({ id: randomUUID(), effectKey: randomUUID(), adapter: 'fixture', request: { text: 'work' }, resources });
 const outcome = (attemptId: string, released = true) => ({ id: randomUUID(), attemptId, outcome: 'succeeded' as const, result: { verified: true }, released });
 
+test('screen acceptance survives recovery and Stop while its capture owns the original resources', async () => {
+  const f = await fixture();
+  try {
+    const task = f.work.apply(start('Use the fixture.'))[0]!, claim = f.work.claim()!;
+    const attempt = f.work.admit(claim, { ...operation([{ key: 'local', mode: 'write' }]), adapter: 'screen_act' }, randomUUID()).attempt;
+    const captureId = randomUUID();
+    assert.throws(() => f.work.recordScreenInput(task.id, attempt.id, captureId), /Invalid screen/);
+    f.work.markSent(claim, attempt.id);
+    f.work.recordScreenInput(task.id, attempt.id, captureId);
+    f.work.recordScreenInput(task.id, attempt.id, captureId);
+    assert.throws(() => f.work.recordScreenInput(task.id, attempt.id, randomUUID()), /cannot change/);
+    f.work.apply(command(f.work.task(task.id)!, 'stop'));
+    f.work.recover();
+    const retained = f.work.attempt(attempt.id)!;
+    assert.equal(retained.outcome, 'uncertain'); assert.equal(retained.released, false);
+    assert.deepEqual(retained.result, { accepted: true, effectMayHaveOccurred: true, goalVerified: false, capture: { status: 'pending', attemptId: captureId } });
+    f.work.observe({ ...outcome(attempt.id), result: { ...retained.result as object, capture: { status: 'unavailable', attemptId: captureId } } });
+    assert.equal(f.work.task(task.id)?.intent, 'stop'); assert.equal(f.work.task(task.id)?.status, 'stopped');
+    assert.equal(f.work.attempts(task.id).length, 1, 'Recovery records the existing input instead of admitting a retry.');
+  } finally { await f.close(); }
+});
+
 test('explicitly linked owner tasks coordinate across roots without exposing unrelated work', async () => {
   const f = await fixture();
   try {

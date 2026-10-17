@@ -608,6 +608,17 @@ export class WorkStore {
       return this.attempt(attemptId)!;
     })();
   }
+  recordScreenInput(taskId: string, attemptId: string, captureAttemptId: string) {
+    return this.db.transaction(() => {
+      const attempt = this.attempt(attemptId) ?? conflict('Unknown screen attempt.');
+      if (!uuid(captureAttemptId) || attempt.taskId !== taskId || attempt.adapter !== 'screen_act' || !attempt.sentAt || attempt.outcome !== 'pending') conflict('Invalid screen acceptance receipt.');
+      const receipt = { accepted: true, effectMayHaveOccurred: true, goalVerified: false, capture: { status: 'pending', attemptId: captureAttemptId } };
+      if (attempt.result && fingerprint(attempt.result) !== fingerprint(receipt)) conflict('An accepted input receipt cannot change.');
+      // Retain the delivered input before starting the separate, read-only capture job.
+      this.db.prepare('UPDATE operation_attempt SET result=? WHERE attempt_id=?').run(JSON.stringify(receipt), attemptId);
+      return this.attempt(attemptId)!;
+    })();
+  }
   authorizeExternalImport(claim: TaskClaim, attemptId: string, watermark?: number) {
     return this.db.transaction(() => {
       this.requireReviewSelection(this.current(claim));

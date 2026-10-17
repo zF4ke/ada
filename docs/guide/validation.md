@@ -53,3 +53,5 @@ Computer-use feedback has adapter regressions and a real owned-helper check on a
 The [independent-input study](../research/independent-input-workspaces-2026-10-17.md) compares hidden desktops, targeted window messages, virtual input and guest operating systems. It proposes a compatibility prototype. The research does not add general background native-app control to the installed release.
 
 Markdown code blocks use a monospace font without syntax highlighting. Raw HTML and remote images are disabled. Relative file links resolve only to unambiguous delivered task files, and every opened file still passes the recorded hash and byte checks.
+
+The [action-evidence comparison](../research/computer-use-action-evidence-2026-10-17.md) checks fresh images after accepted input, capture failures, restart and retained receipts. A four-input fake workflow uses seven model calls instead of eleven, with five image checks in both versions. A private native fixture checks owned rendered states and production identity refusals without host input. Live Paint completion time remains unqualified.

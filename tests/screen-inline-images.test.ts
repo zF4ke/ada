@@ -16,7 +16,7 @@ import { modelInputSize } from '../apps/server/src/models/input-size.ts';
 import type { ModelAttempt, ModelState } from '../packages/protocol/src/models.ts';
 import type { KnowledgeOffer } from '../packages/protocol/src/activation.ts';
 
-for (const vision of [true, false]) test(`screen observation ${vision ? 'reaches the next task model as verified pixels without a second model call' : 'keeps text-only routes on explicit image inspection'}`, async () => {
+for (const captureTool of ['screen_observe', 'screen_act']) for (const vision of [true, false]) test(`${captureTool} image ${vision ? 'reaches the next task model as verified pixels without a second model call' : 'keeps text-only routes on explicit image inspection'}`, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada inline screen fixture ')), persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
   let work: WorkCoordinator | undefined;
   try {
@@ -36,7 +36,7 @@ for (const vision of [true, false]) test(`screen observation ${vision ? 'reaches
       const request = raw as { id: string; model: string; messages: ChatMessage[] }; calls.push(request);
       const last = request.messages.at(-1), context = last?.role === 'user' && typeof last.content === 'string' ? JSON.parse(last.content) : {};
       const offer = context.knowledge?.knowledgeOffer as KnowledgeOffer | undefined;
-      const index = offer ? -1 : step++, name = offer ? 'select_knowledge' : ['discover_tools', 'screen_observe', 'ask_owner', 'ask_owner'][index]!;
+      const index = offer ? -1 : step++, name = offer ? 'select_knowledge' : ['discover_tools', captureTool, 'ask_owner', 'ask_owner'][index]!;
       assert.ok(name, 'Routine screen reading must not add another model invocation.');
       if (index === 3) assert.deepEqual(feedbackStates.at(-1), { running: true, waiting: false }, 'Resumed computer work must restore its glow before model inference.');
       if (index === 2) {
@@ -53,7 +53,7 @@ for (const vision of [true, false]) test(`screen observation ${vision ? 'reaches
           assert.deepEqual(await resolveRetainedImages(parsed.messages, persistence, directory, new AbortController().signal), expanded);
         }
       }
-      const tools = [{ id: randomUUID(), name, arguments: offer ? { offerId: offer.id, selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Fixture screen evidence.' })), exclusions: [], reviews: offer.changes.map(change => ({ sequence: change.sequence, disposition: 'irrelevant', reason: 'Preexisting fixture.' })), gaps: [] } : index === 0 ? { families: ['screen'] } : index === 1 ? { target: 'foreground', mode: 'interactive' } : { question: 'Fixture inspection complete.' } }];
+      const tools = [{ id: randomUUID(), name, arguments: offer ? { offerId: offer.id, selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Fixture screen evidence.' })), exclusions: [], reviews: offer.changes.map(change => ({ sequence: change.sequence, disposition: 'irrelevant', reason: 'Preexisting fixture.' })), gaps: [] } : index === 0 ? { families: ['screen'] } : index === 1 ? captureTool === 'screen_act' ? { observation, action: 'click', x: 1, y: 1 } : { target: 'foreground', mode: 'interactive' } : { question: 'Fixture inspection complete.' } }];
       const result: ModelAttempt = { id: request.id, model: request.model, status: 'complete', startedAt: new Date().toISOString(), text: '', usage: { inputTokens: 10, outputTokens: 10, cost: 0, accounting: 'observed' }, tools, continuation: { role: 'assistant', content: null, tool_calls: tools.map(tool => ({ id: tool.id, type: 'function', function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } })) } };
       attempts.set(result.id, result); return result;
     } };

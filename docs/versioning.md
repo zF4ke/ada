@@ -32,6 +32,8 @@ Matching the indicator to the app's actual font fallback and centering the origi
 
 A smaller 14px indicator mark, semibold text and an optical vertical offset are **0.11.6** visual refinements. This patch also removes full-history reads from routine maintenance and reply readiness, and lets tasks without change candidates bypass unrelated cleanup. The 0.11.5 candidate was withheld.
 
+Fresh evidence after accepted screen input and bounded executable lookup are **0.11.7** performance fixes within the existing computer-use workflow. Input acceptance is retained before capture, and the old observation remains consumed when capture fails.
+
 During 0.x, a minor release may change an unstable contract. Explain the change and provide a migration or recovery path. Preserve retained data and explicit Stop or deletion state.
 
 ## When 1.0 is justified

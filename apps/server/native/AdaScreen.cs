@@ -13,7 +13,7 @@ internal static partial class AdaScreen
     const int MaximumCapturePixels = 16000000;
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int left, top, right, bottom; }
     public class Observation { public string window, focusedControl, processStartedAt, title, observedAt; public int pid; public uint dpi; public Rect bounds; }
-    public class Request { public string action, text, key, target, mode, expectedExecutable, button; public string[] modifiers; public int x, y, toX, toY, deltaX, deltaY; public int? clickCount; public bool includeAccessibility, feedbackVisible; public Observation observation; public WindowIdentity selection; }
+    public class Request { public string action, text, key, target, mode, expectedExecutable, button; public string[] modifiers; public int x, y, toX, toY, deltaX, deltaY; public int? clickCount; public bool includeAccessibility, feedbackVisible; public Observation observation, afterInput; public WindowIdentity selection; }
     [StructLayout(LayoutKind.Sequential)] struct Point { public int x, y; }
     [StructLayout(LayoutKind.Sequential)] struct GuiThread { public int size; public uint flags; public IntPtr active, focus, capture, menuOwner, moveSize, caret; public Rect caretRect; }
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
@@ -79,9 +79,15 @@ internal static partial class AdaScreen
     {
         if (mode != null && mode != "passive" && mode != "interactive") throw new InvalidOperationException("Choose passive observation or explicitly authorized interactive computer use.");
     }
-    static void Capture(IntPtr selected, bool includeAccessibility)
+    static void CheckPostInputTarget(Observation expected, Observation current)
+    {
+        if (expected == null || current == null || current.window != expected.window || current.pid != expected.pid || current.processStartedAt != expected.processStartedAt)
+            throw new InvalidOperationException("The input target lost foreground focus. Observe again before acting.");
+    }
+    static void Capture(IntPtr selected, bool includeAccessibility, Observation afterInput = null)
     {
         Observation observation = Observe(); Rect r = observation.bounds;
+        if (afterInput != null) CheckPostInputTarget(afterInput, observation);
         if (selected != IntPtr.Zero && observation.window != selected.ToInt64().ToString()) throw new InvalidOperationException("The selected window lost foreground focus before capture.");
         int width = r.right-r.left, height = r.bottom-r.top;
         int sx = GetSystemMetrics(76), sy = GetSystemMetrics(77), sw = GetSystemMetrics(78), sh = GetSystemMetrics(79);
@@ -108,12 +114,17 @@ internal static partial class AdaScreen
             if (request.action == "observe") {
                 CheckObservationMode(request.mode);
                 IntPtr selected = IntPtr.Zero;
-                if (request.target == "ada" || request.target == "window") {
+                if (request.afterInput != null) {
+                    if (request.mode != "passive" || request.target != "foreground") throw new InvalidOperationException("Post-input capture cannot activate a target.");
+                    Observation current = Observe();
+                    CheckPostInputTarget(request.afterInput, current);
+                    CheckHeldInput(); selected = new IntPtr(Int64.Parse(current.window));
+                } else if (request.target == "ada" || request.target == "window") {
                     WindowIdentity identity = request.target == "ada" ? AdaWindow(request.expectedExecutable) : request.selection;
                     selected = CheckSelection(identity);
                     if (SelectionRequiresFocus(request.mode, GetForegroundWindow() == selected)) selected = SelectWindow(identity, ref focusRequested);
                 } else if (request.target != null && request.target != "foreground") throw new InvalidOperationException("Choose the foreground window, Ada, or a returned window.");
-                Capture(selected, request.includeAccessibility); return 0;
+                Capture(selected, request.includeAccessibility, request.afterInput); return 0;
             }
             Check(request.observation);
             using (var indicator = request.feedbackVisible ? null : AdaControlIndicator.Show(request.observation)) PerformInput(request, ref dispatched);

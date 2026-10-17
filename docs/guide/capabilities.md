@@ -40,11 +40,11 @@ The compact sharing window has preparation feedback, a blinking indicator and a 
 
 Sharing captures no audio. [The screen-sharing comparison](../research/screen-sharing-live-video-2026-10-15.md) explains sampled images versus persistent live inference.
 
-For requested computer work, Ada can list windows, select a returned identity and capture a fresh observation. Optional accessibility descriptions provide control names and rectangles when the app exposes them.
+For requested computer work, Ada can find registered and packaged application executables without opening them, list windows, select a returned identity and capture a fresh observation. Optional accessibility descriptions provide control names and rectangles when the app exposes them.
 
 Observation is passive by default. It leaves your foreground application and pointer alone, and defers a named target that is not already foreground. Passive screenshots do not authorize input. Explicit interactive observation remains available for computer work you request. Ordinary implementation checks use isolated background fixtures. A second monitor still shares your keyboard, pointer and foreground focus. Checks that need those resources are deferred while you work, with the automated evidence and remaining limitation reported separately. A held-input or focus refusal suppresses equivalent captures until desktop state changes or you respond.
 
-Native actions include typing, scrolling, shortcuts, pointer movement, dragging, mouse buttons and double-clicks. Each action checks the observed window and consumes its observation. Chords and drags release held input before returning.
+Native actions include typing, scrolling, shortcuts, pointer movement, dragging, mouse buttons and double-clicks. Each action checks the observed window and consumes its observation. Chords and drags release held input before returning. Accepted input attempts a fresh screenshot without activating another window. Ada can inspect that image and use its new observation for the next action. If capture fails, the input receipt remains; Ada must observe again instead of repeating the input to obtain a picture. Slow app updates may still need another check.
 
 Interactive computer work keeps an aqua border visible between actions. A compact pill with Ada's mark shows **Thinking** while the task decides its next step and **Controlling** during input. A labeled Ada pointer and ring briefly mark the requested click, movement, scroll or drag starting point. The marker does not move your mouse by itself. Keyboard actions do not invent a pointer location. This feedback leaves focus and input with the target application.
 

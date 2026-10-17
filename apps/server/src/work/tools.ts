@@ -56,6 +56,7 @@ import { mcpTools, mcpToolNames } from '../mcp/tools.ts';
 import { launchExternalProjectTool } from '../toolkit/external-project-tools.ts';
 import { launchExternalProject } from '../toolkit/external-project-launch.ts';
 import { applicationRequest, launchApplication, launchApplicationTool } from './applications.ts';
+import { findApplication, findApplicationTool } from './application-discovery.ts';
 import { MediaConfiguration } from '../media/configuration.ts';
 import { MediaService } from '../media/service.ts';
 import { mediaTools, mediaToolNames } from '../media/tools.ts';
@@ -69,7 +70,7 @@ const text = { type: 'string' };
 const reference = { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' }, bytes: { type: 'integer', minimum: 0 } }, required: ['path', 'hash', 'bytes'], additionalProperties: false };
 export const workTools = [
   tool('wait_for_update', 'Wait quietly before checking an authorized source again. The scheduler releases this worker and resumes after 1 to 300 seconds, without a shell, model calls or polling during the wait. Stop, Pause and steering still apply; the deadline survives restart. This observes nothing and does not prove new activity. Re-observe after waking. Use for requested ongoing monitoring, not as permission to initiate it. Call alone.', { seconds: { type: 'integer', minimum: 1, maximum: 300 }, reason: { type: 'string', minLength: 1, maxLength: 240 } }),
-  ...mcpTools, ...mediaTools, launchExternalProjectTool, launchApplicationTool,
+  ...mcpTools, ...mediaTools, launchExternalProjectTool, launchApplicationTool, findApplicationTool,
   ...diagnosticTools,
   ...javascriptTools,
   threadImportTool,
@@ -217,6 +218,7 @@ export class LocalTools {
     if (browserToolNames.has(name)) return [{ key: 'local', mode: 'read' }, { key: `browser/${taskId}`, mode: 'write' }, ...(['browser_upload', 'browser_download'].includes(name) ? [await files.resource(args.path as string, name === 'browser_download' ? 'write' : 'read')] : [])];
     if (name === 'import_sources') return [await files.resource(args.path as string, 'read'), { key: `knowledge/import/${encodeURIComponent(args.namespace as string)}`, mode: 'write' }];
     if (name === 'prepare_discord_import') return [await files.resource('', 'read'), await files.resource(args.output as string, 'write')];
+    if (name === 'find_application') return [{ key: 'local', mode: 'read' }];
     if (name === 'launch_application') { applicationRequest(args); return [{ key: 'local', mode: 'write' }]; }
     if (name === 'run_shell') return [{ key: 'local', mode: 'write' }, await files.resource('', 'write')];
     if (name === 'exec_command') return [{ key: 'local', mode: 'write' }, await files.resource('', 'write')];
@@ -262,7 +264,13 @@ export class LocalTools {
     }
   }
   async screenOperation(persistence: Persistence, taskId: string, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>) {
-    return this.screen.execute(persistence, this.directory, taskId, attemptId, name, args, signal, authorize);
+    return this.screen.execute(persistence, this.directory, taskId, attemptId, name, args, signal, authorize,
+      name === 'screen_act' ? async captureId => { await persistence.work('recordScreenInput', taskId, attemptId, captureId); } : undefined);
+  }
+  recoverScreen(receipt: unknown) { return this.screen.recover(receipt); }
+  async recoverApplicationLookup(attemptId: string): Promise<ToolExecution | undefined> {
+    if (!await this.processes.probeReleased(attemptId)) return;
+    return { outcome: 'failed', released: true, value: { error: 'Restart interrupted the read-only application lookup. Its job is released; no app was launched. Find the application again.' } };
   }
   screenOwnerResponse(taskId: string) { this.screen.ownerResponded(taskId); }
   screenTaskState(taskId: string, running: boolean, waiting: boolean) { return this.screen.taskState(taskId, running, waiting); }
@@ -315,6 +323,7 @@ export class LocalTools {
       if (!await authorizeResume()) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before launching the project.' } };
       return { outcome: 'succeeded', released: true, value: { ...await launchExternalProject(this.directory, args.id as string), goalVerified: false } };
     }
+    if (name === 'find_application') return findApplication(args.query, signal, authorizeResume, this.processes.withOutputLimit(128_000), attemptId);
     if (name === 'launch_application') return { outcome: 'succeeded', released: true, value: await launchApplication(args, signal, authorizeResume) };
     if (name === 'load_workspace_dependencies') {
       if (!await authorizeResume() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Runtime preparation stopped.' } };

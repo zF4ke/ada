@@ -71,7 +71,7 @@ test('scroll and key use observed foreground metadata, consume identity, and sto
     await assert.rejects(execute('screen_act', { observation: id, action: 'key', key: 'Alt+F4' }), /available key/);
     const scrolled = await execute('screen_act', { observation: id, action: 'scroll', x: 10, y: 20, deltaY: 3 });
     assert.equal(scrolled.outcome, 'succeeded');
-    const { observation, ...request } = processes.requests.at(-1)!;
+    const { observation, ...request } = processes.requests.find(request => request.action === 'scroll')!;
     assert.deepEqual(request, { action: 'scroll', x: 10, y: 20, deltaY: 3, feedbackVisible: true });
     assert.ok(observation && typeof observation === 'object' && 'window' in observation);
     assert.equal(observation.window, 'fake');
