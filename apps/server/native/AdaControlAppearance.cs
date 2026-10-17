@@ -68,12 +68,16 @@ internal static class AdaControlAppearance
                 using (var pen = new Pen(edge, scale)) g.DrawPath(pen, shape);
             }
             var text = highContrast ? SystemColors.WindowText : waiting ? Color.FromArgb(172, 190, 185) : Color.FromArgb(219, 239, 232);
-            using (var font = StatusFont(scale)) using (var brush = new SolidBrush(text)) using (var format = new StringFormat(StringFormat.GenericTypographic)) {
-                float textWidth = g.MeasureString(Label(phase), font, PointF.Empty, format).Width;
-                float groupLeft = badge.X + (badge.Width - textWidth - 22 * scale) / 2;
+            using (var font = StatusFont(scale)) using (var brush = new SolidBrush(text)) using (var format = new StringFormat(StringFormat.GenericTypographic))
+            using (var letters = new GraphicsPath()) {
+                letters.AddString(Label(phase), font.FontFamily, (int)font.Style, font.Size, PointF.Empty, format);
+                var ink = letters.GetBounds();
+                float groupLeft = badge.X + (badge.Width - ink.Width - 22 * scale) / 2;
                 DrawMark(g, new RectangleF(groupLeft, badge.Y + (badge.Height - 14 * scale) / 2, 14 * scale, 14 * scale), accent, waiting ? 160 : 255);
-                format.LineAlignment = StringAlignment.Center; format.FormatFlags |= StringFormatFlags.NoWrap;
-                g.DrawString(Label(phase), font, brush, new RectangleF(groupLeft + 22 * scale, badge.Y, textWidth + scale, badge.Height), format);
+                using (var placement = new Matrix()) {
+                    placement.Translate(groupLeft + 22 * scale - ink.X, badge.Y + (badge.Height - ink.Height) / 2 - ink.Y);
+                    letters.Transform(placement); g.FillPath(brush, letters);
+                }
             }
             if (target.HasValue) DrawTarget(g, target.Value, scale, accent, effects && !highContrast);
         }

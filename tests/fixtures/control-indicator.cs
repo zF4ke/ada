@@ -10,6 +10,26 @@ internal static class AdaScreen {
  public class Observation { public Rect bounds; }
 }
 internal static class IndicatorCheck {
+ static void CheckInkAlignment(float scale,string phase) {
+  var size=new Size(640,180); var badge=AdaControlAppearance.BadgeBounds(size,scale,phase);
+  using(var frame=AdaControlAppearance.Render(size,scale,phase,null,false,false)) {
+   int markTop=frame.Height,markBottom=0,textTop=frame.Height,textBottom=0; bool started=false,text=false;
+   for(int x=badge.Left+(int)(8*scale);x<badge.Right-(int)(8*scale);x++) {
+    bool column=false;
+    for(int y=badge.Top+(int)(6*scale);y<badge.Bottom-(int)(6*scale);y++) {
+     var pixel=frame.GetPixel(x,y); if(pixel.R<=100||pixel.G<=140)continue;
+     column=true;
+     if(text){textTop=Math.Min(textTop,y);textBottom=Math.Max(textBottom,y);}
+     else {markTop=Math.Min(markTop,y);markBottom=Math.Max(markBottom,y);}
+    }
+    if(column)started=true; else if(started)text=true;
+   }
+   if(markTop>markBottom||textTop>textBottom)throw new Exception("Status mark or text did not render.");
+   double markCenter=(markTop+markBottom)/2.0,textCenter=(textTop+textBottom)/2.0;
+   if(Math.Abs(markCenter-textCenter)>1)throw new Exception("Visible status mark and text are not vertically centered.");
+   Console.WriteLine("Visible ink alignment: "+phase+" at "+scale+"x; mark="+markCenter+" text="+textCenter);
+  }
+ }
  static void RenderTo(Form view,Bitmap destination) {
   using(var frame=(Bitmap)view.GetType().GetMethod("Render",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(view,null))
   using(var graphics=Graphics.FromImage(destination)) { graphics.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceCopy; graphics.DrawImageUnscaled(frame,0,0); }
@@ -99,6 +119,7 @@ internal static class IndicatorCheck {
   }
   using(var fallback=AdaControlAppearance.Render(new Size(640,360),1,"thinking",null,false,true))fallback.Save("artifacts/control-indicator-high-contrast.png");
   using(var waiting=AdaControlAppearance.Render(new Size(640,360),1.5f,"waiting",null,true,false))waiting.Save("artifacts/control-indicator-waiting-source.png");
+  foreach(var phase in new[] {"thinking","acting","viewing","waiting"})foreach(var scale in new[] {1f,1.5f})CheckInkAlignment(scale,phase);
   Console.WriteLine("Persistent glow, target marker, marker expiry, quiet waiting and cleanup passed without foreground changes. Rendered the real control into owned bitmaps; no desktop capture."); return 0;
  }
 }
