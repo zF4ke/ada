@@ -36,8 +36,9 @@ for (const vision of [true, false]) test(`screen observation ${vision ? 'reaches
       const request = raw as { id: string; model: string; messages: ChatMessage[] }; calls.push(request);
       const last = request.messages.at(-1), context = last?.role === 'user' && typeof last.content === 'string' ? JSON.parse(last.content) : {};
       const offer = context.knowledge?.knowledgeOffer as KnowledgeOffer | undefined;
-      const index = offer ? -1 : step++, name = offer ? 'select_knowledge' : ['discover_tools', 'screen_observe', 'ask_owner'][index]!;
+      const index = offer ? -1 : step++, name = offer ? 'select_knowledge' : ['discover_tools', 'screen_observe', 'ask_owner', 'ask_owner'][index]!;
       assert.ok(name, 'Routine screen reading must not add another model invocation.');
+      if (index === 3) assert.deepEqual(feedbackStates.at(-1), { running: true, waiting: false }, 'Resumed computer work must restore its glow before model inference.');
       if (index === 2) {
         const captured = request.messages.find(message => message.images?.length);
         assert.equal(Boolean(captured), vision);
@@ -63,6 +64,11 @@ for (const vision of [true, false]) test(`screen observation ${vision ? 'reaches
     while ((await persistence.work('task', taskId))?.status !== 'waiting') { assert.deepEqual(faults, []); assert.ok(Date.now() < deadline); await new Promise(done => setTimeout(done, 20)); }
     assert.equal(step, 3); assert.ok(calls.length <= 4); assert.ok(!(await persistence.work('attempts', taskId)).some(attempt => attempt.adapter === 'inspect_image'));
     while (!feedbackStates.some(state => state.running && state.waiting)) { assert.ok(Date.now() < deadline); await new Promise(done => setTimeout(done, 10)); }
+    const waitingTask = (await persistence.work('task', taskId))!;
+    await work.command({ kind: 'answer', taskId, revision: waitingTask.revision, commandId: randomUUID(),
+      questionId: (waitingTask.continuation as { ownerQuestionId: string }).ownerQuestionId, answer: { selections: [], text: 'Continue the fixture.' } });
+    while (step < 4 || (await persistence.work('task', taskId))?.status !== 'waiting') { assert.deepEqual(faults, []); assert.ok(Date.now() < deadline); await new Promise(done => setTimeout(done, 10)); }
+    assert.deepEqual(faults, []);
     await work.command({ kind: 'pause', taskId, revision: (await persistence.work('task', taskId))!.revision, commandId: randomUUID() });
     assert.ok(feedbackStates.some(state => !state.running), 'Pause must clear native feedback even while the task waits for its owner.');
     await assert.rejects(resolveRetainedImages([{ role: 'user', content: 'Missing image', images: [{ ...reference, revisionId: randomUUID() }] }], persistence, directory, new AbortController().signal), /unavailable/);

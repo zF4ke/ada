@@ -20,11 +20,16 @@ async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), 'Ada task wait '));
   let persistence: Persistence, work: WorkCoordinator;
   const calls = new Map<string, number>(), contextCalls = new Map<string, number>(), faults: unknown[] = [], attempts = new Map<string, ModelAttempt>();
+  const feedback = new Map<string, { running: boolean; waiting: boolean }>();
+  class Tools extends LocalTools {
+    override async screenTaskState(id: string, running: boolean, waiting: boolean) { feedback.set(id, { running, waiting }); }
+  }
   const models = {
     async invoke(raw: unknown) {
       const request = raw as { id: string; sessionId: string; model: string; messages: ChatMessage[]; tools: ToolSchema[] };
       const count = (calls.get(request.sessionId) ?? 0) + 1; calls.set(request.sessionId, count);
       const idle = request.messages.some(message => typeof message.content === 'string' && message.content.includes('Wait for fixture update'));
+      if (idle && count > 1) assert.deepEqual(feedback.get(request.sessionId), { running: true, waiting: false }, 'A timer wake must restore computer-use feedback before model inference.');
       const offer = (JSON.parse(String(request.messages.at(-1)!.content)) as { knowledge?: { knowledgeOffer?: KnowledgeOffer } }).knowledge?.knowledgeOffer;
       const name = offer ? 'select_knowledge' : idle && count === 1 ? 'wait_for_update' : 'finish_task';
       assert.ok(request.tools.some(tool => tool.function.name === name), `${name} must be available without a shell`);
@@ -43,7 +48,7 @@ async function fixture() {
   };
   async function open() {
     persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
-    work = new WorkCoordinator(persistence, models, new LocalTools(directory), 1);
+    work = new WorkCoordinator(persistence, models, new Tools(directory), 1);
     work.on('fault', error => faults.push(error)); await work.initialize();
   }
   await open();
