@@ -46,6 +46,14 @@ function completed(id: string, text: string): ModelAttempt {
   return { id, model: 'fixture', startedAt: new Date().toISOString(), status: 'complete', text,
     usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' } };
 }
+
+test('follow-through readiness does not read histories of unrelated unfinished tasks', async () => fixture(async store => {
+  const taskId = randomUUID();
+  store.work.apply({ kind: 'start', commandId: randomUUID(), taskId, model: 'fixture', goal: 'Unrelated retained work.' });
+  const read = store.work.task.bind(store.work);
+  store.work.task = id => { assert.notEqual(id, taskId, 'An ineligible task history must not be materialized for reply readiness.'); return read(id); };
+  assert.equal(store.interpretation.prepareFollowThrough('Instructions'), undefined);
+}));
 function proposed(id: string, tools: NonNullable<ModelAttempt['tools']>): ModelAttempt {
   return { ...completed(id, ''), tools, continuation: { role: 'assistant', content: null,
     tool_calls: tools.map(tool => ({ id: tool.id, type: 'function', function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } })) } };

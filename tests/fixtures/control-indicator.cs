@@ -26,8 +26,8 @@ internal static class IndicatorCheck {
    }
    if(markTop>markBottom||textTop>textBottom)throw new Exception("Status mark or text did not render.");
    double markCenter=(markTop+markBottom)/2.0,textCenter=(textTop+textBottom)/2.0;
-   if(Math.Abs(markCenter-textCenter)>1)throw new Exception("Visible status mark and text are not vertically centered.");
-   Console.WriteLine("Visible ink alignment: "+phase+" at "+scale+"x; mark="+markCenter+" text="+textCenter);
+   if(Math.Abs(markCenter+scale-textCenter)>1)throw new Exception("Visible status text lost its intended optical offset from the mark.");
+   Console.WriteLine("Visible ink alignment: "+phase+" at "+scale+"x; mark="+markCenter+" text="+textCenter+" intendedOffset="+scale);
   }
  }
  static void RenderTo(Form view,Bitmap destination) {

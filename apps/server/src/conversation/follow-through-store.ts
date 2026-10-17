@@ -82,8 +82,16 @@ export class FollowThroughStore {
       // Resolve newer owner input before composing an older answer.
       if (this.conversation.next() || this.conversation.holds().length) return undefined;
       const watermark = (this.db.prepare("SELECT coalesce(max(sequence),0) AS n FROM client_event WHERE kind='input.accepted'").get() as { n: number }).n;
-      const tasks = this.work.snapshot().tasks;
-      for (const task of [...tasks].reverse()) {
+      const candidates = this.db.prepare(`SELECT t.task_id AS id FROM task t JOIN input_handling h ON h.command_id=t.source_command_id
+        WHERE t.parent_task_id IS NULL AND t.purpose<>'memory-review' AND t.status IN ('completed','failed') AND t.intent='run'
+        AND h.status='handled' AND json_extract(h.value,'$.status')='handled'
+        AND json_extract(h.value,'$.stopped') IS NOT 1 AND json_extract(h.value,'$.deleted') IS NOT 1
+        AND EXISTS(SELECT 1 FROM json_each(h.value,'$.taskIds') WHERE value=t.task_id)
+        AND EXISTS(SELECT 1 FROM json_each(h.value,'$.followThroughEligible') WHERE value=t.task_id)
+        AND json_extract(h.value,'$.followThrough."' || t.task_id || '".committed') IS NOT 1
+        ORDER BY t.created_at,t.task_id`).all() as { id: string }[];
+      for (const { id } of candidates) {
+        const task = this.work.task(id)!;
         if (task.parentId || task.purpose === 'memory-review' || !['completed', 'failed'].includes(task.status) || task.intent !== 'run' || !task.sourceCommandId) continue;
         const handling = this.conversation.get(task.sourceCommandId) as FollowThroughHandling | undefined;
         if (!handling || handling.stopped || handling.deleted || handling.status !== 'handled' || !handling.taskIds.includes(task.id) || !handling.followThroughEligible?.includes(task.id) || handling.followThrough?.[task.id]?.committed) continue;
@@ -112,13 +120,15 @@ export class FollowThroughStore {
           WHERE o.task_id=? AND o.adapter!='model' AND a.attempt_number=(SELECT max(attempt_number) FROM operation_attempt WHERE operation_id=o.operation_id) ORDER BY o.rowid DESC LIMIT ?`).all(followThroughPolicy.observationCharacters, followThroughPolicy.observationCharacters, task.id, followThroughPolicy.observationEntries);
         const state = task.continuation as { result?: unknown; messages?: unknown[] } | null;
         const chain = followThroughChain(handling, task.id);
+        const children = (this.db.prepare(`SELECT task_id AS id FROM task WHERE parent_task_id=? ORDER BY created_at,task_id LIMIT ?`)
+          .all(task.id, followThroughPolicy.childEntries) as { id: string }[]).reverse().map(({ id }) => this.work.task(id)!);
         const job: FollowThroughJob = { commandId: source.commandId, taskId: task.id, taskRevision: task.revision, watermark,
           request: { id: randomUUID(), model: task.model, sessionId: `conversation-follow-through-${task.id}`, tools, messages: [{ role: 'system', content: instructions }, { role: 'user', content: JSON.stringify({
             originalQuestion: source.content, history, originalTaskId: chain.rootId,
             priorContinuations: { total: chain.requests.length, items: chain.requests.slice(-followThroughPolicy.continuationHistoryEntries)
               .map(item => ({ ...item, goal: bounded(item.goal, followThroughPolicy.continuationHistoryCharacters), reason: bounded(item.reason, followThroughPolicy.continuationHistoryCharacters) })) },
             contextLimits: { before: followThroughPolicy.historyBefore, after: followThroughPolicy.historyAfter, historyCharacters: followThroughPolicy.historyCharacters, observations: followThroughPolicy.observationEntries, observationCharacters: followThroughPolicy.observationCharacters }, task: { ...task, continuation: bounded(task.continuation), result: bounded(state?.result), recentMessages: state?.messages?.slice(-followThroughPolicy.recentMessageEntries).map(item => bounded(item, followThroughPolicy.recentMessageCharacters)) }, observations,
-            childResults: tasks.filter(child => child.parentId === task.id).slice(-followThroughPolicy.childEntries).map(child => ({ id: child.id, goal: child.goal, status: child.status, result: bounded((child.continuation as { result?: unknown } | null)?.result ?? child.continuation, followThroughPolicy.childResultCharacters) })),
+            childResults: children.map(child => ({ id: child.id, goal: child.goal, status: child.status, result: bounded((child.continuation as { result?: unknown } | null)?.result ?? child.continuation, followThroughPolicy.childResultCharacters) })),
           }) }] } };
         const next = { ...handling, followThrough: { ...handling.followThrough, [task.id]: { job } } };
         this.db.prepare('UPDATE input_handling SET value=? WHERE command_id=?').run(JSON.stringify(next), source.commandId);

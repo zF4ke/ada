@@ -136,7 +136,7 @@ export class LocalTools {
     this.javascript = new JavaScriptSessions({ processes: processes.withOutputLimit(javascriptPolicy.sessionProtocolBytes + 1_000_000),
       workerPath: join(processes.runtimeDirectory, 'javascript-worker.cjs'), environment: processEnvironment(directory) });
   }
-  cleanupChanges(tasks: Task[], authorize: (taskId: string) => Promise<boolean>) { return this.candidateCleanup.run(tasks, authorize); }
+  cleanupChanges(tasks: Parameters<CandidateCleanup['run']>[0], authorize: (taskId: string) => Promise<boolean>) { return this.candidateCleanup.run(tasks, authorize); }
   cleanupClaimChanges(task: Task, claim: TaskClaim, authorize: (taskId: string) => Promise<boolean>) { return this.candidateCleanup.run([task], authorize, claim); }
   async close() { await this.shells.close(); await this.javascript.close(); await this.mcp.close(); await this.screen.close(); await this.browsers.closeAll(); }
   shellTaskIds() { return this.shells.taskIds(); }

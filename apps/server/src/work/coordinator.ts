@@ -940,14 +940,14 @@ export class WorkCoordinator extends EventEmitter {
   private cleanCompletedChanges() {
     if (this.closed || this.suspended || this.pumping || this.cleanup || !this.tools.cleanupChanges) return;
     this.cleanup = (async () => {
-      const snapshot = await this.persistence.work('snapshot');
-      await this.tools.cleanupChanges(snapshot.tasks, async id => {
+      const tasks = await this.persistence.work('maintenanceTasks');
+      await this.tools.cleanupChanges(tasks, async id => {
         if (this.closed || this.suspended || this.active.has(id)) return false;
         // Exclude only this task from new claims while its disposable paths are
         // inspected and removed. Other tasks keep their normal concurrency.
         this.cleanupTasks.add(id);
         const task = await this.persistence.work('task', id);
-        const expected = snapshot.tasks.find(task => task.id === id);
+        const expected = tasks.find(task => task.id === id);
         if (!task || !expected || task.revision !== expected.revision || task.generation) return false;
         const attempts = await this.persistence.work('attempts', id);
         const current = await this.persistence.work('task', id);

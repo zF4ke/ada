@@ -36,6 +36,24 @@ async function fixture() {
     async close() { assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada cleanup ')); await rm(directory, { recursive: true, force: true }); } };
 }
 
+test('a task without change candidates does not wait for unrelated cleanup', async () => {
+  const f = await fixture();
+  let entered!: () => void, release!: () => void;
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const background = f.cleanup.run([f.task], async () => { entered(); await gate; return false; });
+  let foreground: Promise<unknown> | undefined;
+  try {
+    await started;
+    const taskId = randomUUID(), generation = randomUUID();
+    let finished = false;
+    foreground = f.cleanup.run([{ id: taskId, status: 'running', intent: 'run', revision: 1, generation, updatedAt: new Date().toISOString() }],
+      async () => false, { taskId, generation, revision: 1 }).then(() => { finished = true; });
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.equal(finished, true, 'Ordinary computer-use work must not queue behind unrelated candidate cleanup.');
+  } finally { release(); await background; await foreground; await f.close(); }
+});
+
 async function retainedHandoff(f: Awaited<ReturnType<typeof fixture>>) {
   const releaseId = randomUUID(), releaseRoot = join(f.data, 'engine-releases', releaseId);
   await mkdir(releaseRoot, { recursive: true });

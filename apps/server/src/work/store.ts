@@ -237,6 +237,10 @@ export class WorkStore {
       tasks: (this.db.prepare(`SELECT task_id AS id FROM task ${includeReviews ? '' : "WHERE purpose='owner'"} ORDER BY created_at DESC,task_id DESC`).all() as { id: string }[]).map(row => this.requireTask(row.id)),
     }))();
   }
+  maintenanceTasks() {
+    return this.db.prepare(`SELECT task_id AS id,status,intent,revision,worker_generation AS generation,updated_at AS updatedAt FROM task`)
+      .all() as Pick<Task, 'id' | 'status' | 'intent' | 'revision' | 'generation' | 'updatedAt'>[];
+  }
   timedWaits() {
     return this.db.prepare(`SELECT task_id AS id,revision,json_extract(continuation,'$.wakeAt') AS wakeAt FROM task
       WHERE intent='run' AND status='waiting' AND json_extract(continuation,'$.version')=1

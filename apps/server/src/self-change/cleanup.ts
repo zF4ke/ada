@@ -18,7 +18,11 @@ export class CandidateCleanup {
   private running?: Promise<CandidateCleanupResult>;
   constructor(private readonly directory: string, private readonly git: CleanupGit = cleanupGitFor(directory), private readonly now = () => Date.now(),
     private readonly pressure = async () => { const space = await statfs(directory); return space.bavail * space.bsize < candidateCleanupPolicy.minimumFreeBytes; }) {}
-  run(tasks: CleanupTask[], authorize: (taskId: string) => Promise<boolean>, owned?: TaskClaim): Promise<CandidateCleanupResult> {
+  async run(tasks: CleanupTask[], authorize: (taskId: string) => Promise<boolean>, owned?: TaskClaim): Promise<CandidateCleanupResult> {
+    if (owned) {
+      const changes = await lstat(join(this.directory, 'workspaces', owned.taskId, 'changes')).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+      if (!changes?.isDirectory() || changes.isSymbolicLink()) return { removed: [], skipped: [], errors: [] };
+    }
     if (this.running) return owned ? this.running.then(() => this.run(tasks, authorize, owned)) : this.running;
     const scope = owned?.taskId ?? '';
     if (this.now() < (this.nextAt.get(scope) ?? 0)) return Promise.resolve({ removed: [], skipped: [], errors: [] });

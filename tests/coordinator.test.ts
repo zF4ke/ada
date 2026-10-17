@@ -135,6 +135,20 @@ test('idle maintenance receives completed tasks and authorizes only released com
   } finally { await f.close(); }
 });
 
+test('routine maintenance receives lifecycle metadata without retained model history', async () => {
+  const f = await fixture(async request => response(request, [proposal('finish_task', { summary: 'Finished', files: [], evidence: [] })]));
+  let observed: unknown[] = [];
+  try {
+    f.tools.cleanupChanges = async tasks => {
+      if (tasks.some(task => task.status === 'completed')) observed = tasks;
+      return { removed: [], skipped: [], errors: [] };
+    };
+    await f.work.command(start('Complete without loading unrelated retained histories for maintenance.'));
+    await until(async () => observed.length > 0);
+    assert.ok(observed.every(task => task !== null && typeof task === 'object' && !Object.hasOwn(task, 'continuation')), 'Maintenance must not transfer full task continuations from storage.');
+  } finally { await f.close(); }
+});
+
 for (const pause of [false, true]) test(`owned cleanup finishes before inference and ${pause ? 'Pause revokes its claim' : 'keeps its exact claim'}`, async () => {
   let release!: () => void, entered = false, calls = 0;
   const gate = new Promise<void>(resolve => { release = resolve; });

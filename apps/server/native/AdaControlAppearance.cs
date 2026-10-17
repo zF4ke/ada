@@ -75,7 +75,7 @@ internal static class AdaControlAppearance
                 float groupLeft = badge.X + (badge.Width - ink.Width - 22 * scale) / 2;
                 DrawMark(g, new RectangleF(groupLeft, badge.Y + (badge.Height - 14 * scale) / 2, 14 * scale, 14 * scale), accent, waiting ? 160 : 255);
                 using (var placement = new Matrix()) {
-                    placement.Translate(groupLeft + 22 * scale - ink.X, badge.Y + (badge.Height - ink.Height) / 2 - ink.Y);
+                    placement.Translate(groupLeft + 22 * scale - ink.X, badge.Y + (badge.Height - ink.Height) / 2 - ink.Y + scale);
                     letters.Transform(placement); g.FillPath(brush, letters);
                 }
             }
