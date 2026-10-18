@@ -10,6 +10,7 @@ import './devices.css';
 import { openModelSettings } from './model-settings-events.ts';
 import adaLogo from '../../assets/ada.svg';
 import { DataSecuritySettings } from './data-security-settings.tsx';
+import { DeviceSyncProgress } from './device-sync-progress.tsx';
 
 const roles = { 'client-server': 'Client and server', server: 'Server', client: 'Client' };
 const statuses = { ready: 'Connected', syncing: 'Syncing', paused: 'Paused', offline: 'Offline', error: 'Waiting to reconnect' };
@@ -60,7 +61,8 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
   useEffect(() => {
     alive.current = true; void refresh();
     void window.ada.management().then(value => { if (alive.current) setManagement(value); }).catch(() => {});
-    const timer = setInterval(() => { void refresh(); void window.ada.management().then(value => { if (alive.current) setManagement(value); }).catch(() => {}); }, 3000);
+    let polls = 0;
+    const timer = setInterval(() => { void refresh(); if (++polls % 3 === 0) void window.ada.management().then(value => { if (alive.current) setManagement(value); }).catch(() => {}); }, 1000);
     return () => { alive.current = false; clearInterval(timer); };
   }, []);
   async function command(value: DevicesCommand) {
@@ -133,6 +135,7 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
         </Panel>}</AnimatePresence>
         <div className="device-list">{state.peers.map(peer => <section key={peer.id} className="device-peer" data-open={expanded === peer.id}>
           <button className="device-peer-summary" onClick={() => setExpanded(expanded === peer.id ? undefined : peer.id)} aria-expanded={expanded === peer.id}><Icon name={peer.role === 'client' ? 'laptop' : 'server'} /><span className="device-peer-name"><strong>{peer.name}</strong><span className="device-address"><span>{roles[peer.role]}</span><code>{peer.host}</code></span></span><DeviceStatus state={peer.state} /><span className="device-peer-receipt"><span>{peer.role === 'client' ? `Seen ${ago(peer.lastSeen).toLowerCase()}` : peer.lastSynced ? `Last sync ${ago(peer.lastSynced).toLowerCase()}` : 'Not synced yet'}</span>{peer.role !== 'client' && <span>{peer.knowledge ? `${count(peer.knowledge.records)} memories` : 'Awaiting first sync'}</span>}</span><Icon name="chevron" /></button>
+          <DeviceSyncProgress progress={peer.progress} peer={peer.name} />
           <AnimatePresence>{expanded === peer.id && <Panel className="device-peer-details">
             {peer.role !== 'client' && state.local.role !== 'client' && <><div className="device-setting"><div><h3>Automatic sync</h3><p>Changes catch up when both PCs are online.</p></div><Toggle label={`Automatic sync with ${peer.name}`} checked={peer.enabled} disabled={busy} onChange={enabled => peerSettings(peer, enabled, peer.intervalSeconds)} /></div>
               <SelectField label="Sync frequency" icon="clock" value={String(peer.intervalSeconds)} options={[{ value: '30', label: 'Every 30 seconds' }, { value: '60', label: 'Every minute' }, { value: '300', label: 'Every 5 minutes' }, { value: '900', label: 'Every 15 minutes' }, { value: '3600', label: 'Every hour' }]} disabled={busy} onChange={value => peerSettings(peer, peer.enabled, Number(value))} />

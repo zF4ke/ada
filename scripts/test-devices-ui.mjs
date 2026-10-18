@@ -84,6 +84,48 @@ try {
   await peer.click();
   await page.waitForTimeout(300);
   await page.screenshot({ path: 'artifacts/devices/server-peer-hover.png' });
+  const syncFixture = structuredClone(devicesExample), startedAt = new Date().toISOString();
+  syncFixture.peers[0].state = 'syncing';
+  syncFixture.peers[0].progress = {
+    outgoing: { id: randomUUID(), phase: 'files', bytes: 1024 ** 2, totalBytes: 2 * 1024 ** 2, totalKnown: true, startedAt, updatedAt: startedAt },
+    incoming: { id: randomUUID(), phase: 'applying', bytes: 512 * 1024, totalBytes: 512 * 1024, totalKnown: true, startedAt, updatedAt: startedAt },
+  };
+  async function showSyncFixture() {
+    await desktop.evaluate(({ ipcMain }, value) => {
+      ipcMain.removeHandler('ada:devices'); ipcMain.handle('ada:devices', () => value);
+      ipcMain.removeHandler('ada:device-command'); ipcMain.handle('ada:device-command', () => value);
+    }, syncFixture);
+    await page.getByRole('button', { name: 'Refresh devices', exact: true }).click();
+  }
+  await showSyncFixture();
+  const sent = page.getByRole('progressbar', { name: 'Send to Laptop', exact: true });
+  const received = page.getByRole('progressbar', { name: 'Receive from Laptop', exact: true });
+  await sent.waitFor(); assert.equal(await sent.getAttribute('value'), String(1024 ** 2));
+  assert.equal(await sent.getAttribute('max'), String(2 * 1024 ** 2));
+  assert.equal(await received.getAttribute('value'), String(512 * 1024));
+  assert.match(await page.locator('.device-sync-progress').innerText(), /Other PC is applying knowledge|Applying knowledge/);
+  const typography = await page.locator('.device-sync-heading').first().evaluate(element => {
+    const own = getComputedStyle(element), other = getComputedStyle(document.querySelector('.device-peer-name strong'));
+    return { family: own.fontFamily, size: own.fontSize, neighborFamily: other.fontFamily, neighborSize: other.fontSize };
+  });
+  assert.equal(typography.family, typography.neighborFamily); assert.equal(typography.size, typography.neighborSize);
+  for (const width of [900, 740, 460]) {
+    await page.setViewportSize({ width, height: 780 });
+    assert.equal(await page.evaluate(() => innerWidth), width);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    assert.equal(await page.locator('.device-sync-progress').evaluate(element => element.scrollWidth > element.clientWidth), false);
+    await page.screenshot({ path: `artifacts/devices/sync-progress-${width}.png` });
+    if (width === 900) await page.locator('.device-sync-progress').screenshot({ path: 'docs/images/sync-progress.png' });
+  }
+  syncFixture.peers[0].progress.outgoing.phase = 'preparing';
+  syncFixture.peers[0].progress.outgoing.totalKnown = false;
+  await showSyncFixture(); assert.equal(await sent.getAttribute('value'), null, 'Unknown totals stay indeterminate.');
+  syncFixture.peers[0].progress.outgoing.phase = 'error';
+  syncFixture.peers[0].progress.outgoing.error = 'The transfer was interrupted. Ada will retry.';
+  await showSyncFixture(); assert.match(await page.locator('.device-sync-progress').innerText(), /interrupted/);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.screenshot({ path: 'artifacts/devices/sync-progress-interrupted.png' });
+  console.log(JSON.stringify({ syncProgress: true, bothDirections: true, widths: [900, 740, 460], unknownTotals: true, interrupted: true, typography }));
   console.log('Server manager: real server connection, navigation, settings, knowledge, and narrow layout passed.');
 } finally {
   const exited = new Promise(done => { if (desktop.process().exitCode !== null) done(); else desktop.process().once('exit', done); });

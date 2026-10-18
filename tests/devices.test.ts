@@ -89,7 +89,8 @@ test('paired servers verify files, survive offline periods and restart, and reje
     await second.close(); second = make(bDir, b, 'Laptop'); await second.initialize(); await second.whenIdle();
     assert.equal((await second.state()).peers.length, 1); assert.equal((await second.state()).peers[0]?.lastSynced !== undefined, true);
     const status = await second.state();
-    assert.equal(JSON.stringify(status).includes('incoming'), false); assert.equal(JSON.stringify(status).includes('outgoing'), false);
+    assert.equal(Object.hasOwn(status.peers[0]!, 'incoming'), false, 'Pairing credentials never enter the public peer state.');
+    assert.equal(Object.hasOwn(status.peers[0]!, 'outgoing'), false, 'Transfer directions must not expose pairing credentials.');
     assert.equal((await b.snapshot()).tasks?.length ?? 0, 0);
     await second.command({ action: 'configure', id: status.peers[0]!.id, enabled: false, intervalSeconds: 300 });
     assert.equal((await second.state()).peers[0]?.state, 'paused');

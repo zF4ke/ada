@@ -121,6 +121,52 @@ test('two servers merge independent offline knowledge and repeated transfers rem
   } finally { await f.close(); }
 });
 
+test('sync preserves original dates and revision identities across edits, repeats and restart', async t => {
+  const f = await fixture();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2020-01-02T09:00:00.000Z') });
+  try {
+    const source = { kind: 'source' as const, origin: 'import' as const, text: 'A note written years ago.',
+      occurredAt: '2018-03-04T12:30:00.000Z', external: { namespace: 'fixture/notes', id: 'old-note' } };
+    const original = f.a.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source });
+    t.mock.timers.setTime(Date.parse('2021-02-03T10:00:00.000Z'));
+    const edited = f.a.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), baseRevisionId: original.revisionId,
+      source: { ...source, text: 'The same note with a later correction.' } });
+    const interpretation = commit(f.a, { ...statement(edited, 'An interpretation of the old note.'),
+      validFrom: '2018-03-04T12:30:00.000Z', validUntil: '2022-01-01T00:00:00.000Z' });
+    t.mock.timers.setTime(Date.parse('2025-06-07T11:00:00.000Z'));
+    const recent = capture(f.b, 'A more recent note already on the receiving PC.');
+    const retained = (store: ConversationStore, recordId: string) => store.knowledge.history(recordId).map(record => ({
+      revisionId: record.revisionId, baseRevisionId: record.baseRevisionId, recordedAt: record.recordedAt,
+      validFrom: record.validFrom, validUntil: record.validUntil, content: record.content,
+    }));
+    const history = retained(f.a, original.recordId), understanding = retained(f.a, interpretation.recordId);
+    t.mock.timers.setTime(Date.parse('2026-10-18T12:00:00.000Z'));
+    assert.equal(f.exchange(f.a, f.b).added, 3);
+    assert.equal(f.exchange(f.b, f.a).added, 1);
+    const counts = [f.a.transfer.summary(), f.b.transfer.summary()];
+    for (let attempt = 0; attempt < 3; attempt++) {
+      assert.equal(f.exchange(f.a, f.b).added, 0);
+      assert.equal(f.exchange(f.b, f.a).added, 0);
+    }
+    assert.deepEqual([f.a.transfer.summary(), f.b.transfer.summary()], counts);
+    for (const store of [f.a, f.b]) {
+      assert.deepEqual(retained(store, original.recordId), history);
+      assert.deepEqual(retained(store, interpretation.recordId), understanding);
+      const timeline = store.knowledge.browse().records;
+      assert.equal(timeline[0]?.recordId, recent.recordId, 'Receiving old material must not move it above newer notes.');
+      assert.equal(timeline.find(record => record.recordId === original.recordId)?.recordedAt, edited.recordedAt);
+    }
+    f.b.close();
+    const reopened = new ConversationStore(join(f.root, 'b.sqlite'));
+    try {
+      assert.deepEqual(retained(reopened, original.recordId), history);
+      assert.deepEqual(retained(reopened, interpretation.recordId), understanding);
+      assert.equal(f.exchange(f.a, reopened).added, 0);
+      assert.equal(reopened.knowledge.browse().records[0]?.recordId, recent.recordId);
+    } finally { reopened.close(); }
+  } finally { await f.close(); }
+});
+
 test('concurrent revisions stay visible and one owner resolution converges without losing history', async () => {
   const f = await fixture();
   try {

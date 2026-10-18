@@ -17,7 +17,7 @@ export async function fileIdentity(path: string, signal: AbortSignal) {
     return { hash: digest.digest('hex'), bytes };
   } finally { await file.close(); }
 }
-export async function download(response: Response, path: string, limit: number, signal: AbortSignal, expectedHash?: string, protectedAsset = false) {
+export async function download(response: Response, path: string, limit: number, signal: AbortSignal, expectedHash?: string, protectedAsset = false, onBytes?: (bytes: number) => void) {
   if (!response.ok || !response.body) throw new Error(response.status === 401 ? 'This device is no longer paired. Connect it again.' : 'The other Ada server could not provide its knowledge.');
   let size = 0; const digest = createHash('sha256');
   if (protectedAsset) {
@@ -28,7 +28,7 @@ export async function download(response: Response, path: string, limit: number, 
           signal.throwIfAborted(); const next = await reader.read(); if (next.done) break;
           const bytes = Buffer.from(next.value); size += bytes.length;
           if (size > limit) throw new Error('The knowledge transfer exceeded its declared size.');
-          digest.update(bytes); yield bytes;
+          digest.update(bytes); onBytes?.(bytes.length); yield bytes;
         }
       };
       await writeStoredChunks(path, limit, chunks(), signal);
@@ -39,7 +39,7 @@ export async function download(response: Response, path: string, limit: number, 
   const bounded = new Transform({ transform(chunk: Buffer, _encoding, callback) {
     size += chunk.length;
     if (size > limit) { callback(new Error('The knowledge transfer exceeded its declared size.')); return; }
-    digest.update(chunk); callback(null, chunk);
+    digest.update(chunk); onBytes?.(chunk.length); callback(null, chunk);
   } });
   await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream<Uint8Array>), bounded, createWriteStream(path, { flags: 'wx', mode: 0o600 }), { signal });
   if (expectedHash && digest.digest('hex') !== expectedHash) throw new Error('The transferred file failed verification.');

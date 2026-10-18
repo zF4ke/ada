@@ -3,6 +3,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, rm, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { Transform } from 'node:stream';
 import type { Persistence } from '../persistence.ts';
 import type { DeviceIdentity, DevicesState, DevicesCommand, SyncPeer, KnowledgeCounts, DeviceRole } from '../../../../packages/protocol/src/devices.ts';
 import { KnowledgeAssets } from '../knowledge/assets.ts';
@@ -12,6 +13,7 @@ import { buildIdentity } from '../build-identity.ts';
 import { persistenceDetail } from '../persistence.ts';
 import { databaseUsage } from './storage.ts';
 import { loadProtectedJson, saveProtectedJson } from '../security/protected-json.ts';
+import { TransferProgress, activeTransfer, syncId } from './progress.ts';
 
 export const devicePort = 43127;
 export type DevicesOptions = { role?: DeviceRole; discover?: typeof discoverTailscale; allowLoopback?: boolean; port?: number; tickMs?: number; stage?: (operation: () => Promise<void>) => Promise<void> };
@@ -51,6 +53,7 @@ export class Devices {
   private exports = new Set<AbortController>();
   private connectedClients = new Map<string, number>();
   private states = new Map<string, { state: SyncPeer['state']; error?: string; next: number }>();
+  private progress = new TransferProgress();
   private tickRunning?: Promise<void>;
   private configWrites = Promise.resolve();
   private error?: string;
@@ -117,7 +120,9 @@ export class Devices {
       knowledge: await this.persistence.transfer('summary'), database: await databaseUsage(this.persistence.databasePath), conflicts: await this.persistence.transfer('conflicts'),
       peers: this.config.peers.map(({ incoming: _incoming, outgoing: _outgoing, remoteSequence: _sequence, ...peer }) => {
         const state = this.states.get(peer.id);
-        return { ...peer, state: peer.role === 'client' ? (this.connectedClients.get(peer.id) ?? 0) > 0 || peer.lastSeen && Date.now() - Date.parse(peer.lastSeen) < 60_000 ? 'ready' : 'offline' : !peer.enabled || !this.config.enabled ? 'paused' : state?.state ?? 'offline', ...(state?.error && peer.enabled && this.config.enabled ? { error: state.error } : {}), ...(state?.next ? { nextSync: new Date(state.next).toISOString() } : {}) };
+        const progress = this.progress.read(peer.id), active = activeTransfer(progress?.incoming) || activeTransfer(progress?.outgoing);
+        const transferState = active ? 'syncing' : state?.state ?? (progress ? Object.values(progress).some(value => value.phase === 'error') ? 'error' : 'ready' : 'offline');
+        return { ...peer, ...(progress ? { progress } : {}), state: peer.role === 'client' ? (this.connectedClients.get(peer.id) ?? 0) > 0 || peer.lastSeen && Date.now() - Date.parse(peer.lastSeen) < 60_000 ? 'ready' : 'offline' : !peer.enabled || !this.config.enabled ? 'paused' : transferState, ...(state?.error && peer.enabled && this.config.enabled ? { error: state.error } : {}), ...(state?.next ? { nextSync: new Date(state.next).toISOString() } : {}) };
       }), discovered: this.network.devices.filter(device => !this.config.peers.some(peer => peer.host === device.host)) };
   }
   async command(command: DevicesCommand) {
@@ -180,31 +185,54 @@ export class Devices {
   }
   private async synchronize(peer: Peer, cancellation: AbortSignal, force: boolean) {
     const signal = AbortSignal.any([this.lifetime.signal, cancellation, AbortSignal.timeout(10 * 60_000)]), endpoint = `http://${peer.host}:${peer.port}`;
-    const request = (path: string) => fetch(`${endpoint}${path}`, { headers: { Authorization: `Bearer ${peer.outgoing}` }, signal, redirect: 'error' });
-    const response = await request('/summary');
-    if (!response.ok) throw new Error(response.status === 401 ? 'This server is no longer paired. Connect it again.' : 'The other server is busy. Ada will retry.');
-    const summary = await response.json() as { device: DeviceIdentity; knowledge: KnowledgeCounts };
-    if (summary.device.id !== peer.id || !Number.isSafeInteger(summary.knowledge?.sequence) || summary.knowledge.sequence < 0) throw new Error('The other server has changed identity. Pair it again.');
-    peer.lastSeen = new Date().toISOString(); peer.knowledge = summary.knowledge;
-    if (peer.remoteSequence === summary.knowledge.sequence) { peer.lastSynced = peer.lastSeen; await this.save(); return; }
-    const path = join(this.temporary, `${randomUUID()}.incoming.sqlite`);
-    this.incomingPaths.set(peer.id, path);
+    const id = randomUUID(); this.progress.begin(peer.id, 'incoming', id);
+    const update = (changes: Parameters<TransferProgress['update']>[3]) => this.progress.update(peer.id, 'incoming', id, changes);
+    const received = (bytes: number) => this.progress.add(peer.id, 'incoming', id, bytes);
+    const request = (path: string) => fetch(`${endpoint}${path}`, { headers: { Authorization: `Bearer ${peer.outgoing}`, 'X-Ada-Sync-Id': id }, signal, redirect: 'error' });
+    let reportsProgress = false;
+    const notify = async (phase: 'checking-files' | 'files' | 'applying' | 'complete' | 'error') => {
+      if (!reportsProgress || this.lifetime.signal.aborted) return;
+      const progress = this.progress.read(peer.id)?.incoming;
+      try { const response = await fetch(`${endpoint}/sync-progress`, { method: 'POST', headers: { Authorization: `Bearer ${peer.outgoing}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, phase, totalBytes: progress?.totalBytes, totalKnown: progress?.totalKnown }),
+        signal: AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(2000)]), redirect: 'error' }); await response.body?.cancel(); } catch { /* Status delivery must not replay or undo a committed merge. */ }
+    };
     try {
-      const snapshot = await request('/snapshot');
-      if (snapshot.headers.get('x-ada-encryption') !== 'peer-v1') throw new Error('Update both Ada servers before syncing encrypted knowledge.');
-      const sequence = Number(snapshot.headers.get('x-ada-sequence')), expected = snapshot.headers.get('x-ada-hash') ?? '';
-      if (!Number.isSafeInteger(sequence) || !/^[a-f0-9]{64}$/.test(expected)) throw new Error('The knowledge transfer has no verified identity.');
-      await download(snapshot, path, 256 * 1024 * 1024, signal, expected);
-      const plan = await this.persistence.transfer('inspectSnapshot', path, peer.outgoing);
-      const assets = new KnowledgeAssets(this.directory, this.persistence);
-      for (const file of plan.assets) {
-        let present = false;
-        try { const local = await assets.openVerified(file.hash, file.bytes, signal); await local.close(); present = true; } catch { /* Download only missing verified files. */ }
-        if (!present) {
+      const response = await request('/summary');
+      if (!response.ok) throw new Error(response.status === 401 ? 'This server is no longer paired. Connect it again.' : 'The other server is busy. Ada will retry.');
+      const summary = await response.json() as { device: DeviceIdentity; knowledge: KnowledgeCounts; syncProgress?: number };
+      reportsProgress = summary.syncProgress === 1;
+      if (summary.device.id !== peer.id || !Number.isSafeInteger(summary.knowledge?.sequence) || summary.knowledge.sequence < 0) throw new Error('The other server has changed identity. Pair it again.');
+      peer.lastSeen = new Date().toISOString(); peer.knowledge = summary.knowledge;
+      if (peer.remoteSequence === summary.knowledge.sequence) { peer.lastSynced = peer.lastSeen; await this.save(); update({ totalBytes: 0, totalKnown: true }); await notify('complete'); update({ phase: 'complete' }); return; }
+      const path = join(this.temporary, `${randomUUID()}.incoming.sqlite`);
+      this.incomingPaths.set(peer.id, path);
+      try {
+        update({ phase: 'preparing' });
+        const snapshot = await request('/snapshot');
+        if (snapshot.headers.get('x-ada-encryption') !== 'peer-v1') throw new Error('Update both Ada servers before syncing encrypted knowledge.');
+        const sequence = Number(snapshot.headers.get('x-ada-sequence')), expected = snapshot.headers.get('x-ada-hash') ?? '';
+        if (!Number.isSafeInteger(sequence) || !/^[a-f0-9]{64}$/.test(expected)) throw new Error('The knowledge transfer has no verified identity.');
+        const lengthHeader = snapshot.headers.get('content-length'), length = lengthHeader === null ? undefined : Number(lengthHeader);
+        update({ phase: 'snapshot', ...(length !== undefined && Number.isSafeInteger(length) && length >= 0 ? { totalBytes: length } : {}) });
+        const snapshotBytes = await download(snapshot, path, 256 * 1024 * 1024, signal, expected, false, received);
+        update({ phase: 'checking-files' }); await notify('checking-files');
+        const plan = await this.persistence.transfer('inspectSnapshot', path, peer.outgoing);
+        const assets = new KnowledgeAssets(this.directory, this.persistence);
+        const missing: typeof plan.assets = [];
+        for (const file of plan.assets) {
+          let present = false;
+          try { const local = await assets.openVerified(file.hash, file.bytes, signal); await local.close(); present = true; } catch { /* Download only missing verified files. */ }
+          if (!present) missing.push(file);
+        }
+        update({ totalBytes: snapshotBytes + missing.reduce((sum, file) => sum + file.bytes, 0), totalKnown: true, phase: 'files' }); await notify('files');
+        for (const file of missing) {
           const temporary = join(this.temporary, `${randomUUID()}.asset`);
           try {
-            const received = await download(await request(`/asset?hash=${file.hash}`), temporary, file.bytes, signal, file.hash, true);
-            if (received !== file.bytes) throw new Error('The attached file was truncated.');
+            update({ phase: 'files' });
+            const size = await download(await request(`/asset?hash=${file.hash}`), temporary, file.bytes, signal, file.hash, true, received);
+            if (size !== file.bytes) throw new Error('The attached file was truncated.');
+            update({ phase: 'verifying' });
             const stage = async () => {
               signal.throwIfAborted();
               if (!(await this.persistence.transfer('inspectSnapshot', path, peer.outgoing)).assets.some(current => current.hash === file.hash)) return;
@@ -215,17 +243,22 @@ export class Devices {
             await (this.options.stage ? this.options.stage(stage) : stage());
           } finally { await rm(temporary, { force: true }); }
         }
-      }
-      signal.throwIfAborted();
-      if (!this.config.peers.includes(peer) || !this.config.enabled || !force && !peer.enabled) return;
-      const result = await this.merge(path, signal, peer.outgoing); peer.received = (peer.received ?? 0) + result.added; peer.remoteSequence = sequence;
-      peer.lastSynced = new Date().toISOString(); await this.save();
-    } finally { this.incomingPaths.delete(peer.id); await rm(path, { force: true }); }
+        signal.throwIfAborted();
+        if (!this.config.peers.includes(peer) || !this.config.enabled || !force && !peer.enabled) throw new Error('Sync stopped before applying changes.');
+        update({ phase: 'applying' }); await notify('applying');
+        const result = await this.merge(path, signal, peer.outgoing); peer.received = (peer.received ?? 0) + result.added; peer.remoteSequence = sequence;
+        peer.lastSynced = new Date().toISOString(); await this.save();
+        await notify('complete'); update({ phase: 'complete' });
+      } finally { this.incomingPaths.delete(peer.id); await rm(path, { force: true }); }
+    } catch (error) {
+      await notify('error'); update({ phase: 'error', error: persistenceDetail(error, 'Sync interrupted. Ada will retry.') }); throw error;
+    }
   }
   private async handle(request: IncomingMessage, response: ServerResponse) {
     const address = request.socket.remoteAddress?.replace(/^::ffff:/, '') ?? '';
     if (!this.validHost(address) || request.headers.origin) { answer(response, 403, { error: 'Tailscale connections only.' }); return; }
     const authorization = request.headers.authorization?.replace(/^Bearer /, '') ?? '';
+    let sending: { peer: string; id: string } | undefined;
     try {
       const url = new URL(request.url ?? '/', 'http://ada.local');
       if (url.pathname === '/identify' && request.method === 'GET') { answer(response, 200, this.identity()); return; }
@@ -249,31 +282,62 @@ export class Devices {
         return;
       }
       if (this.busy()) { answer(response, 503, { error: 'The server is finishing maintenance.' }); return; }
-      if (url.pathname === '/summary' && request.method === 'GET') { answer(response, 200, { device: this.identity(), knowledge: await this.persistence.transfer('summary'), database: await databaseUsage(this.persistence.databasePath) }); return; }
+      if (url.pathname === '/sync-progress' && request.method === 'POST') {
+        const value = await body(request) as { id: string; phase: string; totalBytes?: number; totalKnown?: boolean };
+        const current = this.progress.read(peer.id)?.outgoing;
+        if (!syncId(value.id) || !['checking-files', 'files', 'applying', 'complete', 'error'].includes(value.phase) ||
+          typeof value.totalKnown !== 'boolean' || value.totalBytes !== undefined && (!Number.isSafeInteger(value.totalBytes) || value.totalBytes < 0)) throw new Error('Invalid sync progress receipt.');
+        if (!current || current.id !== value.id || !activeTransfer(current)) { answer(response, 409, { error: 'This transfer is no longer active.' }); return; }
+        if (value.phase === 'complete' && (!value.totalKnown || value.totalBytes !== current.bytes)) throw new Error('Transfer completion has no matching byte total.');
+        const totals = value.totalBytes !== undefined && value.totalBytes >= current.bytes ? { totalBytes: value.totalBytes, totalKnown: value.totalKnown } : {};
+        this.progress.update(peer.id, 'outgoing', value.id, { ...totals, phase: value.phase as 'files' | 'checking-files' | 'applying' | 'complete' | 'error',
+          ...(value.phase === 'error' ? { error: 'The other PC could not finish this sync. It can retry.' } : {}) });
+        answer(response, 200, { accepted: true }); return;
+      }
+      const transferId = request.headers['x-ada-sync-id'];
+      if (transferId !== undefined && !syncId(transferId)) throw new Error('Invalid sync transfer identity.');
+      if (transferId && ['/summary', '/snapshot', '/asset'].includes(url.pathname)) {
+        if (url.pathname === '/summary') this.progress.begin(peer.id, 'outgoing', transferId);
+        const current = this.progress.read(peer.id)?.outgoing;
+        if (current?.id === transferId && activeTransfer(current)) sending = { peer: peer.id, id: transferId };
+      }
+      const update = (changes: Parameters<TransferProgress['update']>[3]) => { if (sending) this.progress.update(sending.peer, 'outgoing', sending.id, changes); };
+      const counter = () => new Transform({ transform: (chunk: Buffer, _encoding, callback) => {
+        if (sending) this.progress.add(sending.peer, 'outgoing', sending.id, chunk.length); callback(null, chunk);
+      } });
+      if (url.pathname === '/summary' && request.method === 'GET') { answer(response, 200, { device: this.identity(), knowledge: await this.persistence.transfer('summary'), database: await databaseUsage(this.persistence.databasePath), syncProgress: 1 }); return; }
       if (url.pathname === '/snapshot' && request.method === 'GET') {
         const path = join(this.temporary, `${randomUUID()}.outgoing.sqlite`);
         const controller = new AbortController(); this.exports.add(controller);
         const signal = AbortSignal.any([this.lifetime.signal, controller.signal]);
+        response.once('close', () => { if (!response.writableFinished) controller.abort(); });
         try {
+          update({ phase: 'preparing' });
           const summary = await this.persistence.transfer('writeSnapshot', path, peer.incoming), file = await fileIdentity(path, signal);
+          update({ phase: 'snapshot', totalBytes: file.bytes });
           response.writeHead(200, { 'Content-Type': 'application/vnd.ada.knowledge', 'Content-Length': file.bytes, 'X-Ada-Hash': file.hash, 'X-Ada-Sequence': summary.sequence, 'X-Ada-Encryption': 'peer-v1', 'Cache-Control': 'no-store' });
-          await pipeline(readStream(path), response, { signal });
+          await pipeline(readStream(path), counter(), response, { signal }); update({ phase: 'checking-files' });
         } finally { await rm(path, { force: true }); this.exports.delete(controller); }
         return;
       }
       if (url.pathname === '/asset' && request.method === 'GET') {
         const controller = new AbortController(); this.exports.add(controller);
         const signal = AbortSignal.any([this.lifetime.signal, controller.signal]);
+        response.once('close', () => { if (!response.writableFinished) controller.abort(); });
         try {
         const file = await this.persistence.transfer('asset', url.searchParams.get('hash') ?? '');
         if (!file) { answer(response, 404, { error: 'This file is unavailable.' }); return; }
         const input = await new KnowledgeAssets(this.directory, this.persistence).openVerified(url.searchParams.get('hash')!, file.bytes, signal);
+        update({ phase: 'files' });
         response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': file.bytes, 'Cache-Control': 'no-store' });
-        await pipeline(storedStream(input, signal), response, { signal }); return;
+        await pipeline(storedStream(input, signal), counter(), response, { signal }); update({ phase: 'verifying' }); return;
         } finally { this.exports.delete(controller); }
       }
       answer(response, 404, { error: 'Unknown device request.' });
-    } catch (error) { if (!response.headersSent) answer(response, 400, { error: persistenceDetail(error, 'Device request failed.') }); else response.destroy(); }
+    } catch (error) {
+      if (sending) this.progress.update(sending.peer, 'outgoing', sending.id, { phase: 'error', error: 'Sending stopped before the other PC confirmed sync.' });
+      if (!response.headersSent) answer(response, 400, { error: persistenceDetail(error, 'Device request failed.') }); else response.destroy();
+    }
   }
   async close() {
     this.lifetime.abort(); if (this.timer) clearInterval(this.timer);

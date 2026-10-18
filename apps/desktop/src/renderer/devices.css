@@ -65,6 +65,20 @@
 .device-peer-name small { color: var(--text-muted); font-size: 11px; }
 .device-peer-receipt { grid-column: 2 / 4; display: flex; justify-content: space-between; gap: 12px; color: var(--text-muted); font-size: 11px; line-height: 1.5; }
 .device-peer-details { padding: 16px 8px 0 43px; }
+.device-sync-progress { display: grid; gap: 16px; padding: 4px 8px 12px 43px; }
+.device-sync-transfer { display: grid; gap: 6px; min-width: 0; }
+.device-sync-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; font-size: var(--text-control-size); }
+.device-sync-heading > span:first-child { display: inline-flex; gap: 6px; align-items: center; }
+.device-sync-heading .ui-icon { width: 14px; height: 14px; color: var(--text-success); }
+.device-sync-transfer[data-direction=incoming]:not([data-phase=complete]):not([data-phase=error]) .ui-icon { transform: rotate(90deg); }
+.device-sync-transfer[data-direction=outgoing]:not([data-phase=complete]):not([data-phase=error]) .ui-icon { transform: rotate(-90deg); }
+.device-sync-bytes { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.device-sync-stage { font-size: var(--text-status-size); color: var(--text-muted); line-height: 1.5; overflow-wrap: anywhere; }
+.device-sync-transfer progress { display: block; width: 100%; height: 4px; border: 0; border-radius: 2px; accent-color: var(--focus-ring); }
+.device-sync-transfer progress::-webkit-progress-bar { background: var(--border-divider); border-radius: 2px; }
+.device-sync-transfer progress::-webkit-progress-value { background: var(--focus-ring); border-radius: 2px; }
+.device-sync-transfer[data-phase=error] .device-sync-stage, .device-sync-transfer[data-phase=error] .ui-icon { color: var(--text-warning); }
+.device-sync-transfer[data-phase=error] progress::-webkit-progress-value { background: var(--text-warning); }
 .device-setting { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 18px 0; }
 .device-setting p { margin-top: 4px; max-width: 430px; }
 .device-peer-details .device-setting { padding: 4px 0 20px; }
