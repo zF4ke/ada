@@ -93,13 +93,15 @@ async function verifyPersonalSource() {
   const data = join(fixture, 'personal-source');
   const view = await electron.launch({ executablePath: join(packageDirectory, 'Ada.exe'), args: ['--ada-setup'], env: { ...env, ADA_SETUP_DATA_DIR: data, ADA_DATA_DIR: data }, timeout: 30000 });
   try {
-    const page = await view.firstWindow();
+    const mainPage = await view.firstWindow();
+    const opened = view.waitForEvent('window');
+    await mainPage.locator('#personal-open').click();
+    let page = await opened;
     if (sourceLayout) await page.addStyleTag({ path: resolve('apps/desktop/src/setup/style.css') });
-    await page.locator('#personal-open').click();
     await page.waitForFunction(() => !document.querySelector('#personal-save').disabled);
     assert.equal(await page.locator('input[name="personal-mode"]').count(), 3);
     for (const [width, height] of [[620, 590], [700, 650]]) {
-      await view.evaluate(({ BrowserWindow }, size) => { const window = BrowserWindow.getAllWindows()[0]; window.setResizable(true); window.setSize(size.width, size.height); }, { width, height });
+      await view.evaluate(({ BrowserWindow }, size) => { const window = BrowserWindow.getAllWindows().find(view => view.webContents.getURL().includes('panel=source')); window.setResizable(true); window.setSize(size.width, size.height); }, { width, height });
       for (const mode of ['local', 'manual', 'github-cli']) {
         await page.locator(`input[name="personal-mode"][value="${mode}"]`).check();
         const type = await page.locator('#personal-modes strong').first().evaluate(element => { const style = getComputedStyle(element); return { family: style.fontFamily, size: style.fontSize, weight: style.fontWeight }; });
@@ -115,11 +117,14 @@ async function verifyPersonalSource() {
     }
     await page.locator('input[value="manual"]').check();
     await page.locator('#personal-url').fill('https://github.com/fixture-owner/ada');
+    const closed = page.waitForEvent('close');
     await page.locator('#personal-save').click();
-    await page.locator('#source-manager').waitFor({ state: 'hidden' });
+    await closed;
     const saved = JSON.parse(await (await import('node:fs/promises')).readFile(join(data, 'personal-source.json'), 'utf8'));
     assert.deepEqual(saved, { version: 1, mode: 'manual', repository: 'https://github.com/fixture-owner/ada' });
-    await page.locator('#personal-open').click(); await page.waitForFunction(() => !document.querySelector('#personal-save').disabled);
+    const reopened = view.waitForEvent('window');
+    await mainPage.locator('#personal-open').click(); page = await reopened;
+    await page.waitForFunction(() => !document.querySelector('#personal-save').disabled);
     assert.equal(await page.locator('#personal-url').inputValue(), saved.repository);
     await page.locator('#personal-url').fill('https://secret@github.com/fixture-owner/ada'); await page.locator('#personal-save').click();
     await page.locator('#personal-error').waitFor({ state: 'visible' });
@@ -167,7 +172,7 @@ try {
         view.webContents.setZoomFactor(value.zoom);
       }, { width, height, zoom });
       await page.waitForFunction(({ width, height, zoom }) => Math.abs(innerWidth - width / zoom) < 2 && Math.abs(innerHeight - height / zoom) < 2, { width, height, zoom });
-      for (const state of ['roles', 'source-choice', 'progress', 'error', 'long-error', 'completed']) {
+      for (const state of ['roles', 'progress', 'error', 'long-error', 'completed']) {
         await page.evaluate(state => {
           const error = document.querySelector('#error');
           const progress = document.querySelector('#progress');

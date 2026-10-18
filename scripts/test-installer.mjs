@@ -41,9 +41,12 @@ try {
   assert.equal(await page.locator('.mark').evaluate(element => element.tagName), 'IMG');
   assert.equal(await page.locator('footer').count(), 0);
   await page.waitForFunction(() => document.querySelector('#component-client')?.disabled === false);
-  assert.equal(await page.locator('#source-choice').isVisible(), true, 'An unmerged local change offers a reviewed replacement');
-  assert.equal(await page.locator('#action').isDisabled(), true, 'Keep changes is the initial choice');
-  await page.getByRole('radio', { name: "Use this installer's version" }).check();
+  assert.equal(await page.locator('#source-choice').isHidden(), true, 'An unmerged local change gets its own review window');
+  const reviewOpened = desktop.waitForEvent('window');
+  await page.locator('#action').click();
+  const review = await reviewOpened;
+  await review.getByRole('radio', { name: "Use this installer's version" }).check();
+  await review.locator('#review-continue').click();
   assert.equal(await page.locator('#action').isEnabled(), true);
   assert.equal(await page.getByRole('switch').count(), 2, 'Client and Server use the shared toggles.');
   for (const toggle of await page.getByRole('switch').all()) {
@@ -58,6 +61,12 @@ try {
   await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Ada is ready' || !document.querySelector('#error')?.hidden, { timeout: 120000 });
   assert.equal(await page.locator('#error').isHidden(), true, await page.locator('#error').textContent());
   assert.equal(await page.locator('#title').textContent(), 'Ada is ready');
+  const sourceOpened = desktop.waitForEvent('window');
+  await page.locator('#personal-open').click();
+  const sourceSettings = await sourceOpened;
+  await sourceSettings.waitForFunction(() => !document.querySelector('#personal-save').disabled);
+  assert.equal(await sourceSettings.locator('#personal-error').isHidden(), true, 'Source settings work after installation');
+  await sourceSettings.locator('#personal-back').click();
   assert.equal(await readFile(join(data, 'owner-note.txt'), 'utf8'), 'keep this');
   const retained = openDatabase(join(data, 'ada.sqlite'), { readonly: true });
   try { assert.equal(retained.prepare('SELECT value FROM preserved_fixture').pluck().get(), 'encrypted owner data survives setup'); }

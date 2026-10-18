@@ -29,8 +29,9 @@ try {
   assert.equal(await page.locator('#source-choice').isHidden(), true, 'Source conflicts belong to a separate review window');
   const buttons = await page.locator('.setup-actions>button').evaluateAll(elements => elements.map(element => ({ width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height })));
   assert.deepEqual(buttons[0], buttons[1], 'The main actions have matching dimensions');
+  const reviewOpened = app.waitForEvent('window');
   await page.locator('#action').click();
-  const review = await app.waitForEvent('window');
+  const review = await reviewOpened;
   await review.locator('#source-choice').waitFor();
   assert.equal(await review.locator('#review-continue').isDisabled(), true);
   for (const [width, height] of [[560, 500], [680, 690]]) {
@@ -48,8 +49,9 @@ try {
   await review.locator('input[value=replace]').check();
   await review.locator('#review-continue').click();
   await page.waitForFunction(() => document.querySelector('#action').textContent === 'Install Ada');
+  const settingsOpened = app.waitForEvent('window');
   await page.locator('#personal-open').click();
-  const settings = await app.waitForEvent('window');
+  const settings = await settingsOpened;
   await settings.waitForFunction(() => !document.querySelector('#personal-save').disabled);
   assert.match(await settings.locator('#source-detected').textContent(), /No editable source found|Ada source found/);
   await settings.locator('input[value=manual]').check();
