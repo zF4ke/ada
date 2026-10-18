@@ -13,6 +13,8 @@ const seeded = JSON.parse(execFileSync(process.execPath, [resolve('dist/tests/se
 const installation = { version: 1, components: { client: true, server: true }, startup: { clientAtLogin: false, serverAtLogin: false }, serverPaused: false };
 await writeFile(join(data, 'installation.json'), JSON.stringify(installation));
 await writeFile(join(data, 'devices.json'), JSON.stringify({ version: 1, id: randomUUID(), enabled: false, port: 43127, peers: [] }));
+await mkdir(join(data, 'desktop'), { recursive: true });
+await writeFile(join(data, 'desktop/input.json'), JSON.stringify({ version: 1, draft: '', outbox: [], autoHide: false, keepOpen: true, shortcut: 'Control+Alt+Shift+F8' }));
 const env = { ...process.env, ADA_DATA_DIR: data, ADA_NODE_PATH: process.execPath };
 delete env.ELECTRON_RUN_AS_NODE; delete env.OPENROUTER_API_KEY; delete env.OPENCODE_API_KEY;
 const desktop = await electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve('dist/desktop/main.cjs')], env });
@@ -20,8 +22,10 @@ const wait = async check => { const until = Date.now() + 30000; while (!await ch
 try {
   await desktop.firstWindow(); await wait(() => desktop.windows().some(page => page.url() === 'ada://app/index.html'));
   const page = desktop.windows().find(page => page.url() === 'ada://app/index.html');
+  page.setDefaultTimeout(15000);
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await wait(async () => (await page.evaluate(() => window.ada.state())).connection === 'connected');
+  console.log('Insight fixture connected.');
   await page.getByText('Does explicit approval still apply to audit layouts? Routine drafts have a different rule.', { exact: true }).waitFor();
   assert.equal((await page.evaluate(() => window.ada.state())).snapshot.messages.length, 0);
   assert.equal(await page.getByRole('button', { name: 'Dismiss all messages', exact: true }).count(), 1, 'Dismiss all remains available when only dreaming findings are visible.');
@@ -33,12 +37,14 @@ try {
   await wait(async () => (await (await request(`/v1/knowledge/insights?clientId=${clientId}&receipt=notified`)).json()).items.length === 0);
   assert.equal((await page.evaluate(() => window.ada.memoryInsights())).items.length, 1, 'Notification receipt leaves the chat finding visible.');
   const epoch = state.connectionEpoch;
+  console.log('Insight notification receipt checked; reconnecting the fixture server.');
   await writeFile(join(data, 'installation.json'), JSON.stringify({ ...installation, serverPaused: true }));
   await fetch(`http://127.0.0.1:${connection.port}/v1/shutdown`, { method: 'POST', headers: { Authorization: `Bearer ${connection.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
   await wait(async () => (await page.evaluate(() => window.ada.state())).connection !== 'connected');
   await writeFile(join(data, 'installation.json'), JSON.stringify(installation));
   await wait(async () => (await page.evaluate(() => window.ada.state())).connection === 'connected' && (await page.evaluate(() => window.ada.state())).connectionEpoch > epoch);
   connection = JSON.parse(await readFile(join(data, 'connection.json'), 'utf8'));
+  console.log('Insight fixture reconnected.');
   await page.getByText('Does explicit approval still apply to audit layouts? Routine drafts have a different rule.', { exact: true }).waitFor();
   assert.equal((await (await request(`/v1/knowledge/insights?clientId=${clientId}&receipt=notified`)).json()).items.length, 0);
   await page.locator('.memory-insight').hover();
