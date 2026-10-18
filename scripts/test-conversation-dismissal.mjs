@@ -98,12 +98,13 @@ try {
     assert.equal(rest.background, 'rgba(0, 0, 0, 0)'); assert.ok(rest.radius >= geometry.height / 2);
     const expectedMuted = await link.evaluate(element => { const probe = document.createElement('span'); probe.style.color = 'var(--text-muted)'; element.append(probe); const color = getComputedStyle(probe).color; probe.remove(); return color; });
     assert.equal(rest.color, expectedMuted);
+    await link.screenshot({ path: `artifacts/conversation-dismissal/task-link-${await page.evaluate(() => innerWidth)}-rest.png` });
     await link.hover(); await page.waitForTimeout(180);
     const hoverBackground = await link.evaluate(element => getComputedStyle(element).backgroundColor);
     assert.notEqual(hoverBackground, rest.background);
     await link.screenshot({ path: `artifacts/conversation-dismissal/task-link-${await page.evaluate(() => innerWidth)}-hover.png` });
     await link.focus(); await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab'); await page.mouse.move(0, 0); await page.waitForTimeout(180);
-    assert.equal(await link.evaluate(element => getComputedStyle(element).backgroundColor), hoverBackground, 'Keyboard focus gets the pill background too.');
+    assert.equal(await link.evaluate(element => getComputedStyle(element).backgroundColor), rest.background, 'Only hover fills the background; keyboard focus keeps an outline.');
     if (keyboard) { await link.focus(); await page.keyboard.press('Enter'); } else await link.click();
     const thread = page.getByRole('dialog', { name: 'Task thread', exact: true }); await thread.waitFor();
     assert.equal(await thread.locator('.task-thread-goal').textContent(), task.goal);
