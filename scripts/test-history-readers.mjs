@@ -91,7 +91,7 @@ try {
   showFindings = true;
   await page.evaluate(() => window.ada.navigate('conversation'));
   await page.locator('.memory-insight').first().waitFor();
-  await page.locator('.messages > li .scroll-loader').scrollIntoViewIfNeeded();
+  await page.locator('.messages > li .scroll-loader').evaluateAll(elements => elements[0]?.scrollIntoView({ block: 'nearest' }));
   await page.waitForFunction(() => document.querySelectorAll('.memory-insight').length === 25);
   await page.waitForTimeout(2200);
   assert.equal(await page.locator('.memory-insight').count(), 25, 'Polling keeps older findings loaded');

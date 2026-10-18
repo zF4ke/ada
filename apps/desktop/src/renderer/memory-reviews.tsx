@@ -31,7 +31,7 @@ export function MemoryReviews({ ready = true, connectionEpoch = 0 }: { ready?: b
   const loadingOlder = useRef(false), generation = useRef(0), cursors = useRef<number[]>([]);
   useEffect(() => { cursors.current = []; loadingOlder.current = false; setValue(undefined); setLoading(false); setHistoryError(undefined); }, [ready, connectionEpoch]);
   useEffect(() => {
-    ++generation.current;
+    ++generation.current; loadingOlder.current = false; setLoading(false);
     let alive = true, timer: ReturnType<typeof setTimeout>;
     setError(undefined); if (!ready) return;
     const read = async () => {

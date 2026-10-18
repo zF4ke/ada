@@ -57,7 +57,7 @@ export function ScheduledWork({ api, ready = true, connectionEpoch = 0 }: { api:
   useEffect(() => { scheduleCursors.current = []; reminderCursors.current = []; fetching.current = false; setPage(undefined); setReminders(undefined); setLoading(false); setMoreError(undefined); }, [api, ready, connectionEpoch]);
   const refresh = () => setRevision(value => value + 1);
   useEffect(() => {
-    ++generation.current;
+    ++generation.current; fetching.current = false; setLoading(false);
     let alive = true, timer: ReturnType<typeof setTimeout>;
     setError(undefined); if (!ready) return;
     const load = async () => {
