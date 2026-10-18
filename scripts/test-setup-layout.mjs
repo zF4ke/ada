@@ -94,6 +94,7 @@ async function verifyPersonalSource() {
   const view = await electron.launch({ executablePath: join(packageDirectory, 'Ada.exe'), args: ['--ada-setup'], env: { ...env, ADA_SETUP_DATA_DIR: data, ADA_DATA_DIR: data }, timeout: 30000 });
   try {
     const page = await view.firstWindow();
+    if (sourceLayout) await page.addStyleTag({ path: resolve('apps/desktop/src/setup/style.css') });
     await page.locator('#personal-open').click();
     await page.waitForFunction(() => !document.querySelector('#personal-save').disabled);
     assert.equal(await page.locator('input[name="personal-mode"]').count(), 3);
@@ -105,6 +106,10 @@ async function verifyPersonalSource() {
         assert.match(type.family, /Segoe UI/); assert.equal(type.size, '13px'); assert.equal(type.weight, '600');
         await page.locator('#personal-save').scrollIntoViewIfNeeded();
         const rect = await page.locator('#personal-save').boundingBox(); assert.ok(rect && rect.y >= 0 && rect.y + rect.height <= height);
+        const title = await page.locator('#source-manager>h2').boundingBox();
+        assert.ok(title && title.y >= 58 && title.y + title.height <= height, 'Personal source title stays outside its scrolling body.');
+        const body = await page.locator('.source-manager-body').boundingBox();
+        assert.ok(body && title.y + title.height <= body.y && body.y + body.height <= rect.y, 'Only the personal source body scrolls between its title and actions.');
         await page.screenshot({ path: join(output, `personal-${width}-${mode}.png`) });
       }
     }
