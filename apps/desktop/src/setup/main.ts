@@ -48,6 +48,7 @@ export async function openSetup() {
     detail.setMenu(null);
     detail.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     detail.webContents.on('will-navigate', event => event.preventDefault());
+    detail.on('close', event => { if (working) event.preventDefault(); });
     detail.on('closed', () => { detail = undefined; reviewChoice?.(null); reviewChoice = undefined; });
     await detail.loadFile(join(__dirname, 'setup', 'index.html'), { query: { version, panel } });
     if (process.env.ADA_SETUP_TEST !== '1') detail.show();
@@ -69,7 +70,10 @@ export async function openSetup() {
     try { return { ok: true, ...await mergeRunner.status() }; }
     catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'The merge status is unavailable.' }; }
   });
-  ipcMain.handle('setup:merge-open', () => mergeRunner.open());
+  ipcMain.handle('setup:merge-open', () => {
+    try { mergeRunner.open(); return { ok: true }; }
+    catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'The merge workspace could not open.' }; }
+  });
   ipcMain.handle('setup:merge-stop', () => mergeRunner.stop());
   ipcMain.handle('setup:personal-source', async (_event, input) => {
     try {

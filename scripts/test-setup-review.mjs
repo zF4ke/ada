@@ -1,7 +1,9 @@
 import { _electron as electron } from 'playwright';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { mkdtemp, mkdir, readFile, readdir, writeFile, rm } from 'node:fs/promises';
+import { join, resolve, dirname, basename } from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -46,14 +48,24 @@ try {
   assert.equal(await review.locator('#merge-error').isHidden(), true, await review.locator('#merge-error').textContent());
   await review.screenshot({ path: join(output, 'no-server-model-setup.png') });
   await review.locator('#merge-stop').click();
+  const incoming = join(data, 'development/incoming');
+  const staged = (await readdir(incoming)).find(name => /^[a-f0-9]{64}$/.test(name));
+  assert.ok(staged);
+  const development = await promisify(execFile)(process.execPath, [resolve('dist/tests/test-setup-merge-development.cjs'), join(incoming, staged, 'merge-home'), join(source, 'resources/server/AdaJob.exe')], { windowsHide: true, timeout: 150000 });
+  console.log(development.stdout.trim());
   await review.locator('input[value=replace]').check();
   await review.locator('#review-continue').click();
   await page.waitForFunction(() => document.querySelector('#action').textContent === 'Install Ada');
+  const checkout = join(root, 'existing-ada-source');
+  await mkdir(join(checkout, '.git'), { recursive: true });
+  await writeFile(join(checkout, 'package.json'), JSON.stringify({ name: 'ada' }));
+  await writeFile(join(data, 'personal-source.json'), JSON.stringify({ version: 1, mode: 'local', repository: null, checkout }));
   const settingsOpened = app.waitForEvent('window');
   await page.locator('#personal-open').click();
   const settings = await settingsOpened;
   await settings.waitForFunction(() => !document.querySelector('#personal-save').disabled);
-  assert.match(await settings.locator('#source-detected').textContent(), /No editable source found|Ada source found/);
+  assert.match(await settings.locator('#source-detected').textContent(), /Ada source found/);
+  assert.equal(await settings.locator('#personal-checkout').inputValue(), checkout);
   await settings.locator('input[value=manual]').check();
   await settings.locator('#personal-url').fill('https://secret@github.com/fixture/ada');
   await settings.locator('#personal-save').click();
@@ -66,4 +78,8 @@ try {
   assert.equal(await readFile(join(releaseRoot, 'release.json'), 'utf8'), manifest);
   await writeFile(join(output, 'result.json'), JSON.stringify({ separateReview: true, matchedButtons: true, noServer: true, modelSetup: true, draftPreserved: true, priorSourcePreserved: true }, null, 2));
   console.log('Setup review, missing-server merge workspace, source onboarding and error drafts passed.');
-} finally { await app.close(); await rm(root, { recursive: true, force: true }); }
+} finally {
+  await app.close();
+  assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith('Ada setup review '));
+  await rm(root, { recursive: true, force: true });
+}

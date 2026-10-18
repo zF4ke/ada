@@ -29,6 +29,7 @@ await writeFile('dist/server/runtime.json', JSON.stringify({ protocol: 1, schema
 await buildNative();
 await mkdir('dist/tests', { recursive: true });
 await build({ ...common, entryPoints: ['scripts/test-background-workspace.ts'], outfile: 'dist/tests/test-background-workspace.cjs' });
+await build({ ...common, entryPoints: ['scripts/test-setup-merge-development.ts'], outfile: 'dist/tests/test-setup-merge-development.cjs' });
 await build({ ...common, entryPoints: ['scripts/test-background-browser.ts'], outfile: 'dist/tests/test-background-browser.cjs' });
 await build({ ...common, entryPoints: ['scripts/test-background-dialogs.ts'], outfile: 'dist/tests/test-background-dialogs.cjs' });
 await mkdir('dist/desktop/renderer', { recursive: true });

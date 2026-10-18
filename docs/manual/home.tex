@@ -102,11 +102,13 @@ A checkpoint is a local recovery point. It cannot undo another application's ext
 \begin{choices}
 Keep my changes & The default. Setup requires the incoming release to include the adopted source.\\
 Use this installer's version & Explicitly replace the active release while retaining its previous runtime and adopted source for Recovery.\\
-Merge with Ada & Retain the incoming verified source and submit a merge request to the running local Ada server.\\
+Merge with Ada & Retain the incoming verified source and prepare a tested merge in a separate workspace. No installed server is required.\\
 \end{choices}
 Replacement does not delete your retained notes or bypass source integrity, data protection or storage compatibility checks. Review the choices on the PC being updated.
 \sub{Keep personal source}
-Open \textbf{Personal source} in Setup or \textbf{Settings > General > Manage source and updates}. Choose Local Git, a manually managed fork URL, or GitHub CLI. An existing local checkout is optional. Saving a URL does not push code or deploy anything.
+Open \textbf{Source and updates} in Setup or \textbf{Settings > General > Manage source and updates}. Setup detects an existing editable checkout. Choose Local Git, a manually managed fork URL, or GitHub CLI. Saving a URL does not push code or deploy anything.
+
+Setup opens source conflicts in a separate review window before installation. Its merge workspace copies saved model preferences and Windows-protected provider credentials, without copying notes or chat history. If no model is connected, open that workspace to configure one, then retry the merge. Review its questions, conflict decisions, tests and resulting installer. Closing Setup stops its merge processes and retains the work for retry. A candidate is never activated automatically.
 
 The GitHub CLI action uses your existing \texttt{gh auth login}. The browser action opens GitHub's fork page. Ada stores no second GitHub credential for these choices.
 \sub{Review the combined change}

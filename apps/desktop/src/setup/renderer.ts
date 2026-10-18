@@ -5,7 +5,7 @@ declare global {
     components(): Promise<{ installed: boolean; components: { client: boolean; server: boolean }; sourceReview: { integrated: boolean } }>;
     merge(): Promise<{ ok: boolean; error?: string; commandId?: string; configured?: boolean }>;
     mergeStatus(): Promise<{ ok: boolean; error?: string; task?: import('../../../../packages/protocol/src/work.ts').Task; progress?: import('../../../../packages/protocol/src/work.ts').TaskProgress }>;
-    mergeOpen(): Promise<void>; mergeStop(): Promise<void>;
+    mergeOpen(): Promise<{ ok: boolean; error?: string }>; mergeStop(): Promise<void>;
     sourceOpen(): Promise<void>; reviewOpen(): Promise<'replace' | null>; reviewChoice(mode: 'replace'): Promise<void>;
     personalSource(input?: import('../../../../packages/protocol/src/personal-source.ts').PersonalSourceCommand): Promise<{ ok: boolean; error?: string; value?: import('../../../../packages/protocol/src/personal-source.ts').PersonalSourceState }>;
     createForkPage(): Promise<void>;
@@ -72,6 +72,8 @@ async function loadComponents() {
 if (!panel) void loadComponents();
 mergeButton.addEventListener('click', async () => {
   mergeButton.disabled = true;
+  const controls = [...modes, document.querySelector<HTMLButtonElement>('#review-back')!, document.querySelector<HTMLButtonElement>('#close')!];
+  controls.forEach(control => { control.disabled = true; });
   mergeButton.textContent = 'Preparing source…'; mergeError.hidden = true;
   try {
     const result = await window.adaSetup.merge();
@@ -87,19 +89,23 @@ mergeButton.addEventListener('click', async () => {
     mergeError.textContent = failure instanceof Error ? failure.message : 'The merge could not be requested.';
     mergeError.hidden = false; mergeError.scrollIntoView({ block: 'nearest' });
     mergeButton.disabled = false; mergeButton.textContent = 'Try merge again';
-  }
+  } finally { controls.forEach(control => { control.disabled = false; }); }
 });
 async function refreshMerge() {
   const result = await window.adaSetup.mergeStatus();
-  if (!result.ok) { clearInterval(mergePolling); mergeNotice.textContent = result.error ?? 'The merge workspace closed. Retry to reopen it.'; mergeButton.disabled = false; mergeButton.textContent = 'Try merge again'; return; }
+  if (!result.ok) { clearInterval(mergePolling); document.querySelector<HTMLElement>('#merge-workspace-actions')!.hidden = true; mergeNotice.textContent = result.error ?? 'The merge workspace closed. Retry to reopen it.'; mergeButton.disabled = false; mergeButton.textContent = 'Try merge again'; return; }
   if (!result.task) return;
   const latest = result.progress?.at(-1)?.text;
   mergeNotice.textContent = `${result.task.status}${latest ? `: ${latest}` : ''}. Open the merge workspace for details and questions.`;
   if (['completed', 'failed', 'stopped'].includes(result.task.status)) { clearInterval(mergePolling); mergeButton.disabled = false; mergeButton.textContent = 'Check merge again'; }
 }
-document.querySelector('#merge-open')!.addEventListener('click', () => void window.adaSetup.mergeOpen().catch(failure => { mergeError.textContent = failure.message; mergeError.hidden = false; }));
+document.querySelector('#merge-open')!.addEventListener('click', async () => {
+  const result = await window.adaSetup.mergeOpen();
+  if (!result.ok) { mergeError.textContent = result.error ?? 'The merge workspace could not open.'; mergeError.hidden = false; }
+});
 document.querySelector('#merge-stop')!.addEventListener('click', async () => {
   await window.adaSetup.mergeStop(); clearInterval(mergePolling); mergeButton.disabled = false; mergeButton.textContent = 'Resume merge';
+  document.querySelector<HTMLElement>('#merge-workspace-actions')!.hidden = true;
   mergeNotice.textContent = 'Merge stopped. Its source and work history are retained. Retry to reopen the workspace.';
 });
 for (const input of [client, server]) input.addEventListener('change', updateAction);

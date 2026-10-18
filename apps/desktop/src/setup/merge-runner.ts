@@ -7,6 +7,7 @@ import { OwnedStdio } from '../../../server/src/work/owned-stdio.ts';
 import { processEnvironment } from '../../../server/src/work/process.ts';
 import { protectDataDirectory } from '../../../server/src/security/data-directory.ts';
 import { installAda } from './install.ts';
+import { createDataKey } from '../../../../packages/security/src/data-key.ts';
 
 /** Setup owns the runner's Windows job. Closing Setup releases its tools too. */
 export class SetupMergeRunner {
@@ -24,6 +25,7 @@ export class SetupMergeRunner {
   }
   private async launch(home: string) {
     await protectDataDirectory(home);
+    const key = await createDataKey(home); key.fill(0);
     const retainedApp = join(home, 'app');
     if (!await stat(join(retainedApp, 'Ada.exe')).then(() => true, () => false)) await installAda(this.source, home, () => {});
     const identity = 'resources/server/runtime.json';

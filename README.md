@@ -22,38 +22,15 @@ Previews use example data in the current desktop interface.
 
 Setup needs no administrator rights and preserves retained data during updates. The Windows build is unsigned. [Full setup guide](docs/guide/getting-started.md).
 
-## Show Ada your screen
-
-Choose **Share screen or window** beside the composer, select what to share, then send a message. Ada can use the current screen and earlier captured frames to answer questions about what you were doing.
-
-> What changed between these two screens, and why is this setting failing?
-
-The compact sharing window keeps a visual timeline you can scrub and a **Stop sharing** button. Frames collect locally while sharing is active; sending a message supplies selected frames to the model. Sharing alone makes no model calls and captures no audio.
-
-## Ask Ada to use your computer
-
-Ask for an action in a Windows application. Ada can find installed apps and windows, inspect a fresh screenshot and available controls, launch applications, click, type, scroll, use shortcuts and drag. Tool activity and results appear in the task thread, and **Stop** ends its ongoing work.
-
-An aqua screen border stays visible between computer-use actions. A labeled Ada pointer marks an action's target. **Waiting** quiets the border; Stop, Pause or completion clears the feedback.
-
-> Open the player and play this file, then check that playback started.
-
-Sharing your screen supplies context. Computer control takes actions for work you requested. Windows can refuse focus, input or capture; Ada reports the failure instead of treating an attempted action as a completed result. Live foreground control still needs further qualification.
-
-[Screen sharing and computer-use guide](docs/guide/capabilities.md#screensharing-versus-computer-use) | [Verification limits](docs/guide/validation.md)
-
-## Let Ada work while you use the PC
-
-Ask for an isolated browser session or an experimental **native background workspace**. The native workspace runs on a private Windows desktop, with its own application windows and task-owned processes. It does not switch your desktop or move your pointer. No VM is bundled.
-
-The native prototype has checked click and text operations in disposable Win32, Chromium and Electron applications. Chrome and Edge use fresh profiles. Modifier chords, real hover and general dragging remain unsupported, and native Discord's launch isolation is unqualified. Use Discord's browser version when appropriate; a browser fixture does not establish account-workflow support. [Supported operations and limits](docs/guide/background-workspace.md).
-
 ## What you can do
 
 - **Talk and save notes.** Keep original messages, search dismissed history and restore useful exchanges.
 - **Run independent tasks.** Keep talking while work continues, inspect commands and full results, and stop a task from chat.
 - **Bring earlier work along.** Search T3 Code and Codex history, then import the conversations that matter.
 - **Read Discord notes.** Connect read-only access to active DMs, guilds, channels and relationships, then retain selected messages as memories. [Setup and account-policy limits](docs/guide/discord.md).
+- **Share your screen.** Choose **Share screen or window** beside the composer, then ask about what you see. Review earlier frames in the sharing timeline. Sharing alone makes no model calls and captures no audio. [Screen-sharing guide](docs/guide/capabilities.md#screensharing-versus-computer-use).
+- **Use Windows apps.** Ask Ada to find a window, inspect it and carry out actions such as clicking, typing or using shortcuts. Visible activity feedback and **Stop** keep control clear. [Computer-use guide](docs/guide/capabilities.md#screensharing-versus-computer-use).
+- **Keep using your PC.** Isolated browser sessions and experimental native background workspaces let Ada work separately from your desktop. Native support varies by application and operation. No VM is bundled. [Supported operations and limits](docs/guide/background-workspace.md).
 - **Work in a browser.** Navigate pages, fill forms and transfer files in an isolated session. Open that browser yourself when a sign-in needs you.
 - **Create and check files.** Read, edit and search files, run commands and tests, and produce documents, PDFs, spreadsheets and presentations with the required runtime installed.
 - **Explore answers.** Adjust native calculators, charts and comparisons directly in a reply.

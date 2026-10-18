@@ -7,12 +7,14 @@ import { randomBytes } from 'node:crypto';
 import { prepareSetupMergeHome } from '../apps/server/src/setup-merge-home.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
 import { defaultConfiguration } from '../apps/server/src/models/configuration.ts';
+import { createDataKey } from '../packages/security/src/data-key.ts';
 
 test('Setup merge copies model preferences to an encrypted home without copying owner notes or migrating the owner database', async () => {
   const root = await mkdtemp(join(tmpdir(), 'Ada merge home '));
   try {
     const owner = join(root, 'owner'), home = join(root, 'merge');
     await mkdir(owner);
+    const ownerKey = await createDataKey(owner); ownerKey.fill(0);
     const original = new Persistence(join(owner, 'ada.sqlite'));
     const configuration = defaultConfiguration();
     await original.ready; await original.saveModelConfiguration(configuration); await original.close();
