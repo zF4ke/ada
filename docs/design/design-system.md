@@ -86,7 +86,7 @@ Dismiss uses the Archive icon for messages, tasks and findings. Reserve the tras
 
 Standalone task answers use Archive and Restore in the same header action slot as other messages. Their message visibility is independent of the Tasks list. Answers tied to an owner input follow that input's visibility.
 
-Task answers end with a single-line task link. Truncate long instructions with an ellipsis, keep a visible arrow and open the full task thread when the link is activated. Preserve the complete instructions in the accessible name, tooltip and thread. Apply the same link in message history.
+Task answers end with a single-line task link in muted gray. Use a rounded pill background on hover and keyboard focus, keeping the text aligned with the reply. Truncate long instructions with an ellipsis, keep a visible arrow and open the full task thread when the link is activated. Preserve the complete instructions in the accessible name, tooltip and thread. Apply the same link in message history.
 
 Dreaming findings share ordinary reply typography and spacing. Use a compact purple Dreaming label with light text and a dark purple fill. Evidence and Archive sit in the header action slot, visible on hover, keyboard focus and touch, without reserving another row. Keep label text contrast at least 4.5:1.
 
