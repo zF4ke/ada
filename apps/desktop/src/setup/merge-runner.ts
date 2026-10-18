@@ -8,6 +8,8 @@ import { processEnvironment } from '../../../server/src/work/process.ts';
 import { protectDataDirectory } from '../../../server/src/security/data-directory.ts';
 import { installAda } from './install.ts';
 import { createDataKey } from '../../../../packages/security/src/data-key.ts';
+import type { ReportMergeProgress } from './merge-progress.ts';
+import { requestMergeTask } from './merge-task.ts';
 
 /** Setup owns the runner's Windows job. Closing Setup releases its tools too. */
 export class SetupMergeRunner {
@@ -18,19 +20,22 @@ export class SetupMergeRunner {
   private starting?: Promise<void>;
   private home?: string;
   constructor(private readonly source: string, private readonly owner: string) {}
-  async start(home: string) {
+  async start(home: string, report: ReportMergeProgress = () => {}) {
     if (this.home && this.home !== home) throw new Error('A different source review already has a merge workspace.');
     this.home = home;
-    return this.starting ??= this.launch(home).catch(error => { this.close(); this.starting = undefined; throw error; });
+    return this.starting ??= this.launch(home, report).catch(error => { this.close(); this.starting = undefined; throw error; });
   }
-  private async launch(home: string) {
+  private async launch(home: string, report: ReportMergeProgress) {
+    report({ stage: 'runtime', label: 'Preparing the merge runtime' });
     await protectDataDirectory(home);
     const key = await createDataKey(home); key.fill(0);
     const retainedApp = join(home, 'app');
-    if (!await stat(join(retainedApp, 'Ada.exe')).then(() => true, () => false)) await installAda(this.source, home, () => {});
+    if (!await stat(join(retainedApp, 'Ada.exe')).then(() => true, () => false)) await installAda(this.source, home, (percent, label) => report({ stage: 'runtime', label: label === 'Copying Ada' ? 'Copying the merge runtime' : 'Preparing the merge runtime', percent }));
+    report({ stage: 'runtime', label: 'Checking the retained merge runtime' });
     const identity = 'resources/server/runtime.json';
     if (!(await readFile(join(retainedApp, identity))).equals(await readFile(join(this.source, identity)))) throw new Error('The retained merge runtime differs from this installer. Its work was preserved.');
     const runtime = join(retainedApp, 'resources', 'server');
+    report({ stage: 'workspace', label: 'Starting the merge workspace' });
     return new Promise<void>((accept, reject) => {
       const child = this.process = new OwnedStdio({ executable: join(runtime, 'node.exe'), arguments: [join(runtime, 'setup-merge-worker.cjs'), this.owner, home], cwd: runtime,
         env: processEnvironment(home, runtime) }, join(runtime, 'AdaJob.exe'));
@@ -48,6 +53,7 @@ export class SetupMergeRunner {
           const line = pending.slice(0, newline); pending = pending.slice(newline + 1);
           let value;
           try { value = JSON.parse(line); } catch { continue; }
+          if (value.kind === 'progress' && typeof value.label === 'string') report({ stage: 'workspace', label: value.label });
           if (value.kind === 'failed') { clearTimeout(timer); reject(new Error(value.error)); }
           if (value.kind === 'ready') { ready = true; clearTimeout(timer); this.connection = value.connection; accept(); }
         }
@@ -65,7 +71,7 @@ export class SetupMergeRunner {
     const state = await this.request<ModelState>('/v1/models');
     if (!state.configured) return { configured: false, commandId: command.commandId };
     this.taskId = command.commandId;
-    await this.request('/v1/tasks/command', { kind: 'start', commandId: command.commandId, taskId: this.taskId, model: state.configuration.selected, goal: command.content });
+    await requestMergeTask(command, state.configuration.selected, (path, body) => this.request(path, body));
     return { configured: true, commandId: command.commandId };
   }
   async status() {

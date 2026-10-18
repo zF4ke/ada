@@ -269,7 +269,8 @@ export class InterpretationStore {
           this.work.hold(commandId, item.taskId, revision!);
         } else if (['steer', 'stop', 'pause', 'resume'].includes(item.kind)) {
           if (item.kind === 'steer') this.work.apply({ kind: item.kind, commandId: randomUUID(), taskId: item.taskId, revision: revision!, goal: item.goal });
-          else if (item.kind === 'stop' || item.kind === 'pause' || item.kind === 'resume') this.work.apply({ kind: item.kind, commandId: randomUUID(), taskId: item.taskId, revision: revision! });
+          else if (item.kind === 'resume') this.work.apply({ kind: item.kind, commandId: randomUUID(), taskId: item.taskId, revision: revision!, model: job.request.model });
+          else if (item.kind === 'stop' || item.kind === 'pause') this.work.apply({ kind: item.kind, commandId: randomUUID(), taskId: item.taskId, revision: revision! });
         }
         if (taskId) taskIds.push(taskId);
         this.db.prepare('INSERT INTO interpretation_consequence VALUES(?,?,?,?,?,?,?,?)').run(attemptId, ordinal, job.sourceRevisionId, item.span.start, item.span.end, JSON.stringify(item), taskId, knowledge.get(ordinal)?.recordId ?? null);

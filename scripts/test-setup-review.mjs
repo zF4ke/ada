@@ -42,10 +42,18 @@ try {
     assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= height, 'Review actions remain visible');
     await review.screenshot({ path: join(output, `review-${width}.png`) });
   }
+  await review.evaluate(() => { globalThis.preparationEvents = []; window.adaSetup.onMergeProgress(value => globalThis.preparationEvents.push(value)); });
   await review.locator('#merge').click();
+  await review.locator('#merge-preparation').waitFor();
+  assert.equal(await review.locator('#merge-progress').getAttribute('max'), '100');
   await review.locator('#merge-result').waitFor({ timeout: 90000 });
   assert.match(await review.locator('#merge-result').textContent(), /Connect a model/, 'A PC without Ada Server gets an owned merge workspace and model setup');
   assert.equal(await review.locator('#merge-error').isHidden(), true, await review.locator('#merge-error').textContent());
+  const preparationEvents = await review.evaluate(() => globalThis.preparationEvents);
+  for (const stage of ['review', 'verify-source', 'copy-source', 'verify-copy', 'runtime', 'workspace', 'task']) assert.ok(preparationEvents.some(value => value.stage === stage), `Missing progress for ${stage}`);
+  assert.ok(preparationEvents.some(value => value.stage === 'runtime' && value.percent > 5 && value.percent < 94), 'Runtime copy forwards actual file progress');
+  assert.ok(preparationEvents.some(value => value.stage === 'copy-source' && value.completed > 0 && value.completed === value.total));
+  assert.equal(await review.locator('#merge-preparation').isHidden(), true, 'Preparation ends before model work starts');
   await review.screenshot({ path: join(output, 'no-server-model-setup.png') });
   await review.locator('#merge-stop').click();
   const incoming = join(data, 'development/incoming');
@@ -53,6 +61,31 @@ try {
   assert.ok(staged);
   const development = await promisify(execFile)(process.execPath, [resolve('dist/tests/test-setup-merge-development.cjs'), join(incoming, staged, 'merge-home'), join(source, 'resources/server/AdaJob.exe')], { windowsHide: true, timeout: 150000 });
   console.log(development.stdout.trim());
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('setup:merge');
+    ipcMain.handle('setup:merge', () => new Promise(resolve => { globalThis.preparationFixture = resolve; }));
+  });
+  await review.locator('#merge').click();
+  for (const [width, height, zoom] of [[560, 500, 1.25], [680, 690, 1]]) {
+    await app.evaluate(({ BrowserWindow }, state) => { const view = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('panel=review')); view.setSize(state.width, state.height); view.webContents.setZoomFactor(state.zoom); view.webContents.send('setup:merge-progress', { stage: 'runtime', label: 'Copying the merge runtime', percent: 42 }); }, { width, height, zoom });
+    await review.waitForFunction(() => document.querySelector('#merge-progress').value === 42);
+    await review.locator('#merge-preparation').scrollIntoViewIfNeeded();
+    const geometry = await review.evaluate(() => {
+      const bar = document.querySelector('#merge-progress').getBoundingClientRect(), button = document.querySelector('#merge').getBoundingClientRect();
+      return { bar: { x: bar.x, y: bar.y, right: bar.right, bottom: bar.bottom }, button: { bottom: button.bottom }, width: innerWidth, height: innerHeight, font: getComputedStyle(document.querySelector('#merge-stage')).fontFamily };
+    });
+    assert.ok(geometry.bar.x >= 0 && geometry.bar.right <= geometry.width && geometry.bar.y >= 0 && geometry.bar.bottom <= geometry.height);
+    assert.ok(geometry.button.bottom <= geometry.height);
+    assert.match(geometry.font, /Segoe UI/);
+    await app.evaluate(async ({ BrowserWindow }, path) => { const view = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('panel=review')); view.webContents.setBackgroundThrottling(false); await view.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'); require('node:fs').writeFileSync(path, (await view.webContents.capturePage()).toPNG()); }, join(output, `progress-${width}-${zoom}.png`));
+  }
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('panel=review')).webContents.send('setup:merge-progress', { stage: 'workspace', label: 'Starting the merge workspace' }));
+  await review.waitForFunction(() => !document.querySelector('#merge-progress').hasAttribute('value'));
+  await app.evaluate(() => globalThis.preparationFixture({ ok: false, error: 'Fixture workspace startup failed. Retry keeps the incoming source.' }));
+  await review.locator('#merge-error').waitFor();
+  assert.equal(await review.locator('#merge-preparation').isHidden(), true);
+  assert.equal(await review.locator('#merge').isEnabled(), true);
+  await review.screenshot({ path: join(output, 'preparation-failed.png') });
   await review.locator('input[value=replace]').check();
   await review.locator('#review-continue').click();
   await page.waitForFunction(() => document.querySelector('#action').textContent === 'Install Ada');
@@ -76,7 +109,7 @@ try {
   await settings.locator('#personal-back').click();
   assert.equal(await readFile(join(data, 'owner-note.txt'), 'utf8'), 'preserve me');
   assert.equal(await readFile(join(releaseRoot, 'release.json'), 'utf8'), manifest);
-  await writeFile(join(output, 'result.json'), JSON.stringify({ separateReview: true, matchedButtons: true, noServer: true, modelSetup: true, draftPreserved: true, priorSourcePreserved: true }, null, 2));
+  await writeFile(join(output, 'result.json'), JSON.stringify({ separateReview: true, matchedButtons: true, noServer: true, modelSetup: true, preparationStages: true, copyProgress: true, narrowScaledProgress: true, preparationFailureRecovery: true, draftPreserved: true, priorSourcePreserved: true }, null, 2));
   console.log('Setup review, missing-server merge workspace, source onboarding and error drafts passed.');
 } finally {
   await app.close();

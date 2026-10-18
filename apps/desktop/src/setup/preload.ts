@@ -18,4 +18,7 @@ contextBridge.exposeInMainWorld('adaSetup', {
   onProgress: (callback: (progress: { percent: number; label: string }) => void) => {
     ipcRenderer.on('setup:progress', (_event, value) => callback(value));
   },
+  onMergeProgress: (callback: (progress: import('./merge-progress.ts').MergePreparationProgress) => void) => {
+    ipcRenderer.on('setup:merge-progress', (_event, value) => callback(value));
+  },
 });

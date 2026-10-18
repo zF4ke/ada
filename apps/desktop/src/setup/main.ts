@@ -9,6 +9,7 @@ import { readInstallation, type Components } from '../installation.ts';
 import { inspectSourceUpdate, type SourceUpdateReview } from './source-preservation.ts';
 import { prepareMerge } from './merge.ts';
 import { SetupMergeRunner } from './merge-runner.ts';
+import { mergeProgressReporter } from './merge-progress.ts';
 import { PersonalSource } from '../../../server/src/self-change/personal-source.ts';
 
 const run = promisify(execFile);
@@ -93,9 +94,11 @@ export async function openSetup() {
   ipcMain.handle('setup:merge', async () => {
     if (working || installed || !sourceReview) return { ok: false, error: 'Review the update choices before requesting a merge.' };
     working = true;
+    const report = mergeProgressReporter(value => { if (detail && !detail.isDestroyed()) detail.webContents.send('setup:merge-progress', value); });
     try {
-      const staged = await prepareMerge(source, data, sourceReview);
-      await mergeRunner.start(join(staged.path, 'merge-home'));
+      const staged = await prepareMerge(source, data, sourceReview, report);
+      await mergeRunner.start(join(staged.path, 'merge-home'), report);
+      report({ stage: 'task', label: 'Checking the selected model and merge task' });
       const result = await mergeRunner.merge(staged.command);
       return { ok: true, ...result };
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'The merge could not be prepared.' }; }

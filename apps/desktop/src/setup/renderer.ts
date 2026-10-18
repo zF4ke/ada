@@ -12,6 +12,7 @@ declare global {
     install(components: { client: boolean; server: boolean }, mode: 'preserve' | 'replace'): Promise<{ ok: boolean; error?: string; restartRequired?: boolean; components?: { client: boolean; server: boolean } }>;
     open(): Promise<void>; close(): Promise<void>; minimize(): Promise<void>;
     onProgress(callback: (progress: { percent: number; label: string }) => void): void;
+    onMergeProgress(callback: (progress: import('./merge-progress.ts').MergePreparationProgress) => void): void;
   }; }
 }
 
@@ -38,6 +39,28 @@ const mergeButton = document.querySelector<HTMLButtonElement>('#merge')!;
 const mergeError = document.querySelector<HTMLElement>('#merge-error')!;
 const mergeNotice = document.querySelector<HTMLElement>('#merge-result')!;
 let mergePolling: ReturnType<typeof setInterval> | undefined;
+const mergePreparation = document.querySelector<HTMLElement>('#merge-preparation')!;
+const mergeStage = document.querySelector<HTMLElement>('#merge-stage')!;
+const mergeProgress = document.querySelector<HTMLProgressElement>('#merge-progress')!;
+const mergeDetail = document.querySelector<HTMLElement>('#merge-detail')!;
+let preparing = false, preparationStarted = 0;
+let preparationProgress: import('./merge-progress.ts').MergePreparationProgress | undefined;
+function renderPreparation() {
+  const value = preparationProgress;
+  mergeStage.textContent = value?.label ?? 'Checking your adopted source';
+  if (value?.percent !== undefined) mergeProgress.value = value.percent;
+  else mergeProgress.removeAttribute('value');
+  const elapsed = Math.floor((Date.now() - preparationStarted) / 1000);
+  const duration = elapsed < 60 ? `${elapsed}s elapsed` : `${Math.floor(elapsed / 60)}m ${elapsed % 60}s elapsed`;
+  const amount = value?.total ? `${(value.completed! / 1024 ** 2).toFixed(1)} of ${(value.total / 1024 ** 2).toFixed(1)} MB` : value?.percent !== undefined ? `${value.percent}%` : '';
+  mergeDetail.textContent = [amount, duration].filter(Boolean).join(', ');
+}
+window.adaSetup.onMergeProgress(value => {
+  if (!preparing) return;
+  const changed = value.stage !== preparationProgress?.stage;
+  preparationProgress = value; renderPreparation();
+  if (changed) mergePreparation.scrollIntoView({ block: 'nearest' });
+});
 const modes = [...document.querySelectorAll<HTMLInputElement>('input[name="source-mode"]')];
 const selectedMode = () => modes.find(input => input.checked)?.value === 'replace' ? 'replace' as const : 'preserve' as const;
 let approvedMode: 'preserve' | 'replace' = 'preserve';
@@ -75,6 +98,10 @@ mergeButton.addEventListener('click', async () => {
   const controls = [...modes, document.querySelector<HTMLButtonElement>('#review-back')!, document.querySelector<HTMLButtonElement>('#close')!];
   controls.forEach(control => { control.disabled = true; });
   mergeButton.textContent = 'Preparing source…'; mergeError.hidden = true;
+  preparing = true; preparationStarted = Date.now(); preparationProgress = undefined;
+  mergeNotice.hidden = true; mergePreparation.hidden = false; renderPreparation();
+  mergePreparation.scrollIntoView({ block: 'nearest' });
+  const preparationClock = setInterval(renderPreparation, 1000);
   try {
     const result = await window.adaSetup.merge();
     if (!result.ok) throw new Error(result.error ?? 'The merge could not be requested.');
@@ -89,15 +116,17 @@ mergeButton.addEventListener('click', async () => {
     mergeError.textContent = failure instanceof Error ? failure.message : 'The merge could not be requested.';
     mergeError.hidden = false; mergeError.scrollIntoView({ block: 'nearest' });
     mergeButton.disabled = false; mergeButton.textContent = 'Try merge again';
-  } finally { controls.forEach(control => { control.disabled = false; }); }
+  } finally { preparing = false; clearInterval(preparationClock); mergePreparation.hidden = true; controls.forEach(control => { control.disabled = false; }); }
 });
 async function refreshMerge() {
   const result = await window.adaSetup.mergeStatus();
   if (!result.ok) { clearInterval(mergePolling); document.querySelector<HTMLElement>('#merge-workspace-actions')!.hidden = true; mergeNotice.textContent = result.error ?? 'The merge workspace closed. Retry to reopen it.'; mergeButton.disabled = false; mergeButton.textContent = 'Try merge again'; return; }
   if (!result.task) return;
-  const latest = result.progress?.at(-1)?.text;
+  const latest = result.task.waitReason ?? result.progress?.at(-1)?.text;
   mergeNotice.textContent = `${result.task.status}${latest ? `: ${latest}` : ''}. Open the merge workspace for details and questions.`;
   if (['completed', 'failed', 'stopped'].includes(result.task.status)) { clearInterval(mergePolling); mergeButton.disabled = false; mergeButton.textContent = 'Check merge again'; }
+  else if (result.task.status === 'waiting') { mergeButton.disabled = false; mergeButton.textContent = 'Resume merge'; }
+  else { mergeButton.disabled = true; mergeButton.textContent = 'Merge running'; }
 }
 document.querySelector('#merge-open')!.addEventListener('click', async () => {
   const result = await window.adaSetup.mergeOpen();

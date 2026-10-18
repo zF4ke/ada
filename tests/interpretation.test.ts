@@ -18,6 +18,25 @@ import type { ModelAttempt } from '../packages/protocol/src/models.ts';
 const input = (content: string): InputCommand => ({ version: 1, commandId: randomUUID(), conversationId: 'main', content });
 const evidence = (content: string) => ({ span: { start: 0, end: content.length, quote: content } });
 const request = () => parseModelRequest({ id: randomUUID(), model: 'fixture', messages: [{ role: 'user', content: 'Interpret fixture' }], tools: interpretationTools });
+
+test('an owner resume binds the retained task to the model used for the new message', async () => {
+  const dir = await directory(), store = new ConversationStore(join(dir, 'ada.sqlite'));
+  try {
+    const taskId = randomUUID();
+    store.work.apply({ kind: 'start', taskId, commandId: randomUUID(), goal: 'Merge the update', model: 'muse-spark-1.3-contributor-free' });
+    const claim = store.work.claim()!;
+    store.work.advance(claim, 'waiting', { version: 1, stage: 'model', step: randomUUID(), messages: [], blocked: true }, 'Zen’s current free offer could not be verified.');
+    const source = input('Resume the merge with the model I selected.'); store.accept(source);
+    const attempt = { ...request(), model: 'codex/gpt-6.1-sol' }; store.interpretation.prepare(source.commandId, attempt);
+    const revision = store.work.task(taskId)!.revision;
+    store.interpretation.commit(source.commandId, attempt.id, [{ kind: 'resume', taskId, revision, ...evidence(source.content) }]);
+    const resumed = store.work.task(taskId)!;
+    assert.equal(resumed.model, attempt.model);
+    assert.equal(resumed.status, 'ready');
+    assert.equal(resumed.waitReason, null);
+    assert.equal(store.work.snapshot().tasks.length, 1, 'Continue the same task instead of duplicating the merge.');
+  } finally { store.close(); await cleanup(dir); }
+});
 async function directory() { return mkdtemp(join(tmpdir(), 'Ada interpretation ')); }
 async function cleanup(path: string) {
   assert.equal(dirname(resolve(path)), resolve(tmpdir())); assert.ok(basename(path).startsWith('Ada interpretation '));

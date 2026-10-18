@@ -124,4 +124,15 @@ body[data-panel=review] .setup-content>:not(#source-choice),body[data-panel=sour
 .setup-components strong{font-size:13px}.setup-components small{font-size:12px;line-height:1.4}
 .setup-components legend{font-size:12px}
 .review-actions>[hidden]{display:none}
+#merge-preparation{margin-top:16px}
+#merge-preparation[hidden]{display:none}
+#merge-stage{margin:0 0 8px;color:#e5e5e5;font-size:13px}
+#merge-progress{appearance:none;display:block;width:100%;height:6px;border:0;border-radius:8px;overflow:hidden;background:#ffffff12;accent-color:#b6e0da}
+#merge-progress::-webkit-progress-bar{background:#ffffff12;border-radius:8px}
+#merge-progress::-webkit-progress-value{background:#b6e0da;border-radius:8px}
+#merge-progress:indeterminate{background:linear-gradient(90deg,#ffffff12 0%,#b6e0da 50%,#ffffff12 100%);background-size:200% 100%;animation:merge-pending 1.8s linear infinite}
+#merge-progress:indeterminate::-webkit-progress-bar{background:transparent}
+#merge-detail{margin:8px 0 0;font-size:12px;color:#a3a3a3}
+@keyframes merge-pending{to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){#merge-progress:indeterminate{animation:none}}
 .source-choice label>svg{width:18px;height:18px;flex:none;stroke:#b6e0da;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;margin-top:2px}

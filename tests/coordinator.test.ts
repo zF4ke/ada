@@ -19,6 +19,27 @@ import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 
 type Invocation = { id: string; model: string; messages: ChatMessage[]; tools?: ToolSchema[]; toolChoice?: 'required' };
+
+test('resuming a provider failure changes model without reusing its admitted Zen request', async () => {
+  const calls: string[] = [];
+  const f = await fixture(async request => {
+    calls.push(request.model);
+    if (request.model === 'zen-unavailable') return { ...response(request, []), status: 'failed', error: 'Zen’s current free offer could not be verified.', failure: { code: 'metadata_unavailable', retryable: false } };
+    return waitingResponse(request);
+  });
+  try {
+    const command = { ...start('Merge the update'), model: 'zen-unavailable' }; await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting');
+    const task = (await f.persistence.work('task', command.taskId))!;
+    assert.match(task.waitReason!, /Zen/);
+    await f.work.command({ kind: 'resume', taskId: task.id, revision: task.revision, commandId: randomUUID(), model: 'codex/gpt-6.1-sol' });
+    await until(async () => calls.length === 2 && (await f.persistence.work('task', task.id))?.status === 'waiting');
+    assert.deepEqual(calls, ['zen-unavailable', 'codex/gpt-6.1-sol']);
+    const attempts = (await f.persistence.work('attempts', task.id)).filter(attempt => attempt.adapter === 'model');
+    assert.equal(attempts.length, 2); assert.notEqual(attempts[0]!.operationId, attempts[1]!.operationId);
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
 type Proposal = NonNullable<ModelAttempt['tools']>[number];
 function response(request: Invocation, tools: Proposal[]): ModelAttempt {
   return { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: 'complete', text: '',

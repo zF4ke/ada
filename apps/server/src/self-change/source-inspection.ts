@@ -8,12 +8,13 @@ type FileIdentity = { path: string; bytes: number; hash: string };
 type SourceBundle = { version: number; commit: string; dirty: boolean; bytes: number; files: FileIdentity[] };
 const digest = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-export async function verifiedSource(root: string, text: string, commit: string, signal: AbortSignal) {
+export async function verifiedSource(root: string, text: string, commit: string, signal: AbortSignal, report?: (completed: number, total: number) => void) {
   const manifest = JSON.parse(text) as SourceBundle;
   if (manifest.version !== 1 || manifest.dirty !== false || manifest.commit !== commit) throw new Error('The inspection source commit does not match the running release.');
   if (!Array.isArray(manifest.files) || manifest.files.length > 50_000 || new Set(manifest.files.map(file => file.path)).size !== manifest.files.length ||
       !Number.isSafeInteger(manifest.bytes) || manifest.bytes < 0 || manifest.bytes > 1024 ** 3) throw new Error('Invalid source inspection inventory.');
   const paths = new Set<string>();
+  report?.(0, manifest.bytes);
   const visit = async (folder: string) => {
     signal.throwIfAborted();
     const entry = await lstat(join(root, folder));
@@ -38,6 +39,7 @@ export async function verifiedSource(root: string, text: string, commit: string,
       if (before.size !== bytes || after.size !== bytes || before.mtimeMs !== after.mtimeMs || bytes !== file.bytes || hash.digest('hex') !== file.hash) throw new Error(`The inspection source changed: ${file.path}`);
     } finally { await handle.close(); }
     total += bytes;
+    report?.(total, manifest.bytes);
   }
   if (total !== manifest.bytes) throw new Error('The inspection source size changed.');
 }

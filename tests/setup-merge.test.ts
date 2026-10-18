@@ -3,9 +3,28 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { prepareMerge, sendMergeRequest } from '../apps/desktop/src/setup/merge.ts';
 import { inspectSourceUpdate } from '../apps/desktop/src/setup/source-preservation.ts';
+import { requestMergeTask } from '../apps/desktop/src/setup/merge-task.ts';
+import type { MergePreparationProgress } from '../apps/desktop/src/setup/merge-progress.ts';
+import type { Task } from '../packages/protocol/src/work.ts';
+
+test('Setup resumes a retained blocked merge with the current model instead of replaying its start receipt', async () => {
+  const id = randomUUID(), command = { version: 1 as const, commandId: id, conversationId: 'main' as const, content: 'Merge the update.' };
+  let status = 'waiting'; const sent: Record<string, unknown>[] = [];
+  const request = async (path: string, body?: unknown) => {
+    if (path === '/v1/tasks') return { tasks: status === 'missing' ? [] : [{ id, revision: 7, status, model: 'zen' } as Task] };
+    assert.equal(path, '/v1/tasks/command'); sent.push(body as Record<string, unknown>); return [];
+  };
+  await requestMergeTask(command, 'codex/gpt-6.1-sol', request);
+  assert.deepEqual(sent[0], { kind: 'resume', commandId: sent[0]!.commandId, taskId: id, revision: 7, model: 'codex/gpt-6.1-sol' });
+  assert.notEqual(sent[0]!.commandId, id);
+  for (status of ['running', 'ready', 'recovering', 'completed']) await requestMergeTask(command, 'codex/gpt-6.1-sol', request);
+  assert.equal(sent.length, 1, 'Retries leave active and completed work alone.');
+  status = 'missing'; await requestMergeTask(command, 'codex/gpt-6.1-sol', request);
+  assert.equal(sent[1]!.kind, 'start'); assert.equal(sent[1]!.commandId, id);
+});
 
 test('merge preparation retains verified incoming source and retries one exact owner request without altering the installation', async () => {
   const root = await mkdtemp(join(tmpdir(), 'Ada setup merge ')), source = join(root, 'installer'), data = join(root, 'owner'), commit = 'a'.repeat(40);
@@ -19,7 +38,18 @@ test('merge preparation retains verified incoming source and retries one exact o
     const manifest = JSON.stringify({ version: 1, commit, dirty: false, bytes: Buffer.byteLength(bytes), files: [{ path: 'value.txt', bytes: Buffer.byteLength(bytes), hash: createHash('sha256').update(bytes).digest('hex') }] });
     await writeFile(join(bundle, 'source.json'), manifest);
     const review = await inspectSourceUpdate(source, data);
-    const first = await prepareMerge(source, data, review), second = await prepareMerge(source, data, review);
+    const progress: MergePreparationProgress[] = [];
+    const first = await prepareMerge(source, data, review, value => progress.push(value));
+    const retry: MergePreparationProgress[] = [];
+    const second = await prepareMerge(source, data, review, value => retry.push(value));
+    assert.ok(!retry.some(value => value.stage === 'copy-source'), 'A retry verifies retained source without copying the bundle again.');
+    assert.deepEqual([...new Set(progress.map(value => value.stage))], ['review', 'verify-source', 'copy-source', 'verify-copy']);
+    for (const stage of ['verify-source', 'copy-source', 'verify-copy']) {
+      const updates = progress.filter(value => value.stage === stage);
+      assert.equal(updates.at(-1)!.percent, 100);
+      assert.equal(updates.at(-1)!.completed, updates.at(-1)!.total);
+      assert.ok(updates.some(value => value.percent === 0));
+    }
     assert.equal(first.command.commandId, second.command.commandId);
     assert.equal(await readFile(join(first.path, 'checkout/value.txt'), 'utf8'), bytes);
     assert.equal(await readFile(join(data, 'app/keep.txt'), 'utf8'), 'existing installed source');

@@ -297,7 +297,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
           if (!['stop', 'pause'].includes(command?.kind)) throw new ModelError('maintenance', 'Task starts and resumes wait for maintenance to finish.');
           const changed = await persistence.work('apply', command); changes.emit('commit'); answer(response, 200, changed.map(presentTask)); return;
         }
-        if (command?.kind === 'start' && !services.models.state().configuration.routes.some(route => route.model === command.model)) throw new ModelError('model_unavailable', 'Enable this model before starting a task.');
+        if ((command?.kind === 'start' || command?.kind === 'resume' && command.model !== undefined) && !services.models.state().configuration.routes.some(route => route.model === command.model)) throw new ModelError('model_unavailable', 'Enable this model before starting or resuming a task.');
         answer(response, 200, (await services.work.command(command)).map(presentTask));
       } else if (request.method === 'GET' && url.pathname === '/v1/schedules') {
         answer(response, 200, await persistence.schedules('page', url.searchParams.has('before') ? Number(url.searchParams.get('before')) : undefined, url.searchParams.get('includeFinished') === 'true'));

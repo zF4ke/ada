@@ -175,9 +175,19 @@ export class WorkStore {
             status: this.hasUnreleased(task.id) ? 'recovering' : 'ready', waitReason: null,
           }));
         } else if (command.kind === 'resume') {
+          if (command.model !== undefined && (typeof command.model !== 'string' || !command.model.trim() || command.model.length > 256 || command.model === 'local/toolkit')) invalid('Choose a model for resumed work.');
+          const model = task.model === 'local/toolkit' ? task.model : command.model ?? task.model;
+          const prior = task.continuation as { version?: number; stage?: string; [key: string]: unknown } | null;
+          // A new model needs a new inference identity. Keep tool receipts and pending tools intact.
+          const changedModel = model !== task.model && task.status !== 'completed';
+          const continuation = changedModel && prior?.version === 1 && prior.stage === 'model'
+            ? { ...prior, step: randomUUID(), blocked: false, wakeAt: undefined, providerFailure: undefined, modelCorrection: undefined,
+              modelAttemptId: undefined, transportFailures: 0, semanticRepairs: 0, contextFraction: undefined, contextHandoffRequested: undefined }
+            : task.continuation;
           if (task.purpose === 'memory-review') this.db.prepare(`UPDATE memory_review_job SET budget_after_row=(SELECT coalesce(max(rowid),0) FROM operation_attempt) WHERE task_id=?`).run(task.id);
           const question = taskQuestion(task);
           changed.push(this.change(task, 'task.resumed', { intent: 'run', generation: null,
+            ...(changedModel ? { model, continuation } : {}),
             status: task.status === 'completed' ? 'completed' : this.hasUnreleased(task.id) ? 'recovering' : question ? 'waiting' : 'ready', waitReason: question?.question ?? null }));
         } else {
           const descendants = command.kind === 'stop' ? this.db.prepare(`WITH RECURSIVE owned(id) AS (

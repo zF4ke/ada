@@ -11,7 +11,8 @@ export type Task = {
 export type TaskCommand = { commandId: string } & (
   { kind: 'start'; taskId: string; goal: string; model: string; sourceCommandId?: string;
     parent?: { id: string; revision: number }; dependencies?: string[]; directToolkit?: import('./toolkit.ts').ToolkitAction } |
-  { kind: 'stop' | 'pause' | 'resume'; taskId: string; revision: number } |
+  { kind: 'stop' | 'pause'; taskId: string; revision: number } |
+  { kind: 'resume'; taskId: string; revision: number; model?: string } |
   { kind: 'answer'; taskId: string; revision: number; questionId: string; answer: OwnerAnswer } |
   { kind: 'steer'; taskId: string; revision: number; goal: string; dependencies?: string[] }
 );
@@ -43,7 +44,9 @@ export function parseTaskControl(value: unknown): TaskControl {
   const command = value as TaskControl | null;
   const identity = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
   if (!command || !identity(command.commandId) || !identity(command.taskId) || !Number.isSafeInteger(command.revision) || command.revision < 1 || !['stop', 'pause', 'resume'].includes(command.kind)) throw new Error('Invalid task control.');
-  return { commandId: command.commandId, taskId: command.taskId, revision: command.revision, kind: command.kind };
+  if (command.kind === 'resume' && command.model !== undefined && (typeof command.model !== 'string' || !command.model.trim() || command.model.length > 256)) throw new Error('Invalid resume model.');
+  return { commandId: command.commandId, taskId: command.taskId, revision: command.revision, kind: command.kind,
+    ...(command.kind === 'resume' && command.model !== undefined ? { model: command.model } : {}) };
 }
 
 export type TaskAnswer = Extract<TaskCommand, { kind: 'answer' }>;
