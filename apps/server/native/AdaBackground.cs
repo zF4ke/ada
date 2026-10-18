@@ -135,6 +135,8 @@ internal static partial class AdaBackground
     }
     static object Act(Request request) {
         CheckAttachedInputIdle();
+        if (request.delivery != null && request.delivery != "auto" && request.delivery != "windowMessage") throw new InvalidOperationException("Choose automatic or targeted window-message delivery.");
+        if (Patterns.ContainsKey(request.action) && request.delivery == "windowMessage") throw new InvalidOperationException("Window-message delivery needs a coordinate action, not an accessibility control action.");
         if (Patterns.ContainsKey(request.action)) return PatternAct(Guard(request),request);
         // Validate unsupported operations before consuming a frame or dispatching input.
         var keys = new Dictionary<string, int> { {"Enter",13},{"Tab",9},{"Escape",27},{"Backspace",8},{"Delete",46},{"ArrowLeft",37},{"ArrowUp",38},{"ArrowRight",39},{"ArrowDown",40},{"Home",36},{"End",35},{"Space",32} };
@@ -143,7 +145,7 @@ internal static partial class AdaBackground
         if (request.action == "text" && (request.text == null || request.text.Length > 16000)) throw new InvalidOperationException("Invalid workspace text.");
         var root = Guard(request); var target = At(root, request.x, request.y); var position = Position(root, target, request.x, request.y);
         string method = "targeted-window-message";var foreground=GetForegroundWindow();
-        if (Class(root).StartsWith("Chrome", StringComparison.OrdinalIgnoreCase) && Semantic(root, request)) method = "UI-Automation-pattern";
+        if (request.delivery != "windowMessage" && Class(root).StartsWith("Chrome", StringComparison.OrdinalIgnoreCase) && Semantic(root, request)) method = "UI-Automation-pattern";
         else if (request.action == "selectAll") {
             if (Class(target) != "Edit") throw new InvalidOperationException("Select all is qualified only for classic edit controls.");
             Send(target, 0xB1, IntPtr.Zero, new IntPtr(-1));
@@ -202,7 +204,7 @@ internal static partial class AdaBackground
                     else if (request.operation == "identity") result = new { desktop = Workspace, mode = Existing ? "existing-window" : "private-desktop", ownsApplication = !Existing, switchAllowed = false, systemInput = false };
                     else throw new InvalidOperationException("Unknown workspace operation.");
                     Emit(new { id, ok = true, workspace = Workspace, value = result });
-                } catch (Exception error) { Emit(new { id, ok = false, workspace = Workspace, error = error.Message, effectMayHaveOccurred = true }); }
+                } catch (Exception error) { Emit(new { id, ok = false, workspace = Workspace, error = String.IsNullOrWhiteSpace(error.Message) ? error.GetType().Name : error.Message, effectMayHaveOccurred = true }); }
             }
             return 0;
         } catch (Exception error) { Emit(new { id, ok = false, error = error.Message }); return 125; }
@@ -215,7 +217,7 @@ internal static partial class AdaBackground
             if (!Existing && Desktop != IntPtr.Zero) CloseDesktop(Desktop);
         }
     }
-    class Request { public string id, operation, executable, cwd, window, observation, action, text, key, processStartedAt, observedAt, desktop,control,horizontal,vertical; public string[] arguments; public int x,y,toX,toY,delta,pid; public double? value; }
+    class Request { public string id, operation, executable, cwd, window, observation, action, text, key, processStartedAt, observedAt, desktop,control,horizontal,vertical,delivery; public string[] arguments; public int x,y,toX,toY,delta,pid; public double? value; }
     class Frame { public IntPtr Window; public Rect Bounds; public uint Pid; public long Started; public DateTime Created; }
     [StructLayout(LayoutKind.Sequential)] struct Point { public int X,Y; }
     [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left,Top,Right,Bottom; }

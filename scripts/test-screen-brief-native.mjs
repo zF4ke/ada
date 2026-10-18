@@ -48,11 +48,14 @@ try {
 const brief = await readFile('apps/server/native/AdaScreenBrief.cs', 'utf8');
 const monitor = await readFile('apps/server/native/AdaScreenBriefMonitor.cs', 'utf8');
 const windows = await readFile('apps/server/native/AdaScreenWindows.cs', 'utf8');
-assert.doesNotMatch(brief, /SetCursorPos|AccessibilityFocus|AttachedActivation|SetLastInputInfo/);
+assert.doesNotMatch(brief, /SetCursorPos|AccessibilityFocus|SetLastInputInfo/);
 assert.match(brief, /Brief = null;[\s\S]*?context\.Monitor\.Dispose\(\)/);
 assert.match(monitor, /clock\.ElapsedMilliseconds < 4000/);
 assert.match(monitor, /thread\.Join\(200\)/);
 assert.match(monitor, /UnhookWindowsHookEx\(mouse\)/);
 assert.match(monitor, /UnhookWindowsHookEx\(keyboard\)/);
-assert.match(windows, /if \(!settled\) \{\s*if \(Brief != null\) throw[\s\S]*?AttachedActivation\(selected\)/);
-console.log('Passed 5 production refusal protocols and static brief lifecycle guards. Real foreground brief interaction remains unmeasured.');
+assert.match(brief, /IsBackground = true, Name = "Ada bounded activation"/);
+assert.match(brief, /context\.ActivationPending\)[\s\S]*?reason = "activation-timeout"/);
+assert.match(windows, /PeekActivationMessage[\s\S]*?AttachThreadInput\(own, foregroundThread, true\)/);
+assert.match(windows, /targetAttached[\s\S]*?AttachThreadInput\(own, targetThread, false\)/);
+console.log('Passed 5 production refusal protocols and static brief lifecycle guards. Run the separate explicit live qualifier for input-desktop measurements.');

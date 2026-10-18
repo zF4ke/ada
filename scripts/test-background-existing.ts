@@ -14,7 +14,10 @@ async function main() {
   try {
     const source=join(root,'Fixture.cs'),executable=join(root,'Fixture.exe'),state=join(root,'state.json');
     await writeFile(source,`using System;using System.IO;using System.Windows.Forms;class Fixture:Form{TextBox edit=new TextBox{Left=24,Top=24,Width=360,AccessibleName="Fixture text"};CheckBox check=new CheckBox{Left=24,Top=64,Text="Fixture toggle"};Button apply=new Button{Left=180,Top=64,Text="Fixture apply"};ListBox choices=new ListBox{Left=24,Top=100,Width=160,Height=64,AccessibleName="Fixture choices"};TrackBar range=new TrackBar{Left=200,Top=110,Width=180,Minimum=0,Maximum=10,AccessibleName="Fixture range"};int clicks;Fixture(string[] args){Text=args[0];Width=500;Height=260;Controls.AddRange(new Control[]{edit,check,apply,choices,range});choices.Items.AddRange(new object[]{"First","Second"});apply.Click+=(s,e)=>clicks++;var timer=new Timer{Interval=40};timer.Tick+=(s,e)=>{File.WriteAllText(args[1],edit.Text);File.WriteAllText(args[1]+".controls",check.Checked+"|"+clicks+"|"+choices.SelectedIndex+"|"+range.Value);};timer.Start();}[STAThread]static void Main(string[]args){Application.Run(new Fixture(args));}}`);
-    await promisify(execFile)(join(process.env.SystemRoot??'C:/Windows','Microsoft.NET/Framework64/v4.0.30319/csc.exe'),['/nologo','/target:winexe','/reference:System.Windows.Forms.dll',`/out:${executable}`,source],{windowsHide:true});
+    const wpf=process.argv.includes('--wpf'),compiler=join(process.env.SystemRoot??'C:/Windows','Microsoft.NET/Framework64/v4.0.30319/csc.exe');
+    if(wpf)await writeFile(source,await readFile(resolve('tests/fixtures/background-wpf.cs')));
+    const references=wpf?['/reference:System.Xaml.dll',...['PresentationFramework','PresentationCore','WindowsBase'].map(name=>`/reference:${join(compiler,'..','WPF',`${name}.dll`)}`)]:['/reference:System.Windows.Forms.dll'];
+    await promisify(execFile)(compiler,['/nologo','/target:winexe',...references,`/out:${executable}`,source],{windowsHide:true});
     await owner.launch(executable,['Ada selected fixture',state],root,root);
     await owner.launch(executable,['Ada unrelated fixture',join(root,'other.txt')],root,root);
     let windows:Window[]=[];
@@ -27,7 +30,11 @@ async function main() {
     await assert.rejects(()=>attached.request('capture',{window:other.window}),/not owned/);
     await assert.rejects(()=>attached.launch(executable,[],root,root),/cannot launch/);
     const frame=await attached.request('capture',{window:selected.window});
-    await attached.request('act',{window:selected.window,observation:frame.value.observation,action:'text',x:60,y:65,text:'Existing Café 日本語 😀'});
+    if(wpf) {
+      const inspection=await attached.request('inspect',{window:selected.window});
+      const edit=(inspection.value.controls as {control:string;name:string}[]).find(control=>control.name==='Fixture text'); assert.ok(edit);
+      await attached.request('act',{window:selected.window,observation:inspection.value.observation,action:'setValue',control:edit.control,text:'Existing Café 日本語 😀'});
+    } else await attached.request('act',{window:selected.window,observation:frame.value.observation,action:'text',x:60,y:65,text:'Existing Café 日本語 😀'});
     await delay(120);assert.equal(await readFile(state,'utf8'),'Existing Café 日本語 😀');
     type Control={control:string;name:string;actions:string[]};
     async function semantic(name:string,action:string,extra:Record<string,unknown>={}) {
@@ -53,7 +60,7 @@ async function main() {
     assert.ok(survived.some(window=>window.window===selected.window));assert.ok(survived.some(window=>window.window===other.window));
     await mkdir('artifacts/background-workspace',{recursive:true});
     const result={attachedExactSelection:true,foreignWindowRefused:true,launchRefused:true,unicode:true,semanticActions:['setValue','toggle','invoke','select','setRangeValue'],consumedControlRefused:true,selectedApplicationSurvivesDetach:true,unrelatedApplicationSurvives:true,ownerInputUsed:false};
-    await writeFile('artifacts/background-workspace/existing-window.json',JSON.stringify(result,null,2));console.log(JSON.stringify(result));
+    await writeFile(`artifacts/background-workspace/existing-window${wpf?'-wpf':''}.json`,JSON.stringify({toolkit:wpf?'WPF':'WinForms',...result},null,2));console.log(JSON.stringify(result));
   } finally {await attached.close();await owner.close();assert.ok(resolve(root).startsWith(join(resolve(tmpdir()),'Ada existing-window fixture ')));await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100});}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

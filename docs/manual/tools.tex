@@ -133,10 +133,12 @@ Windows may refuse focus, protected input or capture. Ada must report that speci
 \sub{Choose the interaction}
 Ada can attach to an existing application's selected window and owned dialogs. It prefers supported accessibility actions and targeted messages. Detaching leaves that application running. Private launches use a separate Windows desktop with task-owned processes.
 
-Fixtures verified exact text, clicks, simple keys and accessibility scrolling. Existing-window tests verified value replacement, toggle, invoke, selection and range changes. Chrome private launch is checked; Edge uses the same contract but lacks that matrix.
+Chrome, Edge and VS Code can use fresh private profiles. Private VS Code has extensions and bundled AI features disabled. Attach an existing window when you need its current session.
+
+WinForms and WPF checks verified value replacement, toggle, invoke, selection and range changes. Chrome, Edge and Electron fixtures verified text, clicks, Enter and scrolling. Isolated VS Code editing saved the exact document. A signed-out native Discord copy accepted a synthetic form value without submitting it.
 \sub{Keep the limits visible}
 When native background methods cannot do an operation, brief mode attempts foreground input in the same app, then returns focus and the pointer before another model decision. It yields to your input and reports restoration status. A different app or browser version is the last resort.
 
-Brief focus restoration, native Discord and authenticated workflows still need live acceptance. Clipboard, real hover and general background drag remain limited. Windows input is shared. No VM is included; apps retain your Windows account's file access.
+Live fixture checks verified Unicode text, a shortcut, click and drag, focus and pointer return, cancellation and yielding to another foreground window. Authenticated workflows remain unqualified. Clipboard, real hover and general background drag remain limited. Windows input is shared. No VM is included; apps retain your Windows account's file access.
 \sub{Stop the work}
 Stop, Pause and completion close owned process jobs or detach existing apps. Observations are scoped and consumed by input. Ada must inspect state after uncertain input before attempting it again.

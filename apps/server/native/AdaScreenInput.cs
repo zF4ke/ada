@@ -68,7 +68,7 @@ internal static partial class AdaScreen
                 "Windows rejected input cleanup. A synthesized key or button may remain held.");
         }
         if (context != null) {
-            if (!SettleBriefInput(context, 150)) throw new InvalidOperationException("Brief input did not settle within its bounded wait. No further action was sent.");
+            if (!SettleBriefInput(context, 150)) throw new InvalidOperationException("Brief input did not settle within its bounded wait. No further action was sent. Accepted events: " + context.ExpectedOwn + ", acknowledged events: " + context.Monitor.Activity.Own + ", foreign events: " + (context.Monitor.Activity.Owner - context.Initial.OwnerActivity) + ".");
             CheckBriefCancellation();
         }
     }

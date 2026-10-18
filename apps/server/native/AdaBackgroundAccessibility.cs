@@ -19,16 +19,22 @@ internal static partial class AdaBackground
     };
     static object Inspect(Request request) {
         var root=Target(request); Controls.Clear(); var output=new List<object>(); var clock=Stopwatch.StartNew(); bool truncated=false;
-        Walk(AutomationElement.FromHandle(root),root,output,clock,0,ref truncated);
+        Walk(AutomationElement.FromHandle(root),root,output,clock,0,new Dictionary<int,bool>(),ref truncated);
         Rect bounds;Check(GetWindowRect(root,out bounds));
         return new { observation=Snapshot(root,bounds,true),target=Describe(root),observedAt=DateTime.UtcNow.ToString("O"),controls=output,truncated,
             scope=Existing?"existing-application-window":"private-workspace-window",actionsRequire="Use this observation and an inspected control for accessibility actions. Verify the resulting application state." };
     }
-    static void Walk(AutomationElement element,IntPtr root,List<object> output,Stopwatch clock,int depth,ref bool truncated) {
+    static void Walk(AutomationElement element,IntPtr root,List<object> output,Stopwatch clock,int depth,Dictionary<int,bool> processScope,ref bool truncated) {
         if(element==null)return;
         if(output.Count>=200||depth>24||clock.ElapsedMilliseconds>1200){truncated=true;return;}
         var current=element.Current;
-        if(!OwnedProcess((uint)current.ProcessId))return;
+        // Reuse identity validation within this read-only traversal. Reopening the
+        // same process for every node exhausted the budget in larger native apps.
+        // Each action still checks fresh process and control identities separately.
+        bool owned; if(!processScope.TryGetValue(current.ProcessId,out owned)) {
+            owned=OwnedProcess((uint)current.ProcessId); processScope[current.ProcessId]=owned;
+        }
+        if(!owned)return;
         string name=current.IsPassword?"Password field":current.Name??"";
         if(name.Length>300)name=name.Substring(0,300);
         var actions=new List<string>(); object pattern; var state=new Dictionary<string,object>();
@@ -50,7 +56,7 @@ internal static partial class AdaBackground
             bounds=bounds.IsEmpty?null:new { x=bounds.X,y=bounds.Y,width=bounds.Width,height=bounds.Height } });
         if(current.IsPassword)return;
         var walker=TreeWalker.ControlViewWalker; var child=walker.GetFirstChild(element);
-        while(child!=null){Walk(child,root,output,clock,depth+1,ref truncated);if(truncated)return;child=walker.GetNextSibling(child);}
+        while(child!=null){Walk(child,root,output,clock,depth+1,processScope,ref truncated);if(truncated)return;child=walker.GetNextSibling(child);}
     }
     static object PatternAct(IntPtr root,Request request) {
         ControlReference reference;

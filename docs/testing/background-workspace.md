@@ -1,4 +1,4 @@
-# Native background workspace prototype
+# Native background workspace qualification
 
 The 18 October 2026 checks used Windows 11 Home build 22631.6199 on the owner workstation. All controlled windows were disposable fixtures on private Win32 desktops. No owner application, native Discord instance, browser profile, model or account was used by these checks. Chrome and Electron fixtures explicitly used software rendering and enabled renderer accessibility.
 
@@ -51,7 +51,7 @@ This qualifies one fixture's menu and picker, not arbitrary applications or auth
 
 ## Limits
 
-The original prototype admitted isolated Chrome/Edge launches and task-local test executables. The following expansion also supports attachment to existing selected application windows. Other installed private launchers still require isolation qualification. Edge uses the Chrome launch contract but has not passed the native browser matrix.
+The original prototype admitted isolated Chrome/Edge launches and task-local test executables. The following expansion also supports attachment to existing selected application windows. Other installed private launchers still require isolation qualification. Edge now passes the browser matrix described below.
 
 ## Existing-window and accessibility expansion
 
@@ -69,4 +69,46 @@ The separate screen helper accepts bounded brief interaction in the same selecte
 
 The native policy runner passed 46 delayed-input, cancellation and partial-cleanup checks plus five production JSON refusals. Those checks deliberately ran no hooks, global input, capture or focus activation. Run `node scripts/native-background-check.mjs scripts/test-screen-brief-native.mjs`. Transport regressions verify accepted receipts survive cancellation, same-call frames remain associated with the target, and no extra foreground capture or replay occurs after restoration.
 
-Real hook delivery, focus restoration and authenticated native application workflows still need live acceptance. The brief adapter does not establish another input seat or support for every application. Clipboard, real hover and general background drag remain limited. No driver, VM backend or Windows session modification is included.
+The explicit live qualification below now checks hook delivery and focus restoration. Authenticated native workflows remain unqualified. The brief adapter does not establish another input seat or support for every application. Clipboard, real hover and general background drag remain limited. No driver, VM backend or Windows session modification is included.
+
+## Broader native checks for 0.13.1
+
+The earlier paragraphs retain the prototype results. The new checks use the production native helpers, disposable files and new profiles. They perform no account sign-in, message submission or model inference. The owner separately authorized shared-input tests while leaving the PC idle. These foreground checks are visible and must never count as background coexistence evidence.
+
+| Application | Actual result |
+| --- | --- |
+| WinForms and WPF | Exact value replacement, toggle, invoke, selection and range changes reached independent file state. Both selected and unrelated applications survived detach. |
+| Chrome, Edge and Electron | Exact Unicode text, three clicks, one double click, one right click, Enter and accessibility scrolling reached independent HTML state. Captures changed. |
+| VS Code | An attached isolated instance advertised editor value replacement but left the value unchanged. A targeted window-message click focused the editor, then accessibility value replacement entered `Ada native Café 日本語 😀`. Accessibility File-menu actions saved exactly that text to the disposable file. Detach left the instance alive. |
+| Discord 1.0.9262 | A copied installation and a new signed-out profile accepted `ada-fixture@invalid.invalid` through accessibility value replacement. No form was submitted. Original executable and ASAR hashes remained unchanged. |
+
+The Discord check reconstructs only public host-install metadata in its disposable installation database. Copying the versioned program directory alone triggered `InconsistentInstallerState`, because the updater had no installed-host record. No account profile, install identity or owner authentication is copied. `DISCORD_USER_DATA_DIR` and `--multi-instance` come from inspected program code. The ordinary installed Discord launcher remains refused; this check qualifies native controls in the copied signed-out app, rather than automatic launch of the owner's account.
+
+An attached VS Code tree initially exhausted its 1.2-second read budget after 51 controls. The worker reopened the same process for each node. Caching process validation within one read-only traversal reached the 200-control cap and included the editor. Each action still validates current process and control identity independently. The new delivery choice never automatically repeats an uncertain action.
+
+The qualified VS Code launcher is available through the normal workspace tool. It creates unique user-data and extensions directories, disables extensions, requests a new window and rejects profile or session overrides. Its private settings disable updates, telemetry and bundled AI features and enable renderer accessibility. A first-run AI sign-in dialog had covered the editor while accessibility still exposed its underlying controls. Disabling bundled AI features removes that dialog in the fresh task profile. Workspace trust remains enabled. The application check uses that production launcher, attaches the resulting exact window, saves the independent document and confirms that detach leaves the application alive.
+
+Reproduce after building:
+
+```powershell
+node dist/tests/test-background-existing.cjs --wpf
+node dist/tests/test-background-apps.cjs
+node dist/tests/qualify-native-discord.cjs --copy-installed
+```
+
+The shared-input fixture exercises exact Unicode typing, a real Ctrl+A handler, one click and a drag. Independent fixture state proves each effect. After each call, it compares the actual foreground HWND and pointer with their original values. It also checks cancellation restoration, an already-foreground target and yielding to a simulated choice of another foreground window. The harness returns its own windows to the original app after that simulated choice; this cleanup is separate from Ada's restoration result.
+
+The live failures exposed three production defects. A DWORD-sized injection tag fixed mouse events being classified as foreign input on this host. Bounded activation now creates its worker's message queue, attaches the necessary queues only while activating and detaches before capture or input. Restoration accepts an owner window that is already foreground and observes a brief null-foreground transition without issuing another activation. A pending activation cannot authorize capture or input, and an independent host deadline still bounds the process job. Windows refusal or a stalled target can remain an explicitly unconfirmed restoration.
+
+```powershell
+# Installs real hooks without sending input or requesting foreground.
+node scripts/qualify-native-foreground.mjs --hooks
+# Sends input only to disposable fixtures. Requires an idle owner desktop.
+node scripts/qualify-native-foreground.mjs --live
+# Independently samples the main desktop while the background matrix runs.
+node scripts/qualify-background-coexistence.mjs --idle --discord
+```
+
+Local reports are under `artifacts/native-foreground` and `artifacts/background-workspace`. The coexistence observer records counts, sampling gaps and broad app/desktop categories. It retains no window titles, owner text, keystrokes or pointer history. An observed input-desktop change fails that measurement; an operation's successful app state cannot override it. Sampling also cannot exclude changes shorter than the largest observed gap.
+
+The first complete matrix ran while the owner continued using the PC. Its focus and pointer changes make it inconclusive as an unchanged-desktop measurement. A separate 2.76-second WinForms trial during an owner-confirmed idle interval reached exact Unicode file state with zero foreground or pointer changes across 175 samples, with a maximum 17 ms gap. This qualifies that short fixture trial, rather than every application in the longer matrix. Reproduce with `node scripts/qualify-background-short.mjs --idle`.

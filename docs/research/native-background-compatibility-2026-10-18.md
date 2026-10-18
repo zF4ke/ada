@@ -2,6 +2,8 @@
 
 Investigated 2026-10-18 through Microsoft and application documentation, upstream source, and read-only inspection of installed Discord program code. No application, model, account workflow or Windows configuration was started or changed. This is implementation guidance, not a new compatibility measurement.
 
+Subsequent implementation and explicitly authorized fixture tests are recorded in the [native qualification report](../testing/background-workspace.md#broader-native-checks-for-0131).
+
 ## Direction
 
 Make the requested native application work first. Add generic control capabilities and an existing-window attachment mode before routing work elsewhere. The owner's latest instruction permits brief automatic foreground work when necessary, without another permission question. A different app or web version is the last resort. No VM, driver, session patch, owner-app restart or owner Ada shutdown is authorized here.

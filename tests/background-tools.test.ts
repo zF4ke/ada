@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BackgroundTools, backgroundTool } from '../apps/server/src/work/background-tools.ts';
@@ -8,6 +8,29 @@ import { BackgroundWorkspace } from '../apps/server/src/work/background-workspac
 import { Persistence } from '../apps/server/src/persistence.ts';
 import { LocalTools } from '../apps/server/src/work/tools.ts';
 import { ScreenWindowSelections } from '../apps/server/src/work/screen-windows.ts';
+
+test('private VS Code launches isolate profiles and reject session overrides before launch', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'Ada Code launch ')), calls: Record<string, unknown>[] = [];
+  class Worker extends BackgroundWorkspace {
+    override async request(_operation: string, args: Record<string, unknown> = {}) { calls.push(args); return { workspace: 'AdaWorkspace_fixture', value: {} }; }
+  }
+  const worker = new Worker();
+  try {
+    for (const value of ['--user-data-dir=owner', '--extensions-dir', '--profile=owner', '--reuse-window', '-r'])
+      await assert.rejects(() => worker.launch(join(root, 'Code.exe'), [value], root, root), /new VS Code profile/);
+    assert.equal(calls.length, 0);
+    await worker.launch(join(root, 'Code.exe'), ['fixture.txt'], root, root);
+    await worker.launch(join(root, 'Code.exe'), ['fixture.txt'], root, root);
+    const first = calls[0]!.arguments as string[], second = calls[1]!.arguments as string[];
+    assert.notEqual(first[0], second[0]);
+    assert.ok(first.includes('--disable-extensions') && first.includes('--new-window'));
+    const profile = first.find(value => value.startsWith('--user-data-dir='))!.slice('--user-data-dir='.length);
+    assert.ok(profile.startsWith(root));
+    const settings = JSON.parse(await readFile(join(profile, 'User/settings.json'), 'utf8'));
+    assert.equal(settings['update.mode'], 'none');
+    assert.equal(settings['chat.disableAIFeatures'], true);
+  } finally { await worker.close(); await rm(root, { recursive: true, force: true }); }
+});
 
 test('accepted background input falls back to fresh accessibility state when pixels are unavailable', async () => {
   const root = await mkdtemp(join(tmpdir(), 'Ada background capture recovery ')), task = 'fixture';

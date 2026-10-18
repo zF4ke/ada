@@ -17,8 +17,11 @@ internal static partial class AdaScreen
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int command);
+    [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr window);
     [DllImport("user32.dll", SetLastError=true)] static extern bool AttachThreadInput(uint first, uint second, bool attach);
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [StructLayout(LayoutKind.Sequential)] struct ActivationMessage { public IntPtr window; public uint message; public UIntPtr wParam; public IntPtr lParam; public uint time; public Point point; public uint unused; }
+    [DllImport("user32.dll", EntryPoint="PeekMessageW")] static extern bool PeekActivationMessage(out ActivationMessage message, IntPtr window, uint first, uint last, uint remove);
     static object FocusEvidence;
     static bool AwaitForeground(Func<bool> ready, int maximumMs)
     {
@@ -26,16 +29,34 @@ internal static partial class AdaScreen
         do { CheckBriefCancellation();if (ready()) return true; Thread.Sleep(10); } while (clock.ElapsedMilliseconds < maximumMs);
         return ready();
     }
-    static bool AttachedActivation(IntPtr selected)
+    static bool AttachedActivation(IntPtr selected, Action guard = null, Action<string> trace = null)
     {
-        IntPtr foreground = GetForegroundWindow(); if (foreground == IntPtr.Zero) return false;
+        // AttachThreadInput requires both threads to have a message queue. A fresh
+        // bounded worker has none until it calls PeekMessage.
+        ActivationMessage message; PeekActivationMessage(out message, IntPtr.Zero, 0, 0, 0);
+        IntPtr foreground = GetForegroundWindow(); if (foreground == IntPtr.Zero) { if (trace != null) trace("no-foreground"); return false; }
         uint unused, foregroundThread = GetWindowThreadProcessId(foreground, out unused), own = GetCurrentThreadId();
-        if (foregroundThread == 0 || foregroundThread == own) return false;
-        if (!AttachThreadInput(own, foregroundThread, true)) return false;
+        if (foregroundThread == 0 || foregroundThread == own) { if (trace != null) trace("no-foreign-thread"); return false; }
+        if (guard != null) guard();
+        if (!AttachThreadInput(own, foregroundThread, true)) { if (trace != null) trace("attach-refused-" + Marshal.GetLastWin32Error()); return false; }
+        uint targetThread = GetWindowThreadProcessId(selected, out unused); bool targetAttached = false;
         // This can block on the other queue. The owning process enforces a deadline.
         // No UIA calls, capture or input run while the queues are attached.
-        try { return SetForegroundWindow(selected); }
-        finally { if (!AttachThreadInput(own, foregroundThread, false)) throw new InvalidOperationException("The foreground input queues could not be detached. No capture or input was performed."); }
+        try {
+            if (targetThread != 0 && targetThread != own && targetThread != foregroundThread) {
+                targetAttached = AttachThreadInput(own, targetThread, true);
+                if (!targetAttached) { if (trace != null) trace("target-attach-refused-" + Marshal.GetLastWin32Error()); return false; }
+            }
+            if (guard != null) guard();
+            BringWindowToTop(selected);
+            if (guard != null) guard();
+            bool accepted = GetForegroundWindow() == selected || SetForegroundWindow(selected); if (trace != null) trace(accepted ? "focus-accepted" : "focus-refused"); return accepted;
+        }
+        finally {
+            bool detached = !targetAttached || AttachThreadInput(own, targetThread, false);
+            detached = AttachThreadInput(own, foregroundThread, false) && detached;
+            if (!detached) throw new InvalidOperationException("The foreground input queues could not be detached. No capture or input was performed.");
+        }
     }
     static WindowIdentity Identify(IntPtr window)
     {
@@ -120,11 +141,22 @@ internal static partial class AdaScreen
         // A queued brief show must not activate later, after restoration has finished.
         ShowWindowAsync(selected, Brief != null ? 4 : IsIconic(selected) ? 9 : 5);
         CheckBriefCancellation();
-        bool accepted = SetForegroundWindow(selected);
+        bool accepted = Brief == null ? SetForegroundWindow(selected) : ActivateBrief(Brief, selected, false, false);
+        if (Brief != null && Brief.ActivationPending) throw new InvalidOperationException("The bounded activation request timed out. No input was performed.");
         string method = "standard";
         bool settled = AwaitForeground(() => GetForegroundWindow() == selected, 300);
         if (!settled) {
-            if (Brief != null) throw new InvalidOperationException("Windows did not grant brief foreground access. No input was performed. Use accessibility or an explicit interactive observation.");
+            if (Brief != null) {
+                method = "bounded-attached-input-queues";
+                ActivateBrief(Brief, selected, false);
+                if (Brief.ActivationPending || !AwaitForeground(() => GetForegroundWindow() == selected, 100)) {
+                    FocusEvidence = new { method, standardAccepted = accepted, activationFailure = Brief.ActivationFailure, pending = Brief.ActivationPending };
+                    throw new InvalidOperationException("Windows did not grant bounded brief foreground access. No input was performed. Inspect the native application's accessibility controls or retry after the owner is idle.");
+                }
+                settled = true;
+            }
+        }
+        if (!settled) {
             CheckSelection(expected, true); CheckHeldInput();
             method = "attached-input-queues";
             bool attached = AttachedActivation(selected);

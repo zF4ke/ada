@@ -19,7 +19,7 @@ const state={text:'',clicks:0,double:0,right:0,drags:0,keys:[],scroll:0};edit.on
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`, results: unknown[] = [];
   try {
-    for (const kind of ['electron', 'chromium']) {
+    for (const kind of ['electron', 'chromium', 'edge']) {
       const worker = new BackgroundWorkspace(resolve('dist/server/AdaBackground.exe'), 5000), measurements: unknown[] = [];
       let target: { window: string; clientOffset: { x: number; y: number } } | undefined;
       try {
@@ -30,7 +30,8 @@ const state={text:'',clicks:0,double:0,right:0,drags:0,keys:[],scroll:0};edit.on
           await writeFile(main, `const {app,BrowserWindow}=require('electron');app.disableHardwareAcceleration();app.commandLine.appendSwitch('force-renderer-accessibility');app.commandLine.appendSwitch('disable-features','CalculateNativeWinOcclusion');app.whenReady().then(()=>{const view=new BrowserWindow({x:40,y:40,width:720,height:520,show:true,webPreferences:{backgroundThrottling:false}});view.loadURL(${JSON.stringify(url)});});`);
           executable = resolve('node_modules/electron/dist/electron.exe'); args = [main, `--user-data-dir=${join(root, 'electron-profile')}`];
         } else {
-          executable = join(process.env.ProgramFiles ?? 'C:/Program Files', 'Google/Chrome/Application/chrome.exe');
+          executable = kind === 'edge' ? join(process.env['ProgramFiles(x86)'] ?? 'C:/Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe')
+            : join(process.env.ProgramFiles ?? 'C:/Program Files', 'Google/Chrome/Application/chrome.exe');
           if (!await access(executable).then(() => true, () => false)) { results.push({ kind, unavailable: true }); continue; }
           args = [`--app=${url}`, '--window-size=720,520', '--disable-gpu', '--force-renderer-accessibility'];
         }

@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { join, basename, resolve } from 'node:path';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { processEnvironment } from './process.ts';
 
 export type BackgroundReply = { workspace: string; value: Record<string, unknown> };
@@ -67,6 +67,16 @@ export class BackgroundWorkspace {
       if (args.some(value => /^--(?:user-data-dir|profile-directory|remote-debugging)/i.test(value))) throw new Error('The private workspace supplies its own isolated browser profile.');
       const profile = join(resolve(profileRoot), `browser-${randomUUID()}`); await mkdir(profile, { recursive: true });
       args = [`--user-data-dir=${profile}`, '--no-first-run', ...args];
+    }
+    if (name === 'code.exe') {
+      if (args.some(value => /^--(?:user-data-dir|extensions-dir|profile|reuse-window)(?:=|$)/i.test(value) || value === '-r'))
+        throw new Error('The private workspace supplies a new VS Code profile and extensions directory. Attach an existing window to use its current session.');
+      const profile = join(resolve(profileRoot), `code-${randomUUID()}`), extensions = join(profile, 'extensions');
+      await mkdir(join(profile, 'User'), { recursive: true }); await mkdir(extensions);
+      await writeFile(join(profile, 'User/settings.json'), JSON.stringify({ 'telemetry.telemetryLevel': 'off', 'update.mode': 'none',
+        'workbench.startupEditor': 'none', 'editor.accessibilitySupport': 'on', 'chat.disableAIFeatures': true }));
+      args = [`--user-data-dir=${profile}`, `--extensions-dir=${extensions}`, '--disable-extensions', '--new-window',
+        '--disable-gpu', '--force-renderer-accessibility', ...args];
     }
     return this.request('launch', { executable: resolve(executable), arguments: args, cwd: resolve(cwd) }, signal);
   }

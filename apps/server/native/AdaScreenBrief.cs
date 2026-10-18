@@ -17,6 +17,8 @@ internal static partial class AdaScreen
         public BriefMonitor Monitor;
         public long ExpectedOwn;
         public bool Settled = true;
+        public volatile bool ActivationPending;
+        public string ActivationFailure;
         public Point Pointer;
     }
     static BriefContext Brief;
@@ -62,8 +64,9 @@ internal static partial class AdaScreen
         return RunBriefRead(() => CaptureValue(new IntPtr(Int64.Parse(context.Target.window)), includeAccessibility, afterInput,
             () => CheckBriefCancellation(context)), () => CheckBriefCancellation(context));
     }
-    static bool BriefTargetForeground(BriefContext context) {
-        IntPtr selected = CheckSelection(context.Target, true), foreground = GetForegroundWindow();
+    static bool BriefTargetForeground(BriefContext context) { return BriefTargetForeground(context, GetForegroundWindow()); }
+    static bool BriefTargetForeground(BriefContext context, IntPtr foreground) {
+        IntPtr selected = CheckSelection(context.Target, true);
         uint pid; GetWindowThreadProcessId(foreground, out pid);
         return pid == context.Target.pid && (foreground == selected || GetAncestor(foreground, AncestorRootOwner) == selected);
     }
@@ -136,30 +139,75 @@ internal static partial class AdaScreen
         Stopwatch wait = Stopwatch.StartNew();
         do {
             CheckBriefActivity(context);
-            if (GetForegroundWindow() == original) return true;
-            if (!BriefTargetForeground(context) || !AdaBriefPolicy.CanReturn(context.Clock.ElapsedMilliseconds)) return false;
+            IntPtr foreground = GetForegroundWindow();
+            if (foreground == original) return true;
+            // A focus transfer can briefly have no foreground window. Observe that
+            // transition without issuing another activation or overriding a new app.
+            if ((foreground != IntPtr.Zero && !BriefTargetForeground(context, foreground)) || !AdaBriefPolicy.CanReturn(context.Clock.ElapsedMilliseconds)) return false;
             Thread.Sleep(5);
         } while (wait.ElapsedMilliseconds < 150);
         return false;
     }
+    static bool ActivateBrief(BriefContext context, IntPtr selected, bool restoring, bool attach = true) {
+        IntPtr foreground = GetForegroundWindow(); bool accepted = false;
+        if (!restoring && foreground != new IntPtr(Int64.Parse(context.Owner.window)) && foreground != selected)
+            throw new InvalidOperationException("The foreground application changed. No further activation or input was requested.");
+        Action guard = delegate() {
+            if (restoring) {
+                if (!CanReturnBrief(context, selected, GetForegroundWindow() == selected)) throw new InvalidOperationException("Restoration is no longer allowed.");
+            } else CheckBriefCancellation(context);
+            IntPtr current = GetForegroundWindow();
+            if (current != foreground && current != selected) throw new InvalidOperationException("Foreground changed before activation.");
+        };
+        guard(); context.ActivationPending = true;
+        var worker = new Thread(delegate() {
+            try { guard(); accepted = attach ? AttachedActivation(selected, guard, reason => context.ActivationFailure = reason) : SetForegroundWindow(selected); }
+            catch (Exception error) { context.ActivationFailure = error.GetType().Name + ": " + error.Message; }
+            finally { context.ActivationPending = false; }
+        }) { IsBackground = true, Name = "Ada bounded activation" };
+        worker.Start(); var wait = Stopwatch.StartNew();
+        while (!worker.Join(5)) {
+            // If a foreign input queue hangs, do not restore or send input while an
+            // activation is outstanding. This one-shot helper exits and ends the thread.
+            if (wait.ElapsedMilliseconds >= 150 || context.Monitor.Activity.Owner != context.Initial.OwnerActivity ||
+                !context.Monitor.Healthy || !AdaBriefPolicy.CanReturn(context.Clock.ElapsedMilliseconds)) return false;
+        }
+        return accepted;
+    }
     static object EndBrief(BriefContext context) {
         // Cancellation stops new actions. It must not prevent returning the owner's focus.
         Brief = null;
+        string stage = "settling";
+        bool? focusRequestAccepted = null;
         try {
+            if (context.ActivationPending)
+                return new { status = "unconfirmed", focusRestored = false, pointerRestored = false, reason = "activation-timeout" };
             if (context.Monitor.Activity.Owner != context.Initial.OwnerActivity)
                 return new { status = "yielded", focusRestored = false, pointerRestored = false };
             if (!context.Settled && !SettleBriefInput(context, 150))
                 return new { status = "unconfirmed", focusRestored = false, pointerRestored = false };
+            stage = "original-identity";
             IntPtr original = CheckSelection(context.Owner, true);
             bool focused = GetForegroundWindow() == original;
-            if (!CanReturnBrief(context, original, false))
-                return new { status = "yielded", focusRestored = false, pointerRestored = false };
+            stage = "restoration-guard";
+            if (!CanReturnBrief(context, original, focused)) {
+                if (GetForegroundWindow() != original)
+                    return new { status = "yielded", focusRestored = false, pointerRestored = false };
+                focused = true;
+            }
             if (!focused) {
                 // No attached queues or UIA focus workers can outlive a brief operation.
                 if (!CanReturnBrief(context, original, false)) throw new InvalidOperationException();
-                SetForegroundWindow(original);
-                focused = AwaitBriefReturn(context, original);
+                stage = "return-focus";
+                focusRequestAccepted = ActivateBrief(context, original, true, false);
+                focused = !context.ActivationPending && AwaitBriefReturn(context, original);
+                if (!focused && CanReturnBrief(context, original, false)) {
+                    stage = "return-focus-attached";
+                    ActivateBrief(context, original, true);
+                    if (!context.ActivationPending) focused = AwaitBriefReturn(context, original);
+                }
             }
+            stage = "return-pointer";
             bool pointer = false;
             if (focused && CanReturnBrief(context, original, true)) {
                 if (context.Pointer.x == context.Initial.X && context.Pointer.y == context.Initial.Y) pointer = true;
@@ -180,8 +228,17 @@ internal static partial class AdaScreen
                 }
             }
             bool unchanged = context.Monitor.Activity.Owner == context.Initial.OwnerActivity;
-            return new { status = unchanged ? focused ? "returned" : "unconfirmed" : "yielded", focusRestored = focused && unchanged, pointerRestored = pointer && unchanged };
-        } catch { return new { status = context.Monitor.Activity.Owner != context.Initial.OwnerActivity ? "yielded" : "unconfirmed", focusRestored = false, pointerRestored = false }; }
+            // The window can finish returning just after the bounded wait. Report
+            // actual final state, rather than retaining that earlier false result.
+            Point finalPointer;
+            focused = !context.ActivationPending && GetForegroundWindow() == original;
+            pointer = GetCursorPos(out finalPointer) && finalPointer.x == context.Initial.X && finalPointer.y == context.Initial.Y;
+            focused = focused && GetForegroundWindow() == original;
+            unchanged = unchanged && context.Monitor.Activity.Owner == context.Initial.OwnerActivity;
+            return new { status = unchanged ? focused ? "returned" : "unconfirmed" : "yielded", focusRestored = focused && unchanged, pointerRestored = pointer && unchanged,
+                reason = unchanged ? focused ? "complete" : "focus-refused" : "owner-input", focusRequestAccepted, activationFailure = context.ActivationFailure, elapsedMs = context.Clock.ElapsedMilliseconds };
+        } catch { return new { status = context.Monitor.Activity.Owner != context.Initial.OwnerActivity ? "yielded" : "unconfirmed", focusRestored = false, pointerRestored = false,
+            reason = stage, focusRequestAccepted, guardHealthy = context.Monitor.Healthy, elapsedMs = context.Clock.ElapsedMilliseconds }; }
         finally { Brief = null; context.Monitor.Dispose(); }
     }
     static void ValidateBriefRequest(Request request) {

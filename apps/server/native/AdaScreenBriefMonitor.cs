@@ -19,7 +19,8 @@ internal static partial class AdaScreen
         [DllImport("user32.dll")] static extern uint MsgWaitForMultipleObjectsEx(uint count, IntPtr handles, uint timeout, uint wakeMask, uint flags);
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
         internal readonly AdaBriefPolicy.Activity Activity = new AdaBriefPolicy.Activity();
-        internal readonly UIntPtr Tag = new UIntPtr(BitConverter.ToUInt64(Guid.NewGuid().ToByteArray(), 0) | 1UL);
+        // A DWORD-sized tag survives the mouse input path as well as keyboard hooks.
+        internal readonly UIntPtr Tag = new UIntPtr(BitConverter.ToUInt32(Guid.NewGuid().ToByteArray(), 0) | 1U);
         readonly Stopwatch clock;
         readonly ManualResetEventSlim ready = new ManualResetEventSlim();
         readonly Thread thread;
