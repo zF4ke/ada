@@ -30,6 +30,7 @@ await buildNative();
 await mkdir('dist/tests', { recursive: true });
 await build({ ...common, entryPoints: ['scripts/test-background-workspace.ts'], outfile: 'dist/tests/test-background-workspace.cjs' });
 await build({ ...common, entryPoints: ['scripts/test-background-browser.ts'], outfile: 'dist/tests/test-background-browser.cjs' });
+await build({ ...common, entryPoints: ['scripts/test-background-dialogs.ts'], outfile: 'dist/tests/test-background-dialogs.cjs' });
 await mkdir('dist/desktop/renderer', { recursive: true });
 await writeFile('dist/desktop/desktop.json', JSON.stringify({ protocol: 1, storageProtection: 1, electron: JSON.parse(await readFile('node_modules/electron/package.json', 'utf8')).version, build: identity }));
 await build({ ...common, entryPoints: ['apps/server/src/main.ts', 'apps/server/src/worker.ts'], outdir: 'dist/server', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });

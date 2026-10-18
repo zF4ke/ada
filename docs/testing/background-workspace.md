@@ -41,6 +41,14 @@ A separate live task used Codex GPT-6.1-Sol at low effort with a disposable SQLi
 
 Reproduce that explicit live check with `node dist/tests/evaluate-background-task.cjs --live`. It consumes the configured subscription route. Local models are not loaded. Local reports are `artifacts/background-workspace/live-task.json` and the retained first-trial report.
 
+## Supplemental dialog check after publication
+
+The released 0.12.0 binary also passed a disposable WinForms menu and Windows Open-file dialog fixture. The menu incremented its independent count exactly once, and the dialog selected `fixture.txt`. Opening the modal dialog timed out after dispatch because its synchronous click handler waited for the dialog to close. The runner observed the newly opened owned window and continued without replaying that click. An earlier trial stopped at the uncertain receipt and is excluded from passing evidence.
+
+The [supplemental report](background-dialogs-2026-10-18.json) records the released binary identity, measured operations and a snapshot of the fixture root's memory and handles. Those figures exclude browser descendants and are not representative load budgets. Run `node dist/tests/test-background-dialogs.cjs` after building the runner, with the intended package already at `release/Ada`. This check uses that packaged worker and returns failure when the observed menu or selected file differs.
+
+This qualifies one fixture's menu and picker, not arbitrary applications or authenticated workflows. It does not change the launch restrictions in 0.12.0.
+
 ## Limits
 
 The model-facing tool admits isolated Chrome/Edge launches and task-local test executables. It refuses other installed launchers until their isolation is qualified. Native Discord, authenticated application workflows, system menus/file pickers, physical modifier chords, clipboard, real hover and general drag remain unsupported or unqualified. No foreground fallback, driver, VM backend or Windows session modification is included. Edge uses the same isolated-profile launch contract, but the native browser matrix was run with Chrome, not Edge.
