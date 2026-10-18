@@ -87,15 +87,17 @@ try {
       const style = getComputedStyle(element), textStyle = getComputedStyle(text);
       const box = element.getBoundingClientRect(), icon = arrow.getBoundingClientRect();
       return { whiteSpace: textStyle.whiteSpace, ellipsis: textStyle.textOverflow, clipped: text.scrollWidth > text.clientWidth,
+        footerGap: element.closest('.ada-response').getBoundingClientRect().bottom - box.bottom,
         height: box.height, iconFits: icon.left >= box.left && icon.right <= box.right, family: style.fontFamily, size: style.fontSize };
     });
     assert.equal(geometry.whiteSpace, 'nowrap'); assert.equal(geometry.ellipsis, 'ellipsis');
     if (task.id === completed.id) assert.equal(geometry.clipped, true);
     assert.ok(geometry.height <= 32 && geometry.iconFits); assert.equal(geometry.size, '13px');
+    assert.equal(geometry.footerGap, 8, 'The final task link has one compact inset above the next message divider.');
     await page.evaluate(() => document.activeElement?.blur()); await page.mouse.move(0, 0); await page.waitForTimeout(180);
     const rest = await link.evaluate(element => ({ color: getComputedStyle(element).color, background: getComputedStyle(element).backgroundColor,
       muted: getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim(), radius: parseFloat(getComputedStyle(element).borderRadius) }));
-    assert.equal(rest.background, 'rgba(0, 0, 0, 0)'); assert.ok(rest.radius >= geometry.height / 2);
+    assert.equal(rest.background, 'rgba(0, 0, 0, 0)'); assert.equal(rest.radius, 8, 'Task links use the standard lightly rounded rectangle.');
     const expectedMuted = await link.evaluate(element => { const probe = document.createElement('span'); probe.style.color = 'var(--text-muted)'; element.append(probe); const color = getComputedStyle(probe).color; probe.remove(); return color; });
     assert.equal(rest.color, expectedMuted);
     await link.screenshot({ path: `artifacts/conversation-dismissal/task-link-${await page.evaluate(() => innerWidth)}-rest.png` });
@@ -221,7 +223,7 @@ try {
   assert.deepEqual(fixture.snapshot.tasks, originalTasks, 'No task mutation endpoint is used.');
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ standaloneIndividual: true, bulkWithNoInputs: true, reopen: true, historySearch: true, historyPagination: 305, retainedInputs: 300,
-    restore: true, ordinaryInputs: true, memoryFindings: true, reducedMotion: true, taskExecutionUntouched: true, taskLinks: true, ellipsis: true, mutedTaskLinks: true, hoverPill: true, keyboardThreadNavigation: true, typography, widths: [760, 460] }));
+    restore: true, ordinaryInputs: true, memoryFindings: true, reducedMotion: true, taskExecutionUntouched: true, taskLinks: true, ellipsis: true, mutedTaskLinks: true, hoverBackground: true, footerGap: 8, cornerRadius: 8, keyboardThreadNavigation: true, typography, widths: [760, 460] }));
 } finally {
   await desktop?.close(); for (const client of fixture.clients) client.end(); server.closeAllConnections(); await new Promise(done => server.close(done));
   assert.equal(resolve(directory, '..'), resolve(tmpdir())); await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 });
