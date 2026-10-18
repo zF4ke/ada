@@ -54,6 +54,10 @@ Computer-use feedback has adapter regressions and a real owned-helper check on a
 
 The [native background prototype](../testing/background-workspace.md) checks real state changes in disposable Win32, Chromium and Electron windows. It supplies a task-owned native tool with guarded frames and process cleanup. Native Discord, account workflows, modifier chords, real hover and general dragging remain unqualified or unsupported. The owner excludes a VM backend. Fixture timings measure the adapter, not model latency or end-to-end task completion.
 
+The existing-window expansion also verifies attachment, accessibility value replacement, toggle, invocation, selection and range changes in a disposable WinForms app. Both that app and an unrelated app survive detaching. Accessibility scrolling changes actual Chromium and Electron state. These fixtures use no owner input. Task admission serializes operations on the same attached process.
+
+Brief foreground interaction has transport regressions and 46 native policy, delayed-input and partial-cleanup checks plus five production refusals. Those native checks deliberately run no hooks or global input. They verify cancellation and receipt handling without qualifying real shared-desktop focus restoration. The [background workspace report](../testing/background-workspace.md) records that distinction.
+
 Markdown code blocks use a monospace font without syntax highlighting. Raw HTML and remote images are disabled. Relative file links resolve only to unambiguous delivered task files, and every opened file still passes the recorded hash and byte checks.
 
 The [action-evidence comparison](../research/computer-use-action-evidence-2026-10-17.md) checks fresh images after accepted input, capture failures, restart and retained receipts. A four-input fake workflow uses seven model calls instead of eleven, with five image checks in both versions. A private native fixture checks owned rendered states and production identity refusals without host input. Live Paint completion time remains unqualified.
