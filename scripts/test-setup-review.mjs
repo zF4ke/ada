@@ -77,7 +77,8 @@ try {
     assert.ok(geometry.bar.x >= 0 && geometry.bar.right <= geometry.width && geometry.bar.y >= 0 && geometry.bar.bottom <= geometry.height);
     assert.ok(geometry.button.bottom <= geometry.height);
     assert.match(geometry.font, /Segoe UI/);
-    await app.evaluate(async ({ BrowserWindow }, path) => { const view = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('panel=review')); view.webContents.setBackgroundThrottling(false); await view.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'); require('node:fs').writeFileSync(path, (await view.webContents.capturePage()).toPNG()); }, join(output, `progress-${width}-${zoom}.png`));
+    const capture = await app.evaluate(async ({ BrowserWindow }) => { const view = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('panel=review')); view.webContents.setBackgroundThrottling(false); await view.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'); return (await view.webContents.capturePage()).toPNG().toString('base64'); });
+    await writeFile(join(output, `progress-${width}-${zoom}.png`), Buffer.from(capture, 'base64'));
   }
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('panel=review')).webContents.send('setup:merge-progress', { stage: 'workspace', label: 'Starting the merge workspace' }));
   await review.waitForFunction(() => !document.querySelector('#merge-progress').hasAttribute('value'));
