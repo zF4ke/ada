@@ -47,9 +47,9 @@ const state={text:'',clicks:0,double:0,right:0,drags:0,keys:[],scroll:0};edit.on
         async function act(action: string, x: number, y: number, extra: Record<string, unknown> = {}) {
           const observed = await capture(), start = performance.now();
           const controls = accessibility.value.controls as { type: string; name: string; x: number; y: number; width: number; height: number }[];
-          const control = controls.find(item => y === 40 ? item.type === 'ControlType.Edit' : y === 110 ? item.name === 'Click fixture' : item.type === 'ControlType.Group');
+          const control = controls.find(item => item.type === 'ControlType.Document' && item.name === 'Ada private browser fixture' && [item.x, item.y, item.width, item.height].every(Number.isFinite));
           const bounds = (observed.target as { bounds: { Left: number; Top: number } }).bounds;
-          const point = control ? { x: Math.round(control.x + control.width / 2 - bounds.Left), y: Math.round(control.y + control.height / 2 - bounds.Top) } : { x: x + target!.clientOffset.x, y: y + target!.clientOffset.y };
+          const point = control ? { x: Math.round(control.x + x - bounds.Left), y: Math.round(control.y + y - bounds.Top) } : { x: x + target!.clientOffset.x, y: y + target!.clientOffset.y };
           try { const result = await worker.request('act', { window: target!.window, observation: observed.observation, action, ...point, ...extra }); measurements.push({ phase: action, accepted: true, method: result.value.method, dispatchClass: result.value.dispatchClass, ms: performance.now() - start }); }
           catch (error) { measurements.push({ phase: action, accepted: false, error: String(error), ms: performance.now() - start }); }
           await delay(150);
@@ -58,14 +58,26 @@ const state={text:'',clicks:0,double:0,right:0,drags:0,keys:[],scroll:0};edit.on
         await act('click', 55, 40); await act('text', 55, 40, { text: 'Café 日本語 😀' }); await act('key', 55, 40, { key: 'Enter' });
         await act('scroll', 350, 130, { delta: -360 }); await act('drag', 55, 110, { toX: 110 + target.clientOffset.x, toY: 110 + target.clientOffset.y });
         await act('key', 55, 40, { key: 'Ctrl+A' });
+        const inspection = await worker.request('inspect', { window: target.window });
+        const scrolling = (inspection.value.controls as { control: string; actions: string[]; state: { verticalScrollable?: boolean } }[])
+          .find(control => control.actions.includes('scrollControl') && control.state.verticalScrollable);
+        assert.ok(scrolling, 'The fixture exposes a semantic scroll container.');
+        await worker.request('act', { window: target.window, observation: inspection.value.observation, control: scrolling.control, action: 'scrollControl', vertical: 'pageForward' });
+        await delay(250);
+        measurements.push({ phase: 'semanticScroll', observedScroll: latest.scroll });
         const last = await capture();
         await mkdir('artifacts/background-workspace', { recursive: true }); await writeFile(`artifacts/background-workspace/${kind}.png`, Buffer.from(last.png as string, 'base64'));
-        results.push({ kind, observedState: latest, captureChanged: createHash('sha256').update(first.png as string).digest('hex') !== createHash('sha256').update(last.png as string).digest('hex'), measurements, goalVerified: false });
+        const captureChanged = createHash('sha256').update(first.png as string).digest('hex') !== createHash('sha256').update(last.png as string).digest('hex');
+        const goalVerified = latest.text === 'Café 日本語 😀' && Number(latest.clicks) === 3 && latest.double === 1 && latest.right === 1 &&
+          Array.isArray(latest.keys) && latest.keys.includes('Enter') && Number(latest.scroll) > 0 && captureChanged;
+        results.push({ kind, observedState: latest, captureChanged, measurements, goalVerified,
+          verifiedOperations: ['click', 'doubleClick', 'rightClick', 'Unicode text', 'Enter', 'accessibility scroll'], generalDragVerified: Number(latest.drags) > 0 });
       } catch (error) { results.push({ kind, error: String(error), measurements }); }
       finally { await worker.close(); }
     }
     await writeFile('artifacts/background-workspace/browser-result.json', JSON.stringify({ fixturesOnly: true, modelCalls: 0, ownerProfilesUsed: false, results }, null, 2));
-    console.log(JSON.stringify(results, null, 2));
+    console.log(JSON.stringify(results.map(value => { const result = value as { kind: string; goalVerified?: boolean; observedState?: unknown; error?: string }; return { kind: result.kind, goalVerified: result.goalVerified, observedState: result.observedState, error: result.error }; })));
+    assert.ok(results.every(value => (value as { goalVerified?: boolean }).goalVerified), 'Each browser must reach the exact fixture state for the claimed operations.');
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); assert.ok(resolve(root).startsWith(join(resolve(tmpdir()), 'Ada background browser '))); await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

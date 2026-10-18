@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-export type ScreenWindow = { window: string; pid: number; processStartedAt: string; executable: string; title: string; observedAt: string; minimized: boolean };
+export type ScreenWindow = { window: string; pid: number; processStartedAt: string; executable: string; title: string; observedAt: string; minimized: boolean; desktop?: string };
 /** Native window handles remain internal. Models select identities returned for their own task. */
 export class ScreenWindowSelections {
   private readonly tasks = new Map<string, Map<string, ScreenWindow>>();

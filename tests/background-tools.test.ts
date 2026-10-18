@@ -7,6 +7,57 @@ import { BackgroundTools, backgroundTool } from '../apps/server/src/work/backgro
 import { BackgroundWorkspace } from '../apps/server/src/work/background-workspace.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
 import { LocalTools } from '../apps/server/src/work/tools.ts';
+import { ScreenWindowSelections } from '../apps/server/src/work/screen-windows.ts';
+
+test('accepted background input falls back to fresh accessibility state when pixels are unavailable', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'Ada background capture recovery ')), task = 'fixture';
+  const persistence = new Persistence(join(root, 'ada.sqlite')); await persistence.ready;
+  const calls: string[] = [];
+  class Worker extends BackgroundWorkspace {
+    override async request(operation: string) {
+      calls.push(operation);
+      if (operation === 'capture') throw new Error('This app does not render through PrintWindow.');
+      return { workspace: 'AdaExisting_fixture', value: operation === 'inspect' ? { observation: 'fresh-controls', controls: [{ name: 'Result', state: { value: 'Saved' } }] } : { accepted: true } };
+    }
+    override async close() {}
+  }
+  const tools = new BackgroundTools(root, () => new Worker(), () => ({ window: '11', pid: 22, processStartedAt: new Date().toISOString(), executable: 'C:/Fixture.exe', title: 'Fixture', observedAt: new Date().toISOString(), minimized: false }));
+  try {
+    const signal = new AbortController().signal;
+    await tools.execute(persistence, task, { action: 'attach', windowId: 'selected' }, signal, async () => true);
+    const result = await tools.execute(persistence, task, { action: 'input', workspace: 'AdaExisting_fixture', window: '11', observation: 'previous', input: 'invoke', control: 'button' }, signal, async () => true);
+    assert.equal(result.outcome, 'succeeded');
+    const value = result.value as { capture: string; accepted: boolean; observation: string; controls: { state: { value: string } }[] };
+    assert.equal(value.accepted, true); assert.equal(value.capture, 'unavailable'); assert.equal(value.observation, 'fresh-controls');
+    assert.equal(value.controls[0]!.state.value, 'Saved');
+    assert.deepEqual(calls, ['attach', 'act', 'capture', 'inspect'], 'No input is repeated to obtain observation evidence.');
+  } finally { await tools.close(); await persistence.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test('an existing selected app can attach without launching or taking ownership of its process', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'Ada existing background ')), task = 'fixture-existing';
+  const database = new Persistence(join(root, 'ada.sqlite')); await database.ready;
+  const selections = new ScreenWindowSelections(), calls: { operation: string; args: Record<string, unknown> }[] = [];
+  const window = { window: '42', pid: 123, processStartedAt: new Date().toISOString(), executable: 'C:/fixture/App.exe', title: 'Already open', observedAt: new Date().toISOString(), minimized: false };
+  const [selected] = selections.replace(task, [window]);
+  class ExistingWorker extends BackgroundWorkspace {
+    override async request(operation: string, args: Record<string, unknown> = {}) { calls.push({ operation, args }); return { workspace: 'AdaExisting_fixture', value: { attached: true, ownsApplication: false } }; }
+    override async close() { calls.push({ operation: 'detach', args: {} }); }
+  }
+  const tools = new BackgroundTools(root, () => new ExistingWorker(), (task, id) => selections.get(task, id));
+  try {
+    const application = [{ key: `application/${window.pid}/${window.processStartedAt}`, mode: 'write' }];
+    assert.deepEqual(tools.resources(task, { action: 'attach', windowId: selected!.id }), application);
+    await assert.rejects(() => tools.execute(database, 'other-task', { action: 'attach', windowId: selected!.id }, new AbortController().signal, async () => true), /latest screen_windows/);
+    const result = await tools.execute(database, task, { action: 'attach', windowId: selected!.id }, new AbortController().signal, async () => true);
+    assert.equal(result.outcome, 'succeeded');
+    assert.ok(calls.some(call => call.operation === 'attach' && call.args.window === '42' && call.args.pid === 123));
+    assert.ok(!calls.some(call => call.operation === 'launch'));
+    assert.deepEqual(tools.resources(task, { action: 'input' }), application);
+    await tools.closeTask(task); assert.equal(calls.at(-1)?.operation, 'detach');
+    assert.deepEqual(tools.resources(task, { action: 'input' }), []);
+  } finally { await tools.close(); await database.close(); await rm(root, { recursive: true, force: true }); }
+});
 
 test('private workspace tools scope windows to their task, retain images, and never replay failed input', async () => {
   const root = await mkdtemp(join(tmpdir(), 'Ada background tools ')), task = 'fixture-task';
@@ -48,5 +99,6 @@ test('background admission permits concurrent owner desktop use and serializes o
     assert.equal(backgroundTool.function.name, 'background_workspace');
     assert.deepEqual(await tools.prepare('task-one', 'background_workspace', { action: 'windows' }), [{ key: 'local', mode: 'read' }, { key: 'background/task-one', mode: 'write' }]);
     assert.deepEqual(await tools.prepare('task-two', 'background_workspace', { action: 'windows' }), [{ key: 'local', mode: 'read' }, { key: 'background/task-two', mode: 'write' }]);
+    assert.deepEqual(await tools.prepare('task-one', 'screen_observe', { target: 'foreground', mode: 'brief' }), [{ key: 'local', mode: 'write' }]);
   } finally { await tools.close(); await rm(root, { recursive: true, force: true }); }
 });

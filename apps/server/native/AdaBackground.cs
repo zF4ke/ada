@@ -11,7 +11,7 @@ using System.Text;
 using System.Web.Script.Serialization;
 using System.Windows.Automation;
 
-internal static class AdaBackground
+internal static partial class AdaBackground
 {
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 24000000 };
     static IntPtr Desktop, Job;
@@ -27,6 +27,7 @@ internal static class AdaBackground
         return result.Append('\\', slashes * 2).Append('"').ToString();
     }
     static bool Owned(IntPtr window) {
+        if (Existing) return AttachedWindow(window);
         if (!IsWindow(window)) return false;
         uint pid; GetWindowThreadProcessId(window, out pid);
         IntPtr root = GetAncestor(window, 2); bool onDesktop = false;
@@ -35,6 +36,7 @@ internal static class AdaBackground
         return OwnedProcess(pid);
     }
     static bool OwnedProcess(uint pid) {
+        if (Existing) return AttachedProcess(pid);
         IntPtr process = OpenProcess(0x1000, false, pid); if (process == IntPtr.Zero) return false;
         try { bool inside; return IsProcessInJob(process, Job, out inside) && inside; } finally { CloseHandle(process); }
     }
@@ -48,6 +50,7 @@ internal static class AdaBackground
         var target = new IntPtr(value); if (!Owned(target)) throw new InvalidOperationException("The target is not owned by this private workspace."); return target;
     }
     static object Launch(Request request) {
+        if (Existing) throw new InvalidOperationException("An attached workspace cannot launch or own application processes.");
         if (!Path.IsPathRooted(request.executable) || !Path.IsPathRooted(request.cwd) || !File.Exists(request.executable) || request.arguments == null) throw new InvalidOperationException("Use an existing absolute executable and working directory.");
         IntPtr attributes = IntPtr.Zero, jobs = IntPtr.Zero; bool initialized = false; ProcessInfo process = new ProcessInfo();
         try {
@@ -72,18 +75,22 @@ internal static class AdaBackground
             using (var graphics = Graphics.FromImage(bitmap)) { IntPtr dc = graphics.GetHdc(); try { Check(PrintWindow(target, dc, 2)); } finally { graphics.ReleaseHdc(dc); } }
             using (var bytes = new MemoryStream()) { bitmap.Save(bytes, ImageFormat.Png); png = Convert.ToBase64String(bytes.ToArray()); }
         }
-        // A frame is a targeting token, not proof that an application rendered fresh pixels.
+        string token=Snapshot(target,bounds);
+        return new { observation = token, target = Describe(target), observedAt = DateTime.UtcNow.ToString("O"), scope = Existing ? "existing-application-window" : "private-workspace-window", png, renderingVerified = false };
+    }
+    static string Snapshot(IntPtr target,Rect bounds,bool retainPrevious=false) {
+        // Target identity alone does not establish fresh rendered pixels or a completed action.
         string token = Guid.NewGuid().ToString(); uint pid; GetWindowThreadProcessId(target, out pid);
         long started; using (var process = Process.GetProcessById((int)pid)) started = process.StartTime.ToUniversalTime().Ticks;
-        Frames.Clear(); Frames[token] = new Frame { Window = target, Bounds = bounds, Pid = pid, Started = started, Created = DateTime.UtcNow };
-        return new { observation = token, target = Describe(target), observedAt = DateTime.UtcNow.ToString("O"), scope = "private-workspace-window", png, renderingVerified = false };
+        if(!retainPrevious||Frames.Count>=8)Frames.Clear(); Frames[token] = new Frame { Window = target, Bounds = bounds, Pid = pid, Started = started, Created = DateTime.UtcNow };
+        return token;
     }
     static IntPtr Guard(Request request) {
         var target = Target(request); Frame frame;
         if (request.observation == null || !Frames.TryGetValue(request.observation, out frame) || frame.Window != target || (DateTime.UtcNow - frame.Created).TotalSeconds > 120) throw new InvalidOperationException("Observe this workspace window again before acting.");
         Rect bounds; Check(GetWindowRect(target, out bounds)); uint pid; GetWindowThreadProcessId(target, out pid);
         using (var process = Process.GetProcessById((int)pid)) if (pid != frame.Pid || process.StartTime.ToUniversalTime().Ticks != frame.Started || !bounds.Equals(frame.Bounds)) throw new InvalidOperationException("The workspace target changed. Observe again.");
-        Frames.Remove(request.observation); return target;
+        Frames.Clear(); return target;
     }
     static IntPtr At(IntPtr root, int x, int y) {
         Rect bounds; Check(GetWindowRect(root, out bounds));
@@ -127,13 +134,15 @@ internal static class AdaBackground
         return true;
     }
     static object Act(Request request) {
+        CheckAttachedInputIdle();
+        if (Patterns.ContainsKey(request.action)) return PatternAct(Guard(request),request);
         // Validate unsupported operations before consuming a frame or dispatching input.
         var keys = new Dictionary<string, int> { {"Enter",13},{"Tab",9},{"Escape",27},{"Backspace",8},{"Delete",46},{"ArrowLeft",37},{"ArrowUp",38},{"ArrowRight",39},{"ArrowDown",40},{"Home",36},{"End",35},{"Space",32} };
         if (!new List<string> { "click", "doubleClick", "rightClick", "text", "key", "scroll", "drag", "selectAll" }.Contains(request.action)) throw new InvalidOperationException("Unsupported private input. Modifier chords, clipboard operations, real hover and global input are unavailable.");
-        if (request.action == "key" && (request.key == null || !keys.ContainsKey(request.key))) throw new InvalidOperationException("Unsupported key or modifier chord. No foreground fallback is permitted.");
+        if (request.action == "key" && (request.key == null || !keys.ContainsKey(request.key))) throw new InvalidOperationException("This background method cannot send that key chord. Use an inspected accessibility action or brief native screen interaction for the same app.");
         if (request.action == "text" && (request.text == null || request.text.Length > 16000)) throw new InvalidOperationException("Invalid workspace text.");
         var root = Guard(request); var target = At(root, request.x, request.y); var position = Position(root, target, request.x, request.y);
-        string method = "targeted-window-message";
+        string method = "targeted-window-message";var foreground=GetForegroundWindow();
         if (Class(root).StartsWith("Chrome", StringComparison.OrdinalIgnoreCase) && Semantic(root, request)) method = "UI-Automation-pattern";
         else if (request.action == "selectAll") {
             if (Class(target) != "Edit") throw new InvalidOperationException("Select all is qualified only for classic edit controls.");
@@ -153,7 +162,7 @@ internal static class AdaBackground
             } finally { Send(target, up, IntPtr.Zero, position); }
             if (request.action == "doubleClick") { Send(target, 0x203, new IntPtr(held), position); Send(target, up, IntPtr.Zero, position); }
         }
-        return new { accepted = true, effectMayHaveOccurred = true, goalVerified = false, target = Describe(root), dispatchClass = Class(target), method };
+        return new { accepted = true, effectMayHaveOccurred = true, goalVerified = false, target = Describe(root), dispatchClass = Class(target), method,foregroundChanged=GetForegroundWindow()!=foreground };
     }
     public static int Main(string[] arguments) {
         Console.InputEncoding = new UTF8Encoding(false); Console.OutputEncoding = new UTF8Encoding(false);
@@ -166,35 +175,31 @@ internal static class AdaBackground
         }
         string id = null;
         try {
-            Workspace = "AdaWorkspace_" + Guid.NewGuid().ToString("N");
-            Desktop = CreateDesktop(Workspace, IntPtr.Zero, IntPtr.Zero, 0, 0xc7, IntPtr.Zero); Check(Desktop != IntPtr.Zero);
-            Check(SetThreadDesktop(Desktop));
-            Job = CreateJobObject(IntPtr.Zero, "Local\\Ada.Background." + Workspace.Substring("AdaWorkspace_".Length)); Check(Job != IntPtr.Zero);
-            var limits = new ExtendedLimit(); limits.BasicLimit.LimitFlags = 0x2000; Check(SetInformationJobObject(Job, 9, ref limits, (uint)Marshal.SizeOf(typeof(ExtendedLimit))));
+            Existing = arguments.Length == 1 && arguments[0] == "--existing";
+            if (arguments.Length != 0 && !Existing) throw new InvalidOperationException("Unknown background worker mode.");
+            Workspace = (Existing ? "AdaExisting_" : "AdaWorkspace_") + Guid.NewGuid().ToString("N");
+            if (!Existing) {
+                Desktop = CreateDesktop(Workspace, IntPtr.Zero, IntPtr.Zero, 0, 0xc7, IntPtr.Zero); Check(Desktop != IntPtr.Zero);
+                Check(SetThreadDesktop(Desktop));
+                Job = CreateJobObject(IntPtr.Zero, "Local\\Ada.Background." + Workspace.Substring("AdaWorkspace_".Length)); Check(Job != IntPtr.Zero);
+                var limits = new ExtendedLimit(); limits.BasicLimit.LimitFlags = 0x2000; Check(SetInformationJobObject(Job, 9, ref limits, (uint)Marshal.SizeOf(typeof(ExtendedLimit))));
+            }
             string line; while ((line = Console.ReadLine()) != null) {
                 id = null;
                 try {
                     if (line.Length > 1000000) throw new InvalidOperationException("Workspace request is too large.");
                     var request = Json.Deserialize<Request>(line); if (request == null || request.id == null) throw new InvalidOperationException("Missing request identity."); id = request.id;
                     object result;
-                    if (request.operation == "launch") result = Launch(request);
+                    if (Existing && Attached != IntPtr.Zero) RefreshAttachedProcesses();
+                    if (request.operation == "attach") result = Attach(request);
+                    else if (request.operation == "launch") result = Launch(request);
                     else if (request.operation == "windows") {
                         var windows = new List<object>(); EnumDesktopWindows(Desktop, (window, ignored) => { try { if (Owned(window) && IsWindowVisible(window) && windows.Count < 200) windows.Add(Describe(window)); } catch { /* A window may close during enumeration. */ } return true; }, IntPtr.Zero); result = new { windows };
                     } else if (request.operation == "capture") result = Capture(request);
-                    else if (request.operation == "inspect") {
-                        var controls = new List<object>(); var target = Target(request);
-                        foreach (AutomationElement element in AutomationElement.FromHandle(target).FindAll(TreeScope.Descendants, Condition.TrueCondition)) {
-                            var current = element.Current; var rectangle = current.BoundingRectangle;
-                            if (!OwnedProcess((uint)current.ProcessId)) continue;
-                            if (rectangle.IsEmpty || double.IsInfinity(rectangle.X) || double.IsInfinity(rectangle.Y) || double.IsNaN(rectangle.X) || double.IsNaN(rectangle.Y)) continue;
-                            if (controls.Count >= 200) break;
-                            controls.Add(new { name = current.Name, type = current.ControlType.ProgrammaticName, pid = current.ProcessId, x = rectangle.X, y = rectangle.Y, width = rectangle.Width, height = rectangle.Height });
-                        }
-                        result = new { controls };
-                    }
+                    else if (request.operation == "inspect") result=Inspect(request);
                     else if (request.operation == "act") result = Act(request);
                     else if (request.operation == "close") { Emit(new { id, ok = true, workspace = Workspace, value = new { closed = true } }); break; }
-                    else if (request.operation == "identity") result = new { desktop = Workspace, switchAllowed = false, systemInput = false };
+                    else if (request.operation == "identity") result = new { desktop = Workspace, mode = Existing ? "existing-window" : "private-desktop", ownsApplication = !Existing, switchAllowed = false, systemInput = false };
                     else throw new InvalidOperationException("Unknown workspace operation.");
                     Emit(new { id, ok = true, workspace = Workspace, value = result });
                 } catch (Exception error) { Emit(new { id, ok = false, workspace = Workspace, error = error.Message, effectMayHaveOccurred = true }); }
@@ -207,10 +212,10 @@ internal static class AdaBackground
                 for (int i=0;i<300;i++) { Accounting accounting; uint returned; if (!QueryInformationJobObject(Job, 1, out accounting, (uint)Marshal.SizeOf(typeof(Accounting)), out returned) || accounting.ActiveProcesses == 0) break; System.Threading.Thread.Sleep(10); }
                 CloseHandle(Job);
             }
-            if (Desktop != IntPtr.Zero) CloseDesktop(Desktop);
+            if (!Existing && Desktop != IntPtr.Zero) CloseDesktop(Desktop);
         }
     }
-    class Request { public string id, operation, executable, cwd, window, observation, action, text, key; public string[] arguments; public int x,y,toX,toY,delta; }
+    class Request { public string id, operation, executable, cwd, window, observation, action, text, key, processStartedAt, observedAt, desktop,control,horizontal,vertical; public string[] arguments; public int x,y,toX,toY,delta,pid; public double? value; }
     class Frame { public IntPtr Window; public Rect Bounds; public uint Pid; public long Started; public DateTime Created; }
     [StructLayout(LayoutKind.Sequential)] struct Point { public int X,Y; }
     [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left,Top,Right,Bottom; }

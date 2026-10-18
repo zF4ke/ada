@@ -11,7 +11,7 @@ using System.Windows.Automation;
 internal static partial class AdaScreen
 {
     const int MaximumWindowInventory = 128;
-    public class WindowIdentity { public string window, processStartedAt, executable, title, observedAt; public int pid; public bool minimized; }
+    public class WindowIdentity { public string window, processStartedAt, executable, title, observedAt, desktop; public int pid; public bool minimized; }
     delegate bool WindowVisitor(IntPtr window, IntPtr parameter);
     [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visitor, IntPtr parameter);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
@@ -23,7 +23,7 @@ internal static partial class AdaScreen
     static bool AwaitForeground(Func<bool> ready, int maximumMs)
     {
         Stopwatch clock = Stopwatch.StartNew();
-        do { if (ready()) return true; Thread.Sleep(10); } while (clock.ElapsedMilliseconds < maximumMs);
+        do { CheckBriefCancellation();if (ready()) return true; Thread.Sleep(10); } while (clock.ElapsedMilliseconds < maximumMs);
         return ready();
     }
     static bool AttachedActivation(IntPtr selected)
@@ -45,11 +45,18 @@ internal static partial class AdaScreen
         try {
             using (Process process = Process.GetProcessById((int)pid)) return new WindowIdentity { window = window.ToInt64().ToString(), pid = (int)pid,
                 processStartedAt = process.StartTime.ToUniversalTime().ToString("o"), executable = Path.GetFullPath(process.MainModule.FileName), title = title.ToString(),
-                observedAt = DateTime.UtcNow.ToString("o"), minimized = IsIconic(window) };
+                observedAt = DateTime.UtcNow.ToString("o"), minimized = IsIconic(window), desktop = DesktopName() };
         } catch (System.ComponentModel.Win32Exception) { return null; }
         catch (InvalidOperationException) { return null; }
         catch (ArgumentException) { return null; }
     }
+    static string DesktopName() {
+        var name=new StringBuilder(256);uint needed;
+        if(!GetUserObjectInformation(GetThreadDesktop(GetCurrentThreadId()),2,name,(uint)(name.Capacity*2),out needed)) throw new InvalidOperationException("The window desktop could not be inspected.");
+        return name.ToString();
+    }
+    [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint thread);
+    [DllImport("user32.dll",EntryPoint="GetUserObjectInformationW",CharSet=CharSet.Unicode)] static extern bool GetUserObjectInformation(IntPtr handle,int index,StringBuilder value,uint length,out uint needed);
     static void ListWindows()
     {
         List<WindowIdentity> windows = new List<WindowIdentity>(); bool truncated = false;
@@ -106,14 +113,18 @@ internal static partial class AdaScreen
     static IntPtr SelectWindow(WindowIdentity expected, ref bool focusRequested)
     {
         IntPtr selected = CheckSelection(expected); CheckHeldInput();
+        CheckBriefCancellation();
         if (GetForegroundWindow() == selected) return selected;
         focusRequested = true;
         Stopwatch clock = Stopwatch.StartNew();
-        ShowWindowAsync(selected, IsIconic(selected) ? 9 : 5);
+        // A queued brief show must not activate later, after restoration has finished.
+        ShowWindowAsync(selected, Brief != null ? 4 : IsIconic(selected) ? 9 : 5);
+        CheckBriefCancellation();
         bool accepted = SetForegroundWindow(selected);
         string method = "standard";
         bool settled = AwaitForeground(() => GetForegroundWindow() == selected, 300);
         if (!settled) {
+            if (Brief != null) throw new InvalidOperationException("Windows did not grant brief foreground access. No input was performed. Use accessibility or an explicit interactive observation.");
             CheckSelection(expected, true); CheckHeldInput();
             method = "attached-input-queues";
             bool attached = AttachedActivation(selected);

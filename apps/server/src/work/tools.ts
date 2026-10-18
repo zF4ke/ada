@@ -136,7 +136,7 @@ export class LocalTools {
   private readonly validators = new Map(workTools.map(schema => [schema.function.name, new Ajv({ strict: false }).compile(schema.function.parameters)]));
   constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly browsers = new BrowserTools(), private readonly screen = new ScreenTools(), private checkpoints?: Checkpoints) {
     this.webSearch = new WebSearch(directory); this.candidateCleanup = new CandidateCleanup(directory); this.shells = new ShellSessions(processes);
-    this.background = new BackgroundTools(directory);
+    this.background = new BackgroundTools(directory, undefined, (task, id) => this.screen.selectedWindow(task, id));
     this.mcp = new McpRuntime(directory);
     this.media = new MediaService(new MediaConfiguration(directory));
     this.javascript = new JavaScriptSessions({ processes: processes.withOutputLimit(javascriptPolicy.sessionProtocolBytes + 1_000_000),
@@ -219,8 +219,8 @@ export class LocalTools {
     if (name === 'create_checkpoint') return [{ key: 'checkpoints', mode: 'write' }];
     if (name === 'inspect_image') return [{ key: `knowledge/image/${encodeURIComponent(args.recordId as string)}`, mode: 'read' }];
     if (name === 'extract_document' || name === 'render_document_page') return [{ key: `knowledge/document/${encodeURIComponent(args.recordId as string)}`, mode: 'read' }];
-    if (screenToolNames.has(name)) return [{ key: 'local', mode: name === 'screen_act' || name === 'screen_observe' && args.target !== undefined && args.target !== 'foreground' ? 'write' : 'read' }];
-    if (name === 'background_workspace') return [{ key: 'local', mode: 'read' }, { key: `background/${taskId}`, mode: 'write' }];
+    if (screenToolNames.has(name)) return [{ key: 'local', mode: name === 'screen_act' || name === 'screen_observe' && (args.mode === 'brief' || args.target !== undefined && args.target !== 'foreground') ? 'write' : 'read' }];
+    if (name === 'background_workspace') return [{ key: 'local', mode: 'read' }, { key: `background/${taskId}`, mode: 'write' }, ...this.background.resources(taskId, args)];
     if (browserToolNames.has(name)) return [{ key: 'local', mode: 'read' }, { key: `browser/${taskId}`, mode: 'write' }, ...(['browser_upload', 'browser_download'].includes(name) ? [await files.resource(args.path as string, name === 'browser_download' ? 'write' : 'read')] : [])];
     if (name === 'import_sources') return [await files.resource(args.path as string, 'read'), { key: `knowledge/import/${encodeURIComponent(args.namespace as string)}`, mode: 'write' }];
     if (name === 'prepare_discord_import') return [await files.resource('', 'read'), await files.resource(args.output as string, 'write')];

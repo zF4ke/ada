@@ -16,13 +16,13 @@ export class BackgroundWorkspace {
   private exited: Promise<void> = Promise.resolve();
   private closed = false;
   private workspace?: string;
-  constructor(private readonly helper = join(__dirname, 'AdaBackground.exe'), private readonly timeoutMs = 10000) {}
+  constructor(private readonly helper = join(__dirname, 'AdaBackground.exe'), private readonly timeoutMs = 10000, private readonly mode: 'private' | 'existing' = 'private') {}
   isClosed() { return this.closed; }
   private start() {
     if (this.closed) throw new Error('The private workspace is closed.');
     if (this.child) return this.child;
     const environment = processEnvironment(); delete environment.ELECTRON_RUN_AS_NODE;
-    const child = spawn(this.helper, [], { windowsHide: true, stdio: 'pipe', env: environment });
+    const child = spawn(this.helper, this.mode === 'existing' ? ['--existing'] : [], { windowsHide: true, stdio: 'pipe', env: environment });
     let stderr = '';
     this.child = child;
     this.exited = new Promise(resolve => {
@@ -61,7 +61,7 @@ export class BackgroundWorkspace {
   }
   async launch(executable: string, arguments_: string[], cwd: string, profileRoot: string, signal?: AbortSignal) {
     const name = basename(executable).toLowerCase();
-    if (name === 'discord.exe' || name === 'update.exe') throw new Error('Native Discord launch isolation is not qualified. Use its browser version in an isolated Chromium profile.');
+    if (name === 'discord.exe' || name === 'update.exe') throw new Error('Native Discord launch isolation is not qualified. Attach the existing Discord window and inspect its background controls. Use brief native screen interaction when needed. A browser version is the last resort.');
     let args = [...arguments_];
     if (['chrome.exe', 'msedge.exe'].includes(name)) {
       if (args.some(value => /^--(?:user-data-dir|profile-directory|remote-debugging)/i.test(value))) throw new Error('The private workspace supplies its own isolated browser profile.');
@@ -78,7 +78,7 @@ export class BackgroundWorkspace {
       const timer = setTimeout(() => child.kill(), 4000);
       try { await this.exited; } finally { clearTimeout(timer); }
     }
-    if (this.workspace) {
+    if (this.workspace?.startsWith('AdaWorkspace_')) {
       const id = this.workspace.replace(/^AdaWorkspace_/, '');
       const { stdout } = await promisify(execFile)(this.helper, ['--probe', id], { windowsHide: true, timeout: 5000, env: processEnvironment() });
       if (JSON.parse(stdout).released !== true) throw new Error('The private workspace process job has not confirmed cleanup.');

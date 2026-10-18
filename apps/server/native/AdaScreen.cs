@@ -13,7 +13,8 @@ internal static partial class AdaScreen
     const int MaximumCapturePixels = 16000000;
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int left, top, right, bottom; }
     public class Observation { public string window, focusedControl, processStartedAt, title, observedAt; public int pid; public uint dpi; public Rect bounds; }
-    public class Request { public string action, text, key, target, mode, expectedExecutable, button; public string[] modifiers; public int x, y, toX, toY, deltaX, deltaY; public int? clickCount; public bool includeAccessibility, feedbackVisible; public Observation observation, afterInput; public WindowIdentity selection; }
+    public class Request { public string action, text, key, target, mode, expectedExecutable, button,cancelFile; public string[] modifiers; public int x, y, toX, toY, deltaX, deltaY; public int? clickCount; public bool includeAccessibility, feedbackVisible; public Observation observation, afterInput; public WindowIdentity selection; }
+    public class CaptureResult { public Observation observation;public object accessibility,focus,interaction;public string png,scope,captureError;public WindowIdentity selection;public bool accepted,goalVerified; }
     [StructLayout(LayoutKind.Sequential)] struct Point { public int x, y; }
     [StructLayout(LayoutKind.Sequential)] struct GuiThread { public int size; public uint flags; public IntPtr active, focus, capture, menuOwner, moveSize, caret; public Rect caretRect; }
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
@@ -77,7 +78,7 @@ internal static partial class AdaScreen
     }
     static void CheckObservationMode(string mode)
     {
-        if (mode != null && mode != "passive" && mode != "interactive") throw new InvalidOperationException("Choose passive observation or explicitly authorized interactive computer use.");
+        if (mode != null && mode != "passive" && mode != "interactive"&&mode!="brief") throw new InvalidOperationException("Choose passive observation or authorized interactive/brief computer use.");
     }
     static void CheckPostInputTarget(Observation expected, Observation current)
     {
@@ -85,7 +86,10 @@ internal static partial class AdaScreen
             throw new InvalidOperationException("The input target lost foreground focus. Observe again before acting.");
     }
     static void Capture(IntPtr selected, bool includeAccessibility, Observation afterInput = null)
+    { Console.WriteLine(Json.Serialize(CaptureValue(selected,includeAccessibility,afterInput))); }
+    static CaptureResult CaptureValue(IntPtr selected,bool includeAccessibility,Observation afterInput=null,Action guard=null)
     {
+        if (guard != null) guard();
         Observation observation = Observe(); Rect r = observation.bounds;
         if (afterInput != null) CheckPostInputTarget(afterInput, observation);
         if (selected != IntPtr.Zero && observation.window != selected.ToInt64().ToString()) throw new InvalidOperationException("The selected window lost foreground focus before capture.");
@@ -93,10 +97,14 @@ internal static partial class AdaScreen
         int sx = GetSystemMetrics(76), sy = GetSystemMetrics(77), sw = GetSystemMetrics(78), sh = GetSystemMetrics(79);
         if (width < 1 || height < 1 || (long)width*height > MaximumCapturePixels || r.left < sx || r.top < sy || r.right > sx+sw || r.bottom > sy+sh) throw new InvalidOperationException("Move the complete target window onto the visible desktop before capturing it.");
         using (Bitmap bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb)) {
+            if (guard != null) guard();
             using (Graphics graphics = Graphics.FromImage(bitmap)) graphics.CopyFromScreen(r.left, r.top, 0, 0, new Size(width,height));
+            if (guard != null) guard();
             object accessibility = includeAccessibility ? Accessibility(observation) : null;
+            if (guard != null) guard();
             Check(observation);
-            using (MemoryStream stream = new MemoryStream()) { bitmap.Save(stream, ImageFormat.Png); Console.WriteLine(Json.Serialize(new { observation, accessibility, focus = FocusEvidence, png = Convert.ToBase64String(stream.ToArray()), scope = "foreground-window-screen-rectangle" })); }
+            if (guard != null) guard();
+            using (MemoryStream stream = new MemoryStream()) { bitmap.Save(stream, ImageFormat.Png);return new CaptureResult{observation=observation,accessibility=accessibility,focus=FocusEvidence,png=Convert.ToBase64String(stream.ToArray()),scope="foreground-window-screen-rectangle"}; }
         }
     }
     public static int Main(string[] arguments)
@@ -111,6 +119,7 @@ internal static partial class AdaScreen
             if (request == null) throw new InvalidOperationException("Invalid screen request.");
             if (request.action == "windows") { ListWindows(); return 0; }
             if (request.action == "state") { Console.WriteLine(Json.Serialize(new { stateToken = ScreenStateToken(request) })); return 0; }
+            if(request.mode=="brief"){Console.WriteLine(Json.Serialize(BriefOperation(request,ref dispatched,ref focusRequested)));return 0;}
             if (request.action == "observe") {
                 CheckObservationMode(request.mode);
                 IntPtr selected = IntPtr.Zero;
@@ -130,6 +139,6 @@ internal static partial class AdaScreen
             using (var indicator = request.feedbackVisible ? null : AdaControlIndicator.Show(request.observation)) PerformInput(request, ref dispatched);
             Console.WriteLine(Json.Serialize(new { accepted = true, effectMayHaveOccurred = dispatched, goalVerified = false })); return 0;
         } catch (Exception error) { Console.WriteLine(Json.Serialize(new { error = error.Message, effectMayHaveOccurred = dispatched, focusMayHaveChanged = focusRequested, focus = FocusEvidence,
-            deferred = request != null && request.action == "observe", stateToken = request != null && request.action == "observe" ? ScreenStateToken(request) : null })); return 1; }
+            interaction=LastRestoration==null?null:new{mode="brief",restoration=LastRestoration},deferred = request != null && request.action == "observe", stateToken = request != null && request.action == "observe" ? ScreenStateToken(request) : null })); return 1; }
     }
 }

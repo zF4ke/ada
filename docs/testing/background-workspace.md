@@ -51,4 +51,22 @@ This qualifies one fixture's menu and picker, not arbitrary applications or auth
 
 ## Limits
 
-The model-facing tool admits isolated Chrome/Edge launches and task-local test executables. It refuses other installed launchers until their isolation is qualified. Native Discord, authenticated application workflows, system menus/file pickers, physical modifier chords, clipboard, real hover and general drag remain unsupported or unqualified. No foreground fallback, driver, VM backend or Windows session modification is included. Edge uses the same isolated-profile launch contract, but the native browser matrix was run with Chrome, not Edge.
+The original prototype admitted isolated Chrome/Edge launches and task-local test executables. The following expansion also supports attachment to existing selected application windows. Other installed private launchers still require isolation qualification. Edge uses the Chrome launch contract but has not passed the native browser matrix.
+
+## Existing-window and accessibility expansion
+
+The expanded worker passed a disposable WinForms fixture on a private desktop. Exact value replacement, toggle, invocation, selection and range changes reached independent application state. Foreign windows, a foreign process, launching through an attached worker and consumed controls were refused. Closing the worker left both the attached application and an unrelated application running. No owner input was used. Reproduce with `node dist/tests/test-background-existing.cjs`; the local report is `artifacts/background-workspace/existing-window.json`.
+
+The browser fixture now derives input coordinates from its actual document bounds. Accessibility page scrolling changed the actual scroll offset in both Chromium and Electron. Both also verified exact Unicode text, three clicks, one double click, one right click and Enter. Targeted Electron wheel delivery remains unreliable; accessibility scrolling provides the checked method. General dragging remains unqualified.
+
+Existing-window ownership includes the selected process identity and its allowed descendants. Control identities are scoped, short-lived and consumed by input. Tasks attached to the same process serialize operations; separate private workspaces can proceed concurrently. Accessibility providers can activate windows themselves. The worker reports observed foreground changes, but this is not a continuous guarantee of unchanged focus.
+
+When pixels fail after accepted input, the tool tries fresh accessibility state. Fake transport tests verify that this recovery never repeats input. An unavailable image does not erase the accepted receipt or establish that the goal was achieved.
+
+## Brief foreground adapter
+
+The separate screen helper accepts bounded brief interaction in the same selected application. It tracks only event counts and tags for input coexistence, reserves time for cleanup, and attempts to restore the original window identity and pointer before returning. Cancellation stops further actions while allowing restoration to finish. Owner input causes it to yield. The helper's lifetime is four seconds; the host's independent deadline is six seconds. Restoration failures are reported explicitly.
+
+The native policy runner passed 46 delayed-input, cancellation and partial-cleanup checks plus five production JSON refusals. Those checks deliberately ran no hooks, global input, capture or focus activation. Run `node scripts/native-background-check.mjs scripts/test-screen-brief-native.mjs`. Transport regressions verify accepted receipts survive cancellation, same-call frames remain associated with the target, and no extra foreground capture or replay occurs after restoration.
+
+Real hook delivery, focus restoration and authenticated native application workflows still need live acceptance. The brief adapter does not establish another input seat or support for every application. Clipboard, real hover and general background drag remain limited. No driver, VM backend or Windows session modification is included.

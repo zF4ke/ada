@@ -10,7 +10,7 @@ export async function buildNative() {
 }
 
 async function compile(name) {
-  const sources = (name === 'AdaScreen' ? ['AdaScreen', 'AdaScreenInput', 'AdaScreenKeys', 'AdaScreenWindows', 'AdaScreenAccessibility', 'AdaControlIndicator', 'AdaControlAppearance'] : [name]).map(part => `apps/server/native/${part}.cs`), directory = 'dist/server';
+  const sources = (name === 'AdaScreen' ? ['AdaScreen', 'AdaScreenInput', 'AdaScreenKeys', 'AdaScreenWindows', 'AdaScreenAccessibility', 'AdaScreenBrief', 'AdaScreenBriefPolicy', 'AdaScreenBriefMonitor', 'AdaControlIndicator', 'AdaControlAppearance'] : name === 'AdaBackground' ? ['AdaBackground', 'AdaBackgroundExisting', 'AdaBackgroundAccessibility'] : [name]).map(part => `apps/server/native/${part}.cs`), directory = 'dist/server';
   const digest = createHash('sha256');
   for (const source of sources) digest.update(source).update('\0').update(await readFile(source));
   const hash = digest.digest('hex');
