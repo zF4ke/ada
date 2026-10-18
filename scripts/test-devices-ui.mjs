@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { devicesExample, managementExample } from './devices-example.mjs';
-import { requireDesktopEntry } from './desktop-preflight.mjs';
+import { requireDesktopEntry, mainDesktopPage } from './desktop-preflight.mjs';
 
 if (!process.env.ADA_TEST_PACKAGE) await requireDesktopEntry();
 const data = await mkdtemp(join(tmpdir(), 'ada-manager-ui-'));
@@ -15,7 +15,7 @@ const env = { ...process.env, ADA_DATA_DIR: data, ADA_NODE_PATH: packaged ? reso
 delete env.ELECTRON_RUN_AS_NODE;
 const desktop = await electron.launch({ executablePath: packaged ? resolve(packaged, 'Ada.exe') : resolve('node_modules/electron/dist/electron.exe'), args: [packaged ? resolve(packaged, 'resources/app/main.cjs') : resolve('dist/desktop/main.cjs'), '--ada-server-manager'], env });
 try {
-  const page = await desktop.firstWindow();
+  const page = await mainDesktopPage(desktop, 'ada://app/index.html?server-manager');
   await page.getByRole('heading', { name: 'Your network' }).waitFor({ timeout: 30000 });
   const refresh = page.getByRole('button', { name: 'Refresh devices', exact: true });
   assert.equal(await refresh.isEnabled(), true, 'Unpaired devices still support discovery refresh.');

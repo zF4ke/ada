@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { devicesExample, managementExample } from './devices-example.mjs';
 import { writeInstallation, defaultInstallation } from '../apps/desktop/src/installation.ts';
-import { requireDesktopEntry } from './desktop-preflight.mjs';
+import { requireDesktopEntry, mainDesktopPage } from './desktop-preflight.mjs';
 
 await requireDesktopEntry();
 const directory = await mkdtemp(join(tmpdir(), 'Ada home transfer UI '));
@@ -14,7 +14,7 @@ await writeInstallation(directory, { ...defaultInstallation, serverPaused: true 
 const env = { ...process.env, ADA_DATA_DIR: directory, ADA_NODE_PATH: process.execPath }; delete env.ELECTRON_RUN_AS_NODE;
 const desktop = await electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve('dist/desktop/main.cjs'), '--ada-server-manager'], env });
 try {
-  const page = await desktop.firstWindow();
+  const page = await mainDesktopPage(desktop, 'ada://app/index.html?server-manager');
   page.setDefaultTimeout(15_000);
   await page.waitForURL('ada://app/index.html?server-manager');
   console.log('Disposable server manager opened.');

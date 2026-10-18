@@ -4,7 +4,7 @@ import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { requireDesktopEntry } from './desktop-preflight.mjs';
+import { requireDesktopEntry, mainDesktopPage } from './desktop-preflight.mjs';
 
 if (!process.env.ADA_TEST_PACKAGE) await requireDesktopEntry();
 const root = await mkdtemp(join(tmpdir(), 'Ada home native '));
@@ -20,7 +20,7 @@ async function launch(data) {
   const env = { ...process.env, ADA_DATA_DIR: data, ADA_NODE_PATH: packaged ? resolve(packaged, 'resources/server/node.exe') : process.execPath };
   delete env.ELECTRON_RUN_AS_NODE; delete env.OPENROUTER_API_KEY; delete env.OPENCODE_API_KEY;
   desktop = await electron.launch({ executablePath: packaged ? resolve(packaged, 'Ada.exe') : resolve('node_modules/electron/dist/electron.exe'), args: [...(packaged ? [] : [resolve('dist/desktop/main.cjs')]), '--ada-server-manager'], env });
-  const page = await desktop.firstWindow();
+  const page = await mainDesktopPage(desktop, 'ada://app/index.html?server-manager');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
   return page;

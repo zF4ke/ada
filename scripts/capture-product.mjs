@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { productPreviewFixture } from './product-preview-fixture.mjs';
-import { requireDesktopEntry } from './desktop-preflight.mjs';
+import { requireDesktopEntry, mainDesktopPage } from './desktop-preflight.mjs';
 
 await requireDesktopEntry();
 const directory = await mkdtemp(join(tmpdir(), 'ada-product-preview-')), fixture = productPreviewFixture();
@@ -24,8 +24,7 @@ delete env.ELECTRON_RUN_AS_NODE; delete env.OPENROUTER_API_KEY;
 let desktop;
 try {
   desktop = await electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve('dist/desktop/main.cjs')], env });
-  await desktop.firstWindow();
-  const page = desktop.windows().find(page => page.url() === 'ada://app/index.html'); assert.ok(page);
+  const page = await mainDesktopPage(desktop);
   page.setDefaultTimeout(15000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');

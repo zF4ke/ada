@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { requireDesktopEntry } from './desktop-preflight.mjs';
+import { requireDesktopEntry, mainDesktopPage } from './desktop-preflight.mjs';
 
 await requireDesktopEntry();
 const data = await mkdtemp(join(tmpdir(), 'ada-readme-'));
@@ -12,9 +12,7 @@ const env = { ...process.env, ADA_DATA_DIR: data, ADA_NODE_PATH: process.execPat
 delete env.ELECTRON_RUN_AS_NODE;
 const desktop = await electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve('dist/desktop/main.cjs')], env });
 try {
-  await desktop.firstWindow();
-  const page = desktop.windows().find(view => view.url() === 'ada://app/index.html');
-  assert.ok(page);
+  const page = await mainDesktopPage(desktop);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected', { timeout: 30000 });
   await page.locator('.model-trigger:not([disabled])').waitFor();

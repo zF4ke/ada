@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import assert from 'node:assert/strict';
 import { productPreviewFixture } from './product-preview-fixture.mjs';
-import { requireDesktopEntry } from './desktop-preflight.mjs';
+import { requireDesktopEntry, mainDesktopPage } from './desktop-preflight.mjs';
 
 await requireDesktopEntry();
 if (!process.env.ADA_PACKAGE_DIR) await build({ bundle: true, platform: 'browser', target: 'chrome148', entryPoints: ['apps/desktop/src/renderer/main.tsx'], outfile: 'dist/desktop/renderer/renderer.js', loader: { '.svg': 'dataurl' }, define: { 'process.env.NODE_ENV': '"production"' }, minify: true });
@@ -57,8 +57,7 @@ let desktop; const report = [];
 try {
   const packaged = process.env.ADA_PACKAGE_DIR;
   desktop = await electron.launch({ executablePath: resolve(packaged ? join(packaged, 'Ada.exe') : 'node_modules/electron/dist/electron.exe'), args: packaged ? [] : [resolve('dist/desktop/main.cjs')], env });
-  await desktop.firstWindow();
-  const page = desktop.windows().find(page => page.url() === 'ada://app/index.html'); assert.ok(page, 'Use the actual conversation window.');
+  const page = await mainDesktopPage(desktop);
   await page.waitForFunction(async () => window.ada && (await window.ada.state()).connection === 'connected');
   const view = page.getByRole('region', { name: 'Interactive reply' }); await view.waitFor();
   await page.getByLabel('People', { exact: true }).fill('6');
