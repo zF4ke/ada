@@ -84,6 +84,8 @@ Use compact tool rows with a consistent icon, readable name and command or targe
 
 Dismiss uses the Archive icon for messages, tasks and findings. Reserve the trash icon for deletion. The icon change does not change dismissal's reversible hiding behavior.
 
+Standalone task answers use Archive and Restore in the same header action slot as other messages. Their message visibility is independent of the Tasks list. Answers tied to an owner input follow that input's visibility.
+
 Dreaming findings share ordinary reply typography and spacing. Use a compact purple Dreaming label with light text and a dark purple fill. Evidence and Archive sit in the header action slot, visible on hover, keyboard focus and touch, without reserving another row. Keep label text contrast at least 4.5:1.
 
 Conversation and Tasks keep History, Expand and Archive in stable toolbar positions. Disable unavailable actions instead of removing them. History follows the current tab; its task view searches hidden goals, waiting reasons, result summaries and delivered file names. Restore changes visibility without changing task execution.

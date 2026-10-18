@@ -40,6 +40,8 @@ Under **Settings > General**, turn off **Hide Ada when it loses focus** to keep 
 
 **Dismiss all messages** also clears the dreaming findings currently shown. Their memories and evidence stay saved, and other devices keep their own dismissal state. Findings on another page or arriving later remain available.
 
+Standalone task answers have their own Archive action and are included in **Dismiss all messages**, even when every owner message is already hidden. Their visibility persists on this device. Restore them from dismissed-message history, where search checks their goal, result, failure text and delivered filenames. Hiding or restoring an answer does not change the task's status, execution or visibility in Tasks.
+
 Dismiss actions use the Archive icon. They hide items from view without deleting memory or stopping a task. Restore hidden messages from dismissed history. Its search checks saved owner messages and Ada replies, including older pages. Clear the search to browse everything.
 
 Dismissed items fade and collapse before Ada fits the remaining content. Reduced motion removes this transition.

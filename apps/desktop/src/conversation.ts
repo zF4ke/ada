@@ -9,6 +9,7 @@ import { parseTaskAction, parseTaskControl, type TaskControl } from '../../../pa
 import type { InputKnowledge, KnowledgeNeighborhood } from '../../../packages/protocol/src/knowledge.ts';
 import type { IndexState } from '../../../packages/protocol/src/retrieval.ts';
 import { memoryInsightPageSize } from '../../../packages/protocol/src/memory-insights.ts';
+import { conversationTaskAnswers, taskAnswerMatches } from '../../../packages/protocol/src/conversation-visibility.ts';
 
 /** Owns connection/replay and outbox delivery. Renderer state is a projection. */
 export class ConversationClient extends EventEmitter {
@@ -138,9 +139,16 @@ export class ConversationClient extends EventEmitter {
     const response = await this.request('/v1/conversation/page', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ limit: 100, included: this.local.read().dismissed ?? [], ...(before === undefined ? {} : { before }), ...(query ? { query } : {}) }) });
     if (!response.ok) throw new Error('Dismissed messages are unavailable.');
-    const value = await response.json();
+    const value = await response.json() as Snapshot;
     if (connection !== this.connection) throw new Error('The server changed while dismissed messages were loading.');
-    return value;
+    const inputs = new Set(value.messages.map(message => message.commandId));
+    const hiddenAnswers = new Set(this.local.read().dismissedTaskAnswers ?? []);
+    // Older input pages omit tasks. Keep answer selection tied to each page's inputs.
+    const tasks = value.tasks ?? this.snapshot.tasks ?? [];
+    const answers = new Set(conversationTaskAnswers({ ...value, tasks }).filter(task => !task.sourceCommandId &&
+      before === undefined && hiddenAnswers.has(task.id) && taskAnswerMatches(task, query ?? '')).map(task => task.id));
+    const replies = new Set(value.handling?.filter(handling => inputs.has(handling.commandId)).flatMap(handling => handling.taskReplies?.map(reply => reply.taskId) ?? []));
+    return { ...value, tasks: tasks.filter(task => task.sourceCommandId && inputs.has(task.sourceCommandId) || replies.has(task.id) || answers.has(task.id)) };
   }
   async inspectInput(id: string): Promise<InputKnowledge> {
     const response = await this.request(`/v1/knowledge/input?id=${encodeURIComponent(id)}`);
@@ -305,6 +313,16 @@ export class ConversationClient extends EventEmitter {
     await this.local.change(state => ({ ...state, dismissedTasks: [...new Set([...(state.dismissedTasks ?? []), id])] }));
     this.publish();
   }
+  async dismissTaskAnswer(id: string) {
+    if (!conversationTaskAnswers(this.snapshot).some(task => task.id === id && !task.sourceCommandId)) throw new Error('Unknown standalone task answer.');
+    await this.local.change(state => ({ ...state, dismissedTaskAnswers: [...new Set([...(state.dismissedTaskAnswers ?? []), id])] }));
+    this.publish();
+  }
+  async restoreTaskAnswer(id: string) {
+    if (!this.local.read().dismissedTaskAnswers?.includes(id)) throw new Error('Unknown dismissed task answer.');
+    await this.local.change(state => ({ ...state, dismissedTaskAnswers: (state.dismissedTaskAnswers ?? []).filter(value => value !== id) }));
+    this.publish();
+  }
   async dismissAllTasks() {
     const ids = (this.snapshot.tasks ?? []).filter(task => task.purpose !== 'memory-review').map(task => task.id);
     await this.local.change(state => ({ ...state, dismissedTasks: [...new Set([...(state.dismissedTasks ?? []), ...ids])] })); this.publish();
@@ -317,10 +335,12 @@ export class ConversationClient extends EventEmitter {
     if (!Array.isArray(insightIds) || insightIds.length > memoryInsightPageSize || insightIds.some(id => typeof id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)))
       throw new Error('Choose findings from the current page.');
     const ids = this.snapshot.messages.map(message => message.commandId);
+    const answerIds = conversationTaskAnswers(this.snapshot).filter(task => !task.sourceCommandId).map(task => task.id);
     const connection = this.connection;
     await Promise.all([...new Set(insightIds)].map(id => this.acknowledgeMemoryInsight(id)));
     if (connection !== this.connection) throw new Error('The selected server changed while messages were being dismissed.');
-    await this.local.change(state => ({ ...state, dismissed: [...new Set([...(state.dismissed ?? []), ...ids])] }));
+    await this.local.change(state => ({ ...state, dismissed: [...new Set([...(state.dismissed ?? []), ...ids])],
+      dismissedTaskAnswers: [...new Set([...(state.dismissedTaskAnswers ?? []), ...answerIds])] }));
     this.publish();
   }
   async restoreInput(id: string) {

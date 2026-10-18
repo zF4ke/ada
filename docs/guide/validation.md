@@ -19,6 +19,8 @@ Use the [quality standard](../quality.md) to choose checks. Release-specific cou
 
 Local-model protocol tests use fake servers. They do not load a real model or start LM Studio's daemon.
 
+After building, `node scripts/test-conversation-dismissal.mjs` checks Archive and Restore in a disposable native desktop with fake server data. It covers standalone completed and failed answers, individual and bulk dismissal, persistence over reopen, history search and pagination, ordinary inputs, dreaming findings and reduced motion at 460px and 760px. It compares computed reply typography and saves screenshots under `artifacts/conversation-dismissal/`. The fixture stays outside the owner's work area and never requests inference.
+
 ## Distinguish these outcomes
 
 - A contract test checks how Ada handles a request or failure.

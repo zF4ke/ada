@@ -7,7 +7,8 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Task, TaskProgress } from '../../../../packages/protocol/src/work.ts';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { Snapshot, LocalState } from '../../../../packages/protocol/src/index.ts';
-import { Icon, MessageRow } from './design-system/components.tsx';
+import { Icon, IconButton, MessageRow } from './design-system/components.tsx';
+import { conversationTaskAnswers, taskAnswerDismissed } from '../../../../packages/protocol/src/conversation-visibility.ts';
 import { StopReply } from './reply-control.tsx';
 import { ReplyProgress } from './reply-progress.tsx';
 import './conversation.css';
@@ -39,7 +40,7 @@ function HandlingError({ id, message, stopped = false }: { id: string; message?:
   return <li className={`handling-error ${stopped ? 'reply-stopped' : ''}`}><Icon name={stopped ? 'stop' : 'alert'} /><span role={stopped ? 'status' : 'alert'}>{stopped ? 'Reply stopped' : message}{error && <small>{error}</small>}</span><button className="text-button" disabled={retrying} onClick={() => void retry()}>Retry</button></li>;
 }
 
-export function Conversation({ snapshot, dismissed, onDismiss, onInspect, history = false, onRestore, controls }: { controls?: LocalState['controls']; snapshot: Snapshot; dismissed: Set<string>; onDismiss?(id: string): void; onInspect(id: string): void; history?: boolean; onRestore?(id: string): void }) {
+export function Conversation({ snapshot, dismissed, dismissedTaskAnswers = new Set(), onDismiss, onDismissTaskAnswer, onInspect, history = false, onRestore, onRestoreTaskAnswer, controls }: { controls?: LocalState['controls']; snapshot: Snapshot; dismissed: Set<string>; dismissedTaskAnswers?: Set<string>; onDismiss?(id: string): void; onDismissTaskAnswer?(id: string): void; onInspect(id: string): void; history?: boolean; onRestore?(id: string): void; onRestoreTaskAnswer?(id: string): void }) {
   const reduced = useReducedMotion();
   const handlingById = useMemo(() => new Map(snapshot.handling?.map(item => [item.commandId, item])), [snapshot.handling]);
   const files = useMemo(() => (snapshot.tasks ?? []).filter(task => task.status === 'completed').flatMap(task => {
@@ -94,14 +95,16 @@ export function Conversation({ snapshot, dismissed, onDismiss, onInspect, histor
       {!history && handling?.stopped && <HandlingError id={message.commandId} stopped />}
     </ol></DismissibleItem> });
   });
-  const replied = new Set(snapshot.handling?.flatMap(handling => handling.taskReplies?.map(reply => reply.taskId) ?? []));
-  for (const task of snapshot.tasks ?? []) {
-    if (task.parentId || task.purpose === 'memory-review' || !['completed', 'failed'].includes(task.status) || replied.has(task.id)) continue;
-    if (task.sourceCommandId && dismissed.has(task.sourceCommandId) !== history || !task.sourceCommandId && history) continue;
+  for (const task of conversationTaskAnswers(snapshot)) {
+    if (taskAnswerDismissed(task, dismissed, dismissedTaskAnswers) !== history) continue;
+    const action = task.sourceCommandId ? history ? onRestore : onDismiss : history ? onRestoreTaskAnswer : onDismissTaskAnswer;
+    const identity = task.sourceCommandId ?? task.id;
     const state = task.continuation as { answerDelivery?: { sequence: number; at: string }; result?: { summary?: string; files?: { path: string; hash: string; bytes: number }[] } } | null;
     timeline.push({ sequence: state?.answerDelivery?.sequence ?? legacySequence(task.updatedAt), node:
       <DismissibleItem className="ada-response task-finish-response" data-task-id={task.id} data-source-command-id={task.sourceCommandId} data-status={task.status} key={`answer/${task.id}`} initial={false}>
-        <div><span className="response-author">Ada</span><small className="task-answer-origin">{task.goal}</small><Markdown text={state?.result?.summary ?? task.waitReason ?? task.goal} files={files.filter(file => file.taskId === task.id)} />
+        <div><div className="task-answer-heading"><span className="response-author">Ada</span>{action && <span className="message-actions">
+          <IconButton icon={history ? 'history' : 'archive'} label={history ? 'Restore to conversation' : 'Dismiss task answer'} onClick={() => action(identity)} />
+        </span>}</div><small className="task-answer-origin">{task.goal}</small><Markdown text={state?.result?.summary ?? task.waitReason ?? task.goal} files={files.filter(file => file.taskId === task.id)} />
           {task.status === 'completed' && state?.result?.files?.map(file => <DeliveredFile key={file.path} taskId={task.id} file={file} />)}
         </div>
       </DismissibleItem> });

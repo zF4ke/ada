@@ -25,6 +25,7 @@ import { ScheduledWork } from './scheduled-work.tsx';
 import { Conversation } from './conversation.tsx';
 import { ContextIndicator } from './context-indicator.tsx';
 import { DismissedMessages } from './dismissed-messages.tsx';
+import { conversationTaskAnswers, hasConversationMessages } from '../../../../packages/protocol/src/conversation-visibility.ts';
 import { DismissedTasks } from './dismissed-tasks.tsx';
 import { StopReply } from './reply-control.tsx';
 import { KnowledgeInspector } from './knowledge.tsx';
@@ -125,11 +126,13 @@ function App() {
   }, []);
   const count = (state?.snapshot.messages.length ?? 0) + (state?.local.outbox.length ?? 0) + (state?.snapshot.handling?.reduce((sum, item) => sum + item.consequences.length, 0) ?? 0);
   const dismissed = new Set(state?.local.dismissed ?? []);
-  const hasDismissibleMessages = memoryInsights.page.items.length > 0 || Boolean(state?.snapshot.messages.some(message => !dismissed.has(message.commandId)));
+  const dismissedTaskAnswers = new Set(state?.local.dismissedTaskAnswers ?? []);
+  const hasDismissibleMessages = memoryInsights.page.items.length > 0 || Boolean(state && hasConversationMessages(state.snapshot, dismissed, dismissedTaskAnswers));
   const hasDismissibleTasks = Boolean(state?.snapshot.tasks?.some(task => task.purpose !== 'memory-review' && !state.local.dismissedTasks?.includes(task.id)));
   const activeReply = state?.snapshot.handling?.find(item => ['pending', 'interpreting'].includes(item.status) && !item.deleted);
-  const conversationRevision = (state?.snapshot.handling ?? []).map(item => `${item.commandId}/${item.revision}`).join(',');
-  useContentSize(root, field, draft, `${count}/${dismissed.size}/${state?.snapshot.sequence ?? 0}`, screenSharing.open ? 'screen' : modelsOpen || destination === 'settings' ? 'models' : inspected ? 'knowledge' : destination === 'conversation' ? showDismissed ? 'history' : undefined : destination, Boolean(screenSharing.share), contextOpen);
+  const answerRevision = state ? conversationTaskAnswers(state.snapshot).map(task => `${task.id}/${task.revision}`).join(',') : '';
+  const conversationRevision = `${(state?.snapshot.handling ?? []).map(item => `${item.commandId}/${item.revision}`).join(',')}/${answerRevision}`;
+  useContentSize(root, field, draft, `${count}/${dismissed.size}/${dismissedTaskAnswers.size}/${state?.snapshot.sequence ?? 0}`, screenSharing.open ? 'screen' : modelsOpen || destination === 'settings' ? 'models' : inspected ? 'knowledge' : destination === 'conversation' ? showDismissed ? 'history' : undefined : destination, Boolean(screenSharing.share), contextOpen);
   const target = state?.snapshot.tasks?.find(task => task.id === state.local.draftTargetId);
   async function targetTask(id?: string) {
     try { await window.ada.targetTask(id); navigate('conversation'); field.current?.focus(); }
@@ -195,7 +198,7 @@ function App() {
       {target && <div className="task-target"><Icon name="reply" /><span>{target.goal}</span><IconButton icon="close" label="Clear task target" onClick={() => void targetTask()} /></div>}
       <ModelPicker settingsSelected={destination === 'settings'} onSettingsRequested={() => navigate('settings')} onSettingsClose={() => navigate('conversation')} autoHide={state?.local.autoHide !== false} openExpanded={Boolean(state?.local.openExpanded)} closeRevision={closeModels} connected={state?.connection === 'connected'} shortcut={state?.local.shortcut} onOpenChange={open => { setModelsOpen(open); if (open) { setInspected(undefined); screenSharing.close(); } }} trailing={<>{screenSharing.control}<IconButton icon="pin" className="pin-toggle" label={state?.local.keepOpen ? 'Unpin Ada' : 'Keep Ada on top'} aria-pressed={Boolean(state?.local.keepOpen)} onClick={() => {
         void window.ada.setKeepOpen(!state?.local.keepOpen).catch(() => setError('Could not change the window setting.'));
-      }} />{destination === 'conversation' && <IconButton icon="history" disabled={!showDismissed && dismissed.size === 0} label={showDismissed ? 'Show conversation' : 'Show dismissed messages'} aria-pressed={showDismissed} onClick={() => setShowDismissed(value => !value)} />}{destination === 'tasks' && <IconButton icon="history" disabled={!showDismissedTasks && !state?.local.dismissedTasks?.length} label={showDismissedTasks ? 'Show tasks' : 'Show dismissed tasks'} aria-pressed={showDismissedTasks} onClick={() => setShowDismissedTasks(value => !value)} />}<IconButton className="window-expand-toggle" icon="expand" label={expansion.expanded ? 'Compact window' : 'Expand window'} aria-pressed={expansion.expanded} onClick={() => void expansion.change(!expansion.expanded).catch(() => setError('Could not resize Ada.'))} />{destination === 'conversation' && <IconButton icon="archive" label="Dismiss all messages" disabled={showDismissed || memoryInsights.dismissing || !hasDismissibleMessages} onClick={() => {
+      }} />{destination === 'conversation' && <IconButton icon="history" disabled={!showDismissed && dismissed.size === 0 && dismissedTaskAnswers.size === 0} label={showDismissed ? 'Show conversation' : 'Show dismissed messages'} aria-pressed={showDismissed} onClick={() => setShowDismissed(value => !value)} />}{destination === 'tasks' && <IconButton icon="history" disabled={!showDismissedTasks && !state?.local.dismissedTasks?.length} label={showDismissedTasks ? 'Show tasks' : 'Show dismissed tasks'} aria-pressed={showDismissedTasks} onClick={() => setShowDismissedTasks(value => !value)} />}<IconButton className="window-expand-toggle" icon="expand" label={expansion.expanded ? 'Compact window' : 'Expand window'} aria-pressed={expansion.expanded} onClick={() => void expansion.change(!expansion.expanded).catch(() => setError('Could not resize Ada.'))} />{destination === 'conversation' && <IconButton icon="archive" label="Dismiss all messages" disabled={showDismissed || memoryInsights.dismissing || !hasDismissibleMessages} onClick={() => {
         dismissCurrentView();
       }} />}{destination === 'tasks' && <IconButton icon="archive" label="Dismiss all tasks" disabled={showDismissedTasks || !hasDismissibleTasks} onClick={dismissCurrentView} />}</>} />
       {screenSharing.panel}
@@ -216,7 +219,7 @@ function App() {
       if (historyAnchor.current || state?.snapshot.history?.awayFromLatest) { follow.current = false; return; }
       const view = scroll.current; if (view) follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 50;
     }}>
-      {showDismissed ? <DismissedMessages dismissed={dismissed} revision={conversationRevision} epoch={state?.connectionEpoch ?? 0} onInspect={inspect} /> : <div className="conversation-content">
+      {showDismissed ? <DismissedMessages dismissed={dismissed} dismissedTaskAnswers={dismissedTaskAnswers} revision={conversationRevision} epoch={state?.connectionEpoch ?? 0} onInspect={inspect} /> : <div className="conversation-content">
       {state?.snapshot.history && <div className="history-actions">
       {state?.snapshot.history?.olderCursor && <button className="text-button history-load" disabled={loadingHistory} onClick={() => {
         const view = scroll.current, top = view?.scrollTop ?? 0, height = view?.scrollHeight ?? 0;
@@ -230,7 +233,8 @@ function App() {
       </div>}
       <ol className="messages" aria-label="Conversation">
         <MemoryInsights insights={memoryInsights} onInspect={reference => { inspect(reference.recordId); setInspectedRevision(reference.revisionId); }} />
-        {state && <Conversation controls={state.local.controls} snapshot={state.snapshot} dismissed={dismissed} onInspect={inspect} onDismiss={id => {
+        {state && <Conversation controls={state.local.controls} snapshot={state.snapshot} dismissed={dismissed} dismissedTaskAnswers={dismissedTaskAnswers} onInspect={inspect}
+        onDismissTaskAnswer={id => { void window.ada.dismissTaskAnswer(id).catch(() => setError('Could not dismiss this answer. Try again.')); }} onDismiss={id => {
           void window.ada.dismissInput(id).catch(() => setError('Could not dismiss this input. Try again.'));
         }} />}
         {state?.local.outbox.filter(entry => !state.snapshot.messages.some(message => message.commandId === entry.command.commandId)).map(entry =>

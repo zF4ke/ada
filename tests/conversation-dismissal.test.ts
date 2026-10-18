@@ -2,11 +2,81 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ConversationClient } from '../apps/desktop/src/conversation.ts';
 import { LocalStateStore } from '../apps/desktop/src/local-state.ts';
+import type { Task } from '../packages/protocol/src/work.ts';
+import { conversationTaskAnswers, hasConversationMessages } from '../packages/protocol/src/conversation-visibility.ts';
+
+test('bulk dismissal retains standalone completed and failed answers after every input was dismissed', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada standalone answers '));
+  const inputId = randomUUID(), now = new Date().toISOString();
+  const task = (status: Task['status'], extra: Partial<Task> = {}): Task => ({ id: randomUUID(), parentId: null, sourceCommandId: null,
+    goal: `${status} standalone answer`, status, intent: 'run', model: 'fixture', revision: 1, generation: null, dependencies: [],
+    waitReason: status === 'failed' ? 'The fixture failed.' : null, continuation: { result: { summary: `${status} result` } }, createdAt: now, updatedAt: now, ...extra });
+  const completed = task('completed'), failed = task('failed'), running = task('running'), child = task('completed', { parentId: completed.id }),
+    review = task('completed', { purpose: 'memory-review' }), sourced = task('completed', { sourceCommandId: inputId }), replied = task('completed');
+  completed.continuation = { result: { summary: 'completed result', files: [{ path: 'reports/retained.csv', hash: 'fixture', bytes: 1 }] } };
+  const tasks = [completed, failed, running, child, review, sourced, replied];
+  let events: ServerResponse | undefined;
+  const server = createServer((request, response) => {
+    if (request.url?.startsWith('/v1/events?')) { events = response; response.writeHead(200, { 'Content-Type': 'text/event-stream' }); response.write(': connected\n\n'); return; }
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({ version: 1, sequence: 1, messages: [], tasks, handling: [{ commandId: inputId, revision: 1, status: 'handled', taskIds: [replied.id], consequences: [], taskReplies: [{ taskId: replied.id, ordinal: 0 }] }] }));
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const path = join(directory, 'input.json'), local = new LocalStateStore(path); await local.load();
+  await local.change(state => ({ ...state, dismissed: [inputId], dismissedTasks: [running.id] }));
+  const port = (server.address() as import('node:net').AddressInfo).port;
+  const client = new ConversationClient(local, async () => ({ version: 1, port, token: 'fixture', instanceId: 'fixture', pid: process.pid }));
+  try {
+    client.start();
+    for (let i = 0; client.state().connection !== 'connected'; i++) { assert.ok(i < 500); await new Promise(resolve => setTimeout(resolve, 5)); }
+    const before = structuredClone(client.state().snapshot.tasks);
+    await client.dismissAllInputs();
+    const reopened = new LocalStateStore(path); await reopened.load();
+    assert.deepEqual(reopened.read().dismissedTaskAnswers, [completed.id, failed.id]);
+    assert.deepEqual(reopened.read().dismissed, [inputId]);
+    assert.deepEqual(reopened.read().dismissedTasks, [running.id]);
+    assert.deepEqual(client.state().snapshot.tasks, before, 'Message visibility must not mutate execution, status or task history.');
+    assert.equal(hasConversationMessages(client.state().snapshot, new Set([inputId]), new Set()), true, 'Orphan answers alone enable the toolbar.');
+    assert.equal(hasConversationMessages(client.state().snapshot, new Set([inputId]), new Set([completed.id, failed.id])), false);
+    assert.deepEqual(conversationTaskAnswers(client.state().snapshot).map(task => task.id), [completed.id, failed.id, sourced.id]);
+    await client.restoreTaskAnswer(completed.id);
+    assert.deepEqual(local.read().dismissedTaskAnswers, [failed.id]);
+    await client.dismissTaskAnswer(completed.id); await client.dismissTaskAnswer(completed.id);
+    assert.deepEqual(local.read().dismissedTaskAnswers, [failed.id, completed.id], 'Individual dismissal is idempotent.');
+    await assert.rejects(client.dismissTaskAnswer(sourced.id), /standalone/);
+    await assert.rejects(client.dismissTaskAnswer(running.id), /standalone/);
+    await assert.rejects(client.dismissTaskAnswer(child.id), /standalone/);
+    await assert.rejects(client.restoreTaskAnswer(running.id), /dismissed/);
+    for (const query of ['COMPLETED result', 'RETAINED.csv', 'fixture failed']) {
+      const history = await client.dismissedConversation(undefined, query);
+      assert.deepEqual(history.tasks?.map(task => task.id), [query === 'fixture failed' ? failed.id : completed.id]);
+      assert.equal(hasConversationMessages(history, new Set([inputId]), new Set(local.read().dismissedTaskAnswers), true), true, 'Orphan history rows are not an empty history.');
+    }
+    assert.equal((await client.dismissedConversation(undefined, 'absent')).tasks?.length, 0);
+    assert.equal((await client.dismissedConversation(10)).tasks?.length, 0, 'Standalone answers belong to the first history page only.');
+  } finally {
+    await client.dispose(); events?.end(); server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve())); await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('old local state defaults to visible answers and malformed answer identities leave saved state untouched', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada answer state ')), path = join(directory, 'input.json');
+  try {
+    await writeFile(path, JSON.stringify({ version: 1, draft: 'Keep this draft.', outbox: [] }));
+    const local = new LocalStateStore(path); await local.load(); assert.equal(local.read().dismissedTaskAnswers, undefined);
+    for (const invalid of [false, {}, ['invalid'], [42]]) {
+      await writeFile(path, JSON.stringify({ version: 1, draft: 'Keep this draft.', outbox: [], dismissedTaskAnswers: invalid }));
+      await assert.rejects(new LocalStateStore(path).load(), /task answer view state/);
+      assert.equal(local.read().draft, 'Keep this draft.');
+    }
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
 
 test('bulk dismissal acknowledges only selected findings and captures current inputs before delivery', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada dismissal '));
