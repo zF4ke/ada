@@ -1,6 +1,6 @@
 # System atlas
 
-Ada keeps evidence, conversation and durable work connected. These seventeen diagrams show the current boundaries and feedback loops. Open an HTML preview for a larger view, or use the SVG and PNG directly.
+Ada keeps evidence, conversation and durable work connected. These eighteen diagrams show the current boundaries and feedback loops. Open an HTML preview for a larger view, or use the SVG and PNG directly.
 
 [Browse the visual collection](maps/index.html)  [Component reference](components.md)  [Current validation](../guide/validation.md)
 
@@ -27,6 +27,7 @@ Ada keeps evidence, conversation and durable work connected. These seventeen dia
 | Let Ada remember when | [Preview](maps/html/15-scheduled-work.html) | [SVG](maps/svg/15-scheduled-work.svg)  [PNG](maps/png/15-scheduled-work.png) |
 | Move the server home | [Preview](maps/html/16-home-migration.html) | [SVG](maps/svg/16-home-migration.svg)  [PNG](maps/png/16-home-migration.png) |
 | Learn from what happened | [Preview](maps/html/17-background-learning.html) | [SVG](maps/svg/17-background-learning.svg)  [PNG](maps/png/17-background-learning.png) |
+| How dreaming chooses its next batch | [Preview](maps/html/18-dreaming-selection.html) | [SVG](maps/svg/18-dreaming-selection.svg)  [PNG](maps/png/18-dreaming-selection.png) |
 
 ## How to read the maps
 
@@ -130,9 +131,15 @@ Source: [home-migration.ts](../../apps/server/src/home-migration.ts), [home-avai
 
 ### Learn from what happened
 
-The loop revisits relevant evidence, including older material. Supported connections may be retained; a relationship is never required merely to fill the graph.
+Evidence enters review and can lead to retained changes and an optional material report. Reports do not loop back as new evidence. Periodic rotation can revisit older material; a relationship is never required merely to fill the graph. Note, queue, search, link and feedback icons identify what each stage handles.
 
 Source: [review-jobs.ts](../../apps/server/src/knowledge/review-jobs.ts), [insights.ts](../../apps/server/src/knowledge/insights.ts).
+
+### How dreaming chooses its next batch
+
+Read the pending-evidence decision first. Eligible changed evidence takes priority, with feedback before outcomes before other sources. Only an empty pending selection can use a due older-evidence batch. The queue icon identifies incoming changes; the clock identifies periodic rotation. Both paths use the configured batch limits. The [memory guide](../guide/memory.md#how-notes-get-selected) explains current-revision exclusions, timing, costs and controls.
+
+Source: [review-jobs.ts](../../apps/server/src/knowledge/review-jobs.ts), [review-revisit.ts](../../apps/server/src/knowledge/review-revisit.ts), [review-policy.ts](../../apps/server/src/knowledge/review-policy.ts).
 
 ## Keep the atlas current
 

@@ -21,7 +21,9 @@ Do not turn every subject into the same grid of rounded boxes. Cards identify co
 
 ## Geometry and reading order
 
-The canvas is 960 by 600 pixels with a 40-pixel outer inset. Titles use 32 pixels; node titles use 17 to 20 pixels; explanations use 14 to 16 pixels. PNG exports use twice the display resolution. Process connectors follow orthogonal routes with explicit rounded corners. The evidence graph uses two curved refinement links to distinguish revision from source support. They stop at component boundaries and avoid unrelated labels. Dashed links need a reading-guide explanation.
+The canvas is 960 by 600 pixels with a 40-pixel outer inset. Titles use 32 pixels; node titles use 17 to 20 pixels; explanations use 14 to 16 pixels. PNG exports use twice the display resolution. Connectors follow orthogonal routes with explicit rounded corners. The evidence graph labels refinement links to distinguish revision from source support. They stop at component boundaries and avoid unrelated labels. Dashed links need a reading-guide explanation.
+
+Use small outline icons to identify concrete objects or operations, such as a note, feedback, search, a queue, a clock or linked evidence. Keep the adjacent name and explanation; an icon must not carry the meaning alone. A decision diamond asks a question and labels each outgoing branch. A queue or clock should help explain why work is selected or delayed, not decorate an arbitrary stage.
 
 A diagram has at most nine major nodes and twelve connections. Add a second view when extra detail would obscure the argument. No chart implies a measured quantity through position or area without saying what was measured.
 

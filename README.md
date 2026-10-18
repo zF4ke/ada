@@ -25,6 +25,7 @@ Setup needs no administrator rights and preserves retained data during updates. 
 ## What you can do
 
 - **Talk and save notes.** Keep original messages, search dismissed history and restore useful exchanges.
+- **Connect what you remember.** Dreaming reviews changed evidence and periodically revisits older notes, retaining warranted connections, corrections and uncertainty. [How notes are selected, timing and controls](docs/guide/memory.md#dreaming-revisits-evidence).
 - **Run independent tasks.** Keep talking while work continues, inspect commands and full results, and stop a task from chat.
 - **Bring earlier work along.** Search T3 Code and Codex history, then import the conversations that matter.
 - **Read Discord notes.** Connect read-only access to active DMs, guilds, channels and relationships, then retain selected messages as memories. [Setup and account-policy limits](docs/guide/discord.md).
@@ -41,6 +42,8 @@ Setup needs no administrator rights and preserves retained data during updates. 
 - **Improve Ada.** Evaluate source changes and verify the adopted runtime.
 
 Skills and specialized tools load when needed. Long tasks retain recoverable context instead of appending everything to every call.
+
+[How Ada works](docs/guide/how-ada-works.md) explains saved versus processed messages, dreaming, context selection, server work, model costs and the boundaries of sync and recovery.
 
 <p align="center"><img src="docs/images/task-thread.png" alt="Expanded Ada task thread showing reasoning and tool progress" width="800" /></p>
 

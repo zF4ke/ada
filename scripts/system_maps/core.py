@@ -37,11 +37,37 @@ def evidence(panel):
     f.edge([(284,448),(360,448)])
     f.text(298,218,'supports',14,'muted')
     f.text(298,430,'supports',14,'muted')
-    slug=panel['slug']
-    for path in ('M604 236C644 236 640 312 680 312','M604 448C644 448 640 368 680 368'):
-        f.links.append(f'<path d="{path}" fill="none" stroke="{PALETTE["accent"]}" stroke-width="1.5" marker-end="url(#{slug}-accent-arrow)"/>')
+    f.edge([(604,236),(640,236),(640,312),(680,312)],color='accent')
+    f.edge([(604,448),(652,448),(652,368),(680,368)],color='accent')
     f.text(620,220,'informs',14,'accent')
     f.text(620,470,'corrects',14,'accent')
+    for name,x,y in [('note',244,268),('rule',564,268),('feedback',244,480),('search',564,480),('link',880,380)]:
+        f.icon(name,x,y,24)
+    return f
+
+def dreaming(panel):
+    f = Figure(panel)
+    f.node(0,40,148,208,140,'label')
+    f.node(1,552,152,368,140,'card')
+    f.node(2,552,376,368,144,'paper')
+    f.node(3,40,400,208,72,'pill')
+    for center, top, first, second in [(400,140,'Pending','evidence?'),(400,364,'Revisit','due?')]:
+        f.front.append(f'<path d="M{center} {top}L{center+96} {top+72}L{center} {top+144}L{center-96} {top+72}Z" fill="{PALETTE["paper"]}" stroke="{PALETTE["rule"]}"/>')
+        f.text(center,top+66,first,17,'ink',600,'middle')
+        f.text(center,top+90,second,17,'ink',600,'middle')
+    f.edge([(248,212),(304,212)])
+    f.edge([(496,212),(552,212)],color='accent')
+    f.text(524,192,'Yes',14,'muted',anchor='middle')
+    f.edge([(400,284),(400,364)])
+    f.text(420,330,'No',14,'muted')
+    f.edge([(496,436),(552,436)],color='accent')
+    f.text(524,416,'Yes',14,'muted',anchor='middle')
+    f.edge([(304,436),(248,436)])
+    f.text(276,416,'No',14,'muted',anchor='middle')
+    f.icon('check',40,112)
+    f.icon('queue',876,252)
+    f.icon('clock',876,480)
+    f.text(40,560,'Each batch can retrieve related evidence. Due does not mean the whole store is reviewed.',16,'muted')
     return f
 
 def context(panel):

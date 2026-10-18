@@ -63,7 +63,9 @@ def routes(panel):
 def learning(panel):
     f=Figure(panel)
     positions=[(0,352,132),(1,656,164),(2,656,380),(3,352,408),(4,40,380),(5,40,164)]
-    for index,x,y in positions: f.node(index,x,y,264,120,'label')
+    for index,x,y in positions:
+        f.node(index,x,y,264,120,'label')
+        f.icon(['note','queue','search','link','check','feedback'][index],x-4,y-24,24)
     f.rect(352,272,264,96,'tint','accent',24)
     f.text(484,308,'Retained memory',21,'ink',600,'middle')
     f.text(484,338,'Originals + supported revisions',14,'muted',400,'middle')
@@ -71,8 +73,7 @@ def learning(panel):
     f.edge([(788,284),(788,380)])
     f.edge([(656,456),(640,456),(640,472),(616,472)])
     f.edge([(352,472),(328,472),(328,456),(304,456)])
-    f.edge([(172,380),(172,284)])
-    f.edge([(304,224),(328,224),(328,192),(352,192)])
+    f.edge([(172,380),(172,284)],dashed=True)
     f.edge([(304,432),(328,432),(328,320),(352,320)],dashed=True)
     f.edge([(616,320),(632,320),(632,432),(656,432)],dashed=True,arrow=False)
     return f

@@ -25,13 +25,57 @@ Use corrections in normal conversation. Explain what changed or which conclusion
 
 ## Dreaming revisits evidence
 
-Automatic memory review considers changed sources, imports, feedback and task results. It can also revisit older retained evidence and retrieve related records. It is not limited to the newest note.
+Dreaming is a bounded background memory review. It can connect notes, qualify an interpretation, find a contradiction or make no change. It does not train the model or reread the whole memory store on every cycle.
 
-Reviews yield while owner work can run. **Memory review settings** expose the interval, idle wait, revisit cadence and batch limits; the current cadence shows why a review is queued or waiting. You can request a review directly too.
+### How notes get selected
 
-A useful review may connect records, resolve a contradiction, ask a grounded question or make no change. It should explain the actual notes and findings in readable language. It should not manufacture links merely to fill the graph.
+There are two selection steps. The scheduler chooses the records that start a batch. The model then retrieves related evidence and selects exact revisions to understand that batch.
 
-Review findings appear in chat with a purple **Dreaming** label. Their compact header exposes evidence and dismissal controls on hover or keyboard focus.
+![How dreaming chooses changed evidence before periodic older-evidence batches](../architecture/maps/svg/18-dreaming-selection.svg)
+
+[Open the decision diagram at full size](../architecture/maps/html/18-dreaming-selection.html).
+
+1. **Saved changes enter a durable queue.** New owner notes, edited sources, completed imports, feedback and task outcomes can trigger review. A quiet note needs no conversational reply to qualify. Being unread or dismissed does not exclude it.
+2. **Ada waits for a review opportunity.** Reviews must be enabled, a model route selected, the interval and chat idle wait satisfied, and owner conversation processing or runnable owner tasks out of the way. One unfinished review can hold the queue, including a paused review or one waiting for attention.
+3. **Pending changes come first.** Within the accumulated queue, feedback comes before task outcomes, then notes and imports. Within those priorities, earlier changes come first. This is an arrival-and-reason policy, not a model-generated importance score or an embedding similarity ranking.
+4. **Older evidence gets a turn when the queue clears.** If no eligible pending records remain and the revisit time is due, Ada picks current records never queued for review first, then those least recently queued. Ties use record identity, not message date. This rotation tracks when a record was queued, not proof that its review succeeded.
+5. **The model investigates the chosen batch.** It can search current and older supporting or contrary evidence, inspect originals, and select exact revisions. Related material can therefore enter a review even when it was not one of the starting records. Retained changes must remain connected to the batch's evidence.
+
+The scheduler scans at most twenty new change entries per poll and accumulates pending records before taking the configured batch size. A large backlog drains over multiple polls and batches. Deleted records, obsolete pending revisions and unfinished imports are excluded. Current revisions created by automatic reviews are excluded from periodic revisit selection, and the review's own writes do not become fresh triggers. Repeated interpretation must not become its own new evidence.
+
+For example, a correction to your backup preference is queued as changed evidence. Once owner work yields, its batch can retrieve the original backup note and a much older disk-capacity note. Those older notes did not need to arrive in the same batch. Ada may retain a qualified connection, preserve a contradiction or conclude that nothing needs changing.
+
+### Timing, cost and controls
+
+Open **Memory > Memory review > Review cadence and limits**. The values shown there are your saved settings; an existing installation can differ from the initial defaults below.
+
+| Setting | Initial default | What it controls |
+| --- | --- | --- |
+| Between batches | 120 seconds | Minimum spacing between batch starts, not a completion deadline |
+| After your last message | 30 seconds | Chat inactivity before review can start; it does not mean Windows mouse or keyboard inactivity |
+| Revisit retained evidence | 24 hours | When an older-evidence batch becomes due, after eligible pending changes clear |
+| Records per batch | 8 | Starting records, not a limit on every related record the model may inspect |
+| Model calls per batch | 16 | The call allowance, including retries and context preparation |
+
+The server checks for an opportunity about every five seconds without calling a model just to poll. Review inference uses the selected route and can incur its normal costs or subscription usage. A local route needs the owner's already running server and manually loaded model; the scheduler does not start or load it. Changing review limits does not choose a cheaper model.
+
+Reaching the call allowance preserves progress and marks that batch failed with a limit explanation. **Continue review** grants another allowance; later changed evidence can start another batch without continuing the failed one. **Stop this memory review** ends an active batch. **Pause reviews** suspends automatic review. A paused or waiting active batch can prevent later batches from starting until you continue or stop it.
+
+A daily revisit is not a daily pass over every note. A busy pending queue, active owner work, an unavailable model or an unfinished batch can delay it. New evidence does not expire from the pending queue just because days pass. Revisit timing starts again when that revisit batch is queued; it is not a count of days successfully reviewed.
+
+Closing or ignoring the desktop does not control eligibility. If the server stays running, it can review while the window is closed. If the server is stopped or the PC sleeps, review waits for it to run again. A message still only in a client's unsent outbox has not reached that server for review.
+
+### Read the result and the graph
+
+Reviews can retain interpretations and relationship records with evidence, participants, scope and uncertainty. A relationship needs more than shared words. A plausible explanation can stay proposed; repeated reviews alone do not make it proven. Dreaming has memory tools, not permission to send messages, change external files or carry out an old imported instruction.
+
+The graph shows stored links between records and revisions, including support, challenges, qualifications and relationship participants. A relationship is itself a record you can inspect. Position, distance and the number of edges do not measure confidence or importance. A record's connection view is paged; a small visible neighborhood is not the whole memory store.
+
+Useful findings appear in chat with a purple **Dreaming** label when the model reports a material connection, contradiction or question. Routine processing and speculative filler should stay quiet. Not every review produces a chat card or a new edge. Dismissing a finding hides it on that client and leaves the retained memory and evidence intact.
+
+If something seems missing, inspect the note's processing state and the review list. **Waiting for your conversation and tasks** explains owner priority; **A review needs attention** means an active batch needs continuation or stopping. A saved receipt proves retention, not completed interpretation, review or indexing. You can also ask Ada to review particular notes directly instead of waiting for the automatic rotation.
+
+Implementation references: [batch selection](../../apps/server/src/knowledge/review-jobs.ts), [older-evidence rotation](../../apps/server/src/knowledge/review-revisit.ts), [timing](../../apps/server/src/knowledge/review-policy.ts), [initial defaults](../../apps/server/src/migration-20.sql), [review instructions](../../resources/prompts/memory-review.md) and [stored graph links](../../apps/server/src/knowledge/store.ts). These explain scheduling guarantees; the quality of a connection still depends on the model and the evidence it finds.
 
 ## Import existing material
 

@@ -724,6 +724,20 @@
       "apps/server/src/knowledge/review-jobs.ts",
       "apps/server/src/knowledge/insights.ts"
     ],
-    "caption": "The loop revisits relevant evidence, including older material. Supported connections may be retained; a relationship is never required merely to fill the graph."
+    "caption": "Evidence enters review and can lead to retained changes and an optional material report. Reports do not loop back as new evidence. Periodic rotation can revisit older material; a relationship is never required merely to fill the graph."
+  },
+  {
+    "slug": "18-dreaming-selection",
+    "title": "How dreaming chooses its next batch",
+    "lead": "Pending changes take priority over the periodic rotation of older evidence.",
+    "nodes": [
+      { "title": "Ready to review", "body": "Enabled, model set, owner work idle, timing due; no active batch.", "role": "input" },
+      { "title": "Changed-evidence batch", "body": "Feedback, then task outcomes, then notes and imports in arrival order.", "role": "focal" },
+      { "title": "Older-evidence batch", "body": "Never queued first, then least recently queued. Current revisions only.", "role": "store" },
+      { "title": "Wait", "body": "", "role": "step" }
+    ],
+    "note": "One batch at a time. A daily revisit is not a daily review of every note.",
+    "sources": ["apps/server/src/knowledge/review-jobs.ts", "apps/server/src/knowledge/review-revisit.ts", "apps/server/src/knowledge/review-policy.ts"],
+    "caption": "Once timing and owner-priority conditions allow review, pending eligible evidence gets the next batch. Only an empty pending selection can use a due older-evidence rotation. Both paths use the configured record and model-call limits. Icons identify readiness, queued changes and time-based revisits."
   }
 ]

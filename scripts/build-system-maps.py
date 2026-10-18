@@ -10,7 +10,7 @@ OUT = ROOT / 'docs/architecture/maps'
 LAYOUTS = [core.topology, core.intake, core.evidence, core.context, work.phases,
            work.delegation, work.documents, work.routes, operations.observation,
            operations.recovery, operations.adoption, core.identity, operations.reconnect,
-           operations.sync, operations.schedule, operations.migration, work.learning]
+           operations.sync, operations.schedule, operations.migration, work.learning, core.dreaming]
 
 def build():
     panels = json.loads((ROOT / 'docs/architecture/atlas-content.json').read_text(encoding='utf-8'))

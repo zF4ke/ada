@@ -1,6 +1,6 @@
 # Architecture
 
-Start with the [system atlas](system-map.md) for a visual tour, [components](components.md) for code ownership, and [validation](../guide/validation.md) for what has actually been checked. The [HTML collection](maps/index.html) contains seventeen diagrams with individual SVG and PNG exports.
+Start with the [system atlas](system-map.md) for a visual tour, [components](components.md) for code ownership, and [validation](../guide/validation.md) for what has actually been checked. The [HTML collection](maps/index.html) has individual SVG and PNG exports. The [mechanism guide](../guide/how-ada-works.md) explains the details that affect everyday use.
 
 ## Implemented system
 

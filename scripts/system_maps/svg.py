@@ -12,6 +12,19 @@ class Figure:
     def __init__(self, panel):
         self.panel, self.back, self.links, self.front = panel, [], [], []
 
+    def icon(self, name, x, y, size=24, color='accent'):
+        paths = {
+            'note': '<path d="M14 3H5v18h14V8zM14 3v5h5M8 12h8M8 16h6"/>',
+            'feedback': '<path d="M4 4h16v12H9l-5 4zM8 8h8M8 12h5"/>',
+            'clock': '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
+            'queue': '<path d="M8 5h13M8 12h13M8 19h13M3 4v2M3 11v2M3 18v2"/>',
+            'search': '<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/>',
+            'link': '<path d="m9 15 6-6M9 6l2-2a5 5 0 0 1 7 7l-2 2M8 11l-2 2a5 5 0 0 0 7 7l2-2"/>',
+            'check': '<path d="M4 12l5 5L20 6"/>',
+            'rule': '<path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h4"/>',
+        }
+        self.front.append(f'<svg x="{x}" y="{y}" width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" stroke="{PALETTE[color]}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{paths[name]}</svg>')
+
     def text(self, x, y, value, size=16, color='ink', weight=400, anchor='start', layer=None):
         (layer if layer is not None else self.front).append(f'<text x="{x:g}" y="{y:g}" font-size="{size}" fill="{PALETTE[color]}" font-weight="{weight}" text-anchor="{anchor}">{escape(value)}</text>')
 

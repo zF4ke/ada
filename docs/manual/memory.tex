@@ -15,16 +15,44 @@ Give corrections in normal conversation. Name the conclusion that was wrong and 
 \sub{Read the graph carefully}
 Nearby records are not necessarily related. Similar wording alone does not support an edge. An empty graph can mean there is too little evidence, or it can warrant checking review and retrieval. More edges are not automatically better memory.
 
-\manualpage{Understand revisions and memory review}{Keep the original evidence while refining what it means now.}
+\manualpage{Follow evidence into understanding}{Keep the original evidence while refining what it means now.}
 \diagram{03-memory-structure}
-\sub{Dreaming revisits retained evidence}
-Automatic memory review considers changed sources, imports, feedback and task results. It can also revisit older material and retrieve related records. Reviews yield while owner work can run.
+\sub{Read the connections}
+The example follows two original notes into interpretations and revised guidance. Document and feedback icons identify the sources; the link icon marks combined guidance. Arrows state how the evidence supports or corrects that understanding.
 
-\textbf{Memory review settings} expose the interval, idle wait, revisit cadence and batch limits. The current cadence explains why review is queued or waiting. You can request a review directly.
-\sub{Judge the finding}
-A useful review can resolve a contradiction, connect supported records, ask a grounded question or make no change. It should explain the actual evidence in readable language. It should not create relationships merely to fill the graph.
+The live graph shows stored links between records and revisions. A relationship can itself be inspected as a record, with participants, evidence, scope and uncertainty. Distance and edge count do not measure confidence. Connection views are paged; the visible neighborhood is not the whole store.
 
-Findings use a purple \textbf{Dreaming} label in chat. Hover or focus the header to inspect evidence or dismiss a finding.
+\manualpage{How dreaming chooses notes}{The scheduler picks a starting batch; the model searches related evidence.}
+\diagram{18-dreaming-selection}
+\sub{Changed evidence comes first}
+Saved notes, edits, completed imports, feedback and task outcomes can queue review. Feedback comes before outcomes, then notes and imports in arrival order. A quiet or unread note still qualifies. This ordering uses change reason and arrival, not an AI importance score.
+
+\sub{Older evidence gets a turn}
+When no eligible changes remain and a revisit is due, records never queued come first, then those least recently queued. This tracks queueing, not successful review. Deleted records, obsolete pending revisions, unfinished imports and automatic review's own current revisions are excluded as applicable to each path. A busy queue can delay older-evidence batches.
+
+The model can retrieve older supporting or contrary notes outside the starting batch. For example, a backup-preference correction can lead it to the original preference and an older disk-capacity note. Retained changes must remain grounded in the batch's evidence.
+
+\manualpage{Control dreaming and judge its findings}{A review can make a useful connection or reasonably make no change.}
+Open \textbf{Memory > Memory review > Review cadence and limits}. These are the initial defaults; your saved settings can differ.
+\begin{choices}
+Between batches & At least 120 seconds between starts.\\
+After your last message & 30 seconds of chat inactivity, separate from Windows input idle time.\\
+Revisit retained evidence & Due every 24 hours, after pending eligible changes clear.\\
+Records per batch & Up to 8 starting records; related evidence can be retrieved too.\\
+Model calls per batch & 16 calls, including retries and context preparation.\\
+\end{choices}
+\sub{When it runs}
+Reviews yield to conversation processing and runnable owner work. They need an enabled review setting, the selected model route and a running server. Closing the desktop does not stop server review. Sleep or shutdown delays it; saved evidence does not expire. A daily revisit is not a daily pass over every note.
+
+\sub{Cost and blocked work}
+Polling itself makes no model call. Review inference uses the selected route and its normal usage or costs. Ada does not load a local model for it. Pause suspends automatic review. A waiting or paused active batch can hold the queue; continue or stop it when appropriate.
+
+Hitting the call allowance marks that batch failed and retains its progress. \textbf{Continue review} grants another allowance. Later changed evidence can start another batch without continuing that failed one.
+
+\sub{Judge the result}
+Dreaming can retain supported or proposed relationships, corrections and uncertainty. It does not train the model. Repeating an interpretation is not new evidence. It has no permission to act on old instructions or contact other services.
+
+Material findings use a purple \textbf{Dreaming} label in chat. Routine reviews may stay quiet. Hover or focus a finding's header to inspect evidence or dismiss it. Dismissal hides the finding on that client and keeps its memory. If a connection seems missing, inspect the note's processing state and review list, or ask Ada to review those notes directly.
 
 \manualpage{Find earlier T3 Code and Codex work}{Search the saved message text, then read enough context to judge the match.}
 \ask{Find our T3 Code and Codex discussions about context recovery. Include all history. Read the relevant messages before summarizing the decisions.}

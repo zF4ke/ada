@@ -12,6 +12,7 @@ Prefer one document? Read the [PDF manual](../output/pdf/ada-manual.pdf).
 | Understand notes, replies and chat history | [Conversation](guide/conversation.md) |
 | Start work, follow progress or stop it | [Tasks](guide/work.md) |
 | Understand memory and dreaming | [Memory](guide/memory.md) |
+| Understand the mechanics behind everyday behavior | [How Ada works](guide/how-ada-works.md) |
 | Choose a model or connect an account | [Models and connections](guide/models.md) |
 | Find old threads, files or skills | [Discovery](guide/discovery.md) |
 | Use files, browser tools and computer control | [Capabilities](guide/capabilities.md) |

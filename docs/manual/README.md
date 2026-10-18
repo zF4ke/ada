@@ -1,6 +1,6 @@
 # Ada manual
 
-The dark [PDF handbook](../../output/pdf/ada-manual.pdf) covers ordinary use of Ada. It has a short page for each practical question, three selected system diagrams and the current sample-data client screenshot. Page numbers and clickable contents supply navigation. The full architecture collection stays in [System map](../architecture/system-map.md).
+The dark [PDF handbook](../../output/pdf/ada-manual.pdf) covers ordinary use of Ada. It has a short page for each practical question, selected system diagrams and the current sample-data client screenshot. It explains the mechanisms that affect everyday use, including dreaming selection, context, task continuity and server lifetime. Page numbers and clickable contents supply navigation. The full architecture collection stays in [System map](../architecture/system-map.md).
 
 The maintained Markdown guides supply the current procedures. Update the relevant guide first, then reconcile its handbook section. Keep the manual focused on installation, conversation, tasks, memory, history, artifacts, computer use, schedules, recovery and multiple PCs. Development and release policy stay at the back.
 
@@ -22,6 +22,7 @@ The optional `--render` flag needs PyMuPDF and Pillow in the Python environment.
 | --- | --- |
 | `ada-manual.tex` | Typography, cover, contents and shared layout |
 | `start.tex` | Installation, conversation and models |
+| `mechanics.tex` | Receipts, server lifetime, context, tools, timing and sync |
 | `work.tex` | Task controls, completion and context |
 | `memory.tex` | Evidence, review, external history and imports |
 | `tools.tex` | Files, JavaScript, artifacts, media, skills, connected tools and desktop |

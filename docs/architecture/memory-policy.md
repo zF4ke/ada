@@ -26,6 +26,8 @@ The task reviews bounded changes and keeps valid selection rather than rebuildin
 
 Recorded review can revisit old sources, retrieve related history, repair stale interpretations and propose supported relationships. It can also make no change. A daily revisit is not a guarantee that the whole corpus has been reviewed.
 
+The [memory guide](../guide/memory.md#how-notes-get-selected) gives the current queue priorities, periodic rotation, timing, initial defaults and blocked-batch behavior. Scheduling picks starting records; model retrieval selects related evidence. The [decision map](maps/html/18-dreaming-selection.html) shows when each selection path applies.
+
 No relationship quota or graph-density target drives completion. Repeated review does not increase confidence by itself. Scope, uncertainty, attribution and original evidence survive consolidation and undo.
 
 ## Learning and deletion
