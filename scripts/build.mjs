@@ -35,6 +35,7 @@ await mkdir('dist/desktop/renderer', { recursive: true });
 await writeFile('dist/desktop/desktop.json', JSON.stringify({ protocol: 1, storageProtection: 1, electron: JSON.parse(await readFile('node_modules/electron/package.json', 'utf8')).version, build: identity }));
 await build({ ...common, entryPoints: ['apps/server/src/main.ts', 'apps/server/src/worker.ts'], outdir: 'dist/server', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['apps/server/src/home-worker.ts'], outfile: 'dist/server/home-worker.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await build({ ...common, entryPoints: ['apps/server/src/setup-merge-worker.ts'], outfile: 'dist/server/setup-merge-worker.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['apps/server/src/data-protection-worker.ts'], outfile: 'dist/server/data-protection-worker.cjs', external: ['better-sqlite3'] });
 await build({ ...common, entryPoints: ['apps/server/src/runtime-entry.ts'], outdir: 'dist/server', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['apps/server/src/engine-probe.ts'], outfile: 'dist/server/engine-probe.cjs', external: ['./runtime-entry.cjs', 'better-sqlite3'] });

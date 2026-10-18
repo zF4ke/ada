@@ -23,7 +23,7 @@
     <p id="version" class="version"></p>
     <p id="description" class="description">Set up Ada on this PC. Updates keep your notes, tasks and settings.</p>
     <section id="source-manager" class="source-manager" hidden aria-label="Personal source">
-      <h2>Your Ada source</h2><div class="source-manager-body"><p>Keep local changes in Git or link your own repository. Manage the client and server as one personal release.</p>
+      <h2>Source and updates</h2><div class="source-manager-body"><p id="source-detected" role="status">Looking for your Ada source…</p><p>Ada can change its own code. Choose where to keep those changes so future updates can preserve them. The client and server belong to the same personal release.</p>
       <fieldset id="personal-modes"><legend>Choose how to keep your changes</legend>
         <label><input type="radio" name="personal-mode" value="local" checked><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg><span><strong>Local Git</strong><small>No GitHub account needed.</small></span></label>
         <label><input type="radio" name="personal-mode" value="manual"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18m0-12h8a4 4 0 0 0 4-4V3M3 6l3-3 3 3m6 0 3-3 3 3"/></svg><span><strong>Fork URL</strong><small>Manage your repository manually.</small></span></label>
@@ -38,19 +38,23 @@
       <div class="source-manager-actions"><button id="personal-back" class="secondary">Back</button><button id="personal-save" class="secondary">Save</button></div>
     </section>
     <fieldset id="components" class="setup-components"><legend id="component-heading">Choose what to install</legend><label><input type="checkbox" role="switch" class="ui-switch" id="component-client" checked disabled><svg viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8M12 17v4"/></svg><span><strong>Client</strong><small>Interface for a connected server</small></span></label><label><input type="checkbox" role="switch" class="ui-switch" id="component-server" checked disabled><svg viewBox="0 0 24 24"><path d="M4 3h16v7H4zM4 14h16v7H4zM7 6.5h.01M7 17.5h.01"/></svg><span><strong>Server</strong><small>Stores memory and runs tasks</small></span></label></fieldset>
-    <fieldset id="source-choice" class="source-choice" hidden><legend>Your Ada has local changes</legend>
-      <p>This installer does not include them. Choose which version to use.</p>
+    <section id="source-choice" class="source-choice" hidden aria-label="Review update"><h2>Keep your Ada changes?</h2>
+      <div class="review-body"><p>This PC has a customized Ada release. Choose how to combine it with this update before installing.</p>
       <label><input type="radio" name="source-mode" value="preserve" checked><span><strong>Keep my changes</strong><small>Merge and validate the new release before updating.</small></span></label>
       <label><input type="radio" name="source-mode" value="replace"><span><strong>Use this installer's version</strong><small>Deactivate local changes. Keep their source and previous release for recovery. Your notes, tasks and settings stay.</small></span></label>
-      <div id="merge-help"><p>Ada can prepare a tested merge for your review. Uses your configured model and may incur provider costs. Keeps the running version.</p><button id="merge" class="secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v12a6 6 0 0 0 6 6m6-18v6a6 6 0 0 1-6 6H6M3 6l3-3 3 3m6 0 3-3 3 3"/></svg>Merge with Ada</button><p id="merge-result" role="status" hidden></p></div>
-    </fieldset>
+      <div id="merge-help"><p>Ada can prepare and test a combined release for your review. Uses your configured model and may incur provider costs. Setup can run the merge even without an installed Ada Server.</p><button id="merge" class="secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v12a6 6 0 0 0 6 6m6-18v6a6 6 0 0 1-6 6H6M3 6l3-3 3 3m6 0 3-3 3 3"/></svg>Merge with Ada</button><p id="merge-result" role="status" hidden></p></div>
+      <div id="merge-workspace-actions" hidden><button id="merge-open" class="secondary">Open merge workspace</button><button id="merge-stop" class="secondary">Stop merge</button></div>
+      <p id="merge-error" class="error" role="alert" hidden></p></div>
+      <div class="review-actions"><button id="review-back" class="secondary">Back</button><button id="review-continue" class="primary" disabled>Use installer version</button></div>
+    </section>
+    <p id="review-notice" class="review-notice" hidden>Your Ada has local changes. Review the update before installing.</p>
     <div id="progress" class="progress-area" role="progressbar" aria-label="Installation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
       <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
       <span id="status" class="status">Preparing the update</span>
     </div>
     <p id="error" class="error" role="alert" hidden></p>
     </div>
-    <div class="setup-actions"><button id="personal-open" class="secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18m0-12h8a4 4 0 0 0 4-4V3M3 6l3-3 3 3m6 0 3-3 3 3"/></svg>Personal source</button><button id="action" class="primary" disabled>Install Ada</button></div>
+    <div class="setup-actions"><button id="personal-open" class="secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18m0-12h8a4 4 0 0 0 4-4V3M3 6l3-3 3 3m6 0 3-3 3 3"/></svg>Source and updates</button><button id="action" class="primary" disabled>Install Ada</button></div>
   </main>
   <script src="./renderer.js"></script>
 </body>

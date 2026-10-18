@@ -1,0 +1,67 @@
+import { _electron as electron } from 'playwright';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createHash, randomUUID } from 'node:crypto';
+
+const root = await mkdtemp(join(tmpdir(), 'Ada setup review '));
+const source = resolve(process.env.ADA_PACKAGE_DIR ?? 'release/Ada');
+const output = resolve('artifacts/setup-review');
+await mkdir(output, { recursive: true });
+const data = join(root, 'owner');
+const id = randomUUID(), releaseRoot = join(data, 'runtime-releases', id);
+const runtime = JSON.parse(await readFile(join(source, 'resources/server/runtime.json'), 'utf8'));
+const entry = 'exports.startServer = () => {};';
+const hash = value => createHash('sha256').update(value).digest('hex');
+await mkdir(releaseRoot, { recursive: true });
+await writeFile(join(data, 'owner-note.txt'), 'preserve me');
+await writeFile(join(releaseRoot, 'runtime-entry.cjs'), entry);
+const manifest = JSON.stringify({ version: 1, id, proposalId: randomUUID(), evaluationId: randomUUID(), createdAt: new Date().toISOString(), sourceCommit: 'a'.repeat(40), sourceHash: 'fixture', metadata: { protocol: 1, schema: runtime.schema, storageProtection: 1, build: runtime.build }, files: [{ path: 'runtime-entry.cjs', bytes: Buffer.byteLength(entry), hash: hash(entry) }] });
+await writeFile(join(releaseRoot, 'release.json'), manifest);
+await writeFile(join(data, 'runtime-releases/active.json'), JSON.stringify({ version: 1, current: { id, hash: hash(manifest) }, previous: null, provisional: true, checkpointId: randomUUID(), adoptedAt: new Date().toISOString() }));
+const env = { ...process.env, ADA_SETUP_TEST: '1', ADA_SETUP_DATA_DIR: data, ADA_DATA_DIR: data };
+delete env.ELECTRON_RUN_AS_NODE; delete env.OPENROUTER_API_KEY; delete env.OPENCODE_API_KEY;
+const app = await electron.launch({ executablePath: join(source, 'Ada.exe'), args: ['--ada-setup'], env });
+try {
+  const page = await app.firstWindow();
+  await page.waitForFunction(() => !document.querySelector('#component-client').disabled);
+  assert.equal(await page.locator('#source-choice').isHidden(), true, 'Source conflicts belong to a separate review window');
+  const buttons = await page.locator('.setup-actions>button').evaluateAll(elements => elements.map(element => ({ width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height })));
+  assert.deepEqual(buttons[0], buttons[1], 'The main actions have matching dimensions');
+  await page.locator('#action').click();
+  const review = await app.waitForEvent('window');
+  await review.locator('#source-choice').waitFor();
+  assert.equal(await review.locator('#review-continue').isDisabled(), true);
+  for (const [width, height] of [[560, 500], [680, 690]]) {
+    await app.evaluate(({ BrowserWindow }, size) => { const view = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('panel=review')); view.setSize(size.width, size.height); }, { width, height });
+    const bounds = await review.locator('#review-continue').boundingBox();
+    assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= height, 'Review actions remain visible');
+    await review.screenshot({ path: join(output, `review-${width}.png`) });
+  }
+  await review.locator('#merge').click();
+  await review.locator('#merge-result').waitFor({ timeout: 90000 });
+  assert.match(await review.locator('#merge-result').textContent(), /Connect a model/, 'A PC without Ada Server gets an owned merge workspace and model setup');
+  assert.equal(await review.locator('#merge-error').isHidden(), true, await review.locator('#merge-error').textContent());
+  await review.screenshot({ path: join(output, 'no-server-model-setup.png') });
+  await review.locator('#merge-stop').click();
+  await review.locator('input[value=replace]').check();
+  await review.locator('#review-continue').click();
+  await page.waitForFunction(() => document.querySelector('#action').textContent === 'Install Ada');
+  await page.locator('#personal-open').click();
+  const settings = await app.waitForEvent('window');
+  await settings.waitForFunction(() => !document.querySelector('#personal-save').disabled);
+  assert.match(await settings.locator('#source-detected').textContent(), /No editable source found|Ada source found/);
+  await settings.locator('input[value=manual]').check();
+  await settings.locator('#personal-url').fill('https://secret@github.com/fixture/ada');
+  await settings.locator('#personal-save').click();
+  await settings.locator('#personal-error').waitFor();
+  assert.equal(await settings.locator('#personal-url').inputValue(), 'https://secret@github.com/fixture/ada');
+  assert.doesNotMatch(await settings.locator('#personal-error').textContent(), /Error invoking remote method/);
+  await settings.screenshot({ path: join(output, 'source-error-draft.png') });
+  await settings.locator('#personal-back').click();
+  assert.equal(await readFile(join(data, 'owner-note.txt'), 'utf8'), 'preserve me');
+  assert.equal(await readFile(join(releaseRoot, 'release.json'), 'utf8'), manifest);
+  await writeFile(join(output, 'result.json'), JSON.stringify({ separateReview: true, matchedButtons: true, noServer: true, modelSetup: true, draftPreserved: true, priorSourcePreserved: true }, null, 2));
+  console.log('Setup review, missing-server merge workspace, source onboarding and error drafts passed.');
+} finally { await app.close(); await rm(root, { recursive: true, force: true }); }

@@ -18,7 +18,7 @@ Quitting the desktop, stopping the server and stopping a task are different acti
 
 If Ada has adopted changes that the installer does not include, Setup offers two choices. **Keep my changes** leaves the installation alone so you can merge and validate the new release first. Ask Ada to combine the incoming source with its current source, evaluate the result and build an installer. A merge needs working code and passing checks before adoption.
 
-Under that choice, **Merge with Ada** retains the installer's verified source and sends a merge request to the running local server. Follow the task and review the combined candidate before activation. See [Personal source](personal-source.md) for local Git, manual fork URL and GitHub CLI setup.
+In the separate update review window, **Merge with Ada** retains the installer's verified source and runs a merge workspace using Setup's runtime. It works even when Ada Server is not installed. Setup shows progress and offers model setup when needed. Follow the task and review the combined candidate before activation. See [Personal source](personal-source.md) for local Git, manual fork URL and GitHub CLI setup.
 
 **Use this installer's version** deactivates those local changes and installs the downloaded build. Notes, tasks, settings, managed source and retained releases remain on disk. The previous selected release stays available in Recovery. Restoration still checks data compatibility; retaining old code does not make it compatible with a newer database schema. Restoring a runtime is separate from restoring a database checkpoint.
 

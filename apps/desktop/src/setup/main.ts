@@ -7,7 +7,8 @@ import { installAda } from './install.ts';
 import { startBackupCleanup } from './backup-cleanup.ts';
 import { readInstallation, type Components } from '../installation.ts';
 import { inspectSourceUpdate, type SourceUpdateReview } from './source-preservation.ts';
-import { prepareMerge, sendMergeRequest } from './merge.ts';
+import { prepareMerge } from './merge.ts';
+import { SetupMergeRunner } from './merge-runner.ts';
 import { PersonalSource } from '../../../server/src/self-change/personal-source.ts';
 
 const run = promisify(execFile);
@@ -37,10 +38,44 @@ export async function openSetup() {
   let target = '';
   let components: Components = { client: true, server: true };
   let sourceReview: SourceUpdateReview | undefined;
+  let detail: BrowserWindow | undefined;
+  let reviewChoice: ((mode: 'replace' | null) => void) | undefined;
+  const openDetail = async (panel: 'source' | 'review') => {
+    if (detail && !detail.isDestroyed()) { detail.focus(); return; }
+    detail = new BrowserWindow({ parent: view, modal: true, width: 680, height: 690, minWidth: 560, minHeight: 500,
+      frame: false, resizable: true, show: false, backgroundColor: '#08090a',
+      webPreferences: { preload: join(__dirname, 'setup-preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+    detail.setMenu(null);
+    detail.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    detail.webContents.on('will-navigate', event => event.preventDefault());
+    detail.on('closed', () => { detail = undefined; reviewChoice?.(null); reviewChoice = undefined; });
+    await detail.loadFile(join(__dirname, 'setup', 'index.html'), { query: { version, panel } });
+    if (process.env.ADA_SETUP_TEST !== '1') detail.show();
+  };
+  ipcMain.handle('setup:source-open', () => { if (!working) return openDetail('source'); });
+  ipcMain.handle('setup:review-open', async () => {
+    if (working || installed || !sourceReview || sourceReview.integrated || detail) return null;
+    const result = new Promise<'replace' | null>(resolve => { reviewChoice = resolve; });
+    await openDetail('review');
+    return result;
+  });
+  ipcMain.handle('setup:review-choice', (event, mode) => {
+    if (event.sender !== detail?.webContents || working || mode !== 'replace') return;
+    reviewChoice?.('replace'); reviewChoice = undefined; detail?.close();
+  });
   const personalSource = new PersonalSource(data);
-  ipcMain.handle('setup:personal-source', (_event, input) => {
-    if (working || installed) throw new Error('Finish the current setup operation first.');
-    return input === undefined ? personalSource.state() : personalSource.command(input);
+  const mergeRunner = new SetupMergeRunner(source, data);
+  ipcMain.handle('setup:merge-status', async () => {
+    try { return { ok: true, ...await mergeRunner.status() }; }
+    catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'The merge status is unavailable.' }; }
+  });
+  ipcMain.handle('setup:merge-open', () => mergeRunner.open());
+  ipcMain.handle('setup:merge-stop', () => mergeRunner.stop());
+  ipcMain.handle('setup:personal-source', async (_event, input) => {
+    try {
+      if (input !== undefined && working) return { ok: false, error: 'Setup is installing Ada. Your source settings can be saved when it finishes.' };
+      return { ok: true, value: await (input === undefined ? personalSource.state() : personalSource.command(input)) };
+    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'Source settings could not be read.' }; }
   });
   ipcMain.handle('setup:create-fork-page', () => shell.openExternal('https://github.com/zF4ke/ada/fork'));
   ipcMain.handle('setup:components', async () => {
@@ -50,18 +85,19 @@ export async function openSetup() {
     return { installed: present, components: present ? installation.components : { client: true, server: true }, sourceReview };
   });
   view.on('close', event => { if (working) event.preventDefault(); });
-  ipcMain.handle('setup:minimize', () => view.minimize());
+  ipcMain.handle('setup:minimize', event => BrowserWindow.fromWebContents(event.sender)?.minimize());
   ipcMain.handle('setup:merge', async () => {
     if (working || installed || !sourceReview) return { ok: false, error: 'Review the update choices before requesting a merge.' };
     working = true;
     try {
       const staged = await prepareMerge(source, data, sourceReview);
-      const result = await sendMergeRequest(data, staged.command);
+      await mergeRunner.start(join(staged.path, 'merge-home'));
+      const result = await mergeRunner.merge(staged.command);
       return { ok: true, ...result };
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'The merge could not be prepared.' }; }
     finally { working = false; }
   });
-  ipcMain.handle('setup:close', () => { if (!working) app.quit(); });
+  ipcMain.handle('setup:close', event => { if (event.sender === detail?.webContents) detail.close(); else if (!working) app.quit(); });
   ipcMain.handle('setup:open', () => {
     if (!installed) return;
     view.hide();
@@ -74,6 +110,7 @@ export async function openSetup() {
     if (!sourceReview || !['preserve', 'replace'].includes(mode)) return { ok: false, error: 'Review the update choices before installing.' };
     working = true;
     try {
+      await mergeRunner.stop();
       const result = await installAda(source, data, (percent, label) => view.webContents.send('setup:progress', { percent, label }), updates,
         mode === 'replace' ? { mode, reviewed: sourceReview } : { mode });
       target = result.target;
@@ -115,5 +152,6 @@ export async function openSetup() {
   await view.loadFile(join(__dirname, 'setup', 'index.html'), { query: { version } });
   if (process.env.ADA_SETUP_TEST !== '1') view.show();
   app.on('window-all-closed', () => app.quit());
+  app.once('before-quit', () => mergeRunner.close());
   app.once('will-quit', () => { void rm(setupData, { recursive: true, force: true }).catch(() => {}); });
 }

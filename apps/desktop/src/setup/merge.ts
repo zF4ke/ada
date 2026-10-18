@@ -24,7 +24,7 @@ export async function prepareMerge(source: string, data: string, reviewed: Sourc
     if (await readFile(join(temporary, 'source.json'), 'utf8') !== text) throw new Error('The incoming source manifest changed while copying.');
     await verifiedSource(join(temporary, 'checkout'), text, reviewed.buildCommit, new AbortController().signal);
     const makeCommand = (commandId: string): InputCommand => ({ version: 1, commandId, conversationId: 'main', content:
-      `${mergeInstructions}\n\nSource facts:\n${JSON.stringify({ incomingSource: join(destination, 'checkout'), incomingCommit: reviewed.buildCommit, adopted: reviewed.releases })}` });
+      `${mergeInstructions}\n\nSource facts:\n${JSON.stringify({ incomingSource: join(destination, 'checkout'), incomingCommit: reviewed.buildCommit, previousHome: data, adopted: reviewed.releases })}` });
     const command = makeCommand(randomUUID());
     await writeFile(join(temporary, 'request.json'), JSON.stringify({ version: 1, reviewed, command }));
     try { await rename(temporary, destination); }

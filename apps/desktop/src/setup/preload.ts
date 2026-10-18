@@ -2,7 +2,13 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 contextBridge.exposeInMainWorld('adaSetup', {
   components: () => ipcRenderer.invoke('setup:components'),
+  sourceOpen: () => ipcRenderer.invoke('setup:source-open'),
+  reviewOpen: () => ipcRenderer.invoke('setup:review-open'),
+  reviewChoice: (mode: 'replace') => ipcRenderer.invoke('setup:review-choice', mode),
   merge: () => ipcRenderer.invoke('setup:merge'),
+  mergeStatus: () => ipcRenderer.invoke('setup:merge-status'),
+  mergeOpen: () => ipcRenderer.invoke('setup:merge-open'),
+  mergeStop: () => ipcRenderer.invoke('setup:merge-stop'),
   personalSource: (input?: import('../../../../packages/protocol/src/personal-source.ts').PersonalSourceCommand) => ipcRenderer.invoke('setup:personal-source', input),
   createForkPage: () => ipcRenderer.invoke('setup:create-fork-page'),
   install: (components: { client: boolean; server: boolean }, mode: 'preserve' | 'replace') => ipcRenderer.invoke('setup:install', components, mode),

@@ -96,3 +96,30 @@ button:focus-visible{outline:2px solid #e7fff3;outline-offset:3px}
 .source-manager-actions{display:flex;justify-content:flex-end;gap:12px;margin:20px 0 4px}
 @media(max-height:560px){.mark-wrap{width:64px;height:64px;margin-bottom:12px}.setup-content:has(.error:not([hidden])) .mark-wrap{width:40px;height:40px}h1{font-size:30px}.description{font-size:14px;line-height:1.5;min-height:42px;margin:12px 0 16px}.setup-components label{padding:10px 12px}.setup-components legend{margin-bottom:8px}.progress-area{min-height:30px;margin-top:12px}}
 @media(max-height:500px){.mark-wrap{width:48px;height:48px}.setup-content:has(.error:not([hidden])) .mark-wrap{display:none}h1{font-size:28px}.description{margin-top:8px;margin-bottom:10px}.progress-area{margin-top:8px}}
+/* Setup keeps long forms inside their own body, with a visible themed scrollbar. */
+:root{scrollbar-color:#b6e0da70 #ffffff06;scrollbar-width:thin}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:#ffffff06;border-radius:8px}
+::-webkit-scrollbar-thumb{background:#b6e0da70;border:2px solid #101817;border-radius:8px}
+::-webkit-scrollbar-thumb:hover{background:#b6e0daaa}
+::-webkit-scrollbar-button{display:none}
+.setup-actions{width:420px;max-width:100%;display:grid;grid-template-columns:1fr 1fr}
+.setup-actions>button,.review-actions>button,.source-manager-actions>button{height:44px;min-height:44px;min-width:0;font-size:13px}
+.review-notice{font-size:13px;line-height:1.5;color:#b6e0da;margin:20px 0 0;text-align:left}
+body[data-panel=review] main,body[data-panel=source] main{justify-content:flex-start;text-align:left;padding:20px 32px 28px}
+body[data-panel=review] .setup-content,body[data-panel=source] .setup-content{width:100%;flex:1;overflow:hidden;padding:0;align-items:stretch}
+body[data-panel=review] .setup-content>:not(#source-choice),body[data-panel=source] .setup-content>:not(#source-manager),body[data-panel=review] .setup-actions,body[data-panel=source] .setup-actions{display:none}
+.source-choice{display:flex;flex-direction:column;min-height:0;max-height:100%;flex:1;margin:0}
+.source-choice h2{font-size:24px;font-weight:600;letter-spacing:-.02em;margin:0 0 16px;flex:none}
+.review-body{overflow:auto;min-height:0;flex:1;padding-right:12px;scrollbar-gutter:stable}
+.review-actions{display:grid;grid-template-columns:1fr 1fr;gap:12px;flex:none;margin-top:24px}
+.source-manager-body{scrollbar-gutter:stable;padding-right:12px}
+.source-manager-actions{display:grid;grid-template-columns:1fr 1fr;margin-bottom:0}
+#source-detected{color:#b6e0da;overflow-wrap:anywhere}
+.source-choice[aria-busy=true] input,.source-choice[aria-busy=true] button{pointer-events:none}
+.setup-content:has(#source-choice:not([hidden])){overflow:hidden;flex:1;align-items:stretch;padding:0}
+.setup-content>#source-choice{flex:1;min-height:0}
+#merge-workspace-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
+#merge-workspace-actions[hidden]{display:none}
+.setup-components strong{font-size:13px}.setup-components small{font-size:12px;line-height:1.4}
+.setup-components legend{font-size:12px}

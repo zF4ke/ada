@@ -85,7 +85,7 @@ Encrypted sync keeps a separate local key on each server. Update both PCs before
 
 ## Build or contribute
 
-Keep your customizations in local Git, link a fork URL, or use your GitHub CLI sign-in through **Personal source** in Setup and **Settings > General > Manage source and updates**. Ada can prepare a tested merge for human review. Setup also offers an explicit replacement choice when an installer lacks your local changes, retaining the previous release and source. [Personal source and updates](docs/guide/personal-source.md).
+Keep your customizations in local Git, link a fork URL, or use your GitHub CLI sign-in through **Source and updates** in Setup and **Settings > General > Manage source and updates**. Setup detects existing source and opens update conflicts in a separate review window. Ada can prepare a tested merge there even without an installed server. You can also choose the installer's version while retaining the previous release and source. [Personal source and updates](docs/guide/personal-source.md).
 
 Start with [Development](docs/guide/development.md), [AGENTS.md](AGENTS.md) and the [versioning rules](docs/versioning.md). Use [Issues](https://github.com/zF4ke/ada/issues) for defects and work specifications.
 

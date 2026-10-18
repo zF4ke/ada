@@ -1,6 +1,6 @@
 # Keep your own Ada source
 
-Open **Personal source** in Setup, or **Settings > General > Manage source and updates**. Choose one source mode:
+Open **Source and updates** in Setup, or **Settings > General > Manage source and updates**. Setup detects an existing editable checkout and fills its path. If none exists, it explains how managed source works. Choose one source mode:
 
 | Mode | What Ada keeps |
 | --- | --- |
@@ -18,7 +18,9 @@ Linking a URL saves a source preference. It does not verify repository ownership
 
 Choose **Prepare update with Ada**. This sends an owner request through the normal conversation, using the configured model. Provider costs can apply. Follow its task, inspect conflict decisions and checks, and review the resulting candidate before activation or publication.
 
-If Setup finds adopted changes absent from the incoming installer, **Keep my changes > Merge with Ada** retains the installer's verified source outside the temporary setup directory and submits an idempotent merge request to the local server. Start Ada Server on that PC first. Setup does not wait for inference or replace the running version. A received request is not a completed merge. Failed or interrupted requests can be retried with the same identity.
+If Setup finds adopted changes absent from the incoming installer, **Review update** opens a separate window before installation. **Keep my changes > Merge with Ada** retains the verified incoming source and starts a separate merge workspace. An installed or running Ada Server is not required. Saved model preferences and Windows-protected provider credentials are copied into that workspace, without copying notes or chat history. If no model is connected, choose **Open merge workspace**, configure a model there, then retry the merge. Local models still need to be loaded manually by their owner.
+
+The review window shows task progress. Open the merge workspace for questions, conflict decisions, tests and the resulting installer. A received request is not a completed merge. Review the combined candidate before using its installer. **Stop merge** and closing Setup stop its owned processes while retaining source and work history for retry. Source settings remain available after installation. Setup never activates a model's candidate automatically.
 
 Source bundles can have shallow Git history. Ada must establish the actual common ancestry before merging, then test the combined source and build both components from its qualified commit. A clean merge alone does not establish working behavior. The [replacement choice](recovery.md#update-a-customized-ada) remains available independently of models and GitHub.
 

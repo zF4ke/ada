@@ -54,6 +54,8 @@ Actionable repair feedback for inactive task-coordination links is a **0.11.9** 
 
 Personal source management, reviewed installer replacement and qualified native background workspaces are **0.12.0**, new update and interaction workflows. Replacement retains the previous release and adopted source for recovery. Merge requests prepare source for human review. The native workspace supports a bounded set of isolated applications and operations; it does not supply universal independent input.
 
+**0.12.1** fixes Setup's source workflow with a separate update review window, detected-checkout onboarding, themed scrollbars, matching action buttons and a Setup-owned merge workspace that does not require an installed server.
+
 1. Choose the version from the final scope. Update `package.json` and the lockfile together.
 2. Complete the relevant tests and rendered checks. Record concrete limits.
 3. Commit the source before packaging. The package records its commit and source hash.
