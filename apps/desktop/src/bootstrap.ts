@@ -8,9 +8,10 @@ import { startBackupCleanup } from './setup/backup-cleanup.ts';
 import { readInstallationSync } from './installation.ts';
 import { desktopRole } from './launch-role.ts';
 import { startBackgroundServer } from './start-server.ts';
-import { protectDataDirectory } from '../../server/src/security/data-directory.ts';
+import { protectDataDirectory, validateDataDirectory } from '../../server/src/security/data-directory.ts';
 import { finishDataProtection } from './data-security.ts';
 import { requireStorageProtectionFile } from '../../../packages/security/src/capability.ts';
+import { openStartupProgress } from './startup-progress.ts';
 
 const isSetup = process.argv.includes('--ada-setup');
 const directory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
@@ -22,45 +23,53 @@ if (!isSetup) app.setPath('userData', join(directory, isServerStart ? 'server-st
 const ownsInstance = isSetup || app.requestSingleInstanceLock();
 
 async function boot() {
-  await protectDataDirectory(directory);
-  await requireStorageProtectionFile(directory, join(__dirname, 'desktop.json'));
-  await finishDataProtection(directory, isManager);
-  const engine = new DesktopEngine(directory, role), target = await engine.target();
-  if (target) {
-    try { await engine.redirect(target); return; }
-    catch (error) { console.error(error instanceof Error ? error.message : 'The desktop engine could not restart.'); }
-  }
-  const runtime = new DesktopRuntime(directory, process.versions.electron!, role);
-  const require = createRequire(__filename);
-  let selected: Awaited<ReturnType<DesktopRuntime['begin']>> = null;
-  try { selected = await runtime.begin(); }
-  catch (error) { console.error(error instanceof Error ? error.message : 'Desktop update could not be verified.'); }
+  await validateDataDirectory(directory);
+  const startup = await openStartupProgress();
   try {
-    const installedEntry = role === 'client' ? join(__dirname, 'desktop-entry.cjs') : app.isPackaged ? join(process.resourcesPath, 'manager', 'manager-entry.cjs') : join(__dirname, 'manager-entry.cjs');
-    const entry = require(selected?.entry ?? installedEntry) as { desktopReady: Promise<void>; restartDesktop(): Promise<void> };
-    await entry.desktopReady; await runtime.ready(); await runtime.report(selected?.reference ?? null);
-    await engine.ready();
-    if (isServerStart) { app.quit(); return; }
-    let checking = false;
-    const timer = setInterval(async () => {
-      if (checking) return; checking = true;
-      try {
-        const target = await engine.target();
-        if (target) { await engine.redirect(target); return; }
-        await engine.report();
-        const next = await runtime.selected();
-        if (!sameRelease(next?.reference ?? null, selected?.reference ?? null)) await entry.restartDesktop();
-      } catch (error) { await runtime.report(selected?.reference ?? null, error instanceof Error ? error.message : 'Desktop update failed.'); }
-      finally { checking = false; }
-    }, 3000);
-    timer.unref(); app.once('before-quit', () => clearInterval(timer));
-  } catch (error) {
-    if (selected) {
-      await runtime.failed(selected.reference); await runtime.ready();
-      await runtime.report(null, error instanceof Error ? error.message : 'Desktop update could not start.');
-      app.relaunch(); app.exit(1);
-    } else { dialog.showErrorBox('Ada could not open', error instanceof Error ? error.message : 'Startup failed.'); app.quit(); }
-  }
+    await protectDataDirectory(directory, value => startup.protection(value), startup.signal);
+    startup.phase('Checking data protection');
+    await requireStorageProtectionFile(directory, join(__dirname, 'desktop.json'));
+    await finishDataProtection(directory, isManager, () => startup.hide());
+    startup.phase('Checking the installed Ada runtime');
+    const engine = new DesktopEngine(directory, role), target = await engine.target();
+    if (target) {
+      try { await engine.redirect(target); return; }
+      catch (error) { console.error(error instanceof Error ? error.message : 'The desktop engine could not restart.'); }
+    }
+    const runtime = new DesktopRuntime(directory, process.versions.electron!, role);
+    const require = createRequire(__filename);
+    let selected: Awaited<ReturnType<DesktopRuntime['begin']>> = null;
+    try { selected = await runtime.begin(); }
+    catch (error) { console.error(error instanceof Error ? error.message : 'Desktop update could not be verified.'); }
+    try {
+      const installedEntry = role === 'client' ? join(__dirname, 'desktop-entry.cjs') : app.isPackaged ? join(process.resourcesPath, 'manager', 'manager-entry.cjs') : join(__dirname, 'manager-entry.cjs');
+      const entry = require(selected?.entry ?? installedEntry) as { desktopReady: Promise<void>; restartDesktop(): Promise<void> };
+      await entry.desktopReady; startup.close(); await runtime.ready(); await runtime.report(selected?.reference ?? null);
+      await engine.ready();
+      if (isServerStart) { app.quit(); return; }
+      let checking = false;
+      const timer = setInterval(async () => {
+        if (checking) return; checking = true;
+        try {
+          const target = await engine.target();
+          if (target) { await engine.redirect(target); return; }
+          await engine.report();
+          const next = await runtime.selected();
+          if (!sameRelease(next?.reference ?? null, selected?.reference ?? null)) await entry.restartDesktop();
+        } catch (error) { await runtime.report(selected?.reference ?? null, error instanceof Error ? error.message : 'Desktop update failed.'); }
+        finally { checking = false; }
+      }, 3000);
+      timer.unref(); app.once('before-quit', () => clearInterval(timer));
+    } catch (error) {
+      if (startup.signal.aborted) return;
+      if (selected) {
+        await runtime.failed(selected.reference); await runtime.ready();
+        await runtime.report(null, error instanceof Error ? error.message : 'Desktop update could not start.');
+        app.relaunch(); app.exit(1);
+      } else { dialog.showErrorBox('Ada could not open', error instanceof Error ? error.message : 'Startup failed.'); app.quit(); }
+    }
+  } catch (error) { if (!startup.signal.aborted) throw error; }
+  finally { startup.close(); }
 }
 if (isSetup) void import('./setup/main.ts').then(({ openSetup }) => openSetup());
 else if (ownsInstance) {

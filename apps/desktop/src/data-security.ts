@@ -61,7 +61,7 @@ export function registerDataSecurity(view: BrowserWindow, directory: string, gua
 }
 
 /** Startup runs before the desktop can open or write its saved draft. */
-export async function finishDataProtection(directory: string, recoveryUI: boolean) {
+export async function finishDataProtection(directory: string, recoveryUI: boolean, beforeEncryption?: () => void) {
   const state = await dataSecurityState(directory);
   if (state.phase === 'needs-recovery') {
     if (recoveryUI) return;
@@ -76,7 +76,7 @@ export async function finishDataProtection(directory: string, recoveryUI: boolea
     try { await new Promise<void>((accept, reject) => { lock.once('error', reject); lock.listen(name, accept); }); break; }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE' || Date.now() >= until) throw new Error('Close the other Ada server before encrypting. Existing data was preserved.'); await delay(100); }
   }
-  try { await encryptWithProgress(directory); }
+  try { beforeEncryption?.(); await encryptWithProgress(directory); }
   finally { await new Promise<void>((accept, reject) => lock.close(error => error ? reject(error) : accept())); }
 }
 

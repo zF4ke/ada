@@ -54,6 +54,16 @@ Ask Ada to inspect its environment and the failed operation. Its retained data n
 
 Do not remove managed source, workspaces or releases while work is using them. [Development](development.md) explains the code and setup paths. To replace a PC, use [Move a server](moving-server.md).
 
+## Startup delays
+
+The opening window shows whether Ada is checking permissions, repairing them or waiting for another Ada process. It shows elapsed time without guessing a completion percentage. Permission repair is separate from content encryption and model startup.
+
+For a server startup failure, inspect `server-startup.json` in its data folder. `protecting-data` identifies the permission phase. The `protection` field includes the last helper stage, cumulative helper time, total elapsed helper time and completed stage durations in milliseconds. Waiting, path validation, ACL checking, repair and verification have separate timings. A slow repair measurement alone does not identify the Windows operation inside that repair.
+
+Permission provisioning has its own five-minute bound. Other startup work retains its ordinary inactivity and recovery limits. A server that finishes after its launcher times out can record its own ready outcome. A later client also reconciles authenticated health when the connection's launch identity and server PID match that retained attempt. A healthy connection to another server does not clear the failure.
+
+Keep the data folder and its permissions intact. A startup timeout does not authorize deleting retained data or granting broader access.
+
 ## Disk use
 
 Workspaces contain isolated candidate source, dependencies and build output. Ada checks for obsolete candidates every two minutes. Completed candidates normally become eligible after two minutes, or after thirty seconds when less than 16 GiB is free. It also cleans older superseded candidates while retaining the newest one for an unfinished task. A worker can clean its own older candidates between steps, before its next model call, so continuous work does not postpone cleanup until completion. Its exact task claim must still be current, and every task operation must have released its resources. Other active workers, unfinished evaluations and runtime rollback references still prevent removal. Uncommitted source stays intact; recognized generated dependency and build folders can be cleaned separately when unused.

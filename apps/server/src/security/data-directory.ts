@@ -1,36 +1,25 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-const script = `
-$ErrorActionPreference = 'Stop'
-[Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
-$path = [Console]::In.ReadToEnd() | ConvertFrom-Json
-if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { throw 'Data directory cannot be a link.' }
-$acl = [IO.Directory]::GetAccessControl($path)
-$user = [Security.Principal.WindowsIdentity]::GetCurrent().User
-$expected = @($user.Value, 'S-1-5-18', 'S-1-5-32-544')
-$rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
-$valid = $acl.AreAccessRulesProtected -and $rules.Count -eq 3
-foreach ($rule in $rules) {
-  if ($rule.IdentityReference.Value -notin $expected -or $rule.IsInherited -or $rule.AccessControlType -ne 'Allow' -or $rule.FileSystemRights -ne [Security.AccessControl.FileSystemRights]::FullControl -or $rule.InheritanceFlags -ne [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit' -or $rule.PropagationFlags -ne [Security.AccessControl.PropagationFlags]::None) { $valid = $false }
-}
-if ($valid -and @($rules | ForEach-Object { $_.IdentityReference.Value } | Select-Object -Unique).Count -eq 3) { exit 0 }
-$acl.SetAccessRuleProtection($true, $false)
-foreach ($rule in @($acl.Access)) { [void]$acl.RemoveAccessRuleSpecific($rule) }
-$inherit = [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit'
-$propagate = [Security.AccessControl.PropagationFlags]::None
-$allow = [Security.AccessControl.AccessControlType]::Allow
-$user = [Security.Principal.WindowsIdentity]::GetCurrent().User
-foreach ($sid in @($user, [Security.Principal.SecurityIdentifier]::new('S-1-5-18'), [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))) {
-  $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, [Security.AccessControl.FileSystemRights]::FullControl, $inherit, $propagate, $allow))
-}
-[IO.Directory]::SetAccessControl($path, $acl)
-`;
+export type DataDirectoryStage = 'validating' | 'waiting' | 'checking' | 'repairing' | 'verifying' | 'complete';
+export type DataDirectoryProgress = { stage: DataDirectoryStage; elapsedMs: number; totalElapsedMs?: number; stageDurationsMs?: Partial<Record<DataDirectoryStage, number>> };
+// This is the existing permission-helper bound, independent of ordinary server initialization.
+export const dataDirectoryPolicy = { timeoutMs: 300_000 };
 
-/** Keep Ada's data separate from permissions inherited from development tools. */
-export async function protectDataDirectory(directory: string) {
+/** Resolve beside the server bundle, or its sibling desktop/bootstrap bundle. */
+export function dataDirectoryHelper(bundleDirectory = __dirname, resourcesDirectory = process.resourcesPath): string {
+  const candidates = [join(bundleDirectory, 'AdaDataDirectory.exe'), join(bundleDirectory, '..', 'AdaDataDirectory.exe'), join(bundleDirectory, '..', 'server', 'AdaDataDirectory.exe'),
+    ...(resourcesDirectory ? [join(resourcesDirectory, 'server', 'AdaDataDirectory.exe')] : [])];
+  const helper = candidates.find(path => existsSync(path));
+  if (!helper) throw new Error('Ada data permission helper is missing. Repair the installation.');
+  return helper;
+}
+
+/** Validate the dedicated root before startup opens a window or writes diagnostics there. */
+export async function validateDataDirectory(directory: string) {
   const path = resolve(directory);
   const forbidden = [dirname(path), homedir(), process.env.LOCALAPPDATA, process.env.APPDATA, process.env.SystemRoot].filter(Boolean).map(value => resolve(value!).toLowerCase());
   const homeRelative = relative(path, homedir());
@@ -38,12 +27,56 @@ export async function protectDataDirectory(directory: string) {
   await mkdir(path, { recursive: true });
   if ((await lstat(path)).isSymbolicLink() || (await realpath(path)).toLowerCase() !== path.toLowerCase()) throw new Error('Ada data cannot use a linked directory.');
   if (process.platform !== 'win32') throw new Error('Protected Ada data requires Windows.');
+  return path;
+}
+
+/** Keep Ada's data separate from permissions inherited from development tools. */
+export async function protectDataDirectory(directory: string, progress?: (value: DataDirectoryProgress) => void, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const path = await validateDataDirectory(directory);
+  signal?.throwIfAborted();
   await new Promise<void>((accept, reject) => {
-    const child = spawn(join(process.env.SystemRoot ?? 'C:/Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
-    const timer = setTimeout(() => child.kill(), 300_000);
-    child.once('error', () => { clearTimeout(timer); reject(new Error('Windows could not protect Ada data permissions.')); });
-    child.once('close', code => { clearTimeout(timer); if (code === 0) accept(); else reject(new Error('Windows could not protect Ada data permissions.')); });
+    const started = performance.now();
+    const child = spawn(dataDirectoryHelper(), [String(process.pid)], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    let output = '', complete = false;
+    let previous: DataDirectoryProgress | undefined;
+    const durations: Partial<Record<DataDirectoryStage, number>> = {};
+    let settled = false;
+    const failure = () => new Error('Windows could not protect Ada data permissions.');
+    const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); };
+    const finish = (error?: unknown) => {
+      if (settled) return;
+      settled = true; cleanup();
+      if (error) reject(error); else accept();
+    };
+    // Do not terminate an ACL write mid-propagation. Fail closed and release our process handles.
+    const abandon = (error: unknown) => {
+      finish(error); child.stdout.destroy(); child.stdin.destroy(); child.unref();
+    };
+    const onAbort = () => abandon(signal?.reason ?? failure());
+    const timer = setTimeout(() => abandon(failure()), dataDirectoryPolicy.timeoutMs);
+    child.stdout.on('data', bytes => {
+      output += bytes.toString('utf8');
+      let end: number;
+      while ((end = output.indexOf('\n')) >= 0) {
+        const line = output.slice(0, end); output = output.slice(end + 1);
+        try {
+          const value = JSON.parse(line) as DataDirectoryProgress;
+          if (['validating', 'waiting', 'checking', 'repairing', 'verifying', 'complete'].includes(value.stage) && Number.isSafeInteger(value.elapsedMs) && value.elapsedMs >= 0) {
+            complete ||= value.stage === 'complete';
+            if (previous) durations[previous.stage] = value.elapsedMs - previous.elapsedMs;
+            previous = value;
+            progress?.({ ...value, totalElapsedMs: Math.round(performance.now() - started), stageDurationsMs: { ...durations } });
+          }
+        } catch { /* Ignore malformed diagnostic output. Exit and completion still gate protection. */ }
+      }
+      if (output.length > 4096) abandon(failure());
+    });
+    child.once('error', () => finish(failure()));
+    child.once('close', code => finish(signal?.aborted ? signal.reason : code === 0 && complete ? undefined : failure()));
     child.stdin.on('error', () => {});
     child.stdin.end(JSON.stringify(path));
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
   });
 }

@@ -1,6 +1,6 @@
 import { createServer } from 'node:net';
 import { createHash } from 'node:crypto';
-import { mkdir, unlink, realpath } from 'node:fs/promises';
+import { unlink, realpath } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { startServer } from './http.ts';
 import { RuntimeHost } from './self-change/host.ts';
@@ -10,10 +10,10 @@ import { engineDelay, type EngineCommand, type EngineReady } from './self-change
 import { routeEngineStartup } from './self-change/engine-startup.ts';
 import { readInstallation } from '../../desktop/src/installation.ts';
 import { assertHomeAvailable } from './home-availability.ts';
-import { startupReporter, startupFailure } from './startup-status.ts';
+import { startupReporter, startupFailure, startupAttemptId } from './startup-status.ts';
 import { Persistence } from './persistence.ts';
 import { recoverToolkitRuns } from './toolkit/runs.ts';
-import { protectDataDirectory } from './security/data-directory.ts';
+import { protectDataDirectory, validateDataDirectory } from './security/data-directory.ts';
 import { activateDataProtection } from './security/data-protection.ts';
 import { requireStorageProtectionFile } from '../../../packages/security/src/capability.ts';
 
@@ -22,8 +22,14 @@ async function main() {
   process.env.ADA_ENABLE_DEVICES = '1';
   const directory = process.argv[2];
   if (!directory) throw new Error('A local data directory is required.');
-  await mkdir(resolve(directory), { recursive: true });
-  await protectDataDirectory(resolve(directory));
+  await validateDataDirectory(directory);
+  await reportStartup('protecting-data');
+  let protectionReports = Promise.resolve();
+  try {
+    await protectDataDirectory(resolve(directory), value => {
+      protectionReports = protectionReports.then(() => reportStartup('protecting-data', undefined, value));
+    });
+  } finally { await protectionReports; }
   const dataDirectory = await realpath(resolve(directory));
   await reportStartup('checking-home');
   await assertHomeAvailable(dataDirectory);
@@ -58,7 +64,7 @@ async function main() {
   }
   const publish = async (server: Awaited<ReturnType<typeof startServer>>) => {
     await reportStartup('listening');
-    await engineState.write(descriptor, server.connection);
+    await engineState.write(descriptor, { ...server.connection, startupAttemptId: startupAttemptId(process.argv.slice(3)) });
   };
   const engineHost = new EngineHost(dataDirectory, { node: process.execPath, server: __filename, desktop: resolve(__dirname, '../../Ada.exe') }, async server => {
     await server.close(); await unlink(descriptor).catch(() => undefined);
@@ -86,6 +92,7 @@ async function main() {
     await assertHomeAvailable(dataDirectory);
     if ((await readInstallation(dataDirectory)).serverPaused) { await shutdown(); throw new Error('Ada Server is stopped. Start it from the server manager.'); }
     host.resume();
+    await reportStartup('ready');
   }
   if (handoffId) {
     const until = Date.now() + 120_000;

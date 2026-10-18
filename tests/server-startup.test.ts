@@ -8,10 +8,11 @@ import { mkdtemp, mkdir, writeFile, readFile, appendFile, rm } from 'node:fs/pro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensureServer, readConnection } from '../apps/desktop/src/connection.ts';
-import { readStartupStatus, saveStartupStatus, updateStartupStatus, startupReporter, startupFailure } from '../apps/server/src/startup-status.ts';
+import { readStartupStatus, saveStartupStatus, updateStartupStatus, startupReporter, startupFailure, startupAttemptId } from '../apps/server/src/startup-status.ts';
 import { serverStartupPolicy } from '../apps/desktop/src/server-startup.ts';
 import { ownershipName } from '../apps/server/src/self-change/engine-handoff.ts';
 import { EngineState } from '../apps/server/src/self-change/engine-state.ts';
+import { protectDataDirectory } from '../apps/server/src/security/data-directory.ts';
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 async function fixture(delayMs = 0, exitCode?: number) {
@@ -21,19 +22,24 @@ async function fixture(delayMs = 0, exitCode?: number) {
   return directory;
 }
 async function cleanup(directory: string) {
-  const status = await readStartupStatus(directory);
-  if (status?.serverPid) { try { process.kill(status.serverPid); } catch { /* The exact fixture process has already exited. */ } }
   const starts = await readFile(join(directory, 'starts.txt'), 'utf8').catch(() => '');
-  for (const pid of starts.trim().split('\n').map(Number).filter(pid => Number.isSafeInteger(pid) && pid > 0 && pid !== status?.serverPid)) {
+  for (const pid of starts.trim().split('\n').map(Number).filter(pid => Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid)) {
     try { process.kill(pid); } catch { /* These identities were written only by this fixture's children. */ }
   }
   await sleep(150);
   await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 async function serverFixture(directory: string) {
-  const config = JSON.parse(await readFile(join(directory, 'fixture.json'), 'utf8')) as { delayMs: number; exitCode?: number; blockStatusWrite?: boolean };
+  const config = JSON.parse(await readFile(join(directory, 'fixture.json'), 'utf8')) as { delayMs: number; exitCode?: number; blockStatusWrite?: boolean; protectionMs?: number; nativeProtection?: boolean };
   const report = startupReporter(directory, process.argv.slice(3));
   await appendFile(join(directory, 'starts.txt'), `${process.pid}\n`);
+  if (config.nativeProtection) {
+    await report('protecting-data');
+    let reports = Promise.resolve();
+    await protectDataDirectory(directory, value => { reports = reports.then(() => report('protecting-data', undefined, value)); });
+    await reports;
+  }
+  if (config.protectionMs) { await report('protecting-data', undefined, { stage: 'repairing', elapsedMs: 0 }); await sleep(config.protectionMs); }
   await report('starting-runtime');
   if (config.exitCode) { process.exit(config.exitCode); }
   await sleep(config.delayMs);
@@ -51,7 +57,8 @@ async function serverFixture(directory: string) {
     const address = await statusWriteAddress(directory);
     await new Promise<void>(resolve => writer.listen(address, resolve));
   }
-  await writeFile(join(directory, 'connection.json'), JSON.stringify({ version: 1, port: address.port, token, instanceId }));
+  await writeFile(join(directory, 'connection.json'), JSON.stringify({ version: 1, port: address.port, token, instanceId, pid: process.pid, startupAttemptId: startupAttemptId(process.argv.slice(3)) }));
+  if (config.nativeProtection) await report('ready');
   process.once('SIGTERM', () => server.close(() => process.exit(0)));
 }
 
@@ -132,6 +139,99 @@ if (process.argv.includes('--ada-startup-attempt')) {
       await assert.rejects(ensureServer(directory, process.execPath, __filename), /stopped making progress/);
       assert.equal((await readStartupStatus(directory))?.failure, 'startup_stalled');
     } finally { serverStartupPolicy.inactivityTimeoutMs = inactivity; await cleanup(directory); }
+  });
+
+  test('late authenticated readiness clears the same failed attempt without another launch', async () => {
+    const directory = await fixture(600);
+    const inactivity = serverStartupPolicy.inactivityTimeoutMs;
+    serverStartupPolicy.inactivityTimeoutMs = 250;
+    try {
+      await assert.rejects(ensureServer(directory, process.execPath, __filename), /stopped making progress/);
+      const failed = await readStartupStatus(directory);
+      assert.equal(failed?.failure, 'startup_stalled');
+      const deadline = Date.now() + 3000;
+      while (true) {
+        try { await readConnection(directory); break; }
+        catch (error) { if (Date.now() > deadline) throw error; await sleep(30); }
+      }
+      await ensureServer(directory, process.execPath, __filename);
+      const ready = await readStartupStatus(directory);
+      assert.equal(ready?.attemptId, failed?.attemptId);
+      assert.equal(ready?.phase, 'ready');
+      assert.equal(ready?.failure, undefined);
+      assert.equal((await readFile(join(directory, 'starts.txt'), 'utf8')).trim().split('\n').length, 1);
+    } finally { serverStartupPolicy.inactivityTimeoutMs = inactivity; await cleanup(directory); }
+  });
+
+  test('permission provisioning has its own bounded phase without fabricated progress', async () => {
+    const directory = await fixture();
+    await writeFile(join(directory, 'fixture.json'), JSON.stringify({ delayMs: 0, protectionMs: 700 }));
+    const policy = { ...serverStartupPolicy };
+    Object.assign(serverStartupPolicy, { inactivityTimeoutMs: 250, initializationTimeoutMs: 500, protectionTimeoutMs: 1500 });
+    try {
+      const ready = ensureServer(directory, process.execPath, __filename);
+      await sleep(450);
+      const status = await readStartupStatus(directory);
+      assert.equal(status?.phase, 'protecting-data');
+      assert.equal(status?.protection?.stage, 'repairing');
+      assert.ok(Date.now() - Date.parse(status!.updatedAt) > 250, 'Elapsed waiting must not masquerade as progress.');
+      await ready;
+      assert.equal((await readStartupStatus(directory))?.phase, 'ready');
+    } finally { Object.assign(serverStartupPolicy, policy); await cleanup(directory); }
+  });
+
+  test('permission provisioning still has an absolute bound', async () => {
+    const directory = await fixture();
+    await writeFile(join(directory, 'fixture.json'), JSON.stringify({ delayMs: 0, protectionMs: 10_000 }));
+    const policy = { ...serverStartupPolicy };
+    Object.assign(serverStartupPolicy, { inactivityTimeoutMs: 250, protectionTimeoutMs: 400 });
+    try {
+      await assert.rejects(ensureServer(directory, process.execPath, __filename), /did not finish startup within its recovery window/);
+      assert.equal((await readStartupStatus(directory))?.failure, 'startup_timed_out');
+    } finally { Object.assign(serverStartupPolicy, policy); await cleanup(directory); }
+  });
+
+  test('ordinary inactivity resumes after permission provisioning finishes', async () => {
+    const directory = await fixture();
+    await writeFile(join(directory, 'fixture.json'), JSON.stringify({ delayMs: 5000, protectionMs: 500 }));
+    const policy = { ...serverStartupPolicy };
+    Object.assign(serverStartupPolicy, { inactivityTimeoutMs: 250, initializationTimeoutMs: 500, protectionTimeoutMs: 1500 });
+    try {
+      await assert.rejects(ensureServer(directory, process.execPath, __filename), /stopped making progress/);
+      assert.equal((await readStartupStatus(directory))?.failure, 'startup_stalled');
+    } finally { Object.assign(serverStartupPolicy, policy); await cleanup(directory); }
+  });
+
+  test('healthy descriptors cannot clear unrelated attempts or servers', async () => {
+    const directory = await fixture();
+    try {
+      await ensureServer(directory, process.execPath, __filename);
+      const original = (await readStartupStatus(directory))!;
+      try {
+        for (const status of [{ ...original, attemptId: randomUUID() }, { ...original, serverPid: process.pid }]) {
+          await saveStartupStatus(directory, { ...status, phase: 'failed', failure: 'startup_stalled' });
+          await ensureServer(directory, process.execPath, __filename);
+          assert.equal((await readStartupStatus(directory))?.phase, 'failed');
+        }
+      } finally { await saveStartupStatus(directory, original); }
+    } finally { await cleanup(directory); }
+  });
+
+  test('the original server can record late readiness with completed protection timings', async () => {
+    const directory = await fixture(), attemptId = randomUUID(), now = new Date().toISOString();
+    const report = startupReporter(directory, ['--ada-startup-attempt', attemptId]);
+    try {
+      await saveStartupStatus(directory, { version: 1, attemptId, launcherPid: process.pid, phase: 'launching', startedAt: now, updatedAt: now });
+      await report('protecting-data', undefined, { stage: 'repairing', elapsedMs: 2 });
+      await updateStartupStatus(directory, attemptId, { phase: 'failed', failure: 'startup_stalled' });
+      await report('protecting-data', undefined, { stage: 'complete', elapsedMs: 600, stageDurationsMs: { repairing: 598 } });
+      assert.equal((await readStartupStatus(directory))?.phase, 'failed');
+      await report('ready');
+      const status = await readStartupStatus(directory);
+      assert.equal(status?.phase, 'ready'); assert.equal(status?.failure, undefined);
+      assert.equal(status?.protection?.stage, 'complete');
+      assert.equal(status?.protection?.stageDurationsMs?.repairing, 598);
+    } finally { await cleanup(directory); }
   });
 
   test('a recognized engine handoff uses its own deadline rather than ordinary phase inactivity', async () => {
