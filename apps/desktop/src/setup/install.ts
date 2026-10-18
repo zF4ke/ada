@@ -8,7 +8,7 @@ import { EngineState } from '../../../server/src/self-change/engine-state.ts';
 import { EnginePackages } from '../../../server/src/self-change/engine-packages.ts';
 import { randomUUID } from 'node:crypto';
 import { retainedClient } from './retained-client.ts';
-import { requirePreservedSource } from './source-preservation.ts';
+import { requirePreservedSource, type SourceUpdateChoice } from './source-preservation.ts';
 import { requireStorageProtectionFile } from '../../../../packages/security/src/capability.ts';
 
 const run = promisify(execFile);
@@ -36,7 +36,7 @@ async function files(root: string, path = root): Promise<Array<{ path: string; s
   return found;
 }
 
-export async function installAda(source: string, data: string, report: (percent: number, label: string) => void, updates: Components = { client: true, server: true }) {
+export async function installAda(source: string, data: string, report: (percent: number, label: string) => void, updates: Components = { client: true, server: true }, sourceChoice: SourceUpdateChoice = { mode: 'preserve' }) {
   if (!updates || typeof updates.client !== 'boolean' || typeof updates.server !== 'boolean' || !updates.client && !updates.server) throw new Error('Choose a client, a server, or both.');
   const existing = await readInstallation(data);
   const present = await stat(join(data, 'app', 'Ada.exe')).then(() => true, () => false);
@@ -47,7 +47,7 @@ export async function installAda(source: string, data: string, report: (percent:
   for (const path of [target, staging, backup]) within(data, path);
   if (resolve(source).toLowerCase() === resolve(target).toLowerCase()) throw new Error('Run the installer, not the installed application.');
   if (await runningInstalledAda(target)) throw new Error('Ada is still open. Choose Quit desktop from its tray icon, then try again.');
-  await requirePreservedSource(source, data);
+  await requirePreservedSource(source, data, sourceChoice);
   if (updates.server) await requireStorageProtectionFile(data, join(source, 'resources', 'server', 'runtime.json'));
   if (updates.client) await requireStorageProtectionFile(data, join(source, 'resources', 'app', 'desktop.json'));
   report(3, 'Preparing the update');
@@ -62,7 +62,7 @@ export async function installAda(source: string, data: string, report: (percent:
       throw new Error("Ada's background server could not stop. Quit Ada and try again.");
     }
   }
-  await requirePreservedSource(source, data);
+  await requirePreservedSource(source, data, sourceChoice);
   const releases = new RuntimeReleases(data);
   const selected = await releases.selection();
   const engines = new EngineState(data), engine = await engines.selection();

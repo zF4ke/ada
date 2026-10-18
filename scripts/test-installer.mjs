@@ -26,7 +26,7 @@ const entry = 'exports.startServer = () => {};';
 await writeFile(join(releaseRoot, 'runtime-entry.cjs'), entry);
 const runtime = JSON.parse(await readFile(resolve('release/Ada/resources/server/runtime.json'), 'utf8'));
 const release = { version: 1, id: releaseId, proposalId: randomUUID(), evaluationId: randomUUID(), createdAt: new Date().toISOString(),
-  sourceCommit: runtime.build.commit, sourceHash: 'fixture', metadata: { protocol: 1, schema: runtime.schema, storageProtection: 1, build: runtime.build },
+  sourceCommit: 'a'.repeat(40), sourceHash: 'fixture', metadata: { protocol: 1, schema: runtime.schema, storageProtection: 1, build: runtime.build },
   files: [{ path: 'runtime-entry.cjs', hash: hash(entry), bytes: Buffer.byteLength(entry) }] };
 const releaseText = JSON.stringify(release), reference = { id: releaseId, hash: hash(releaseText) };
 await writeFile(join(releaseRoot, 'release.json'), releaseText);
@@ -41,6 +41,10 @@ try {
   assert.equal(await page.locator('.mark').evaluate(element => element.tagName), 'IMG');
   assert.equal(await page.locator('footer').count(), 0);
   await page.waitForFunction(() => document.querySelector('#component-client')?.disabled === false);
+  assert.equal(await page.locator('#source-choice').isVisible(), true, 'An unmerged local change offers a reviewed replacement');
+  assert.equal(await page.locator('#action').isDisabled(), true, 'Keep changes is the initial choice');
+  await page.getByRole('radio', { name: "Use this installer's version" }).check();
+  assert.equal(await page.locator('#action').isEnabled(), true);
   assert.equal(await page.getByRole('switch').count(), 2, 'Client and Server use the shared toggles.');
   for (const toggle of await page.getByRole('switch').all()) {
     const size = await toggle.evaluate(element => ({ width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height }));
@@ -63,6 +67,7 @@ try {
   const installedSelection = JSON.parse(await readFile(join(data, 'runtime-releases', 'active.json'), 'utf8'));
   assert.equal(installedSelection.current, null, 'Setup activates the merged installed build');
   assert.deepEqual(installedSelection.previous, reference, 'The earlier self-change release stays available');
+  assert.equal(await readFile(join(releaseRoot, 'release.json'), 'utf8'), releaseText, 'The exact prior release and source identity remain sealed');
   await assert.rejects(stat(join(data, 'app', 'old-build.txt')));
   assert.equal(await page.locator('[role="progressbar"]').getAttribute('aria-valuenow'), '100');
   console.log('Setup copied Ada, replaced the old app, and preserved encrypted owner data and draft.');

@@ -127,3 +127,16 @@ Waiting removes the active border. Stop, Pause, completion and shutdown clear th
 \ask{Find the document window, capture it and inspect the layout. Make the requested change, then observe it again to verify the effect.}
 \sub{When Windows refuses}
 Windows may refuse focus, protected input or capture. Ada must report that specific failure. Accepted input is not proof that the intended button or field changed. Mixed-monitor scaling, protected desktops and every external application's behavior are not comprehensively qualified.
+
+\manualpage{Work while Ada uses another window}{Ask for a supported background workspace when you need the main desktop.}
+\ask{Use an isolated background browser for this task while I keep working. Verify the result without taking my mouse or keyboard.}
+\sub{Choose the interaction}
+For ordinary web work, Ada's browser tools can inspect and act on pages without moving your pointer. Native background work uses a separate Windows desktop with task-owned processes and fresh observations.
+
+The qualified native path covers isolated Chrome launches and disposable task-local programs. Edge uses the same launch contract but has not passed the native browser matrix. Supported actions depend on the application. Exact text, clicks and simple keys were checked in synthetic fixtures; Chrome scrolling was also checked.
+\sub{Keep the limits visible}
+Native Discord, authenticated workflows, system file pickers, clipboard, modifier chords, real hover and general dragging remain unsupported or unqualified. Ada must report an unavailable action. It cannot silently switch to your foreground desktop to finish it.
+
+This is not a universal second mouse and keyboard. No VM or Windows session modification is included. Applications still run as your Windows user and can access files available to that account.
+\sub{Stop the work}
+Stop, Pause and task completion close the workspace's owned process job. Observations belong to that task and are consumed by input. Ada must capture again after uncertain input instead of repeating an action blindly.

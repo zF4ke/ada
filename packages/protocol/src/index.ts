@@ -119,6 +119,8 @@ export type DesktopBridge = {
   browseKnowledge(query: string, kind?: string, after?: number): Promise<{ records: import('./knowledge.ts').KnowledgeSummary[]; nextCursor: number | null }>;
   sourceImports(after?: number): Promise<import('./imports.ts').SourceImports>;
   dataSecurity(input?: import('./data-security.ts').DataSecurityCommand): Promise<import('./data-security.ts').DataSecurityState>;
+  personalSource(input?: import('./personal-source.ts').PersonalSourceCommand): Promise<import('./personal-source.ts').PersonalSourceState>;
+  prepareSourceUpdate(): Promise<void>;
   taskContext(id: string): Promise<import('./activation.ts').KnowledgeActivation | null>;
   taskProgress(id: string): Promise<import('./work.ts').TaskProgress>;
   taskThread(id: string, before?: number, watch?: string[]): Promise<import('./task-thread.ts').TaskThreadPage>;

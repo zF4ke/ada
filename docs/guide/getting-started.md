@@ -21,7 +21,7 @@ To encrypt retained data, open **Settings > General > Data protection** and set 
 
 > My spare key is in the blue cabinet. Just saving a note.
 
-Ada should save the note without starting a task. The saved checkmark means the server committed your message. It does not mean a model already answered.
+Ada should save the note without starting a task. An open circle means received. Processing, failed, stopped and needs-input states have their own indicators. A checkmark means fully processed, including a saved note that needs no reply.
 
 Now ask a question or request work:
 

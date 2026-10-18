@@ -4,6 +4,14 @@ Ada is a personal assistant and working partner for its owner.
 
 ## Language
 
+**Personal release**:
+The owner's customized Ada client and server built from a shared source lineage. A repository link identifies that source but grants no device access or deployment authority.
+_Avoid_: Fork, when referring to the installed client/server pair rather than its Git repository.
+
+**Background workspace**:
+A task-owned place for application windows that Ada can operate while the owner uses the main desktop. Supported background operations depend on the target application; the workspace is not another independent hardware seat.
+_Avoid_: Second mouse, private PC.
+
 **Knowledge replica**:
 A server's retained copy of shared knowledge. It can receive new knowledge independently and later reconcile with another server's copy.
 

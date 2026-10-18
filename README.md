@@ -42,6 +42,12 @@ Sharing your screen supplies context. Computer control takes actions for work yo
 
 [Screen sharing and computer-use guide](docs/guide/capabilities.md#screensharing-versus-computer-use) | [Verification limits](docs/guide/validation.md)
 
+## Let Ada work while you use the PC
+
+Ask for an isolated browser session or an experimental **native background workspace**. The native workspace runs on a private Windows desktop, with its own application windows and task-owned processes. It does not switch your desktop or move your pointer. No VM is bundled.
+
+The native prototype has checked click and text operations in disposable Win32, Chromium and Electron applications. Chrome and Edge use fresh profiles. Modifier chords, real hover and general dragging remain unsupported, and native Discord's launch isolation is unqualified. Use Discord's browser version when appropriate; a browser fixture does not establish account-workflow support. [Supported operations and limits](docs/guide/background-workspace.md).
+
 ## What you can do
 
 - **Talk and save notes.** Keep original messages, search dismissed history and restore useful exchanges.
@@ -78,6 +84,8 @@ Encrypted sync keeps a separate local key on each server. Update both PCs before
 [Devices and sync](docs/devices.md) | [Move a server to a new PC](docs/guide/moving-server.md)
 
 ## Build or contribute
+
+Keep your customizations in local Git, link a fork URL, or use your GitHub CLI sign-in through **Personal source** in Setup and **Settings > General > Manage source and updates**. Ada can prepare a tested merge for human review. Setup also offers an explicit replacement choice when an installer lacks your local changes, retaining the previous release and source. [Personal source and updates](docs/guide/personal-source.md).
 
 Start with [Development](docs/guide/development.md), [AGENTS.md](AGENTS.md) and the [versioning rules](docs/versioning.md). Use [Issues](https://github.com/zF4ke/ada/issues) for defects and work specifications.
 

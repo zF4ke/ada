@@ -10,6 +10,10 @@ Both variants already gave restrained answers in this small set. Both chose sile
 
 The local report is `artifacts/voice/comparison-2026-10-17.json`. An initial harness attempt stopped before producing samples because it treated an asynchronous result as complete. The runner now awaits owned inference through the existing completion interface. The completed comparison contains two calls and eight samples per variant. Subscription token and monetary accounting remain unknown.
 
+## Owner feedback, 18 October 2026
+
+Asked whether Ada still forced jokes or repeated patterns after the update, the owner answered, "it feels better". This supports improvement in their post-update use and closes the reported voice issue. It does not establish naturalness across all recipients, routes or long exchanges. The longer controlled comparison below remains a way to investigate a recurrence.
+
 ## Repeat deliberately
 
 ```powershell

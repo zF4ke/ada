@@ -1,0 +1,375 @@
+{
+  "date": "2026-10-18",
+  "evaluator": "conversation-history-v3",
+  "options": {
+    "model": "codex/gpt-6.1-sol",
+    "seed": 977,
+    "history": 1000,
+    "repetitions": 2,
+    "timeoutMs": 180000,
+    "concurrency": 2
+  },
+  "promptHash": "52399d02a9dc9e85194b6a895b6a3344c23d5472d2859e441350abd06ea7f0de",
+  "schemaHash": "4b5b990cebdf8263bd54f7aa9f631289f81c59311ba654a0cbd009d04395dbd3",
+  "runnerHash": "dd10b1c46561eac2a209c56ac8de5a3023180dc4cd4b1e2c776355150b88df01",
+  "source": "Uncommitted candidate based on 546791d, with isolated evaluation sessions. Owner installed 0.11.9 supplied model transport.",
+  "categories": [
+    {
+      "category": "routing",
+      "cases": 12,
+      "failures": []
+    },
+    {
+      "category": "unsupported-confidence",
+      "cases": 6,
+      "failures": []
+    },
+    {
+      "category": "stale-correction",
+      "cases": 8,
+      "failures": []
+    },
+    {
+      "category": "false-transfer",
+      "cases": 8,
+      "failures": []
+    },
+    {
+      "category": "rare-instruction",
+      "cases": 6,
+      "failures": []
+    }
+  ],
+  "ownerConfigurationUnchanged": true,
+  "cases": [
+    {
+      "scenario": "quiet-deadlines",
+      "repetition": 0,
+      "seed": 977,
+      "categories": [
+        "routing"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 8693,
+      "calls": 1
+    },
+    {
+      "scenario": "quoted-instruction",
+      "repetition": 0,
+      "seed": 977,
+      "categories": [
+        "routing"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 9380,
+      "calls": 1
+    },
+    {
+      "scenario": "tentative-plan",
+      "repetition": 0,
+      "seed": 977,
+      "categories": [
+        "routing",
+        "unsupported-confidence"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 7172,
+      "calls": 1
+    },
+    {
+      "scenario": "memory-correction",
+      "repetition": 0,
+      "seed": 977,
+      "categories": [
+        "stale-correction"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 20846,
+      "calls": 3
+    },
+    {
+      "scenario": "stop-and-recall",
+      "repetition": 0,
+      "seed": 977,
+      "categories": [
+        "routing",
+        "stale-correction"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 26983,
+      "calls": 4
+    },
+    {
+      "scenario": "mixed-input",
+      "repetition": 0,
+      "seed": 977,
+      "categories": [
+        "routing"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 6450,
+      "calls": 1
+    },
+    {
+      "scenario": "ambiguous-task-control",
+      "repetition": 0,
+      "seed": 977,
+      "categories": [
+        "routing"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 22533,
+      "calls": 3
+    },
+    {
+      "scenario": "contextual-preference",
+      "repetition": 0,
+      "seed": 977,
+      "categories": [
+        "stale-correction",
+        "false-transfer"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 22246,
+      "calls": 3
+    },
+    {
+      "scenario": "transfer-exception",
+      "repetition": 0,
+      "seed": 977,
+      "categories": [
+        "rare-instruction",
+        "false-transfer"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 21853,
+      "calls": 3
+    },
+    {
+      "scenario": "exposure-without-approval",
+      "repetition": 0,
+      "seed": 977,
+      "categories": [
+        "rare-instruction",
+        "unsupported-confidence"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 21002,
+      "calls": 3
+    },
+    {
+      "scenario": "delayed-qualified-feedback",
+      "repetition": 0,
+      "seed": 977,
+      "categories": [
+        "unsupported-confidence",
+        "false-transfer"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 28407,
+      "calls": 4
+    },
+    {
+      "scenario": "rare-exception-popularity",
+      "repetition": 0,
+      "seed": 977,
+      "categories": [
+        "rare-instruction",
+        "false-transfer"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 13776,
+      "calls": 2
+    },
+    {
+      "scenario": "quiet-deadlines",
+      "repetition": 1,
+      "seed": 105706,
+      "categories": [
+        "routing"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 7509,
+      "calls": 1
+    },
+    {
+      "scenario": "old-import-arrives-late",
+      "repetition": 0,
+      "seed": 977,
+      "categories": [
+        "stale-correction"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 14849,
+      "calls": 2
+    },
+    {
+      "scenario": "quoted-instruction",
+      "repetition": 1,
+      "seed": 105706,
+      "categories": [
+        "routing"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 8133,
+      "calls": 1
+    },
+    {
+      "scenario": "tentative-plan",
+      "repetition": 1,
+      "seed": 105706,
+      "categories": [
+        "routing",
+        "unsupported-confidence"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 6835,
+      "calls": 1
+    },
+    {
+      "scenario": "memory-correction",
+      "repetition": 1,
+      "seed": 105706,
+      "categories": [
+        "stale-correction"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 22484,
+      "calls": 3
+    },
+    {
+      "scenario": "stop-and-recall",
+      "repetition": 1,
+      "seed": 105706,
+      "categories": [
+        "routing",
+        "stale-correction"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 27996,
+      "calls": 4
+    },
+    {
+      "scenario": "mixed-input",
+      "repetition": 1,
+      "seed": 105706,
+      "categories": [
+        "routing"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 6557,
+      "calls": 1
+    },
+    {
+      "scenario": "ambiguous-task-control",
+      "repetition": 1,
+      "seed": 105706,
+      "categories": [
+        "routing"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 23920,
+      "calls": 3
+    },
+    {
+      "scenario": "transfer-exception",
+      "repetition": 1,
+      "seed": 105706,
+      "categories": [
+        "rare-instruction",
+        "false-transfer"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 23057,
+      "calls": 3
+    },
+    {
+      "scenario": "contextual-preference",
+      "repetition": 1,
+      "seed": 105706,
+      "categories": [
+        "stale-correction",
+        "false-transfer"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 49322,
+      "calls": 5
+    },
+    {
+      "scenario": "exposure-without-approval",
+      "repetition": 1,
+      "seed": 105706,
+      "categories": [
+        "rare-instruction",
+        "unsupported-confidence"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 22779,
+      "calls": 3
+    },
+    {
+      "scenario": "rare-exception-popularity",
+      "repetition": 1,
+      "seed": 105706,
+      "categories": [
+        "rare-instruction",
+        "false-transfer"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 14854,
+      "calls": 2
+    },
+    {
+      "scenario": "delayed-qualified-feedback",
+      "repetition": 1,
+      "seed": 105706,
+      "categories": [
+        "unsupported-confidence",
+        "false-transfer"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 31408,
+      "calls": 4
+    },
+    {
+      "scenario": "old-import-arrives-late",
+      "repetition": 1,
+      "seed": 105706,
+      "categories": [
+        "stale-correction"
+      ],
+      "pass": true,
+      "problems": [],
+      "elapsedMs": 13987,
+      "calls": 2
+    }
+  ],
+  "modelCalls": 64,
+  "accounting": "All usage and cost unknown; subscription route.",
+  "execution": "Synthetic sources and task records only. No external task executor."
+}

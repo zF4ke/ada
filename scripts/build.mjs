@@ -27,6 +27,9 @@ catch (error) { if (error.code !== 'ENOENT') throw error; await rm('dist/server/
 await build({ ...common, format: 'esm', entryPoints: ['apps/server/src/document-worker.ts'], outfile: 'dist/server/document-worker.mjs', external: ['pdfjs-dist/*', '@napi-rs/canvas'] });
 await writeFile('dist/server/runtime.json', JSON.stringify({ protocol: 1, schema: currentStorageSchema, storageProtection: 1, build: identity }));
 await buildNative();
+await mkdir('dist/tests', { recursive: true });
+await build({ ...common, entryPoints: ['scripts/test-background-workspace.ts'], outfile: 'dist/tests/test-background-workspace.cjs' });
+await build({ ...common, entryPoints: ['scripts/test-background-browser.ts'], outfile: 'dist/tests/test-background-browser.cjs' });
 await mkdir('dist/desktop/renderer', { recursive: true });
 await writeFile('dist/desktop/desktop.json', JSON.stringify({ protocol: 1, storageProtection: 1, electron: JSON.parse(await readFile('node_modules/electron/package.json', 'utf8')).version, build: identity }));
 await build({ ...common, entryPoints: ['apps/server/src/main.ts', 'apps/server/src/worker.ts'], outdir: 'dist/server', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
@@ -93,6 +96,8 @@ if (tests.length) {
   await copyFile('dist/server/AdaJob.exe.config', 'dist/tests/AdaJob.exe.config');
   await copyFile('dist/server/AdaScreen.exe', 'dist/tests/AdaScreen.exe');
   await copyFile('dist/server/AdaScreen.exe.config', 'dist/tests/AdaScreen.exe.config');
+  await copyFile('dist/server/AdaBackground.exe', 'dist/tests/AdaBackground.exe');
+  await copyFile('dist/server/AdaBackground.exe.config', 'dist/tests/AdaBackground.exe.config');
   await build({ ...common, entryPoints: ['tests/fixtures/browser-owner-crash.ts'], outfile: 'dist/tests/browser-owner-crash.cjs', external: ['playwright-core'] });
   await build({ ...common, entryPoints: ['tests/fixtures/stdio-owner-crash.ts'], outfile: 'dist/tests/stdio-owner-crash.cjs' });
   await build({ ...common, entryPoints: ['tests/fixtures/mcp-owner-crash.ts'], outfile: 'dist/tests/mcp-owner-crash.cjs' });
@@ -141,6 +146,7 @@ await build({ ...common, entryPoints: ['scripts/evaluate-codex.ts'], outfile: 'd
 await build({ ...common, entryPoints: ['scripts/evaluate-codex-controls.ts'], outfile: 'dist/tests/evaluate-codex-controls.cjs' });
 await build({ ...common, entryPoints: ['scripts/evaluate-codex-proposals.ts'], outfile: 'dist/tests/evaluate-codex-proposals.cjs' });
 await build({ ...common, entryPoints: ['scripts/evaluate-codex-task.ts'], outfile: 'dist/tests/evaluate-codex-task.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await build({ ...common, entryPoints: ['scripts/evaluate-background-task.ts'], outfile: 'dist/tests/evaluate-background-task.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-conversational-voice.ts'], outfile: 'dist/tests/evaluate-conversational-voice.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/benchmark-task-admission.ts'], outfile: 'dist/tests/benchmark-task-admission.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-native-capabilities.ts'], outfile: 'dist/tests/evaluate-native-capabilities.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });

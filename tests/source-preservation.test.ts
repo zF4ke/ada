@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { requirePreservedSource } from '../apps/desktop/src/setup/source-preservation.ts';
+import { inspectSourceUpdate, requirePreservedSource } from '../apps/desktop/src/setup/source-preservation.ts';
 
 const buildCommit = 'a'.repeat(40), ancestor = 'b'.repeat(40), newCommit = 'c'.repeat(40);
 async function fixture() {
@@ -82,5 +82,32 @@ test('an engine selected through sealed recovery metadata is still protected', a
     await assert.rejects(() => requirePreservedSource(f.source, f.data), /currently adopted engine-releases source/);
     await assert.rejects(() => readFile(selected.selected));
     assert.ok(await readFile(selected.selected + '.recovery'));
+  } finally { await f.close(); }
+});
+
+test('an explicit replacement accepts only the exact inspected adopted source and retains its evidence', async () => {
+  const f = await fixture();
+  try {
+    await f.integration(); const selected = await f.select('runtime-releases', newCommit);
+    const review = await inspectSourceUpdate(f.source, f.data);
+    assert.equal(review.integrated, false);
+    assert.equal(review.releases[0]?.sourceCommit, newCommit);
+    await requirePreservedSource(f.source, f.data, { mode: 'replace', reviewed: review });
+    assert.deepEqual(await readFile(selected.selected), selected.bytes);
+    await f.select('runtime-releases', ancestor);
+    await assert.rejects(() => requirePreservedSource(f.source, f.data, { mode: 'replace', reviewed: review }), /changed.*review/i);
+  } finally { await f.close(); }
+});
+
+test('replacement never bypasses tampered identities, malformed packages or a missing review', async () => {
+  const f = await fixture();
+  try {
+    await f.integration(); const selected = await f.select('runtime-releases', newCommit);
+    const review = await inspectSourceUpdate(f.source, f.data);
+    await assert.rejects(() => requirePreservedSource(f.source, f.data, { mode: 'replace' } as never), /review/i);
+    await writeFile(join(selected.path, 'release.json'), '{}');
+    await assert.rejects(() => requirePreservedSource(f.source, f.data, { mode: 'replace', reviewed: review }), /identity could not be verified/);
+    await f.integration({});
+    await assert.rejects(() => inspectSourceUpdate(f.source, f.data));
   } finally { await f.close(); }
 });

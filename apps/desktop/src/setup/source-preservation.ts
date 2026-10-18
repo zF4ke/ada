@@ -5,6 +5,12 @@ import { EngineState } from '../../../server/src/self-change/engine-state.ts';
 import type { ReleaseReference } from '../../../../packages/protocol/src/self-change.ts';
 
 type SourceIntegration = { version: 1; buildCommit: string; supportedCommits: string[] };
+export type SourceUpdateReview = {
+  buildCommit: string | null;
+  integrated: boolean;
+  releases: { folder: string; reference: ReleaseReference; sourceCommit: string; integrated: boolean }[];
+};
+export type SourceUpdateChoice = { mode: 'preserve' } | { mode: 'replace'; reviewed: SourceUpdateReview };
 class SourceCompatibilityError extends Error {}
 const commit = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(value);
 const rebuild = 'Merge or cherry-pick Ada\'s newly adopted source, validate the combined changes, and rebuild this installer. Your installed release and data were preserved.';
@@ -13,8 +19,8 @@ async function optionalJson(path: string): Promise<unknown | undefined> {
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
 }
 
-/** Recheck sealed source identities after shutdown, before replacing the installed application. */
-export async function requirePreservedSource(source: string, data: string): Promise<void> {
+/** Inspect sealed identities without starting or stopping either installed component. */
+export async function inspectSourceUpdate(source: string, data: string): Promise<SourceUpdateReview> {
   const selected: { folder: string; reference: ReleaseReference }[] = [];
   try {
     for (const folder of ['runtime-releases', 'engine-releases']) {
@@ -26,7 +32,7 @@ export async function requirePreservedSource(source: string, data: string): Prom
     }
     const raw = await optionalJson(join(source, 'resources', 'server', 'source-integration.json'));
     if (raw === undefined) {
-      if (!selected.length) return;
+      if (!selected.length) return { buildCommit: null, integrated: true, releases: [] };
       throw new SourceCompatibilityError('The installer has no source integration evidence.');
     }
     const manifest = raw as Partial<SourceIntegration> | null;
@@ -35,14 +41,29 @@ export async function requirePreservedSource(source: string, data: string): Prom
         new Set(manifest.supportedCommits).size !== manifest.supportedCommits.length || !manifest.supportedCommits.includes(manifest.buildCommit)) throw new SourceCompatibilityError('Invalid source integration evidence.');
     const runtime = await optionalJson(join(source, 'resources', 'server', 'runtime.json')) as { build?: { commit?: unknown } } | null | undefined;
     if (!runtime || !commit(runtime.build?.commit) || runtime.build.commit !== manifest.buildCommit) throw new SourceCompatibilityError('Installer source integration does not match its packaged build.');
+    const releases: SourceUpdateReview['releases'] = [];
     for (const { folder, reference } of selected) {
       const retained = await sourceManifest(data, folder, reference);
-      if (retained.id !== reference.id || !commit(retained.sourceCommit) || !manifest.supportedCommits.includes(retained.sourceCommit)) {
-        throw new SourceCompatibilityError(`The installer does not contain the currently adopted ${folder} source.`);
-      }
+      if (retained.id !== reference.id || !commit(retained.sourceCommit)) throw new Error('Invalid retained source identity.');
+      releases.push({ folder, reference, sourceCommit: retained.sourceCommit, integrated: manifest.supportedCommits.includes(retained.sourceCommit) });
     }
+    return { buildCommit: manifest.buildCommit, integrated: releases.every(item => item.integrated), releases };
   } catch (error) {
     const detail = error instanceof SourceCompatibilityError ? error.message : 'The adopted source identity could not be verified.';
     throw new Error(`${detail} ${rebuild}`);
   }
+}
+
+/** Repeat the review after shutdown. Replacement consent covers only those exact sealed releases. */
+export async function requirePreservedSource(source: string, data: string, choice: SourceUpdateChoice = { mode: 'preserve' }): Promise<void> {
+  const current = await inspectSourceUpdate(source, data);
+  if (choice.mode === 'replace') {
+    if (!choice.reviewed || JSON.stringify(choice.reviewed) !== JSON.stringify(current)) {
+      throw new Error('The installed source or installer changed. Review the update choices again before replacing your changes. Your installed release and data were preserved.');
+    }
+    return;
+  }
+  if (choice.mode !== 'preserve') throw new Error('Choose how to handle your installed source changes.');
+  const missing = current.releases.find(item => !item.integrated);
+  if (missing) throw new Error(`The installer does not contain the currently adopted ${missing.folder} source. ${rebuild}`);
 }

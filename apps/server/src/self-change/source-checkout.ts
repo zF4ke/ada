@@ -6,7 +6,9 @@ export async function sourceCheckout(directory: string, environment = process.en
   const saved = await readFile(join(directory, 'source-checkout.json'), 'utf8').then(text => JSON.parse(text.replace(/^\uFEFF/, '')) as unknown)
     .catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   const configured = saved && typeof saved === 'object' && 'path' in saved && typeof saved.path === 'string' ? saved.path : null;
-  for (const candidate of [environment.ADA_SOURCE_REPOSITORY, configured, cwd, join(directory, 'development', 'checkout')]) {
+  const personal = await readFile(join(directory, 'personal-source.json'), 'utf8').then(text => JSON.parse(text) as { checkout?: string })
+    .catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+  for (const candidate of [environment.ADA_SOURCE_REPOSITORY, personal?.checkout, configured, cwd, join(directory, 'development', 'checkout')]) {
     if (!candidate) continue;
     try {
       const root = await realpath(candidate);

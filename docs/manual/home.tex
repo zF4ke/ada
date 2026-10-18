@@ -97,6 +97,23 @@ Restoration previews the change and preserves newer independent input, Stop inte
 
 A checkpoint is a local recovery point. It cannot undo another application's external action.
 
+\manualpage{Update a customized Ada}{Choose what to do with adopted source changes before replacing the release.}
+\sub{Choose in Setup}
+\begin{choices}
+Keep my changes & The default. Setup requires the incoming release to include the adopted source.\\
+Use this installer's version & Explicitly replace the active release while retaining its previous runtime and adopted source for Recovery.\\
+Merge with Ada & Retain the incoming verified source and submit a merge request to the running local Ada server.\\
+\end{choices}
+Replacement does not delete your retained notes or bypass source integrity, data protection or storage compatibility checks. Review the choices on the PC being updated.
+\sub{Keep personal source}
+Open \textbf{Personal source} in Setup or \textbf{Settings > General > Manage source and updates}. Choose Local Git, a manually managed fork URL, or GitHub CLI. An existing local checkout is optional. Saving a URL does not push code or deploy anything.
+
+The GitHub CLI action uses your existing \texttt{gh auth login}. The browser action opens GitHub's fork page. Ada stores no second GitHub credential for these choices.
+\sub{Review the combined change}
+\textbf{Prepare update with Ada} uses the configured model and can incur provider costs. Inspect its candidate, conflict decisions and checks before activation or publication. An accepted request is not a completed merge.
+
+Your personal release owns both client and server from the same source. Manage each server's source on that server PC. Pairing grants no remote shell or deployment access. Arbitrary modified clients and upstream servers are not a supported combination.
+
 \manualpage{Keep local storage small}{Automatic recovery copies and candidate builds need bounded retention.}
 \sub{Why checkpoints appear}
 Ada creates a checkpoint before adopting its own code changes, even if you never create one yourself. Each includes a consistent database and referenced managed files.

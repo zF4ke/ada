@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 
 export async function buildNative() {
   if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('The process helper currently targets Windows x64.');
-  for (const name of ['AdaJob', 'AdaScreen']) await compile(name);
+  for (const name of ['AdaJob', 'AdaScreen', 'AdaBackground']) await compile(name);
 }
 
 async function compile(name) {
@@ -18,7 +18,7 @@ async function compile(name) {
   if (await readFile(stamp, 'utf8').catch(() => '') === hash && await access(join(directory, `${name}.exe`)).then(() => true, () => false)) return;
   await mkdir(directory, { recursive: true });
   const compiler = join(process.env.SystemRoot ?? 'C:/Windows', 'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
-  const automation = name === 'AdaScreen' ? ['UIAutomationClient', 'UIAutomationTypes', 'WindowsBase'].map(assembly => `/reference:${join(compiler, '..', 'WPF', `${assembly}.dll`)}`) : [];
+  const automation = ['AdaScreen', 'AdaBackground'].includes(name) ? ['UIAutomationClient', 'UIAutomationTypes', 'WindowsBase'].map(assembly => `/reference:${join(compiler, '..', 'WPF', `${assembly}.dll`)}`) : [];
   await promisify(execFile)(compiler, ['/nologo', '/optimize+', '/platform:x64', '/target:exe', '/nowarn:0649',
     '/reference:System.Web.Extensions.dll', '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll', ...automation, `/out:${resolve(directory, `${name}.exe`)}`, ...sources.map(source => resolve(source))], { windowsHide: true });
   await writeFile(join(directory, `${name}.exe.config`), '<?xml version="1.0"?><configuration><startup><supportedRuntime version="v4.0" sku=".NETFramework,Version=v4.8"/></startup></configuration>');

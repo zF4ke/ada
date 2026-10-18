@@ -1,0 +1,46 @@
+# Native background workspace prototype
+
+The 18 October 2026 checks used Windows 11 Home build 22631.6199 on the owner workstation. All controlled windows were disposable fixtures on private Win32 desktops. No owner application, native Discord instance, browser profile, model or account was used by these checks. Chrome and Electron fixtures explicitly used software rendering and enabled renderer accessibility.
+
+## Reproduce
+
+```powershell
+npm run build
+node dist/tests/test-background-workspace.cjs
+node dist/tests/test-background-browser.cjs
+node --test dist/tests/background-tools.test.cjs
+```
+
+The first native runner creates a WinForms target with retained state. The second serves a local HTML fixture to an isolated Chromium profile and an Electron application. Input uses the production native worker. HTML state reaches the independent runner over loopback; Playwright and DevTools do not perform these input actions. The report records dispatch separately from observed effect.
+
+Local artifacts are `artifacts/background-workspace/result.json`, `browser-result.json` and the corresponding captures. These contain only synthetic fixture content. Repeated investigations retained earlier stdout locally; earlier failed trials are not counted as passing evidence.
+
+## Observed results
+
+Win32 Unicode entry produced the exact `Café 日本語 😀` string. A click changed the button count, right click reached its handler, reused observations and foreign HWNDs were refused, and modifier chords were rejected. The drag dispatch did not produce a drag event.
+
+The final guard run also refused input after moving the target and after replacing its HWND. A deliberately hung capture hit its bounded worker timeout, and the named-job probe confirmed cleanup.
+
+Both browser fixtures produced the exact Unicode string, three click events, one double click, one right click and an Enter event. Chromium scrolling changed the scroll offset to 200. Electron scrolling varied between trials and is unqualified. Neither established dragging. Fresh captures changed after actual application changes. This proves changing rendered content in these fixtures, not every window's rendering completeness.
+
+In one retained trial, captures took about 26 to 60 ms. Posted operations commonly returned in tens of milliseconds; UI Automation button invocation took about 2.1 seconds. These are adapter phase timings with software rendering, without model inference. They are not end-to-end speed claims or representative hardware budgets.
+
+Early trials exposed two implementation defects. Console decoding corrupted UTF-8, and unbounded accessibility rectangles produced invalid JSON containing Infinity. The worker now uses UTF-8 and omits empty/nonfinite rectangles. Correct observed coordinates and accessibility patterns also separated effective button/text actions from accepted but ineffective messages.
+
+## Ownership and cleanup
+
+The desktop handle omits switch permission. The worker imports no `SendInput`, `SetCursorPos`, `SetForegroundWindow` or desktop-switch function. It verifies membership by enumerating its own desktop and checking process-job ownership. UIA inspection stays rooted in an owned window and filters unowned provider processes. Child job membership is attached atomically during suspended process creation. Stop, EOF and timeout terminate that job; a named-job probe checks cleanup.
+
+Tool regressions use a real SQLite worker and fake native transport to verify task isolation, image retention, no blind replay after uncertain input, unqualified launcher refusal and per-workspace resource admission. The coordinator uses the normal operation journal and supplies retained images inline to vision-capable models. Pause, completion and server shutdown use the same owned cleanup path.
+
+The checks collect no owner keystrokes. Static absence of global-input calls, private desktop membership and process ownership establish the adapter's separation mechanism. They do not qualify every external application's single-instance behavior, desktop notification effects or filesystem access. This is not a security sandbox.
+
+## Live task
+
+A separate live task used Codex GPT-6.1-Sol at low effort with a disposable SQLite home and WinForms program. The budget, recorded before inference, was 120 seconds and eight model calls. The first trial reached the exact text and one click in about 24 seconds but exhausted the call budget before finishing. It is a failed trial. Clarifying that input already returns the verification image removed an extra inspection request. The second trial completed in 28.294 seconds within eight calls, and independent fixture state verified the exact marker and one click. This is one simple task on one configured route, not a general task-speed guarantee. Subscription token usage and monetary cost were unknown.
+
+Reproduce that explicit live check with `node dist/tests/evaluate-background-task.cjs --live`. It consumes the configured subscription route. Local models are not loaded. Local reports are `artifacts/background-workspace/live-task.json` and the retained first-trial report.
+
+## Limits
+
+The model-facing tool admits isolated Chrome/Edge launches and task-local test executables. It refuses other installed launchers until their isolation is qualified. Native Discord, authenticated application workflows, system menus/file pickers, physical modifier chords, clipboard, real hover and general drag remain unsupported or unqualified. No foreground fallback, driver, VM backend or Windows session modification is included. Edge uses the same isolated-profile launch contract, but the native browser matrix was run with Chrome, not Edge.

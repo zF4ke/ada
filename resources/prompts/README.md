@@ -27,6 +27,7 @@ Owner-facing tool fields follow the same writing guidance. Review summaries expl
 - Requested monitoring uses `wait_for_update` between checks. Its retained deadline survives restart and frees the worker without shell waits or idle model calls. It does not observe a change, authorize new work or keep an old interactive screen observation valid.
 - Read-only host discovery supplies verified starting paths when needed. External thread discovery defaults to thirty days and supports older history and bounded lexical message searches. Requested imports stream through a journaled task operation; neither full histories nor all installed skills are inserted into ordinary prompts.
 - `self-change.md` defines evaluated source changes, readable commit messages and verified runtime adoption.
+- `update-merge.md` supplies the owner-request template used by Setup and the personal source manager. It prepares an evaluated candidate for human review without authorizing activation, publication or remote source changes.
 - UI changes also require the repository design guide, applicable UI skills, computed typography comparisons and rendered narrow/normal checks. These are task-specific reads rather than extra context in every conversation.
 - `toolkit-development.md` defines how task-built programs expose state, actions, and verification checks.
 - `context-handoff.md` requests a task handoff when working history approaches the selected route's context window.

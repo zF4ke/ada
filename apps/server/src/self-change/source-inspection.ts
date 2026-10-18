@@ -8,7 +8,7 @@ type FileIdentity = { path: string; bytes: number; hash: string };
 type SourceBundle = { version: number; commit: string; dirty: boolean; bytes: number; files: FileIdentity[] };
 const digest = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-async function verifiedSource(root: string, text: string, commit: string, signal: AbortSignal) {
+export async function verifiedSource(root: string, text: string, commit: string, signal: AbortSignal) {
   const manifest = JSON.parse(text) as SourceBundle;
   if (manifest.version !== 1 || manifest.dirty !== false || manifest.commit !== commit) throw new Error('The inspection source commit does not match the running release.');
   if (!Array.isArray(manifest.files) || manifest.files.length > 50_000 || new Set(manifest.files.map(file => file.path)).size !== manifest.files.length ||

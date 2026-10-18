@@ -15,6 +15,7 @@ Prefer one document? Read the [PDF manual](../output/pdf/ada-manual.pdf).
 | Choose a model or connect an account | [Models and connections](guide/models.md) |
 | Find old threads, files or skills | [Discovery](guide/discovery.md) |
 | Use files, browser tools and computer control | [Capabilities](guide/capabilities.md) |
+| Let Ada work while I use the PC | [Native background workspace](guide/background-workspace.md) |
 | Explore a calculator or chart inside a reply | [Interactive replies](guide/interactive-replies.md) |
 | Reuse loaded data while calculating | [JavaScript](guide/javascript.md) |
 | Create an image, transcript or speech file | [Images and voice](guide/media.md) |
@@ -29,6 +30,7 @@ Prefer one document? Read the [PDF manual](../output/pdf/ada-manual.pdf).
 
 - [Visual system map](architecture/system-map.md). How the parts fit together.
 - [Development](guide/development.md). Code locations, builds and checks.
+- [Personal source and updates](guide/personal-source.md). Local Git, fork URLs, GitHub CLI and reviewed merges.
 - [Quality standard](quality.md). What a feature must prove before release.
 - [Versioning](versioning.md). When a change becomes a patch, minor or major release.
 - [Verification](guide/validation.md). What is tested and what remains unverified.

@@ -6,6 +6,7 @@ Open a schema for its full description and exact input contract.
 
 | Tool | Purpose |
 | --- | --- |
+| [`background_workspace`](background_workspace.json) | Experimental native Windows workspace while the owner uses the PC. |
 | [`find_application`](find_application.json) | Find an owner-requested Windows app without launching it. |
 | [`inspect_image`](inspect_image.json) | Inspect an exact retained image revision. |
 | [`launch_application`](launch_application.json) | Open an owner-requested Windows desktop application with structured arguments, for example VLC with the verified song path. |

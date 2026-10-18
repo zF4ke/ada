@@ -22,14 +22,35 @@
     <h1 id="title">Install Ada</h1>
     <p id="version" class="version"></p>
     <p id="description" class="description">Set up Ada on this PC. Updates keep your notes, tasks and settings.</p>
+    <section id="source-manager" class="source-manager" hidden aria-label="Personal source">
+      <h2>Your Ada source</h2><div class="source-manager-body"><p>Keep local changes in Git or link your own repository. Manage the client and server as one personal release.</p>
+      <fieldset id="personal-modes"><legend>Choose how to keep your changes</legend>
+        <label><input type="radio" name="personal-mode" value="local" checked><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg><span><strong>Local Git</strong><small>No GitHub account needed.</small></span></label>
+        <label><input type="radio" name="personal-mode" value="manual"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18m0-12h8a4 4 0 0 0 4-4V3M3 6l3-3 3 3m6 0 3-3 3 3"/></svg><span><strong>Fork URL</strong><small>Manage your repository manually.</small></span></label>
+        <label><input type="radio" name="personal-mode" value="github-cli"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7M13 6h7"/></svg><span><strong>GitHub CLI</strong><small>Use the account signed into gh on this PC.</small></span></label>
+      </fieldset>
+      <div id="personal-remote" hidden><label>Repository URL<input id="personal-url" type="url" placeholder="https://github.com/you/ada" autocomplete="off"></label><button id="create-fork-page" class="secondary">Create fork on GitHub</button><p>A fork follows upstream access rules. Use a separate private repository for an independent access policy. Linking uploads no code.</p></div>
+      <div id="personal-cli" hidden><label>New fork name<input id="personal-name" value="ada" maxlength="100"></label><button id="create-fork-cli" class="secondary">Create fork with GitHub CLI</button><p id="personal-cli-help">Uses your existing GitHub CLI sign-in.</p></div>
+      <label>Existing local Ada checkout, optional<input id="personal-checkout" placeholder="Use Ada's managed source"></label>
+      <p>Automatic merge preparation uses Ada's configured model and produces a candidate for human review. It does not activate or publish changes. Remote server source changes are not enabled.</p>
+      <p id="personal-error" class="error" role="alert" hidden></p>
+      </div>
+      <div class="source-manager-actions"><button id="personal-back" class="secondary">Back</button><button id="personal-save" class="secondary">Save</button></div>
+    </section>
     <fieldset id="components" class="setup-components"><legend id="component-heading">Choose what to install</legend><label><input type="checkbox" role="switch" class="ui-switch" id="component-client" checked disabled><svg viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8M12 17v4"/></svg><span><strong>Client</strong><small>Interface for a connected server</small></span></label><label><input type="checkbox" role="switch" class="ui-switch" id="component-server" checked disabled><svg viewBox="0 0 24 24"><path d="M4 3h16v7H4zM4 14h16v7H4zM7 6.5h.01M7 17.5h.01"/></svg><span><strong>Server</strong><small>Stores memory and runs tasks</small></span></label></fieldset>
+    <fieldset id="source-choice" class="source-choice" hidden><legend>Your Ada has local changes</legend>
+      <p>This installer does not include them. Choose which version to use.</p>
+      <label><input type="radio" name="source-mode" value="preserve" checked><span><strong>Keep my changes</strong><small>Merge and validate the new release before updating.</small></span></label>
+      <label><input type="radio" name="source-mode" value="replace"><span><strong>Use this installer's version</strong><small>Deactivate local changes. Keep their source and previous release for recovery. Your notes, tasks and settings stay.</small></span></label>
+      <div id="merge-help"><p>Ada can prepare a tested merge for your review. Uses your configured model and may incur provider costs. Keeps the running version.</p><button id="merge" class="secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v12a6 6 0 0 0 6 6m6-18v6a6 6 0 0 1-6 6H6M3 6l3-3 3 3m6 0 3-3 3 3"/></svg>Merge with Ada</button><p id="merge-result" role="status" hidden></p></div>
+    </fieldset>
     <div id="progress" class="progress-area" role="progressbar" aria-label="Installation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
       <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
       <span id="status" class="status">Preparing the update</span>
     </div>
     <p id="error" class="error" role="alert" hidden></p>
     </div>
-    <div class="setup-actions"><button id="action" class="primary" disabled>Install Ada</button></div>
+    <div class="setup-actions"><button id="personal-open" class="secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18m0-12h8a4 4 0 0 0 4-4V3M3 6l3-3 3 3m6 0 3-3 3 3"/></svg>Personal source</button><button id="action" class="primary" disabled>Install Ada</button></div>
   </main>
   <script src="./renderer.js"></script>
 </body>

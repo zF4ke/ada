@@ -10,6 +10,8 @@ import type { Handling } from '../../packages/protocol/src/interpretation.ts';
 import instructions from '../../resources/prompts/conversation.md';
 import writing from '../../resources/prompts/writing.md';
 import { checkAnswerFields, conversationCases, conversationEvaluator, type ConversationCase, type CriticalCategory } from './conversation-cases.ts';
+import { evaluationRequest } from './evaluation-session.ts';
+import { parseModelRequest } from '../../apps/server/src/models/request.ts';
 
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export async function simulateConversation(directory: string, options: { model: string; seed: number; history: number; repetitions: number; selected?: string; timeoutMs: number; concurrency?: number }) {
@@ -40,11 +42,12 @@ export async function simulateConversation(directory: string, options: { model: 
     const root = join(directory, `${scenario.id}-${repetition}`); await mkdir(root);
     const persistence = new Persistence(join(root, 'ada.sqlite')); await persistence.ready;
     const attempts = new Map<string, ModelAttempt>();
+    const sessionScope = randomUUID();
     const trace: unknown[] = [], problems: string[] = [], started = Date.now();
     const adapter = {
       state: () => configuration,
       invoke: async (request: Parameters<import('../../apps/server/src/models/service.ts').ModelService['invoke']>[0], signal?: AbortSignal) => {
-        const attempt = await api<ModelAttempt>('/invoke', request, signal); attempts.set(attempt.id, attempt);
+        const attempt = await api<ModelAttempt>('/invoke', evaluationRequest(parseModelRequest(request), sessionScope), signal); attempts.set(attempt.id, attempt);
         trace.push({ kind: 'model.request', at: new Date().toISOString(), request, attemptId: attempt.id }); return attempt;
       },
       attempt: async (id: string) => { const attempt = await api<ModelAttempt | null>(`/attempt?id=${encodeURIComponent(id)}`); if (attempt) attempts.set(id, attempt); return attempt ?? undefined; },

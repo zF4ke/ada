@@ -7,6 +7,8 @@ import { lstat, realpath } from 'node:fs/promises';
 import { registerAttachments } from './attachment-bridge.ts';
 import { createNavigationWindow } from './navigation-window.ts';
 import modelCheck from '../../../resources/prompts/model-check.md';
+import mergeInstructions from '../../../resources/prompts/update-merge.md';
+import { PersonalSource } from '../../server/src/self-change/personal-source.ts';
 import { app, BrowserWindow, shell, dialog, globalShortcut, ipcMain, Menu, net, Notification, protocol, session, Tray, screen, nativeImage } from 'electron';
 import { unreadBitmap } from './unread-badge.ts';
 import { join } from 'node:path';
@@ -192,6 +194,18 @@ async function main() {
   ipcMain.handle('ada:google-calendar', async (event, input) => { guard(event); const { calendarConnection } = await import('./calendar-connection.ts'); return calendarConnection(value => conversation.modelRequest('/calendar', value, value !== undefined), input); });
   ipcMain.handle('ada:discord', (event, input) => { guard(event); return conversation.modelRequest('/discord', input, input !== undefined); });
   ipcMain.handle('ada:media-connection', (event, input) => { guard(event); return conversation.mediaConnection(input); });
+  const personalSource = new PersonalSource(dataDirectory);
+  ipcMain.handle('ada:personal-source', (event, input) => {
+    guard(event);
+    if (!installation.components.server) throw new Error('Manage source on the PC running your Ada server. Remote source changes are not enabled.');
+    return input === undefined ? personalSource.state() : personalSource.command(input);
+  });
+  ipcMain.handle('ada:prepare-source-update', async event => {
+    guard(event);
+    if (!installation.components.server) throw new Error('Prepare updates on the PC running your Ada server.');
+    const settings = await personalSource.read();
+    await conversation.submit(`${mergeInstructions}\n\nSource facts:\n${JSON.stringify({ upstream: 'https://github.com/zF4ke/ada', personalSource: settings, request: 'Inspect available upstream updates and prepare a combined candidate from the current running source.' })}`);
+  });
   ipcMain.handle('ada:conversation-older', event => { guard(event); return conversation.olderConversation(); });
   ipcMain.handle('ada:conversation-latest', event => { guard(event); return conversation.latestConversation(); });
   ipcMain.handle('ada:zen-review-charge', event => { guard(event); return conversation.modelRequest('/zen/review-charge', undefined, true); });

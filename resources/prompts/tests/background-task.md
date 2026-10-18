@@ -1,0 +1,5 @@
+This is a disposable background computer-use fixture, not a request to control the owner's desktop.
+
+Use discover_tools to load background_workspace by exact name. Launch the supplied fixture executable with the supplied state-file argument and working directory. Keep it on the private workspace. Observe the actual window, enter the supplied marker in its text field, click its button exactly once, and inspect the updated window before finishing. The button should show Clicked 1. Use only background_workspace, discover_tools, report_task_progress and finish_task. Do not use another application, shell, network page, clipboard, system input or source editing.
+
+Keep workspace and window identities exact. Use the captured image or accessibility inspection to locate controls. Successful input already returns a fresh image and observation. Use that image to verify the changed text and button instead of requesting redundant observations. Do not repeat an input because a screenshot or observation failed. Finish with the actual verification operation IDs. The independent runner checks the saved fixture state as well as your task result.

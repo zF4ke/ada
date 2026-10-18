@@ -1,0 +1,81 @@
+{
+  "type": "function",
+  "function": {
+    "name": "background_workspace",
+    "description": "Experimental native Windows workspace while the owner uses the PC. Never switches desktops, injects system input or moves the owner cursor. Launch only Chrome/Edge with a fresh private profile, or a task-local disposable program. Native Discord and other unqualified installed launchers are refused. Reuse the returned workspace; list its windows, observe one, then input with that exact fresh observation and window. Coordinates are pixels relative to the captured window. inspect returns scoped accessibility bounds in screen pixels. UI Automation and window messages have app-specific limits; accepted dispatch is not a verified result. Input returns a fresh image and observation when capture succeeds. Verify that returned state before another call; use observe only when a fresh frame is still needed, and inspect for accessibility details. No modifier chords, clipboard or real hover. Drag remains unqualified. Close/Stop releases workspace children. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "launch",
+            "windows",
+            "observe",
+            "inspect",
+            "input",
+            "close"
+          ]
+        },
+        "workspace": {
+          "type": "string"
+        },
+        "executable": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 100
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "window": {
+          "type": "string"
+        },
+        "observation": {
+          "type": "string"
+        },
+        "input": {
+          "enum": [
+            "click",
+            "doubleClick",
+            "rightClick",
+            "text",
+            "key",
+            "scroll",
+            "selectAll"
+          ]
+        },
+        "x": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16384
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16384
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "key": {
+          "type": "string"
+        },
+        "delta": {
+          "type": "integer",
+          "minimum": -1200,
+          "maximum": 1200
+        }
+      }
+    }
+  }
+}

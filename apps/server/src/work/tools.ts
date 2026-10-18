@@ -40,6 +40,7 @@ import { EngineState } from '../self-change/engine-state.ts';
 import selfChangeContract from '../../../../resources/prompts/self-change.md';
 import { sourceCheckout } from '../self-change/source-checkout.ts';
 import { sourceInspection } from '../self-change/source-inspection.ts';
+import { PersonalSource } from '../self-change/personal-source.ts';
 import { ensureDevelopment } from '../self-change/development.ts';
 import { processEnvironment } from './process.ts';
 import { runningSource } from '../self-change/base.ts';
@@ -61,6 +62,7 @@ import { MediaConfiguration } from '../media/configuration.ts';
 import { MediaService } from '../media/service.ts';
 import { mediaTools, mediaToolNames } from '../media/tools.ts';
 import { stageMcpImages } from '../mcp/images.ts';
+import { BackgroundTools, backgroundTool } from './background-tools.ts';
 import type { McpResult } from '../mcp/types.ts';
 
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
@@ -69,6 +71,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 const text = { type: 'string' };
 const reference = { type: 'object', properties: { path: text, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' }, bytes: { type: 'integer', minimum: 0 } }, required: ['path', 'hash', 'bytes'], additionalProperties: false };
 export const workTools = [
+  backgroundTool,
   tool('wait_for_update', 'Wait quietly before checking an authorized source again. The scheduler releases this worker and resumes after 1 to 300 seconds, without a shell, model calls or polling during the wait. Stop, Pause and steering still apply; the deadline survives restart. This observes nothing and does not prove new activity. Re-observe after waking. Use for requested ongoing monitoring, not as permission to initiate it. Call alone.', { seconds: { type: 'integer', minimum: 1, maximum: 300 }, reason: { type: 'string', minLength: 1, maxLength: 240 } }),
   ...mcpTools, ...mediaTools, launchExternalProjectTool, launchApplicationTool, findApplicationTool,
   ...diagnosticTools,
@@ -129,9 +132,11 @@ export class LocalTools {
   private readonly media: MediaService;
   private readonly candidateCleanup: CandidateCleanup;
   private readonly webSearch: WebSearch;
+  private readonly background: BackgroundTools;
   private readonly validators = new Map(workTools.map(schema => [schema.function.name, new Ajv({ strict: false }).compile(schema.function.parameters)]));
   constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly browsers = new BrowserTools(), private readonly screen = new ScreenTools(), private checkpoints?: Checkpoints) {
     this.webSearch = new WebSearch(directory); this.candidateCleanup = new CandidateCleanup(directory); this.shells = new ShellSessions(processes);
+    this.background = new BackgroundTools(directory);
     this.mcp = new McpRuntime(directory);
     this.media = new MediaService(new MediaConfiguration(directory));
     this.javascript = new JavaScriptSessions({ processes: processes.withOutputLimit(javascriptPolicy.sessionProtocolBytes + 1_000_000),
@@ -139,14 +144,14 @@ export class LocalTools {
   }
   cleanupChanges(tasks: Parameters<CandidateCleanup['run']>[0], authorize: (taskId: string) => Promise<boolean>) { return this.candidateCleanup.run(tasks, authorize); }
   cleanupClaimChanges(task: Task, claim: TaskClaim, authorize: (taskId: string) => Promise<boolean>) { return this.candidateCleanup.run([task], authorize, claim); }
-  async close() { await this.shells.close(); await this.javascript.close(); await this.mcp.close(); await this.screen.close(); await this.browsers.closeAll(); }
+  async close() { await this.background.close(); await this.shells.close(); await this.javascript.close(); await this.mcp.close(); await this.screen.close(); await this.browsers.closeAll(); }
   shellTaskIds() { return this.shells.taskIds(); }
   cancelShellTask(taskId: string) { return this.shells.cancelTask(taskId); }
   cancelShells() { return this.shells.cancelAll(); }
   javascriptTaskIds() { return this.javascript.taskIds(); }
   hasPendingJavaScript(taskId: string) { return this.javascript.hasPending(taskId); }
-  async cancelRuntimeTask(taskId: string) { await this.screen.taskState(taskId, false, false); await this.javascript.cancelTask(taskId); await this.mcp.closeTask(taskId); }
-  async cancelRuntimes() { await this.screen.retainOnly(new Set()); await this.javascript.cancelAll(); await this.mcp.close(); }
+  async cancelRuntimeTask(taskId: string) { await this.background.closeTask(taskId); await this.screen.taskState(taskId, false, false); await this.javascript.cancelTask(taskId); await this.mcp.closeTask(taskId); }
+  async cancelRuntimes() { await this.background.close(); await this.screen.retainOnly(new Set()); await this.javascript.cancelAll(); await this.mcp.close(); }
   recoverMcp(taskId: string, attemptId: string, args: Record<string, unknown>) { return this.mcp.recover(taskId, attemptId, args); }
   async javascriptTerminal(taskId: string, cellId: string) { return javaScriptExecution(await this.javascript.terminal(taskId, cellId)); }
   async recoverJavaScript(attemptId: string, sessionIds: string[]) {
@@ -165,7 +170,7 @@ export class LocalTools {
   }
   resumeBrowserOwner(taskId: string) { this.browsers.resumeOwner(taskId); }
   showBrowserOwner(taskId: string) { return this.browsers.showOwner(taskId); }
-  async retainBrowsers(taskIds: Set<string>) { this.shells.retain(taskIds); await this.javascript.retain(taskIds); await this.mcp.retainOnly(taskIds); await this.screen.retainOnly(taskIds); await this.browsers.retainOnly(taskIds); }
+  async retainBrowsers(taskIds: Set<string>) { await this.background.retain(taskIds); this.shells.retain(taskIds); await this.javascript.retain(taskIds); await this.mcp.retainOnly(taskIds); await this.screen.retainOnly(taskIds); await this.browsers.retainOnly(taskIds); }
   workspace(taskId: string) { return new WorkspaceFiles(join(this.directory, 'workspaces', taskId)); }
   async developmentContext(taskId: string) {
     const checkout = await sourceCheckout(this.directory), projects = [this.workspace(taskId).root, ...(checkout ? [checkout] : [])];
@@ -215,6 +220,7 @@ export class LocalTools {
     if (name === 'inspect_image') return [{ key: `knowledge/image/${encodeURIComponent(args.recordId as string)}`, mode: 'read' }];
     if (name === 'extract_document' || name === 'render_document_page') return [{ key: `knowledge/document/${encodeURIComponent(args.recordId as string)}`, mode: 'read' }];
     if (screenToolNames.has(name)) return [{ key: 'local', mode: name === 'screen_act' || name === 'screen_observe' && args.target !== undefined && args.target !== 'foreground' ? 'write' : 'read' }];
+    if (name === 'background_workspace') return [{ key: 'local', mode: 'read' }, { key: `background/${taskId}`, mode: 'write' }];
     if (browserToolNames.has(name)) return [{ key: 'local', mode: 'read' }, { key: `browser/${taskId}`, mode: 'write' }, ...(['browser_upload', 'browser_download'].includes(name) ? [await files.resource(args.path as string, name === 'browser_download' ? 'write' : 'read')] : [])];
     if (name === 'import_sources') return [await files.resource(args.path as string, 'read'), { key: `knowledge/import/${encodeURIComponent(args.namespace as string)}`, mode: 'write' }];
     if (name === 'prepare_discord_import') return [await files.resource('', 'read'), await files.resource(args.output as string, 'write')];
@@ -273,7 +279,8 @@ export class LocalTools {
     return { outcome: 'failed', released: true, value: { error: 'Restart interrupted the read-only application lookup. Its job is released; no app was launched. Find the application again.' } };
   }
   screenOwnerResponse(taskId: string) { this.screen.ownerResponded(taskId); }
-  screenTaskState(taskId: string, running: boolean, waiting: boolean, waitingForResources = false) { return this.screen.taskState(taskId, running, waiting, waitingForResources); }
+  async screenTaskState(taskId: string, running: boolean, waiting: boolean, waitingForResources = false) { if (!running) await this.background.closeTask(taskId); await this.screen.taskState(taskId, running, waiting, waitingForResources); }
+  backgroundOperation(persistence: Persistence, taskId: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>) { return this.background.execute(persistence, taskId, args, signal, authorize); }
   async browser(persistence: Persistence, taskId: string, name: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>) {
     return this.browsers.execute(taskId, name, args, signal, authorize, async (observation, screenshot) => {
       const asset = await new KnowledgeAssets(this.directory, persistence).stage(screenshot);
@@ -375,7 +382,7 @@ export class LocalTools {
             buildEnvironment: { managed: join(this.directory, 'development'),
               dependencySetup: { command: 'node scripts/install-dependencies.mjs', reuseCommand: 'node scripts/install-dependencies.mjs --reuse', cwd: 'Each baseline or candidate worktree.' },
               dependencies: 'Run dependencySetup in each worktree before building. It installs locked packages, handles the shipped SQLite prebuild without Python/MSVC, runs normal setup for other dependencies, and validates native SQLite/vec, canvas, Esbuild and Electron. --reuse requires an unchanged setup receipt and validates the native dependencies again. Source and tools are bundled; no developer checkout is required.' },
-            source: await runningSource(this.directory),
+            source: await runningSource(this.directory), personalSource: await new PersonalSource(this.directory).read(),
           } };
         }
         if (name === 'prepare_self_change') return { outcome: 'succeeded', released: true, value: await candidates.create(taskId, attemptId, args as Parameters<ChangeCandidates['create']>[2], signal, authorizeResume) };

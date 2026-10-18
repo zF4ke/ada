@@ -4,7 +4,7 @@
 
 These are model-facing tools, not commands the owner must memorize. Use the guides for ordinary requests.
 
-The catalog contains 97 task tools. Normal execution starts with 29 schemas before request-specific filtering. Specialized tools load through discover_tools.
+The catalog contains 98 task tools. Normal execution starts with 29 schemas before request-specific filtering. Specialized tools load through discover_tools.
 
 ## Browse contracts
 
@@ -17,7 +17,7 @@ The catalog contains 97 task tools. Normal execution starts with 29 schemas befo
 | [Javascript](../reference/tools/javascript/README.md) | 3 |
 | [Diagnostics](../reference/tools/diagnostics/README.md) | 6 |
 | [Browser](../reference/tools/browser/README.md) | 7 |
-| [Screen](../reference/tools/screen/README.md) | 7 |
+| [Screen](../reference/tools/screen/README.md) | 8 |
 | [Imports](../reference/tools/imports/README.md) | 5 |
 | [Documents](../reference/tools/documents/README.md) | 4 |
 | [Toolkit](../reference/tools/toolkit/README.md) | 7 |

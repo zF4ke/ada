@@ -75,7 +75,7 @@ async function verifyPendingLookup() {
     await page.waitForFunction(() => document.querySelector('#action').disabled);
     assert.equal(await waitForLookup(2), 2, 'Retry reads components again');
     assert.equal(await view.evaluate(() => globalThis.setupLookupFixture.installs.length), 0, 'Retry does not install default components');
-    await view.evaluate(() => globalThis.setupLookupFixture.lookups[1].resolve({ installed: true, components: { client: false, server: true } }));
+    await view.evaluate(() => globalThis.setupLookupFixture.lookups[1].resolve({ installed: true, components: { client: false, server: true }, sourceReview: { integrated: true } }));
     await page.waitForFunction(() => !document.querySelector('#action').disabled && !document.querySelector('#component-server').disabled);
     assert.equal(await page.locator('#component-client').isChecked(), false);
     assert.equal(await page.locator('#component-server').isChecked(), true);
@@ -89,11 +89,45 @@ async function verifyPendingLookup() {
     await view.close();
   }
 }
+async function verifyPersonalSource() {
+  const data = join(fixture, 'personal-source');
+  const view = await electron.launch({ executablePath: join(packageDirectory, 'Ada.exe'), args: ['--ada-setup'], env: { ...env, ADA_SETUP_DATA_DIR: data, ADA_DATA_DIR: data }, timeout: 30000 });
+  try {
+    const page = await view.firstWindow();
+    await page.locator('#personal-open').click();
+    await page.waitForFunction(() => !document.querySelector('#personal-save').disabled);
+    assert.equal(await page.locator('input[name="personal-mode"]').count(), 3);
+    for (const [width, height] of [[620, 590], [700, 650]]) {
+      await view.evaluate(({ BrowserWindow }, size) => { const window = BrowserWindow.getAllWindows()[0]; window.setResizable(true); window.setSize(size.width, size.height); }, { width, height });
+      for (const mode of ['local', 'manual', 'github-cli']) {
+        await page.locator(`input[name="personal-mode"][value="${mode}"]`).check();
+        const type = await page.locator('#personal-modes strong').first().evaluate(element => { const style = getComputedStyle(element); return { family: style.fontFamily, size: style.fontSize, weight: style.fontWeight }; });
+        assert.match(type.family, /Segoe UI/); assert.equal(type.size, '13px'); assert.equal(type.weight, '600');
+        await page.locator('#personal-save').scrollIntoViewIfNeeded();
+        const rect = await page.locator('#personal-save').boundingBox(); assert.ok(rect && rect.y >= 0 && rect.y + rect.height <= height);
+        await page.screenshot({ path: join(output, `personal-${width}-${mode}.png`) });
+      }
+    }
+    await page.locator('input[value="manual"]').check();
+    await page.locator('#personal-url').fill('https://github.com/fixture-owner/ada');
+    await page.locator('#personal-save').click();
+    await page.locator('#source-manager').waitFor({ state: 'hidden' });
+    const saved = JSON.parse(await (await import('node:fs/promises')).readFile(join(data, 'personal-source.json'), 'utf8'));
+    assert.deepEqual(saved, { version: 1, mode: 'manual', repository: 'https://github.com/fixture-owner/ada' });
+    await page.locator('#personal-open').click(); await page.waitForFunction(() => !document.querySelector('#personal-save').disabled);
+    assert.equal(await page.locator('#personal-url').inputValue(), saved.repository);
+    await page.locator('#personal-url').fill('https://secret@github.com/fixture-owner/ada'); await page.locator('#personal-save').click();
+    await page.locator('#personal-error').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#personal-url').inputValue(), 'https://secret@github.com/fixture-owner/ada');
+    assert.equal(JSON.parse(await (await import('node:fs/promises')).readFile(join(data, 'personal-source.json'), 'utf8')).repository, saved.repository);
+  } finally { await view.close(); }
+}
 let desktop;
 const samples = [];
 try {
   if (!process.argv.includes('--pending-only')) await verifyInstalledRoles();
   if (!process.argv.includes('--roles-only')) await verifyPendingLookup();
+  if (!process.argv.includes('--roles-only') && !process.argv.includes('--pending-only')) await verifyPersonalSource();
   if (!process.argv.includes('--roles-only') && !process.argv.includes('--pending-only')) {
     desktop = await electron.launch({ executablePath: join(packageDirectory, 'Ada.exe'), args: ['--ada-setup'], env, timeout: 30000 });
     const page = await desktop.firstWindow();
@@ -128,11 +162,12 @@ try {
         view.webContents.setZoomFactor(value.zoom);
       }, { width, height, zoom });
       await page.waitForFunction(({ width, height, zoom }) => Math.abs(innerWidth - width / zoom) < 2 && Math.abs(innerHeight - height / zoom) < 2, { width, height, zoom });
-      for (const state of ['roles', 'progress', 'error', 'long-error', 'completed']) {
+      for (const state of ['roles', 'source-choice', 'progress', 'error', 'long-error', 'completed']) {
         await page.evaluate(state => {
           const error = document.querySelector('#error');
           const progress = document.querySelector('#progress');
           const components = document.querySelector('#components');
+          document.querySelector('#source-choice').hidden = state !== 'source-choice';
           error.hidden = !state.includes('error');
           error.textContent = state === 'long-error' ? ('Ada could not finish setup. Check the selected installation folder and try again. ' + 'C:\\fixture\\long\\path\\app.previous\\locked-file.asar ').repeat(30) : 'A previous Ada process is still closing. Try again.';
           error.scrollTop = 0;

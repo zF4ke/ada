@@ -14,6 +14,18 @@ Keep Ada's retained data. A failed connection is not a reason to delete its data
 
 Quitting the desktop, stopping the server and stopping a task are different actions. Closing a window can leave the tray process running.
 
+## Update a customized Ada
+
+If Ada has adopted changes that the installer does not include, Setup offers two choices. **Keep my changes** leaves the installation alone so you can merge and validate the new release first. Ask Ada to combine the incoming source with its current source, evaluate the result and build an installer. A merge needs working code and passing checks before adoption.
+
+Under that choice, **Merge with Ada** retains the installer's verified source and sends a merge request to the running local server. Follow the task and review the combined candidate before activation. See [Personal source](personal-source.md) for local Git, manual fork URL and GitHub CLI setup.
+
+**Use this installer's version** deactivates those local changes and installs the downloaded build. Notes, tasks, settings, managed source and retained releases remain on disk. The previous selected release stays available in Recovery. Restoration still checks data compatibility; retaining old code does not make it compatible with a newer database schema. Restoring a runtime is separate from restoring a database checkpoint.
+
+Setup checks the reviewed source again after the server stops. If another change was adopted meanwhile, reopen Setup and review the choices again. Replacement cannot bypass invalid release seals, unsupported data versions or data-protection requirements.
+
+An older installer that only reports missing adopted source does not have this choice. Download a current installer from [Releases](https://github.com/zF4ke/ada/releases/latest).
+
 ## Checkpoints
 
 Open **Recovery** to create or inspect a checkpoint. It includes a consistent database and referenced managed files. Pin a point you want to keep.

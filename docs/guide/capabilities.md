@@ -32,6 +32,8 @@ If sign-in needs you, use **Open browser**, complete the interaction and choose 
 
 ## Screensharing versus computer use
 
+For work while you use the PC, choose an isolated browser or the experimental [native background workspace](background-workspace.md). Its private Windows desktop has a separate operation and compatibility contract from the foreground controls below.
+
 Sharing continuously collects changed frames locally while it is active. Near-identical frames are skipped. When memory fills, Ada thins densely sampled intervals while preserving a spread across the sharing session. It keeps up to 240 frames within 32 MB of encoded images, then clears them when sharing stops.
 
 When you speak, Ada requests the current screen and selects older frames spread across the unsent history. The allowance starts at four and grows by one per ten seconds of sharing, within the 240-frame local history bound and upload budget. The context fitter can reduce those optional images to fit the selected model. It preserves the current image and your exact message. Uploaded frames are marked individually, so unselected history remains available for a later question. Sharing alone makes no model calls or unsolicited replies. An older paired server keeps its legacy allowance of three frames from the last minute until it is updated.

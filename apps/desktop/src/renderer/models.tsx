@@ -12,6 +12,7 @@ import { SoundSettings } from './sound-settings.tsx';
 import { WindowSettings } from './window-settings.tsx';
 import { NavigationShortcutSettings } from './navigation-shortcuts.tsx';
 import { DataSecuritySettings } from './data-security-settings.tsx';
+import { PersonalSourceSettings } from './personal-source.tsx';
 
 import { ModelPanelTabs, type ModelPanelView } from './model-panel-tabs.tsx';
 import { ModelList } from './model-list.tsx';
@@ -158,6 +159,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       <ModelShortcut shortcut={shortcut} busy={busy} />
       <NavigationShortcutSettings />
       <DataSecuritySettings />
+      <PersonalSourceSettings model={selected} />
       </div>
       <div role="tabpanel" id="settings-sound" aria-labelledby="settings-tab-sound" hidden={category !== 'sound'}><SoundSettings /></div>
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}

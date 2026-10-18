@@ -6,6 +6,9 @@ import { promisify } from 'node:util';
 import { installAda } from './install.ts';
 import { startBackupCleanup } from './backup-cleanup.ts';
 import { readInstallation, type Components } from '../installation.ts';
+import { inspectSourceUpdate, type SourceUpdateReview } from './source-preservation.ts';
+import { prepareMerge, sendMergeRequest } from './merge.ts';
+import { PersonalSource } from '../../../server/src/self-change/personal-source.ts';
 
 const run = promisify(execFile);
 
@@ -33,13 +36,31 @@ export async function openSetup() {
   let installed = false;
   let target = '';
   let components: Components = { client: true, server: true };
+  let sourceReview: SourceUpdateReview | undefined;
+  const personalSource = new PersonalSource(data);
+  ipcMain.handle('setup:personal-source', (_event, input) => {
+    if (working || installed) throw new Error('Finish the current setup operation first.');
+    return input === undefined ? personalSource.state() : personalSource.command(input);
+  });
+  ipcMain.handle('setup:create-fork-page', () => shell.openExternal('https://github.com/zF4ke/ada/fork'));
   ipcMain.handle('setup:components', async () => {
     const present = await stat(join(data, 'app', 'Ada.exe')).then(() => true, () => false);
     const installation = await readInstallation(data);
-    return { installed: present, components: present ? installation.components : { client: true, server: true } };
+    sourceReview = await inspectSourceUpdate(source, data);
+    return { installed: present, components: present ? installation.components : { client: true, server: true }, sourceReview };
   });
   view.on('close', event => { if (working) event.preventDefault(); });
   ipcMain.handle('setup:minimize', () => view.minimize());
+  ipcMain.handle('setup:merge', async () => {
+    if (working || installed || !sourceReview) return { ok: false, error: 'Review the update choices before requesting a merge.' };
+    working = true;
+    try {
+      const staged = await prepareMerge(source, data, sourceReview);
+      const result = await sendMergeRequest(data, staged.command);
+      return { ok: true, ...result };
+    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'The merge could not be prepared.' }; }
+    finally { working = false; }
+  });
   ipcMain.handle('setup:close', () => { if (!working) app.quit(); });
   ipcMain.handle('setup:open', () => {
     if (!installed) return;
@@ -48,11 +69,13 @@ export async function openSetup() {
     if (components.server && components.client) spawn(join(target, 'Ada.exe'), ['--ada-server-start'], { cwd: target, detached: true, stdio: 'ignore', windowsHide: true }).unref();
     app.quit();
   });
-  ipcMain.handle('setup:install', async (_event, updates?: Components) => {
+  ipcMain.handle('setup:install', async (_event, updates?: Components, mode: 'preserve' | 'replace' = 'preserve') => {
     if (working || installed) return { ok: false, error: 'Setup is already running.' };
+    if (!sourceReview || !['preserve', 'replace'].includes(mode)) return { ok: false, error: 'Review the update choices before installing.' };
     working = true;
     try {
-      const result = await installAda(source, data, (percent, label) => view.webContents.send('setup:progress', { percent, label }), updates);
+      const result = await installAda(source, data, (percent, label) => view.webContents.send('setup:progress', { percent, label }), updates,
+        mode === 'replace' ? { mode, reviewed: sourceReview } : { mode });
       target = result.target;
       components = result.components;
       if (process.env.ADA_SETUP_TEST !== '1' || !process.env.ADA_SETUP_DATA_DIR) {
