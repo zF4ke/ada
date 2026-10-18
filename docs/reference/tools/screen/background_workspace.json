@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "background_workspace",
-    "description": "Experimental native Windows workspace while the owner uses the PC. Never switches desktops, injects system input or moves the owner cursor. Launch only Chrome/Edge with a fresh private profile, or a task-local disposable program. Native Discord and other unqualified installed launchers are refused. Reuse the returned workspace; list its windows, observe one, then input with that exact fresh observation and window. Coordinates are pixels relative to the captured window. inspect returns scoped accessibility bounds in screen pixels. UI Automation and window messages have app-specific limits; accepted dispatch is not a verified result. Input returns a fresh image and observation when capture succeeds. Verify that returned state before another call; use observe only when a fresh frame is still needed, and inspect for accessibility details. No modifier chords, clipboard or real hover. Drag remains unqualified. Close/Stop releases workspace children. Call alone.",
+    "description": "Native Windows workspace while the owner uses the PC. Attach an existing application using its task-scoped windowId from screen_windows, or launch Chrome/Edge or VS Code with a fresh private profile, or a task-local disposable program. Private VS Code uses a separate extensions directory with extensions disabled. Attachment controls that selected window and its owned dialogs; closing the workspace detaches without closing the application. Launching owns and releases its child processes. Reuse the returned workspace and window identities. Observe before input. Coordinates are pixels relative to the captured window. inspect returns scoped control identities, screen bounds and supported accessibility actions. Prefer a supported control action to coordinates, key sequences or changing applications. setValue replaces the whole value. Use the fresh observation plus control for accessibility actions; coordinates are unnecessary for these. Input returns a fresh image when capture succeeds. Verify its state before another action. Accepted dispatch is not a verified result. No desktop switching or global input. Chords, clipboard, real hover and drag remain unavailable here. Call alone.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
@@ -13,12 +13,16 @@
         "action": {
           "enum": [
             "launch",
+            "attach",
             "windows",
             "observe",
             "inspect",
             "input",
             "close"
           ]
+        },
+        "windowId": {
+          "type": "string"
         },
         "workspace": {
           "type": "string"
@@ -50,7 +54,47 @@
             "text",
             "key",
             "scroll",
-            "selectAll"
+            "selectAll",
+            "invoke",
+            "setValue",
+            "toggle",
+            "select",
+            "expand",
+            "collapse",
+            "scrollIntoView",
+            "scrollControl",
+            "setRangeValue"
+          ]
+        },
+        "delivery": {
+          "enum": [
+            "auto",
+            "windowMessage"
+          ],
+          "description": "Use windowMessage for a coordinate action when observed state proves the automatic accessibility operation had no effect. Never replay an uncertain operation."
+        },
+        "control": {
+          "type": "string"
+        },
+        "value": {
+          "type": "number"
+        },
+        "horizontal": {
+          "enum": [
+            "none",
+            "back",
+            "forward",
+            "pageBack",
+            "pageForward"
+          ]
+        },
+        "vertical": {
+          "enum": [
+            "none",
+            "back",
+            "forward",
+            "pageBack",
+            "pageForward"
           ]
         },
         "x": {

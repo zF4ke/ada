@@ -42,7 +42,7 @@ const server = http.createServer(async (request, response) => {
     let content = await readFile(resolve(root, relative));
     if (relative === 'index.html') content = Buffer.from(content.toString().replace('</main>', '</main><script src="/render.js"></script>'));
     send(relative.endsWith('.svg') ? 'image/svg+xml' : 'text/html', content);
-    function send(type, body) { response.writeHead(200, { 'content-type': type }); response.end(body); }
+    function send(type, body) { response.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' }); response.end(body); }
   } catch (error) { response.writeHead(400); response.end(String(error)); }
 });
 server.listen(port, '127.0.0.1', () => console.log(`Atlas preview and export: http://127.0.0.1:${port}/?export=1`));

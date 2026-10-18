@@ -18,7 +18,10 @@ test('calendar Settings requires authentication and exposes no credentials or wr
     assert.deepEqual(await (await fetch(url, { headers })).json(), { configured: false, connected: false, authorizing: false });
     const configured = await command({ action: 'configure', clientId: '1234567890-fixture.apps.googleusercontent.com', clientSecret: 'fixture-secret' });
     assert.equal(configured.status, 200, await configured.clone().text());
-    assert.deepEqual(await configured.json(), { configured: true, connected: false, authorizing: false });
+    assert.deepEqual(await configured.json(), { configured: true, connected: false, authorizing: false, apiSetup: {
+      calendar: 'https://console.cloud.google.com/apis/api/calendar-json.googleapis.com/overview?project=1234567890',
+      tasks: 'https://console.cloud.google.com/apis/api/tasks.googleapis.com/overview?project=1234567890',
+    } });
     const auth = await command({ action: 'authorize' });
     assert.equal(auth.status, 200);
     const login = new URL((await auth.json() as { url: string }).url);
@@ -27,7 +30,7 @@ test('calendar Settings requires authentication and exposes no credentials or wr
     assert.equal((await command({ action: 'create' })).status, 400);
     const disconnected = await command({ action: 'disconnect' });
     assert.deepEqual(await disconnected.json(), { configured: false, connected: false, authorizing: false });
-    assert.deepEqual(workTools.filter(tool => tool.function.name.startsWith('calendar_')).map(tool => tool.function.name).sort(), ['calendar_events', 'calendar_list']);
+    assert.deepEqual(workTools.filter(tool => tool.function.name.startsWith('calendar_')).map(tool => tool.function.name).sort(), ['calendar_events', 'calendar_list', 'calendar_task_lists', 'calendar_tasks']);
   } finally {
     await server.close();
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

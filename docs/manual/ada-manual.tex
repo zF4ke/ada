@@ -3,18 +3,19 @@
 \usepackage{fontspec}
 \IfFontExistsTF{Segoe UI}{\setmainfont{Segoe UI}}{\setmainfont{TeX Gyre Heros}}
 \IfFontExistsTF{Cascadia Mono}{\setmonofont{Cascadia Mono}[Scale=0.85]}{\setmonofont{Latin Modern Mono}[Scale=0.85]}
-\usepackage{xcolor,graphicx,tabularx,booktabs,array,enumitem,fancyhdr,hyperref}
+\usepackage{xcolor,graphicx,tabularx,booktabs,array,enumitem,fancyhdr,hyperref,multicol}
 \definecolor{paper}{HTML}{08090A}
 \definecolor{ink}{HTML}{E7EBEE}
 \definecolor{muted}{HTML}{AAB3BB}
 \definecolor{aqua}{HTML}{9ED6C6}
 \definecolor{wash}{HTML}{172824}
+\definecolor{surface}{HTML}{121416}
 \pagecolor{paper}
 \color{ink}
 \hypersetup{colorlinks=true,linkcolor=aqua,urlcolor=aqua,pdftitle={Ada manual},pdfauthor={Ada project},pdfsubject={Using Ada}}
 \urlstyle{same}
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{7pt}
+\setlength{\parskip}{6pt}
 \setlength{\tabcolsep}{6pt}
 \renewcommand{\arraystretch}{1.35}
 \setlist{leftmargin=5mm,itemsep=4pt,topsep=4pt,parsep=0pt}
@@ -24,44 +25,63 @@
 \fancyfoot[R]{\small\color{muted}\thepage}
 \renewcommand{\headrulewidth}{0pt}
 \renewcommand{\footrulewidth}{0pt}
-\newcommand{\manualpage}[2]{\clearpage\phantomsection\addcontentsline{toc}{section}{#1}\vspace*{1mm}{\LARGE\bfseries #1\par}\vspace{3mm}{\large\color{muted}#2\par}\vspace{4mm}}
-\newcommand{\sub}[1]{\par\vspace{3mm}{\large\bfseries #1\par}\nobreak\vspace{1mm}}
+\newif\ifgroupstart
+\newcommand{\currentgroup}{}
+\newcommand{\contentsgroup}[1]{\par\vspace{4mm}{\fontsize{13}{17}\selectfont\bfseries\color{aqua}#1\par}\nobreak\vspace{2mm}}
+\newcommand{\manualgroup}[1]{\gdef\currentgroup{#1}\global\groupstarttrue\addtocontents{toc}{\protect\contentsgroup{#1}}}
+\newcommand{\manualpage}[2]{\clearpage\phantomsection\addcontentsline{toc}{section}{#1}\vspace*{1mm}\ifgroupstart{\small\bfseries\color{aqua}\currentgroup\par}\vspace{3mm}\global\groupstartfalse\fi{\fontsize{26}{31}\selectfont\bfseries #1\par}\vspace{3mm}{\fontsize{13}{18}\selectfont\color{muted}#2\par}\vspace{5mm}}
+\newcommand{\sub}[1]{\par\vspace{3mm}{\fontsize{14}{18}\selectfont\bfseries #1\par}\nobreak\vspace{1mm}}
 \newcommand{\band}[1]{\par\includegraphics[width=\linewidth]{../images/banners/#1.png}\par\vspace{3mm}}
-\newcommand{\ask}[1]{\par\vspace{2mm}\begingroup\setlength{\fboxsep}{10pt}\colorbox{wash}{\parbox{\dimexpr\linewidth-20pt\relax}{\itshape #1}}\endgroup\par\vspace{2mm}}
+\newcommand{\ask}[1]{\par\vspace{2mm}\begingroup\setlength{\fboxsep}{12pt}\colorbox{surface}{\parbox{\dimexpr\linewidth-24pt\relax}{\itshape #1}}\endgroup\par\vspace{2mm}}
 \newcommand{\diagram}[1]{\par\vspace{2mm}\includegraphics[width=\linewidth]{../architecture/maps/png/#1.png}\par\vspace{2mm}}
 \newenvironment{choices}{\par\noindent\tabularx{\linewidth}{@{}>{\bfseries\raggedright\arraybackslash}p{39mm}>{\raggedright\arraybackslash}X@{}}\toprule}{\bottomrule\endtabularx\par}
 \begin{document}
 \raggedright
 \thispagestyle{empty}
 \vspace*{4mm}
-{\fontsize{56}{60}\selectfont\bfseries ada\par}
+\begin{minipage}[c]{0.75\linewidth}
+{\fontsize{68}{72}\selectfont\bfseries Ada\par}
 \vspace{2mm}
-{\LARGE Manual\par}
-\vspace{5mm}
-\includegraphics[width=\linewidth]{../images/banners/welcome.png}\par
+{\fontsize{30}{36}\selectfont\color{aqua}User manual\par}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.2\linewidth}\includegraphics[width=\linewidth]{../../apps/desktop/assets/ada.png}\end{minipage}
+\vspace{8mm}\par
+{\fontsize{16}{22}\selectfont Set up Ada and understand how it works.\par}
 \vspace{3mm}
-Connect a model, save a note and finish a useful task. Then find earlier work, create files or use the desktop. Recovery and a second PC have their own short procedures.
+Connect a model, save a note and follow a task. Find the source behind a memory, review a result or work across two PCs.
+\vspace{5mm}
 \begin{center}
-\includegraphics[width=123mm]{../images/client.png}
+\includegraphics[width=145mm]{../images/client.png}
 \end{center}
 \vfill
-{\large\href{https://github.com/zF4ke/ada/releases/latest}{Download Ada}\par}
+{\large\href{https://github.com/zF4ke/ada/releases/latest}{Download Ada}\hfill\href{https://github.com/zF4ke/ada/blob/master/README.md}{Online guide}\par}
 \clearpage
-{\LARGE\bfseries Find your page\par}
+{\fontsize{30}{36}\selectfont\bfseries Find your page\par}
 \vspace{3mm}
 \begingroup
+\fontsize{10}{13.5}\selectfont
 \setlength{\parskip}{0pt}
 \renewcommand{\arraystretch}{1.1}
+\setlength{\columnsep}{10mm}
+\begin{multicols}{2}
 \makeatletter
-\renewcommand*{\l@section}[2]{\noindent\begin{tabularx}{\linewidth}{@{}>{\bfseries}X>{\bfseries}r@{}}#1&#2\end{tabularx}\par\vspace{1mm}}
+\renewcommand*{\l@section}[2]{\noindent\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X>{\color{muted}}r@{}}#1&#2\end{tabularx}\par\vspace{1mm}}
 \@starttoc{toc}
 \makeatother
+\end{multicols}
 \endgroup
+\manualgroup{Start here}
 \input{start.tex}
+\manualgroup{How Ada works}
 \input{mechanics.tex}
+\manualgroup{Tasks}
 \input{work.tex}
+\manualgroup{Memory}
 \input{memory.tex}
+\manualgroup{Tools and connections}
 \input{tools.tex}
+\manualgroup{Your PCs and data}
 \input{home.tex}
+\manualgroup{Updates and help}
 \input{reference.tex}
 \end{document}

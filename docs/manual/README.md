@@ -1,6 +1,8 @@
 # Ada manual
 
-The dark [PDF handbook](../../output/pdf/ada-manual.pdf) covers ordinary use of Ada. It has a short page for each practical question, selected system diagrams and the current sample-data client screenshot. It explains the mechanisms that affect everyday use, including dreaming selection, context, task continuity and server lifetime. Page numbers and clickable contents supply navigation. The full architecture collection stays in [System map](../architecture/system-map.md).
+The dark [PDF handbook](../../output/pdf/ada-manual.pdf) covers ordinary use of Ada. It has a short page for each practical question, selected system diagrams and the current sample-data client screenshot. It explains the mechanisms that affect everyday use, including dreaming selection, context, task continuity and server lifetime. Grouped clickable contents, chapter openings and page numbers supply navigation. The full architecture collection stays in [System map](../architecture/system-map.md).
+
+The [design specification](../design/manual-redesign.md) applies Ada's palette and typography to the handbook and figures. It draws on Hyperframes' non-animation creative guidance for hierarchy and composition. Diagram icons stay with their object headings, and larger labels remain readable in the PDF. Editable SVG and self-contained HTML exports come from the source manifest and `scripts/system_maps/layouts.py`.
 
 The maintained Markdown guides supply the current procedures. Update the relevant guide first, then reconcile its handbook section. Keep the manual focused on installation, conversation, tasks, memory, history, artifacts, computer use, schedules, recovery and multiple PCs. Development and release policy stay at the back.
 

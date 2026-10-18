@@ -1,6 +1,6 @@
 # Diagram style
 
-The current atlas uses Ada's accepted near-black, gray and aqua visual language. It shares the product's Segoe UI typography and quiet borders. Color indicates focus rather than decorating every category.
+The atlas uses Ada's near-black, gray and aqua palette. It shares the product's Segoe UI typography and quiet borders. Color indicates focus rather than decorating every category. The [manual design specification](../design/manual-redesign.md) records the current composition rules after the owner's visual review.
 
 | Role | Color |
 | --- | --- |
@@ -21,9 +21,9 @@ Do not turn every subject into the same grid of rounded boxes. Cards identify co
 
 ## Geometry and reading order
 
-The canvas is 960 by 600 pixels with a 40-pixel outer inset. Titles use 32 pixels; node titles use 17 to 20 pixels; explanations use 14 to 16 pixels. PNG exports use twice the display resolution. Connectors follow orthogonal routes with explicit rounded corners. The evidence graph labels refinement links to distinguish revision from source support. They stop at component boundaries and avoid unrelated labels. Dashed links need a reading-guide explanation.
+The canvas is 960 by 600 pixels with a 32-pixel outer inset. Titles use 32 pixels; node titles use 22 pixels; explanations use 19 pixels and relationship labels use 18 pixels. Compact ledgers and context rows use 18-pixel explanations. PNG exports use twice the display resolution. Text wrapping uses the installed font metrics before the browser checks actual bounds. Connectors follow orthogonal routes with rounded corners and meet object or ownership boundaries. Dashed links need a reading-guide explanation.
 
-Use small outline icons to identify concrete objects or operations, such as a note, feedback, search, a queue, a clock or linked evidence. Keep the adjacent name and explanation; an icon must not carry the meaning alone. A decision diamond asks a question and labels each outgoing branch. A queue or clock should help explain why work is selected or delayed, not decorate an arbitrary stage.
+Put outline icons inside their objects' heading groups, aligned with the first title line. Never scatter them around an arrow or below an unrelated paragraph. Ordered stages can use numbers in that same heading position. A decision diamond asks a question and labels each outgoing branch. A queue or clock identifies queued changes or a time-based revisit, with its name beside it.
 
 A diagram has at most nine major nodes and twelve connections. Add a second view when extra detail would obscure the argument. No chart implies a measured quantity through position or area without saying what was measured.
 

@@ -7,32 +7,38 @@
       {
         "title": "Your client",
         "body": "Talk, attach files and inspect results.",
-        "role": "input"
+        "role": "input",
+        "icon": "desktop"
       },
       {
         "title": "Ada Server",
         "body": "Keeps memory and coordinates independent tasks.",
-        "role": "focal"
+        "role": "focal",
+        "icon": "server"
       },
       {
         "title": "Chosen model",
         "body": "Interprets and proposes using the route you select.",
-        "role": "external"
+        "role": "external",
+        "icon": "model"
       },
       {
         "title": "Retained knowledge",
         "body": "Originals, revisions and evidence remain inspectable.",
-        "role": "store"
+        "role": "store",
+        "icon": "folder"
       },
       {
         "title": "Durable tasks",
         "body": "Work continues across chat changes.",
-        "role": "step"
+        "role": "step",
+        "icon": "task"
       },
       {
         "title": "Tools and apps",
         "body": "Use files, commands, web pages and your own programs.",
-        "role": "step"
+        "role": "step",
+        "icon": "tools"
       }
     ],
     "note": "The client may close while its server keeps working.",
@@ -50,27 +56,32 @@
       {
         "title": "Your message",
         "body": "Text, an image or a file, with its original context.",
-        "role": "input"
+        "role": "input",
+        "icon": "note"
       },
       {
         "title": "Save and interpret",
         "body": "Retain the original before deciding what it means.",
-        "role": "focal"
+        "role": "focal",
+        "icon": "model"
       },
       {
         "title": "Remember",
         "body": "Useful information can be kept quietly.",
-        "role": "store"
+        "role": "store",
+        "icon": "folder"
       },
       {
         "title": "Reply or ask",
         "body": "Discuss, answer, or ask a question when needed.",
-        "role": "step"
+        "role": "step",
+        "icon": "feedback"
       },
       {
         "title": "Start or change work",
         "body": "Create a task, update one, or change its intent.",
-        "role": "step"
+        "role": "step",
+        "icon": "task"
       }
     ],
     "note": "Saved means the input was retained. It does not mean a task finished.",
@@ -88,27 +99,32 @@
       {
         "title": "Accent request",
         "body": "Keep the aqua accent.",
-        "role": "input"
+        "role": "input",
+        "icon": "note"
       },
       {
         "title": "Style preference",
         "body": "Aqua is the chosen accent.",
-        "role": "step"
+        "role": "step",
+        "icon": "rule"
       },
       {
         "title": "Screenshot feedback",
         "body": "The warning has uneven padding.",
-        "role": "input"
+        "role": "input",
+        "icon": "feedback"
       },
       {
         "title": "Spacing issue",
         "body": "The bottom inset is too small.",
-        "role": "step"
+        "role": "step",
+        "icon": "search"
       },
       {
         "title": "Revised UI guidance",
         "body": "Keep aqua and use even warning insets.",
-        "role": "focal"
+        "role": "focal",
+        "icon": "link"
       }
     ],
     "note": "Links record support and scope. Similarity alone does not establish a relationship.",
@@ -126,32 +142,38 @@
       {
         "title": "Instructions and tools",
         "body": "Shared guidance and the tools available for this step.",
-        "role": "step"
+        "role": "step",
+        "icon": "tools"
       },
       {
         "title": "Current source",
         "body": "The exact current request, with its attachments.",
-        "role": "step"
+        "role": "step",
+        "icon": "note"
       },
       {
         "title": "Selected evidence",
         "body": "Relevant revisions chosen from retrieved candidates.",
-        "role": "focal"
+        "role": "focal",
+        "icon": "search"
       },
       {
         "title": "Recent work",
         "body": "Messages, observations and tool results needed now.",
-        "role": "step"
+        "role": "step",
+        "icon": "task"
       },
       {
         "title": "Working summary",
         "body": "Older history can be compacted into durable continuity.",
-        "role": "step"
+        "role": "step",
+        "icon": "rule"
       },
       {
         "title": "Model capacity",
         "body": "The route supplies its context and output constraints.",
-        "role": "step"
+        "role": "step",
+        "icon": "model"
       }
     ],
     "note": "Bands identify context roles. Their heights do not represent token counts or fixed quotas.",
@@ -169,32 +191,38 @@
       {
         "title": "Define the goal",
         "body": "Ada records one task identity and durable intent.",
-        "role": "input"
+        "role": "input",
+        "icon": "task"
       },
       {
         "title": "Ground the next step",
         "body": "Select evidence and reconcile earlier effects.",
-        "role": "step"
+        "role": "step",
+        "icon": "search"
       },
       {
         "title": "Propose an action",
         "body": "The model can plan, call a tool or ask you a question.",
-        "role": "step"
+        "role": "step",
+        "icon": "model"
       },
       {
         "title": "Run a checked action",
         "body": "Current intent and resource ownership govern dispatch.",
-        "role": "focal"
+        "role": "focal",
+        "icon": "tools"
       },
       {
         "title": "Observe the result",
         "body": "Tool acceptance alone is not proof of success.",
-        "role": "step"
+        "role": "step",
+        "icon": "search"
       },
       {
         "title": "Continue or finish",
         "body": "Keep progress, request an answer, or report the outcome.",
-        "role": "store"
+        "role": "store",
+        "icon": "check"
       }
     ],
     "note": "Stop is saved before cancellation. Late results cannot restart stopped work.",
@@ -212,32 +240,38 @@
       {
         "title": "Your original goal",
         "body": "The parent task remains responsible for the result.",
-        "role": "input"
+        "role": "input",
+        "icon": "task"
       },
       {
         "title": "Check what exists",
         "body": "Inspect available tools and relevant standard skills.",
-        "role": "step"
+        "role": "step",
+        "icon": "search"
       },
       {
         "title": "Create child work",
         "body": "A separate task owns the capability development.",
-        "role": "step"
+        "role": "step",
+        "icon": "branch"
       },
       {
         "title": "Build and validate",
         "body": "Use relevant skills, then build and test in isolation.",
-        "role": "focal"
+        "role": "focal",
+        "icon": "tools"
       },
       {
         "title": "Use the capability",
         "body": "A registered tool or app exposes focused actions.",
-        "role": "step"
+        "role": "step",
+        "icon": "cursor"
       },
       {
         "title": "Return the outcome",
         "body": "The parent receives evidence and continues its goal.",
-        "role": "store"
+        "role": "store",
+        "icon": "check"
       }
     ],
     "note": "Skills supply instructions. Apps expose actions and own their operational data.",
@@ -256,32 +290,38 @@
       {
         "title": "Drop, paste or import",
         "body": "Images, documents and supported exports enter Ada.",
-        "role": "input"
+        "role": "input",
+        "icon": "file"
       },
       {
         "title": "Keep original bytes",
         "body": "Managed assets preserve the supplied file.",
-        "role": "store"
+        "role": "store",
+        "icon": "folder"
       },
       {
         "title": "Extract readable text",
         "body": "Documents retain page and passage provenance.",
-        "role": "step"
+        "role": "step",
+        "icon": "file"
       },
       {
         "title": "Build a search index",
         "body": "Text and meaning search use derived segments.",
-        "role": "step"
+        "role": "step",
+        "icon": "search"
       },
       {
         "title": "Read relevant parts",
         "body": "A task selects useful passages instead of every file.",
-        "role": "focal"
+        "role": "focal",
+        "icon": "search"
       },
       {
         "title": "Inspect the source",
         "body": "Open the asset or follow an interpretation to its origin.",
-        "role": "step"
+        "role": "step",
+        "icon": "note"
       }
     ],
     "note": "Import, extraction, indexing and interpretation are separate operations.",
@@ -299,32 +339,38 @@
       {
         "title": "Choose a route",
         "body": "Select a subscription, free route or deliberate paid option.",
-        "role": "input"
+        "role": "input",
+        "icon": "branch"
       },
       {
         "title": "Check the connection",
         "body": "Account access, price and capability must match the route.",
-        "role": "step"
+        "role": "step",
+        "icon": "shield"
       },
       {
         "title": "Send selected context",
         "body": "Relevant evidence and permitted tools enter the call.",
-        "role": "step"
+        "role": "step",
+        "icon": "model"
       },
       {
         "title": "Record each attempt",
         "body": "Usage, status and any uncertain result are retained.",
-        "role": "store"
+        "role": "store",
+        "icon": "note"
       },
       {
         "title": "Retry when needed",
         "body": "Connection or invalid-output failures retry the allowed route.",
-        "role": "step"
+        "role": "step",
+        "icon": "repeat"
       },
       {
         "title": "Settle reported cost",
         "body": "Late provider accounting can update an earlier attempt.",
-        "role": "focal"
+        "role": "focal",
+        "icon": "rule"
       }
     ],
     "note": "No silent paid fallback. Unknown cost stays unknown until evidence arrives.",
@@ -342,32 +388,38 @@
       {
         "title": "Task-owned browser",
         "body": "A temporary browser context belongs to one task.",
-        "role": "input"
+        "role": "input",
+        "icon": "desktop"
       },
       {
         "title": "Pages and actions",
         "body": "Inspect targets, act, or hand the browser to its owner.",
-        "role": "step"
+        "role": "step",
+        "icon": "cursor"
       },
       {
         "title": "Selected screen share",
         "body": "You choose a screen or window. No audio or idle uploads.",
-        "role": "input"
+        "role": "input",
+        "icon": "desktop"
       },
       {
         "title": "Requested images",
         "body": "Fresh frames and bounded unsent history become evidence.",
-        "role": "focal"
+        "role": "focal",
+        "icon": "file"
       },
       {
         "title": "Identified window",
         "body": "Inventory or observe Ada, another window, or the foreground.",
-        "role": "input"
+        "role": "input",
+        "icon": "search"
       },
       {
         "title": "Mouse and keyboard",
         "body": "Click, drag, scroll, type or use a checked key chord.",
-        "role": "step"
+        "role": "step",
+        "icon": "cursor"
       }
     ],
     "note": "Sharing images does not grant mouse or keyboard authority.",
@@ -388,32 +440,38 @@
       {
         "title": "A compatible checkpoint",
         "body": "Retained state provides a recovery starting point.",
-        "role": "store"
+        "role": "store",
+        "icon": "folder"
       },
       {
         "title": "Checked restoration",
         "body": "Newer intent and known effects constrain the restore.",
-        "role": "focal"
+        "role": "focal",
+        "icon": "shield"
       },
       {
         "title": "Stop and deletion markers",
         "body": "Later control decisions remain authoritative.",
-        "role": "input"
+        "role": "input",
+        "icon": "lock"
       },
       {
         "title": "Preserved intent",
         "body": "Restoration cannot silently resume stopped work.",
-        "role": "step"
+        "role": "step",
+        "icon": "task"
       },
       {
         "title": "Permanent deletion",
         "body": "Erase selected retained material and dependent evidence.",
-        "role": "input"
+        "role": "input",
+        "icon": "file"
       },
       {
         "title": "Erasure receipts",
         "body": "Deletion propagates to paired replicas without resurrecting data.",
-        "role": "store"
+        "role": "store",
+        "icon": "check"
       }
     ],
     "note": "An external action does not rewind when Ada restores its own state.",
@@ -431,32 +489,38 @@
       {
         "title": "Request a change",
         "body": "Target the server host or local client deliberately.",
-        "role": "input"
+        "role": "input",
+        "icon": "tools"
       },
       {
         "title": "Prepare source and tools",
         "body": "Verify the running source and bootstrap a managed checkout.",
-        "role": "step"
+        "role": "step",
+        "icon": "folder"
       },
       {
         "title": "Create a candidate",
         "body": "An isolated branch starts from the current adopted version.",
-        "role": "step"
+        "role": "step",
+        "icon": "branch"
       },
       {
         "title": "Build and evaluate",
         "body": "Check server and client behavior against fixed criteria.",
-        "role": "focal"
+        "role": "focal",
+        "icon": "check"
       },
       {
         "title": "Qualify and adopt",
         "body": "Switch at a safe point, preserving owner data and history.",
-        "role": "step"
+        "role": "step",
+        "icon": "shield"
       },
       {
         "title": "Restart and verify",
         "body": "Observe the running result; keep a compatible recovery path.",
-        "role": "store"
+        "role": "store",
+        "icon": "repeat"
       }
     ],
     "note": "Code changes take effect in the adopted runtime, not in an already-running model call.",
@@ -474,32 +538,38 @@
       {
         "title": "An original message",
         "body": "Distinguishes a delivery from its duplicate.",
-        "role": "input"
+        "role": "input",
+        "icon": "note"
       },
       {
-        "title": "Its interpretation",
-        "body": "Retains the exact source wording and version.",
-        "role": "store"
+        "title": "A retained revision",
+        "body": "Identifies one source or interpretation version.",
+        "role": "store",
+        "icon": "rule"
       },
       {
         "title": "Selected evidence",
         "body": "Records the evidence chosen for a step.",
-        "role": "step"
+        "role": "step",
+        "icon": "search"
       },
       {
         "title": "An independent task",
         "body": "Persists while the conversation continues.",
-        "role": "step"
+        "role": "step",
+        "icon": "task"
       },
       {
         "title": "A model or tool attempt",
         "body": "Keeps usage and effects distinct for each try.",
-        "role": "step"
+        "role": "step",
+        "icon": "model"
       },
       {
-        "title": "An observed result",
-        "body": "Links the receipt or artifact to its cause.",
-        "role": "focal"
+        "title": "A receipt or exact file bytes",
+        "body": "Operations and file content have separate identities.",
+        "role": "focal",
+        "icon": "file"
       }
     ],
     "note": "A newer revision does not silently replace the evidence already selected for a step.",
@@ -517,32 +587,38 @@
       {
         "title": "Local draft and outbox",
         "body": "Your edited text and pending delivery stay on the client.",
-        "role": "input"
+        "role": "input",
+        "icon": "note"
       },
       {
         "title": "Server receipts",
         "body": "Acknowledgments reconcile delivery without duplicates.",
-        "role": "store"
+        "role": "store",
+        "icon": "check"
       },
       {
         "title": "Navigation and windows",
         "body": "Open memory, tasks, apps or a delivered artifact.",
-        "role": "input"
+        "role": "input",
+        "icon": "desktop"
       },
       {
         "title": "Shared object identity",
         "body": "Closing a view does not stop or delete its task.",
-        "role": "step"
+        "role": "step",
+        "icon": "link"
       },
       {
         "title": "A dropped connection",
         "body": "The client retains context and keeps reconnecting.",
-        "role": "input"
+        "role": "input",
+        "icon": "cloud"
       },
       {
         "title": "Resumed conversation",
         "body": "Replay committed updates and preserve the current draft.",
-        "role": "focal"
+        "role": "focal",
+        "icon": "repeat"
       }
     ],
     "note": "Sharing opens a compact companion. Native height follows content and direct resizing.",
@@ -561,32 +637,38 @@
       {
         "title": "Choose what to install",
         "body": "Client, server, or both. Updates retain installed roles.",
-        "role": "input"
+        "role": "input",
+        "icon": "server"
       },
       {
         "title": "Join your Tailscale network",
         "body": "Discover the PC and choose its Ada server.",
-        "role": "step"
+        "role": "step",
+        "icon": "cloud"
       },
       {
         "title": "Authorize pairing",
         "body": "Trust a specific server identity, not every visible device.",
-        "role": "step"
+        "role": "step",
+        "icon": "lock"
       },
       {
         "title": "Work independently",
         "body": "Each server owns its database and revision history.",
-        "role": "store"
+        "role": "store",
+        "icon": "folder"
       },
       {
         "title": "Exchange verified data",
         "body": "Sync now or periodically; retry a peer that is offline.",
-        "role": "focal"
+        "role": "focal",
+        "icon": "cloud"
       },
       {
         "title": "Reconcile the knowledge",
         "body": "Preserve concurrent revisions and deletion markers.",
-        "role": "step"
+        "role": "step",
+        "icon": "branch"
       }
     ],
     "note": "Knowledge sync keeps executable tasks and credentials on their original host.",
@@ -605,32 +687,38 @@
       {
         "title": "Tell Ada when",
         "body": "Use a time, recurrence and explicit time zone.",
-        "role": "input"
+        "role": "input",
+        "icon": "calendar"
       },
       {
         "title": "Save the schedule",
         "body": "Keep its rule and its next due occurrence.",
-        "role": "store"
+        "role": "store",
+        "icon": "note"
       },
       {
         "title": "Reach the due time",
         "body": "Persist one occurrence even if the client is closed.",
-        "role": "step"
+        "role": "step",
+        "icon": "clock"
       },
       {
         "title": "Remind or start work",
         "body": "The schedule can notify you or create a normal task.",
-        "role": "focal"
+        "role": "focal",
+        "icon": "task"
       },
       {
         "title": "Deliver the result",
         "body": "Retain a receipt and show unread reminders.",
-        "role": "step"
+        "role": "step",
+        "icon": "check"
       },
       {
         "title": "Edit or cancel future runs",
         "body": "Changing future occurrences does not undo past work.",
-        "role": "step"
+        "role": "step",
+        "icon": "calendar"
       }
     ],
     "note": "Task timers stop on completion. Dismissing a task only hides its view.",
@@ -648,32 +736,38 @@
       {
         "title": "Stop the source server",
         "body": "Exclusive guards prevent a moving database from changing.",
-        "role": "input"
+        "role": "input",
+        "icon": "lock"
       },
       {
         "title": "Export a verified bundle",
         "body": "Retain data, assets, history and portable source references.",
-        "role": "store"
+        "role": "store",
+        "icon": "folder"
       },
       {
         "title": "Copy it to the new PC",
         "body": "The bundle works without both machines staying online.",
-        "role": "step"
+        "role": "step",
+        "icon": "file"
       },
       {
         "title": "Import into a fresh home",
         "body": "Verify every file and resume an interrupted import.",
-        "role": "focal"
+        "role": "focal",
+        "icon": "server"
       },
       {
         "title": "Reconnect accounts and peers",
         "body": "Machine-bound credentials and pairing need new authorization.",
-        "role": "step"
+        "role": "step",
+        "icon": "shield"
       },
       {
         "title": "Continue deliberately",
         "body": "Unfinished work and schedules remain paused for review.",
-        "role": "step"
+        "role": "step",
+        "icon": "task"
       }
     ],
     "note": "Repeated completed imports preserve newer changes. Stops and deletion history survive.",
@@ -691,32 +785,38 @@
       {
         "title": "New evidence or feedback",
         "body": "Changes create durable review triggers.",
-        "role": "input"
+        "role": "input",
+        "icon": "feedback"
       },
       {
         "title": "Queue a background review",
         "body": "Owner work takes priority over review.",
-        "role": "step"
+        "role": "step",
+        "icon": "queue"
       },
       {
         "title": "Select bounded evidence",
         "body": "Retrieve relevant current and older evidence.",
-        "role": "step"
+        "role": "step",
+        "icon": "search"
       },
       {
         "title": "Check and relate claims",
         "body": "Check contradictions, connections and lessons.",
-        "role": "focal"
+        "role": "focal",
+        "icon": "link"
       },
       {
         "title": "Retain supported learning",
         "body": "Keep uncertainty and exact evidence links.",
-        "role": "store"
+        "role": "store",
+        "icon": "folder"
       },
       {
         "title": "Report a material insight",
         "body": "Surface a useful finding or question in chat.",
-        "role": "step"
+        "role": "step",
+        "icon": "feedback"
       }
     ],
     "note": "Review can revisit old evidence. A supported relationship is useful; an invented one is not.",
@@ -731,13 +831,37 @@
     "title": "How dreaming chooses its next batch",
     "lead": "Pending changes take priority over the periodic rotation of older evidence.",
     "nodes": [
-      { "title": "Ready to review", "body": "Enabled, model set, owner work idle, timing due; no active batch.", "role": "input" },
-      { "title": "Changed-evidence batch", "body": "Feedback, then task outcomes, then notes and imports in arrival order.", "role": "focal" },
-      { "title": "Older-evidence batch", "body": "Never queued first, then least recently queued. Current revisions only.", "role": "store" },
-      { "title": "Wait", "body": "", "role": "step" }
+      {
+        "title": "Ready to review",
+        "body": "Enabled, model set, owner work idle, timing due; no active batch.",
+        "role": "input",
+        "icon": "check"
+      },
+      {
+        "title": "Changed-evidence batch",
+        "body": "Feedback, then task outcomes, then notes and imports in arrival order.",
+        "role": "focal",
+        "icon": "queue"
+      },
+      {
+        "title": "Older-evidence batch",
+        "body": "Never queued first, then least recently queued. Current revisions only.",
+        "role": "store",
+        "icon": "clock"
+      },
+      {
+        "title": "Wait",
+        "body": "",
+        "role": "step",
+        "icon": "clock"
+      }
     ],
     "note": "One batch at a time. A daily revisit is not a daily review of every note.",
-    "sources": ["apps/server/src/knowledge/review-jobs.ts", "apps/server/src/knowledge/review-revisit.ts", "apps/server/src/knowledge/review-policy.ts"],
+    "sources": [
+      "apps/server/src/knowledge/review-jobs.ts",
+      "apps/server/src/knowledge/review-revisit.ts",
+      "apps/server/src/knowledge/review-policy.ts"
+    ],
     "caption": "Once timing and owner-priority conditions allow review, pending eligible evidence gets the next batch. Only an empty pending selection can use a due older-evidence rotation. Both paths use the configured record and model-call limits. Icons identify readiness, queued changes and time-based revisits."
   }
 ]

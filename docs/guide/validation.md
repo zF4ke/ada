@@ -19,6 +19,10 @@ Use the [quality standard](../quality.md) to choose checks. Release-specific cou
 
 Local-model protocol tests use fake servers. They do not load a real model or start LM Studio's daemon.
 
+Google Calendar and Tasks checks use fake OAuth and HTTP responses, real Windows credential protection and the actual Settings renderer at 360px and 620px. They cover separate API and permission failures, read-only scopes, pagination, token refresh, Stop and retained configuration drafts. A live read verified Calendar access after the owner enabled its API. Live Google Tasks access still needs the owner to reconnect with the new read-only permission and enable the Tasks API in their Google Cloud project.
+
+The manual has 18 editable diagrams and a 38-page PDF. The release review inspects every exported figure and rendered page. Browser exports retain the source SVG hash so a stale image cannot satisfy that review.
+
 Sync progress checks use two real persistence workers and loopback HTTP. They cover both directions, streamed byte counts, a delayed merge, failure, repeat transfers and an older peer without progress receipts. A dated-history test checks original source dates, revision identities, validity ranges and Memory ordering through repeated exchanges and a database reopen. The Devices renderer is checked at 460px, 740px and 900px. These fixtures do not establish transfer performance between two physical PCs.
 
 After building, `node scripts/test-conversation-dismissal.mjs` checks Archive and Restore in a disposable native desktop with fake server data. It covers standalone completed and failed answers, individual and bulk dismissal, persistence over reopen, history search and pagination, ordinary inputs, dreaming findings and reduced motion at 460px and 760px. It compares computed reply typography and saves screenshots under `artifacts/conversation-dismissal/`. The fixture stays outside the owner's work area and never requests inference.

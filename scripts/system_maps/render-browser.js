@@ -11,7 +11,8 @@ if (new URLSearchParams(location.search).has('export')) {
     document.body.append(stage);
     for (const panel of panels) {
       const width = panel.width ?? 960, height = panel.height ?? 600;
-      const source = await (await fetch(banners ? `/banners/${panel.slug}.svg` : `/svg/${panel.slug}.svg`)).text();
+      const source = await (await fetch(banners ? `/banners/${panel.slug}.svg` : `/svg/${panel.slug}.svg`, {cache:'no-store'})).text();
+      const sourceHash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source)))).map(value=>value.toString(16).padStart(2,'0')).join('');
       stage.innerHTML = source;
       const svg = stage.querySelector('svg');
       const errors = [];
@@ -32,7 +33,7 @@ if (new URLSearchParams(location.search).has('export')) {
       URL.revokeObjectURL(image.src);
       const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
       if (!(await fetch(banners ? `/export-banner/${panel.slug}` : `/export/${panel.slug}`, {method:'POST',body:blob})).ok) throw Error('Export failed');
-      results.push({slug:panel.slug,nodes:svg.querySelectorAll('[data-node]').length,errors});
+      results.push({slug:panel.slug,sourceHash,nodes:svg.querySelectorAll('[data-node]').length,errors});
     }
     stage.remove();
     const report = {status:'complete',figures:results.length,errors:results.flatMap(result=>result.errors.map(error=>`${result.slug}: ${error}`)),results};

@@ -5,6 +5,7 @@
 .task-row .disclosure-trigger > span { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
 .task-row .disclosure-trigger > span > .ui-icon { flex: none; color: var(--text-muted); }
 .task-row[data-status=completed] .disclosure-trigger > span > .ui-icon { color: var(--text-success); }
+.task-row[data-status=failed] > .disclosure > .disclosure-trigger > span > .ui-icon { color: var(--text-danger); }
 .task-row > .disclosure > .disclosure-clip > .disclosure-content { padding: 0; }
 .task-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-body-size); }
 .task-status { color: var(--text-muted); font-size: var(--text-status-size); white-space: nowrap; }

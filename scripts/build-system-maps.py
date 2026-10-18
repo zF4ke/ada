@@ -2,15 +2,15 @@
 from pathlib import Path
 import json
 import xml.etree.ElementTree as ET
-from system_maps import core, work, operations
+from system_maps import layouts as views
 from system_maps.svg import standalone, escape
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'docs/architecture/maps'
-LAYOUTS = [core.topology, core.intake, core.evidence, core.context, work.phases,
-           work.delegation, work.documents, work.routes, operations.observation,
-           operations.recovery, operations.adoption, core.identity, operations.reconnect,
-           operations.sync, operations.schedule, operations.migration, work.learning, core.dreaming]
+LAYOUTS = [views.topology, views.intake, views.evidence, views.context, views.phases,
+           views.delegation, views.documents, views.routes, views.observation,
+           views.recovery, views.adoption, views.identity, views.reconnect,
+           views.sync, views.schedule, views.migration, views.learning, views.dreaming]
 
 def build():
     panels = json.loads((ROOT / 'docs/architecture/atlas-content.json').read_text(encoding='utf-8'))

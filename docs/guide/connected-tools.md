@@ -2,6 +2,20 @@
 
 Use a portable MCP server when Ada needs another service's tools. Use **Apps > On this PC** to open an independently installed program registered on the desktop PC.
 
+## Check Google Calendar access
+
+Open **Settings > Connections > Google Calendar and Tasks**. Configure your Desktop app OAuth client in Ada. **Edit Google configuration** includes **Enable Calendar API** and **Enable Tasks API** buttons. Each opens Google Cloud for that client's project when its project number is available. Choose Enable there, return to Ada and sign in. **Check access** tests both services with read-only requests.
+
+**Signed in, access not checked** means Ada has a saved authorization. Calendar events and Google Tasks have separate access results. A disabled API needs enabling in Google Cloud; reconnecting alone cannot enable it. After enabling it, allow Google to apply the change and choose **Check access** again. Missing read-only permissions require reconnection. Rate-limit errors need time before retrying.
+
+An older Calendar connection stays usable for events. Reconnect once to grant the added `tasks.readonly` permission. Calendar scopes remain read-only too. A failed Tasks read does not erase successful Calendar access.
+
+Ask Ada to name the calendars, task lists and pages it checked. Events use a bounded period. Tasks are read from their separate lists; an unfiltered read includes tasks with no scheduled day. Searching only events cannot find a Google Task such as "BG Expansion". Completed tasks need an explicit inclusive read, which also includes hidden completed tasks. Further pages require following the returned cursor.
+
+Google's Tasks API returns a scheduled calendar day in `due`. It does not expose the scheduled clock time, and that field is not a deadline. Ada preserves that distinction rather than turning midnight UTC into an invented local appointment. [Google Tasks resource](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks), [task-list reads and filters](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/list).
+
+This integration cannot create, edit, complete or delete entries. Requested events and tasks can enter task history and the selected model's context.
+
 ## Enable an MCP server deliberately
 
 The server's `mcp.json` registry names its enabled connections. An installed plugin or a found manifest is not enabled automatically. Ask Ada to inspect the host and available configuration before changing it.

@@ -15,7 +15,7 @@ const completed = fixture.snapshot.tasks[0], running = fixture.snapshot.tasks[1]
 completed.continuation.result.summary = 'Reviewed the lavender release notes.';
 completed.continuation.result.files = [{ path: 'delivery/checklist.md' }];
 running.waitReason = 'Waiting for the calendar owner.';
-const child = { ...completed, id: randomUUID(), parentId: completed.id, goal: 'Check the amber subtask.', continuation: null };
+const child = { ...completed, id: randomUUID(), parentId: completed.id, status: 'failed', goal: 'Check the amber subtask.', continuation: null };
 fixture.snapshot.tasks.push(child);
 const controls = [];
 const server = createServer((req, res) => {
@@ -48,6 +48,15 @@ try {
   assert.equal((await archive.boundingBox()).x, archiveBefore.x, 'Opening history keeps Archive in place.');
   const history = page.getByRole('region', { name: 'Dismissed tasks', exact: true });
   await history.waitFor();
+  const parentHeading = history.locator('.task-row[data-status=completed] > .disclosure > .disclosure-trigger').first();
+  await parentHeading.click();
+  const failedIcon = history.locator('.task-row[data-status=failed] > .disclosure > .disclosure-trigger > span > .ui-icon');
+  assert.equal(await failedIcon.evaluate(icon => {
+    const expected = document.createElement('span'); expected.style.color = 'var(--text-danger)'; document.body.append(expected);
+    const matches = getComputedStyle(icon).color === getComputedStyle(expected).color; expected.remove(); return matches;
+  }), true, 'A failed child uses the danger color even inside a completed parent.');
+  await parentHeading.click();
+  await until(async () => await history.locator('.task-row').count() === 2);
   const search = history.getByRole('searchbox', { name: 'Search dismissed tasks', exact: true });
   assert.equal(await history.locator('.task-row').count(), 2, 'A dismissed child stays under its dismissed parent.');
   assert.equal(await page.getByRole('button', { name: 'Dismiss all tasks', exact: true }).isDisabled(), true);
@@ -55,6 +64,8 @@ try {
   await search.fill('AMBER');
   await history.getByText(child.goal, { exact: true }).waitFor();
   await until(async () => await history.locator('.task-row').count() === 1);
+  await mkdir('artifacts/dismissed-tasks', { recursive: true });
+  await history.locator('.task-row').screenshot({ path: 'artifacts/dismissed-tasks/failed-task-row.png' });
   await search.fill('lavender');
   await history.getByText(completed.goal, { exact: true }).waitFor();
   await until(async () => await history.locator('.task-row').count() === 1);

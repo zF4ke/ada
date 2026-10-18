@@ -49,7 +49,7 @@ function TaskRow({ task, controls, onTarget, onDismiss, onRestore, childrenByPar
     finally { setBusy(false); }
   }
   return <DismissibleItem className="task-row" data-status={task.status} data-history={Boolean(onRestore)}>
-    <Disclosure onOpenChange={setOpen} title={<><Icon name={complete ? 'check' : task.intent === 'stop' ? 'stop' : 'clock'} />
+    <Disclosure onOpenChange={setOpen} title={<><Icon name={complete ? 'check' : task.status === 'failed' ? 'alert' : task.intent === 'stop' ? 'stop' : 'clock'} />
         <span className="task-title">{task.goal.split('\n')[0]}</span>
         <span className="task-elapsed" title="Active working time">{elapsedLabel}</span><span className="task-status">{pending ? `${pending.command.kind === 'stop' ? 'Stop' : pending.command.kind === 'pause' ? 'Pause' : 'Continue'} pending` : status(task)}</span>
       </>}>

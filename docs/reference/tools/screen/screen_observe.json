@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "screen_observe",
-    "description": "Capture a foreground window rectangle in physical pixels. Default mode passive never activates or restores a window and cannot authorize screen_act. target ada or window defers if that target is not already foreground. For owner-requested live computer use only, explicitly choose mode interactive to allow normal foreground activation and subsequent guarded input. Ordinary implementation verification uses isolated background checks instead. target window requires windowId from this task's latest screen_windows inventory. includeAccessibility adds a bounded control tree without password values. Occluding windows may appear. After deferred refusal, equivalent captures are suppressed until desktop state changes or the owner responds. Returns retained image evidence for inspect_image.",
+    "description": "Capture a foreground window rectangle in physical pixels. Default mode passive never activates or restores a window and cannot authorize screen_act. Passive target ada or window defers if that target is not already foreground. For owner-requested computer use, mode brief temporarily activates the same target, captures it and attempts to return owner focus before the next model call. A following screen_act briefly activates that target again and reports restoration, yielding on owner input. Use mode interactive for sustained foreground work or the application the owner explicitly wants used on their desktop. Necessary foreground interaction needs no additional permission. Ordinary implementation verification uses isolated background checks instead. target window requires windowId from this task's latest screen_windows inventory. Private workspace window handles cannot be used here. includeAccessibility adds a bounded control tree without password values. Occluding windows may appear. After deferred refusal, equivalent captures are suppressed until desktop state changes or the owner responds. Returns retained image evidence for inspect_image.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
@@ -17,6 +17,7 @@
         "mode": {
           "enum": [
             "passive",
+            "brief",
             "interactive"
           ]
         },
