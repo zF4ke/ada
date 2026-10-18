@@ -105,7 +105,8 @@ document.querySelector('#merge-stop')!.addEventListener('click', async () => {
 for (const input of [client, server]) input.addEventListener('change', updateAction);
 for (const input of modes) input.addEventListener('change', () => {
   document.querySelector<HTMLElement>('#merge-help')!.hidden = selectedMode() === 'replace';
-  document.querySelector<HTMLButtonElement>('#review-continue')!.disabled = selectedMode() !== 'replace';
+  document.querySelector<HTMLButtonElement>('#review-continue')!.hidden = selectedMode() !== 'replace';
+  mergeButton.hidden = selectedMode() === 'replace';
 });
 document.querySelector('#review-continue')!.addEventListener('click', () => void window.adaSetup.reviewChoice('replace'));
 button.addEventListener('click', async () => {

@@ -33,10 +33,10 @@ try {
   await page.locator('#action').click();
   const review = await reviewOpened;
   await review.locator('#source-choice').waitFor();
-  assert.equal(await review.locator('#review-continue').isDisabled(), true);
+  assert.equal(await review.locator('#review-continue').isHidden(), true, 'Keeping changes cannot approve replacement');
   for (const [width, height] of [[560, 500], [680, 690]]) {
     await app.evaluate(({ BrowserWindow }, size) => { const view = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('panel=review')); view.setSize(size.width, size.height); }, { width, height });
-    const bounds = await review.locator('#review-continue').boundingBox();
+    const bounds = await review.locator('#merge').boundingBox();
     assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= height, 'Review actions remain visible');
     await review.screenshot({ path: join(output, `review-${width}.png`) });
   }

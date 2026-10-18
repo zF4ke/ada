@@ -123,3 +123,5 @@ body[data-panel=review] .setup-content>:not(#source-choice),body[data-panel=sour
 #merge-workspace-actions[hidden]{display:none}
 .setup-components strong{font-size:13px}.setup-components small{font-size:12px;line-height:1.4}
 .setup-components legend{font-size:12px}
+.review-actions>[hidden]{display:none}
+.source-choice label>svg{width:18px;height:18px;flex:none;stroke:#b6e0da;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;margin-top:2px}

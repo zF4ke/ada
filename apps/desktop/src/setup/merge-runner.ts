@@ -1,9 +1,12 @@
 import { join } from 'node:path';
+import { readFile, stat } from 'node:fs/promises';
 import type { Connection, InputCommand } from '../../../../packages/protocol/src/index.ts';
 import type { ModelState } from '../../../../packages/protocol/src/models.ts';
 import type { WorkSnapshot, TaskProgress } from '../../../../packages/protocol/src/work.ts';
 import { OwnedStdio } from '../../../server/src/work/owned-stdio.ts';
 import { processEnvironment } from '../../../server/src/work/process.ts';
+import { protectDataDirectory } from '../../../server/src/security/data-directory.ts';
+import { installAda } from './install.ts';
 
 /** Setup owns the runner's Windows job. Closing Setup releases its tools too. */
 export class SetupMergeRunner {
@@ -19,8 +22,13 @@ export class SetupMergeRunner {
     this.home = home;
     return this.starting ??= this.launch(home).catch(error => { this.close(); this.starting = undefined; throw error; });
   }
-  private launch(home: string) {
-    const runtime = join(this.source, 'resources', 'server');
+  private async launch(home: string) {
+    await protectDataDirectory(home);
+    const retainedApp = join(home, 'app');
+    if (!await stat(join(retainedApp, 'Ada.exe')).then(() => true, () => false)) await installAda(this.source, home, () => {});
+    const identity = 'resources/server/runtime.json';
+    if (!(await readFile(join(retainedApp, identity))).equals(await readFile(join(this.source, identity)))) throw new Error('The retained merge runtime differs from this installer. Its work was preserved.');
+    const runtime = join(retainedApp, 'resources', 'server');
     return new Promise<void>((accept, reject) => {
       const child = this.process = new OwnedStdio({ executable: join(runtime, 'node.exe'), arguments: [join(runtime, 'setup-merge-worker.cjs'), this.owner, home], cwd: runtime,
         env: processEnvironment(home, runtime) }, join(runtime, 'AdaJob.exe'));
@@ -67,8 +75,8 @@ export class SetupMergeRunner {
   open() {
     if (!this.home || !this.connection) throw new Error('Start the merge workspace first.');
     if (this.client) return;
-    const runtime = join(this.source, 'resources', 'server');
-    const client = this.client = new OwnedStdio({ executable: join(this.source, 'Ada.exe'), arguments: ['--show-after-setup'], cwd: this.source,
+    const retainedApp = join(this.home, 'app'), runtime = join(retainedApp, 'resources', 'server');
+    const client = this.client = new OwnedStdio({ executable: join(retainedApp, 'Ada.exe'), arguments: ['--show-after-setup'], cwd: retainedApp,
       env: processEnvironment(this.home, runtime) }, join(runtime, 'AdaJob.exe'));
     client.stdout.resume(); client.stderr.resume(); client.stdin.on('error', () => {});
     client.on('error', () => { this.client = undefined; }); client.on('close', () => { this.client = undefined; });
