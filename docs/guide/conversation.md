@@ -36,7 +36,7 @@ Under **Settings > General**, turn off **Hide Ada when it loses focus** to keep 
 
 ## History and context
 
-**Earlier messages** loads older retained inputs. **Latest messages** returns to recent conversation. Dismissing a message hides it from the current view; it does not delete its source or cancel a task. The dismissed-message view can restore it.
+Scroll to the beginning to load older retained inputs. Your current message stays in place as earlier pages arrive. **Latest messages** returns to recent conversation. Dismissing a message hides it from the current view; it does not delete its source or cancel a task. The dismissed-message view can restore it and loads older pages as you scroll.
 
 **Dismiss all messages** also clears the dreaming findings currently shown. Their memories and evidence stay saved, and other devices keep their own dismissal state. Findings on another page or arriving later remain available.
 

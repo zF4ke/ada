@@ -168,12 +168,15 @@ try {
   });
   assert.deepEqual(typography[0].body, replyType, 'Standalone answers match ordinary reply typography.');
   await checkTaskLink(page.locator(`.dismissed-panel .ada-response[data-task-id="${replied.id}"]`), replied, true);
-  for (const count of [200, 300, 300]) {
-    const earlier = page.getByRole('button', { name: 'Earlier dismissed messages', exact: true }); await earlier.click();
-    await until(async () => await page.locator('.dismissed-panel .conversation-turn').count() === count &&
-      (!await earlier.count() || !await earlier.isDisabled()));
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const earlier = page.locator('.dismissed-panel .scroll-loader');
+    if (!await earlier.count()) break;
+    const cursor = await earlier.getAttribute('data-scroll-cursor');
+    await earlier.scrollIntoViewIfNeeded();
+    await until(async () => !await earlier.count() || await earlier.getAttribute('data-scroll-cursor') !== cursor);
   }
   await row(sourced.id, true).waitFor();
+  await until(async () => await page.locator('.dismissed-panel .conversation-turn').count() === 300);
   assert.equal(await page.locator('.dismissed-panel .conversation-turn').count(), 300, 'History retains its bounded input window.');
   assert.equal(await row(replied.id, true).count(), 0, 'A delivered task reply has no duplicate standalone row.');
   assert.equal(await page.locator(`.dismissed-panel .ada-response[data-task-id="${replied.id}"]`).count(), 0, 'Answers leave history with inputs outside the retained window.');

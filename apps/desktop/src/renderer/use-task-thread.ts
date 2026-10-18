@@ -4,14 +4,16 @@ import { emptyThreadPages, mergeEarlierThread, mergeLatestThread, type ThreadGap
 const refreshMs = 3000;
 export function useTaskThread(taskId: string, beforePrepend: () => void) {
   const [pages, setPages] = useState(emptyThreadPages), [error, setError] = useState<string>(), [loading, setLoading] = useState(true);
+  const [historyError, setHistoryError] = useState<string>();
+  const failedGap = useRef<ThreadGap | undefined>(undefined);
   const generation = useRef(0), fetching = useRef(false), refresh = useRef<() => Promise<void>>(async () => {});
   const loaded = useRef(pages); loaded.current = pages;
   useEffect(() => {
     const epoch = ++generation.current;
-    fetching.current = false; setPages(emptyThreadPages()); setLoading(true); setError(undefined);
+    fetching.current = false; setPages(emptyThreadPages()); setLoading(true); setError(undefined); setHistoryError(undefined);
     refresh.current = async () => {
       if (fetching.current) return;
-      fetching.current = true;
+      fetching.current = true; setLoading(true);
       try {
         const page = await window.ada.taskThread(taskId);
         if (generation.current !== epoch) return;
@@ -30,13 +32,13 @@ export function useTaskThread(taskId: string, beforePrepend: () => void) {
   async function earlier(gap?: ThreadGap) {
     const before = gap?.before ?? pages.older, epoch = generation.current;
     if (before === null || fetching.current) return;
-    fetching.current = true; setLoading(true);
+    fetching.current = true; setLoading(true); setHistoryError(undefined);
     try {
       const page = await window.ada.taskThread(taskId, before);
       if (generation.current !== epoch) return;
       beforePrepend(); setPages(previous => mergeEarlierThread(previous, page, gap)); setError(undefined);
-    } catch { if (generation.current === epoch) setError('Could not load earlier activity.'); }
+    } catch { if (generation.current === epoch) { failedGap.current = gap; setHistoryError('Could not load earlier activity.'); } }
     finally { if (generation.current === epoch) { fetching.current = false; setLoading(false); } }
   }
-  return { ...pages, error, loading, earlier, retry: () => refresh.current() };
+  return { ...pages, error: historyError ?? error, loading, earlier, retry: () => historyError ? earlier(failedGap.current) : refresh.current() };
 }

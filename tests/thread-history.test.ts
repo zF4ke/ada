@@ -33,6 +33,20 @@ function fixture() {
   } };
 }
 
+test('history excludes Ada-owned Codex sessions without hiding external Ada development chats', () => {
+  const f = fixture();
+  try {
+    f.codex.exec(`ALTER TABLE threads ADD COLUMN originator TEXT;
+      INSERT INTO threads VALUES('owned','A retained Ada task','C:/projects/ada',1791936000,1792022400,0,'ada');`);
+    f.history.prepare('INSERT INTO thread_items VALUES(?,?,?,?,?,?)').run('owned', 'turn', 'one', 1792022400000, 'userMessage',
+      JSON.stringify({ type: 'userMessage', content: [{ type: 'text', text: 'calendar' }] }));
+    assert.deepEqual(f.service.preview('codex', { allHistory: true }).map(thread => thread.id), ['c']);
+    assert.throws(() => f.service.thread('codex', 'owned'), /unavailable/);
+    assert.equal(f.service.search('codex', 'calendar', { allHistory: true }).matches.length, 0);
+    assert.equal(f.service.thread('codex', 'c').project, 'C:/projects/ada');
+  } finally { f.close(); }
+});
+
 test('recent local history keeps provenance and emits the existing source JSONL format', () => {
   const f = fixture();
   try {

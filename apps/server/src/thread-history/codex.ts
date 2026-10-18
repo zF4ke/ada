@@ -4,8 +4,11 @@ import type { LocalThread, ThreadListPosition, ThreadMessagePage } from './types
 
 export function codexThreads(db: Database.Database, since: string, limit: number, id?: string, after?: ThreadListPosition): LocalThread[] {
   const afterSeconds = after ? Math.floor(Date.parse(after.updatedAt) / 1000) : 0;
+  // Older Codex databases lack originator. A project path or title cannot establish ownership.
+  const hasOriginator = (db.prepare('PRAGMA table_info(threads)').all() as { name: string }[]).some(column => column.name === 'originator');
   const rows = db.prepare(`SELECT id,title,cwd AS project,created_at,updated_at,archived
     FROM threads WHERE updated_at>=? ${id === undefined ? '' : 'AND id=?'}
+    ${hasOriginator ? "AND (originator IS NULL OR originator COLLATE NOCASE <> 'ada')" : ''}
     ${after ? 'AND (updated_at<? OR (updated_at=? AND id>?))' : ''} ORDER BY updated_at DESC,id ASC LIMIT ?`)
     .all(Math.floor(Date.parse(since) / 1000), ...(id === undefined ? [] : [id]),
       ...(after ? [afterSeconds, afterSeconds, after.id] : []), limit) as

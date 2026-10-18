@@ -68,12 +68,11 @@ try {
     });
   } finally { await writer.close(); }
   await page.waitForFunction(() => document.querySelectorAll('.scheduled-reminder').length === 50);
-  await page.getByRole('button', { name: 'More reminders', exact: true }).click();
-  await page.waitForFunction(() => document.querySelectorAll('.scheduled-reminder').length === 2);
-  await page.getByRole('button', { name: 'First reminders', exact: true }).click();
-  await page.waitForFunction(() => document.querySelectorAll('.scheduled-reminder').length === 50);
-  await page.getByRole('button', { name: 'More reminders', exact: true }).click();
-  await page.waitForFunction(() => document.querySelectorAll('.scheduled-reminder').length === 2);
+  await page.locator('.scheduled-work > .scroll-loader').first().scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => document.querySelectorAll('.scheduled-reminder').length === 52);
+  await page.waitForTimeout(2300);
+  assert.equal(await page.locator('.scheduled-reminder').count(), 52, 'Polling preserves the loaded reminder pages');
+  assert.equal(await page.getByRole('button', { name: 'More reminders', exact: true }).count(), 0);
   await desktop.evaluate(({ BrowserWindow }) => { const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html'); view.setSize(520, 500); });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await page.screenshot({ path: join(artifacts, 'scheduled-work-compact.png') });

@@ -44,3 +44,7 @@
 .memory-result { font: inherit; }
 .memory-browser > .disclosure > .disclosure-trigger > span { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .memory-browser > .disclosure > .disclosure-trigger > span > .ui-icon { flex: none; color: var(--text-success); }
+
+.memory-review-row > .disclosure > .disclosure-trigger { border-radius: 0; }
+.memory-review-list + .scroll-loader { margin-top: var(--space-4); }
+.memory-review-row .disclosure-content > :is(.text-button,.icon-button) { margin-block: var(--space-3); }

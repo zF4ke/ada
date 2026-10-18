@@ -92,10 +92,13 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
   await reader.locator('[data-attempt="operation-10"]').getByText('Working', { exact: true }).waitFor({ state: 'hidden' });
   assert.equal(await reader.evaluate(element => element.scrollTop), scroll, 'Live refresh keeps the manual reading position');
   assert.equal(await reader.locator('[data-attempt="operation-10"]').getByText('Working', { exact: true }).count(), 0, 'An older pending attempt updates after falling outside the newest page');
-  await dialog.getByRole('button', { name: 'Load missing activity' }).click();
-  await dialog.getByRole('button', { name: 'Load missing activity' }).click();
-  await dialog.getByRole('button', { name: 'Load missing activity' }).waitFor({ state: 'hidden' });
-  await dialog.getByRole('button', { name: 'Load earlier activity' }).click();
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (await dialog.getByText('Started by inspecting the current source.', { exact: true }).count()) break;
+    const marker = reader.locator('.scroll-loader').first();
+    const cursor = await marker.getAttribute('data-scroll-cursor');
+    await marker.scrollIntoViewIfNeeded();
+    await page.waitForFunction(cursor => !document.querySelector(`.task-thread-reader .scroll-loader[data-scroll-cursor="${cursor}"]`), cursor);
+  }
   await dialog.getByText('Started by inspecting the current source.', { exact: true }).waitFor();
   await dialog.getByRole('button', { name: 'Thinking', exact: true }).last().click();
   await dialog.getByText('The current result is present. I can implement the correction.', { exact: true }).waitFor();

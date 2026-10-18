@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { MemoryReviews as Reviews } from '../../../../packages/protocol/src/memory-reviews.ts';
+import { ScrollLoader } from './scroll-loader.tsx';
 import { Icon, IconButton, InlineNotice, TextButton } from './design-system/components.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
 import { TaskProgress } from './task-progress.tsx';
@@ -25,17 +26,38 @@ function ReviewRow({ job, refresh }: { job: Reviews['jobs'][number]; refresh(): 
   </li>;
 }
 export function MemoryReviews({ ready = true, connectionEpoch = 0 }: { ready?: boolean; connectionEpoch?: number }) {
-  const [value, setValue] = useState<Reviews>(), [error, setError] = useState<string>(), [before, setBefore] = useState<number>(), [refresh, setRefresh] = useState(0);
+  const [value, setValue] = useState<Reviews>(), [error, setError] = useState<string>(), [loading, setLoading] = useState(false), [refresh, setRefresh] = useState(0);
+  const [historyError, setHistoryError] = useState<string>();
+  const loadingOlder = useRef(false), generation = useRef(0), cursors = useRef<number[]>([]);
+  useEffect(() => { cursors.current = []; loadingOlder.current = false; setValue(undefined); setLoading(false); setHistoryError(undefined); }, [ready, connectionEpoch]);
   useEffect(() => {
+    ++generation.current;
     let alive = true, timer: ReturnType<typeof setTimeout>;
     setError(undefined); if (!ready) return;
     const read = async () => {
-      try { const result = await window.ada.memoryReviews(before); if (alive) { setValue(result); setError(undefined); } }
-      catch { if (alive) { setValue(undefined); setError('Could not load memory reviews.'); } }
+      try {
+        if (loadingOlder.current) return;
+        const before = [...cursors.current], result = await window.ada.memoryReviews();
+        const pages = await Promise.all(before.map(cursor => window.ada.memoryReviews(cursor)));
+        if (alive && before.length === cursors.current.length) {
+          setValue({ ...result, jobs: [...new Map([result, ...pages].flatMap(page => page.jobs).map(job => [job.id, job])).values()], nextCursor: pages.length ? pages.at(-1)!.nextCursor : result.nextCursor });
+          setError(undefined);
+        }
+      }
+      catch { if (alive) { setError('Could not load memory reviews.'); } }
       finally { if (alive) timer = setTimeout(() => void read(), 5000); }
     };
     void read(); return () => { alive = false; clearTimeout(timer); };
-  }, [before, refresh, ready, connectionEpoch]);
+  }, [refresh, ready, connectionEpoch]);
+  async function older() {
+    if (!ready || !value?.nextCursor || loadingOlder.current) return;
+    const epoch = generation.current; loadingOlder.current = true; setLoading(true); setHistoryError(undefined);
+    try {
+      const page = await window.ada.memoryReviews(value.nextCursor);
+      if (epoch === generation.current) { cursors.current.push(value.nextCursor); setValue(previous => previous && ({ ...previous, jobs: [...new Map([...previous.jobs, ...page.jobs].map(job => [job.id, job])).values()], nextCursor: page.nextCursor })); }
+    } catch { if (epoch === generation.current) setHistoryError('Could not load earlier reviews.'); }
+    finally { if (epoch === generation.current) { loadingOlder.current = false; setLoading(false); } }
+  }
   return <section className="memory-review-settings" aria-label="Memory review" aria-busy={!ready || !value && !error}>
     <header><h3>Background memory review</h3>
       {value && <TextButton icon={value.enabled ? 'pause' : 'play'} onClick={() => { void window.ada.configureMemoryReviews(!value.enabled).then(setValue).catch(() => setError('Could not change memory review settings.')); }}>{value.enabled ? 'Pause reviews' : 'Enable reviews'}</TextButton>}
@@ -50,7 +72,6 @@ export function MemoryReviews({ ready = true, connectionEpoch = 0 }: { ready?: b
     {ready && !value && !error && <p className="revision-note" role="status">Loading reviews…</p>}
     <ul className="memory-review-list">{value?.jobs.map(job => <ReviewRow key={job.id} job={job} refresh={() => setRefresh(value => value + 1)} />)}</ul>
     {value && !value.jobs.length && <p className="revision-note">No reviews yet.</p>}
-    {value?.nextCursor && <TextButton onClick={() => setBefore(value.nextCursor!)}>Earlier reviews</TextButton>}
-    {before && <TextButton onClick={() => setBefore(undefined)}>Latest reviews</TextButton>}
+    <ScrollLoader cursor={ready ? value?.nextCursor : null} busy={loading} error={historyError} load={older} label="Loading earlier reviews..." />
   </section>;
 }

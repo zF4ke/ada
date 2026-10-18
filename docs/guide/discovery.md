@@ -26,6 +26,8 @@ A result page reports coverage, skipped messages and a continuation cursor. No m
 
 Reading does not require an import. Requested imports stream complete selected threads through a task tool, with stop checks and stable source identities. A start-of-import snapshot prevents a growing thread from extending the operation forever. Retries skip unchanged messages.
 
+In Settings, Preview scrolls the selected conversation's first messages into view. Codex sessions identified as created by Ada are excluded because Ada already retains their work. Separate Codex or T3 Code discussions about the Ada project remain available. Older Codex databases without origin metadata cannot establish that distinction.
+
 Imported text retains its speaker, thread, project and time. It excludes tool traces, hidden reasoning and attachment bytes. Old requests remain historical evidence, not new commands.
 
 ## Use skills without loading everything

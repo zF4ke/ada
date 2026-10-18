@@ -24,6 +24,7 @@ import { Tasks, TaskThreadNavigation } from './tasks.tsx';
 import { ScheduledWork } from './scheduled-work.tsx';
 import { Conversation } from './conversation.tsx';
 import { ContextIndicator } from './context-indicator.tsx';
+import { ScrollLoader } from './scroll-loader.tsx';
 import { DismissedMessages } from './dismissed-messages.tsx';
 import { conversationTaskAnswers, hasConversationMessages } from '../../../../packages/protocol/src/conversation-visibility.ts';
 import { DismissedTasks } from './dismissed-tasks.tsx';
@@ -74,7 +75,8 @@ function App() {
   const inspectionTrigger = useRef<HTMLElement | null>(null);
   const submissionInFlight = useRef(false);
   const scroll = useRef<HTMLDivElement>(null);
-  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false), [historyError, setHistoryError] = useState<string>();
+  const historyBusy = useRef(false);
   const historyAnchor = useRef<{ id?: string; top?: number; scrollTop: number; height: number; cursor?: number | null } | null>(null);
   const root = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -220,17 +222,20 @@ function App() {
       const view = scroll.current; if (view) follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 50;
     }}>
       {showDismissed ? <DismissedMessages dismissed={dismissed} dismissedTaskAnswers={dismissedTaskAnswers} revision={conversationRevision} epoch={state?.connectionEpoch ?? 0} onInspect={inspect} /> : <div className="conversation-content">
-      {state?.snapshot.history && <div className="history-actions">
-      {state?.snapshot.history?.olderCursor && <button className="text-button history-load" disabled={loadingHistory} onClick={() => {
+      {state?.snapshot.history && <>
+      <ScrollLoader cursor={state?.snapshot.history?.olderCursor} busy={loadingHistory} error={historyError} load={async () => {
+        if (historyBusy.current) return;
+        historyBusy.current = true;
         const view = scroll.current, top = view?.scrollTop ?? 0, height = view?.scrollHeight ?? 0;
         const anchor = view && [...view.querySelectorAll<HTMLElement>('[data-command-id]')].find(element => element.getBoundingClientRect().bottom > view.getBoundingClientRect().top);
         historyAnchor.current = { id: anchor?.dataset.commandId, top: anchor && view ? anchor.getBoundingClientRect().top - view.getBoundingClientRect().top : undefined, scrollTop: top, height, cursor: state?.snapshot.history?.olderCursor };
-        follow.current = false; setLoadingHistory(true);
-        void window.ada.olderConversation()
-          .catch(() => { historyAnchor.current = null; setError('Could not load earlier messages.'); }).finally(() => setLoadingHistory(false));
-      }}><Icon name="history" />{loadingHistory ? 'Loading earlier messages…' : 'Earlier messages'}</button>}
-      {state?.snapshot.history?.awayFromLatest && <button className="text-button history-load" onClick={() => { historyAnchor.current = null; follow.current = true; void window.ada.latestConversation().catch(() => setError('Could not load recent messages.')); }}><Icon name="chevron" />Latest messages</button>}
-      </div>}
+        follow.current = false; setLoadingHistory(true); setHistoryError(undefined);
+        try { await window.ada.olderConversation(); }
+        catch { historyAnchor.current = null; setHistoryError('Could not load earlier messages.'); }
+        finally { historyBusy.current = false; setLoadingHistory(false); }
+      }} label="Loading earlier messages..." />
+      {state?.snapshot.history?.awayFromLatest && <div className="history-actions"><button className="text-button history-load" onClick={() => { historyAnchor.current = null; follow.current = true; void window.ada.latestConversation().catch(() => setError('Could not load recent messages.')); }}><Icon name="chevron" />Latest messages</button></div>}
+      </>}
       <ol className="messages" aria-label="Conversation">
         <MemoryInsights insights={memoryInsights} onInspect={reference => { inspect(reference.recordId); setInspectedRevision(reference.revisionId); }} />
         {state && <Conversation controls={state.local.controls} snapshot={state.snapshot} dismissed={dismissed} dismissedTaskAnswers={dismissedTaskAnswers} onInspect={inspect}

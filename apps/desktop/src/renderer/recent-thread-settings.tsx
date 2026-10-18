@@ -16,6 +16,8 @@ export function RecentThreadSettings() {
   const [query, setQuery] = useState(''), [allHistory, setAllHistory] = useState(false), [scan, setScan] = useState<Scan>();
   const [excerpts, setExcerpts] = useState<Record<string, string>>({}), [importing, setImporting] = useState(false);
   const [preview, setPreview] = useState<ThreadHistoryPage>();
+  const previewElement = useRef<HTMLElement>(null);
+  useEffect(() => { if (preview) previewElement.current?.scrollIntoView({ block: 'start', behavior: 'instant' }); }, [preview]);
   const cancel = useRef(false), alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; cancel.current = true; }; }, []);
   const hasMore = scan && Object.values(scan.cursors).some(Boolean);
@@ -94,7 +96,7 @@ export function RecentThreadSettings() {
       <TextButton disabled={busy} onClick={() => void inspect(thread)}>Preview</TextButton>
     </div>)}</div>}
     {hasMore && <div className="thread-import-actions"><TextButton disabled={busy} onClick={() => void review(true)}>{scan.mode === 'search' ? 'Search more messages' : 'Show more conversations'}</TextButton></div>}
-    {preview && <section className="recent-thread-preview" aria-label="Conversation preview"><div className="thread-import-actions"><strong>{preview.thread.title}</strong><TextButton onClick={() => setPreview(undefined)}>Close preview</TextButton></div>
+    {preview && <section ref={previewElement} className="recent-thread-preview" aria-label="Conversation preview"><div className="thread-import-actions"><strong>{preview.thread.title}</strong><TextButton onClick={() => setPreview(undefined)}>Close preview</TextButton></div>
       {preview.records.slice(0, 3).map(record => <p key={record.id}><strong>{record.author.endsWith(':user') ? 'You' : 'Assistant'}</strong>{record.text.split('\n\n').slice(1).join('\n\n').slice(0, 1200)}</p>)}
       <p className="setting-detail">Preview shows the first messages. Import keeps full message text and skips unchanged copies.</p>
     </section>}

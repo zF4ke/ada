@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Schedule, ScheduleControl, ScheduleOccurrence, SchedulePage, ScheduleSpec, ReminderPage } from '../../../../packages/protocol/src/schedules.ts';
+import { ScrollLoader } from './scroll-loader.tsx';
 import { Icon, IconButton, InlineNotice, TextButton } from './design-system/components.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
 import { SelectField } from './design-system/select.tsx';
@@ -48,40 +49,65 @@ function ScheduleRow({ schedule, api, refresh }: { schedule: Schedule; api: Sche
 }
 
 export function ScheduledWork({ api, ready = true, connectionEpoch = 0 }: { api: ScheduleBridge; ready?: boolean; connectionEpoch?: number }) {
-  const [page, setPage] = useState<SchedulePage>(), [error, setError] = useState<string>(), [before, setBefore] = useState<number>(), [finished, setFinished] = useState(false), [revision, setRevision] = useState(0);
-  const [reminderAfter, setReminderAfter] = useState<number>(), [reminders, setReminders] = useState<ReminderPage>();
+  const [page, setPage] = useState<SchedulePage>(), [error, setError] = useState<string>(), [finished, setFinished] = useState(false), [revision, setRevision] = useState(0);
+  const [reminders, setReminders] = useState<ReminderPage>();
+  const [loading, setLoading] = useState(false), [moreError, setMoreError] = useState<string>();
+  const generation = useRef(0), fetching = useRef(false);
+  const scheduleCursors = useRef<number[]>([]), reminderCursors = useRef<number[]>([]);
+  useEffect(() => { scheduleCursors.current = []; reminderCursors.current = []; fetching.current = false; setPage(undefined); setReminders(undefined); setLoading(false); setMoreError(undefined); }, [api, ready, connectionEpoch]);
   const refresh = () => setRevision(value => value + 1);
   useEffect(() => {
+    ++generation.current;
     let alive = true, timer: ReturnType<typeof setTimeout>;
     setError(undefined); if (!ready) return;
     const load = async () => {
       try {
-        const next = await api.schedules(before, finished);
-        const pending = reminderAfter === undefined ? { items: next.reminders, nextCursor: next.nextReminderCursor } : await api.pendingReminders(reminderAfter);
+        if (fetching.current) return;
+        const scheduleBefore = [...scheduleCursors.current], reminderAfter = [...reminderCursors.current];
+        const next = await api.schedules(undefined, finished);
+        const older = await Promise.all(scheduleBefore.map(cursor => api.schedules(cursor, finished)));
+        const pendingPages = await Promise.all(reminderAfter.map(cursor => api.pendingReminders(cursor)));
+        if (scheduleBefore.length !== scheduleCursors.current.length || reminderAfter.length !== reminderCursors.current.length) return;
+        const schedulePages = [next, ...older], pending = { items: [...new Map([next.reminders, ...pendingPages.map(page => page.items)].flat().map(item => [item.id, item])).values()], nextCursor: pendingPages.length ? pendingPages.at(-1)!.nextCursor : next.nextReminderCursor };
+        next.items = [...new Map(schedulePages.flatMap(page => page.items).map(item => [item.id, item])).values()];
+        next.nextCursor = older.length ? older.at(-1)!.nextCursor : next.nextCursor;
         if (alive) { setPage(next); setReminders(pending); setError(undefined); }
       }
-      catch { if (alive) { setPage(undefined); setReminders(undefined); setError('Could not load schedules.'); } }
+      catch { if (alive) { setError('Could not load schedules.'); } }
       finally { if (alive) timer = setTimeout(() => void load(), 2000); }
     };
     void load(); return () => { alive = false; clearTimeout(timer); };
-  }, [api, before, finished, revision, reminderAfter, ready, connectionEpoch]);
+  }, [api, finished, revision, ready, connectionEpoch]);
+  async function more(kind: 'schedules' | 'reminders') {
+    const cursor = kind === 'schedules' ? page?.nextCursor : reminders?.nextCursor;
+    if (!ready || cursor === null || cursor === undefined || fetching.current) return;
+    const epoch = generation.current; fetching.current = true; setLoading(true); setMoreError(undefined);
+    try {
+      if (kind === 'schedules') {
+        const next = await api.schedules(cursor, finished);
+        if (epoch !== generation.current) return;
+        if (!scheduleCursors.current.includes(cursor)) scheduleCursors.current.push(cursor);
+        setPage(previous => previous && ({ ...previous, items: [...new Map([...previous.items, ...next.items].map(item => [item.id, item])).values()], nextCursor: next.nextCursor }));
+      } else {
+        const next = await api.pendingReminders(cursor);
+        if (epoch !== generation.current) return;
+        if (!reminderCursors.current.includes(cursor)) reminderCursors.current.push(cursor);
+        setReminders(previous => previous && ({ items: [...new Map([...previous.items, ...next.items].map(item => [item.id, item])).values()], nextCursor: next.nextCursor }));
+      }
+    } catch { if (epoch === generation.current) setMoreError('Could not load more scheduled work.'); }
+    finally { if (epoch === generation.current) { fetching.current = false; setLoading(false); } }
+  }
   return <section className="scheduled-work" aria-label="Scheduled work">
     {reminders?.items.map(reminder => <div className="scheduled-reminder" role="status" key={reminder.id}><Icon name="clock" /><p>{reminder.text}</p><IconButton icon="check" label="Dismiss reminder" onClick={() => { void api.acknowledgeReminder(reminder.id).then(refresh).catch(() => setError('Could not dismiss this reminder.')); }} /></div>)}
-    {(reminderAfter !== undefined || reminders?.nextCursor) && <div className="schedule-actions">
-      {reminders?.nextCursor && <TextButton onClick={() => setReminderAfter(reminders.nextCursor!)}>More reminders</TextButton>}
-      {reminderAfter !== undefined && <TextButton onClick={() => setReminderAfter(undefined)}>First reminders</TextButton>}
-    </div>}
+    <ScrollLoader cursor={ready ? reminders?.nextCursor : null} busy={loading} error={moreError} load={() => more('reminders')} label="Loading more reminders..." />
     <div className="schedule-heading">
       <h2><Icon name="clock" />Scheduled{page?.items.length ? <span className="schedule-count">{page.items.length}</span> : null}</h2>
-      <TextButton icon="history" aria-pressed={finished} onClick={() => { setFinished(value => !value); setBefore(undefined); }}>{finished ? 'Upcoming only' : 'Show history'}</TextButton>
+      <TextButton icon="history" aria-pressed={finished} onClick={() => { scheduleCursors.current = []; setPage(undefined); setFinished(value => !value); }}>{finished ? 'Upcoming only' : 'Show history'}</TextButton>
     </div>
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
       {ready && !page && !error && <p className="schedule-context" role="status">Loading schedules…</p>}
       {page && !page.items.length && <p className="schedule-empty">{finished ? 'No schedules yet.' : 'No upcoming schedules.'}</p>}
       <ul className="schedule-list">{page?.items.map(schedule => <ScheduleRow key={schedule.id} schedule={schedule} api={api} refresh={refresh} />)}</ul>
-      {(page?.nextCursor || before !== undefined) && <div className="schedule-actions">
-        {page?.nextCursor && <TextButton onClick={() => setBefore(page.nextCursor!)}>Earlier schedules</TextButton>}
-        {before && <TextButton onClick={() => setBefore(undefined)}>Latest schedules</TextButton>}
-      </div>}
+      <ScrollLoader cursor={ready ? page?.nextCursor : null} busy={loading} error={moreError} load={() => more('schedules')} label="Loading earlier schedules..." />
   </section>;
 }

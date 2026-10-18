@@ -88,6 +88,8 @@ Standalone task answers use Archive and Restore in the same header action slot a
 
 Task answers end with a single-line task link in muted gray. Show a rounded pill background only on hover, keeping the text aligned with the reply. Keyboard focus uses an outline with no background fill. Truncate long instructions with an ellipsis, keep a visible arrow and open the full task thread when the link is activated. Preserve the complete instructions in the accessible name, tooltip and thread. Apply the same link in message history.
 
+Continuous histories load older pages when their boundary becomes visible. Preserve the current record's position when prepending, including at the retained conversation limit. Keep loading markers in the scrolling content, outside sticky toolbars. Failed pages retain loaded content and offer Retry. Latest points down. Record rows that meet divider lines use square hover edges.
+
 Dreaming findings share ordinary reply typography and spacing. Use a compact purple Dreaming label with light text and a dark purple fill. Evidence and Archive sit in the header action slot, visible on hover, keyboard focus and touch, without reserving another row. Keep label text contrast at least 4.5:1.
 
 Conversation and Tasks keep History, Expand and Archive in stable toolbar positions. Disable unavailable actions instead of removing them. History follows the current tab; its task view searches hidden goals, waiting reasons, result summaries and delivered file names. Restore changes visibility without changing task execution.

@@ -27,14 +27,14 @@ try {
   const rows = page.locator('[data-command-id]');
   const geometry = [];
   for (const expected of [200, 300, 300]) {
-    await page.locator('.conversation').evaluate(view => { view.scrollTop = 0; });
-    const earlier = page.getByRole('button', { name: 'Earlier messages', exact: true });
-    await earlier.scrollIntoViewIfNeeded(); await earlier.focus();
-    const anchor = await rows.first().evaluate(element => ({ id: element.dataset.commandId, top: element.getBoundingClientRect().top - element.closest('.conversation').getBoundingClientRect().top }));
-    const priorIds = await rows.evaluateAll(elements => elements.map(element => element.dataset.commandId));
-    await earlier.click();
+    const earlier = page.locator('.conversation-content > .scroll-loader');
+    const { anchor, priorIds } = await page.evaluate(() => {
+      const view = document.querySelector('.conversation'), elements = [...document.querySelectorAll('[data-command-id]')];
+      view.scrollTop = 0;
+      return { anchor: { id: elements[0].dataset.commandId, top: elements[0].getBoundingClientRect().top - view.getBoundingClientRect().top }, priorIds: elements.map(element => element.dataset.commandId) };
+    });
     await page.waitForFunction(ids => !document.querySelector('[data-command-id]') || document.querySelector('[data-command-id]').dataset.commandId !== ids[0], priorIds);
-    await page.getByRole('button', { name: 'Earlier messages', exact: true }).waitFor();
+    await earlier.waitFor();
     assert.equal(await rows.count(), expected); assert.equal(await field.inputValue(), 'Keep this unfinished draft.');
     await page.waitForTimeout(150);
     const offset = await page.locator(`[data-command-id="${anchor.id}"]`).evaluate(element => element.getBoundingClientRect().top - element.closest('.conversation').getBoundingClientRect().top);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TaskThreadEvidence, TaskThreadEvidenceQuery } from '../../../../packages/protocol/src/task-thread.ts';
 import { InlineNotice, TextButton } from './design-system/components.tsx';
+import { ScrollLoader } from './scroll-loader.tsx';
 
 export function TaskThreadEvidence({ taskId, attemptId, call }: { taskId: string; attemptId: string; call?: number }) {
   const [page, setPage] = useState<TaskThreadEvidence>({ fields: [], nextCursor: null }), [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
@@ -25,7 +26,7 @@ export function TaskThreadEvidence({ taskId, attemptId, call }: { taskId: string
     {page.fields.map(field => <div key={field.cursor}><span className="task-thread-field">{field.path.replace(/^\$\./, '')}</span><pre>{field.text}</pre>
       {field.nextOffset !== null && <TextButton disabled={busy} onClick={() => void load({ field: field.cursor, offset: field.nextOffset! })}>Read more</TextButton>}</div>)}
     {busy && <p role="status">Loading details...</p>}
-    {page.nextCursor !== null && <TextButton disabled={busy} onClick={() => void load({ after: page.nextCursor! })}>More fields</TextButton>}
+    <ScrollLoader cursor={page.nextCursor} busy={busy} error={error} load={() => load({ after: page.nextCursor! })} label="Loading more fields…" />
     {!busy && !page.fields.length && !error && <p>No displayable fields.</p>}
   </div>;
 }

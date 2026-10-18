@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AccountingHistory, CostSummary, CostTotal } from '../../../../packages/protocol/src/costs.ts';
 import { allModelChoices } from '../../../../packages/protocol/src/models.ts';
 import { ModelBrandIcon } from './design-system/brand-icon.tsx';
+import { ScrollLoader } from './scroll-loader.tsx';
 import { Icon, InlineNotice } from './design-system/components.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
 import './costs.css';
@@ -13,12 +14,21 @@ function missing(total: CostTotal) {
 }
 
 function AccountingEvidence({ id, ready, connectionEpoch }: { id: string; ready: boolean; connectionEpoch: number }) {
-  const [history, setHistory] = useState<AccountingHistory>(), [error, setError] = useState(false);
-  useEffect(() => { let alive = true; setError(false); if (!ready) return; void window.ada.accountingHistory(id).then(value => { if (alive) setHistory(value); }, () => { if (alive) setError(true); }); return () => { alive = false; }; }, [id, ready, connectionEpoch]);
-  return <div className="accounting-evidence">{error ? <InlineNotice tone="danger">Could not load accounting reports.</InlineNotice> : !history ? ready ? <p>Loading reports…</p> : null : <>
+  const [history, setHistory] = useState<AccountingHistory>(), [error, setError] = useState(false), [busy, setBusy] = useState(false);
+  const generation = useRef(0), fetching = useRef(false);
+  useEffect(() => { ++generation.current; let alive = true; setHistory(undefined); setError(false); if (!ready) return; void window.ada.accountingHistory(id).then(value => { if (alive) setHistory(value); }, () => { if (alive) setError(true); }); return () => { alive = false; generation.current++; }; }, [id, ready, connectionEpoch]);
+  return <div className="accounting-evidence">{error && !history ? <InlineNotice tone="danger">Could not load accounting reports.</InlineNotice> : !history ? ready ? <p>Loading reports…</p> : null : <>
     {!history.reports.length && <p>No separate provider report is available.</p>}
     {history.reports.map(report => <p key={report.sequence}><span>{report.origin === 'stream' ? 'Response stream' : 'Provider lookup'}</span><time dateTime={report.observedAt}>{new Date(report.observedAt).toLocaleString()}</time><strong>{report.usage.cost === null ? 'Unknown cost' : money(report.usage.cost)}</strong></p>)}
-    {history.olderCursor && <button className="quiet-button" onClick={() => { void window.ada.accountingHistory(id, history.olderCursor!).then(page => setHistory({ reports: [...history.reports, ...page.reports], olderCursor: page.olderCursor }), () => setError(true)); }}>Earlier reports</button>}
+    <ScrollLoader cursor={ready ? history.olderCursor : null} busy={busy} error={error ? 'Could not load earlier accounting reports.' : undefined} load={async () => {
+      if (fetching.current) return;
+      const epoch = generation.current; fetching.current = true; setBusy(true); setError(false);
+      try {
+        const page = await window.ada.accountingHistory(id, history.olderCursor!);
+        if (epoch === generation.current) setHistory(previous => previous && ({ reports: [...new Map([...previous.reports, ...page.reports].map(report => [report.sequence, report])).values()], olderCursor: page.olderCursor }));
+      } catch { if (epoch === generation.current) setError(true); }
+      finally { fetching.current = false; if (epoch === generation.current) setBusy(false); }
+    }} label="Loading earlier reports..." />
   </>}</div>;
 }
 

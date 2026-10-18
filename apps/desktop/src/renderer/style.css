@@ -41,3 +41,7 @@ textarea::placeholder { color: var(--text-placeholder); }
 .loading-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: currentColor; animation: loading-pulse 1.4s ease-in-out infinite; }
 @keyframes loading-pulse { 50% { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { .loading-dot { animation: none; } }
+
+.scroll-loader { width: 100%; flex: none; min-height: 1px; color: var(--text-muted); font-size: var(--text-status-size); overflow-anchor: none; }
+.scroll-loader:has(> *) { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); padding-block: var(--space-3); }
+.latest-down > .ui-icon { transform: rotate(90deg); }

@@ -5,6 +5,7 @@ import { InlineNotice, TextButton } from './design-system/components.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
 import './task-thread.css';
 import { TaskThreadEvidence } from './task-thread-evidence.tsx';
+import { ScrollLoader } from './scroll-loader.tsx';
 import { useTaskThread } from './use-task-thread.ts';
 import { Markdown } from './markdown.tsx';
 import { TaskToolRow } from './task-tool-row.tsx';
@@ -46,15 +47,15 @@ export function TaskThread({ task, onClose }: { task: Pick<Task, 'id' | 'goal' |
   return <Dialog title="Task thread" onClose={onClose}>
     <section className="task-thread" data-expanded={expanded}>
       <div className="task-thread-toolbar"><TextButton className="window-expand-toggle" icon="expand" aria-pressed={expanded} aria-label={expanded ? 'Compact window' : 'Expand window'} title={expanded ? 'Compact window' : 'Expand window'} onClick={() => void resize()}>{expanded ? 'Compact window' : 'Expand window'}</TextButton>
-        <TextButton icon="arrow" onClick={() => { follow.current = true; reader.current?.scrollTo({ top: reader.current.scrollHeight }); }}>Latest</TextButton></div>
+        <TextButton className="latest-down" icon="arrow" onClick={() => { follow.current = true; reader.current?.scrollTo({ top: reader.current.scrollHeight }); }}>Latest</TextButton></div>
       {(error || resizeError) && <InlineNotice tone="danger">{error ?? resizeError}{error && <TextButton disabled={loading} onClick={() => void retry()}>Retry</TextButton>}</InlineNotice>}
       <div className="task-thread-reader" ref={reader} onScroll={event => { const el = event.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < taskThreadReaderPolicy.followDistance; }} tabIndex={0} aria-label="Task activity">
         <p className="task-thread-goal">{task.goal}</p>
-        {older !== null && <TextButton icon="history" disabled={loading} onClick={() => void earlier()}>Load earlier activity</TextButton>}
+        <ScrollLoader cursor={older} busy={loading} error={error} load={() => earlier()} label="Loading earlier activity..." />
         {loading && !items.length && <p role="status">Loading activity...</p>}
         {!loading && !items.length && <p>No recorded activity yet.</p>}
         <ol>{items.map(item => <li key={item.id} data-attempt={item.id} data-outcome={item.outcome}>
-          {gaps.filter(gap => gap.before === item.cursor).map(gap => <TextButton key={gap.before} icon="history" disabled={loading} onClick={() => void earlier(gap)}>Load missing activity</TextButton>)}
+          {gaps.filter(gap => gap.before === item.cursor).map(gap => <ScrollLoader key={gap.before} cursor={gap.before} busy={loading} error={error} load={() => earlier(gap)} label="Loading missing activity..." />)}
           {item.name === 'model' || item.name === 'report_task_progress' ? <>
             {(item.text || item.thinking || item.outcome === 'pending' || item.outcome === 'failed') && <div className="task-thread-narrative">
               <div className="task-thread-meta"><strong>Ada</strong>{item.outcome !== 'succeeded' && <span>{item.outcome === 'pending' ? 'Working' : item.outcome}</span>}<time dateTime={item.at}>{new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></div>

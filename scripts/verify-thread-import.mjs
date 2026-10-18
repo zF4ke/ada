@@ -5,7 +5,8 @@ export async function verifyThreadImport({ desktop, page, fixture, audit, waitFo
   await mkdir('tmp/desktop', { recursive: true });
   await page.getByRole('button', { name: 'Keep Ada on top' }).click();
   await page.waitForFunction(() => !document.querySelector('.model-trigger')?.disabled);
-  await page.locator('.model-trigger').click(); await page.locator('#model-tab-settings').click();
+  await page.evaluate(() => window.ada.navigate('settings'));
+  await page.getByRole('dialog', { name: 'Settings', exact: true }).waitFor();
   const section = page.getByRole('region', { name: 'Recent conversations', exact: true });
   const resize = async width => {
     await desktop.evaluate(({ BrowserWindow }, width) => {
@@ -53,7 +54,9 @@ export async function verifyThreadImport({ desktop, page, fixture, audit, waitFo
   await preview.getByText(/Please fix the missing notification sound\./).waitFor();
   assert.equal(await preview.getByText('You', { exact: true }).count(), 1);
   assert.equal(await preview.getByText('Assistant', { exact: true }).count(), 1);
-  await preview.scrollIntoViewIfNeeded(); await geometry(); await screenshot('preview-640');
+  const visiblePreview = await preview.evaluate(element => { const bounds = element.getBoundingClientRect(); return bounds.top >= 0 && bounds.top < innerHeight - 32; });
+  assert.equal(visiblePreview, true, 'Preview scrolls its result into view without another click');
+  await geometry(); await screenshot('preview-640');
   await audit(page, 'thread-import-preview-640');
   await section.getByRole('button', { name: 'Close preview', exact: true }).click();
   await section.getByRole('button', { name: 'Import selected (2)', exact: true }).click();
