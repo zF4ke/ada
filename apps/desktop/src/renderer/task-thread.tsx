@@ -13,7 +13,7 @@ import { useWindowExpansion } from './window-expansion.tsx';
 
 const taskThreadReaderPolicy = { followDistance: 48 } as const;
 
-export function TaskThread({ task, onClose }: { task: Task; onClose(): void }) {
+export function TaskThread({ task, onClose }: { task: Pick<Task, 'id' | 'goal' | 'waitReason' | 'continuation'>; onClose(): void }) {
   const [resizeError, setResizeError] = useState<string>();
   const { expanded, change } = useWindowExpansion();
   const originallyExpanded = useRef(expanded);

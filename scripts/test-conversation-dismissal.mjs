@@ -15,7 +15,7 @@ const instanceId = randomUUID(), token = randomBytes(32).toString('hex'), now = 
 const messages = Array.from({ length: 305 }, (_, index) => ({ kind: 'input.accepted', commandId: randomUUID(), sequence: index + 1,
   content: index === 0 ? 'Oldest retained note.' : `Saved note ${index}`, receivedAt: now, handling: 'handled' }));
 const base = { ...fixture.snapshot.tasks[0], sourceCommandId: null, parentId: null, createdAt: now, updatedAt: now };
-const completed = { ...base, id: randomUUID(), goal: 'Completed standalone task with a long goal that wraps at narrow widths.',
+const completed = { ...base, id: randomUUID(), goal: 'Calculate the elapsed session from retained evidence and report the original start and end times. '.repeat(4) + '\nKeep the full instructions in this task thread.',
   continuation: { result: { summary: 'The independent needle answer is ready.\n\nThis is a retained standalone answer.', files: [] } } };
 const failed = { ...base, id: randomUUID(), status: 'failed', goal: 'Failed standalone task', waitReason: 'Fixture failure needle', continuation: null };
 const sourced = { ...base, id: randomUUID(), sourceCommandId: messages[0].commandId, goal: 'Old sourced task answer', continuation: { result: { summary: 'Old sourced result' } } };
@@ -23,7 +23,7 @@ const replied = { ...base, id: randomUUID(), sourceCommandId: messages.at(-1).co
 fixture.snapshot.messages = messages;
 fixture.snapshot.sequence = 306;
 fixture.snapshot.tasks = [completed, failed, sourced, replied];
-const originalTasks = structuredClone(fixture.snapshot.tasks), findings = [], receipts = [];
+const originalTasks = structuredClone(fixture.snapshot.tasks), findings = [], receipts = [], threadReads = [];
 fixture.snapshot.handling = messages.map(message => ({ commandId: message.commandId, revision: 1, status: 'handled', taskIds: [], consequences: [] }));
 fixture.snapshot.handling.at(-1).taskReplies = [{ taskId: replied.id, ordinal: 0 }];
 fixture.snapshot.handling.at(-1).consequences = [{ kind: 'reply', text: 'One delivered reply.', span: { start: 0, end: messages.at(-1).content.length, quote: messages.at(-1).content } }];
@@ -47,7 +47,7 @@ const server = createServer(async (req, res) => {
     answer({ ...fixture.snapshot, tasks: request.before ? undefined : fixture.snapshot.tasks, messages: page,
       handling: fixture.snapshot.handling.filter(item => ids.has(item.commandId)),
       history: { olderCursor: selected.length > request.limit ? page[0].sequence : null, pageSize: request.limit } });
-  } else fixture.handle(req, res, url);
+  } else { if (url.pathname === '/v1/tasks/thread') threadReads.push(url.searchParams.get('id')); fixture.handle(req, res, url); }
 });
 await new Promise(done => server.listen(0, '127.0.0.1', done));
 await writeFile(join(directory, 'connection.json'), JSON.stringify({ version: 1, instanceId, token, port: server.address().port, pid: process.pid }));
@@ -79,6 +79,27 @@ try {
     const answer = row(id, history); await answer.hover();
     await answer.getByRole('button', { name: history ? 'Restore to conversation' : 'Dismiss task answer', exact: true }).click();
   };
+  const checkTaskLink = async (answer, task, keyboard = false) => {
+    const link = answer.locator('.task-answer-origin');
+    assert.equal(await link.getAttribute('title'), task.goal);
+    const geometry = await link.evaluate(element => {
+      const text = element.querySelector('span'), arrow = element.querySelector('.ui-icon');
+      const style = getComputedStyle(element), textStyle = getComputedStyle(text);
+      const box = element.getBoundingClientRect(), icon = arrow.getBoundingClientRect();
+      return { whiteSpace: textStyle.whiteSpace, ellipsis: textStyle.textOverflow, clipped: text.scrollWidth > text.clientWidth,
+        height: box.height, iconFits: icon.left >= box.left && icon.right <= box.right, family: style.fontFamily, size: style.fontSize };
+    });
+    assert.equal(geometry.whiteSpace, 'nowrap'); assert.equal(geometry.ellipsis, 'ellipsis');
+    if (task.id === completed.id) assert.equal(geometry.clipped, true);
+    assert.ok(geometry.height <= 32 && geometry.iconFits); assert.equal(geometry.size, '13px');
+    if (keyboard) { await link.focus(); await page.keyboard.press('Enter'); } else await link.click();
+    const thread = page.getByRole('dialog', { name: 'Task thread', exact: true }); await thread.waitFor();
+    assert.equal(await thread.locator('.task-thread-goal').textContent(), task.goal);
+    await until(() => threadReads.includes(task.id));
+    await page.keyboard.press('Escape'); await thread.waitFor({ state: 'hidden' });
+    assert.equal(await link.evaluate(element => element === document.activeElement), true, 'Closing returns focus to the link.');
+    return geometry;
+  };
   await until(async () => await answers().count() === 2);
   assert.equal(await page.locator('.conversation-content .conversation-turn').count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Dismiss all messages', exact: true }).isEnabled(), true);
@@ -98,6 +119,8 @@ try {
     const bounds = await button.evaluate(button => ({ right: button.getBoundingClientRect().right, viewport: innerWidth }));
     assert.ok(bounds.right <= bounds.viewport - 20, 'Archive keeps the normal content gutter.');
     await page.screenshot({ path: `artifacts/conversation-dismissal/normal-${width}.png` });
+    const linkType = await checkTaskLink(row(completed.id), completed, width === 460);
+    assert.equal(linkType.family, typography.at(-1).body.family);
   }
   assert.deepEqual(typography[0], typography[1]); assert.equal(typography[0].body.size, '14px');
   await row(failed.id).getByRole('button', { name: 'Dismiss task answer', exact: true }).focus();
@@ -119,6 +142,7 @@ try {
     await row(completed.id, true).getByRole('button', { name: 'Restore to conversation', exact: true }).focus();
     await page.waitForTimeout(250);
     await page.screenshot({ path: `artifacts/conversation-dismissal/history-${width}.png` });
+    await checkTaskLink(row(completed.id, true), completed, width === 460);
   }
   await search().fill('fixture failure needle'); await row(failed.id, true).waitFor();
   assert.equal(await row(completed.id, true).count(), 0);
@@ -130,6 +154,7 @@ try {
     const style = getComputedStyle(element); return { family: style.fontFamily, size: style.fontSize, weight: style.fontWeight, lineHeight: style.lineHeight };
   });
   assert.deepEqual(typography[0].body, replyType, 'Standalone answers match ordinary reply typography.');
+  await checkTaskLink(page.locator(`.dismissed-panel .ada-response[data-task-id="${replied.id}"]`), replied, true);
   for (const count of [200, 300, 300]) {
     const earlier = page.getByRole('button', { name: 'Earlier dismissed messages', exact: true }); await earlier.click();
     await until(async () => await page.locator('.dismissed-panel .conversation-turn').count() === count &&
@@ -180,7 +205,7 @@ try {
   assert.deepEqual(fixture.snapshot.tasks, originalTasks, 'No task mutation endpoint is used.');
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ standaloneIndividual: true, bulkWithNoInputs: true, reopen: true, historySearch: true, historyPagination: 305, retainedInputs: 300,
-    restore: true, ordinaryInputs: true, memoryFindings: true, reducedMotion: true, taskExecutionUntouched: true, typography, widths: [760, 460] }));
+    restore: true, ordinaryInputs: true, memoryFindings: true, reducedMotion: true, taskExecutionUntouched: true, taskLinks: true, ellipsis: true, keyboardThreadNavigation: true, typography, widths: [760, 460] }));
 } finally {
   await desktop?.close(); for (const client of fixture.clients) client.end(); server.closeAllConnections(); await new Promise(done => server.close(done));
   assert.equal(resolve(directory, '..'), resolve(tmpdir())); await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 });
