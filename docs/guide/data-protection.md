@@ -24,4 +24,6 @@ Update both PCs to a release with data-protection support before using encrypted
 
 From 0.11.0, encrypted **Export home** and **Import home** support a one-time PC move using the source home's master password. The complete transfer is encrypted, including workspace and source files that are outside ordinary retained-content encryption. The new PC protects the recovered key for its own Windows account. Follow [Move a server](moving-server.md); provider credentials and device pairing must be set up again.
 
-The first permission change can take several minutes on a large data folder. Later startup verifies already-correct permissions without repeating the change.
+Startup checks the data folder before opening retained content. The opening window names the current permission operation and shows elapsed time. If another Ada process is protecting the same folder, it waits for that process, then checks the result. Already-correct permissions skip repair.
+
+A permission operation has a five-minute limit. The server records its protection stage and measured timings in `server-startup.json`. Elapsed waiting does not count as new progress. See [Recovery](recovery.md#startup-delays) if startup fails.

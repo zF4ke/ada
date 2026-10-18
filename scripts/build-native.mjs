@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 
 export async function buildNative() {
   if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('The process helper currently targets Windows x64.');
-  for (const name of ['AdaJob', 'AdaScreen', 'AdaBackground']) await compile(name);
+  for (const name of ['AdaJob', 'AdaScreen', 'AdaBackground', 'AdaDataDirectory']) await compile(name);
 }
 
 async function compile(name) {

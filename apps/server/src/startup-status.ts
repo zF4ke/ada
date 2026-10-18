@@ -3,12 +3,13 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { ownershipName } from './self-change/engine-handoff.ts';
+import type { DataDirectoryProgress } from './security/data-directory.ts';
 
-export type StartupPhase = 'launching' | 'checking-home' | 'opening-storage' | 'recovering-work' | 'starting-runtime' | 'listening' | 'ready' | 'failed';
+export type StartupPhase = 'launching' | 'protecting-data' | 'checking-home' | 'opening-storage' | 'recovering-work' | 'starting-runtime' | 'listening' | 'ready' | 'failed';
 export type StartupFailure = 'launch_failed' | 'server_exited' | 'storage_failure' | 'home_unavailable' | 'startup_stalled' | 'startup_timed_out';
-export type ServerStartupStatus = { version: 1; attemptId: string; launcherPid: number; serverPid?: number; phase: StartupPhase; startedAt: string; updatedAt: string; failure?: StartupFailure; exitCode?: number };
+export type ServerStartupStatus = { version: 1; attemptId: string; launcherPid: number; serverPid?: number; phase: StartupPhase; startedAt: string; updatedAt: string; failure?: StartupFailure; exitCode?: number; protection?: DataDirectoryProgress };
 const statusPath = (directory: string) => join(directory, 'server-startup.json');
-const phases: StartupPhase[] = ['launching', 'checking-home', 'opening-storage', 'recovering-work', 'starting-runtime', 'listening', 'ready', 'failed'];
+const phases: StartupPhase[] = ['launching', 'protecting-data', 'checking-home', 'opening-storage', 'recovering-work', 'starting-runtime', 'listening', 'ready', 'failed'];
 const failures: StartupFailure[] = ['launch_failed', 'server_exited', 'storage_failure', 'home_unavailable', 'startup_stalled', 'startup_timed_out'];
 const statusWritePolicy = { timeoutMs: 3000, retryIntervalMs: 20 };
 
@@ -50,7 +51,7 @@ export async function saveStartupStatus(directory: string, status: ServerStartup
   await serializedWrite(directory, () => persist(directory, status));
 }
 
-export async function updateStartupStatus(directory: string, attemptId: string, update: Pick<ServerStartupStatus, 'phase'> & Partial<Pick<ServerStartupStatus, 'serverPid' | 'failure' | 'exitCode'>>) {
+export async function updateStartupStatus(directory: string, attemptId: string, update: Pick<ServerStartupStatus, 'phase'> & Partial<Pick<ServerStartupStatus, 'serverPid' | 'failure' | 'exitCode' | 'protection'>>) {
   await serializedWrite(directory, async () => {
     const current = await readStartupStatus(directory);
     if (!current || current.attemptId !== attemptId || current.phase === 'ready' || current.phase === 'failed' && update.phase !== 'ready') return;
@@ -58,13 +59,21 @@ export async function updateStartupStatus(directory: string, attemptId: string, 
   });
 }
 
-export function startupReporter(directory: string | undefined, arguments_: string[]) {
+export function startupAttemptId(arguments_: string[]) {
   const index = arguments_.indexOf('--ada-startup-attempt');
   const attemptId = arguments_[index + 1];
+  return index >= 0 && attemptId && /^[a-f0-9-]{36}$/.test(attemptId) ? attemptId : undefined;
+}
+
+export function startupReporter(directory: string | undefined, arguments_: string[]) {
+  const attemptId = startupAttemptId(arguments_);
   let unavailable = false;
-  return async (phase: StartupPhase, failure?: StartupFailure) => {
-    if (!unavailable && directory && index >= 0 && attemptId && /^[a-f0-9-]{36}$/.test(attemptId)) {
-      try { await updateStartupStatus(directory, attemptId, { phase, serverPid: process.pid, ...(failure ? { failure } : {}) }); }
+  let lastProtection: DataDirectoryProgress | undefined;
+  return async (phase: StartupPhase, failure?: StartupFailure, protection?: DataDirectoryProgress) => {
+    lastProtection = protection ?? lastProtection;
+    const timings = protection ?? (phase === 'ready' ? lastProtection : undefined);
+    if (!unavailable && directory && attemptId) {
+      try { await updateStartupStatus(directory, attemptId, { phase, serverPid: process.pid, ...(failure ? { failure } : {}), ...(timings ? { protection: timings } : {}) }); }
       catch {
         unavailable = true;
         console.warn('Ada Server startup progress could not be retained. Readiness will still be verified.');

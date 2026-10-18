@@ -82,6 +82,7 @@ await copyFile('apps/server/src/migration-21.sql', 'dist/server/migration-21.sql
 await copyFile('apps/server/src/migration-22.sql', 'dist/server/migration-22.sql');
 await copyFile('apps/desktop/src/renderer/index.html', 'dist/desktop/renderer/index.html');
 await copyFile('apps/desktop/src/renderer/data-security-progress.html', 'dist/desktop/renderer/data-security-progress.html');
+await copyFile('apps/desktop/src/renderer/startup-progress.html', 'dist/desktop/renderer/startup-progress.html');
 await mkdir('dist/desktop/assets', { recursive: true });
 for (const name of ['ada.png', 'ada.ico', 'tray.png']) await copyFile(`apps/desktop/assets/${name}`, `dist/desktop/assets/${name}`);
 const tests = await readdir('tests').catch(() => []);
@@ -102,6 +103,8 @@ if (tests.length) {
   await copyFile('dist/server/AdaScreen.exe.config', 'dist/tests/AdaScreen.exe.config');
   await copyFile('dist/server/AdaBackground.exe', 'dist/tests/AdaBackground.exe');
   await copyFile('dist/server/AdaBackground.exe.config', 'dist/tests/AdaBackground.exe.config');
+  await copyFile('dist/server/AdaDataDirectory.exe', 'dist/tests/AdaDataDirectory.exe');
+  await copyFile('dist/server/AdaDataDirectory.exe.config', 'dist/tests/AdaDataDirectory.exe.config');
   await build({ ...common, entryPoints: ['tests/fixtures/browser-owner-crash.ts'], outfile: 'dist/tests/browser-owner-crash.cjs', external: ['playwright-core'] });
   await build({ ...common, entryPoints: ['tests/fixtures/stdio-owner-crash.ts'], outfile: 'dist/tests/stdio-owner-crash.cjs' });
   await build({ ...common, entryPoints: ['tests/fixtures/mcp-owner-crash.ts'], outfile: 'dist/tests/mcp-owner-crash.cjs' });

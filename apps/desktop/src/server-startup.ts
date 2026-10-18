@@ -9,9 +9,10 @@ import { RuntimeReleases } from '../../server/src/self-change/releases.ts';
 import { ownershipName, coordinatorPresent } from '../../server/src/self-change/engine-handoff.ts';
 import { readStartupStatus, saveStartupStatus, updateStartupStatus, type StartupFailure } from '../../server/src/startup-status.ts';
 import type { Connection } from '../../../packages/protocol/src/index.ts';
+import { dataDirectoryPolicy } from '../../server/src/security/data-directory.ts';
 
 // Two credential recovery operations can each take 15 seconds. Readiness must cover recovery as well as process creation.
-export const serverStartupPolicy = { initializationTimeoutMs: 60_000, handoffTimeoutMs: 180_000, inactivityTimeoutMs: 45_000, pollIntervalMs: 100, ownershipReplyTimeoutMs: 1500, maximumIdentityCharacters: 37 };
+export const serverStartupPolicy = { initializationTimeoutMs: 60_000, handoffTimeoutMs: 180_000, inactivityTimeoutMs: 45_000, protectionTimeoutMs: dataDirectoryPolicy.timeoutMs, pollIntervalMs: 100, ownershipReplyTimeoutMs: 1500, maximumIdentityCharacters: 37 };
 const pending = new Map<string, Promise<Connection>>();
 const delay = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
 
@@ -69,7 +70,18 @@ async function start(directory: string, nodePath: string, entryPath: string, con
   await allowed(directory);
   const engines = new EngineState(directory);
   const unfinished = (await engines.handoffs()).some(value => !['committed', 'failed'].includes(value.phase));
-  if (!unfinished) { try { return await connect(); } catch { /* Start or join the coordinator. */ } }
+  if (!unfinished) {
+    let connection: Connection | undefined;
+    try { connection = await connect(); } catch { /* Start or join the coordinator. */ }
+    if (connection) {
+      // Health alone cannot identify an old attempt. Require this descriptor's launch nonce and PID.
+      const status = await readStartupStatus(directory);
+      if (status && status.phase !== 'ready' && status.attemptId === connection.startupAttemptId && Number.isSafeInteger(connection.pid) && connection.pid > 0 && status.serverPid === connection.pid) {
+        await updateStartupStatus(directory, status.attemptId, { phase: 'ready' }).catch(() => console.warn('Ada Server startup diagnostics could not be retained. Readiness was verified.'));
+      }
+      return connection;
+    }
+  }
   const ownership = await ownStartup(directory, randomUUID());
   const owner = ownership.listener;
   let child: ChildProcess | undefined;
@@ -77,7 +89,8 @@ async function start(directory: string, nodePath: string, entryPath: string, con
   const attemptId = ownership.attemptId;
   const started = Date.now();
   const handoff = unfinished || Boolean((await engines.selection())?.current) || Boolean((await new RuntimeReleases(directory).selection())?.current);
-  const deadline = started + (handoff ? serverStartupPolicy.handoffTimeoutMs : serverStartupPolicy.initializationTimeoutMs);
+  let deadline = started + (handoff ? serverStartupPolicy.handoffTimeoutMs : serverStartupPolicy.initializationTimeoutMs);
+  let protectionStarted: number | undefined, protectionFinished = false;
   let retentionWarned = false;
   const retain = async (operation: () => Promise<void>) => {
     try { await operation(); }
@@ -105,9 +118,18 @@ async function start(directory: string, nodePath: string, entryPath: string, con
       }
       const retained = await readStartupStatus(directory);
       const status = retained?.attemptId === attemptId ? retained : undefined;
+      const protecting = status?.phase === 'protecting-data';
+      if (protecting && protectionStarted === undefined) {
+        protectionStarted = Date.now();
+        deadline += serverStartupPolicy.protectionTimeoutMs;
+      } else if (!protecting && protectionStarted !== undefined && !protectionFinished) {
+        deadline -= Math.max(0, serverStartupPolicy.protectionTimeoutMs - (Date.now() - protectionStarted));
+        protectionFinished = true;
+      }
       let failure = launchFailed ? 'launch_failed' as const : status?.phase === 'failed' ? status.failure ?? 'server_exited' : undefined;
       if (!failure && child?.exitCode !== null && child?.exitCode !== undefined && child.exitCode !== 0 && !await coordinatorPresent(directory)) failure = 'server_exited';
-      if (!failure && !handoff && Date.now() - Math.max(started, Date.parse(status?.updatedAt ?? '') || started) > serverStartupPolicy.inactivityTimeoutMs) failure = 'startup_stalled';
+      if (!failure && protecting && protectionStarted !== undefined && Date.now() - protectionStarted > serverStartupPolicy.protectionTimeoutMs) failure = 'startup_timed_out';
+      if (!failure && !handoff && !protecting && Date.now() - Math.max(started, Date.parse(status?.updatedAt ?? '') || started) > serverStartupPolicy.inactivityTimeoutMs) failure = 'startup_stalled';
       if (failure) {
         if (owner && child) {
           const exitCode = child.exitCode;
