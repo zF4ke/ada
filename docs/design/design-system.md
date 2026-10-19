@@ -116,6 +116,8 @@ Connections have one Settings location, independent of the selected model. Group
 
 View headings use the 14px body scale with weight 600. Settings section headings use 13px with weight 600, including Sound. Use toggles for boolean options. Give provider keys one placeholder and an accessible label; a quiet success tick belongs beside Connected. Keep memory configuration directly visible in its dedicated tab. Closing or switching the panel preserves unsaved drafts in memory, without saving API keys to disk.
 
+Data protection belongs in Memory alongside memory search. Sound uses the speaker icon in its tab and heading; reserve the warning triangle for warnings.
+
 Fit short panels to their intrinsic content. During native window motion, retain existing scrollbars and delay newly needed thumbs until settling. Reserve space for an existing scrollbar during motion, then release it when content fits. Newly needed scrollbars consume no gutter until motion settles. Check the actual scrolling parent, including destination panels and knowledge views.
 
 Memory details separate the original source from interpretation, revisions and processing. Use one coherent reading flow. Connections show directional evidence links with readable labels; position and node size do not express confidence. Challenges need text or line styling as well as color. Page large neighborhoods and use linked rows at narrow widths. Evidence inspection is optional, not maintenance the owner must perform.

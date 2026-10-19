@@ -1,6 +1,6 @@
 # Protect retained data
 
-Open **Settings > General > Data protection** and choose **Set master password**. Installing Ada does not enable content encryption automatically.
+Open **Settings > Memory > Data protection** and choose **Set master password**. Installing Ada does not enable content encryption automatically.
 
 Use a master password with at least 12 characters and keep it somewhere you can recover without this PC. Enter it only in Ada's password dialog. After you confirm it, Ada restarts and encrypts existing retained data. Let the progress window finish; an interrupted activation resumes on startup.
 

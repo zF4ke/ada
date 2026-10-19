@@ -152,13 +152,13 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       <div role="tabpanel" id="settings-memory" aria-labelledby="settings-tab-memory" hidden={category !== 'memory'}>
       {state && <EmbeddingSettings visible={open && view === 'settings' && category === 'memory'} configuration={state.configuration} metadata={state.embeddingMetadata} busy={busy}
         onChange={embedding => void action(async () => setState(await window.ada.configureModels({ ...state.configuration, embedding })))} />}
+      <DataSecuritySettings />
       </div>
       <div role="tabpanel" id="settings-general" aria-labelledby="settings-tab-general" hidden={category !== 'general'}>
       <h3>General</h3>
       <WindowSettings autoHide={autoHide} openExpanded={openExpanded} />
       <ModelShortcut shortcut={shortcut} busy={busy} />
       <NavigationShortcutSettings />
-      <DataSecuritySettings />
       <PersonalSourceSettings model={selected} />
       </div>
       <div role="tabpanel" id="settings-sound" aria-labelledby="settings-tab-sound" hidden={category !== 'sound'}><SoundSettings /></div>

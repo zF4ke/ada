@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode, Ref } from 'react';
 import './components.css';
 
-export type IconName = 'keyboard' | 'archive' | 'terminal' | 'edit' | 'image' | 'screen' | 'window' | 'close' | 'send' | 'check' | 'circle' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs' | 'connections' | 'group' | 'checkpoint' | 'pin' | 'trash' | 'alert' | 'spark' | 'grid' | 'server' | 'devices' | 'laptop' | 'copy' | 'plus' | 'settings' | 'expand' | 'minimize' | 'arrow' | 'search';
+export type IconName = 'keyboard' | 'archive' | 'terminal' | 'edit' | 'image' | 'screen' | 'window' | 'close' | 'send' | 'check' | 'circle' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs' | 'connections' | 'group' | 'checkpoint' | 'pin' | 'trash' | 'alert' | 'volume' | 'spark' | 'grid' | 'server' | 'devices' | 'laptop' | 'copy' | 'plus' | 'settings' | 'expand' | 'minimize' | 'arrow' | 'search';
 const paths: Record<IconName, string> = {
   keyboard: 'M3 5h18v14H3zM6 8h.01M10 8h.01M14 8h.01M18 8h.01M6 11h.01M10 11h.01M14 11h.01M18 11h.01M7 15h10',
   archive: 'M4 9h16v11H4V9ZM3 4h18v5H3V4ZM9 13h6',
@@ -24,6 +24,7 @@ const paths: Record<IconName, string> = {
   checkpoint: 'M12 3 4 6v6c0 4 4 7 8 9 4-2 8-5 8-9V6l-8-3Zm-4 9 3 3 5-6',
   pin: 'M8 3h8l-1 6 3 3v2H6v-2l3-3-1-6ZM12 14v7',
   alert: 'M12 3 2 21h20L12 3ZM12 9v5M12 18h.01',
+  volume: 'M11 4 6 8H3v8h3l5 4V4ZM15 8a6 6 0 0 1 0 8M18 4a11 11 0 0 1 0 16',
   spark: 'm12 2 1.8 7.2L21 11l-7.2 1.8L12 20l-1.8-7.2L3 11l7.2-1.8L12 2ZM19 18l.5 1.5L21 20l-1.5.5L19 22l-.5-1.5L17 20l1.5-.5L19 18Z',
   grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   connections: 'M8 7h8M8 17h8M6 9v6m12-6v6M8 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM20 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM8 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM20 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',

@@ -189,7 +189,7 @@ try {
     await google.getByRole('button', { name: 'Allow changes', exact: true }).waitFor();
     assert.deepEqual(googleAuthorizations.slice(-2), ['read-write', 'read-only']);
     assert.ok(await page.locator('.settings-categories').evaluate(element => element.scrollWidth <= element.clientWidth));
-    await page.getByRole('tab', { name: 'General', exact: true }).click();
+    await page.getByRole('tab', { name: 'Memory', exact: true }).click();
     await page.getByRole('button', { name: 'Set master password', exact: true }).click();
     const security = page.getByRole('dialog', { name: 'Encrypt this PC', exact: true });
     await security.getByLabel('Master password', { exact: true }).fill('disposable UI password fixture');

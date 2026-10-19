@@ -15,7 +15,7 @@ Setup includes Ada's Node runtime and needs no administrator rights. Updates pre
 
 For a second PC, use [Devices and sync](../devices.md). The server can keep running after the desktop closes.
 
-To encrypt retained data, open **Settings > General > Data protection** and set a master password. Windows unlocks the data automatically during everyday use. Read [Data protection](data-protection.md) before enabling it, especially if you plan to move the whole server to another PC.
+To encrypt retained data, open **Settings > Memory > Data protection** and set a master password. Windows unlocks the data automatically during everyday use. Read [Data protection](data-protection.md) before enabling it, especially if you plan to move the whole server to another PC.
 
 ## Try a conversation
 
