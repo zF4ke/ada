@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "discover_tools",
-    "description": "Load specialized tools for the next model request by family or exact name. Empty arguments list all available families. Loaded tools stay available for this task across restart, history compaction and steering. Discovery does not authorize actions. Call alone. Available families:\ndiscord: Read the owner-connected Discord account, guilds, active DMs, relationships and scoped messages; retain selected messages as imported evidence. Tools: capture_discord_messages, discord_read.\nmedia: Generate or edit images, transcribe audio and synthesize speech with the owner-configured media API account. Tools: image_edit, image_generate, media_capabilities, synthesize_speech, transcribe_audio.\nplugins: Discover installed plugin dependencies and call explicitly enabled MCP tools through persistent connections. Tools: mcp_call, mcp_discover.\njavascript: Run persistent Node JavaScript with retained variables, awaited imports, structured output and owned cancellation. Tools: javascript, javascript_poll, javascript_reset.\ndiagnostics: Find server host paths, inspect Ada failures, and read or search saved T3 Code and Codex threads. Tools: inspect_conversation_failure, inspect_external_projects, inspect_host_environment, inspect_recent_threads, read_external_thread, search_external_threads.\nbrowser: Open and inspect web pages, interact with sites and transfer browser files. Tools: browser_act, browser_close, browser_download, browser_handoff, browser_observe, browser_open, browser_upload.\nscreen: Find desktop apps, inspect guarded screen observations, or use a qualified native background workspace while the owner uses the PC. Tools: background_workspace, find_application, inspect_image, launch_application, observe_shared_screen, screen_act, screen_observe, screen_windows.\nimports: Retain original files, images and structured or saved external conversations. Tools: import_asset, import_external_thread, import_image, import_sources, prepare_discord_import.\ndocuments: Extract documents, render PDF pages, inspect images and connect artifact builder runtimes. Tools: extract_document, inspect_image, load_workspace_dependencies, render_document_page.\ntoolkit: Build and use personal programs, or launch a registered independent project. Tools: launch_external_project, list_toolkit, register_toolkit, restore_toolkit, toolkit_action, toolkit_contract, toolkit_state.\nself-change: Inspect Ada's change contract, prepare and verify source changes, checkpoints and runtime adoption. Tools: create_checkpoint, evaluate_self_change, inspect_self_change, prepare_self_change, qualify_self_change, reassess_self_change, rebase_self_change, request_engine_change, request_runtime_change, runtime_state, self_change_contract, stage_engine_change, stage_self_change.\ndelegation: Create child tasks, coordinate related work and verify their artifacts. Tools: await_child_tasks, copy_task_artifact, delegate_task, inspect_child_tasks, inspect_task_coordination, read_child_file, send_task_message, steer_child_task.",
+    "description": "Load specialized tools for the next model request by family or exact name. Empty arguments list all available families. Loaded tools stay available for this task across restart, history compaction and steering. Discovery does not authorize actions. Call alone. Available families:\ngoogle: Find and schedule Google Calendar events and Google Tasks. Search both for entries shown in the Calendar interface. Changes require owner instructions and separately granted write access. Tools: calendar_events, calendar_list, calendar_task_lists, calendar_tasks, calendar_write_event, calendar_write_task.\ndiscord: Read the owner-connected Discord account, guilds, active DMs, relationships and scoped messages; retain selected messages as imported evidence. Tools: capture_discord_messages, discord_read.\nmedia: Generate or edit images, transcribe audio and synthesize speech with the owner-configured media API account. Tools: image_edit, image_generate, media_capabilities, synthesize_speech, transcribe_audio.\nplugins: Discover installed plugin dependencies and call explicitly enabled MCP tools through persistent connections. Tools: mcp_call, mcp_discover.\njavascript: Run persistent Node JavaScript with retained variables, awaited imports, structured output and owned cancellation. Tools: javascript, javascript_poll, javascript_reset.\ndiagnostics: Find server host paths, inspect Ada failures, and read or search saved T3 Code and Codex threads. Tools: inspect_conversation_failure, inspect_external_projects, inspect_host_environment, inspect_recent_threads, read_external_thread, search_external_threads.\nbrowser: Open and inspect web pages, interact with sites and transfer browser files. Tools: browser_act, browser_close, browser_download, browser_handoff, browser_observe, browser_open, browser_upload.\nscreen: Find desktop apps, inspect guarded screen observations, or use a qualified native background workspace while the owner uses the PC. Tools: background_workspace, find_application, inspect_image, launch_application, observe_shared_screen, screen_act, screen_observe, screen_windows.\nimports: Retain original files, images and structured or saved external conversations. Tools: import_asset, import_external_thread, import_image, import_sources, prepare_discord_import.\ndocuments: Extract documents, render PDF pages, inspect images and connect artifact builder runtimes. Tools: extract_document, inspect_image, load_workspace_dependencies, render_document_page.\ntoolkit: Build and use personal programs, or launch a registered independent project. Tools: launch_external_project, list_toolkit, register_toolkit, restore_toolkit, toolkit_action, toolkit_contract, toolkit_state.\nself-change: Inspect Ada's change contract, prepare and verify source changes, checkpoints and runtime adoption. Tools: create_checkpoint, evaluate_self_change, inspect_self_change, prepare_self_change, qualify_self_change, reassess_self_change, rebase_self_change, request_engine_change, request_runtime_change, runtime_state, self_change_contract, stage_engine_change, stage_self_change.\ndelegation: Create child tasks, coordinate related work and verify their artifacts. Tools: await_child_tasks, copy_task_artifact, delegate_task, inspect_child_tasks, inspect_task_coordination, read_child_file, send_task_message, steer_child_task.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
@@ -11,10 +11,11 @@
         "families": {
           "type": "array",
           "uniqueItems": true,
-          "maxItems": 12,
+          "maxItems": 13,
           "items": {
             "type": "string",
             "enum": [
+              "google",
               "discord",
               "media",
               "plugins",
@@ -33,7 +34,7 @@
         "names": {
           "type": "array",
           "uniqueItems": true,
-          "maxItems": 69,
+          "maxItems": 75,
           "items": {
             "type": "string",
             "enum": [
@@ -46,6 +47,12 @@
               "browser_observe",
               "browser_open",
               "browser_upload",
+              "calendar_events",
+              "calendar_list",
+              "calendar_task_lists",
+              "calendar_tasks",
+              "calendar_write_event",
+              "calendar_write_task",
               "capture_discord_messages",
               "copy_task_artifact",
               "create_checkpoint",

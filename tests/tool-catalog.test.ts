@@ -7,9 +7,33 @@ import { workTools } from '../apps/server/src/work/tools.ts';
 import { delegationTools } from '../apps/server/src/work/delegation.ts';
 import { memoryReviewAdapters } from '../apps/server/src/knowledge/review-jobs.ts';
 import { knowledgeTools, knowledgeWriteTool, consolidationTool } from '../apps/server/src/knowledge/tools.ts';
+import { taskInstructions } from '../apps/server/src/work/instructions.ts';
 
 const complete = [...workTools, ...delegationTools, ...knowledgeTools, knowledgeWriteTool, consolidationTool];
 const names = (tools: ReturnType<typeof taskToolCatalog>) => tools.map(tool => tool.function.name);
+
+test('Google discovery loads Calendar and Tasks together before searching the Calendar interface', () => {
+  const initial = taskToolCatalog(complete);
+  assert.ok(!names(initial).includes('calendar_events'));
+  const google = resolveToolDiscovery({ families: ['google'] }, complete);
+  assert.deepEqual(google.loaded, ['calendar_events', 'calendar_list', 'calendar_task_lists', 'calendar_tasks', 'calendar_write_event', 'calendar_write_task']);
+  assert.ok(google.loaded.every(name => names(taskToolCatalog(complete, google.loaded)).includes(name)));
+});
+
+test('integration guides follow exposed tools, including exact discovery and reconstructed catalogs', () => {
+  const core = taskInstructions('owner', taskToolCatalog(complete));
+  assert.ok(!core.includes('# Google Calendar and Tasks'));
+  assert.ok(!core.includes('# Discord'));
+  const loaded = resolveToolDiscovery({ names: ['calendar_events'] }, complete).loaded;
+  const google = taskInstructions('owner', taskToolCatalog(complete, loaded));
+  assert.match(google, /search both events and Tasks/);
+  assert.match(google, /until you have checked Tasks/);
+  assert.ok(!google.includes('# Discord'));
+  assert.equal(taskInstructions('owner', taskToolCatalog(complete, [...loaded])), google);
+  assert.ok(taskInstructions('owner', taskToolCatalog(complete, ['discord_read'])).includes('# Discord'));
+  assert.ok(!taskInstructions('memory-review', taskToolCatalog(complete, loaded)).includes('# Google Calendar and Tasks'));
+  assert.ok(!taskInstructions('owner', taskToolCatalog(complete.filter(tool => !tool.function.name.startsWith('calendar_')), loaded)).includes('# Google Calendar and Tasks'));
+});
 
 test('ordinary task catalog keeps native core tools and exposes every specialized family explicitly', () => {
   const core = taskToolCatalog(complete);

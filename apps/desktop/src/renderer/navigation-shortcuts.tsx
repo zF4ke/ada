@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { shortcutActions, keyboardBinding, navigationBinding, navigationLabels, shortcutLabels, type ShortcutAction, type NavigationShortcuts } from '../../../../packages/protocol/src/navigation.ts';
-import { InlineNotice, TextButton } from './design-system/components.tsx';
+import { Icon, InlineNotice, TextButton } from './design-system/components.tsx';
 
 export function NavigationShortcutSettings() {
   const [shortcuts, setShortcuts] = useState<NavigationShortcuts>({});
@@ -18,7 +18,7 @@ export function NavigationShortcutSettings() {
     catch (error) { setError(error instanceof Error ? error.message : 'Could not save shortcuts.'); }
     finally { setBusy(false); }
   }
-  return <section className="navigation-shortcut-settings" aria-label="Keyboard shortcuts"><h4>Keyboard shortcuts</h4>
+  return <section className="navigation-shortcut-settings" aria-label="Keyboard shortcuts"><h4 className="settings-section-title"><Icon name="keyboard" />Keyboard shortcuts</h4>
       <div className="navigation-shortcut-list">{shortcutActions.map(destination => <div key={destination} className="navigation-shortcut-row"><span>{({ ...navigationLabels, ...shortcutLabels })[destination]}</span>
         <TextButton disabled={busy} aria-label={`Record ${({ ...navigationLabels, ...shortcutLabels })[destination]} shortcut`} aria-pressed={recording === destination} data-recording-shortcut={recording === destination} onClick={() => { setRecording(destination); setError(''); }} onKeyDown={event => {
           if (recording !== destination) return;

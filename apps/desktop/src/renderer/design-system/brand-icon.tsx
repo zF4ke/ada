@@ -9,10 +9,14 @@ import meta from './brands/meta-color.svg';
 import opencode from './brands/opencode.svg';
 import openai from './brands/openai.svg';
 import nvidia from './brands/nvidia-color.svg';
+import google from './brands/google-color.svg';
+import discord from './brands/discord.svg';
 import { Icon } from './components.tsx';
 import './brand-icon.css';
 
 const brands = {
+  google: { image: google, label: 'Google', monochrome: false },
+  discord: { image: discord, label: 'Discord', monochrome: true },
   anthropic: { image: claude, label: 'Claude', monochrome: false },
   qwen: { image: qwen, label: 'Qwen', monochrome: false },
   'z-ai': { image: zai, label: 'Z.ai', monochrome: true },

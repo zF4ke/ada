@@ -22,11 +22,22 @@ const task = fixture.snapshot.tasks[0];
 fixture.snapshot.tasks = [task]; task.continuation.result = { summary: 'Your ideas are ready.', files: [file, more] };
 fixture.snapshot.handling[0].consequences[0].text = '**Here are your ideas.**\n\n[Your ideas shared with Ada](ada-only-ideas.md)\n\n[Missing file](missing.md)\n\n[Unsafe](javascript:alert(1))';
 const artifactRequests = [];
+const googleAuthorizations = [];
+let googleAccess = 'read-only';
 const server = createServer((req, res) => {
   if (req.headers.authorization !== `Bearer ${token}`) { res.writeHead(401).end(); return; }
   const url = new URL(req.url, 'http://localhost');
   const answer = value => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); };
   if (url.pathname === '/v1/health') answer({ version: 1, instanceId });
+  else if (url.pathname === '/v1/models/calendar') {
+    if (req.method === 'POST') {
+      let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => {
+        const input = JSON.parse(body);
+        if (input.action === 'authorize') { googleAuthorizations.push(input.access); googleAccess = input.access; answer({ url: 'https://accounts.google.com/o/oauth2/v2/auth?fixture=true' }); }
+        else answer({ configured: true, connected: true, authorizing: false });
+      });
+    } else answer({ configured: true, connected: true, authorizing: false, access: 'ready', tasks: { access: 'ready' }, permissions: { calendar: googleAccess, tasks: googleAccess } });
+  }
   else if (url.pathname === '/v1/tasks/artifact') {
     const path = url.searchParams.get('path'); artifactRequests.push(path);
     const entry = path === file.path ? file : path === more.path ? more : undefined;
@@ -37,7 +48,7 @@ const server = createServer((req, res) => {
 await new Promise(done => server.listen(0, '127.0.0.1', done));
 await writeFile(join(directory, 'connection.json'), JSON.stringify({ version: 1, instanceId, token, port: server.address().port, pid: process.pid }));
 await mkdir(join(directory, 'desktop'), { recursive: true });
-await writeFile(join(directory, 'desktop/input.json'), JSON.stringify({ version: 1, draft: '', outbox: [], shortcut: 'Control+Alt+Shift+F9' }));
+await writeFile(join(directory, 'desktop/input.json'), JSON.stringify({ version: 1, draft: '', outbox: [], shortcut: 'Control+Alt+Shift+F9', alertPreferences: { muted: true, volume: 0, tasks: false, messages: false, taskSound: 'none', messageSound: 'none' } }));
 await writeFile(join(directory, 'external-projects.json'), JSON.stringify({ version: 1, projects: [
   { id: 'fixture', name: 'Icon fixture', purpose: 'Native icon extraction without launching.', sourceRoot: resolve('.'), launcher: { executable: resolve('node_modules/electron/dist/electron.exe'), arguments: [], cwd: resolve('.') }, capabilities: [], documentation: [] },
   { id: 'missing', name: 'Missing app', purpose: 'Icon fallback.', sourceRoot: null, launcher: null, capabilities: [], documentation: [] },
@@ -47,7 +58,8 @@ let desktop;
 const until = async check => { const deadline = Date.now() + 15_000; while (!await check()) { assert.ok(Date.now() < deadline, 'Expected desktop state.'); await new Promise(done => setTimeout(done, 25)); } };
 try {
   const packaged = process.env.ADA_PACKAGE_DIR;
-  desktop = await electron.launch({ executablePath: resolve(packaged ? join(packaged, 'Ada.exe') : 'node_modules/electron/dist/electron.exe'), args: [...packaged ? [] : [resolve('dist/desktop/main.cjs')], '--background', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows'], env });
+  desktop = await electron.launch({ executablePath: resolve(packaged ? join(packaged, 'Ada.exe') : 'node_modules/electron/dist/electron.exe'), args: [...packaged ? [] : [resolve('dist/desktop/main.cjs')], '--background', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows'], env });
+  await desktop.evaluate(({ shell }) => { shell.openExternal = async url => { if (new URL(url).origin !== 'https://accounts.google.com') throw new Error('Unexpected external link in the fixture.'); }; });
   await desktop.firstWindow(); await until(() => desktop.windows().some(page => page.url() === 'ada://app/index.html'));
   await backgroundDesktop(desktop);
   const page = desktop.windows().find(page => page.url() === 'ada://app/index.html');
@@ -157,6 +169,25 @@ try {
     await new Promise(done => setTimeout(done, 300));
     assert.equal(await page.evaluate(() => innerWidth), width);
     await page.screenshot({ path: `artifacts/markdown/settings-${width}.png` });
+    const google = page.getByRole('region', { name: 'Google Calendar connection', exact: true });
+    const discord = page.getByRole('region', { name: 'Discord connection', exact: true });
+    for (const [name, section] of [['google', google], ['discord', discord]]) {
+      await section.scrollIntoViewIfNeeded();
+      const mark = section.locator('h4 .brand-icon img');
+      assert.ok(await mark.evaluate(image => image.complete && image.naturalWidth > 0));
+      assert.ok(await section.evaluate(element => element.scrollWidth <= element.clientWidth));
+      const heading = await section.locator('h4').evaluate(element => { const style = getComputedStyle(element); const icon = element.querySelector('.brand-icon').getBoundingClientRect(); const rect = element.getBoundingClientRect(); return { family: style.fontFamily, size: style.fontSize, weight: style.fontWeight, icon: icon.width, centered: Math.abs(icon.y + icon.height / 2 - rect.y - rect.height / 2) < 1 }; });
+      assert.equal(heading.family, typography.provider.family); assert.equal(heading.size, '13px'); assert.equal(heading.weight, '600'); assert.equal(heading.icon, 18); assert.equal(heading.centered, true);
+      await page.screenshot({ path: `artifacts/markdown/${name}-${width}.png` });
+    }
+    await google.scrollIntoViewIfNeeded();
+    await google.getByRole('button', { name: 'Allow changes', exact: true }).click();
+    await google.getByRole('button', { name: 'Use read-only access', exact: true }).waitFor();
+    assert.equal(await google.getByText('Read and write', { exact: true }).count(), 2);
+    await page.screenshot({ path: `artifacts/markdown/google-write-${width}.png` });
+    await google.getByRole('button', { name: 'Use read-only access', exact: true }).click();
+    await google.getByRole('button', { name: 'Allow changes', exact: true }).waitFor();
+    assert.deepEqual(googleAuthorizations.slice(-2), ['read-write', 'read-only']);
     assert.ok(await page.locator('.settings-categories').evaluate(element => element.scrollWidth <= element.clientWidth));
     await page.getByRole('tab', { name: 'General', exact: true }).click();
     await page.getByRole('button', { name: 'Set master password', exact: true }).click();

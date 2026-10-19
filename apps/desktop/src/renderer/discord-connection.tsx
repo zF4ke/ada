@@ -3,6 +3,7 @@ import type { DiscordState } from '../../../../packages/protocol/src/discord.ts'
 import { InlineNotice, TextButton } from './design-system/components.tsx';
 import { Dialog } from './design-system/dialog.tsx';
 import { ConnectionStatus } from './connection-status.tsx';
+import { BrandIcon } from './design-system/brand-icon.tsx';
 import './google-calendar-settings.css';
 
 type Action = { action: 'connect'; token: string } | { action: 'disconnect' };
@@ -34,7 +35,7 @@ export function DiscordConnection() {
     return () => { mounted.current = false; request.current++; if (token.current) token.current.value = ''; };
   }, []);
   return <section className="provider-connection calendar-settings" aria-label="Discord connection">
-    <div className="provider-heading"><h4>Discord</h4>{pending ? <span role="status">{pending === 'connect' ? 'Connecting...' : pending === 'disconnect' ? 'Disconnecting...' : 'Loading'}</span> : state ? <ConnectionStatus connected={state.connected} /> : <span role="status">Unavailable</span>}</div>
+    <div className="provider-heading"><h4 className="settings-section-title"><BrandIcon brand="discord" compact />Discord</h4>{pending ? <span role="status">{pending === 'connect' ? 'Connecting...' : pending === 'disconnect' ? 'Disconnecting...' : 'Loading'}</span> : state ? <ConnectionStatus connected={state.connected} /> : <span role="status">Unavailable</span>}</div>
     <p className="setting-detail">Read-only access to DMs, guilds, channels and friends. Ada cannot send messages or change your account.</p>
     {state?.connected && state.account && <p className="setting-detail">Connected as {state.account.displayName || state.account.username}.</p>}
     <p className="setting-detail">Discord does not support automation of normal user accounts. Connecting may put your account at risk.</p>

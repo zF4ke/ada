@@ -19,7 +19,7 @@ Use the [quality standard](../quality.md) to choose checks. Release-specific cou
 
 Local-model protocol tests use fake servers. They do not load a real model or start LM Studio's daemon.
 
-Google Calendar and Tasks checks use fake OAuth and HTTP responses, real Windows credential protection and the actual Settings renderer at 360px and 620px. They cover separate API and permission failures, read-only scopes, pagination, token refresh, Stop and retained configuration drafts. A live read verified Calendar access after the owner enabled its API. Live Google Tasks access still needs the owner to reconnect with the new read-only permission and enable the Tasks API in their Google Cloud project.
+Google Calendar and Tasks checks use fake OAuth and HTTP responses, real Windows credential protection and the actual Settings renderer. Current native checks cover 460px and 760px, icon alignment, read/write consent routing and unchanged typography. Protocol checks cover separate API failures, read-only grants, permission upgrades and downgrades, pagination, token refresh, Stop, conditional edits, read-back verification and interrupted-write recovery. The owner reported a successful live Tasks search for BG Expansion. Write access still requires explicit Google consent, and no live Google entry was changed for qualification.
 
 The manual has 18 editable diagrams and a 38-page PDF. The release review inspects every exported figure and rendered page. Browser exports retain the source SVG hash so a stale image cannot satisfy that review.
 

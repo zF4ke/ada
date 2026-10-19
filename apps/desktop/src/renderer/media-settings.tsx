@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { MediaSettings as Settings, MediaSettingsInput, MediaState } from '../../../../packages/protocol/src/media.ts';
-import { InlineNotice, TextButton } from './design-system/components.tsx';
+import { Icon, InlineNotice, TextButton } from './design-system/components.tsx';
 import './media-settings.css';
 import { Dialog } from './design-system/dialog.tsx';
 
@@ -19,7 +19,7 @@ export function MediaSettings({ connection }: { connection: (input?: MediaSettin
     { name: 'transcriptionModel', label: 'Transcription model' }, { name: 'speechModel', label: 'Speech model' }, { name: 'voice', label: 'Voice' },
   ];
   return <section className="provider-connection media-settings" aria-label="Images and voice">
-    <div className="provider-heading"><h4>Images and voice</h4><span role="status">{state?.availability === 'configured' ? 'Configured' : state ? 'Not configured' : error ? 'Unavailable' : 'Loading'}</span></div>
+    <div className="provider-heading"><h4 className="settings-section-title"><Icon name="image" />Images and voice</h4><span role="status">{state?.availability === 'configured' ? 'Configured' : state ? 'Not configured' : error ? 'Unavailable' : 'Loading'}</span></div>
     <TextButton disabled={!draft} onClick={() => setEditing(true)}>Configure images and voice</TextButton>
     {editing && draft && <Dialog title="Images and voice" onClose={() => { if (!busy) setEditing(false); }}><form className="media-settings-form" onSubmit={event => { event.preventDefault(); void save(); }}>
       <label className="media-enabled"><input type="checkbox" role="switch" className="ui-switch" checked={draft.enabled} disabled={busy} onChange={event => setDraft({ ...draft, enabled: event.target.checked })} />Enable images and voice</label>

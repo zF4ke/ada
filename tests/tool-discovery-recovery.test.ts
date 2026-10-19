@@ -9,7 +9,8 @@ import { WorkCoordinator } from '../apps/server/src/work/coordinator.ts';
 import type { Persistence } from '../apps/server/src/persistence.ts';
 import { LocalTools } from '../apps/server/src/work/tools.ts';
 
-for (const mode of ['run', 'pause', 'stop'] as const) test(`startup releases interrupted discovery without losing committed exposure or ${mode} intent`, async () => {
+for (const adapter of ['discover_tools', 'calendar_write_event', 'calendar_write_task'])
+for (const mode of ['run', 'pause', 'stop'] as const) test(`startup releases interrupted ${adapter} without losing committed exposure or ${mode} intent`, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada discovery recovery ')), path = join(directory, 'ada.sqlite');
   let store = new ConversationStore(path), coordinator: WorkCoordinator | undefined;
   try {
@@ -19,7 +20,8 @@ for (const mode of ['run', 'pause', 'stop'] as const) test(`startup releases int
     const committed = admit({ names: ['browser_open'] });
     store.work.discoverTools(claim, committed.id);
     const committedReceipt = store.work.attempt(committed.id)!;
-    const interrupted = admit({ families: ['imports'] });
+    const interrupted = adapter === 'discover_tools' ? admit({ families: ['imports'] }) : store.work.admit(claim, { id: randomUUID(), effectKey: randomUUID(), adapter,
+      request: { action: 'create', ...(adapter === 'calendar_write_event' ? { calendarId: 'primary', summary: 'Fixture', start: '2026-10-21', end: '2026-10-22' } : { taskListId: 'list', title: 'Fixture' }) }, resources: [{ key: 'google/calendar', mode: 'write' }] }, randomUUID()).attempt;
     if (mode !== 'run') store.work.apply({ kind: mode, commandId: randomUUID(), taskId: task.id, revision: store.work.task(task.id)!.revision });
     store.close(); store = new ConversationStore(path);
     const persistence = { work: async (method: string, ...args: unknown[]) => Reflect.apply(Reflect.get(store.work, method), store.work, args) } as unknown as Persistence;
@@ -32,7 +34,11 @@ for (const mode of ['run', 'pause', 'stop'] as const) test(`startup releases int
     assert.equal(recovered.outcome, 'failed');
     assert.equal(recovered.released, true);
     assert.equal(recovered.sentAt, null);
-    assert.match((recovered.result as { error: string }).error, /discovery.*interrupted/i);
+    assert.match((recovered.result as { error: string }).error, /interrupted/i);
+    if (adapter !== 'discover_tools') {
+      assert.equal((recovered.result as { effectMayHaveOccurred: boolean }).effectMayHaveOccurred, true);
+      assert.equal((recovered.result as { retryable: boolean }).retryable, false);
+    }
     assert.deepEqual(store.work.discoveredTools(task.id), ['browser_open']);
     assert.deepEqual(store.work.attempt(committed.id), committedReceipt);
     assert.equal(store.work.task(task.id)!.intent, mode);

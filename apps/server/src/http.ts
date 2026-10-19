@@ -348,11 +348,11 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         } catch (error) { if (error instanceof DiscordError) throw new ModelError('discord_unavailable', error.message); throw error; }
         finally { input.token = undefined; }
       } else if (request.method === 'POST' && url.pathname === '/v1/models/calendar') {
-        const input = await read() as { action?: string; clientId?: unknown; clientSecret?: unknown };
+        const input = await read() as { action?: string; clientId?: unknown; clientSecret?: unknown; access?: unknown };
         const calendar = googleCalendar(dataDirectory);
         if (input.action === 'configure') answer(response, 200, await calendar.configure(input.clientId, input.clientSecret));
         else if (input.action === 'check') answer(response, 200, await calendar.check());
-        else if (input.action === 'authorize') answer(response, 200, await calendar.authorize());
+        else if (input.action === 'authorize') answer(response, 200, await calendar.authorize(input.access));
         else if (input.action === 'disconnect') answer(response, 200, await calendar.disconnect());
         else answer(response, 400, { error: 'Unknown calendar action.' });
       } else if (request.method === 'POST' && url.pathname === '/v1/models/search') {

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { startServer } from '../apps/server/src/http.ts';
 import { workTools } from '../apps/server/src/work/tools.ts';
 
-test('calendar Settings requires authentication and exposes no credentials or write actions', async () => {
+test('calendar Settings requires authentication and explicit write consent without exposing credentials', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada-calendar-http-'));
   const server = await startServer(directory, { suspended: true, probe: true, devices: false });
   server.resumeRuntime();
@@ -27,10 +27,15 @@ test('calendar Settings requires authentication and exposes no credentials or wr
     const login = new URL((await auth.json() as { url: string }).url);
     assert.equal(login.origin, 'https://accounts.google.com');
     assert.equal(login.searchParams.get('client_secret'), null);
+    assert.ok(!login.searchParams.get('scope')?.split(' ').includes('https://www.googleapis.com/auth/tasks'));
+    const writing = await command({ action: 'authorize', access: 'read-write' });
+    const writeLogin = new URL((await writing.json() as { url: string }).url);
+    assert.ok(writeLogin.searchParams.get('scope')?.split(' ').includes('https://www.googleapis.com/auth/tasks'));
+    assert.ok(writeLogin.searchParams.get('scope')?.split(' ').includes('https://www.googleapis.com/auth/calendar.events'));
     assert.equal((await command({ action: 'create' })).status, 400);
     const disconnected = await command({ action: 'disconnect' });
     assert.deepEqual(await disconnected.json(), { configured: false, connected: false, authorizing: false });
-    assert.deepEqual(workTools.filter(tool => tool.function.name.startsWith('calendar_')).map(tool => tool.function.name).sort(), ['calendar_events', 'calendar_list', 'calendar_task_lists', 'calendar_tasks']);
+    assert.deepEqual(workTools.filter(tool => tool.function.name.startsWith('calendar_')).map(tool => tool.function.name).sort(), ['calendar_events', 'calendar_list', 'calendar_task_lists', 'calendar_tasks', 'calendar_write_event', 'calendar_write_task']);
   } finally {
     await server.close();
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

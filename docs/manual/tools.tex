@@ -1,8 +1,8 @@
-\manualpage{Read Google Calendar and Tasks}{Check each service after signing in.}
+\manualpage{Use Google Calendar and Tasks}{Check each service and choose its access.}
 Open \textbf{Settings > Connections > Google Calendar and Tasks}. Configure your Desktop app OAuth client. In \textbf{Edit Google configuration}, use \textbf{Enable Calendar API} and \textbf{Enable Tasks API} to open the matching Google Cloud pages. Choose Enable there, return to Ada and sign in.
 \begin{choices}
 Signed in, access not checked & Ada has a saved authorization. It has not verified a calendar read in this server session.\\
-Connected, read-only & Both services' latest reads succeeded. Calendar and Tasks also show their individual results.\\
+Connected & Each service shows its read access and whether changes are allowed.\\
 Reconnect to grant access & An older connection can still read events. Reconnect once to add read-only Tasks permission.\\
 \end{choices}
 \sub{If an API is disabled}
@@ -11,7 +11,8 @@ Enable it for the OAuth client's project and allow Google to apply the change. T
 \ask{Find BG Expansion in my calendars and Google Tasks, including tasks without a scheduled day. Name the calendars, lists and pages checked. Do not change anything.}
 Calendar events and Google Tasks use separate reads. Tasks can span several lists and pages; completed and hidden tasks need an inclusive read. The Tasks API exposes a scheduled day, not a deadline or the scheduled clock time. Ada must not invent a local appointment from that value.
 
-This integration cannot create, edit, complete or delete entries. Requested content can enter task history and the selected model's context.
+\sub{Schedule work}
+Choose \textbf{Allow changes} and approve write access with Google. Existing connections stay read-only until then. Ask Ada to create or edit an event for timed work, or a Google Task for a dated to-do. Tasks cannot set a time of day through this API. Ada can also complete, reopen or delete tasks and delete events when requested. Changes check existing versions and read back results. Lost responses require inspecting the destination before retrying. Event tools do not add guests or recurring rules. Requested content can enter task history and the selected model's context.
 
 \manualpage{Read Discord and retain notes}{Connect only when you want on-demand read-only access.}
 Open \textbf{Settings > Connections > Discord}, choose \textbf{Connect Discord} and enter the token in the password field. Ada verifies the account and stores the credential with Windows protection on the server. Do not paste a token into chat or a task.

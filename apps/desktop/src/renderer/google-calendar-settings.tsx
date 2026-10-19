@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { CalendarState } from '../../../../packages/protocol/src/google-calendar.ts';
 import { Dialog } from './design-system/dialog.tsx';
 import { InlineNotice, TextButton } from './design-system/components.tsx';
+import { BrandIcon } from './design-system/brand-icon.tsx';
 import './google-calendar-settings.css';
 
 export function GoogleCalendarSettings() {
@@ -19,16 +20,17 @@ export function GoogleCalendarSettings() {
     finally { setBusy(false); setChecking(false); }
   }
   return <section className="provider-connection calendar-settings" aria-label="Google Calendar connection">
-    <div className="provider-heading"><h4>Google Calendar and Tasks</h4><span role="status">{checking ? 'Checking access' : state?.authorizing ? 'Waiting for Google' : state?.connected ? state.access === 'blocked' ? 'Read access blocked' : state.access === 'ready' ? state.tasks && state.tasks.access !== 'ready' ? 'Calendar connected' : 'Connected, read-only' : 'Signed in, access not checked' : state ? 'Not connected' : error ? 'Unavailable' : 'Loading'}</span></div>
-    <p className="setting-detail">Read calendar events and Google Tasks. Entries cannot be created, edited, completed or deleted.</p>
+    <div className="provider-heading"><h4 className="settings-section-title"><BrandIcon brand="google" compact />Google Calendar and Tasks</h4><span role="status">{checking ? 'Checking access' : state?.authorizing ? 'Waiting for Google' : state?.connected ? state.access === 'blocked' ? 'Read access blocked' : state.access === 'ready' ? state.tasks && state.tasks.access !== 'ready' ? 'Calendar connected' : 'Connected' : 'Signed in, access not checked' : state ? 'Not connected' : error ? 'Unavailable' : 'Loading'}</span></div>
+    <p className="setting-detail">Find events and to-dos. Allow changes to schedule events, edit tasks and mark them complete when you ask.</p>
     {state?.connected && state.tasks && <div className="calendar-services">
-      <div><span>Calendar events</span><span>{state.access === 'ready' ? 'Verified' : state.access === 'blocked' ? 'Blocked' : 'Not checked'}</span></div>
-      <div><span>Google Tasks</span><span>{state.tasks.access === 'ready' ? 'Verified' : state.tasks.access === 'permission-needed' ? 'Reconnect to grant access' : state.tasks.access === 'blocked' ? 'Blocked' : 'Not checked'}</span></div>
+      <div><span>Calendar events</span><span>{state.access === 'ready' ? state.permissions?.calendar === 'read-write' ? 'Read and write' : 'Read-only' : state.access === 'blocked' ? 'Blocked' : 'Not checked'}</span></div>
+      <div><span>Google Tasks</span><span>{state.tasks.access === 'ready' ? state.permissions?.tasks === 'read-write' ? 'Read and write' : 'Read-only' : state.tasks.access === 'permission-needed' ? 'Reconnect to grant access' : state.tasks.access === 'blocked' ? 'Blocked' : 'Not checked'}</span></div>
     </div>}
     <div className="calendar-actions">
       {state?.connected && <TextButton disabled={busy || state.authorizing} onClick={() => void act({ action: 'check' })}>Check access</TextButton>}
       <TextButton onClick={() => setSetup(true)}>{state?.configured ? 'Edit Google configuration' : 'Set up Google connection'}</TextButton>
-      <TextButton disabled={busy || !state?.configured || state.authorizing} onClick={() => void act({ action: 'authorize' })}>{state?.connected ? 'Reconnect with Google' : 'Connect with Google'}</TextButton>
+      <TextButton disabled={busy || !state?.configured || state.authorizing} onClick={() => void act({ action: 'authorize', access: state?.permissions?.calendar === 'read-write' || state?.permissions?.tasks === 'read-write' ? 'read-write' : 'read-only' })}>{state?.connected ? 'Reconnect with Google' : 'Connect with Google'}</TextButton>
+      {state?.configured && <TextButton icon="edit" disabled={busy || state.authorizing} onClick={() => void act({ action: 'authorize', access: state.permissions?.calendar === 'read-write' && state.permissions?.tasks === 'read-write' ? 'read-only' : 'read-write' })}>{state.permissions?.calendar === 'read-write' && state.permissions?.tasks === 'read-write' ? 'Use read-only access' : 'Allow changes'}</TextButton>}
       {state?.configured && <TextButton disabled={busy} onClick={() => void act({ action: 'disconnect' })}>Disconnect</TextButton>}
     </div>
     {setup && <Dialog title="Google Calendar and Tasks setup" onClose={() => setSetup(false)}><div className="calendar-settings">

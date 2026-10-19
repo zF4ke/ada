@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { DataSecurityState } from '../../../../packages/protocol/src/data-security.ts';
 import { Dialog } from './design-system/dialog.tsx';
-import { InlineNotice, TextButton } from './design-system/components.tsx';
+import { Icon, InlineNotice, TextButton } from './design-system/components.tsx';
 import './data-security-settings.css';
 
 const status: Record<DataSecurityState['phase'], string> = { legacy: 'Not encrypted', pending: 'Ready to encrypt', migrating: 'Encryption needs to finish', encrypted: 'Encrypted', 'needs-recovery': 'Unlock needed' };
@@ -22,7 +22,7 @@ export function DataSecuritySettings() {
     finally { setBusy(false); }
   }
   return <section className="data-security-settings" aria-label="Data protection">
-    <div className="data-security-heading"><h3>Data protection</h3><span role="status">{state ? status[state.phase] : error ? 'Unavailable' : 'Loading'}</span></div>
+    <div className="data-security-heading"><h3 className="settings-section-title"><Icon name="checkpoint" />Data protection</h3><span role="status">{state ? status[state.phase] : error ? 'Unavailable' : 'Loading'}</span></div>
     <p className="setting-detail">{changing ? 'Memory, attachments, drafts and local recovery copies are encrypted on this PC. Windows unlocks them automatically. Paired PCs keep their own keys.' : recovery ? 'Use your master password to restore access on this Windows account. Your saved data stays in place.' : 'Encrypt memory, attachments, drafts and local recovery copies. Set a master password once, then use Ada and paired PCs without a daily password prompt.'}</p>
     <TextButton disabled={busy || !state || state.phase === 'migrating'} onClick={() => { setError(''); setOpen(true); }}>{recovery ? 'Recover this PC' : changing ? 'Change master password' : 'Set master password'}</TextButton>
     {message && <p className="setting-detail" role="status">{message}</p>}

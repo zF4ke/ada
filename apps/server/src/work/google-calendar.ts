@@ -4,16 +4,24 @@ import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { protect } from '../models/credentials.ts';
 import type { CalendarState } from '../../../../packages/protocol/src/google-calendar.ts';
+import { googleWritePlan, googleWriteMatches, type GoogleWriteKind } from './google-write.ts';
 
 export const calendarScopes = ['https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/calendar.events.readonly'];
 export const tasksReadScope = 'https://www.googleapis.com/auth/tasks.readonly';
 export const googleReadScopes = [...calendarScopes, tasksReadScope];
+export const calendarWriteScope = 'https://www.googleapis.com/auth/calendar.events';
+export const tasksWriteScope = 'https://www.googleapis.com/auth/tasks';
+export const googleWriteScopes = [calendarScopes[0]!, calendarWriteScope, tasksWriteScope];
+const allowedScopes = [...googleReadScopes, ...googleWriteScopes];
 export type GoogleRead = 'calendars' | 'events' | 'task-lists' | 'tasks';
 const timestamp = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
 type Saved = { clientId: string; clientSecret: string; access?: string; refresh?: string; expires?: number; scopes?: string[] };
 export type { CalendarState } from '../../../../packages/protocol/src/google-calendar.ts';
 export class CalendarError extends Error {
   constructor(message: string, readonly code = 'calendar_unavailable', readonly retryable = false, readonly setupUrl?: string) { super(message); }
+}
+export class GoogleWriteUncertain extends CalendarError {
+  constructor() { super('Google may have applied this change, but its result could not be verified. Read the destination before retrying to avoid duplicates.', 'write_uncertain'); }
 }
 const instances = new Map<string, GoogleCalendar>();
 export function googleCalendar(directory: string) { let value = instances.get(directory); if (!value) { value = new GoogleCalendar(directory); instances.set(directory, value); } return value; }
@@ -55,7 +63,7 @@ export class GoogleCalendar {
   async state(): Promise<CalendarState> {
     try { await this.load(); return { configured: Boolean(this.saved.clientId), connected: Boolean(this.saved.refresh), authorizing: Boolean(this.listener) || this.exchanging,
       ...(this.apiUrl('calendar') ? { apiSetup: { calendar: this.apiUrl('calendar')!, tasks: this.apiUrl('tasks')! } } : {}),
-      ...(this.saved.refresh ? { access: this.access, tasks: this.saved.scopes?.includes(tasksReadScope) ? { ...this.tasks } : { access: 'permission-needed' as const }, ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}), ...(this.setupUrl ? { setupUrl: this.setupUrl } : {}) } : {}), ...(this.error ? { error: this.error } : {}) }; }
+      ...(this.saved.refresh ? { permissions: { calendar: this.saved.scopes?.includes(calendarWriteScope) ? 'read-write' as const : 'read-only' as const, tasks: this.saved.scopes?.includes(tasksWriteScope) ? 'read-write' as const : 'read-only' as const }, access: this.access, tasks: this.saved.scopes?.some(scope => [tasksReadScope, tasksWriteScope].includes(scope)) ? { ...this.tasks } : { access: 'permission-needed' as const }, ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}), ...(this.setupUrl ? { setupUrl: this.setupUrl } : {}) } : {}), ...(this.error ? { error: this.error } : {}) }; }
     catch { return { configured: false, connected: false, authorizing: false, error: 'Protected Google Calendar credentials are unavailable.' }; }
   }
   private stop() { clearTimeout(this.timer); this.listener?.close(); this.listener = undefined; this.exchanging = false; }
@@ -79,7 +87,8 @@ export class GoogleCalendar {
     if (!revoked && g === this.generation) this.error = 'Disconnected locally. Google revocation failed. Remove Ada access in your Google Account permissions.';
     return this.state();
   }
-  async authorize() {
+  async authorize(access: unknown = 'read-only') {
+    if (access !== 'read-only' && access !== 'read-write') throw new CalendarError('Choose read-only or read-write Google access.');
     await this.load(); if (!this.saved.clientId) throw new CalendarError('Configure a Google Desktop app OAuth client first.');
     this.stop(); this.error = undefined; this.resetAccess(); const g = ++this.generation;
     const state = randomBytes(32).toString('base64url'), verifier = randomBytes(48).toString('base64url');
@@ -92,25 +101,25 @@ export class GoogleCalendar {
       const code = url.searchParams.get('code');
       if (url.searchParams.has('error') || !code || url.searchParams.getAll('code').length !== 1 || code.length > 4096) { this.error = 'Google authorization was cancelled or denied.'; response.end('Google Calendar was not connected. Return to Ada.'); return; }
       this.exchanging = true;
-      void this.exchange(new URLSearchParams({ code, client_id: this.saved.clientId, client_secret: this.saved.clientSecret, redirect_uri: redirect, grant_type: 'authorization_code', code_verifier: verifier }), g, true).then(() => { response.end(g === this.generation ? 'Google Calendar connected with read-only access. Return to Ada.' : 'Authorization cancelled.'); }).catch(() => { if (g === this.generation) this.error = 'Google Calendar authorization failed. Check the OAuth client and try again.'; response.end('Google Calendar was not connected. Return to Ada.'); }).finally(() => { if (g === this.generation) this.exchanging = false; });
+      void this.exchange(new URLSearchParams({ code, client_id: this.saved.clientId, client_secret: this.saved.clientSecret, redirect_uri: redirect, grant_type: 'authorization_code', code_verifier: verifier }), g, true, access).then(() => { response.end(g === this.generation ? 'Google connected. Return to Ada to check granted access.' : 'Authorization cancelled.'); }).catch(() => { if (g === this.generation) this.error = 'Google authorization failed. Check the OAuth client and try again.'; response.end('Google was not connected. Return to Ada.'); }).finally(() => { if (g === this.generation) this.exchanging = false; });
     });
     await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
     this.listener = server; const address = server.address(); if (!address || typeof address === 'string') throw new CalendarError('Could not start Google authorization.');
     redirect = `http://127.0.0.1:${address.port}/oauth/callback`;
     this.timer = setTimeout(() => { if (g === this.generation) { this.stop(); this.error = 'Google authorization expired. Connect again.'; ++this.generation; } }, 300000); this.timer.unref();
     const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-    url.search = new URLSearchParams({ client_id: this.saved.clientId, redirect_uri: redirect, response_type: 'code', scope: googleReadScopes.join(' '), state, code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', access_type: 'offline', prompt: 'consent', include_granted_scopes: 'false' }).toString();
+    url.search = new URLSearchParams({ client_id: this.saved.clientId, redirect_uri: redirect, response_type: 'code', scope: (access === 'read-write' ? googleWriteScopes : googleReadScopes).join(' '), state, code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', access_type: 'offline', prompt: 'consent', include_granted_scopes: 'false' }).toString();
     return { url: url.toString() };
   }
-  private async exchange(body: URLSearchParams, g: number, initial = false) {
+  private async exchange(body: URLSearchParams, g: number, initial = false, requested: 'read-only' | 'read-write' = 'read-only') {
     const response = await this.fetcher('https://oauth2.googleapis.com/token', { method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(15000) });
     if (!response.ok) {
       if (!initial && (response.status === 400 || response.status === 401) && g === this.generation) { this.saved = { clientId: this.saved.clientId, clientSecret: this.saved.clientSecret }; this.error = 'Google access expired or was revoked. Reconnect in Settings.'; await this.save(g); }
       throw new CalendarError('Google rejected the calendar authorization. Reconnect in Settings.');
     }
     const data = await this.json(response);
-    const scopes = typeof data.scope === 'string' ? data.scope.split(' ') : [];
-    if ((initial && !calendarScopes.every(s => scopes.includes(s))) || scopes.some((s: string) => !googleReadScopes.includes(s)) || data.token_type?.toLowerCase() !== 'bearer' || typeof data.access_token !== 'string' || !data.access_token || data.access_token.length > 10000 || (initial && (typeof data.refresh_token !== 'string' || !data.refresh_token || data.refresh_token.length > 10000))) throw new CalendarError('Google did not grant the required read-only permissions.');
+    const scopes: string[] = typeof data.scope === 'string' ? data.scope.split(' ') : [];
+    if ((initial && (!scopes.includes(calendarScopes[0]!) || !scopes.some(s => [calendarScopes[1], calendarWriteScope].includes(s)) || requested === 'read-only' && scopes.some(s => [calendarWriteScope, tasksWriteScope].includes(s)))) || scopes.some((s: string) => !allowedScopes.includes(s)) || data.token_type?.toLowerCase() !== 'bearer' || typeof data.access_token !== 'string' || !data.access_token || data.access_token.length > 10000 || (initial && (typeof data.refresh_token !== 'string' || !data.refresh_token || data.refresh_token.length > 10000))) throw new CalendarError('Google did not grant the required permissions.');
     if (g !== this.generation) throw new CalendarError('Calendar connection changed.');
     this.saved = { ...this.saved, ...(typeof data.scope === 'string' ? { scopes } : {}), access: data.access_token, refresh: typeof data.refresh_token === 'string' ? data.refresh_token : this.saved.refresh, expires: Date.now() + Math.min(Number(data.expires_in) || 3600, 3600) * 1000 };
     await this.save(g);
@@ -121,7 +130,7 @@ export class GoogleCalendar {
     try { for (;;) { const { done, value } = await reader.read(); if (done) break; bytes += value.length; if (bytes > 2000000) throw new CalendarError('Google response exceeded the size limit.'); chunks.push(value); } return JSON.parse(Buffer.concat(chunks).toString()); }
     catch { await reader.cancel().catch(() => undefined); throw new CalendarError('Google returned an invalid calendar response.'); }
   }
-  private async readError(response: Response, service: 'calendar' | 'tasks') {
+  private async readError(response: Response, service: 'calendar' | 'tasks', operation: 'read' | 'write' = 'read') {
     const label = service === 'calendar' ? 'Google Calendar' : 'Google Tasks';
     const data = await this.json(response).catch(() => ({}));
     const reasons = new Set([...(Array.isArray(data?.error?.errors) ? data.error.errors : []),
@@ -131,11 +140,11 @@ export class GoogleCalendar {
         'api_disabled', false, this.apiUrl(service));
     }
     if (response.status === 401) return new CalendarError(`${label} access expired. Reconnect in Settings.`, 'authorization_expired');
-    if (reasons.has('insufficientPermissions') || reasons.has('ACCESS_TOKEN_SCOPE_INSUFFICIENT')) return new CalendarError(`Google did not grant the required read-only permissions for ${service === 'calendar' ? 'Calendar' : 'Tasks'}. Reconnect with Google in Settings.`, 'permissions');
+    if (reasons.has('insufficientPermissions') || reasons.has('ACCESS_TOKEN_SCOPE_INSUFFICIENT')) return new CalendarError(`Google did not grant the required ${operation === 'read' ? 'read-only' : 'write'} permissions for ${service === 'calendar' ? 'Calendar' : 'Tasks'}. Reconnect with Google in Settings.`, 'permissions');
     if (response.status === 429 || ['rateLimitExceeded', 'userRateLimitExceeded', 'quotaExceeded'].some(reason => reasons.has(reason))) return new CalendarError(`${label} rate limit reached. Try later.`, 'rate_limit', true);
     if (response.status === 404) return new CalendarError(`This ${service === 'calendar' ? 'calendar' : 'task list'} was not found or is not shared with the connected Google account.`, 'not_found');
-    if (response.status === 403) return new CalendarError(`The connected Google account cannot read this ${service === 'calendar' ? 'calendar' : 'task list'}. Check its permissions.`, 'forbidden');
-    if (response.status === 400) return new CalendarError('Google rejected the requested read filters. Check the date range and list identity.', 'invalid_request');
+    if (response.status === 403) return new CalendarError(`The connected Google account cannot ${operation === 'read' ? 'read' : 'change'} this ${service === 'calendar' ? 'calendar' : 'task list'}. Check its permissions.`, 'forbidden');
+    if (response.status === 400) return new CalendarError(operation === 'read' ? 'Google rejected the requested read filters. Check the date range and list identity.' : 'Google rejected this change. Check its fields and whether this item supports editing.', 'invalid_request');
     return new CalendarError(`${label} is temporarily unavailable. Try again later.`, 'calendar_unavailable', response.status >= 500);
   }
   async check() {
@@ -144,6 +153,59 @@ export class GoogleCalendar {
     try { await this.read('calendars', { count: 1 }, AbortSignal.timeout(30000)); } catch { /* The read records a sanitized access error for Settings. */ }
     try { await this.read('task-lists', { count: 1 }, AbortSignal.timeout(30000)); } catch { /* Tasks has separate permissions and access status. */ }
     return this.state();
+  }
+  async write(kind: GoogleWriteKind, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>) {
+    const plan = googleWritePlan(kind, args);
+    await this.load(); const g = this.generation;
+    const scope = kind === 'event' ? calendarWriteScope : tasksWriteScope;
+    if (!this.saved.refresh || !this.saved.scopes?.includes(scope)) throw new CalendarError('Write access has not been granted for this Google service. Choose Allow changes in Google Settings and authorize with Google.', 'write_permission_required');
+    signal.throwIfAborted();
+    if (!this.saved.access || (this.saved.expires ?? 0) < Date.now() + 60000) await this.exchange(new URLSearchParams({ client_id: this.saved.clientId, client_secret: this.saved.clientSecret, refresh_token: this.saved.refresh, grant_type: 'refresh_token' }), g);
+    const active = async () => { signal.throwIfAborted(); if (g !== this.generation || !await authorize() || g !== this.generation) throw new CalendarError('Google change cancelled before dispatch.', 'cancelled'); signal.throwIfAborted(); };
+    await active();
+    const headers = { Authorization: `Bearer ${this.saved.access}`, 'Content-Type': 'application/json', ...(plan.etag ? { 'If-Match': plan.etag } : {}) };
+    if (plan.etag) {
+      const currentUrl = new URL(plan.url); currentUrl.search = '';
+      const current = await this.fetcher(currentUrl, { method: 'GET', headers: { Authorization: headers.Authorization }, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) });
+      if (!current.ok) throw await this.readError(current, plan.service);
+      const existing = await this.json(current);
+      if (existing.etag !== plan.etag || existing.id !== args.itemId) throw new CalendarError('This Google item changed since the last read. Read it again before editing.', 'write_conflict');
+    }
+    await active();
+    let response: Response;
+    try { response = await this.fetcher(plan.url, { method: plan.method, headers, ...(plan.body ? { body: JSON.stringify(plan.body) } : {}), redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) }); }
+    catch { throw new GoogleWriteUncertain(); }
+    if (response.status === 412 || response.status === 409) { await response.body?.cancel(); throw new CalendarError('This Google item changed or conflicts with another entry. Read it again before retrying.', 'write_conflict'); }
+    if (response.status >= 500) { await response.body?.cancel(); throw new GoogleWriteUncertain(); }
+    if (!response.ok) throw await this.readError(response, plan.service, 'write');
+    try {
+      const changed = plan.method === 'DELETE' ? { id: args.itemId } : await this.json(response);
+      if (typeof changed?.id !== 'string' || !changed.id || plan.method !== 'POST' && changed.id !== args.itemId) throw new GoogleWriteUncertain();
+      const verifyUrl = new URL(plan.url); verifyUrl.search = '';
+      if (plan.method === 'POST') verifyUrl.pathname += '/' + encodeURIComponent(changed.id);
+      const verify = await this.fetcher(verifyUrl, { method: 'GET', headers: { Authorization: headers.Authorization }, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) });
+      if (g !== this.generation) throw new GoogleWriteUncertain();
+      if (plan.method === 'DELETE') {
+        if (verify.ok) {
+          const item = await this.json(verify);
+          if (item.id !== changed.id || !(kind === 'task' ? item.deleted === true : item.status === 'cancelled')) throw new GoogleWriteUncertain();
+        } else if (verify.status !== 404 && verify.status !== 410) { await verify.body?.cancel(); throw new GoogleWriteUncertain(); }
+        else await verify.body?.cancel();
+        return { service: plan.service, action: args.action, verified: true, id: changed.id, deleted: true };
+      }
+      if (!verify.ok) { await verify.body?.cancel(); throw new GoogleWriteUncertain(); }
+      const item = await this.json(verify);
+      if (item.id !== changed.id || !googleWriteMatches(item, plan.body)) throw new GoogleWriteUncertain();
+      const result = { service: plan.service, action: args.action, verified: true, item, ...(kind === 'task' ? { scheduledDatePrecision: 'date-only' } : {}) };
+      const secrets = [this.saved.clientSecret, this.saved.access, this.saved.refresh].filter((value): value is string => Boolean(value));
+      const redact = (value: unknown): unknown => {
+        if (typeof value === 'string') { for (const secret of secrets) value = (value as string).replaceAll(secret, '[redacted]'); return value; }
+        if (Array.isArray(value)) return value.map(redact);
+        if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [redact(key), redact(item)]));
+        return value;
+      };
+      return redact(result) as typeof result;
+    } catch { throw new GoogleWriteUncertain(); }
   }
   async read(kind: GoogleRead, args: Record<string, unknown>, signal: AbortSignal) {
     await this.load(); const g = this.generation; if (!this.saved.refresh) throw new CalendarError('Connect Google Calendar in Settings first.');
@@ -171,7 +233,7 @@ export class GoogleCalendar {
     if (args.pageToken !== undefined) { if (typeof args.pageToken !== 'string' || args.pageToken.length > 2000) throw new CalendarError('Invalid page token.'); url.searchParams.set('pageToken', args.pageToken); }
     signal.throwIfAborted();
     try {
-      if (tasks && !this.saved.scopes?.includes(tasksReadScope)) throw new CalendarError('Google Tasks read-only permission has not been granted. Reconnect with Google in Settings to add Tasks access.', 'tasks_permission_required');
+      if (tasks && !this.saved.scopes?.some(scope => [tasksReadScope, tasksWriteScope].includes(scope))) throw new CalendarError('Google Tasks permission has not been granted. Reconnect with Google in Settings to add Tasks access.', 'tasks_permission_required');
       const refresh = () => this.exchange(new URLSearchParams({ client_id: this.saved.clientId, client_secret: this.saved.clientSecret, refresh_token: this.saved.refresh!, grant_type: 'refresh_token' }), g);
       if (!this.saved.access || (this.saved.expires ?? 0) < Date.now() + 60000) await refresh();
       if (g !== this.generation) throw new CalendarError('Calendar disconnected.');

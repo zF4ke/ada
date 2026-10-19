@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { defaultAlerts, type AlertPreferences, type AlertSound } from '../../../../packages/protocol/src/desktop-alerts.ts';
 import { SelectField } from './design-system/select.tsx';
-import { InlineNotice } from './design-system/components.tsx';
+import { Icon, InlineNotice } from './design-system/components.tsx';
 import { playAlertSound } from './alert-sound.ts';
 export { playAlertSound } from './alert-sound.ts';
 export function useAlertSounds() { useEffect(() => window.ada.onAlertSound(({ sound, volume }) => { void playAlertSound(sound, volume).catch(error => console.error('Alert sound could not play.', error)); }), []); }
@@ -15,7 +15,7 @@ export function SoundSettings() {
   const disabled = busy || !saved;
   const options = [{ value: 'chime', label: 'Chime' }, { value: 'pulse', label: 'Pulse' }, { value: 'none', label: 'No sound' }];
   return <section className="sound-settings" aria-label="Sound and notifications">
-    <h3>Sound</h3>
+    <h3 className="settings-section-title"><Icon name="alert" />Sound</h3>
     <label><input type="checkbox" role="switch" className="ui-switch" checked={preferences.muted} disabled={disabled} onChange={event => setPreferences({ ...preferences, muted: event.target.checked })} />Mute alert sounds</label>
     <label>Volume<input aria-label="Alert volume" type="range" min="0" max="100" value={preferences.volume} disabled={disabled} onChange={event => setPreferences({ ...preferences, volume: Number(event.target.value) })} /><output>{preferences.volume}%</output></label>
     {(['tasks', 'messages'] as const).map(kind => { const field = kind === 'tasks' ? 'taskSound' : 'messageSound'; const label = kind === 'tasks' ? 'Task completion' : 'Ada messages'; return <div className="sound-setting" key={kind}>

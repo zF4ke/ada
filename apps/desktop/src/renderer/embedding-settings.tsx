@@ -45,7 +45,7 @@ export function EmbeddingSettings({ configuration, metadata, busy, visible = tru
   const apply = () => onChange({ model: embeddingCandidate, providers: [provider], dimensions,
     generation: current?.model === embeddingCandidate && current.dimensions === dimensions ? current.generation : crypto.randomUUID() });
   return <section className="embedding-settings" aria-label="Memory search">
-    <h3>Memory search</h3>
+    <h3 className="settings-section-title"><Icon name="search" />Memory search</h3>
     <label className="setting-toggle"><input ref={trigger} type="checkbox" role="switch" className="ui-switch" checked={Boolean(current)} disabled={busy || !current && (!endpoint || Boolean(metadata?.error))} onChange={() => current ? onChange(null) : apply()} />Find memories by meaning</label>
     <p className="setting-detail">{cost}</p>
     {current && status?.generation === current.generation && <p role="status">{status.running ? 'Indexing' : 'Indexed'} {status.indexed.toLocaleString()} of {status.segments.toLocaleString()} passages.</p>}

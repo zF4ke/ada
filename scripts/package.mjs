@@ -47,6 +47,7 @@ await copyFile('dist/desktop/preload.cjs', join(managerDirectory, 'preload.cjs')
 await copyFile('dist/desktop/manager-entry.cjs', join(managerDirectory, 'manager-entry.cjs'));
 await mkdir(join(appDirectory, 'licenses'), { recursive: true });
 await copyFile('apps/desktop/src/renderer/design-system/brands/LICENSE', join(appDirectory, 'licenses/lobe-icons.txt'));
+await copyFile('apps/desktop/src/renderer/design-system/brands/SIMPLE-ICONS-LICENSE', join(appDirectory, 'licenses/simple-icons.txt'));
 // MCP code is bundled. Keep its notices without shipping duplicate runtime packages.
 const bundledMcpPackages = [
   '@modelcontextprotocol/client', '@modelcontextprotocol/core',

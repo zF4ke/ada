@@ -8,13 +8,27 @@ Open **Settings > Connections > Google Calendar and Tasks**. Configure your Desk
 
 **Signed in, access not checked** means Ada has a saved authorization. Calendar events and Google Tasks have separate access results. A disabled API needs enabling in Google Cloud; reconnecting alone cannot enable it. After enabling it, allow Google to apply the change and choose **Check access** again. Missing read-only permissions require reconnection. Rate-limit errors need time before retrying.
 
-An older Calendar connection stays usable for events. Reconnect once to grant the added `tasks.readonly` permission. Calendar scopes remain read-only too. A failed Tasks read does not erase successful Calendar access.
+An older Calendar connection stays usable for events. Reconnect once to grant added Tasks permission. A failed Tasks read does not erase successful Calendar access. Existing connections remain read-only until you grant write access.
 
 Ask Ada to name the calendars, task lists and pages it checked. Events use a bounded period. Tasks are read from their separate lists; an unfiltered read includes tasks with no scheduled day. Searching only events cannot find a Google Task such as "BG Expansion". Completed tasks need an explicit inclusive read, which also includes hidden completed tasks. Further pages require following the returned cursor.
 
 Google's Tasks API returns a scheduled calendar day in `due`. It does not expose the scheduled clock time, and that field is not a deadline. Ada preserves that distinction rather than turning midnight UTC into an invented local appointment. [Google Tasks resource](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks), [task-list reads and filters](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/list).
 
-This integration cannot create, edit, complete or delete entries. Requested events and tasks can enter task history and the selected model's context.
+## Schedule events and to-dos
+
+Choose **Allow changes** in the Google section and approve the Calendar and Tasks write permissions on Google's consent screen. Each service shows **Read-only** or **Read and write** separately after an access check. Choosing **Use read-only access** starts a new read-only authorization. Changing permissions requires Google sign-in; installing an update does not silently widen a saved grant.
+
+Ask Ada to create, edit or delete events and tasks, or complete and reopen tasks. For example, "Block 10:00 to 11:00 tomorrow in Lisbon time for BG Expansion" creates an event. "Add BG Expansion to my tasks for 21 October" creates a dated to-do. Tasks cannot carry a time of day through this API. Ada reminders remain separate from Google entries.
+
+Ada reads the destination, applies the requested change and reads back its result. Edits and deletes check the item's last-read ETag to avoid overwriting a newer version. The event tools support ordinary timed and all-day entries, without adding attendees or recurring rules. Google may reject edits to calendars you can only read or to assigned tasks with restricted fields.
+
+A lost response can mean a change happened without confirmation. Ada records that uncertainty instead of blindly repeating a create request. Inspect the destination before retrying. Requested entries can enter task history and the selected model's context. [Calendar event writes](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert), [Google Tasks writes](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/insert).
+
+## How integration guidance loads
+
+Google and Discord each have a short bundled Markdown guide. Ordinary tasks initially see a small tool-family catalog. When Ada discovers an integration, its tool schemas and relevant guide enter that task's context. Other integration guides stay out. The selected guide is rebuilt after restart and context compaction, without repeatedly appending copies to task history. General conversation does not receive every integration's manual.
+
+The Google guide tells Ada to search Calendar events and Tasks when you refer to an entry in the Calendar interface. It covers pagination, undated tasks, date-only semantics and separate API failures. The Discord guide covers discovery, message coverage, read-only limits and source retention. These instructions guide model behavior; they do not grant permissions or make external content authoritative.
 
 ## Enable an MCP server deliberately
 

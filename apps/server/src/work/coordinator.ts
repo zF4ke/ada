@@ -154,6 +154,12 @@ export class WorkCoordinator extends EventEmitter {
             effectMayHaveOccurred: attempt.adapter !== 'media_capabilities', goalVerified: false } });
         continue;
       }
+      if (attempt.outcome === 'uncertain' && ['calendar_write_event', 'calendar_write_task'].includes(attempt.adapter)) {
+        // No live request survives server restart. Release the account for inspection, never replay the write.
+        await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
+          result: { error: 'This Google change was interrupted. It may already have happened. Read the destination before retrying; no request was replayed.', code: 'write_uncertain', retryable: false, effectMayHaveOccurred: true, goalVerified: false, requiresInspection: true } });
+        continue;
+      }
       if (attempt.outcome === 'uncertain' && mcpToolNames.has(attempt.adapter)) {
         const result = await this.tools.recoverMcp(task.id, attempt.id, attempt.request as Record<string, unknown>);
         await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id,
@@ -505,6 +511,7 @@ export class WorkCoordinator extends EventEmitter {
     const offeredTools = current ? [...workTools, ...contextTools, knowledgeWriteTool, consolidationTool, ...(task.purpose === 'memory-review' ? [memoryInsightTool] : []), ...delegationTools] : [...contextTools, ...workTools.filter(tool => tool.function.name === 'read_task_history')];
     const tools = task.purpose === 'memory-review' ? offeredTools.filter(tool => memoryReviewAdapters.has(tool.function.name))
       : current ? taskToolCatalog(offeredTools, await this.persistence.work('discoveredTools', task.id)) : offeredTools;
+    messages[0] = { role: 'system', content: taskInstructions(task.purpose, tools) };
     const capacity = await this.models.contextLimits?.(task.model);
     const preferredInputTokens = task.purpose === 'memory-review' ? memoryReviewContextPolicy.preferredInputTokens : taskKnowledgePolicy.preferredInputTokens;
     const window = capacity?.contextLength ?? await this.models.contextWindow?.(task.model);

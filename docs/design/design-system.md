@@ -66,6 +66,8 @@ Select controls are at least 36px high with 12px side padding and a separate arr
 
 Use one outline icon family with the shared 24px view box. Icons beside visible names are decorative to assistive technology. Icon-only controls require labels. Keep provider logos proportional and retain adjacent names; their [asset reference](../../apps/desktop/src/renderer/design-system/brands/README.md) records provenance. The app and installer use the original transparent alpha mark in `apps/desktop/assets/ada.svg`.
 
+Settings section headings pair a decorative 18px icon with the visible name and an 8px gap. Service connections use their real brand mark; history, shortcuts, security and other sections use the shared outline family. Group the icon with its heading so wrapped status text cannot separate them. Preserve the neighboring heading typography.
+
 Motion explains a real change. Shared control feedback uses 140ms, hover 180ms, press 220ms and arrival 320ms. Renderer panels and disclosures share a spring with stiffness 420 and damping 34; native height uses 420 and 38. Retarget from the current position and velocity. Stable content must not replay arrival on each refresh.
 
 For an explicitly requested disclosure, animate measured height when wrapped text or asynchronous data changes. Closing descendants leave the tab order. Stop animation work while hidden. Reduced motion removes spatial effects while preserving pending, selected and error states.

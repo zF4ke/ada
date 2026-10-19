@@ -1,0 +1,63 @@
+{
+  "type": "function",
+  "function": {
+    "name": "calendar_write_event",
+    "description": "Create, update or delete a Google Calendar event only for an owner-requested change. Requires Calendar write permission. Read the calendar first. Updates and deletes require itemId and etag from the last read. For timed events provide both RFC3339 start/end and IANA timeZone; for all-day events use YYYY-MM-DD start/end with exclusive end and omit timeZone. Cannot add attendees or recurrence. Reports a verified read-back or an uncertain change that must be inspected before retrying. Call alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "create",
+            "update",
+            "delete"
+          ]
+        },
+        "calendarId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "start": {
+          "type": "string"
+        },
+        "end": {
+          "type": "string"
+        },
+        "timeZone": {
+          "type": "string",
+          "maxLength": 100
+        }
+      },
+      "required": [
+        "action",
+        "calendarId"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

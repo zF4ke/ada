@@ -10,6 +10,7 @@ import { mcpToolNames } from '../mcp/tools.ts';
 import { mediaToolNames } from '../media/tools.ts';
 
 const families = [
+  { id: 'google', description: 'Find and schedule Google Calendar events and Google Tasks. Search both for entries shown in the Calendar interface. Changes require owner instructions and separately granted write access.', names: new Set(['calendar_list', 'calendar_events', 'calendar_task_lists', 'calendar_tasks', 'calendar_write_event', 'calendar_write_task']) },
   { id: 'discord', description: 'Read the owner-connected Discord account, guilds, active DMs, relationships and scoped messages; retain selected messages as imported evidence.', names: new Set(['discord_read', 'capture_discord_messages']) },
   { id: 'media', description: 'Generate or edit images, transcribe audio and synthesize speech with the owner-configured media API account.', names: mediaToolNames },
   { id: 'plugins', description: 'Discover installed plugin dependencies and call explicitly enabled MCP tools through persistent connections.', names: mcpToolNames },

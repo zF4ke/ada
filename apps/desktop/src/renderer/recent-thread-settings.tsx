@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LocalThread, ThreadHistoryPage, ThreadHistoryProvider } from '../../../../packages/protocol/src/thread-history.ts';
-import { InlineNotice, TextButton } from './design-system/components.tsx';
+import { Icon, InlineNotice, TextButton } from './design-system/components.tsx';
 import { threadIdentity as identity, uniqueThreadResults, searchThreadExcerpts, continuedThreadSelection } from './recent-thread-results.ts';
 import './recent-thread-settings.css';
 
@@ -76,7 +76,7 @@ export function RecentThreadSettings() {
     } finally { if (alive.current) { setBusy(false); setImporting(false); } }
   }
   return <section className="provider-connection recent-thread-settings" aria-label="Recent conversations">
-    <div className="provider-heading"><h4>Conversation history</h4></div>
+    <div className="provider-heading"><h4 className="settings-section-title"><Icon name="history" />Conversation history</h4></div>
     <p className="setting-detail">Find earlier discussions in T3 Code and Codex. Import useful conversations into Ada's memory.</p>
     <form className="thread-history-search" onSubmit={event => { event.preventDefault(); void review(); }}>
       <input aria-label="Search conversation messages" placeholder="Search a topic in saved messages" value={query} disabled={busy} maxLength={256} onChange={event => { setQuery(event.target.value); reset(); }} />

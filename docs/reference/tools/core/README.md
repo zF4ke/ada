@@ -8,10 +8,6 @@ Open a schema for its full description and exact input contract.
 | --- | --- |
 | [`apply_patch`](apply_patch.json) | Apply a Codex-format patch to relative task workspace paths, including changes/<id>/candidate paths. |
 | [`ask_owner`](ask_owner.json) | Ask one concise question needed to continue this task. |
-| [`calendar_events`](calendar_events.json) | Read Google Calendar events in a time range of at most 366 days. |
-| [`calendar_list`](calendar_list.json) | Read the connected Google account calendar list. |
-| [`calendar_task_lists`](calendar_task_lists.json) | Read Google Tasks lists, separate from calendar event calendars. |
-| [`calendar_tasks`](calendar_tasks.json) | Read tasks from a Google Tasks list. |
 | [`compact_task_context`](compact_task_context.json) | Replace working conversation history with a concise task handoff. |
 | [`consolidate_knowledge`](consolidate_knowledge.json) | Merge redundant statement or relationship interpretations with the same scope, authority, uncertainty and validity, or undo a merge. |
 | [`discover_tools`](discover_tools.json) | Load specialized tools for the next model request by family or exact name. |
