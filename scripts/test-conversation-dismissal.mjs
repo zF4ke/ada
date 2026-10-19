@@ -19,7 +19,7 @@ const completed = { ...base, id: randomUUID(), goal: 'Calculate the elapsed sess
   continuation: { result: { summary: 'The independent needle answer is ready.\n\nThis is a retained standalone answer.', files: [] } } };
 const failed = { ...base, id: randomUUID(), status: 'failed', goal: 'Failed standalone task', waitReason: 'Fixture failure needle', continuation: null };
 const sourced = { ...base, id: randomUUID(), sourceCommandId: messages[0].commandId, goal: 'Old sourced task answer', continuation: { result: { summary: 'Old sourced result' } } };
-const replied = { ...base, id: randomUUID(), sourceCommandId: messages.at(-1).commandId, goal: 'Reply already delivered', continuation: { result: { summary: 'Do not duplicate this answer.' } } };
+const replied = { ...base, id: randomUUID(), sourceCommandId: messages.at(-1).commandId, goal: 'Legacy reply already delivered', continuation: null };
 fixture.snapshot.messages = messages;
 fixture.snapshot.sequence = 306;
 fixture.snapshot.tasks = [completed, failed, sourced, replied];

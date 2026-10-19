@@ -13,7 +13,7 @@ Open a schema for its full description and exact input contract.
 | [`discover_tools`](discover_tools.json) | Load specialized tools for the next model request by family or exact name. |
 | [`edit_file`](edit_file.json) | Replace one exact oldString with newString in a UTF-8 workspace file. |
 | [`exec_command`](exec_command.json) | Start a Windows PowerShell command in this task workspace. |
-| [`finish_task`](finish_task.json) | Finish with a plain summary for the owner: what changed and what it means, naming the actual work or notes. |
+| [`finish_task`](finish_task.json) | Deliver the complete final answer in summary. |
 | [`inspect_file`](inspect_file.json) | Stream a regular workspace file up to 512 MB and return its exact SHA-256 hash and byte length without converting binary content to text. |
 | [`inspect_knowledge`](inspect_knowledge.json) | Read an original or derived revision, using exact revisionId for evidence. |
 | [`inspect_knowledge_evidence`](inspect_knowledge_evidence.json) | Read supporting, challenging and feedback provenance without counting copied interpretations as new sources. |

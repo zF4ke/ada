@@ -49,9 +49,9 @@ When Ada asks a question, answer in chat or use the task's answer form. It waits
 
 Ada must compare the result with your original request and later corrections. A passing command or child task alone is not enough.
 
-The conversation can read findings and give a tailored answer. It can also request linked continuation when a concrete part of the original job remains unfinished. Pending owner messages are reconciled before completion is published.
+The task's final answer appears verbatim in Messages and its task thread, including Markdown, links and delivered files. Ada does not run a second model pass to shorten or rewrite an answer you may already be reading. Pending owner messages are reconciled before completion is published. A task must finish the full request before delivering its final answer.
 
-Delayed task answers arrive at the end of chat with a link to their task. A tailored answer replaces the generic completion summary.
+Delayed task answers arrive at the end of chat with a link to their task. Older tasks that retained findings without a final answer can still use the conversation follow-through path to compose an answer or continue a concrete unfinished part of the original request. Existing original task answers take precedence over older automatic summaries without deleting either from retained history.
 
 ## Long tasks and context
 

@@ -78,6 +78,8 @@ A saved checkmark means the server retained the input. Keep it distinct from pro
 
 Show actual reply phase, elapsed time and Stop in a compact inline row. Supplied reasoning can expand nearby. Explain retries with the real cause and countdown; do not invent thinking steps. Errors keep the draft and expose relevant recovery.
 
+Keep a delivered task answer stable. Messages and the task thread use the same final Markdown, with a stable answer node and links across unrelated snapshots. Do not replace it with a later automatic summary. Navigation closes dialogs owned by the previous view and releases native modal state before the new view accepts interaction.
+
 Message actions appear on hover or keyboard focus without moving text. Receipts and actions share one slot, aligned with the content gutter. Touch keeps actions visible. Dismissal hides the conversation turn, including its replies; it does not delete memory or stop a task.
 
 Task rows show goal and status together. Keep Stop and Pause visible while work runs. Distinguish queued controls from committed intent and cleanup. Task details disclose progress, waits, files and evidence without a card around every step. Owned children stay under their parent; cap visual indentation after two levels.

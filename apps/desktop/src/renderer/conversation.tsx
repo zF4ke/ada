@@ -8,7 +8,7 @@ import type { Task, TaskProgress } from '../../../../packages/protocol/src/work.
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { Snapshot, LocalState } from '../../../../packages/protocol/src/index.ts';
 import { Icon, IconButton, MessageRow } from './design-system/components.tsx';
-import { conversationTaskAnswers, taskAnswerDismissed } from '../../../../packages/protocol/src/conversation-visibility.ts';
+import { conversationTaskAnswers, taskAnswerDismissed, taskAnswerText } from '../../../../packages/protocol/src/conversation-visibility.ts';
 import { StopReply } from './reply-control.tsx';
 import { ReplyProgress } from './reply-progress.tsx';
 import './conversation.css';
@@ -77,6 +77,7 @@ export function Conversation({ snapshot, dismissed, dismissedTaskAnswers = new S
       if (!['reply', 'clarify', 'hold'].includes(item.kind)) return;
       const taskId = handling.taskReplies?.find(reply => reply.ordinal === index)?.taskId;
       const task = snapshot.tasks?.find(task => task.id === taskId);
+      if (task && taskAnswerText(task) !== undefined) return;
       timeline.push({ sequence: handling.deliveries?.[index]?.sequence ?? (task ? legacySequence(task.updatedAt) : message.sequence + .1), node:
         <DismissibleItem className="ada-response" key={`reply/${message.commandId}/${index}`} data-task-id={taskId} data-source-command-id={message.commandId} initial={false}>
           <span className="response-author">Ada</span><Markdown text={item.kind === 'hold' ? item.question : 'text' in item ? item.text : ''} files={taskId ? files.filter(file => file.taskId === taskId) : relatedFiles.length ? relatedFiles : files} />
@@ -113,7 +114,7 @@ export function Conversation({ snapshot, dismissed, dismissedTaskAnswers = new S
       <DismissibleItem className="ada-response task-finish-response" data-task-id={task.id} data-source-command-id={task.sourceCommandId} data-status={task.status} key={`answer/${task.id}`} initial={false}>
         <div><div className="task-answer-heading"><span className="response-author">Ada</span>{action && <span className="message-actions">
           <IconButton icon={history ? 'history' : 'archive'} label={history ? 'Restore to conversation' : 'Dismiss task answer'} onClick={() => action(identity)} />
-        </span>}</div><Markdown text={state?.result?.summary ?? task.waitReason ?? task.goal} files={files.filter(file => file.taskId === task.id)} />
+        </span>}</div><Markdown text={taskAnswerText(task) ?? task.waitReason ?? task.goal} files={files.filter(file => file.taskId === task.id)} />
           <TaskAnswerLink id={task.id} task={task} />
           {task.status === 'completed' && state?.result?.files?.map(file => <DeliveredFile key={file.path} taskId={task.id} file={file} />)}
         </div>

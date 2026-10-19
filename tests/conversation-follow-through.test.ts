@@ -13,6 +13,7 @@ import type { Persistence } from '../apps/server/src/persistence.ts';
 import type { ModelAttempt } from '../packages/protocol/src/models.ts';
 import { followThroughReads, followThroughTools } from '../apps/server/src/conversation/follow-through-tools.ts';
 import { CommandError } from '../packages/protocol/src/index.ts';
+import { conversationTaskAnswers } from '../packages/protocol/src/conversation-visibility.ts';
 
 async function fixture(run: (store: ConversationStore, path: string) => Promise<void>) {
   const dir = await mkdtemp(join(tmpdir(), 'Ada follow-through ')), path = join(dir, 'ada.sqlite');
@@ -46,6 +47,24 @@ function completed(id: string, text: string): ModelAttempt {
   return { id, model: 'fixture', startedAt: new Date().toISOString(), status: 'complete', text,
     usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' } };
 }
+
+test('a finished Markdown task answer remains the conversation answer without a second composition', async () => fixture(async (store, path) => {
+  const source = message(store, 'Give me the full answer with its sources.', true);
+  const summary = 'The full answer is **42**. Read the [source](https://example.com/evidence).';
+  const task = finish(store, { version: 1, result: { summary, files: [] } });
+  assert.equal(conversationTaskAnswers(store.snapshot())[0]?.id, task.id);
+  assert.equal(store.interpretation.prepareFollowThrough('Instructions'), undefined, 'Do not start a second answer that can replace the completed Markdown answer.');
+  const job = { commandId: source.commandId, taskId: task.id, taskRevision: task.revision, watermark: 1,
+    request: parseModelRequest({ id: randomUUID(), model: 'fixture', messages: [{ role: 'user', content: source.content }], tools: [] }) };
+  const handling = store.interpretation.get(source.commandId)!;
+  const db = new Database(path);
+  try { db.prepare('UPDATE input_handling SET value=? WHERE command_id=?').run(JSON.stringify({ ...handling, followThrough: { [task.id]: { job } } }), source.commandId); }
+  finally { db.close(); }
+  assert.equal(store.interpretation.commitFollowThrough(job, 'A shorter answer without the source.'), false, 'Queued pre-upgrade composition must not replace the final answer.');
+  assert.equal(store.interpretation.continueFollowThrough(job, []), undefined);
+  assert.equal(store.interpretation.requestFollowThroughContinuation(job, { goal: 'Repeat the work', reason: 'Rephrase the answer' }), false);
+  assert.equal(conversationTaskAnswers(store.snapshot())[0]?.id, task.id);
+}));
 
 test('follow-through readiness does not read histories of unrelated unfinished tasks', async () => fixture(async store => {
   const taskId = randomUUID();
@@ -244,15 +263,13 @@ test('oversized fake answer records a bounded retry failure without publication'
     assert.equal(store.interpretation.get(source.commandId)?.taskReplies, undefined);
   } finally { await worker.close(); }
 }));
-test('real continuation shape retains final result after oversized work history', async () => fixture(async store => {
+test('real final answer bypasses composition even after oversized work history', async () => fixture(async store => {
   message(store, 'What did you find?', true);
-  finish(store, { messages: [{ role: 'tool', content: 'x'.repeat(500_000) }], result: { summary: 'The measured total is 42.', files: [], evidence: ['verified-operation'] } });
-  const job = store.interpretation.prepareFollowThrough('Instructions')!;
-  const context = JSON.parse(job.request.messages[1]!.content as string);
-  assert.equal(context.task.continuation.truncated, true);
-  assert.equal(context.task.result.summary, 'The measured total is 42.');
-  assert.deepEqual(context.task.result.evidence, ['verified-operation']);
-  assert.equal(context.task.recentMessages[0].truncated, true);
+  const task = finish(store, { messages: [{ role: 'tool', content: 'x'.repeat(500_000) }], result: { summary: 'The measured total is 42.', files: [], evidence: ['verified-operation'] } });
+  assert.equal(store.interpretation.prepareFollowThrough('Instructions'), undefined);
+  const result = (conversationTaskAnswers(store.snapshot())[0]!.continuation as { result: { summary: string; evidence: string[] } }).result;
+  assert.equal(result.summary, 'The measured total is 42.');
+  assert.deepEqual((store.work.task(task.id)!.continuation as { result: { evidence: string[] } }).result.evidence, ['verified-operation']);
 }));
 
 test('task answers can inspect findings in the same durable response loop', async () => fixture(async store => {

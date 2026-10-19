@@ -1,11 +1,17 @@
 import type { Snapshot } from './index.ts';
 import type { Task } from './work.ts';
 
-/** Answers already delivered as ordinary replies must not appear a second time. */
+/** The task's final Markdown is already an owner-facing answer. Preserve it verbatim. */
+export function taskAnswerText(task: Task): string | undefined {
+  const summary = (task.continuation as { result?: { summary?: unknown } } | null)?.result?.summary;
+  return ['completed', 'failed'].includes(task.status) && typeof summary === 'string' && summary.trim() ? summary : undefined;
+}
+
+/** Legacy composed replies suppress only fallback answers, never a retained final task answer. */
 export function conversationTaskAnswers(snapshot: Snapshot): Task[] {
   const replied = new Set(snapshot.handling?.flatMap(handling => handling.taskReplies?.map(reply => reply.taskId) ?? []));
   return (snapshot.tasks ?? []).filter(task => !task.parentId && task.purpose !== 'memory-review' &&
-    ['completed', 'failed'].includes(task.status) && !replied.has(task.id));
+    ['completed', 'failed'].includes(task.status) && (!replied.has(task.id) || taskAnswerText(task) !== undefined));
 }
 
 export function taskAnswerDismissed(task: Task, dismissed: ReadonlySet<string>, dismissedTaskAnswers: ReadonlySet<string>): boolean {

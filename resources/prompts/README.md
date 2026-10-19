@@ -7,7 +7,7 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 | Request | Shared instructions |
 | --- | --- |
 | Conversation | `conversation.md`, `identity.md`, `writing.md` |
-| Task answer in conversation | `conversation-follow-through.md`, `identity.md`, `writing.md` |
+| Legacy task findings without a final answer | `conversation-follow-through.md`, `identity.md`, `writing.md` |
 | Owner task | `work.md`, `identity.md`, `knowledge.md`, `writing.md` |
 | Automatic memory review | `memory-review.md`, `identity.md`, `knowledge.md`, `writing.md` |
 | Image inspection | `image-inspection.md`, `writing.md` |
@@ -21,6 +21,7 @@ Owner-facing tool fields follow the same writing guidance. Review summaries expl
 - `conversation.md` interprets incoming messages and defines when to reply, retain a note, or change work.
 - Retained conversation exchanges provide past context before the current source. Only the current source authorizes this turn's consequences. The Codex route can continue its existing native thread using the previous interpretation's committed receipt.
 - `conversation-follow-through.md` turns retained task findings into an answer to the exact owner question. It can retrieve missing evidence or request linked continuation of a concrete unfinished part of the original request. Later corrections and publication checks still apply.
+- A task with a nonempty `result.summary` already has its final owner-facing answer. Messages renders it verbatim and skips conversation recomposition. Old composed replacements remain retained but do not hide that original answer. The task's `finish_task` contract requires the complete answer, useful Markdown and links. Legacy tasks without a final answer retain the follow-through path.
 - `identity.md` states Ada's origin and how prompt, tool, and runtime changes become active. Conversation and work share it.
 - `work.md` directs task execution and verification, including progressive reads of installed `SKILL.md` packages through `list_skills` and `read_skill`. Skill bodies are read when needed, rather than inserted into every model request.
 - `integrations/google.md` and `integrations/discord.md` provide service-specific workflows. The initial task catalog lists short family descriptions. `discover_tools` exposes selected schemas; `integration-guidance.ts` adds only guides whose tools are currently exposed and authority-eligible. Exact-name discovery also loads its guide. The coordinator reconstructs this selection for each request, so restart and history compaction retain needed guidance. Ordinary conversation and automatic memory reviews do not receive these guides. A task keeps discovered tools and their guides for its remaining lifetime; they are not repeatedly appended to history.

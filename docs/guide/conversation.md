@@ -46,6 +46,8 @@ Standalone task answers have their own Archive action and are included in **Dism
 
 Task answers end with a one-line link and an arrow. Long task instructions show an ellipsis. Click the link, or focus it and press Enter, to open the full task thread. The same link works in message history.
 
+The task's complete final answer stays in Messages with its links and formatting. It is not replaced by an automatic summary afterward. Unrelated updates preserve the answer's reading selection. Leaving a view closes its open dialog, including task threads, so the next view can accept clicks. Closing a dialog does not stop its task or discard the main composer draft.
+
 Dismiss actions use the Archive icon. They hide items from view without deleting memory or stopping a task. Restore hidden messages from dismissed history. Its search checks saved owner messages and Ada replies, including older pages. Clear the search to browse everything.
 
 Dismissed items fade and collapse before Ada fits the remaining content. Reduced motion removes this transition.

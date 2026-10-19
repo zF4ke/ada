@@ -8,7 +8,7 @@ Open a schema for its full description and exact input contract.
 | --- | --- |
 | [`compact_task_context`](compact_task_context.json) | Replace working conversation history with a concise task handoff. |
 | [`consolidate_knowledge`](consolidate_knowledge.json) | Merge redundant statement or relationship interpretations with the same scope, authority, uncertainty and validity, or undo a merge. |
-| [`finish_task`](finish_task.json) | Finish with a plain summary for the owner: what changed and what it means, naming the actual work or notes. |
+| [`finish_task`](finish_task.json) | Deliver the complete final answer in summary. |
 | [`inspect_knowledge`](inspect_knowledge.json) | Read an original or derived revision, using exact revisionId for evidence. |
 | [`inspect_knowledge_evidence`](inspect_knowledge_evidence.json) | Read supporting, challenging and feedback provenance without counting copied interpretations as new sources. |
 | [`inspect_knowledge_processing`](inspect_knowledge_processing.json) | Page pending intake digestion and changed-evidence reviews. |

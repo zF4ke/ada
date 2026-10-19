@@ -7,6 +7,7 @@ import type { WorkStore } from '../work/store.ts';
 import type { InterpretationJob, FollowThroughJob, FollowThroughHandling } from './store.ts';
 import { followThroughPolicy } from './follow-through-policy.ts';
 import { followThroughChain } from './follow-through-chain.ts';
+import { taskAnswerText } from '../../../../packages/protocol/src/conversation-visibility.ts';
 
 type Conversation = {
   get(id: string): Handling | undefined; snapshot(): Handling[]; next(): unknown; holds(): unknown[];
@@ -27,7 +28,7 @@ export class FollowThroughStore {
     const source = this.db.prepare(`${sourceQuery} WHERE c.command_id=? AND p.deleted_at IS NULL`).get(job.commandId) as InterpretationJob | undefined;
     if (!handling || handling.deleted || handling.stopped || handling.status !== 'handled' || saved?.committed || !source ||
         this.conversation.next() || this.conversation.holds().length || !task || task.parentId || task.intent !== 'run' ||
-        !['completed', 'failed'].includes(task.status) || task.revision !== job.taskRevision || watermark !== job.watermark || saved?.job.request.id !== job.request.id) return undefined;
+        !['completed', 'failed'].includes(task.status) || taskAnswerText(task) !== undefined || task.revision !== job.taskRevision || watermark !== job.watermark || saved?.job.request.id !== job.request.id) return undefined;
     return { handling, saved, task, source };
   }
   continueFollowThrough(job: FollowThroughJob, messages: ChatMessage[], rejected = false): FollowThroughJob | undefined {
@@ -84,6 +85,7 @@ export class FollowThroughStore {
       const watermark = (this.db.prepare("SELECT coalesce(max(sequence),0) AS n FROM client_event WHERE kind='input.accepted'").get() as { n: number }).n;
       const candidates = this.db.prepare(`SELECT t.task_id AS id FROM task t JOIN input_handling h ON h.command_id=t.source_command_id
         WHERE t.parent_task_id IS NULL AND t.purpose<>'memory-review' AND t.status IN ('completed','failed') AND t.intent='run'
+        AND CASE WHEN json_type(t.continuation,'$.result.summary')='text' THEN length(trim(json_extract(t.continuation,'$.result.summary'))) ELSE 0 END=0
         AND h.status='handled' AND json_extract(h.value,'$.status')='handled'
         AND json_extract(h.value,'$.stopped') IS NOT 1 AND json_extract(h.value,'$.deleted') IS NOT 1
         AND EXISTS(SELECT 1 FROM json_each(h.value,'$.taskIds') WHERE value=t.task_id)
@@ -153,7 +155,7 @@ export class FollowThroughStore {
       const watermark = (this.db.prepare("SELECT coalesce(max(sequence),0) AS n FROM client_event WHERE kind='input.accepted'").get() as { n: number }).n;
       const source = this.db.prepare(`${sourceQuery} WHERE c.command_id=? AND p.deleted_at IS NULL`).get(job.commandId) as InterpretationJob | undefined;
       if (!handling || handling.deleted || handling.stopped || handling.status !== 'handled' || !source || this.conversation.next() || this.conversation.holds().length || !task || task.parentId || task.intent !== 'run' ||
-          !['completed', 'failed'].includes(task.status) || task.revision !== job.taskRevision || watermark !== job.watermark || saved?.job.request.id !== job.request.id) return false;
+          !['completed', 'failed'].includes(task.status) || taskAnswerText(task) !== undefined || task.revision !== job.taskRevision || watermark !== job.watermark || saved?.job.request.id !== job.request.id) return false;
       if (typeof text !== 'string' || !text.trim() || text.length > followThroughPolicy.maximumReplyCharacters) throw new CommandError('invalid_input', 'The task answer is empty or too long.');
       const consequence = { kind: 'reply' as const, text, span: { start: 0, end: source.content.length, quote: source.content } };
       this.conversation.change(job.commandId, { consequences: [...handling.consequences, consequence], taskReplies: [...handling.taskReplies ?? [], { ordinal: handling.consequences.length, taskId: task.id }],

@@ -17,7 +17,7 @@ test('bulk dismissal retains standalone completed and failed answers after every
     goal: `${status} standalone answer`, status, intent: 'run', model: 'fixture', revision: 1, generation: null, dependencies: [],
     waitReason: status === 'failed' ? 'The fixture failed.' : null, continuation: { result: { summary: `${status} result` } }, createdAt: now, updatedAt: now, ...extra });
   const completed = task('completed'), failed = task('failed'), running = task('running'), child = task('completed', { parentId: completed.id }),
-    review = task('completed', { purpose: 'memory-review' }), sourced = task('completed', { sourceCommandId: inputId }), replied = task('completed');
+    review = task('completed', { purpose: 'memory-review' }), sourced = task('completed', { sourceCommandId: inputId }), replied = task('completed', { continuation: null });
   completed.continuation = { result: { summary: 'completed result', files: [{ path: 'reports/retained.csv', hash: 'fixture', bytes: 1 }] } };
   const tasks = [completed, failed, running, child, review, sourced, replied];
   let events: ServerResponse | undefined;
