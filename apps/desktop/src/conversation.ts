@@ -137,7 +137,7 @@ export class ConversationClient extends EventEmitter {
   async dismissedConversation(before?: number, query?: string): Promise<Snapshot> {
     const connection = this.connection;
     const response = await this.request('/v1/conversation/page', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ limit: 100, included: this.local.read().dismissed ?? [], ...(before === undefined ? {} : { before }), ...(query ? { query } : {}) }) });
+      body: JSON.stringify({ limit: 20, included: this.local.read().dismissed ?? [], ...(before === undefined ? {} : { before }), ...(query ? { query } : {}) }) });
     if (!response.ok) throw new Error('Dismissed messages are unavailable.');
     const value = await response.json() as Snapshot;
     if (connection !== this.connection) throw new Error('The server changed while dismissed messages were loading.');

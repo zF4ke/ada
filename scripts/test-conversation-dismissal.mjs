@@ -163,14 +163,16 @@ try {
   assert.equal(await row(completed.id, true).count(), 0);
   await search().fill('absent'); await page.getByText('No matching messages.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Clear search', exact: true }).click();
-  await until(async () => await page.locator('.dismissed-panel .conversation-turn').count() === 100);
+  await until(async () => await page.locator('.dismissed-panel .messages > li').count() === 20);
+  const initialHistory = await page.locator('.dismissed-panel').evaluate(element => ({ remaining: element.scrollHeight - element.scrollTop - element.clientHeight, count: element.querySelectorAll('.messages > li').length }));
+  assert.equal(initialHistory.count, 20); assert.ok(initialHistory.remaining < 2, 'Dismissed history opens at its latest entry.');
   assert.equal(await page.locator(`.dismissed-panel .ada-response[data-task-id="${replied.id}"]`).count(), 1);
   const replyType = await page.locator(`.dismissed-panel .ada-response[data-task-id="${replied.id}"] p`).evaluate(element => {
     const style = getComputedStyle(element); return { family: style.fontFamily, size: style.fontSize, weight: style.fontWeight, lineHeight: style.lineHeight };
   });
   assert.deepEqual(typography[0].body, replyType, 'Standalone answers match ordinary reply typography.');
   await checkTaskLink(page.locator(`.dismissed-panel .ada-response[data-task-id="${replied.id}"]`), replied, true);
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 20; attempt++) {
     const earlier = page.locator('.dismissed-panel .scroll-loader');
     if (!await earlier.count()) break;
     const cursor = await earlier.getAttribute('data-scroll-cursor');
@@ -221,9 +223,27 @@ try {
   await until(async () => !await page.locator('.memory-insight').count());
   assert.deepEqual(receipts, [insight.id, nextFinding.id]);
   assert.deepEqual(fixture.snapshot.tasks, originalTasks, 'No task mutation endpoint is used.');
+  const extraAnswers = Array.from({ length: 30 }, (_, index) => ({ ...completed, id: randomUUID(), goal: `Paging standalone answer ${index}`,
+    continuation: { result: { summary: `Retained standalone answer ${index}` } } }));
+  fixture.snapshot.tasks.push(...extraAnswers);
+  for (const [index, task] of extraAnswers.entries()) for (const client of fixture.clients) client.write(`data: ${JSON.stringify({ kind: 'task.changed', sequence: 310 + index, task })}\n\n`);
+  await until(() => page.evaluate(async id => (await window.ada.state()).snapshot.tasks.some(task => task.id === id), extraAnswers.at(-1).id));
+  await page.getByRole('button', { name: 'Dismiss all messages', exact: true }).click();
+  await page.getByRole('button', { name: 'Show dismissed messages', exact: true }).click();
+  await search().fill('paging standalone');
+  await until(async () => await page.locator('.dismissed-panel .messages > li').count() === 20);
+  assert.equal(await page.locator('.dismissed-panel').evaluate(element => element.scrollHeight - element.scrollTop - element.clientHeight < 2), true);
+  const standaloneAnchor = await page.locator('.dismissed-panel').evaluate(element => {
+    element.scrollTop = 0;
+    const first = element.querySelector('.messages > li');
+    return { id: first.dataset.taskId, top: first.getBoundingClientRect().top };
+  });
+  await until(async () => await page.locator('.dismissed-panel .messages > li').count() === 30);
+  const retainedTop = await page.locator(`.dismissed-panel [data-task-id="${standaloneAnchor.id}"]`).evaluate(element => element.getBoundingClientRect().top);
+  assert.ok(Math.abs(retainedTop - standaloneAnchor.top) < 2, 'Local answer paging preserves the current reading position.');
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ standaloneIndividual: true, bulkWithNoInputs: true, reopen: true, historySearch: true, historyPagination: 305, retainedInputs: 300,
-    restore: true, ordinaryInputs: true, memoryFindings: true, reducedMotion: true, taskExecutionUntouched: true, taskLinks: true, ellipsis: true, mutedTaskLinks: true, hoverBackground: true, footerGap: 8, cornerRadius: 8, keyboardThreadNavigation: true, typography, widths: [760, 460] }));
+  console.log(JSON.stringify({ standaloneIndividual: true, bulkWithNoInputs: true, reopen: true, historySearch: true, historyPagination: 305, retainedInputs: 300, initialHistoryEntries: 20, initialHistoryAtBottom: true,
+    standaloneHistoryPagination: 30, restore: true, ordinaryInputs: true, memoryFindings: true, reducedMotion: true, taskExecutionUntouched: true, taskLinks: true, ellipsis: true, mutedTaskLinks: true, hoverBackground: true, footerGap: 8, cornerRadius: 8, keyboardThreadNavigation: true, typography, widths: [760, 460] }));
 } finally {
   await desktop?.close(); for (const client of fixture.clients) client.end(); server.closeAllConnections(); await new Promise(done => server.close(done));
   assert.equal(resolve(directory, '..'), resolve(tmpdir())); await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 });

@@ -49,7 +49,7 @@ function HandlingError({ id, message, stopped = false }: { id: string; message?:
   return <li className={`handling-error ${stopped ? 'reply-stopped' : ''}`}><Icon name={stopped ? 'stop' : 'alert'} /><span role={stopped ? 'status' : 'alert'}>{stopped ? 'Reply stopped' : message}{error && <small>{error}</small>}</span><button className="text-button" disabled={retrying} onClick={() => void retry()}>Retry</button></li>;
 }
 
-export function Conversation({ snapshot, dismissed, dismissedTaskAnswers = new Set(), onDismiss, onDismissTaskAnswer, onInspect, history = false, onRestore, onRestoreTaskAnswer, controls }: { controls?: LocalState['controls']; snapshot: Snapshot; dismissed: Set<string>; dismissedTaskAnswers?: Set<string>; onDismiss?(id: string): void; onDismissTaskAnswer?(id: string): void; onInspect(id: string): void; history?: boolean; onRestore?(id: string): void; onRestoreTaskAnswer?(id: string): void }) {
+export function Conversation({ snapshot, dismissed, dismissedTaskAnswers = new Set(), onDismiss, onDismissTaskAnswer, onInspect, history = false, onRestore, onRestoreTaskAnswer, controls, visibleLimit, onTotal }: { controls?: LocalState['controls']; snapshot: Snapshot; dismissed: Set<string>; dismissedTaskAnswers?: Set<string>; onDismiss?(id: string): void; onDismissTaskAnswer?(id: string): void; onInspect(id: string): void; history?: boolean; onRestore?(id: string): void; onRestoreTaskAnswer?(id: string): void; visibleLimit?: number; onTotal?(count: number): void }) {
   const reduced = useReducedMotion();
   const handlingById = useMemo(() => new Map(snapshot.handling?.map(item => [item.commandId, item])), [snapshot.handling]);
   const files = useMemo(() => (snapshot.tasks ?? []).filter(task => task.status === 'completed').flatMap(task => {
@@ -119,7 +119,8 @@ export function Conversation({ snapshot, dismissed, dismissedTaskAnswers = new S
         </div>
       </DismissibleItem> });
   }
-  return <AnimatePresence initial={false}>{timeline.sort((a, b) => a.sequence - b.sequence).map(item => item.node)}
+  useEffect(() => { onTotal?.(timeline.length); }, [timeline.length, onTotal]);
+  return <AnimatePresence initial={false}>{timeline.sort((a, b) => a.sequence - b.sequence).slice(visibleLimit === undefined ? 0 : -visibleLimit).map(item => item.node)}
     {!history && snapshot.tasks?.filter(task => taskQuestion(task)).map(task =>
       <TaskQuestion key={taskQuestion(task)!.id} task={task} controls={controls} />)}</AnimatePresence>;
 }
