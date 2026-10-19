@@ -166,6 +166,7 @@ try {
   await until(async () => await page.locator('.dismissed-panel .messages > li').count() === 20);
   const initialHistory = await page.locator('.dismissed-panel').evaluate(element => ({ remaining: element.scrollHeight - element.scrollTop - element.clientHeight, count: element.querySelectorAll('.messages > li').length }));
   assert.equal(initialHistory.count, 20); assert.ok(initialHistory.remaining < 2, 'Dismissed history opens at its latest entry.');
+  assert.equal(await search().evaluate(element => { const box = element.getBoundingClientRect(), panel = element.closest('.dismissed-panel').getBoundingClientRect(); return box.top >= panel.top && box.bottom <= panel.bottom; }), true, 'Search remains visible at the bottom of history.');
   assert.equal(await page.locator(`.dismissed-panel .ada-response[data-task-id="${replied.id}"]`).count(), 1);
   const replyType = await page.locator(`.dismissed-panel .ada-response[data-task-id="${replied.id}"] p`).evaluate(element => {
     const style = getComputedStyle(element); return { family: style.fontFamily, size: style.fontSize, weight: style.fontWeight, lineHeight: style.lineHeight };

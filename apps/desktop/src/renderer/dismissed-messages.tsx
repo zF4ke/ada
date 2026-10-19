@@ -65,8 +65,8 @@ export function DismissedMessages({ dismissed, dismissedTaskAnswers, revision, e
     } catch { if (request.current === version) setError('Could not load earlier dismissed messages.'); }
     finally { if (request.current === version) { fetching.current = false; setBusy(false); } }
   }
-  return <section ref={container} className="dismissed-panel dismissed-panel-content" aria-label="Dismissed messages"><h2>Dismissed messages</h2>
-    <div className="dismissed-search"><Icon name="search" /><SearchInput aria-label="Search dismissed messages" placeholder="Search dismissed messages" maxLength={500} value={query} onValueChange={setQuery} /></div>
+  return <section ref={container} className="dismissed-panel dismissed-panel-content" aria-label="Dismissed messages"><div className="dismissed-history-heading"><h2>Dismissed messages</h2>
+    <div className="dismissed-search"><Icon name="search" /><SearchInput aria-label="Search dismissed messages" placeholder="Search dismissed messages" maxLength={500} value={query} onValueChange={setQuery} /></div></div>
     {error && <p className="dismissed-empty" role="alert">{error}</p>}
     {busy && !page && <p className="dismissed-empty" role="status">Loading messages…</p>}
     {page && !hasConversationMessages(page, dismissed, dismissedTaskAnswers, true) && <p className="dismissed-empty">{query.trim() ? 'No matching messages.' : 'No dismissed messages.'}</p>}

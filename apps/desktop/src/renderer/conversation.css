@@ -48,6 +48,7 @@
 @media (prefers-reduced-motion: reduce) { .thinking-mark .ui-icon, .thinking-label { animation: none; } .thinking-label { background: none; -webkit-text-fill-color: currentColor; } }
 .dismissed-panel { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border-divider); scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
 .dismissed-panel h2 { margin: 0; padding: var(--space-4) var(--space-6) var(--space-2); color: var(--text-primary); font-size: var(--text-body-size); font-weight: 600; }
+.dismissed-history-heading { position: sticky; top: 0; z-index: 2; display: flow-root; background: var(--surface-opaque); }
 .dismissed-empty { padding: 0 var(--space-6); color: var(--text-muted); font-size: var(--text-status-size); }
 .dismissed-search { display: flex; align-items: center; gap: 8px; margin: 12px var(--space-6) 16px; }
 .dismissed-search .ui-icon { flex: none; width: 16px; height: 16px; color: var(--text-muted); }
