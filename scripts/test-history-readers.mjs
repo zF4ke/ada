@@ -45,12 +45,12 @@ const server = createServer((req, res) => {
 await new Promise(done => server.listen(0, '127.0.0.1', done));
 await writeFile(join(directory, 'connection.json'), JSON.stringify({ version: 1, instanceId, token, port: server.address().port, pid: process.pid }));
 await mkdir(join(directory, 'desktop'), { recursive: true });
-await writeFile(join(directory, 'desktop/input.json'), JSON.stringify({ version: 1, draft: '', outbox: [], autoHide: false, shortcut: 'Control+Alt+Shift+F8' }));
+await writeFile(join(directory, 'desktop/input.json'), JSON.stringify({ version: 1, draft: '', outbox: [], autoHide: false, alertPreferences: { muted: true, volume: 0, tasks: false, messages: false, taskSound: 'none', messageSound: 'none' }, shortcut: 'Control+Alt+Shift+F8' }));
 await mkdir('artifacts/history-readers', { recursive: true });
 const env = { ...process.env, ADA_DATA_DIR: directory, ADA_NODE_PATH: process.execPath }; delete env.ELECTRON_RUN_AS_NODE;
 let desktop;
 try {
-  desktop = await electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve('dist/desktop/main.cjs')], env });
+  desktop = await electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve('dist/desktop/main.cjs'), '--mute-audio'], env });
   await desktop.firstWindow();
   const deadline = Date.now() + 30000;
   while (!desktop.windows().some(page => page.url() === 'ada://app/index.html')) { assert.ok(Date.now() < deadline); await new Promise(done => setTimeout(done, 50)); }

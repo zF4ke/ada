@@ -34,6 +34,8 @@ Concentrate aqua in the immediate action, selection and focus. Pair state colors
 
 Settings navigation uses `--text-control-size`, matching the adjacent model tabs. Form controls inherit the UI font. Compare computed family, size, weight and line height with the neighboring component after rendering. Unspecified text must inherit the 14px body scale rather than Chromium's 16px default. Verify at the minimum supported width as well as a normal window, with keyboard focus and long content.
 
+Alert tones never overlap. Events received during a tone share that sound; their visual notifications stay distinct. Keep native test fixtures silent and disable desktop notifications in their disposable state.
+
 The normal content inset is 24px. Preserve equal gutters when controls appear, notices wrap or menus open. Give buttons and helper text an explicit gap; leave at least 12px before a following nested disclosure. Document recurring optical exceptions in the shared component.
 
 ## Keep native and renderer geometry separate

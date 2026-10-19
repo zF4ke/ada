@@ -53,14 +53,14 @@ await new Promise(done => server.listen(0, '127.0.0.1', done));
 await writeFile(join(directory, 'connection.json'), JSON.stringify({ version: 1, instanceId, token, port: server.address().port, pid: process.pid }));
 await mkdir(join(directory, 'desktop'), { recursive: true });
 await writeFile(join(directory, 'desktop/input.json'), JSON.stringify({ version: 1, draft: 'Keep my draft.', outbox: [], dismissed: messages.map(message => message.commandId),
-  autoHide: false, shortcut: 'Control+Alt+Shift+F8' }));
+  autoHide: false, alertPreferences: { muted: true, volume: 0, tasks: false, messages: false, taskSound: 'none', messageSound: 'none' }, shortcut: 'Control+Alt+Shift+F8' }));
 await mkdir('artifacts/conversation-dismissal', { recursive: true });
 const until = async check => { const deadline = Date.now() + 15_000; while (!await check()) { assert.ok(Date.now() < deadline, 'Expected dismissal fixture state.'); await new Promise(done => setTimeout(done, 25)); } };
 let desktop;
 async function launch() {
   const env = { ...process.env, ADA_DATA_DIR: directory, ADA_NODE_PATH: process.execPath }; delete env.ELECTRON_RUN_AS_NODE;
   desktop = await electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'),
-    args: [resolve('dist/desktop/main.cjs'), '--background', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows'], env });
+    args: [resolve('dist/desktop/main.cjs'), '--background', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows'], env });
   await desktop.firstWindow(); await until(() => desktop.windows().some(page => page.url() === 'ada://app/index.html'));
   await backgroundDesktop(desktop);
   const page = desktop.windows().find(page => page.url() === 'ada://app/index.html');
