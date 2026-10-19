@@ -15,6 +15,7 @@ export function googleWritePlan(kind: GoogleWriteKind, args: Record<string, unkn
   const creating = args.action === 'create', deleting = args.action === 'delete';
   const container = text(event ? args.calendarId : args.taskListId, event ? 'calendar ID' : 'task list ID', 1000);
   const id = creating ? undefined : text(args.itemId, 'item ID from the last read', 1000);
+  if ([container, id].some(value => value === '.' || value === '..')) throw new Error('Invalid Google item identity. Use the exact ID from a read.');
   const etag = creating ? undefined : text(args.etag, 'ETag from the last read', 1000);
   if (etag && /[\r\n]/.test(etag)) throw new Error('Invalid ETag.');
   if (creating && (args.itemId !== undefined || args.etag !== undefined)) throw new Error('Create does not accept an existing item identity.');

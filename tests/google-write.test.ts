@@ -59,6 +59,9 @@ test('Google writes validate dates, identities and fields before admission, with
     assert.throws(() => googleWritePlan('task', { ...task, dueDate: '2026-10-21T06:00:00Z' }), /without a time/);
     assert.throws(() => googleWritePlan('task', { ...task, dueDate: '2026-02-30' }), /YYYY-MM-DD/);
     assert.throws(() => googleWritePlan('task', { action: 'delete', taskListId: 'list', itemId: 'one' }), /ETag/);
+    for (const field of ['taskListId', 'itemId']) for (const segment of ['.', '..']) {
+      assert.throws(() => googleWritePlan('task', { action: 'update', taskListId: 'list', itemId: 'one', etag: 'old', title: 'Do not rename a list', [field]: segment }), /identity/);
+    }
     assert.throws(() => googleWritePlan('event', { action: 'create', calendarId: 'primary', summary: 'Work', start: '2026-10-21', end: '2026-10-21' }), /end must follow/);
     assert.throws(() => googleWritePlan('event', { action: 'create', calendarId: 'primary', summary: 'Work', start: '2026-10-21', end: '2026-10-22', attendees: [] }), /Invalid.*fields/);
     await assert.rejects(f.calendar.write('task', task, signal(), async () => false), /cancelled before dispatch/);
