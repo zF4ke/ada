@@ -11,6 +11,8 @@ import { Persistence } from '../apps/server/src/persistence.ts';
 import { SemanticIndex } from '../apps/server/src/knowledge/indexer.ts';
 import { defaultConfiguration } from '../apps/server/src/models/service.ts';
 import { segmentText } from '../apps/server/src/knowledge/segments.ts';
+import { KnowledgeSearch } from '../apps/server/src/knowledge/search.ts';
+import * as vectorExtension from 'sqlite-vec';
 
 const embedding = { model: 'openai/text-embedding-3-small', dimensions: 2, generation: 'segments-test', providers: ['fixture'] };
 async function directory() { return mkdtemp(join(tmpdir(), 'Ada indexing ')); }
@@ -27,6 +29,36 @@ function plan(store: ConversationStore) {
   for (const source of pending.sources ?? []) store.indexing.project(embedding.generation, source.revisionId, source.hash, segmentText(source.body));
   return pending.batch ? pending : store.indexing.plan(embedding.generation);
 }
+
+test('semantic retrieval uses indexed projection lookups without changing ranking or deletion coverage', async t => {
+  const dir = await directory(), path = join(dir, 'ada.sqlite'), store = new ConversationStore(path), observer = new Database(path);
+  try {
+    vectorExtension.load(observer);
+    store.saveModelConfiguration({ ...defaultConfiguration(), embedding });
+    const records = [0, 1, 2].map(index => store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(),
+      source: { kind: 'source', origin: 'owner', text: `Independent evidence ${index}.` } }));
+    const job = plan(store).batch!;
+    store.indexing.begin(job.id);
+    const vectors = new Map(records.map((record, index) => [record.revisionId, [[1, 0], [0, 1], [-1, 0]][index]!]));
+    store.indexing.finish(job.id, embedding.generation, job.items.map(item => vectors.get(item.revisionId)!));
+    const statements = t.mock.method(observer, 'prepare');
+    const search = new KnowledgeSearch(observer, store.knowledge);
+    const result = search.query({ text: '', embedding: { generation: embedding.generation, vector: [1, 0] } });
+    assert.deepEqual(result.candidates.map(candidate => candidate.record.recordId), records.map(record => record.recordId));
+    assert.equal(result.coverage.embedded, 3);
+    const sql = statements.mock.calls.map(call => call.arguments[0]).find(sql => sql.includes('AS distance') && sql.includes('FROM eligible e JOIN knowledge_search_record'))!;
+    assert.ok(sql);
+    const parameters = { generation: embedding.generation, query: Buffer.from(new Float32Array([1, 0]).buffer),
+      at: new Date().toISOString(), taskId: null, application: null };
+    const queryPlan = observer.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(parameters) as { detail: string }[];
+    assert.ok(!queryPlan.some(step => /^SCAN s$/.test(step.detail)), 'Semantic ranking must not rescan the search projection for every segment.');
+    assert.deepEqual(observer.prepare(sql).all(parameters), observer.prepare(sql.replace('AS MATERIALIZED', 'AS')).all(parameters));
+    observer.prepare('UPDATE knowledge_record SET deleted_at=? WHERE record_id=?').run(new Date().toISOString(), records[1]!.recordId);
+    const after = search.query({ text: '', embedding: { generation: embedding.generation, vector: [1, 0] } });
+    assert.equal(after.coverage.embedded, 2);
+    assert.deepEqual(after.candidates.map(candidate => candidate.record.recordId), [records[0]!.recordId, records[2]!.recordId]);
+  } finally { observer.close(); store.close(); await cleanup(dir); }
+});
 
 test('segmented indexes retain valid batch results, discard revised sources, and never double-count overlap', async () => {
   const dir = await directory(), path = join(dir, 'ada.sqlite'), store = new ConversationStore(path), observer = new Database(path);

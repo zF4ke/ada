@@ -164,11 +164,12 @@ export class KnowledgeSearch {
         const fused = new Map<string, Ref & { kind: string; score: number }>();
         for (const vector of vectors) {
           const query = vectorBytes(vector, space.dimensions);
-          const sql = space.segmented ? `WITH eligible AS (${eligible}) SELECT e.recordId,e.revisionId,e.kind,min(vec_distance_cosine(v.vector,@query)) AS distance
+          // Reuse eligibility once so SQLite indexes the projection join instead of rescanning it per segment.
+          const sql = space.segmented ? `WITH eligible AS MATERIALIZED (${eligible}) SELECT e.recordId,e.revisionId,e.kind,min(vec_distance_cosine(v.vector,@query)) AS distance
             FROM eligible e JOIN knowledge_search_record s ON s.revision_id=e.revisionId JOIN knowledge_segment v ON v.revision_id=e.revisionId
             JOIN knowledge_segment_projection p ON p.generation=v.generation AND p.revision_id=v.revision_id
             WHERE v.generation=@generation AND p.input_hash=s.input_hash AND v.vector IS NOT NULL GROUP BY e.recordId,e.revisionId ORDER BY distance,e.recordId` :
-            `WITH eligible AS (${eligible}) SELECT e.recordId,e.revisionId,e.kind,vec_distance_cosine(v.vector,@query) AS distance
+            `WITH eligible AS MATERIALIZED (${eligible}) SELECT e.recordId,e.revisionId,e.kind,vec_distance_cosine(v.vector,@query) AS distance
             FROM eligible e JOIN knowledge_search_record s ON s.revision_id=e.revisionId JOIN knowledge_vector v ON v.revision_id=e.revisionId
             WHERE v.generation=@generation AND v.input_hash=s.input_hash ORDER BY distance,e.recordId`;
           const distances = this.statements.prepare(sql).all({ ...filters, query, generation: space.generation }) as (Ref & { kind: string; distance: number })[];
@@ -179,7 +180,7 @@ export class KnowledgeSearch {
         }
         const semantic = [...fused.values()].sort((a, b) => b.score - a.score || a.recordId.localeCompare(b.recordId));
         // A partial source can match, but its unseen tail remains a coverage gap.
-        embedded = space.segmented ? (this.statements.prepare(`WITH eligible AS (${eligible}) SELECT count(*) AS complete FROM (
+        embedded = space.segmented ? (this.statements.prepare(`WITH eligible AS MATERIALIZED (${eligible}) SELECT count(*) AS complete FROM (
           SELECT e.revisionId FROM eligible e JOIN knowledge_search_record s ON s.revision_id=e.revisionId
           JOIN knowledge_segment_projection p ON p.revision_id=e.revisionId AND p.input_hash=s.input_hash
           JOIN knowledge_segment v ON v.revision_id=p.revision_id AND v.generation=p.generation
