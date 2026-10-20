@@ -16,8 +16,24 @@ test('Codex catalog preserves every model and inference setting while removing n
   assert.equal('identity' in result, false);
 });
 
-test('Codex catalog rejects absent routes, malformed model metadata, and unknown tool modes', () => {
-  for (const value of [null, {}, { models: [] }, { models: [model(), model()] }, { models: [{ ...model(), context_window: 0 }] }, { models: [{ ...model(), supported_reasoning_levels: [] }] }, { models: [{ ...model(), input_modalities: null }] }, { models: [{ ...model(), tool_mode: 'future-executor' }] }, { models: [{ ...model(), experimental_supported_tools: [1] }] }]) assert.throws(() => adaCodexCatalog(value), /refresh its model catalog/);
+test('Codex catalog normalizes upstream tool modes without rejecting unrelated models', () => {
+  for (const tool_mode of ['code_mode', 'future-executor', null]) {
+    const original = { models: [model('fixture-sol'), { ...model('fixture-astra'), tool_mode }] };
+    const before = structuredClone(original);
+    const catalog = adaCodexCatalog(original, 'fixture-sol');
+    assert.deepEqual(original, before);
+    assert.equal(catalog.models.length, 2);
+    for (const entry of catalog.models) {
+      assert.equal(entry.tool_mode, 'direct');
+      assert.deepEqual(entry.experimental_supported_tools, []);
+      assert.equal(entry.node_repl_disabled, true);
+      assert.equal(entry.supports_search_tool, false);
+    }
+  }
+});
+
+test('Codex catalog rejects absent routes and malformed model metadata', () => {
+  for (const value of [null, {}, { models: [] }, { models: [model(), model()] }, { models: [{ ...model(), context_window: 0 }] }, { models: [{ ...model(), supported_reasoning_levels: [] }] }, { models: [{ ...model(), input_modalities: null }] }, { models: [{ ...model(), tool_mode: 42 }] }, { models: [{ ...model(), tool_mode: '' }] }, { models: [{ ...model(), experimental_supported_tools: [1] }] }]) assert.throws(() => adaCodexCatalog(value), /refresh its model catalog/);
   assert.throws(() => adaCodexCatalog({ models: [model()] }, 'different-model'), /refresh its model catalog/);
 });
 

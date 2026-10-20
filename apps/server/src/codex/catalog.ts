@@ -22,11 +22,12 @@ export function adaCodexCatalog(value: unknown, requestedModel?: string) {
       || typeof model.default_reasoning_level !== 'string' || !model.default_reasoning_level
       || !Number.isSafeInteger(model.context_window) || Number(model.context_window) <= 0
       || !Array.isArray(model.input_modalities) || !model.input_modalities.length || model.input_modalities.some(mode => typeof mode !== 'string' || !mode)
-      || model.tool_mode !== undefined && !['direct', 'code_mode_only'].includes(String(model.tool_mode))
+      || model.tool_mode != null && (typeof model.tool_mode !== 'string' || !model.tool_mode)
       || model.experimental_supported_tools !== undefined && (!Array.isArray(model.experimental_supported_tools) || model.experimental_supported_tools.some(tool => typeof tool !== 'string'))
       || model.node_repl_disabled !== undefined && typeof model.node_repl_disabled !== 'boolean'
       || model.supports_search_tool !== undefined && typeof model.supports_search_tool !== 'boolean') throw metadataError();
     slugs.add(model.slug);
+    // Upstream mode names can change. Ada replaces them before Codex reads this catalog.
     return { ...structuredClone(model), tool_mode: 'direct', experimental_supported_tools: [], node_repl_disabled: true, supports_search_tool: false };
   });
   if (requestedModel !== undefined && !slugs.has(requestedModel)) throw metadataError();

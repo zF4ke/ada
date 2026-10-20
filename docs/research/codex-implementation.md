@@ -2,6 +2,12 @@
 
 Ada exposes GPT-6-Astra through the supported Codex app-server and the existing subscription sign-in. The model picker enables this route after account discovery. Ada retains task, context and tool-execution ownership.
 
+## Catalog compatibility
+
+Ada copies Codex's cached model metadata into a temporary startup catalog without editing the owner's cache. It forces direct tool mode, disables native Node REPL and search, and clears experimental tools. Upstream tool-mode names are optional strings that Ada replaces, so a new name must not invalidate the catalog or block unrelated models. Malformed field types still fail validation.
+
+On 20 October 2026, the cached Astra entry used `code_mode`. Ada's previous allowlist accepted only `direct` and `code_mode_only`, blocking all nine models. Regression coverage now includes the observed value, future mode names and null metadata while checking the forced Ada tool settings. Read-only discovery through the installed Codex executable listed all nine models after the fix. No model turn ran during this check.
+
 The client launches the installed Codex CLI over stdio, identifies itself as Ada, initializes the protocol, correlates requests, rejects unsolicited unsupported requests, and distinguishes timeout/disconnection from a successful result. It never reads an authentication file or exports an OAuth token. Discovery requires a managed ChatGPT account and preserves the exact `gpt-6-astra` identifier. An API-key account does not trigger an API fallback.
 
 `CodexSession` implements thread start/resume, turn start, observation, steering, interruption, and persisted-thread inspection. Dynamic tools are validated against Ada's supplied schemas and associated with the current thread/turn. Repeated call identities share their result; changed arguments under an existing identity fail. The production proposal adapter uses one temporary Codex thread to return a structured response and proposed Ada actions. It does not execute those actions inside Codex. Ada validates, admits, executes and records them through its own coordinator.
