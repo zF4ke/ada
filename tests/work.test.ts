@@ -22,6 +22,22 @@ const command = (task: Task, kind: 'stop' | 'pause' | 'resume'): TaskCommand => 
 const operation = (resources: Resource[] = []): OperationRequest => ({ id: randomUUID(), effectKey: randomUUID(), adapter: 'fixture', request: { text: 'work' }, resources });
 const outcome = (attemptId: string, released = true) => ({ id: randomUUID(), attemptId, outcome: 'succeeded' as const, result: { verified: true }, released });
 
+test('cleanup release checks include every attempt without loading its retained payload', async () => {
+  const f = await fixture();
+  try {
+    const task = f.work.apply(start('Preserve resources until every attempt releases.'))[0]!, claim = f.work.claim()!;
+    const other = f.work.apply(start('An unrelated task.'))[0]!;
+    assert.equal(f.work.allAttemptsReleased(task.id), true);
+    const attempt = f.work.admit(claim, operation(), randomUUID()).attempt;
+    assert.equal(f.work.allAttemptsReleased(task.id), false);
+    assert.equal(f.work.allAttemptsReleased(other.id), true);
+    f.work.observe(outcome(attempt.id, false));
+    assert.equal(f.work.allAttemptsReleased(task.id), false);
+    f.work.observe(outcome(attempt.id, true));
+    assert.equal(f.work.allAttemptsReleased(task.id), true);
+  } finally { await f.close(); }
+});
+
 test('screen acceptance survives recovery and Stop while its capture owns the original resources', async () => {
   const f = await fixture();
   try {

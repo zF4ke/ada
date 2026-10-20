@@ -974,9 +974,9 @@ export class WorkCoordinator extends EventEmitter {
         const task = await this.persistence.work('task', id);
         const expected = tasks.find(task => task.id === id);
         if (!task || !expected || task.revision !== expected.revision || task.generation) return false;
-        const attempts = await this.persistence.work('attempts', id);
+        const released = await this.persistence.work('allAttemptsReleased', id);
         const current = await this.persistence.work('task', id);
-        return current?.revision === task.revision && !current.generation && !this.closed && !this.suspended && !this.active.has(id) && attempts.every(attempt => attempt.released);
+        return current?.revision === task.revision && !current.generation && !this.closed && !this.suspended && !this.active.has(id) && released;
       });
     })().catch(() => { /* Cleanup failure must not interrupt task scheduling. */ }).finally(() => {
       const held = this.cleanupTasks.size > 0;

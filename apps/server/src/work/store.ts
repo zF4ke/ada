@@ -468,6 +468,10 @@ export class WorkStore {
   attempts(taskId: string): WorkAttempt[] {
     return (this.db.prepare('SELECT a.attempt_id AS id FROM operation_attempt a JOIN operation o USING(operation_id) WHERE o.task_id=? ORDER BY a.admitted_at,a.attempt_number').all(taskId) as { id: string }[]).map(row => this.attempt(row.id)!);
   }
+  allAttemptsReleased(taskId: string) {
+    return !this.db.prepare(`SELECT 1 FROM operation_attempt a JOIN operation o USING(operation_id)
+      WHERE o.task_id=? AND a.released=0 LIMIT 1`).get(taskId);
+  }
   /** Admission needs live process leases, not completed model transcripts. */
   liveTaskEffects(taskId: string): WorkAttempt[] {
     return (this.db.prepare(`SELECT a.attempt_id AS id FROM operation_attempt a JOIN operation o USING(operation_id)

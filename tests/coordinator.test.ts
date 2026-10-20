@@ -138,14 +138,17 @@ test('paged memory inspection discovers omitted interpretations and retains thei
   } finally { await f.close(); }
 });
 
-test('idle maintenance receives completed tasks and authorizes only released completed work', async () => {
+test('idle maintenance receives completed tasks and authorizes only released completed work', async t => {
   const f = await fixture(async request => response(request, [proposal('finish_task', { summary: 'Finished', files: [], evidence: [] })]));
   try {
-    let inspected = false;
+    const requests = t.mock.method(f.persistence, 'work');
+    let inspected = false, loadedHistory = false;
     f.tools.cleanupChanges = async (tasks, authorize) => {
       const completed = tasks.find(task => task.status === 'completed');
       if (completed) {
+        const before = requests.mock.callCount();
         assert.equal(await authorize(completed.id), true);
+        loadedHistory ||= requests.mock.calls.slice(before).some(call => call.arguments[0] === 'attempts');
         assert.equal(await authorize(randomUUID()), false);
         inspected = true;
       }
@@ -153,6 +156,7 @@ test('idle maintenance receives completed tasks and authorizes only released com
     };
     await f.work.command(start('Complete the fixture without external effects.'));
     await until(async () => inspected);
+    assert.equal(loadedHistory, false, 'Cleanup authorization must not load retained prompts and tool results.');
   } finally { await f.close(); }
 });
 
