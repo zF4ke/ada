@@ -31,6 +31,6 @@ export function codexTurnError(code: string | null) {
     responseStreamConnectionFailed: 'Could not start the Codex response. Retry shortly.',
     responseStreamDisconnected: 'The Codex connection ended before the response completed. Retry.',
   };
-  return new ModelError(`codex_${code ?? 'interrupted'}`, messages[code ?? ''] ?? 'Codex could not complete this request. No proposed action was executed.',
+  return new ModelError(code === 'contextWindowExceeded' ? 'input_limit' : `codex_${code ?? 'interrupted'}`, messages[code ?? ''] ?? 'Codex could not complete this request. No proposed action was executed.',
     ['usageLimitExceeded', 'rateLimitExceeded', 'serverOverloaded', 'internalServerError', 'httpConnectionFailed', 'responseStreamConnectionFailed', 'responseStreamDisconnected'].includes(code ?? ''), code === 'usageLimitExceeded' ? 60_000 : undefined);
 }

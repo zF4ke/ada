@@ -11,6 +11,8 @@ import { PluginBrokers, type PluginBrokerScope } from './brokers.ts';
 import { OwnedPluginPeer, type PluginPeer } from './peer.ts';
 import { PluginOwnerActions } from './owner-actions.ts';
 import { WindowsProcess } from '../work/process.ts';
+import { PluginCallError, pluginFailureMessage, pluginAbortCode } from './errors.ts';
+import { requirePluginStateCompatibility } from './state-contract.ts';
 
 export type PluginContribution<T> = { package: PluginRef; binding: PluginBinding; contribution: T; path: string };
 export type PluginRuntimeCatalog = {
@@ -72,7 +74,9 @@ export class PluginRuntime {
   private async installed(binding: PluginBinding, grants: string[], cleanup = false) {
     if (!cleanup && this.suspended) throw new Error('Plugin execution is suspended until the release handoff completes.');
     if (!cleanup && this.options.executionReady && !await this.options.executionReady(binding)) throw new Error('Plugin execution is suspended until the release handoff completes.');
-    await this.options.selections.requireBinding(binding, grants, cleanup); return this.options.packages.inspect(binding.package);
+    await this.options.selections.requireBinding(binding, grants, cleanup); const installed = await this.options.packages.inspect(binding.package);
+    if (!cleanup) await requirePluginStateCompatibility(this.options.directory, basename(this.options.selections.root) === 'desktop-plugins' ? 'desktop-plugins' : 'plugins', installed.manifest);
+    return installed;
   }
   private scope(binding: PluginBinding, manifest: PluginManifest, context: PluginOperationContext | PluginOwnerActionContext, signal: AbortSignal, cleanup = false, action?: PluginAction): PluginBrokerScope {
     return { binding, manifest, signal, authorize: context.authorize, cleanup,
@@ -87,7 +91,7 @@ export class PluginRuntime {
       const peer = this.options.peerFactory?.(installed, this.brokers) ?? new OwnedPluginPeer(this.options.directory, installed.path, this.brokers, new WindowsProcess(join(dirname(workerPath), 'AdaJob.exe')), workerPath, binding.processId, this.options.nodeExecutable);
       session = { reference: installed.reference, binding, peer, activation: Promise.resolve(), taskId: scope.taskId }; this.sessions.set(key, session);
       session.activation = peer.request({ binding, method: 'activate', cleanup: scope.cleanup }, scope, Math.min(this.options.activationMs ?? 15000, timeoutMs ?? 15000)).then(() => undefined);
-      void session.activation.catch(async () => { if (this.sessions.get(key) === session) this.sessions.delete(key); await peer.close(); });
+      void session.activation.catch(() => undefined);
     }
     await session.activation; return session;
   }
@@ -95,7 +99,7 @@ export class PluginRuntime {
     const installed = await this.installed(binding, [], options.cleanup), controller = new AbortController(), signal = AbortSignal.any([controller.signal, context.signal]);
     const running = { binding, controller, ...('attemptId' in context ? { taskId: context.taskId } : {}) }; this.calls.add(running);
     try {
-      if (!await context.authorize() || signal.aborted) throw new Error('Plugin invocation is no longer authorized.');
+      if (!await context.authorize() || signal.aborted) throw new PluginCallError(signal.aborted ? pluginAbortCode(signal) : 'plugin_cancelled', 'Plugin invocation is no longer authorized.');
       const scope = this.scope(binding, installed.manifest, context, signal, options.cleanup, options.action); scope.phase = options.phase ?? (options.method === 'prepare' ? 'prepare' : options.method === 'recover' ? 'recover' : 'execute');
       scope.grants = options.tool?.grants ?? options.action?.grants; scope.effect = options.tool?.effect ?? options.action?.effect;
       const session = await this.session(installed, binding, scope, options.timeout);
@@ -108,7 +112,9 @@ export class PluginRuntime {
     await this.installed(entry.binding, entry.tool.grants); validateSchemaInput(entry.tool.input, args);
     let resources = structuredClone(entry.tool.resources);
     if (entry.tool.prepare) {
-      const value = await this.invoke(entry.binding, entry.tool.prepare, args, context, { method: 'prepare', tool: entry.tool });
+      let value: unknown;
+      try { value = await this.invoke(entry.binding, entry.tool.prepare, args, context, { method: 'prepare', tool: entry.tool }); }
+      catch (error) { const released = await this.stopBinding(entry.binding); throw new PluginCallError(error instanceof PluginCallError ? error.code : 'plugin_failed', pluginFailureMessage(error, value => this.brokers.redact(value)) + (released ? '' : ' Plugin process cleanup is unconfirmed.')); }
       if (!plainObject(value) || !Array.isArray(value.resources) || value.resources.length > 128 || value.resources.some(resource => !plainObject(resource) || typeof resource.key !== 'string' || resource.key.length > 512 || !['read', 'write'].includes(String(resource.mode)))) throw new Error('Plugin returned invalid prepared resources.');
       resources = [...resources, ...value.resources as typeof resources];
     }
@@ -119,13 +125,14 @@ export class PluginRuntime {
     if (!declared || canonical(declared) !== canonical(operation.tool)) throw new Error('Admitted plugin tool descriptor changed.');
     validateSchemaInput(declared.input, operation.arguments); let sent = false, result: PluginExecution;
     try {
-      if (!await context.authorize() || context.signal.aborted) return stopped('Plugin operation cancelled before dispatch.', false, true);
+      if (!await context.authorize()) return stopped('Plugin operation cancelled before dispatch.', false, true);
+      if (context.signal.aborted) return this.failure(new PluginCallError(pluginAbortCode(context.signal), 'Plugin operation stopped before dispatch.'), false, true, context.signal);
       sent = true; const value = await this.invoke(operation.binding, declared.handler, operation.arguments, context, { tool: declared });
       const execution = parseExecution(value); if (declared.output && execution.outcome === 'succeeded') validateSchemaInput(declared.output, execution.value);
       result = { ...execution, value: this.brokers.redact(execution.value) };
-    } catch {
+    } catch (error) {
       const released = await this.stopBinding(operation.binding);
-      result = stopped('Plugin operation interrupted. Inspect the destination before repeating external changes.', sent && declared.effect !== 'read', released);
+      result = this.failure(error, sent && declared.effect !== 'read', released, context.signal);
     }
     if (!await this.brokers.settleImports(context.taskId, context.attemptId)) return { outcome: 'uncertain', released: false, value: { error: 'Plugin import resource cleanup is unconfirmed. Conflicting work remains blocked.', observation: result.value, effectMayHaveOccurred: declared.effect !== 'read' } };
     return result;
@@ -134,28 +141,35 @@ export class PluginRuntime {
     const released = binding.processId ? await (this.options.probeReleased ?? (id => new WindowsProcess(join(dirname(this.options.workerPath ?? join(__dirname, 'plugin-worker.cjs')), 'AdaJob.exe')).probeReleased(id)))(binding.processId) : false;
     if (!released) return { outcome: 'uncertain', released: false, value: { error: 'The admitted plugin process cleanup is unconfirmed. No call was replayed.', effectMayHaveOccurred: tool.effect !== 'read' } };
     for (const [key, item] of this.closing) if (item.session.binding.processId === binding.processId && samePlugin(item.session.reference, binding.package)) this.closing.delete(key);
+    let diagnostic: string | undefined;
     try {
       const installed = await this.installed(binding, tool.grants), declared = installed.manifest.contributes.tools?.find(item => item.id === tool.id);
       if (!declared || canonical(declared) !== canonical(tool)) throw new Error('Admitted recovery descriptor changed.');
-      if (tool.recovery) return parseExecution(await this.invoke(binding, tool.recovery, args, context, { method: 'recover', tool }));
-    } catch { /* Recovery never substitutes a newer installed handler. */ }
-    return { outcome: tool.effect === 'read' ? 'failed' : 'uncertain', released, value: { error: 'Plugin call was interrupted. Its admitted version is unavailable or has no reconciliation handler. No call was replayed.', effectMayHaveOccurred: tool.effect !== 'read' } };
+      if (tool.recovery) { const result = parseExecution(await this.invoke(binding, tool.recovery, args, context, { method: 'recover', tool })); return { ...result, value: this.brokers.redact(result.value) }; }
+    } catch (error) { diagnostic = pluginFailureMessage(error, value => this.brokers.redact(value)); }
+    return { outcome: tool.effect === 'read' ? 'failed' : 'uncertain', released, value: { error: 'Plugin call was interrupted. Its admitted version is unavailable or has no reconciliation handler. No call was replayed.', ...(diagnostic ? { diagnostic } : {}), effectMayHaveOccurred: tool.effect !== 'read' } };
   }
   async action(binding: PluginBinding, id: string, args: Record<string, unknown>, context: PluginOwnerActionContext): Promise<PluginExecution> {
     if (context.owner !== true) throw new Error('Plugin account actions require an explicit owner command.');
     const installed = await this.options.packages.inspect(binding.package), action = installed.manifest.contributes.actions?.find(action => action.id === id);
     if (!action) throw new Error('Plugin account action is unavailable.');
     await this.options.selections.requireBinding(binding, action.grants, action.cleanup); validateSchemaInput(action.input, args);
+    this.brokers.rememberActionSecrets(installed.manifest, args);
     const run = async (): Promise<PluginExecution> => {
       try {
         const value = await this.invoke(binding, action.handler, args, context, { cleanup: action.cleanup, action, timeout: this.options.ownerActionMs ?? 180000 });
         const execution = parseExecution(value); if (action.output && execution.outcome === 'succeeded') validateSchemaInput(action.output, execution.value); return { ...execution, value: this.brokers.redact(execution.value) };
-      } catch {
-        return stopped('Plugin account action interrupted. Inspect connection state before issuing another change.', action.effect !== 'read', await this.stopBinding(binding));
+      } catch (error) {
+        return this.failure(error, action.effect !== 'read', await this.stopBinding(binding), context.signal);
       }
     };
     if (action.effect === 'read') return run();
     return this.ownerActions.execute(binding, id, args, context, run);
+  }
+  private failure(error: unknown, effectMayHaveOccurred: boolean, released: boolean, signal: AbortSignal): PluginExecution {
+    const code = error instanceof PluginCallError ? error.code : signal.aborted ? pluginAbortCode(signal) : 'plugin_failed';
+    return { outcome: effectMayHaveOccurred || !released ? 'uncertain' : code === 'plugin_cancelled' ? 'cancelled' : 'failed', released,
+      value: { code, error: pluginFailureMessage(error, value => this.brokers.redact(value)), ...(effectMayHaveOccurred ? { effectMayHaveOccurred: true, retryGuidance: 'Inspect the destination before issuing another change. This call was not replayed.' } : {}), ...(!released ? { cleanupUnconfirmed: true } : {}) } };
   }
   /** Task hooks are bounded read-only notifications. Returned text remains package guidance, never owner authority. */
   async notify(event: 'task-start' | 'task-stop', context: PluginOperationContext, input: unknown = null): Promise<{ package: PluginRef; hookId: string; guidance?: string; error?: string }[]> {

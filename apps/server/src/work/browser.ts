@@ -119,7 +119,7 @@ export class BrowserTools {
       let visibleCount = 0;
       for (const handle of handles) {
         if (!await handle.isVisible() || !await handle.isEnabled()) { await handle.dispose(); continue; }
-        const type = await handle.getAttribute('type');
+        const type = await handle.evaluate(element => element instanceof HTMLInputElement ? element.type : element.getAttribute('type'));
         if (type === 'password') { await handle.dispose(); continue; }
         if (visibleCount++ < targetOffset || targets.length >= 200) { await handle.dispose(); continue; }
         const id = randomUUID();

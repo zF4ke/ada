@@ -6,6 +6,20 @@ import { parseConsequences } from '../packages/protocol/src/interpretation.ts';
 import { interfaceContract, interfaceContractTool } from '../apps/server/src/conversation/interface-contract.ts';
 import { interpretationTools } from '../apps/server/src/conversation/tools.ts';
 import { CommandError } from '../packages/protocol/src/index.ts';
+import { interactivePolicy } from '../packages/protocol/src/interactive-types.ts';
+
+test('interactive documents enforce the exact UTF-8 boundary for ASCII and Unicode', () => {
+  const ascii = { version: 1, state: Object.fromEntries(Array.from({ length: 10 }, (_, index) => ['value' + index, 'a'.repeat(7800)])), nodes: [{ kind: 'text', text: 'Boundary fixture' }] };
+  let remaining = interactivePolicy.bytes - Buffer.byteLength(JSON.stringify(ascii));
+  for (const key of Object.keys(ascii.state)) { const padding = Math.min(8000 - ascii.state[key]!.length, remaining); ascii.state[key] += 'x'.repeat(padding); remaining -= padding; }
+  assert.equal(remaining, 0); assert.equal(Buffer.byteLength(JSON.stringify(ascii)), interactivePolicy.bytes); assert.ok(parseInteractiveDocument(ascii));
+  ascii.state.value9 += 'x'; assert.throws(() => parseInteractiveDocument(ascii), /UTF-8 limit of 80000 bytes/);
+
+  const unicode = { version: 1, state: { a: '漢'.repeat(7000), b: '漢'.repeat(7000), c: '漢'.repeat(7000), d: '' }, nodes: [{ kind: 'text', text: 'Boundary fixture' }] };
+  remaining = interactivePolicy.bytes - Buffer.byteLength(JSON.stringify(unicode)); unicode.state.d = '漢'.repeat(Math.floor(remaining / 3)) + 'x'.repeat(remaining % 3);
+  assert.equal(Buffer.byteLength(JSON.stringify(unicode)), interactivePolicy.bytes); assert.ok(JSON.stringify(unicode).length < interactivePolicy.bytes); assert.ok(parseInteractiveDocument(unicode));
+  unicode.state.d += '漢'; assert.throws(() => parseInteractiveDocument(unicode), /UTF-8 limit of 80000 bytes/);
+});
 
 test('native calculator contract parses and reacts to input without a model call', () => {
   const document = parseInteractiveDocument(interfaceContract().example);

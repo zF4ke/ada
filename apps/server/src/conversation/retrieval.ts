@@ -50,9 +50,9 @@ export async function readConversationTool(persistence: ConversationReadStore, t
     }
     else if (tool.name === 'inspect_task_experience') value = await persistence.experience('inspect', tool.arguments.taskId as string, tool.arguments.after as number | undefined);
     else if (tool.name === 'inspect_knowledge_evidence') value = await persistence.experience('evidence', tool.arguments.recordId as string);
-    else if (tool.name === 'inspect_knowledge') value = tool.arguments.connectionsAfter !== undefined
+    else if (tool.name === 'inspect_knowledge') value = (tool.arguments.connectionsAfter !== undefined
       ? await persistence.knowledge('connections', tool.arguments.recordId as string, tool.arguments.revisionId as string | undefined, tool.arguments.connectionsAfter as number, tool.arguments.connectionLimit as number | undefined)
-      : await persistence.knowledge('inspectPassage', tool.arguments.recordId as string, tool.arguments.revisionId as string | undefined, tool.arguments.start as number | undefined, tool.arguments.end as number | undefined) ?? { unavailable: true };
+      : await persistence.knowledge('inspectPassage', tool.arguments.recordId as string, tool.arguments.revisionId as string | undefined, tool.arguments.start as number | undefined, tool.arguments.end as number | undefined)) ?? { unavailable: true };
     else throw new Error('The interpreter proposed an unavailable tool.');
     return { value, rejected: false };
   } catch (error) {

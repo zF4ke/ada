@@ -9,7 +9,8 @@ import { EngineState } from '../apps/server/src/self-change/engine-state.ts';
 import { EngineHandoffWorker, coordinatorPresent, engineDelay, type EngineReady } from '../apps/server/src/self-change/engine-handoff.ts';
 import { startServer } from '../apps/server/src/http.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
-import { RuntimeReleases } from '../apps/server/src/self-change/releases.ts';
+import { RuntimeReleases, type RuntimeMetadata } from '../apps/server/src/self-change/releases.ts';
+import { PluginSelections } from '../packages/plugins/src/state.ts';
 
 for (const fail of [false, true]) test(`standalone engine handoff ${fail ? 'recovers a failed startup once' : 'resumes the actual server'} without overlapping coordinators`, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada engine handoff ')), state = new EngineState(directory), id = randomUUID();
@@ -34,12 +35,15 @@ for (const fail of [false, true]) test(`standalone engine handoff ${fail ? 'reco
       const moduleId = randomUUID(), folder = join(directory, 'runtime-releases', moduleId); await mkdir(folder, { recursive: true });
       const code = `exports.startServer=async(...args)=>{await require('node:fs/promises').writeFile(require('node:path').join(args[0],'restored-module.txt'),'previous active code');return require(${JSON.stringify(resolve('dist/server/runtime-entry.cjs'))}).startServer(...args);};`;
       await writeFile(join(folder, 'runtime-entry.cjs'), code);
-      const manifest = { version: 1, id: moduleId, proposalId: randomUUID(), evaluationId: randomUUID(), createdAt: new Date().toISOString(), sourceHash: 'a'.repeat(64),
-        metadata: { protocol: 1, schema: 14, build: { version: 'fixture', commit: null, sourceHash: 'a'.repeat(64), node: process.version } },
+      const metadata = JSON.parse(await readFile(resolve('dist/server/runtime.json'), 'utf8')) as RuntimeMetadata;
+      const manifest = { version: 1, id: moduleId, proposalId: randomUUID(), evaluationId: randomUUID(), createdAt: new Date().toISOString(), sourceHash: metadata.build.sourceHash,
+        metadata, ...(metadata.composition ? { composition: metadata.composition } : {}),
         files: [{ path: 'runtime-entry.cjs', hash: createHash('sha256').update(code).digest('hex'), bytes: Buffer.byteLength(code) }] };
       await writeFile(join(folder, 'release.json'), JSON.stringify(manifest));
       module = { id: moduleId, hash: createHash('sha256').update(JSON.stringify(manifest)).digest('hex') };
       await new RuntimeReleases(directory).select(module, null, checkpoint.id);
+      const plugins = new PluginSelections(directory, metadata.build.sourceHash), selectedPlugins = await plugins.read();
+      await plugins.rebindRelease(selectedPlugins.active.generation, { releaseDigest: module.hash, buildCompositionDigest: metadata.composition?.digest ?? null });
     }
     await state.prepare({ version: 1, checkpointId: checkpoint.id, installed, module, phase: 'prepared', ...(!fail ? { desktopPid: process.pid, managerPid: process.pid } : {}),
       request: { id, taskId: null, target: null, expected: null, mode: 'restore', reason: 'Isolated executable handoff fixture.', createdAt: new Date().toISOString() } });

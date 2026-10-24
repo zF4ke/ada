@@ -5,10 +5,49 @@ import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { Persistence } from '../apps/server/src/persistence.ts';
-import { Devices } from '../apps/server/src/devices/service.ts';
+import { Devices, decodeInvitation } from '../apps/server/src/devices/service.ts';
+import { tailscaleAddress } from '../apps/server/src/devices/tailscale.ts';
 import { KnowledgeAssets } from '../apps/server/src/knowledge/assets.ts';
 import { startServer } from '../apps/server/src/http.ts';
 import { databaseUsage } from '../apps/server/src/devices/storage.ts';
+
+test('device invitations reject IP spellings that URL parsing can redirect outside Tailscale', () => {
+  const invitation = (host: string) => `ada1:${Buffer.from(JSON.stringify({ protocol: 1,
+    device: { id: randomUUID(), name: 'Fixture peer', host, port: 43127, role: 'server', version: 'fixture' },
+    token: 'a'.repeat(64), expires: Date.now() + 60000,
+  })).toString('base64url')}`;
+  assert.equal(new URL('http://100.064.0.1').hostname, '100.52.0.1');
+  for (const host of ['100.064.0.1', '100.64.0.01', '100.0x40.0.1', '100.64.0.', ' 100.64.0.1']) {
+    assert.equal(tailscaleAddress(host), false, host);
+    assert.throws(() => decodeInvitation(invitation(host)), /invalid or expired/);
+  }
+  for (const host of ['100.64.0.1', '100.127.255.254']) {
+    assert.equal(tailscaleAddress(host), true);
+    assert.equal(decodeInvitation(invitation(host)).device.host, host);
+  }
+});
+
+test('a pairing reply cannot replace the invited network endpoint', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada pairing reply ')), peerId = randomUUID();
+  const persistence = { transfer: async (method: string) => method === 'conflicts' ? [] : { records: 0, revisions: 0, assets: 0, assetBytes: 0, sequence: 0 } };
+  const devices = new Devices(directory, persistence as never, async () => ({ added: 0, conflicts: 0 }), async () => {}, () => true,
+    { allowLoopback: true, port: 0, discover: async () => ({ name: 'Fixture host', host: '127.0.0.1', devices: [] }) });
+  const transport = globalThis.fetch;
+  try {
+    await devices.initialize();
+    const device = { id: peerId, name: 'Fixture peer', host: '127.0.0.1', port: 43127, role: 'server', version: 'fixture' };
+    const code = `ada1:${Buffer.from(JSON.stringify({ protocol: 1, device, token: 'a'.repeat(64), expires: Date.now() + 60000 })).toString('base64url')}`;
+    globalThis.fetch = async () => Response.json({ device: { ...device, host: '127.0.0.2' }, token: 'b'.repeat(64) });
+    await assert.rejects(devices.command({ action: 'pair', code }), /invalid identity/);
+    assert.equal((await devices.state()).peers.length, 0);
+  } finally {
+    globalThis.fetch = transport;
+    await devices.close();
+    assert.equal(dirname(resolve(directory)), resolve(tmpdir()));
+    assert.ok(directory.includes('Ada pairing reply '));
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
 
 test('database usage distinguishes an unavailable file from absent optional journals', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada database size ')), path = join(directory, 'size.sqlite');

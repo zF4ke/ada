@@ -359,6 +359,16 @@ test('the next real coordinator cleans an interrupted toolkit cache under its OS
       if (!connection) await new Promise(resolve => setTimeout(resolve, 25));
     }
     assert.equal(connection.pid, server.pid);
+    while (true) {
+      assert.equal(server.exitCode, null, 'The fresh coordinator must survive runtime initialization.');
+      const response: Response = await fetch(`http://127.0.0.1:${connection.port}/v1/health`, { headers: { Authorization: `Bearer ${connection.token}` } });
+      assert.equal(response.status, 200, await response.clone().text());
+      const health = await response.json() as { maintenance: boolean; runtimeFailed: boolean };
+      assert.equal(health.runtimeFailed, false, 'The fresh coordinator must resume its runtime successfully.');
+      if (!health.maintenance) break;
+      assert.ok(Date.now() < deadline, 'The coordinator must finish runtime initialization before accepting erasure.');
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
     await assert.rejects(readFile(join(seed.copied, 'counter.mjs')), { code: 'ENOENT' });
     const db = new Database(join(data, 'ada.sqlite'), { readonly: true });
     try {
@@ -367,7 +377,7 @@ test('the next real coordinator cleans an interrupted toolkit cache under its OS
     } finally { db.close(); }
     const request = async (path: string, body: unknown) => {
       const response = await fetch(`http://127.0.0.1:${connection.port}${path}`, { method: 'POST', headers: { Authorization: `Bearer ${connection.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      assert.equal(response.status, 200); return response.json();
+      assert.equal(response.status, 200, `${path}: ${await response.clone().text()}`); return response.json();
     };
     const plan = await request('/v1/knowledge/deletion/plan', { roots: [seed.recordId] }) as { roots: string[]; fingerprint: string };
     const result = await request('/v1/knowledge/deletion/erase', { id: randomUUID(), roots: plan.roots, fingerprint: plan.fingerprint }) as { complete: boolean };

@@ -2,6 +2,8 @@
 
 Open **Settings > Plugins** to install, inspect, enable or remove Ada packages. A package can add tools, account connections, views, colors or changes to Ada's own source. Google Calendar and Tasks and Discord are included plugins.
 
+On a server-only installation, open **Ada Server** and choose **Plugins** or **Connections** in its navigation.
+
 ## Choose where it runs
 
 The **Server** tab manages packages on the server your client is connected to. Its account connections and tools run there. **This PC** manages local desktop packages and appearance. Local themes and views work without a local server. A client-only installation does not install or update a remote server.
@@ -24,6 +26,8 @@ Enable a package with its switch. Review the requested managed access when Ada o
 
 Enabled account integrations appear in **Settings > Connections**. Configure and connect them there. Plugin installation does not grant additional Google permissions or authorize an external action. Ada discovers tool descriptions first and loads the relevant package guidance when a task needs those tools.
 
+If other enabled packages depend on one you disable or uninstall, Ada lists them and offers one combined change. Uninstalling a source patch finishes when its checked release is applied. Cancelling preparation keeps the package installed; restoring the previous release restores its library visibility too.
+
 Plugin views can appear in Connections or Apps. Data-driven forms and isolated HTML views can load without rebuilding the client. Compiled views use the exact package version included in that client. A version mismatch requires a build rather than loading unverified replacement code into the renderer.
 
 For appearance, choose **This PC > Themes**, open a package and choose **Apply theme**. **Use Ada default** restores the normal palette. Palette themes update the local windows together, including the navigation rail. A disabled or unavailable theme falls back to Ada's appearance and retains your choice for reconnection. Changes to layout, typography or other application behavior can use compiled contributions or source patches.
@@ -37,6 +41,8 @@ If an installer needs to combine your changes with its newer source, choose **Re
 Choose **Review prepared update** only after preparation succeeds. That opens Setup for the exact checked package. Applying it restarts the affected local components. If source patches conflict, the retained base, current and proposed inputs stay available. **Repair with Ada** opens a separate model-assisted workspace for those decisions and may incur provider costs.
 
 You can instead choose **Use this installer's version**. Setup deactivates incompatible local changes and retains the previous source and release for recovery. Your notes, tasks and settings remain. A failed switch restores the previous application and plugin selections together without restoring an old database over newer facts.
+
+Plugins can declare the saved-state schemas they understand. An update or rollback that cannot read the retained state is refused before the code switch. Ada preserves that state and explains which package and slot need a compatible version. It never silently resets newer state to make older code start.
 
 Knowledge sync does not install executable plugins on another PC. A complete home transfer includes retained plugin inputs and state, with credentials that need reconnection on the replacement PC. See [Move a server](moving-server.md).
 

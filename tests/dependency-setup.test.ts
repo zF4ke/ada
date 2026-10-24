@@ -39,14 +39,17 @@ test('dependency setup skips only the locked encrypted SQLite implicit rebuild a
 test('dependency reuse identity changes with lockfile and workspace installation inputs', async () => {
   const root = await fixture();
   try {
-    for (const path of ['package-lock.json', 'package.json', 'apps/desktop/package.json', 'apps/server/package.json', 'packages/protocol/package.json', 'packages/security/package.json']) await file(root, path, '{}');
+    for (const path of ['package-lock.json', 'package.json', 'apps/desktop/package.json', 'apps/server/package.json', 'packages/protocol/package.json', 'packages/security/package.json', 'packages/plugins/package.json']) await file(root, path, '{}');
     const { dependencyIdentity } = await setup(), initial = await dependencyIdentity(root);
     await file(root, 'package-lock.json', '{"version":2}');
     const changedLock = await dependencyIdentity(root); assert.notEqual(changedLock.sourceHash, initial.sourceHash);
     await file(root, 'apps/server/package.json', '{"postinstall":"node setup.js"}');
     const changedServer = await dependencyIdentity(root); assert.notEqual(changedServer.sourceHash, changedLock.sourceHash);
     await file(root, 'packages/security/package.json', '{"dependencies":{"fixture-dependency":"1.0.0"}}');
-    assert.notEqual((await dependencyIdentity(root)).sourceHash, changedServer.sourceHash, 'Changing the security workspace must invalidate dependency reuse.');
+    const changedSecurity = await dependencyIdentity(root);
+    assert.notEqual(changedSecurity.sourceHash, changedServer.sourceHash, 'Changing the security workspace must invalidate dependency reuse.');
+    await file(root, 'packages/plugins/package.json', '{"dependencies":{"fixture-plugin-dependency":"1.0.0"}}');
+    assert.notEqual((await dependencyIdentity(root)).sourceHash, changedSecurity.sourceHash, 'Changing the plugins workspace must invalidate dependency reuse.');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

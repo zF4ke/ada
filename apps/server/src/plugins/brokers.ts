@@ -1,8 +1,7 @@
-import { basename, join, resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import type { PluginBinding, PluginBrokerRequest, PluginManifest } from '../../../../packages/protocol/src/plugins.ts';
-import { withFileLock } from '../../../../packages/plugins/src/files.ts';
-import { readPluginData, writePluginData } from './protected-state.ts';
-import { canonical, digest, localId, plainObject } from '../../../../packages/plugins/src/identity.ts';
+import { localId, plainObject } from '../../../../packages/plugins/src/identity.ts';
+import { accessPluginState } from './state-contract.ts';
 import type { PluginSelections } from '../../../../packages/plugins/src/state.ts';
 import { PluginCredentials } from './credentials.ts';
 
@@ -21,7 +20,7 @@ export class PluginBrokers {
     if (plainObject(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, this.redact(item)])); return value;
   }
   private remember(value: unknown) {
-    if (typeof value === 'string' && value.length >= 8) this.secrets.add(value);
+    if (typeof value === 'string' && value.length > 0) this.secrets.add(value);
     else if (Array.isArray(value)) value.forEach(item => this.remember(item));
     else if (plainObject(value)) Object.values(value).forEach(item => this.remember(item));
   }
@@ -30,6 +29,7 @@ export class PluginBrokers {
     if (!fields) { this.remember(value); return; }
     for (const field of fields) { let item = value; for (const part of field.split('.')) item = plainObject(item) ? item[part] : undefined; this.remember(item); }
   }
+  rememberActionSecrets(manifest: PluginManifest, input: unknown) { for (const declaration of manifest.credentials ?? []) this.rememberCredential(manifest, declaration.slot, input); }
   async settleImports(taskId: string, attemptId: string) { try { return await this.imports?.settle?.({ taskId, attemptId }) ?? true; } catch { return false; } }
   async call(method: PluginBrokerRequest['method'], input: unknown, scope: PluginBrokerScope): Promise<unknown> {
     scope.signal.throwIfAborted();
@@ -55,14 +55,10 @@ export class PluginBrokers {
       if (method === 'credential.write') { if (expected === undefined) throw new Error('Saving credentials requires an expected revision.'); this.rememberCredential(scope.manifest, input.slot, input.value); return this.credentials.write(scope.manifest, input.slot, input.value, expected as number, async () => { scope.signal.throwIfAborted(); if (!await scope.authorize()) throw new Error('Credential write authority was revoked.'); await this.selections.requireBinding(scope.binding, ['credential.write']); }); }
     }
     if (method.startsWith('state.')) {
-      if (!localId(input.slot)) throw new Error('Invalid plugin state slot.'); const path = join(this.stateRoot, digest(scope.manifest.id), input.slot + '.json');
-      return withFileLock(path + '.lock', async () => {
-        const prior = await readPluginData<{ revision: number; value: unknown }>(path) ?? { revision: 0, value: null };
-        if (method === 'state.read') return prior;
-        if (!Number.isSafeInteger(input.expectedRevision) || prior.revision !== input.expectedRevision || scope.expectedStateRevision !== undefined && prior.revision !== scope.expectedStateRevision) throw new Error('Plugin state changed. Refresh before saving.');
-        if (Buffer.byteLength(canonical(input.value)) > 1_000_000) throw new Error('Plugin state exceeds its byte limit.');
-        scope.signal.throwIfAborted(); await this.selections.requireBinding(scope.binding, []);
-        const next = { revision: prior.revision + 1, value: input.value }; await writePluginData(path, next); return next;
+      if (!localId(input.slot)) throw new Error('Invalid plugin state slot.');
+      return accessPluginState(this.stateRoot, scope.manifest, input.slot, method === 'state.read' ? undefined : {
+        expectedRevision: input.expectedRevision, value: input.value, expectedStateRevision: scope.expectedStateRevision,
+        authorize: async () => { scope.signal.throwIfAborted(); if (!await scope.authorize()) throw new Error('Plugin state write authority was revoked.'); await this.selections.requireBinding(scope.binding, ['state.write']); },
       }, scope.signal);
     }
     if (method === 'import.retain') {

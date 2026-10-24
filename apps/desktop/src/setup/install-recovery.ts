@@ -10,6 +10,7 @@ import { WindowsProcess, processEnvironment } from '../../../server/src/work/pro
 import { readConnection } from '../connection.ts';
 import { readStoredFile } from '../../../../packages/security/src/files.ts';
 import { serverShutdownPolicy } from '../../../../packages/protocol/src/shutdown.ts';
+import type { Connection } from '../../../../packages/protocol/src/index.ts';
 
 export type InstallPhase = 'prepared' | 'quiescing' | 'quiesced' | 'swapping' | 'swapped' | 'metadata' | 'confirming' | 'confirmed' | 'rolling-back' | 'restored' | 'blocked';
 type Snapshot = { path: string; before: string | null; allowed: (string | null)[] };
@@ -228,7 +229,7 @@ export async function verifyInstalledAda(data: string, journal: InstallJournal) 
     await atomicJson(join(folder(data, journal.id), 'server-ready.json'), { nonce: journal.nonce, runtime: resolve(runtime), schema: result.schema, nativeStorage: true, confirmedAt: new Date().toISOString() });
   }
   const probe = join(folder(data, journal.id), 'desktop-probe'); await mkdir(probe, { recursive: true });
-  await atomicJson(join(probe, 'installation.json'), { version: 1, components: { client: journal.components.client, server: false }, startup: { clientAtLogin: false, serverAtLogin: false } });
+  await atomicJson(join(probe, 'installation.json'), { version: 1, components: { client: journal.components.client, server: !journal.components.client && journal.components.server }, serverPaused: true, startup: { clientAtLogin: false, serverAtLogin: false } });
   await ownedInstallProcess(data, journal, journal.target, join(journal.target, 'Ada.exe'), ['--background', '--ada-install-confirm'], { desktop: true,
     environment: { ...processEnvironment(probe), ADA_INSTALL_CONFIRM_DATA: resolve(data), ADA_INSTALL_CONFIRM_ID: journal.id, ADA_INSTALL_CONFIRM_NONCE: journal.nonce } });
   const receipt = await optionalJson<{ nonce: string; executable: string }>(join(folder(data, journal.id), 'desktop-ready.json'));
@@ -239,17 +240,28 @@ export async function confirmInstallDesktop(data: string, id: string, nonce: str
   if (journal.phase !== 'confirming' || journal.nonce !== nonce || resolve(executable) !== resolve(journal.target, 'Ada.exe')) throw new Error('Unexpected installer startup confirmation.');
   await atomicJson(join(folder(data, id), 'desktop-ready.json'), { nonce, executable: resolve(executable), confirmedAt: new Date().toISOString() });
 }
+class InstallStartupFailure extends Error {}
+async function requireReadyServer(connection: Connection) {
+  const response = await fetch(`http://127.0.0.1:${connection.port}/v1/health`, { headers: { Authorization: `Bearer ${connection.token}` }, signal: AbortSignal.timeout(1500) });
+  if (!response.ok) throw new Error('The local server has not confirmed readiness.');
+  const health = await response.json() as { instanceId?: string; maintenance?: boolean; runtimeFailed?: boolean };
+  if (health.instanceId !== connection.instanceId) throw new Error('The local server changed during startup.');
+  if (health.runtimeFailed) throw new InstallStartupFailure('The installed server reported a runtime failure.');
+  if (health.maintenance) throw new Error('The local server is still starting or under maintenance.');
+}
 export async function restartInstalledServer(data: string, journal: InstallJournal) {
   if (!journal.wasRunning || !journal.components.server || journal.installation.serverPaused) return;
-  try { await readConnection(data); journal.restartReady = true; await saveInstallJournal(data, journal); return; } catch { /* The previous local coordinator may already be closed. */ }
   journal.restartAttempted = true; await saveInstallJournal(data, journal);
+  const existing = await readConnection(data).catch(() => undefined);
+  if (existing) { await requireReadyServer(existing); journal.restartReady = true; await saveInstallJournal(data, journal); return; }
   const child = spawn(join(journal.target, 'resources/server/node.exe'), [join(journal.target, 'resources/server/main.cjs'), resolve(data)], { detached: true, stdio: 'ignore', windowsHide: true,
     env: { ...processEnvironment(data), ADA_INSTALL_START_ID: journal.id, ADA_INSTALL_START_NONCE: journal.nonce } });
   await new Promise<void>((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); }); child.unref();
   const until = Date.now() + 180_000;
   while (Date.now() < until) {
-    if (child.exitCode !== null) throw new Error('The installed server exited before confirming startup.');
-    try { await readConnection(data); journal.restartReady = true; await saveInstallJournal(data, journal); return; } catch { await pause(100); }
+    if (child.exitCode !== null && child.exitCode !== 0) throw new Error('The installed server exited before confirming startup.');
+    try { await requireReadyServer(await readConnection(data)); journal.restartReady = true; await saveInstallJournal(data, journal); return; }
+    catch (error) { if (error instanceof InstallStartupFailure) throw error; await pause(100); }
   }
   throw new Error('The installed server did not confirm authenticated readiness.');
 }

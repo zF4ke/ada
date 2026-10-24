@@ -2,8 +2,7 @@ import { copyFile, lstat, readdir, mkdir, readFile, rename, rm, writeFile } from
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { verifiedSource } from '../../../server/src/self-change/source-inspection.ts';
-import { readStoredFile } from '../../../../packages/security/src/files.ts';
-import type { Connection, InputCommand } from '../../../../packages/protocol/src/index.ts';
+import type { InputCommand } from '../../../../packages/protocol/src/index.ts';
 import { requirePreservedSource, type SourceUpdateReview } from './source-preservation.ts';
 import mergeInstructions from '../../../../resources/prompts/update-merge.md';
 import type { ReportMergeProgress, MergePreparationProgress } from './merge-progress.ts';
@@ -24,7 +23,6 @@ async function copySource(source: string, target: string, report: (completed: nu
   report(0, total);
   for (const file of files) { await copyFile(join(source, file.path), join(target, file.path)); completed += file.bytes; report(completed, total); }
 }
-
 /** Retain the incoming source before the temporary installer disappears. Never edit a live checkout. */
 export async function prepareMerge(source: string, data: string, reviewed: SourceUpdateReview, report: ReportMergeProgress = () => {}) {
   report({ stage: 'review', label: 'Checking your adopted source' });
@@ -67,20 +65,4 @@ export async function prepareMerge(source: string, data: string, reviewed: Sourc
     }
     return { path: destination, command };
   } finally { await rm(temporary, { recursive: true, force: true }); }
-}
-
-export async function sendMergeRequest(data: string, command: InputCommand, request: typeof fetch = fetch) {
-  let connection: Connection;
-  try { connection = JSON.parse((await readStoredFile(join(data, 'connection.json'))).toString('utf8')) as Connection; }
-  catch { throw new Error('Start Ada Server on this PC, then try Merge with Ada again. The incoming source was retained.'); }
-  if (connection.version !== 1 || !Number.isInteger(connection.port) || connection.port < 1 || connection.port > 65535 || !/^[a-f0-9]{64}$/.test(connection.token) || connection.host) throw new Error('The local Ada Server connection is invalid.');
-  try {
-    const health = await request(`http://127.0.0.1:${connection.port}/v1/health`, { headers: { Authorization: `Bearer ${connection.token}` }, signal: AbortSignal.timeout(10000) });
-    if (!health.ok || (await health.json() as { instanceId?: string }).instanceId !== connection.instanceId) throw new Error('A different local server answered.');
-    const response = await request(`http://127.0.0.1:${connection.port}/v1/input`, { method: 'POST', headers: { Authorization: `Bearer ${connection.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(command), signal: AbortSignal.timeout(10000) });
-    if (!response.ok) throw new Error('Merge request was not accepted.');
-    const receipt = await response.json() as { commandId?: string };
-    if (receipt.commandId !== command.commandId) throw new Error('Merge request receipt did not match.');
-    return { commandId: command.commandId };
-  } catch { throw new Error('Ada Server did not confirm the merge request. Check its status and retry. Retrying uses the same request identity.'); }
 }

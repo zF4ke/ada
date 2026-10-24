@@ -223,6 +223,20 @@ test('Codex input-length rejection requests rebuilt context without leaking prov
   } finally { await f.close(); }
 });
 
+for (const sessionId of [undefined, 'native-context-limit']) test(`Codex native context-window errors request context recovery with ${sessionId ? 'live' : 'one-shot'} inference`, async () => {
+  const f = await fixture(ready + `if(m.method==='turn/start') {
+    send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}}); reply(m,{turn:{id:'turn'}});
+    send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'failed',error:{codexErrorInfo:'contextWindowExceeded',message:'PRIVATE_PROVIDER_DETAIL'}}}});
+  }`);
+  try {
+    await f.client.initialize();
+    const adapter = new CodexProposals(f.directory, async () => f.client);
+    await assert.rejects(async () => {
+      for await (const _event of adapter.chat({ sessionId, messages: [{ role: 'user', content: 'Fixture' }] }, new AbortController().signal)) {}
+    }, (error: unknown) => error instanceof ModelError && error.code === 'input_limit' && !error.retryable && !error.message.includes('PRIVATE_PROVIDER_DETAIL'));
+  } finally { await f.close(); }
+});
+
 test('Codex accepts a corrected proposal after rejecting invalid arguments in the same turn', async () => {
   const f = await fixture(ready + `
 if(m.method==='turn/start') {

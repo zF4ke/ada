@@ -14,8 +14,8 @@ import { backgroundDesktop } from './background-desktop.mjs';
 await requireDesktopEntry();
 const directory = await mkdtemp(join(tmpdir(), 'Ada plugins UI ')), fixture = productPreviewFixture();
 const instanceId = randomUUID(), token = randomBytes(32).toString('hex');
-let counter = { revision: 0, count: 0 };
-const plugins = await pluginPreviewFixture({ instanceId, action: async (command, states) => {
+let counter = { revision: 0, count: 0 }, stoppedJob, releaseStop;
+const plugins = await pluginPreviewFixture({ instanceId, acceptInstall: true, cancelJob: async job => { if (job.id === stoppedJob) await new Promise(resolve => { releaseStop = resolve; }); }, action: async (command, states) => {
   if (command.binding.package.id !== 'example.counter') return states[command.binding.package.id];
   if (command.action === 'increment') {
     assert.equal(command.expectedStateRevision, counter.revision); assert.equal(command.arguments.expectedRevision, counter.revision);
@@ -24,6 +24,11 @@ const plugins = await pluginPreviewFixture({ instanceId, action: async (command,
   return counter;
 } });
 const example = await plugins.include(resolve('artifacts/plugin-examples/counter'));
+for (const [id, name, dependency] of [['example.counter-helper', 'Counter helper', 'example.counter'], ['example.counter-dashboard', 'Counter dashboard', 'example.counter-helper']]) {
+  const folder = join(directory, 'synthetic-plugins', id); await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'ada-plugin.json'), JSON.stringify({ ...example.manifest, id, name, description: 'Synthetic dependent plugin.', entries: {}, grants: [], state: [], dependencies: { [dependency]: '*' }, files: [], contributes: {} }));
+  await plugins.include(folder);
+}
 const server = createServer(async (req, res) => {
   try {
     if (req.headers.authorization !== `Bearer ${token}`) { res.writeHead(401).end(); return; }
@@ -101,8 +106,36 @@ try {
   assert.equal(await transfer.getAttribute('value'), '2048'); assert.equal(await transfer.getAttribute('max'), '8192');
   await page.screenshot({ path: join(evidence, 'progress.png'), animations: 'disabled' });
   plugins.library.jobs[0].status = 'interrupted'; plugins.library.jobs[0].error = 'The previous package worker stopped. No external action was retried.';
+  await library.getByText('The previous package worker stopped. No external action was retried.', { exact: true }).waitFor();
+  assert.equal(await library.locator('.plugin-job progress').count(), 0, 'Interrupted jobs do not look as though they are still progressing');
   await library.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await until(() => plugins.library.jobs.length === 0);
+  for (const ref of ['', 'release/demo']) {
+    await library.getByRole('button', { name: 'Install', exact: true }).click();
+    const install = page.getByRole('dialog', { name: 'Install a plugin', exact: true });
+    await install.getByRole('tab', { name: 'Git', exact: true }).click();
+    await install.getByRole('textbox', { name: 'Repository URL', exact: true }).fill('https://example.invalid/ada-plugin.git');
+    if (ref) await install.getByRole('textbox', { name: 'Branch, tag or commit', exact: true }).fill(ref);
+    await install.getByRole('button', { name: 'Install from Git', exact: true }).click(); await install.waitFor({ state: 'detached' });
+    const request = plugins.requests.filter(command => command.kind === 'install').at(-1); assert.equal(request.source.ref, ref || 'HEAD'); assert.equal(request.source.commit, undefined);
+  }
+  stoppedJob = randomUUID(); const unrelatedJob = randomUUID();
+  for (const [id, detail] of [[stoppedJob, 'Cancel this transfer'], [unrelatedJob, 'Keep the other transfer']]) plugins.library.jobs.push({ id, kind: 'install', status: 'running', acceptedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), progress: { id, phase: 'acquiring', detail, at: new Date().toISOString() } });
+  const cancelling = library.locator('.plugin-job').filter({ hasText: 'Cancel this transfer' });
+  await cancelling.getByRole('button', { name: 'Stop operation', exact: true }).click();
+  await until(() => Boolean(releaseStop)); await cancelling.getByRole('button', { name: 'Stopping…', exact: true }).waitFor();
+  assert.equal(plugins.library.jobs.find(job => job.id === unrelatedJob).status, 'running');
+  releaseStop(); releaseStop = undefined;
+  await until(() => plugins.library.jobs.find(job => job.id === stoppedJob).status === 'cancelled');
+  plugins.library.jobs = plugins.library.jobs.filter(job => job.id !== unrelatedJob);
+  const counterRow = library.locator('.plugin-row').filter({ has: page.getByRole('button', { name: 'Counter example', exact: true }) });
+  await counterRow.getByRole('switch', { name: 'Enable Counter example', exact: true }).click();
+  const dependencyReview = page.getByRole('dialog', { name: 'Disable Counter example?', exact: true });
+  await dependencyReview.getByText('Counter dashboard', { exact: true }).waitFor(); await dependencyReview.getByText('Counter helper', { exact: true }).waitFor();
+  assert.ok(plugins.library.state.active.packages.find(item => item.package.id === 'example.counter').enabled, 'Opening the review does not change selected packages.');
+  await dependencyReview.getByRole('button', { name: 'Disable 3 plugins', exact: true }).click(); await dependencyReview.waitFor({ state: 'detached' });
+  await until(() => plugins.library.state.active.packages.filter(item => item.package.id.startsWith('example.counter')).every(item => !item.enabled));
+  await page.screenshot({ path: join(evidence, 'dependencies-disabled.png'), animations: 'disabled' });
   await library.getByRole('tab', { name: 'This PC', exact: true }).click();
   await library.getByRole('button', { name: 'Orchid', exact: true }).waitFor();
   await library.getByRole('button', { name: 'Orchid', exact: true }).click();
@@ -126,6 +159,7 @@ try {
   await writeFile(join(evidence, 'results.json'), JSON.stringify({ typography, commands: plugins.requests.filter(item => item.kind !== 'library'), errors }, null, 2));
   console.log('Native plugin library, real compiled connections, access, disable/re-enable, progress, job dismissal and cross-window themes passed.');
 } finally {
+  releaseStop?.();
   await desktop?.close(); for (const client of fixture.clients) client.end(); await new Promise(done => server.close(done));
   await rm(directory, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 });
 }

@@ -48,6 +48,7 @@ Changing any package byte changes its identity. Publish a new semantic version w
 | `dependencies` | Required enabled package IDs and version ranges |
 | `conflicts`, `after` | Conflicting IDs and optional preceding package IDs |
 | `grants` | Broker capabilities the package can request |
+| `state` | Per-slot schema identities, JSON schemas and explicit compatible saved identities |
 | `files` | Every package file except the manifest |
 | `contributes` | Declared contributions, described below |
 
@@ -118,8 +119,8 @@ Declare capabilities at package level and on each contribution that uses them. A
 
 | Method | Input and result |
 | --- | --- |
-| `state.read` | `{ slot }` returns `{ revision, value }`, initially `{ revision: 0, value: null }`. |
-| `state.write` | `{ slot, expectedRevision, value }` returns the incremented revision and saved value. State values are bounded to 1,000,000 bytes. |
+| `state.read` | `{ slot }` returns `{ revision, schemaId?, value }`, initially `{ revision: 0, value: null }`. |
+| `state.write` | `{ slot, expectedRevision, value }` returns the incremented revision, declared schema identity and saved value. State values are bounded to 1,000,000 bytes. |
 | `credential.read` | `{ slot }` returns `{ revision, disconnected, value? }`. The slot must be declared in `credentials`. |
 | `credential.write` | `{ slot, expectedRevision, value }` protects and saves credentials. It returns revision and connection state. |
 | `credential.disconnect` | `{ slot, expectedRevision? }` writes a disconnect tombstone. |
@@ -127,6 +128,30 @@ Declare capabilities at package level and on each contribution that uses them. A
 | `import.retain` | Admitted task-only evidence and workspace operations through the import broker. |
 
 The capability names are `state.read`, `state.write`, `credential.read`, `credential.write`, `network.read`, `network.write` and `knowledge.import`. Disconnect requires `credential.write`. A read request uses `network.read`; other supported HTTP methods use `network.write`.
+
+### State compatibility across versions
+
+Declare every used slot in the manifest's `state` array. Each slot has a stable `schemaId` and a synchronous JSON `schema`. For example:
+
+```json
+"state": [{
+  "slot": "counter",
+  "schemaId": "example.counter:counter/2",
+  "schema": { "type": "object", "properties": { "count": { "type": "integer" }, "label": { "type": "string" } }, "required": ["count", "label"], "additionalProperties": false },
+  "compatible": [{
+    "schemaId": "example.counter:counter/1",
+    "schema": { "type": "object", "properties": { "count": { "type": "integer" } }, "required": ["count"], "additionalProperties": false }
+  }]
+}]
+```
+
+This version can read either saved identity after validating its value against that identity's schema. Its handler must handle both shapes. Writes always validate against the current schema and store its identity. Reading an empty slot still returns revision zero and `null`; initialize it with a valid current value and an expected revision of zero.
+
+Compatibility is directional. The declaration above permits an update to read version 1 state. It does not permit old version 1 code to read version 2 state. An incompatible rollback stops before selecting old code and preserves the newer state. Ada checks retained slots before activation, selection changes, Setup and release recovery, and checks again at broker access. It never replaces state with an older snapshot.
+
+Keep the same schema identity while the saved contract stays the same. For a changed contract, use a new identity and declare each supported older identity with its schema. Values must pass validation even when an identity is accepted. Removed slots still require compatibility declarations while retained values exist. There is no automatic state migration API in v1. Publish compatible code or leave the working release selected.
+
+Packages without `state` declarations use the reserved legacy identity `ada:legacy`. They can read existing untagged legacy state, but cannot read state tagged with a declared identity. To adopt legacy values, add an explicit `compatible` entry with `schemaId: "ada:legacy"` and a schema describing the actual legacy shape. Once `state` is declared, undeclared slots are refused. Do not use the legacy identity for a new slot's current schema.
 
 ### Network access and credentials
 

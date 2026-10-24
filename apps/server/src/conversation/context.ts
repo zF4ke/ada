@@ -45,7 +45,7 @@ export function boundConversationContext<T extends Request>(request: T, window: 
   const knowledge = object(source.knowledge);
   if (knowledge && ['guidance', 'candidates'].some(key => Array.isArray(knowledge[key]))) {
     for (const key of ['guidance', 'candidates']) if (Array.isArray(knowledge[key])) add(`knowledge.${key}`, knowledge[key] as unknown[], 'inspect_knowledge',
-      (payload, values) => { payload.knowledge = { ...object(payload.knowledge), [key]: values }; }, new Set((knowledge[key] as unknown[]).flatMap((item, i) => key === 'guidance' || Array.isArray(object(item)?.requiredBy) && (object(item)!.requiredBy as unknown[]).length > 0 ? [i] : [])));
+      (payload, values) => { payload.knowledge = { ...object(payload.knowledge), [key]: values }; }, new Set((knowledge[key] as unknown[]).flatMap((item, i) => Array.isArray(object(item)?.requiredBy) && (object(item)!.requiredBy as unknown[]).length > 0 ? [i] : [])));
   } else if (source.knowledge !== undefined && source.knowledge !== null) add('knowledge', [source.knowledge], 'search_knowledge', (payload, values) => { payload.knowledge = values[0] ?? null; });
   for (const field of ['followUps', 'history']) {
     const page = object(source[field]);

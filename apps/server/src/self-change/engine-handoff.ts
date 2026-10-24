@@ -125,11 +125,13 @@ export class EngineHandoffWorker {
   }
   private async restore(value: EngineHandoff) {
     const id = value.request.id;
+    let ready = await this.state.read<EngineReady>(this.state.path(id, 'previous-ready.json'));
+    const previousHealthy = await this.healthy(ready, id, 'previous');
+    // Stop candidate writers before checking whether old code can read their latest values.
+    if (!previousHealthy) await this.closeCandidate(value);
     if(value.request.pluginComposition)await new PluginCompositionHandoff(this.directory).restore(id,value.error);
     else if(value.request.target)await new PluginCompositionHandoff(this.directory).restoreRelease(value.request.target.hash,'Selected engine failed during startup.');
-    let ready = await this.state.read<EngineReady>(this.state.path(id, 'previous-ready.json'));
-    if (!await this.healthy(ready, id, 'previous')) {
-      await this.closeCandidate(value);
+    if (!previousHealthy) {
       await this.prepareDatabase(value, 'previous');
       const modules = new RuntimeReleases(this.directory), module = await modules.selection();
       if (!sameRelease(module?.current ?? null, value.module)) await modules.select(value.module, module?.current ?? null, value.checkpointId);

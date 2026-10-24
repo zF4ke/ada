@@ -2,6 +2,7 @@ import Ajv, { type ValidateFunction } from 'ajv';
 import type { PluginManifest } from '../../protocol/src/plugins.ts';
 import { canonical, digest, keys, localId, packagePath, plainObject, pluginId, validDigest } from './identity.ts';
 import { validRange, validVersion } from './semver.ts';
+import { validateStateDeclarations } from './state-contract.ts';
 
 export const pluginLimits = { manifestBytes: 1_000_000, files: 4096, fileBytes: 32_000_000, packageBytes: 128_000_000, archiveBytes: 180_000_000, catalogBytes: 2_000_000, messageBytes: 4_000_000 } as const;
 const text = (v: unknown, maximum = 16000): v is string => typeof v === 'string' && v.length > 0 && v.length <= maximum;
@@ -20,7 +21,8 @@ const grantList = (v: unknown) => { if (!strings(v) || v.some(item => !/^[a-z][a
 export function validateManifest(raw: unknown): PluginManifest {
   if (!plainObject(raw)) throw new Error('Plugin manifest must be an object.');
   if (Buffer.byteLength(canonical(raw)) > pluginLimits.manifestBytes) throw new Error('Plugin manifest exceeds its byte limit.');
-  keys(raw, ['format', 'id', 'name', 'description', 'version', 'license', 'enabledByDefault', 'engines', 'hosts', 'entries', 'dependencies', 'conflicts', 'after', 'grants', 'network', 'externalLinks', 'importNamespaces', 'credentials', 'files', 'contributes']);
+  keys(raw, ['format', 'id', 'name', 'description', 'version', 'license', 'enabledByDefault', 'engines', 'hosts', 'entries', 'state', 'dependencies', 'conflicts', 'after', 'grants', 'network', 'externalLinks', 'importNamespaces', 'credentials', 'files', 'contributes']);
+  validateStateDeclarations(raw.state);
   if (raw.enabledByDefault !== undefined && typeof raw.enabledByDefault !== 'boolean') throw new Error('Invalid plugin default enablement.');
   if (raw.format !== 1 || !pluginId(raw.id) || !text(raw.name, 200) || !text(raw.description) || !validVersion(raw.version) || !text(raw.license, 256) || !plainObject(raw.engines)) throw new Error('Invalid plugin identity or engine declaration.');
   keys(raw.engines, ['ada', 'pluginApi']);

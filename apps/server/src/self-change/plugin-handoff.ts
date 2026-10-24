@@ -8,6 +8,7 @@ import { canonical, validDigest } from '../../../../packages/plugins/src/identit
 import { buildIdentity } from '../build-identity.ts';
 import { satisfies } from '../../../../packages/plugins/src/semver.ts';
 import { samePlugin } from '../../../../packages/plugins/src/identity.ts';
+import { requirePluginSelectionStateCompatibility } from '../plugins/state-contract.ts';
 
 export type PluginCompositionStartup = { handoffId: string; pendingId: string; expectedGeneration: number; targetReleaseDigest: string; buildCompositionDigest: string; desired: PluginSelection[]; mode?:'adopt'|'restore' };
 type Journal = { format: 1; startup: PluginCompositionStartup; previous: RuntimePluginSelection; previousDesktop?:RuntimePluginSelection;
@@ -33,6 +34,7 @@ export class PluginCompositionHandoff {
         const buildCompositionDigest=targetMetadata?.composition?.digest??previous.buildCompositionDigest;
         if(!buildCompositionDigest)throw new Error('This older code has no plugin composition contract. Use the retained recovery manager instead of activating incompatible packages.');
         const desired=previous.packages.map(item=>{const current=state.active.packages.find(current=>current.package.id===item.package.id);const grants=current?item.grants.filter(grant=>current.grants.includes(grant)):item.grants;return{...item,grants,grantRevision:current?current.grantRevision+Number(canonical([...grants].sort())!==canonical([...current.grants].sort())):1};});
+        await requirePluginSelectionStateCompatibility(this.directory, 'plugins', new PluginPackages(this.directory), desired);
         const pending=await this.selections.prepare(state.active.generation,desired,'build');
         request.pluginComposition={pendingId:pending.pending!.id,expectedGeneration:state.active.generation,desired,buildCompositionDigest};
       }
@@ -48,9 +50,11 @@ export class PluginCompositionHandoff {
       if (state.active.generation !== specification.expectedGeneration || state.pending?.id !== specification.pendingId || state.pending.cancellationRequested || !['preparing','ready'].includes(state.pending.status) || state.pending.kind !== 'build' || canonical(state.pending.desired) !== canonical(specification.desired)) throw new Error('The desired plugin generation changed before handoff.');
       const packages = new PluginPackages(this.directory);
       for (const selected of specification.desired) if (selected.enabled) await packages.inspect(selected.package);
+      await requirePluginSelectionStateCompatibility(this.directory, 'plugins', packages, specification.desired);
       const desktop=await new PluginSelections(this.directory,this.initialReleaseDigest,'desktop-plugins').read();
       if(desktop.pending)throw new Error('Finish or cancel the pending desktop plugin change before adopting another personal release.');
       const localPackages=new PluginPackages(this.directory,{namespace:'desktop-plugins'});
+      await requirePluginSelectionStateCompatibility(this.directory, 'desktop-plugins', localPackages, desktop.active.packages);
       for(const selection of desktop.active.packages)if(selection.enabled){
         const installed=await localPackages.inspect(selection.package);
         if(!satisfies(targetMetadata?.build?.version??buildIdentity.version,installed.manifest.engines.ada)||!satisfies('1.0.0',installed.manifest.engines.pluginApi))throw new Error(`Desktop plugin ${selection.package.id} is incompatible with the proposed release.`);
@@ -64,6 +68,7 @@ export class PluginCompositionHandoff {
     return withFileLock(join(this.root, 'handoff.lock'), async () => {
       const journal = await this.read(id); if (!journal || ['restoring', 'restored'].includes(journal.phase)) throw new Error('The plugin handoff is not ready.');
       const state = await this.selections.read(), target = journal.startup;
+      await requirePluginSelectionStateCompatibility(this.directory, 'plugins', new PluginPackages(this.directory), target.desired);
       const desktopSelections=new PluginSelections(this.directory,this.initialReleaseDigest,'desktop-plugins'),desktop=await desktopSelections.read();
       if(journal.previousDesktop&&desktop.active.releaseDigest!==target.targetReleaseDigest&&(desktop.active.generation!==journal.previousDesktop.generation||!same(desktop.active,journal.previousDesktop)||desktop.pending))throw new Error('Desktop plugin selection changed before release adoption.');
       if (state.active.releaseDigest === target.targetReleaseDigest && state.active.buildCompositionDigest === target.buildCompositionDigest && canonical(state.active.packages) === canonical(target.desired)) {
@@ -86,6 +91,7 @@ export class PluginCompositionHandoff {
   async restore(id: string, error?: string) {
     return withFileLock(join(this.root, 'handoff.lock'), async () => {
       const journal = await this.read(id); if (!journal || journal.phase === 'restored') return;
+      await this.requireRestoreState(journal);
       await atomicJson(this.file(id), { ...journal, phase: 'restoring', ...(error ? { error } : {}) });
       const state = await this.selections.read();
       if (!same(state.active, journal.previous)) {
@@ -96,6 +102,10 @@ export class PluginCompositionHandoff {
       await atomicJson(this.file(id), { ...journal, phase: 'restored', ...(error ? { error } : {}) });
     });
   }
+  private async requireRestoreState(journal: Journal) {
+    await requirePluginSelectionStateCompatibility(this.directory, 'plugins', new PluginPackages(this.directory), journal.previous.packages);
+    if (journal.previousDesktop) await requirePluginSelectionStateCompatibility(this.directory, 'desktop-plugins', new PluginPackages(this.directory, { namespace: 'desktop-plugins' }), journal.previousDesktop.packages);
+  }
   /** Call before importing a selected runtime. Never start a partially committed generation. */
   async recover(restoreCode: (startup: PluginCompositionStartup, previous: RuntimePluginSelection) => Promise<void>) {
     const { readdir } = await import('node:fs/promises');
@@ -103,6 +113,7 @@ export class PluginCompositionHandoff {
     for (const name of names.filter(name => /^[a-f0-9-]{36}\.json$/i.test(name)).sort()) {
       const journal = await this.read(name.slice(0, -5));
       if (!journal || ['committed', 'restored'].includes(journal.phase)) continue;
+      await this.requireRestoreState(journal);
       await restoreCode(journal.startup, journal.previous);
       await this.restore(journal.startup.handoffId, 'Interrupted release/plugin handoff restored before startup.');
     }

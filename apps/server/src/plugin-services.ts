@@ -22,6 +22,7 @@ import type { RuntimeMetadata } from './self-change/releases.ts';
 import { verifyComposition } from './self-change/plugin-composition.ts';
 import { PluginTaskLibrary } from './plugins/task-tools.ts';
 import { WindowsProcess } from './work/process.ts';
+import { requirePluginStateCompatibility } from './plugins/state-contract.ts';
 
 export type PluginServicesOptions = { instanceId: string; suspended?: boolean; probe?: boolean; pluginHandoff?: PluginCompositionStartup; runtimeRoot?: string; fetcher?: typeof fetch; peerFactory?: PluginRuntimeOptions['peerFactory'] };
 async function packageRoot(configured?: string) {
@@ -62,6 +63,7 @@ export async function createPluginServices(persistence: Persistence, directory: 
     for (const selected of desired) if (selected.enabled) installed.push(await packages.inspect(selected.package));
     resolvePlugins(desired.filter(item => item.enabled), installed, buildIdentity.version, artifact.metadata.availableCompiledRefs, reserved);
     for (const item of installed) {
+      await requirePluginStateCompatibility(directory, 'plugins', item.manifest);
       if (!item.manifest.hosts.includes('server')) throw new Error('The selected plugin does not support the server host.');
       if ((item.manifest.entries?.desktop || item.manifest.contributes.views?.some(view => view.kind === 'compiled')) && !artifact.metadata.availableCompiledRefs?.some(reference => samePlugin(reference, item.reference))) throw new Error('A selected compiled plugin is absent from this personal release.');
       if (item.manifest.contributes.patches?.length && !composition?.packages.some(reference => samePlugin(reference, item.reference))) throw new Error('A selected source patch is absent from this personal release composition.');

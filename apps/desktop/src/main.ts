@@ -92,6 +92,7 @@ async function main() {
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   const view = window;
+  let companion: ReturnType<typeof attachShareCompanion> | undefined;
   view.setAlwaysOnTop(Boolean(local.read().keepOpen));
   const presentation = attachPresentation(view);
   prepareOpen = () => { if (!companion?.active()) presentation.reading(Boolean(local.read().openExpanded), true); };
@@ -104,7 +105,6 @@ async function main() {
     if (event.sender !== view.webContents || event.senderFrame !== view.webContents.mainFrame || event.senderFrame.url !== 'ada://app/index.html') throw new Error('Invalid desktop sender.');
   };
   desktopPlugins = await registerPluginManagement({ directory: dataDirectory, runtimeDirectory: pluginHostDirectory, nodeExecutable: join(pluginHostDirectory, 'node.exe'), localServer: () => installation.components.server && conversation.scheduleHost() === 'local', client: conversation, guard, parent: view });
-  let companion: ReturnType<typeof attachShareCompanion> | undefined;
   const updateTray = (share: ScreenShare | null) => {
     companion?.setShare(share);
     tray?.setToolTip(share ? `Ada sharing ${share.name}` : 'Ada');

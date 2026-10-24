@@ -65,7 +65,8 @@ function DeclarativeSettings({ descriptor, binding, action }: PluginSettingsProp
     <div className="provider-heading"><Icon name="connections" /><h4>{descriptor.title}</h4></div>
     {descriptor.description && <p className="setting-detail">{descriptor.description}</p>}
     <div className="plugin-settings-fields">{descriptor.fields.map(field => {
-      const value = draft[field.id] ?? (field.type === 'secret' ? '' : typeof values[field.id] === 'boolean' || typeof values[field.id] === 'string' ? values[field.id] as string | boolean : '');
+      const stored = values[field.id];
+      const value = draft[field.id] ?? (field.type === 'secret' ? '' : typeof stored === 'boolean' || typeof stored === 'string' || typeof stored === 'number' ? stored : '');
       return <div key={field.id} className={field.type === 'boolean' ? 'plugin-boolean' : 'plugin-field'}>
         {!['boolean', 'select'].includes(field.type) && <span>{field.label}</span>}
         {field.type === 'boolean' ? <label><input className="ui-switch" role="switch" type="checkbox" checked={value === true} disabled={busy} onChange={event => setDraft(previous => ({ ...previous, [field.id]: event.target.checked }))} /><span>{field.label}</span></label>

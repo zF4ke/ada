@@ -63,3 +63,39 @@ test('library browsing reads metadata without rescanning executable bytes or cla
   await assert.rejects(() => f.packages.inspect(f.installed.reference)); assert.equal((await manager.library()).installed[0]!.integrity, 'invalid');
   await manager.close(); await f.runtime.close();
 });
+
+test('stopping one exact acquisition job joins its cleanup without stopping an unrelated job', async t => {
+  for (const targetKind of ['install', 'update'] as const) {
+    const f = await fixture(t); let entered!: () => void, unrelatedEntered!: () => void, aborted!: () => void, releaseCleanup!: () => void, releaseOther!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; }), otherStarted = new Promise<void>(resolve => { unrelatedEntered = resolve; }), stopping = new Promise<void>(resolve => { aborted = resolve; });
+    const cleanup = new Promise<void>(resolve => { releaseCleanup = resolve; }), other = new Promise<void>(resolve => { releaseOther = resolve; }); let unrelatedAborted = false;
+    f.packages.acquire = async (source, signal) => {
+      if (source.kind === 'local' && source.path === 'other') { unrelatedEntered(); signal.addEventListener('abort', () => { unrelatedAborted = true; }, { once: true }); await other; return f.installed; }
+      entered(); await new Promise<void>(resolve => signal.addEventListener('abort', () => { aborted(); resolve(); }, { once: true })); await cleanup; throw new Error('Acquisition stopped after owned cleanup.');
+    };
+    const manager = new PluginManager({ ...f, adaVersion: '0.16.0', host: { kind: 'server', id: 'test', local: true } }), owner = { commandId: randomUUID(), owner: true as const, signal: new AbortController().signal, authorize: async () => true };
+    try {
+      const unrelated = await manager.submit({ kind: 'install', source: { kind: 'local', path: 'other' } }, owner); await otherStarted;
+      const target = await manager.submit(targetKind === 'install' ? { kind: 'install', source: { kind: 'local', path: 'target' } } : { kind: 'update', package: f.installed.reference, expectedGeneration: 0, source: { kind: 'local', path: 'target' } }, owner); await started;
+      let settled = false; const cancellation = manager.manage({ kind: 'cancel-job', jobId: target.operationId }, owner).then(value => { settled = true; return value; }); await stopping;
+      await new Promise(resolve => setTimeout(resolve, 20)); assert.equal(settled, false); assert.equal(unrelatedAborted, false);
+      const stoppingRecord = JSON.parse(await readFile(join(f.selections.root, 'jobs', target.operationId + '.json'), 'utf8')); assert.equal(stoppingRecord.status, 'running'); assert.equal(stoppingRecord.progress.phase, 'stopping'); assert.equal((await manager.library()).jobs!.find(job => job.id === target.operationId)!.progress?.phase, 'stopping');
+      releaseCleanup(); await cancellation;
+      const state = await manager.library(); assert.equal(state.jobs!.find(job => job.id === target.operationId)!.status, 'cancelled'); assert.equal(state.jobs!.find(job => job.id === unrelated.operationId)!.status, 'running');
+      await manager.manage({ kind: 'cancel-job', jobId: target.operationId }, owner); assert.equal(unrelatedAborted, false);
+      await assert.rejects(() => manager.manage({ kind: 'cancel-job', jobId: randomUUID() }, owner), /not found/); assert.equal(unrelatedAborted, false);
+    } finally { releaseCleanup(); releaseOther(); await manager.close(); await f.runtime.close(); }
+  }
+});
+
+test('exact build job stop fences adoption and retains the pending repair record', async t => {
+  const f = await fixture(t); let entered!: () => void; const started = new Promise<void>(resolve => { entered = resolve; });
+  const manager = new PluginManager({ ...f, adaVersion: '0.16.0', host: { kind: 'server', id: 'test', local: true }, prepareBuild: async (_plan, _pending, _snapshot, signal) => { entered(); await new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('Build stopped')), { once: true })); } });
+  const owner = { commandId: randomUUID(), owner: true as const, signal: new AbortController().signal, authorize: async () => true };
+  try {
+    const job = await manager.submit({ kind: 'select', expectedGeneration: 0, packages: [{ package: f.installed.reference, enabled: true, grants: [], grantRevision: 1 }] }, owner); await started;
+    const pending = (await f.selections.read()).pending!; await manager.manage({ kind: 'cancel-job', jobId: job.operationId }, owner);
+    const state = await f.selections.read(); assert.equal(state.active.generation, 0); assert.equal(state.pending?.id, pending.id); assert.equal(state.pending?.cancellationRequested, true); assert.equal(state.pending?.status, 'blocked');
+    await assert.rejects(() => f.selections.commit(0, pending.id, { releaseDigest: f.release, buildCompositionDigest: null }), /not ready/);
+  } finally { await manager.close(); await f.runtime.close(); }
+});

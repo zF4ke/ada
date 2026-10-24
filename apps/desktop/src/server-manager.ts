@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, net, protocol, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, session, shell } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ensureServer } from './connection.ts';
@@ -45,6 +45,10 @@ export async function openServerManager(directory: string, headless = false) {
     },
   } });
   let pluginsClosed = false, pluginsClosing = false;
+  view.on('close', event => {
+    if (pluginsClosed) return;
+    event.preventDefault(); app.quit();
+  });
   app.on('before-quit', event => {
     if (pluginsClosed) return;
     event.preventDefault();
@@ -53,6 +57,8 @@ export async function openServerManager(directory: string, headless = false) {
     void plugins.close().then(() => { pluginsClosed = true; app.quit(); }, error => {
       pluginsClosing = false;
       console.error('Ada could not finish closing its plugin processes:', error);
+      if (!view.isDestroyed()) view.show();
+      dialog.showErrorBox('Ada Server manager could not finish closing', 'A local plugin process has not finished stopping. The manager will stay open. Wait for the current operation to settle, then close the manager again.');
     });
   });
   let remembered: DevicesState | undefined;
@@ -91,6 +97,13 @@ export async function openServerManager(directory: string, headless = false) {
     if (!response.ok) throw new Error('Search settings are unavailable.'); return response.json();
   });
   ipcMain.handle('ada:hide', event => { guard(event); view.close(); });
+  ipcMain.handle('ada:open-external-link', async (event, value: unknown) => {
+    guard(event);
+    if (typeof value !== 'string' || value.length > 8192) throw new Error('Invalid link.');
+    const parsed = new URL(value);
+    if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error('Invalid link.');
+    await shell.openExternal(parsed.href);
+  });
   registerManagement(view, directory, guard);
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   view.webContents.on('will-navigate', event => event.preventDefault());

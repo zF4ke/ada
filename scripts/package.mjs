@@ -96,7 +96,7 @@ await copyDependency('playwright-core');
 await copyDependency('pdfjs-dist');
 await copyDependency('@napi-rs/canvas');
 await copyDependency('@napi-rs/canvas-win32-x64-msvc');
-for(const name of ['better-sqlite3','bindings','file-uri-to-path','sqlite-vec','sqlite-vec-windows-x64'])await cp(join(root,'resources/server/node_modules',name),join(root,'resources/plugin-host/node_modules',name),{recursive:true,filter:runtimeFiles});
+for(const name of ['better-sqlite3','sqlite-vec','sqlite-vec-windows-x64'])await cp(join(root,'resources/server/node_modules',name),join(root,'resources/plugin-host/node_modules',name),{recursive:true,filter:runtimeFiles});
 // PDF parsing uses the legacy Node build and its fonts, cmaps and wasm assets.
 for (const path of ['pdfjs-dist/build', 'pdfjs-dist/web', 'pdfjs-dist/types', 'pdfjs-dist/legacy/web', 'better-sqlite3/deps', 'better-sqlite3/src']) {
   await rm(join(root, 'resources/server/node_modules', path), { recursive: true, force: true });

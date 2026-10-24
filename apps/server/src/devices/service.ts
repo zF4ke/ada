@@ -146,7 +146,8 @@ export class Devices {
         body: JSON.stringify({ device: this.identity(), incoming }), signal: AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(15_000)]), redirect: 'error' });
       if (!response.ok) throw new Error('Could not pair with that server. Check the connection code and Tailscale access.');
       const joined = await response.json() as { device: DeviceIdentity; token: string };
-      if (joined.device.id !== invitation.device.id || !/^[a-f0-9]{64}$/.test(joined.token)) throw new Error('The other server returned an invalid identity.');
+      if (!identityValid(joined.device) || !this.validHost(joined.device.host) || joined.device.id !== invitation.device.id ||
+          joined.device.host !== invitation.device.host || joined.device.port !== invitation.device.port || !/^[a-f0-9]{64}$/.test(joined.token)) throw new Error('The other server returned an invalid identity.');
       this.remember({ ...joined.device, incoming, outgoing: joined.token, enabled: true, intervalSeconds: 60 }); await this.save(); this.startSync(this.config.peers.find(peer => peer.id === joined.device.id)!);
     } else if (command.action === 'configure') {
       const peer = this.requirePeer(command.id);

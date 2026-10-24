@@ -59,6 +59,7 @@ export function localStreamError(error: unknown): ModelError | undefined {
 async function errorDetail(response: Response): Promise<unknown> {
   if (!response.body) return {};
   const reader = response.body.getReader();
+  const timeout = setTimeout(() => { void reader.cancel().catch(() => undefined); }, 2000);
   const chunks: Uint8Array[] = [];
   let bytes = 0;
   try {
@@ -71,7 +72,7 @@ async function errorDetail(response: Response): Promise<unknown> {
     }
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch { return {}; }
-  finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
+  finally { clearTimeout(timeout); await reader.cancel().catch(() => undefined); reader.releaseLock(); }
 }
 
 export async function localResponseError(status: number, _retryAfter: string | null, response: Response): Promise<ModelError> {

@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { EventEmitter } from 'node:events';
 import { OpenCodeCli } from '../apps/server/src/models/opencode-cli.ts';
 import { cliChoice } from '../packages/protocol/src/models.ts';
@@ -267,6 +269,26 @@ test('CLI route needs its model, key and binary', async () => {
   await assert.rejects(async () => { for await (const _ of chat(new OpenCodeCli(h.spawn, h.resolveBinary), cliChoice.id, '')) { /* drain */ } }, /Connect Zen/);
   await assert.rejects(async () => { for await (const _ of chat(new OpenCodeCli(h.spawn, () => { throw new Error('no binary'); }), cliChoice.id, 'k')) { /* drain */ } }, /no binary/);
   assert.equal(h.children().length, 0);
+});
+
+test('CLI launch failures remove the staged private transcript', async () => {
+  let directory: string | undefined;
+  const spawn: ConstructorParameters<typeof OpenCodeCli>[0] = (_command, _args, options) => {
+    directory = options.cwd;
+    assert.match(readFileSync(join(directory, 'prompt.md'), 'utf8'), /private launch failure canary/);
+    throw new Error('Injected launch failure.');
+  };
+  try {
+    await assert.rejects(collect(new OpenCodeCli(spawn, () => 'fake.exe'), [{ role: 'user', content: 'private launch failure canary' }]), /Injected launch failure/);
+    assert.ok(directory);
+    assert.equal(existsSync(directory), false);
+  } finally {
+    if (directory) {
+      assert.equal(dirname(resolve(directory)), resolve(tmpdir()));
+      assert.ok(basename(directory).startsWith('Ada cli attempt '));
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
 });
 
 test('CLI abort stops the child process', async () => {

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { boundedInterpreterToolResult } from '../apps/server/src/conversation/tool-result.ts';
+import { readConversationTool } from '../apps/server/src/conversation/retrieval.ts';
 
 test('large knowledge result becomes a bounded preview with exact inspectable references', () => {
   const text = 'Original 😀 evidence. '.repeat(5000);
@@ -53,6 +54,14 @@ test('experience and progress previews keep task and operation evidence distinct
 test('small results remain exact and oversized mandatory references fail without corrupting JSON', () => {
   const small = { unavailable: true }; assert.equal(boundedInterpreterToolResult('inspect_knowledge', small, 1024), small);
   assert.throws(() => boundedInterpreterToolResult('inspect_knowledge', { recordId: 'id'.repeat(2000), revisionId: 'revision' }, 1024), { code: 'input_limit' });
+});
+
+test('an unavailable connection lookup returns a serializable tool receipt', async () => {
+  const result = await readConversationTool({ knowledge: async () => undefined } as never,
+    { id: 'lookup', name: 'inspect_knowledge', arguments: { recordId: 'missing', connectionsAfter: 0 } },
+    { commandId: 'fixture', targetId: null }, new AbortController().signal);
+  assert.deepEqual(result, { value: { unavailable: true }, rejected: false });
+  assert.equal(JSON.stringify(boundedInterpreterToolResult('inspect_knowledge', result.value, 1024)), '{"unavailable":true}');
 });
 
 test('a 91k knowledge response fits the interpreter budget without stale omitted-text pointers', () => {

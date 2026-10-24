@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { canonical } from '../packages/plugins/src/identity.ts';
 
 /** Generated package identities with fake account state. No package worker or external API runs. */
-export async function pluginPreviewFixture({ instanceId = randomUUID(), action, root = resolve('dist/server') } = {}) {
+export async function pluginPreviewFixture({ instanceId = randomUUID(), action, cancelJob, acceptInstall = false, root = resolve('dist/server') } = {}) {
   const inventory = JSON.parse(await readFile(join(root, 'builtin-inventory.json'), 'utf8'));
   const now = new Date().toISOString(), requests = [];
   const installed = await Promise.all(inventory.packages.map(async item => {
@@ -56,10 +56,17 @@ export async function pluginPreviewFixture({ instanceId = randomUUID(), action, 
         const value = action ? await action(command, states) : states[id];
         answer(res, { outcome: 'succeeded', released: true, value });
       } catch (failure) { answer(res, { outcome: 'failed', released: true, value: { error: failure.message } }); }
+    } else if (command.kind === 'install' && acceptInstall) {
+      const id = randomUUID(); library.jobs.push({ id, kind: 'install', status: 'completed', acceptedAt: now, updatedAt: now }); answer(res, { operationId: id, library }, 202);
     } else if (command.kind === 'select') {
       if (command.expectedGeneration !== active.generation) { answer(res, { message: 'Refresh the current selection.' }, 409); return true; }
       library.state.previous = structuredClone(active); active.packages = command.packages; active.generation++; active.updatedAt = new Date().toISOString();
       answer(res, { operationId: randomUUID(), library });
+    } else if (command.kind === 'cancel-job') {
+      const job = library.jobs.find(job => job.id === command.jobId);
+      if (!job) { answer(res, { message: 'The fixture job changed.' }, 409); return true; }
+      job.progress = { id: job.id, phase: 'stopping', at: new Date().toISOString(), detail: job.progress?.detail };
+      await cancelJob?.(job); job.status = 'cancelled'; answer(res, library);
     } else if (command.kind === 'dismiss-job') { library.jobs = library.jobs.filter(job => job.id !== command.jobId); answer(res, library); }
     else if (command.kind === 'cancel-pending') { library.state.pending = null; library.progress = []; answer(res, library); }
     else { answer(res, { message: 'This fixture does not install or run code.' }, 400); }

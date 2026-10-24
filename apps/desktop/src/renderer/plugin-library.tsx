@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import type { PluginCatalog, PluginInstalled, PluginManagementCommand, PluginSelection } from '../../../../packages/protocol/src/plugins.ts';
+import type { PluginCatalog, PluginInstalled, PluginManagementCommand, PluginRef, PluginSelection } from '../../../../packages/protocol/src/plugins.ts';
 import type { ThemeState } from '../../../../packages/protocol/src/theme.ts';
 import { Icon, InlineNotice, TextButton } from './design-system/components.tsx';
 import { Dialog } from './design-system/dialog.tsx';
 import { hasCompiledPlugin, PluginMark } from './plugin-host.tsx';
 import { usePluginLibrary, type PluginHost } from './plugin-library-state.ts';
 import './plugin-library.css';
+import { planPluginDisable } from '../../../../packages/plugins/src/dependents.ts';
 
 type Filter = 'all' | 'integrations' | 'themes' | 'patches';
 const executable = (item: PluginInstalled) => Boolean(item.manifest.entries?.server || item.manifest.entries?.desktop || item.manifest.contributes.patches?.length);
@@ -18,7 +19,7 @@ function InstallPlugin({ host, install, close }: { host: PluginHost; install(com
     if (busy) return;
     setBusy(true); setError(undefined);
     try {
-      const source = method === 'git' ? { kind: 'git' as const, url: url.trim(), commit: ref.trim() || 'HEAD' } : await window.ada.choosePluginSource(method, host);
+      const source = method === 'git' ? { kind: 'git' as const, url: url.trim(), ref: ref.trim() || 'HEAD' } : await window.ada.choosePluginSource(method, host);
       if (source) { await install({ kind: 'install', source }); close(); }
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not install this plugin.'); }
     finally { setBusy(false); }
@@ -56,9 +57,10 @@ export function PluginLibrary({ visible }: { visible: boolean }) {
   const [tab, setTab] = useState<'installed' | 'browse'>('installed'), [catalogUrl, setCatalogUrl] = useState(''), [catalog, setCatalog] = useState<PluginCatalog>(), [catalogBusy, setCatalogBusy] = useState(false), [catalogError, setCatalogError] = useState<string>();
   const [theme, setTheme] = useState<ThemeState>();
   const [localError, setLocalError] = useState<string>();
+  const [disableReview, setDisableReview] = useState<{ packageName: string; hostId: string; generation: number; packages: PluginSelection[]; names: string[]; uninstall?: PluginRef }>();
   const { library, error, busy, refresh, command } = usePluginLibrary(host, visible);
   useEffect(() => { if (visible) void window.ada.theme().then(setTheme, () => undefined); }, [visible]);
-  useEffect(() => { setDetails(undefined); setCatalog(undefined); setCatalogError(undefined); }, [host]);
+  useEffect(() => { setDetails(undefined); setDisableReview(undefined); setCatalog(undefined); setCatalogError(undefined); }, [host]);
   const pending = library?.state.pending;
   const changing = busy || Boolean(pending);
   const selection = (item: PluginInstalled) => library?.state.active.packages.find(selected => selected.package.id === item.reference.id && selected.package.digest === item.reference.digest);
@@ -67,11 +69,34 @@ export function PluginLibrary({ visible }: { visible: boolean }) {
     const before = library.state.active.packages.find(selected => selected.package.id === item.reference.id), allowed = grants ?? before?.grants ?? item.manifest.grants;
     const grantRevision = before ? before.grantRevision + Number(JSON.stringify([...before.grants].sort()) !== JSON.stringify([...allowed].sort())) : 1;
     const next: PluginSelection = { package: item.reference, enabled, grants: allowed, grantRevision };
-    await command({ kind: 'select', expectedGeneration: library.state.active.generation, packages: [...library.state.active.packages.filter(selected => selected.package.id !== item.reference.id), next] });
+    const desired = [...library.state.active.packages.filter(selected => selected.package.id !== item.reference.id), next];
+    if (!enabled) {
+      const plan = planPluginDisable(desired, library.installed, item.reference.id);
+      if (plan.dependents.length) {
+        setDisableReview({ packageName: item.manifest.name, hostId: library.host.id, generation: library.state.active.generation, packages: plan.packages, names: plan.dependents.map(id => library.installed.find(item => item.reference.id === id)?.manifest.name ?? id) });
+        return;
+      }
+    }
+    await command({ kind: 'select', expectedGeneration: library.state.active.generation, packages: desired });
   }
   async function applyTheme(item: PluginInstalled, id: string) {
     if (host !== 'desktop') throw new Error('Install this theme on This PC before applying it.');
     setTheme(await window.ada.setTheme({ package: item.reference, themeId: id })); await refresh();
+  }
+  async function uninstall(item: PluginInstalled) {
+    if (!library) return;
+    const plan = planPluginDisable(library.state.active.packages, library.installed, item.reference.id);
+    if (plan.dependents.length) {
+      setDisableReview({ packageName: item.manifest.name, hostId: library.host.id, generation: library.state.active.generation, packages: plan.packages, names: plan.dependents.map(id => library.installed.find(item => item.reference.id === id)?.manifest.name ?? id), uninstall: item.reference });
+      return;
+    }
+    await command({ kind: 'uninstall', package: item.reference, expectedGeneration: library.state.active.generation });
+  }
+  async function confirmDependentChange() {
+    if (!disableReview) return;
+    if (!library || library.host.id !== disableReview.hostId || library.state.active.generation !== disableReview.generation) { setLocalError('The plugin selection changed. Close this review and try again.'); return; }
+    await command(disableReview.uninstall ? { kind: 'uninstall', package: disableReview.uninstall, expectedGeneration: disableReview.generation, disableDependents: true } : { kind: 'select', expectedGeneration: disableReview.generation, packages: disableReview.packages });
+    setDisableReview(undefined);
   }
   const items = library?.installed.filter(item => item.manifest.hosts.includes(host) && (host !== 'desktop' || item.receipt.origin.kind !== 'bundled' || !item.manifest.entries?.server) && matches(item, filter) && `${item.manifest.name} ${item.manifest.description} ${item.reference.id}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())).sort((a, b) => a.manifest.name.localeCompare(b.manifest.name));
   return <section className="plugin-library" aria-label="Plugin library">
@@ -84,7 +109,8 @@ export function PluginLibrary({ visible }: { visible: boolean }) {
       {library?.jobs?.filter(job => !['completed', 'cancelled'].includes(job.status) && (!pending || job.kind === 'install')).map(job => <div className="plugin-job" key={job.id}>
         <Icon name={job.status === 'failed' || job.status === 'interrupted' ? 'alert' : 'clock'} /><div><p>{job.kind === 'install' ? 'Installing package' : job.kind === 'update' ? 'Updating package' : 'Changing plugins'}<span>{job.status}</span></p>
           {job.error && <p className="setting-detail">{job.error}</p>}
-          {job.progress && <div className="plugin-progress"><span>{phases[job.progress.phase] ?? job.progress.phase}</span>{job.progress.detail && <p className="setting-detail">{job.progress.detail}</p>}{job.progress.totalBytes !== undefined && job.progress.bytes !== undefined ? <><progress value={job.progress.bytes} max={job.progress.totalBytes || 1} aria-label="Plugin transfer" /><span>{job.progress.bytes.toLocaleString()} of {job.progress.totalBytes.toLocaleString()} bytes</span></> : <progress aria-label="Plugin operation progress" />}</div>}
+          {job.progress && <div className="plugin-progress"><span>{phases[job.progress.phase] ?? job.progress.phase}</span>{job.progress.detail && <p className="setting-detail">{job.progress.detail}</p>}{['accepted', 'running'].includes(job.status) && (job.progress.totalBytes !== undefined && job.progress.bytes !== undefined ? <><progress value={job.progress.bytes} max={job.progress.totalBytes || 1} aria-label="Plugin transfer" /><span>{job.progress.bytes.toLocaleString()} of {job.progress.totalBytes.toLocaleString()} bytes</span></> : <progress aria-label="Plugin operation progress" />)}</div>}
+          {['accepted', 'running'].includes(job.status) && <TextButton icon="stop" disabled={busy || job.progress?.phase === 'stopping'} onClick={() => void command({ kind: 'cancel-job', jobId: job.id }).catch(() => undefined)}>{job.progress?.phase === 'stopping' ? 'Stopping…' : 'Stop operation'}</TextButton>}
           {['failed', 'interrupted'].includes(job.status) && <TextButton icon="archive" disabled={busy} onClick={() => void command({ kind: 'dismiss-job', jobId: job.id }).catch(() => undefined)}>Dismiss</TextButton>}
         </div></div>)}
       {host === 'desktop' && <div className="plugin-appearance"><Icon name="palette" /><span>{theme?.theme?.name ?? 'Ada appearance'}</span><TextButton disabled={!theme?.selection} onClick={() => void window.ada.setTheme(null).then(setTheme).catch(failure => setLocalError(failure instanceof Error ? failure.message : "Could not restore the default appearance."))}>Use Ada default</TextButton></div>}
@@ -92,13 +118,20 @@ export function PluginLibrary({ visible }: { visible: boolean }) {
       {library?.errors?.map(item => <InlineNotice key={item.digest} tone="warning">{item.error}{item.reference && <TextButton disabled={changing} onClick={() => void command({ kind: 'select', expectedGeneration: library.state.active.generation, packages: library.state.active.packages.filter(selection => selection.package.digest !== item.reference!.digest) }).catch(() => undefined)}>Prepare removal</TextButton>}</InlineNotice>)}
       {items?.length ? <ul className="plugin-rows">{items.map(item => {
         const selected = selection(item), desired = pending?.desired.find(selected => selected.package.id === item.reference.id), enabled = Boolean(selected?.enabled), requested = desired?.enabled ?? enabled;
-        return <li className="plugin-row" key={item.reference.digest}><div className="plugin-row-mark"><PluginMark item={item} host={host} hostId={library!.host.id} /></div><div className="plugin-row-copy"><button className="plugin-name" onClick={() => setDetails(item)}>{item.manifest.name}</button><p>{item.manifest.description}</p><div className="plugin-row-meta"><span>{item.reference.version}</span><span>{pending && requested !== enabled ? `${requested ? 'Enable' : 'Disable'} pending` : enabled ? 'Enabled' : 'Disabled'}</span>{item.manifest.contributes.patches?.length ? <span><Icon name="git-branch" />Build required</span> : null}</div><div className="plugin-row-actions"><TextButton onClick={() => setDetails(item)}>Details</TextButton><TextButton disabled={changing} onClick={() => void command({ kind: 'update', package: item.reference, expectedGeneration: library!.state.active.generation }).catch(() => undefined)}>Update</TextButton><TextButton disabled={changing} onClick={() => void command({ kind: 'uninstall', package: item.reference, expectedGeneration: library!.state.active.generation }).catch(() => undefined)}>Uninstall</TextButton></div></div><label className="plugin-toggle"><span className="sr-only">Enable {item.manifest.name}</span><input className="ui-switch" role="switch" type="checkbox" checked={requested} disabled={changing || Boolean(pending)} onChange={event => { if (item.manifest.contributes.patches?.length || event.target.checked && executable(item) && !selected) setDetails(item); else void change(item, event.target.checked).catch(() => undefined); }} /></label></li>;
+        return <li className="plugin-row" key={item.reference.digest}><div className="plugin-row-mark"><PluginMark item={item} host={host} hostId={library!.host.id} /></div><div className="plugin-row-copy"><button className="plugin-name" onClick={() => setDetails(item)}>{item.manifest.name}</button><p>{item.manifest.description}</p><div className="plugin-row-meta"><span>{item.reference.version}</span><span>{pending && requested !== enabled ? `${requested ? 'Enable' : 'Disable'} pending` : enabled ? 'Enabled' : 'Disabled'}</span>{item.manifest.contributes.patches?.length ? <span><Icon name="git-branch" />Build required</span> : null}</div><div className="plugin-row-actions"><TextButton onClick={() => setDetails(item)}>Details</TextButton><TextButton disabled={changing} onClick={() => void command({ kind: 'update', package: item.reference, expectedGeneration: library!.state.active.generation }).catch(() => undefined)}>Update</TextButton><TextButton disabled={changing} onClick={() => void uninstall(item).catch(() => undefined)}>Uninstall</TextButton></div></div><label className="plugin-toggle"><span className="sr-only">Enable {item.manifest.name}</span><input className="ui-switch" role="switch" type="checkbox" checked={requested} disabled={changing || Boolean(pending)} onChange={event => { if (item.manifest.contributes.patches?.length || event.target.checked && executable(item) && !selected) setDetails(item); else void change(item, event.target.checked).catch(() => undefined); }} /></label></li>;
       })}</ul> : library && <div className="plugin-empty"><Icon name={query ? 'search' : 'puzzle'} /><p>{query ? 'No plugins match this search.' : 'No plugins in this category.'}</p><TextButton onClick={() => setInstalling(true)}>Install a plugin</TextButton></div>}
     </> : <section className="plugin-browse"><p>Browse a catalog without running its packages. Check the source and access before enabling a plugin.</p><form onSubmit={event => { event.preventDefault(); setCatalogBusy(true); setCatalogError(undefined); void window.ada.pluginCatalog(catalogUrl.trim(), host).then(setCatalog, failure => setCatalogError(failure instanceof Error ? failure.message : 'Could not read this catalog.')).finally(() => setCatalogBusy(false)); }}><label className="plugin-field"><span>Catalog URL</span><input aria-label="Catalog URL" value={catalogUrl} placeholder="https://…/plugins.json" onChange={event => setCatalogUrl(event.target.value)} spellCheck={false} /></label><TextButton disabled={catalogBusy || !catalogUrl.trim()} icon={catalogBusy ? 'clock' : 'search'} type="submit">{catalogBusy ? 'Reading catalog…' : 'Browse catalog'}</TextButton></form>{catalogError && <InlineNotice tone="danger">{catalogError}</InlineNotice>}{catalog && <ul className="plugin-rows">{catalog.packages.map(item => <li key={`${item.id}/${item.version}`} className="plugin-row"><div className="plugin-row-mark"><Icon name="puzzle" /></div><div className="plugin-row-copy"><h4>{item.name}</h4><p>{item.description}</p><span className="setting-detail">{item.version}</span><p className="plugin-catalog-origin">{new URL(item.url).hostname}</p></div><TextButton disabled={busy} onClick={() => void command({ kind: 'install', source: { kind: 'catalog', catalog: catalogUrl.trim(), id: item.id, version: item.version } }).catch(() => undefined)}>Install</TextButton></li>)}</ul>}</section>}
     {error && <InlineNotice tone="danger">{error}<TextButton onClick={() => void refresh()}>Refresh</TextButton></InlineNotice>}
     {localError && <InlineNotice tone="danger">{localError}<TextButton onClick={() => setLocalError(undefined)}>Dismiss</TextButton></InlineNotice>}
     {theme?.error && host === 'desktop' && <InlineNotice>{theme.error}</InlineNotice>}
     {installing && <InstallPlugin host={host} install={command} close={() => setInstalling(false)} />}
+    {disableReview && <Dialog title={`${disableReview.uninstall ? 'Uninstall' : 'Disable'} ${disableReview.packageName}?`} onClose={() => setDisableReview(undefined)}><div className="plugin-dialog-body">
+      <p>These enabled plugins depend on it. Disable them together in one change.</p>
+      <ul>{disableReview.names.map((name, index) => <li key={index}>{name}</li>)}</ul>
+      <p className="setting-detail">Saved account access and retained memories stay. Source patches still require a checked release before their code changes.</p>
+      <div className="plugin-actions"><TextButton disabled={busy} onClick={() => setDisableReview(undefined)}>Keep enabled</TextButton><button className="plugin-primary" disabled={busy || Boolean(pending)} onClick={() => void confirmDependentChange().catch(() => undefined)}><Icon name="stop" />{disableReview.uninstall ? `Uninstall and disable ${disableReview.names.length} dependent plugins` : `Disable ${disableReview.names.length + 1} plugins`}</button></div>
+    </div></Dialog>}
+
     {details && <PluginDetails item={details} host={host} hostId={library!.host.id} selection={selection(details)} pending={pending?.desired.find(selected => selected.package.id === details.reference.id)} theme={theme} busy={changing} change={(enabled, grants) => change(details, enabled, grants)} applyTheme={id => applyTheme(details, id)} close={() => setDetails(undefined)} />}
   </section>;
 }

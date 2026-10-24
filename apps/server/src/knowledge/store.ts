@@ -253,7 +253,9 @@ export class KnowledgeStore {
   inspectPassage(recordId: string, revisionId?: string, start = 0, end?: number) {
     const record = this.inspect(recordId, revisionId); if (!record) return undefined;
     if (record.content.kind !== 'source') return record;
-    const text = record.content.text, through = end ?? Math.min(text.length, start + 12_000);
+    const text = record.content.text;
+    let through = end ?? Math.min(text.length, start + 12_000);
+    if (end === undefined && through > 0 && through < text.length && /[\uDC00-\uDFFF]/.test(text[through]!) && /[\uD800-\uDBFF]/.test(text[through - 1]!)) through--;
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(through) || start < 0 || through < start || through > text.length || through - start > 64_000 ||
       [start, through].some(position => position > 0 && position < text.length && /[\uDC00-\uDFFF]/.test(text[position]!) && /[\uD800-\uDBFF]/.test(text[position - 1]!))) invalid(`Invalid source passage offsets. This source has ${text.length} UTF-16 units. Use 0 <= start <= end <= ${text.length}, at most 64000 units per read, and do not split a surrogate pair. Omit end to read the next available passage.`);
     return { ...record, content: { ...record.content, text: '' }, sourceTextOmitted: true,

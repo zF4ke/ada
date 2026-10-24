@@ -27,12 +27,14 @@ export async function pluginRoute(services: Services, method: string | undefined
       if (Object.keys(input).some(key => !['binding', 'viewId'].includes(key)) || !plainObject(input.binding) || typeof input.viewId !== 'string' || input.viewId.length > 64) throw invalid();
       return { status: 200, body: await services.manager.view(input.binding as import('../../../../packages/protocol/src/plugins.ts').PluginBinding, input.viewId) };
     }
-    if (!['install', 'update', 'select', 'uninstall', 'cancel-pending', 'dismiss-job', 'action'].includes(String(input.kind))) throw invalid();
+    if (!['install', 'update', 'select', 'uninstall', 'cancel-pending', 'cancel-job', 'dismiss-job', 'action'].includes(String(input.kind))) throw invalid();
     const command = input as PluginManagementCommand;
     if (['select', 'update', 'uninstall', 'cancel-pending'].includes(command.kind) && (!Number.isSafeInteger(input.expectedGeneration) || Number(input.expectedGeneration) < 0)) throw invalid();
     if (command.kind === 'action' && (typeof command.commandId !== 'string' || !command.commandId || command.commandId.length > 200 || !plainObject(command.arguments))) throw invalid();
     if (command.kind === 'cancel-pending' && (typeof command.pendingId !== 'string' || !command.pendingId || command.pendingId.length > 64)) throw invalid();
-    const fast = command.kind === 'action' || command.kind === 'cancel-pending' || command.kind === 'dismiss-job';
+    if (command.kind === 'uninstall' && command.disableDependents !== undefined && typeof command.disableDependents !== 'boolean') throw invalid();
+    if ((command.kind === 'cancel-job' || command.kind === 'dismiss-job') && (typeof command.jobId !== 'string' || !/^[a-f0-9-]{36}$/.test(command.jobId))) throw invalid();
+    const fast = command.kind === 'action' || command.kind === 'cancel-pending' || command.kind === 'cancel-job' || command.kind === 'dismiss-job';
     const body = fast ? await services.manager.manage(command, context) : await services.manager.submit(command, context);
     return { status: fast ? 200 : 202, body };
   } catch (error) {

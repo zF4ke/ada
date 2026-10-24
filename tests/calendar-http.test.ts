@@ -17,7 +17,7 @@ test('calendar Settings requires authentication and explicit write consent witho
     assert.deepEqual(await (await fetch(url, { headers })).json(), { configured: false, connected: false, authorizing: false, authorizationPending: false });
     const configured = await command({ action: 'configure', clientId: '1234567890-fixture.apps.googleusercontent.com', clientSecret: 'fixture-secret' });
     assert.equal(configured.status, 200, await configured.clone().text());
-    assert.deepEqual(await configured.json(), { configured: true, connected: false, authorizing: false, authorizationPending: false, apiSetup: {
+    assert.deepEqual(await configured.json(), { configured: true, connected: false, authorizing: false, apiSetup: {
       calendar: 'https://console.cloud.google.com/apis/api/calendar-json.googleapis.com/overview?project=1234567890',
       tasks: 'https://console.cloud.google.com/apis/api/tasks.googleapis.com/overview?project=1234567890',
     } });

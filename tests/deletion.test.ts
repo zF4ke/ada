@@ -203,7 +203,7 @@ test('erasure rolls back on failure and late results preserve accounting without
     store.work.apply({ kind: 'start', commandId: randomUUID(), taskId, sourceCommandId: commandId, goal: secret, model: 'fixture' });
     const claim = store.work.claim([])!;
     const attempt = store.work.admit(claim, { id: randomUUID(), effectKey: 'model:fixture', adapter: 'model', request: { content: secret }, resources: [] }, randomUUID()).attempt;
-    const model: ModelAttempt = { id: attempt.id, model: 'fixture', status: 'complete', text: secret, startedAt: new Date().toISOString(), usage: { inputTokens: 20, outputTokens: 10, cost: .01, accounting: 'observed' } };
+    const model: ModelAttempt = { id: attempt.id, model: 'fixture', status: 'complete', text: secret, thinking: { text: secret, kind: 'reasoning' }, startedAt: new Date().toISOString(), usage: { inputTokens: 20, outputTokens: 10, cost: .01, accounting: 'observed' } };
     store.beginModelAttempt(model, 'fixture');
     store.work.observe({ id: randomUUID(), attemptId: attempt.id, outcome: 'succeeded', released: true, result: model });
     store.work.advance(claim, 'completed', { messages: [{ content: secret }] }, null);
@@ -214,8 +214,10 @@ test('erasure rolls back on failure and late results preserve accounting without
     assert.equal(db.prepare('SELECT 1 FROM knowledge_deletion_job WHERE deletion_id=?').get(id), undefined);
     db.exec('DROP TRIGGER fail_erasure');
     store.eraseKnowledge(id, plan.roots, plan.fingerprint);
+    assert.equal(store.modelAttempt(model.id)?.thinking, undefined);
     store.saveModelAttempt({ ...model, usage: { ...model.usage, cost: .02 } });
     assert.equal(store.modelAttempt(model.id)?.text, ''); assert.equal(store.modelAttempt(model.id)?.usage.cost, .02);
+    assert.equal(store.modelAttempt(model.id)?.thinking, undefined);
     assert.throws(() => store.beginModelAttempt(model, 'fixture'), /deleted context/);
     store.work.observe({ id: randomUUID(), attemptId: attempt.id, outcome: 'succeeded', released: true, result: { text: secret } });
     assert.deepEqual(store.work.attempts(taskId)[0]?.result, { erased: true });

@@ -5,9 +5,15 @@ import type { PluginBinding, PluginPendingChange, PluginPreparedBuild, PluginRef
 import { atomicJson, optionalJson, withFileLock } from './files.ts';
 import { canonical, plainObject, samePlugin, validDigest } from './identity.ts';
 
+function validRefs(value: unknown): asserts value is PluginRef[] {
+  if (!Array.isArray(value) || value.length > 4096 || value.some(item => !plainObject(item) || typeof item.id !== 'string' || typeof item.version !== 'string' || !validDigest(item.digest)) || new Set(value.map(item => item.digest)).size !== value.length) throw new Error('Invalid retained plugin inventory identities.');
+}
+
 function validSelection(value: RuntimePluginSelection) {
   if (!plainObject(value) || value.format !== 1 || !Number.isSafeInteger(value.generation) || value.generation < 0 || !validDigest(value.releaseDigest) || value.buildCompositionDigest !== null && !validDigest(value.buildCompositionDigest) || !Array.isArray(value.packages)) throw new Error('Invalid plugin selection state.');
   const ids = new Set<string>();
+  if (value.uninstalled !== undefined) validRefs(value.uninstalled);
+  if (value.uninstalled?.some(reference => value.packages.some(item => plainObject(item) && plainObject(item.package) && samePlugin(item.package as PluginRef, reference)))) throw new Error('An installed selection cannot also be marked uninstalled.');
   for (const item of value.packages) if (!plainObject(item) || !plainObject(item.package) || typeof item.package.id !== 'string' || typeof item.package.version !== 'string' || !validDigest(item.package.digest) || typeof item.enabled !== 'boolean' || !Array.isArray(item.grants) || item.grants.some(grant => typeof grant !== 'string') || !Number.isSafeInteger(item.grantRevision) || item.grantRevision < 0 || ids.has(item.package.id)) throw new Error('Invalid retained plugin package selection.'); else ids.add(item.package.id);
 }
 export class PluginSelections {
@@ -17,7 +23,8 @@ export class PluginSelections {
     const value = await optionalJson<PluginState>(join(this.root, 'selection.json'));
     if (!value) return { format: 1, active: { format: 1, generation: 0, releaseDigest: this.initialReleaseDigest, buildCompositionDigest: null, packages: [], updatedAt: new Date(0).toISOString() }, previous: null, pending: null };
     if (value.format !== 1) throw new Error('Unsupported plugin state.'); validSelection(value.active); if (value.previous) validSelection(value.previous);
-    if (value.pending && (!Array.isArray(value.pending.desired) || !Number.isSafeInteger(value.pending.expectedGeneration) || !['runtime', 'build'].includes(value.pending.kind) || !['preparing', 'ready', 'blocked'].includes(value.pending.status))) throw new Error('Invalid pending plugin composition.'); return value;
+    if (value.pending && (!Array.isArray(value.pending.desired) || !Number.isSafeInteger(value.pending.expectedGeneration) || !['runtime', 'build'].includes(value.pending.kind) || !['preparing', 'ready', 'blocked'].includes(value.pending.status))) throw new Error('Invalid pending plugin composition.');
+    if (value.pending?.removals !== undefined) { validRefs(value.pending.removals); if (value.pending.removals.some(reference => value.pending!.desired.some(item => samePlugin(item.package, reference)))) throw new Error('An uninstalled package cannot remain in the pending selection.'); } return value;
   }
   subscribe(listener: (state: PluginState) => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   async initializeIfAbsent(packages: PluginSelection[], buildCompositionDigest: string | null = null) {
@@ -34,7 +41,8 @@ export class PluginSelections {
       for (const listener of this.listeners) { try { listener(structuredClone(next)); } catch { /* A notification cannot undo a durable selection. */ } } return next;
     });
   }
-  async prepare(expectedGeneration: number, desired: PluginSelection[], kind: PluginPendingChange['kind']) {
+  async prepare(expectedGeneration: number, desired: PluginSelection[], kind: PluginPendingChange['kind'], removals: PluginRef[] = []) {
+    validRefs(removals);
     return this.mutate(expectedGeneration, state => {
       if (state.pending) throw new Error('Another plugin composition is already pending.');
       const next = structuredClone(desired);
@@ -45,7 +53,8 @@ export class PluginSelections {
         if (item.grantRevision !== required) throw new Error(`Plugin ${item.package.id} grant revision must be ${required}.`);
       }
       validSelection({ ...state.active, packages: next });
-      state.pending = { id: randomUUID(), expectedGeneration, desired: next, kind, status: 'preparing', createdAt: new Date().toISOString() }; return state;
+      if (removals.some(reference => next.some(item => samePlugin(item.package, reference)))) throw new Error('An uninstalled package cannot remain in the pending selection.');
+      state.pending = { id: randomUUID(), expectedGeneration, desired: next, ...(removals.length ? { removals: structuredClone(removals) } : {}), kind, status: 'preparing', createdAt: new Date().toISOString() }; return state;
     });
   }
   async block(expectedGeneration: number, pendingId: string, error: string) { return this.mutate(expectedGeneration, state => { if (state.pending?.id !== pendingId) throw new Error('Pending composition changed.'); state.pending.status = 'blocked'; state.pending.error = error.slice(0, 4000); return state; }); }
@@ -57,6 +66,7 @@ export class PluginSelections {
         const prior = state.active.packages.find(prior => prior.package.id === item.package.id), changed = !prior || canonical([...prior.grants].sort()) !== canonical([...item.grants].sort());
         if (item.grantRevision !== (prior ? prior.grantRevision + Number(changed) : 1)) throw new Error('Retained patch grant revisions do not match the active selection.');
       }
+      if (state.pending.removals?.some(reference => next.some(item => samePlugin(item.package, reference)))) throw new Error('Retained source patches cannot erase a pending uninstall intent.');
       validSelection({ ...state.active, packages: next }); state.pending.desired = next; return state;
     });
   }
@@ -77,7 +87,18 @@ export class PluginSelections {
     return this.mutate(expectedGeneration, state => {
       const pending = state.pending; if (!pending || pending.id !== pendingId || !['preparing', 'ready'].includes(pending.status) || pending.cancellationRequested) throw new Error('Plugin composition is not ready for adoption.');
       if (pending.kind === 'runtime' && (target.releaseDigest !== state.active.releaseDigest || target.buildCompositionDigest !== state.active.buildCompositionDigest)) throw new Error('A runtime-only change cannot replace its compatible base release.');
-      state.previous = state.active; state.active = { format: 1, generation: state.active.generation + 1, ...target, packages: pending.desired, updatedAt: new Date().toISOString() }; state.pending = null; return state;
+      const uninstalled = [...state.active.uninstalled ?? [], ...pending.removals ?? []].filter((item, index, all) => all.findIndex(other => samePlugin(item, other)) === index && !pending.desired.some(selected => samePlugin(selected.package, item)));
+      state.previous = state.active; state.active = { format: 1, generation: state.active.generation + 1, ...target, packages: pending.desired, ...(uninstalled.length ? { uninstalled } : {}), updatedAt: new Date().toISOString() }; state.pending = null; return state;
+    });
+  }
+  async markInstalled(reference: PluginRef) {
+    validRefs([reference]);
+    return withFileLock(join(this.root, 'selection.lock'), async () => {
+      const state = await this.read(); if (state.pending?.removals?.some(item => samePlugin(item, reference))) throw new Error('Cancel the pending uninstall before reinstalling this package.');
+      if (!state.active.uninstalled?.some(item => samePlugin(item, reference))) return state;
+      state.active.uninstalled = state.active.uninstalled.filter(item => !samePlugin(item, reference));
+      if (!state.active.uninstalled.length) delete state.active.uninstalled;
+      await atomicJson(join(this.root, 'selection.json'), state); return state;
     });
   }
   async restore(expectedGeneration: number, releaseDigest: string) {
@@ -126,5 +147,5 @@ export class PluginSelections {
       if (!desired?.enabled || desired.grantRevision !== binding.grantRevision || grants.some(grant => !desired.grants.includes(grant))) throw new Error('Plugin binding was revoked by a pending selection change.');
     }
   }
-  async protectedPackages(): Promise<PluginRef[]> { const state = await this.read(); return [...state.active.packages, ...state.previous?.packages ?? [], ...state.pending?.desired ?? []].map(item => item.package); }
+  async protectedPackages(): Promise<PluginRef[]> { const state = await this.read(); return [...[...state.active.packages, ...state.previous?.packages ?? [], ...state.pending?.desired ?? []].map(item => item.package), ...state.active.uninstalled ?? [], ...state.previous?.uninstalled ?? [], ...state.pending?.removals ?? []]; }
 }

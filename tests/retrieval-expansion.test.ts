@@ -163,6 +163,22 @@ test('long source passages preserve exact offsets, surrounding exceptions, dista
   } finally { await f.close(); }
 });
 
+test('default source passage pages keep Unicode characters whole at the page boundary', async () => {
+  const f = await fixture();
+  try {
+    const text = `${'a'.repeat(11999)}🧠tail`, source = capture(f.store, text);
+    const first = f.store.knowledge.inspectPassage(source.recordId)!;
+    assert.ok('passages' in first);
+    assert.equal(first.nextOffset, 11999);
+    assert.equal(first.passages[0]!.text, 'a'.repeat(11999));
+    const second = f.store.knowledge.inspectPassage(source.recordId, undefined, first.nextOffset)!;
+    assert.ok('passages' in second);
+    assert.equal(second.passages[0]!.text, '🧠tail');
+    assert.equal(second.nextOffset, null);
+    assert.throws(() => f.store.knowledge.inspectPassage(source.recordId, undefined, 0, 12000), /offsets/);
+  } finally { await f.close(); }
+});
+
 test('semantic segment positions assemble an exact passage when query vocabulary does not occur in the source', async () => {
   const f = await fixture();
   try {

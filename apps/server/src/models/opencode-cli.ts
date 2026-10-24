@@ -196,89 +196,91 @@ export class OpenCodeCli {
     const binary = this.resolveBinaryFn();
     if (this.spawnFn === systemSpawn) await verifyClient(binary);
     const directory = await mkdtemp(join(tmpdir(), 'Ada cli attempt '));
-    const names = images.map((image, index) => `image-${index}.${image.ext}`);
-    for (const [index, image] of images.entries()) {
-      const name = names[index];
-      if (!name) throw new ModelError('invalid_request', 'An attached image lost its name.');
-      await writeFile(join(directory, name), image.data);
-    }
-    const promptPath = join(directory, 'prompt.md');
-    await writeFile(promptPath, `# Request\n\n${text}${names.length ? `\n\nAttached images: ${names.join(', ')}. Look at them whenever the request refers to images.` : ''}\n`);
-    const boundaryReady = await prepareCliBoundary(directory, [promptPath, ...names.map(name => join(directory, name))]);
-    const captureResponse = await prepareCliResponse(directory);
-    const { child, done } = this.spawnFn(binary,
-      ['run', '--model', request.model, '--format', 'json', cliEntryInstructions.trim(),
-        ...names.flatMap(name => ['--file', join(directory, name)])],
-      { cwd: directory, env: cliEnvironment(directory, key), input: text });
-    let stdout = '', stderr = '', finished = false, overflowed = false;
-    const stop = () => { if (!finished) { finished = true; try { child.kill(); } catch { /* already gone */ } } };
-    const onAbort = () => stop();
-    signal.addEventListener('abort', onAbort, { once: true });
-    child.stdout?.on('data', (bytes: Buffer) => {
-      stdout += bytes.toString('utf8');
-      if (stdout.length > 4_000_000) { overflowed = true; stop(); }
-    });
-    child.stderr?.on('data', (bytes: Buffer) => { stderr = `${stderr}${bytes.toString('utf8')}`.slice(-2000); });
     try {
-      let out = '', inputTokens: number | null = null, outputTokens: number | null = null, cost = 0, exited = false, deniedCalls = 0;
-      let captured: { text: string; calls: unknown[] } | undefined;
-      void done.then(() => { exited = true; }, () => { exited = true; });
-      for (;;) {
-        if (overflowed) throw new ModelError('provider_error', 'The CLI route returned too much output.');
-        const newline = stdout.indexOf('\n');
-        if (newline === -1) {
-          if (exited) break;
-          await Promise.race([done, new Promise(resolve => setTimeout(resolve, 50))]);
-          signal.throwIfAborted();
-          continue;
-        }
-        const line = stdout.slice(0, newline); stdout = stdout.slice(newline + 1);
-        if (!line.trim()) continue;
-        let event: Record<string, unknown>;
-        try { event = object(JSON.parse(line)); } catch { throw new ModelError('provider_error', 'The CLI route returned an unreadable event.'); }
-        if (event.type === 'text') {
-          // Batched per part (no token deltas): accumulate, emit cleaned text once at the end.
-          const part = object(event.part);
-          if (part.type === 'text' && typeof part.text === 'string') out += part.text;
-        } else if (event.type === 'tool_use') {
-          await boundaryReady();
-          const part = object(event.part), tool = String(part.tool ?? '');
-          if (tool === responseTool) {
-            if (captured) throw new ModelError('provider_error', 'The CLI returned more than one response capture.');
-            captured = await captureResponse(part);
-          } else if (!readOnlyTools.has(tool)) {
-            const rejected = object(part.state ?? {}).status === 'error' && await deniedBeforeExecution(directory, part);
-            if (!rejected || ++deniedCalls > 3) { stop(); throw outsideTool(tool); }
-          }
-        } else if (event.type === 'step_finish') {
-          const tokens = object(object(event.part).tokens ?? {});
-          if (Number.isSafeInteger(tokens.input)) inputTokens = (inputTokens ?? 0) + Number(tokens.input);
-          if (Number.isSafeInteger(tokens.output)) outputTokens = (outputTokens ?? 0) + Number(tokens.output);
-          const seen = (event.part as { cost?: unknown }).cost;
-          if (typeof seen === 'number' && Number.isFinite(seen)) cost += seen;
-          yield { kind: 'usage', usage: { ...unknownUsage(), inputTokens, outputTokens, cost, costDecimal: String(cost), accounting: 'observed' } };
-        } else if (event.type === 'error') {
-          const error = object(event.error), data = object(error.data ?? {});
-          const message = String(error.message ?? data.message ?? '');
-          if (/free tier/i.test(message)) throw new ModelError('eligibility', 'OpenCode refused this free model request. The free route has no paid fallback.');
-          throw new ModelError('provider_error', `The CLI route failed${message ? `: ${message.slice(0, 300)}` : '.'}`);
-        }
+      const names = images.map((image, index) => `image-${index}.${image.ext}`);
+      for (const [index, image] of images.entries()) {
+        const name = names[index];
+        if (!name) throw new ModelError('invalid_request', 'An attached image lost its name.');
+        await writeFile(join(directory, name), image.data);
       }
-      const code = await done;
+      const promptPath = join(directory, 'prompt.md');
+      await writeFile(promptPath, `# Request\n\n${text}${names.length ? `\n\nAttached images: ${names.join(', ')}. Look at them whenever the request refers to images.` : ''}\n`);
+      const boundaryReady = await prepareCliBoundary(directory, [promptPath, ...names.map(name => join(directory, name))]);
+      const captureResponse = await prepareCliResponse(directory);
       signal.throwIfAborted();
-      if (code !== 0) throw new ModelError('provider_error', `The CLI route exited (${String(code)})${stderr.trim() ? `: ${stderr.trim().slice(0, 300)}` : '.'}`);
-      await boundaryReady();
-      finished = true;
-      const parsed = captured ? { clean: captured.text, calls: validateCalls(captured.calls, tools) } : parseCalls(out, tools);
-      for (const part of parsed.clean ? [{ kind: 'text', text: parsed.clean }] as const : []) yield part;
-      yield { kind: 'result', status: 'complete', finishReason: parsed.calls.length ? 'tool_calls' : 'stop', continuation: { role: 'assistant', content: parsed.clean || null,
-        ...(parsed.calls.length ? { tool_calls: parsed.calls.map(call => ({ id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } })) } : {}) },
-        tools: parsed.calls.map(call => ({ id: call.id, name: call.name, arguments: call.args })) };
-    } finally {
-      signal.removeEventListener('abort', onAbort);
-      stop();
-      await done.catch(() => undefined);
-      await rm(directory, { recursive: true, force: true }).catch(() => undefined);
-    }
+      const { child, done } = this.spawnFn(binary,
+        ['run', '--model', request.model, '--format', 'json', cliEntryInstructions.trim(),
+          ...names.flatMap(name => ['--file', join(directory, name)])],
+        { cwd: directory, env: cliEnvironment(directory, key), input: text });
+      let stdout = '', stderr = '', finished = false, overflowed = false;
+      const stop = () => { if (!finished) { finished = true; try { child.kill(); } catch { /* already gone */ } } };
+      const onAbort = () => stop();
+      signal.addEventListener('abort', onAbort, { once: true });
+      child.stdout?.on('data', (bytes: Buffer) => {
+        stdout += bytes.toString('utf8');
+        if (stdout.length > 4_000_000) { overflowed = true; stop(); }
+      });
+      child.stderr?.on('data', (bytes: Buffer) => { stderr = `${stderr}${bytes.toString('utf8')}`.slice(-2000); });
+      try {
+        let out = '', inputTokens: number | null = null, outputTokens: number | null = null, cost = 0, exited = false, deniedCalls = 0;
+        let captured: { text: string; calls: unknown[] } | undefined;
+        void done.then(() => { exited = true; }, () => { exited = true; });
+        for (;;) {
+          if (overflowed) throw new ModelError('provider_error', 'The CLI route returned too much output.');
+          const newline = stdout.indexOf('\n');
+          if (newline === -1) {
+            if (exited) break;
+            await Promise.race([done, new Promise(resolve => setTimeout(resolve, 50))]);
+            signal.throwIfAborted();
+            continue;
+          }
+          const line = stdout.slice(0, newline); stdout = stdout.slice(newline + 1);
+          if (!line.trim()) continue;
+          let event: Record<string, unknown>;
+          try { event = object(JSON.parse(line)); } catch { throw new ModelError('provider_error', 'The CLI route returned an unreadable event.'); }
+          if (event.type === 'text') {
+            // Batched per part (no token deltas): accumulate, emit cleaned text once at the end.
+            const part = object(event.part);
+            if (part.type === 'text' && typeof part.text === 'string') out += part.text;
+          } else if (event.type === 'tool_use') {
+            await boundaryReady();
+            const part = object(event.part), tool = String(part.tool ?? '');
+            if (tool === responseTool) {
+              if (captured) throw new ModelError('provider_error', 'The CLI returned more than one response capture.');
+              captured = await captureResponse(part);
+            } else if (!readOnlyTools.has(tool)) {
+              const rejected = object(part.state ?? {}).status === 'error' && await deniedBeforeExecution(directory, part);
+              if (!rejected || ++deniedCalls > 3) { stop(); throw outsideTool(tool); }
+            }
+          } else if (event.type === 'step_finish') {
+            const tokens = object(object(event.part).tokens ?? {});
+            if (Number.isSafeInteger(tokens.input)) inputTokens = (inputTokens ?? 0) + Number(tokens.input);
+            if (Number.isSafeInteger(tokens.output)) outputTokens = (outputTokens ?? 0) + Number(tokens.output);
+            const seen = (event.part as { cost?: unknown }).cost;
+            if (typeof seen === 'number' && Number.isFinite(seen)) cost += seen;
+            yield { kind: 'usage', usage: { ...unknownUsage(), inputTokens, outputTokens, cost, costDecimal: String(cost), accounting: 'observed' } };
+          } else if (event.type === 'error') {
+            const error = object(event.error), data = object(error.data ?? {});
+            const message = String(error.message ?? data.message ?? '');
+            if (/free tier/i.test(message)) throw new ModelError('eligibility', 'OpenCode refused this free model request. The free route has no paid fallback.');
+            throw new ModelError('provider_error', `The CLI route failed${message ? `: ${message.slice(0, 300)}` : '.'}`);
+          }
+        }
+        const code = await done;
+        signal.throwIfAborted();
+        if (code !== 0) throw new ModelError('provider_error', `The CLI route exited (${String(code)})${stderr.trim() ? `: ${stderr.trim().slice(0, 300)}` : '.'}`);
+        await boundaryReady();
+        finished = true;
+        const parsed = captured ? { clean: captured.text, calls: validateCalls(captured.calls, tools) } : parseCalls(out, tools);
+        for (const part of parsed.clean ? [{ kind: 'text', text: parsed.clean }] as const : []) yield part;
+        yield { kind: 'result', status: 'complete', finishReason: parsed.calls.length ? 'tool_calls' : 'stop', continuation: { role: 'assistant', content: parsed.clean || null,
+          ...(parsed.calls.length ? { tool_calls: parsed.calls.map(call => ({ id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } })) } : {}) },
+          tools: parsed.calls.map(call => ({ id: call.id, name: call.name, arguments: call.args })) };
+      } finally {
+        signal.removeEventListener('abort', onAbort);
+        stop();
+        await done.catch(() => undefined);
+      }
+    } finally { await rm(directory, { recursive: true, force: true }).catch(() => undefined); }
   }
 }

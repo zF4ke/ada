@@ -13,6 +13,7 @@ import { retainedClient } from './retained-client.ts';
 import { EngineState } from '../../../server/src/self-change/engine-state.ts';
 import { RuntimeReleases } from '../../../server/src/self-change/releases.ts';
 import { readInstallation } from '../installation.ts';
+import { requirePluginStateCompatibility, requirePluginSelectionStateCompatibility } from '../../../server/src/plugins/state-contract.ts';
 
 export type PluginNamespace = 'plugins' | 'desktop-plugins';
 export type PreparedPluginInstall = { namespace: PluginNamespace; pendingId: string; generation: number };
@@ -62,7 +63,7 @@ export async function inspectPluginPreservation(source: string, data: string, pr
     const state = await new PluginSelections(data, target.build?.sourceHash ?? '0'.repeat(64), namespace).read();
     const initialPackages:PluginSelection[]=[];
     if(!stateFile&&namespace==='plugins'){
-      for(const entry of await bundledPackages(source,data,target.build?.sourceHash??''))if(entry.enabled)initialPackages.push({package:entry.reference,enabled:true,grants:entry.manifest.grants,grantRevision:1});
+      for(const entry of await bundledPackages(source,data,target.build?.sourceHash??''))if(entry.enabled){await requirePluginStateCompatibility(data,namespace,entry.manifest);initialPackages.push({package:entry.reference,enabled:true,grants:entry.manifest.grants,grantRevision:1});}
     }
     const desired = prepared?.namespace === namespace ? state.pending?.desired : state.active.packages, reasons: string[] = [];
     if (prepared?.namespace === namespace) {
@@ -73,6 +74,7 @@ export async function inspectPluginPreservation(source: string, data: string, pr
     const packages = new PluginPackages(data, { namespace });
     for (const selection of desired ?? []) if (selection.enabled) {
       const installed = await packages.inspect(selection.package);
+      try { await requirePluginStateCompatibility(data, namespace, installed.manifest); } catch (error) { reasons.push((error as Error).message); }
       if (!target.composition || !target.build?.version || !satisfies(target.build.version, installed.manifest.engines.ada) || !satisfies('1.0.0', installed.manifest.engines.pluginApi)) reasons.push(`${selection.package.id} is incompatible with this release.`);
       if (installed.manifest.contributes.patches?.length && !target.composition?.packages.some(ref => samePlugin(ref, selection.package))) reasons.push(`${selection.package.id} source patches need an evaluated recomposition.`);
       if ((installed.manifest.entries?.desktop || installed.manifest.contributes.views?.some(view => view.kind === 'compiled')) && !target.availableCompiledRefs?.some(ref => samePlugin(ref, selection.package))) reasons.push(`${selection.package.id} compiled views are absent from this release.`);
@@ -127,6 +129,7 @@ export async function commitPluginInstallation(source: string, data: string, rev
 
 /** The swap journal owns both old snapshots before the first CAS. Unexpected owner changes stop rollback. */
 export async function rollbackPluginInstallation(data: string, review: PluginPreservationReview | undefined, updates: Components, prepared?: PreparedPluginInstall, replace = false) {
+  await requirePluginRollbackStateCompatibility(data, review, updates);
   const affected=(review?.namespaces??[]).filter(item=>updates[item.namespace==='plugins'?'server':'client']);
   const locked=async(index:number):Promise<void>=>{
     if(index<affected.length)return withFileLock(join(data,affected[index]!.namespace,'selection.lock'),()=>locked(index+1));
@@ -158,4 +161,11 @@ export async function rollbackPluginInstallation(data: string, review: PluginPre
     for(const change of changes)if(change.state)await atomicJson(change.path,change.state);else await rm(change.path);
   };
   await locked(0);
+}
+
+/** Refuse old code before changing installation pointers if newer plugin values cannot be read. */
+export async function requirePluginRollbackStateCompatibility(data: string, review: PluginPreservationReview | undefined, updates: Components) {
+  for (const item of review?.namespaces ?? []) if (item.existed !== false && updates[item.namespace === 'plugins' ? 'server' : 'client']) {
+    await requirePluginSelectionStateCompatibility(data, item.namespace, new PluginPackages(data, { namespace: item.namespace }), item.state.active.packages);
+  }
 }

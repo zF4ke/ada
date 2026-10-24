@@ -11,7 +11,8 @@ function fields(node: Record<string, unknown>, required: string[], optional: str
 export function parseInteractiveDocument(raw: unknown): InteractiveDocument {
   if (!object(raw) || raw.version !== 1 || !Array.isArray(raw.nodes) || !raw.nodes.length || !object(raw.state)
     || Object.keys(raw).some(key => !['version', 'title', 'state', 'nodes'].includes(key)) || raw.title !== undefined && !text(raw.title)
-    || JSON.stringify(raw).length > interactivePolicy.bytes || Object.keys(raw.state).length > interactivePolicy.stateFields) throw Error('Invalid interactive reply document.');
+    || Object.keys(raw.state).length > interactivePolicy.stateFields) throw Error('Invalid interactive reply document.');
+  if (new TextEncoder().encode(JSON.stringify(raw)).byteLength > interactivePolicy.bytes) throw Error(`Interactive reply exceeds the UTF-8 limit of ${interactivePolicy.bytes} bytes.`);
   for (const [key, value] of Object.entries(raw.state)) if (!interactiveKey(key) || !['string', 'number', 'boolean'].includes(typeof value) || typeof value === 'number' && !Number.isFinite(value) || typeof value === 'string' && value.length > interactivePolicy.text) throw Error('Invalid interactive state field.');
   const state = raw.state as InteractiveState, controls = new Set<string>(); let count = 0;
   function node(value: unknown, depth: number): asserts value is InteractiveNode {

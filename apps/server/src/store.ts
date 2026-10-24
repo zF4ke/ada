@@ -339,7 +339,7 @@ export class ConversationStore {
   saveModelAttempt(attempt: ModelAttempt) {
     if (this.database.prepare('SELECT 1 FROM erased_model_attempt WHERE attempt_id=?').get(attempt.id)) {
       attempt = { ...attempt, text: '', error: 'Content deleted.' };
-      delete attempt.tools; delete attempt.continuation; delete attempt.failure;
+      delete attempt.tools; delete attempt.continuation; delete attempt.failure; delete attempt.thinking;
     }
     if (this.database.prepare('UPDATE model_attempt SET value=? WHERE attempt_id=?').run(JSON.stringify(attempt), attempt.id).changes !== 1) throw new Error('Unknown attempt.');
   }

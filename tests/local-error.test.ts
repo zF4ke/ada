@@ -89,6 +89,23 @@ test('unknown local errors and oversized bodies stay generic and private', async
   assert.equal((await localResponseError(401, null, new Response('PRIVATE_PROVIDER_DETAIL'))).code, 'authentication');
 });
 
+test('a stalled local error body cannot hold model failure handling open', async () => {
+  let controller!: ReadableStreamDefaultController<Uint8Array>, cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    start(value) { controller = value; value.enqueue(new TextEncoder().encode('{"error":')); },
+    cancel() { cancelled = true; },
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const failure = await Promise.race([localResponseError(400, null, new Response(body)),
+      new Promise<'stalled'>(resolve => { timer = setTimeout(() => resolve('stalled'), 3000); })]);
+    assert.notEqual(failure, 'stalled');
+    assert.ok(typeof failure !== 'string');
+    assert.equal(failure.code, 'provider_error');
+    assert.equal(cancelled, true);
+  } finally { clearTimeout(timer); if (!cancelled) controller.close(); }
+});
+
 test('LM Studio structured schema errors identify runtime compatibility without exposing error details', async () => {
   const issue = { code: 'invalid_type', expected: 'object', received: 'undefined', path: [55, 'function', 'parameters', 'properties'], message: 'PRIVATE_PROVIDER_DETAIL' };
   const failure = await localResponseError(400, null, Response.json({ error: JSON.stringify([issue]) }));

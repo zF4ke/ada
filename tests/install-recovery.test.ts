@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm, stat, copyFile } from 'node:fs
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { installAda } from '../apps/desktop/src/setup/install.ts';
-import { installJournals, protectedInstallBackups, recoverInstall, assertInstallAvailable, installerBootstrapGate, saveInstallJournal, type InstallRecoveryHooks } from '../apps/desktop/src/setup/install-recovery.ts';
+import { installJournals, protectedInstallBackups, recoverInstall, assertInstallAvailable, installerBootstrapGate, saveInstallJournal, prepareInstallJournal, restartInstalledServer, type InstallRecoveryHooks } from '../apps/desktop/src/setup/install-recovery.ts';
 import { PluginSelections } from '../packages/plugins/src/state.ts';
 import { readInstallation, writeInstallation } from '../apps/desktop/src/installation.ts';
 import { canonical, digest } from '../packages/plugins/src/identity.ts';
@@ -137,6 +137,26 @@ if (crash !== -1) {
       assert.equal(await readFile(join(item.data, 'app/repair-input.txt'), 'utf8'), 'retain this incomplete app');
       assert.equal((await installJournals(item.data))[0]?.phase, 'restored');
     } finally { await rm(item.root, { recursive: true, force: true }); }
+  });
+
+  test('HTTP health cannot confirm a restarted server that explicitly reports runtime failure', async () => {
+    const item = await fixture();
+    try {
+      const target = join(item.data, 'app');
+      await copyFile(process.execPath, join(target, 'resources/server/node.exe'));
+      await writeFile(join(target, 'resources/server/main.cjs'), `const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),data=process.argv[2];
+        const server=http.createServer((request,response)=>{response.setHeader('Content-Type','application/json');
+          if(request.url==='/stop'){response.end('{}');setTimeout(()=>process.exit(0),50);}else response.end(JSON.stringify({instanceId:'failed-startup-fixture',maintenance:true,runtimeFailed:true}));});
+        server.listen(0,'127.0.0.1',()=>fs.writeFileSync(path.join(data,'connection.json'),JSON.stringify({version:1,pid:process.pid,port:server.address().port,token:'a'.repeat(64),instanceId:'failed-startup-fixture'})));`);
+      const journal = await prepareInstallJournal(item.data, { source: item.source, target, staging: join(item.data, `app.setup-${process.pid}-${randomUUID()}`), previous: true, updates: { client: true, server: true }, components: { client: true, server: true }, installation: await readInstallation(item.data), wasRunning: true });
+      journal.phase = 'confirming'; await saveInstallJournal(item.data, journal);
+      await assert.rejects(restartInstalledServer(item.data, journal), /reported a runtime failure/);
+      assert.notEqual((await installJournals(item.data))[0]?.restartReady, true);
+    } finally {
+      const connection = await readFile(join(item.data, 'connection.json'), 'utf8').then(JSON.parse, () => undefined);
+      if (connection) { await fetch(`http://127.0.0.1:${connection.port}/stop`); await new Promise(resolve => setTimeout(resolve, 200)); }
+      await rm(item.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
   });
 
   test('client-only qualification follows the retained adopted server runtime and preserves its pointer on failure', async () => {

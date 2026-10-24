@@ -33,7 +33,7 @@ async function installedPackages(repository) {
 
 export async function dependencyIdentity(repository) {
   const source = createHash('sha256');
-  for (const path of ['package-lock.json', 'package.json', 'apps/desktop/package.json', 'apps/server/package.json', 'packages/protocol/package.json', 'packages/security/package.json']) {
+  for (const path of ['package-lock.json', 'package.json', 'apps/desktop/package.json', 'apps/server/package.json', 'packages/protocol/package.json', 'packages/security/package.json', 'packages/plugins/package.json']) {
     source.update(path).update('\0').update(await readFile(join(repository, path)));
   }
   source.update(await readFile(fileURLToPath(import.meta.url)));

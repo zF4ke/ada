@@ -3,6 +3,8 @@ import type { Resource } from './work.ts';
 export type PluginRef = { id: string; version: string; digest: string };
 export type PluginFile = { path: string; sha256: string; bytes: number };
 export type PluginSchema = Record<string, unknown>;
+export type PluginStateSchema = { schemaId: string; schema: PluginSchema };
+export type PluginStateSlot = PluginStateSchema & { slot: string; compatible?: PluginStateSchema[] };
 export type PluginTool = {
   id: string; aliases?: string[]; description: string; input: PluginSchema; output?: PluginSchema;
   family: { id: string; description: string }; guidance?: string[]; grants: string[];
@@ -18,7 +20,7 @@ export type PluginPatch = { id: string; path: string; kind?: 'diff' | 'overlay';
 export type PluginManifest = {
   format: 1; id: string; name: string; description: string; version: string; license: string; enabledByDefault?: boolean;
   engines: { ada: string; pluginApi: string }; hosts: ('server' | 'desktop')[];
-  entries?: { server?: string; desktop?: string; desktopStyles?: string[] }; dependencies: Record<string, string>; conflicts: string[]; after: string[];
+  entries?: { server?: string; desktop?: string; desktopStyles?: string[] }; state?: PluginStateSlot[]; dependencies: Record<string, string>; conflicts: string[]; after: string[];
   grants: string[]; network?: { origins: string[]; credentialEndpoints?: string[] }; externalLinks?: string[]; importNamespaces?: string[]; credentials?: { slot: string; legacyFile?: string; disabledFile?: string; secretFields?: string[] }[]; files: PluginFile[];
   contributes: { tools?: PluginTool[]; actions?: PluginAction[]; settings?: PluginSettings[]; themes?: PluginTheme[]; views?: PluginView[];
     guidance?: { id: string; description: string; path: string; tools: string[] }[];
@@ -33,10 +35,10 @@ export type PluginSelection = { package: PluginRef; enabled: boolean; grants: st
 export type BuildComposition = { format: 1; upstream: { commit: string; sourceHash: string }; packages: PluginRef[]; compiledInputs?: PluginRef[]; order: string[];
   patches: { package: PluginRef; patch: PluginPatch }[]; dependencyLockDigest: string; generatedSourceDigest: string;
   pluginApi: 1; clientContract: string; serverContract: string; digest: string };
-export type RuntimePluginSelection = { format: 1; generation: number; releaseDigest: string; buildCompositionDigest: string | null; packages: PluginSelection[]; updatedAt: string };
+export type RuntimePluginSelection = { format: 1; generation: number; releaseDigest: string; buildCompositionDigest: string | null; packages: PluginSelection[]; uninstalled?: PluginRef[]; updatedAt: string };
 export type PluginBinding = { package: PluginRef; generation: number; grantRevision: number; releaseDigest: string; toolId?: string; processId?: string };
 export type PluginPreparedBuild = { proposalId: string; release: { id: string; hash: string }; compositionDigest: string; packagePath: string; handoffId: string; namespace: 'plugins' | 'desktop-plugins' };
-export type PluginPendingChange = { id: string; expectedGeneration: number; kind: 'runtime' | 'build'; desired: PluginSelection[]; status: 'preparing' | 'ready' | 'blocked'; cancellationRequested?: boolean; prepared?: PluginPreparedBuild; error?: string; createdAt: string };
+export type PluginPendingChange = { id: string; expectedGeneration: number; kind: 'runtime' | 'build'; desired: PluginSelection[]; removals?: PluginRef[]; status: 'preparing' | 'ready' | 'blocked'; cancellationRequested?: boolean; prepared?: PluginPreparedBuild; error?: string; createdAt: string };
 export type PluginState = { format: 1; active: RuntimePluginSelection; previous: RuntimePluginSelection | null; pending: PluginPendingChange | null };
 export type PluginResolution = { packages: { reference: PluginRef; manifest: PluginManifest }[]; order: string[]; requiresBuild: boolean };
 export type PreparedPluginOperation = { binding: PluginBinding; tool: PluginTool; arguments: Record<string, unknown>; resources: Resource[] };
@@ -59,7 +61,8 @@ export type PluginInstallSource = { kind: 'local'; path: string } | { kind: 'arc
 export type PluginManagementCommand = { kind: 'install'; source: PluginInstallSource } | { kind: 'select'; expectedGeneration: number; packages: PluginSelection[] }
   | { kind: 'update'; package: PluginRef; expectedGeneration: number; source?: PluginInstallSource }
   | { kind: 'dismiss-job'; jobId: string }
-  | { kind: 'uninstall'; package: PluginRef; expectedGeneration: number } | { kind: 'cancel-pending'; expectedGeneration: number; pendingId: string }
+  | { kind: 'cancel-job'; jobId: string }
+  | { kind: 'uninstall'; package: PluginRef; expectedGeneration: number; disableDependents?: boolean } | { kind: 'cancel-pending'; expectedGeneration: number; pendingId: string }
   | { kind: 'action'; binding: PluginBinding; action: string; arguments: Record<string, unknown>; commandId: string; expectedStateRevision?: number };
 export type PluginWorkerRequest = { protocol: 1; id: string; binding: PluginBinding; method: 'activate' | 'invoke' | 'prepare' | 'recover' | 'deactivate'; handler?: string; input?: unknown; context?: { taskId: string; attemptId: string }; cleanup?: boolean };
 export type PluginWorkerResponse = { protocol: 1; id: string; ok: boolean; value?: unknown; error?: string };

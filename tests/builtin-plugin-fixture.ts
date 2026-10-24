@@ -26,7 +26,8 @@ async function bundle(folder: string) {
 export async function builtinPluginFixture(directory: string, folder: 'google-calendar' | 'discord', options: { persistence?: Persistence; fetcher?: typeof fetch } = {}) {
   const source = resolve('apps/server/src/plugins/builtin', folder), manifest = JSON.parse(await readFile(join(source, 'ada-plugin.json'), 'utf8')) as PluginManifest;
   const bytes = new Map<string, Buffer>([['server.mjs', await bundle(folder)], ['desktop.js', Buffer.from('export default function FixtureView() {}')]]);
-  for (const path of ['guidance.md', 'brand.svg', 'BRAND-LICENSE']) bytes.set(path, await readFile(join(source, path)));
+  bytes.set('guidance.md', await readFile(join('resources/prompts/integrations', folder === 'google-calendar' ? 'google.md' : 'discord.md')));
+  for (const path of ['brand.svg', 'BRAND-LICENSE']) bytes.set(path, await readFile(join(source, path)));
   manifest.files = [...bytes].map(([path, value]) => ({ path, bytes: value.length, sha256: digest(value) }));
   const packages = new PluginPackages(directory), releaseDigest = digest('builtin-fixture-release');
   const installed = await packages.publish(manifest, bytes, { kind: 'bundled', release: releaseDigest }, new AbortController().signal);

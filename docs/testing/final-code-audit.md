@@ -1,0 +1,46 @@
+# Production code audit for Ada 0.16
+
+The final pass reviewed production code by domain after adaptive recall and plugin implementation. It checked existing behavior as well as the feature diff. Findings required a concrete failure or a traced unreachable path before a repair. This is source review with focused regressions, not proof that every Windows application or every branch behaves correctly.
+
+## Coverage
+
+| Domain | Review |
+| --- | --- |
+| Conversation, knowledge, models, Codex, work, devices, schedules and storage | Full source reads, including all 24 SQL migrations. Native browser and screen modules were assigned separately. |
+| Desktop | Every source file inventoried. 173 files received source review, seven targeted review and 51 assets or styles inventory. Four installer modules were assigned to the installer pass. Rendered checks cover the changed settings, library, connection and manager interfaces. |
+| Protocol and protection | All 46 protocol source files and six shared security files read collectively. |
+| Native helpers and packaging | Native C# helpers, background and foreground adapters, browser ownership, packaging, NSIS and build inputs read. Installer implementation review is identified separately from independent feature review. |
+| Startup and HTTP | Full reads of runtime construction, main startup, maintenance, event delivery, authenticated routes, proxying and shutdown. |
+| Plugins and self-change | Package resolution, immutable inputs, grants, workers, state, source assembly, evaluation, handoff and recovery reviewed. Implementation review and independent standards/spec review remain separate. |
+
+Per-file review ledgers and hashes are retained in the local `artifacts/final-audit-*` reports. Assets and most existing CSS were inventoried rather than read as executable code. Rendered checks and native fixtures do not exercise every possible app, machine configuration or external account response.
+
+## Repaired defects
+
+- Erasure left model thinking text behind, including after a late attempt save. Both deletion and late-save projection now remove it.
+- Default passage paging could split a Unicode surrogate pair. Default boundaries now preserve the whole character; explicit invalid boundaries still fail.
+- OpenCode staging files survived some launch failures. Setup and launch now share the cleanup boundary.
+- A native Codex context-limit event used the wrong error classification and bypassed bounded context recovery.
+- Missing relationship lookups could produce undefined tool receipts. They now report unavailable evidence.
+- An unfinished local-provider error body could block failure handling. Error-body reads now have a bounded deadline.
+- Noncanonical IPv4 notation could escape the intended Tailscale address boundary. Pairing also now verifies the invited endpoint before accepting a reply.
+- Browser observations treated mixed-case password types as ordinary fields. They now use the browser's normalized input type.
+- Interactive documents compared character count with a byte budget. The parser now measures UTF-8 bytes.
+- Numeric plugin settings, including zero, opened blank. The form now preserves numeric state and submits numbers.
+- A failed Costs refresh erased the last valid totals. It now retains those totals beside Retry and clears them when the server changes.
+- Server-only installations had plugin IPC without a library or connection interface. The manager now exposes both destinations.
+- A second launch during plugin initialization could read an uninitialized companion variable. Its declaration now precedes the asynchronous initialization.
+- Failed manager cleanup could leave an invisible process and destroyed window. The window now stays usable until owned cleanup succeeds.
+- Installer restart confirmation accepted maintenance or failed-runtime health. It now waits for ready health and records the attempted restart.
+- The obsolete merge sender targeted the installed server despite the isolated merge workspace replacing that path. Removed the helper and its dedicated obsolete tests.
+- Dependency reuse omitted the new plugins workspace manifest from its identity. It now invalidates reuse when that manifest changes, preventing stale dependencies from skipping installation checks.
+
+Feature review also repaired Git selector handling, cancellable acquisition jobs, exact pending-generation cancellation, canonical integration guidance, dependency-aware disable/uninstall and rollback-compatible plugin state. Those changes have separate plugin regressions.
+
+## Validation and limits
+
+Focused regressions use fake providers, disposable stores and isolated browser contexts. No local models were loaded. The live recall answer comparison used synthetic histories through an explicitly selected subscription route; its results and costs are in [the comparison report](adaptive-recall-answers.md).
+
+Native installer fixtures verify client-only and server-only layouts, migration and reverse recovery, retained facts and owned process cleanup. UI checks compare computed typography and rendered geometry at narrow and normal widths. The combined release also requires the complete generated test suite, final packaged checks and installed runtime identity verification.
+
+The Windows permission helper validates the data-folder root ACL. Explicit child-file ACL behavior remains an unverified source observation. Automatic approval review rejected the disposable permission-changing reproduction, so this audit made no permission change and does not claim that case passed.

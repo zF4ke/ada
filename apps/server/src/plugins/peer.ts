@@ -5,6 +5,7 @@ import { plainObject } from '../../../../packages/plugins/src/identity.ts';
 import { pluginLimits } from '../../../../packages/plugins/src/manifest.ts';
 import { WindowsProcess, processEnvironment, type OwnedProcess } from '../work/process.ts';
 import type { PluginBrokerScope, PluginBrokers } from './brokers.ts';
+import { PluginCallError, pluginFailureMessage, pluginAbortCode } from './errors.ts';
 
 export interface PluginPeer {
   readonly processId: string;
@@ -34,10 +35,10 @@ export class OwnedPluginPeer implements PluginPeer {
           if (value.broker === true) { void this.broker(value as PluginBrokerRequest); continue; }
           const response = value as PluginWorkerResponse, pending = this.pending.get(response.id);
           if (!pending || typeof response.ok !== 'boolean') { this.fail(new Error('Unexpected or late plugin RPC response.')); return; }
-          this.pending.delete(response.id); pending.cleanup(); if (response.ok) pending.resolve(response.value); else pending.reject(new Error(typeof response.error === 'string' ? String(this.brokers.redact(response.error)) : 'Plugin operation failed.'));
+          this.pending.delete(response.id); pending.cleanup(); if (response.ok) pending.resolve(response.value); else pending.reject(new PluginCallError('plugin_failed', pluginFailureMessage(new Error(typeof response.error === 'string' ? response.error : 'Plugin operation failed.'), value => this.brokers.redact(value))));
         }
       });
-      void this.process.done.then(result => { this.closed = true; this.rejectAll(new Error(result.error ?? 'Plugin process ended.')); });
+      void this.process.done.then(result => { this.closed = true; this.rejectAll(new PluginCallError('plugin_process_ended', pluginFailureMessage(new Error(result.error ?? 'Plugin process ended.'), value => this.brokers.redact(value)))); });
       await this.process.ready;
       if (!this.process.snapshot().started) throw new Error('Plugin worker failed to start.');
     })(); return this.startPromise;
@@ -50,14 +51,14 @@ export class OwnedPluginPeer implements PluginPeer {
       const value = await this.brokers.call(request.method, request.input, pending.scope);
       if (this.pending.get(request.callId) !== pending || pending.scope.signal.aborted) throw new Error('Broker request expired before completion.');
       this.write({ protocol: 1, id: request.id, ok: true, value });
-    } catch (error) { if (!this.closed) { try { this.write({ protocol: 1, id: request.id, ok: false, error: this.brokers.redact(error instanceof Error ? error.message : 'Plugin broker failed.') }); } catch { this.fail(new Error('Plugin broker response failed.')); } } }
+    } catch (error) { if (!this.closed) { try { this.write({ protocol: 1, id: request.id, ok: false, error: pluginFailureMessage(error, value => this.brokers.redact(value)) }); } catch { this.fail(new Error('Plugin broker response failed.')); } } }
   }
   private rejectAll(error: Error) { for (const pending of this.pending.values()) { pending.cleanup(); pending.reject(error); } this.pending.clear(); }
   private fail(error: Error) { this.rejectAll(error); this.lifetime.abort(); this.process?.cancel(); }
   async request(request: Omit<PluginWorkerRequest, 'protocol' | 'id'>, scope: PluginBrokerScope, timeoutMs = 30000): Promise<unknown> {
-    if (this.closed || scope.signal.aborted) throw new Error('Plugin worker call is stopped.');
+    if (this.closed || scope.signal.aborted) throw new PluginCallError(scope.signal.aborted ? pluginAbortCode(scope.signal) : 'plugin_process_ended', 'Plugin worker call is stopped.');
     await new Promise<void>((resolve, reject) => {
-      const stop = () => { cleanup(); this.fail(new Error('Plugin worker startup was cancelled or timed out.')); reject(new Error('Plugin worker startup was cancelled or timed out.')); };
+      const stop = () => { const code = scope.signal.aborted ? pluginAbortCode(scope.signal) : 'plugin_timeout'; const error = new PluginCallError(code, code === 'plugin_cancelled' ? 'Plugin worker startup was cancelled.' : 'Plugin worker startup exceeded its time limit.'); cleanup(); this.fail(error); reject(error); };
       const timer = setTimeout(stop, timeoutMs), cleanup = () => { clearTimeout(timer); scope.signal.removeEventListener('abort', stop); };
       scope.signal.addEventListener('abort', stop, { once: true }); void this.start().then(() => { cleanup(); resolve(); }, error => { cleanup(); reject(error); });
       if (scope.signal.aborted) stop();
@@ -68,9 +69,10 @@ export class OwnedPluginPeer implements PluginPeer {
       const abort = () => {
         if (!this.pending.has(id)) return;
         try { this.write({ protocol: 1, cancel: id }); } catch { /* Process teardown still follows cancellation. */ }
-        this.pending.delete(id); cleanup(); reject(new Error('Plugin operation was cancelled or exceeded its time limit.'));
+        const code = scope.signal.aborted ? pluginAbortCode(scope.signal) : 'plugin_timeout';
+        this.pending.delete(id); cleanup(); reject(new PluginCallError(code, code === 'plugin_cancelled' ? 'Plugin operation was cancelled.' : 'Plugin operation exceeded its time limit.'));
         // Cancelled trusted code cannot be allowed to keep an old request running with host authority.
-        this.fail(new Error('Plugin worker stopped after a cancelled call.'));
+        this.fail(new PluginCallError(code, 'Plugin worker stopped after an interrupted call.'));
       };
       const cleanup = () => { clearTimeout(timer); scope.signal.removeEventListener('abort', abort); };
       timer = setTimeout(abort, timeoutMs); scope.signal.addEventListener('abort', abort, { once: true });

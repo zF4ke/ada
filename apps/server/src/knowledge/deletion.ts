@@ -183,7 +183,7 @@ export class KnowledgeDeletion {
       this.db.prepare(`UPDATE operation SET request='{}' WHERE task_id IN (${tasks})`).run();
       this.db.prepare(`UPDATE operation_attempt SET result='{"erased":true}' WHERE operation_id IN (SELECT operation_id FROM operation WHERE task_id IN (${tasks}))`).run();
       this.db.prepare(`UPDATE operation_observation SET value=json_set(value,'$.result',json('{"erased":true}')) WHERE attempt_id IN (SELECT a.attempt_id FROM operation_attempt a JOIN operation o USING(operation_id) WHERE o.task_id IN (${tasks}))`).run();
-      this.db.prepare(`UPDATE model_attempt SET value=json_remove(json_set(value,'$.text','','$.error','Content deleted.'),'$.tools','$.continuation','$.failure') WHERE attempt_id IN (SELECT attempt_id FROM erased_model_attempt)`).run();
+      this.db.prepare(`UPDATE model_attempt SET value=json_remove(json_set(value,'$.text','','$.error','Content deleted.'),'$.tools','$.continuation','$.failure','$.thinking') WHERE attempt_id IN (SELECT attempt_id FROM erased_model_attempt)`).run();
       this.db.prepare(`UPDATE interpretation_attempt SET status='failed',request='{}',proposal=NULL,error='Context deleted.' WHERE attempt_id IN (${interpretations})`).run();
       this.db.prepare(`DELETE FROM interpretation_consequence WHERE attempt_id IN (${interpretations})`).run();
       this.db.prepare(`UPDATE input_handling SET status='failed',revision=revision+1,value=json_object('commandId',command_id,'revision',revision+1,'status','failed','consequences',json('[]'),'taskIds',json('[]'),'error','Context deleted.') WHERE command_id IN (${inputs})`).run();

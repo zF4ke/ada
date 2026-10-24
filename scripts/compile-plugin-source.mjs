@@ -24,7 +24,11 @@ export async function compileBuiltinPackage(repository, name, target, identity, 
     await mkdir(dirname(join(target, path)), { recursive: true }); await cp(join(root, path), join(target, path));
   }
   if (template.entries?.desktop) await cp(dirname(desktop), join(target, 'source/desktop'), { recursive: true });
-  for (const entry of template.contributes?.guidance ?? []) { const bytes = await readFile(join(root, entry.path)); await mkdir(dirname(join(target, entry.path)), { recursive: true }); await writeFile(join(target, entry.path), bytes); }
+  for (const entry of template.contributes?.guidance ?? []) {
+    const prompt = join(repository, 'resources/prompts/integrations', name === 'google-calendar' ? 'google.md' : name + '.md');
+    const bytes = await readFile(prompt);
+    await mkdir(dirname(join(target, entry.path)), { recursive: true }); await writeFile(join(target, entry.path), bytes);
+  }
   const entries = { ...template.entries };
   if (entries.desktop) {
     const emitted = entries.desktop.slice(0, -extname(entries.desktop).length) + '.css';

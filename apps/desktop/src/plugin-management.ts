@@ -22,6 +22,7 @@ import { reviewPreparedPluginBuild } from './setup/plugin-preservation.ts';
 import { ThemeService } from './theme-service.ts';
 import { setMaterialTheme } from './material.ts';
 import { sandboxDocuments } from './sandbox-views.ts';
+import { desktopPluginReleaseDigest } from './plugin-release.ts';
 
 export type DesktopPluginOptions = { directory: string; runtimeDirectory: string; nodeExecutable?: string; localServer(): boolean; client: Pick<ConversationClient, 'pluginRequest'>; guard(event: Electron.IpcMainInvokeEvent): void; parent: BrowserWindow };
 
@@ -40,7 +41,7 @@ export async function registerPluginManagement(options: DesktopPluginOptions) {
   const metadata = JSON.parse(await readFile(join(__dirname, 'desktop.json'), 'utf8')) as { build: { version: string; sourceHash: string }; availableCompiledRefs?: PluginRef[]; composition?: BuildComposition };
   const engine = await new EngineState(directory).selection();
   const selectedRuntime = await new RuntimeReleases(directory).selection();
-  const releaseDigest = selectedRuntime?.current?.hash ?? engine?.current?.hash ?? metadata.build.sourceHash;
+  const releaseDigest = desktopPluginReleaseDigest(directory, __dirname, metadata.build.sourceHash, selectedRuntime?.current ?? null, engine?.current ?? null);
   const packages = new PluginPackages(directory, { namespace: 'desktop-plugins', git: async (cwd, args, signal) => {
     if (!options.nodeExecutable) throw new Error('The local build runtime is unavailable. Use a local plugin package.');
     return ownedPluginGit(directory, await gitExecutable(directory), undefined, join(runtimeDirectory, 'plugin-git-worker.cjs'), options.nodeExecutable)(cwd, args, signal);
@@ -54,7 +55,8 @@ export async function registerPluginManagement(options: DesktopPluginOptions) {
   await manager.initialize();
   try { await manager.importBundled(runtimeDirectory, lifetime.signal); }
   catch (error) { await manager.close(); await runtime.close(); throw error; }
-  await runtime.resume(releaseDigest);
+  if ((await selections.read()).active.releaseDigest === releaseDigest) await runtime.resume(releaseDigest);
+  else manager.setRecovery('The desktop plugin selection belongs to another release. Its executable plugins are paused. Prepare a compatible update or restore the matching release.');
   const themes = new ThemeService(directory, async () => {
     const library = await manager.library();
     return library.installed.filter(item => library.state.active.packages.some(selection => selection.enabled && samePlugin(selection.package, item.reference)) &&

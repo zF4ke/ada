@@ -36,6 +36,7 @@ export function Costs({ ready = true, connectionEpoch = 0 }: { ready?: boolean; 
   const [summary, setSummary] = useState<CostSummary>();
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
+  useEffect(() => { setSummary(undefined); }, [connectionEpoch]);
   useEffect(() => {
     setError(false); if (!ready) return;
     let alive = true;
@@ -47,7 +48,7 @@ export function Costs({ ready = true, connectionEpoch = 0 }: { ready?: boolean; 
         const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
         const next = await window.ada.costs(midnight.toISOString());
         if (alive) { setSummary(next); setError(false); }
-      } catch { if (alive) { setSummary(undefined); setError(true); } }
+      } catch { if (alive) setError(true); }
       finally { inFlight = false; }
     };
     const onVisible = () => { void refresh(); };

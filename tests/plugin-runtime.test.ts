@@ -14,14 +14,16 @@ import { OwnedPluginPeer } from '../apps/server/src/plugins/peer.ts';
 import { WindowsProcess, type OwnedProcess, type ProcessOutcome } from '../apps/server/src/work/process.ts';
 import { PluginOwnerActions } from '../apps/server/src/plugins/owner-actions.ts';
 import { PluginManager } from '../apps/server/src/plugins/manager.ts';
+import { PluginCallError } from '../apps/server/src/plugins/errors.ts';
+import { readPluginData } from '../apps/server/src/plugins/protected-state.ts';
 
 const release = digest('base');
 const protection = async (_action: 'protect' | 'unprotect', bytes: Buffer) => Buffer.from(bytes);
-async function fixture(t: test.TestContext) {
+async function fixture(t: test.TestContext, effect: 'read' | 'write' = 'write') {
   const directory = await mkdtemp(join(tmpdir(), 'ada-plugin-runtime-')); t.after(() => rm(directory, { recursive: true, force: true }));
   const bytes = Buffer.from('export default { handlers: {} };');
   const manifest: PluginManifest = { format: 1, id: 'test.runtime', name: 'Runtime test', version: '1.0.0', description: 'Fake worker', license: 'MIT', engines: { ada: '^0.16.0', pluginApi: '^1.0.0' }, hosts: ['server'], entries: { server: 'index.mjs' }, dependencies: {}, conflicts: [], after: [], grants: ['credential.read', 'credential.write', 'state.read', 'state.write', 'network.read', 'network.write'], network: { origins: ['https://example.test'] }, credentials: [{ slot: 'account', legacyFile: 'legacy.dpapi' }], files: [{ path: 'index.mjs', bytes: bytes.length, sha256: digest(bytes) }], contributes: {
-    tools: [{ id: 'write', aliases: ['test_write'], description: 'Test write', input: { type: 'object', additionalProperties: false, properties: {} }, family: { id: 'example', description: 'Example' }, grants: ['network.write'], resources: [{ key: 'example/account', mode: 'write' }], handler: 'write', standalone: true, effect: 'write', retry: 'inspect-before-retry', progressLabel: 'Writing example' }],
+    tools: [{ id: 'write', aliases: ['test_write'], description: 'Test operation', input: { type: 'object', additionalProperties: false, properties: {} }, family: { id: 'example', description: 'Example' }, grants: effect === 'read' ? ['credential.read'] : ['network.write'], resources: [{ key: 'example/account', mode: effect }], handler: 'write', standalone: true, effect, retry: 'inspect-before-retry', progressLabel: 'Writing example' }],
     actions: [{ id: 'disconnect', input: { type: 'object' }, handler: 'disconnect', grants: ['credential.write'], effect: 'credential', cleanup: true, purpose: 'disconnect' }],
   } };
   const packages = new PluginPackages(directory), installed = await packages.publish(manifest, new Map([['index.mjs', bytes]]), { kind: 'bundled', release }, new AbortController().signal), selections = new PluginSelections(directory, release);
@@ -30,6 +32,47 @@ async function fixture(t: test.TestContext) {
   const context: PluginOperationContext = { taskId: randomUUID(), attemptId: randomUUID(), signal: new AbortController().signal, authorize: async () => true };
   return { directory, manifest, packages, installed, selections, binding, context };
 }
+
+test('handler errors preserve bounded redacted causes and failed reads are not cancellations', async t => {
+  const f = await fixture(t, 'read'), credentials = new PluginCredentials(f.directory, protection), token = 'private-runtime-failure-sentinel';
+  await credentials.write(f.manifest, 'account', { token }, 0);
+  const brokers = new PluginBrokers(f.directory, f.selections, credentials);
+  const runtime = new PluginRuntime({ ...f, brokers, peerFactory: () => ({ processId: randomUUID(), request: async (request, scope) => {
+    if (request.method === 'activate' || request.method === 'deactivate') return null;
+    await brokers.call('credential.read', { slot: 'account' }, scope);
+    throw new Error('Provider HTTP 403: ' + token, { cause: new Error('The selected resource does not grant access.') });
+  }, close: async () => true }) });
+  const prepared = await runtime.prepare('test_write', {}, f.context), execution = await runtime.execute(prepared, f.context);
+  assert.equal(execution.outcome, 'failed'); assert.equal(execution.released, true); assert.match(JSON.stringify(execution.value), /HTTP 403/); assert.match(JSON.stringify(execution.value), /selected resource does not grant access/); assert.ok(!JSON.stringify(execution).includes(token)); await runtime.close();
+});
+
+test('timeouts, explicit cancellation and unconfirmed activation cleanup keep distinct outcomes', async t => {
+  for (const item of [
+    { effect: 'read' as const, code: 'plugin_timeout' as const, released: true, activation: false, outcome: 'failed' },
+    { effect: 'read' as const, code: 'plugin_cancelled' as const, released: true, activation: false, outcome: 'cancelled' },
+    { effect: 'write' as const, code: 'plugin_timeout' as const, released: true, activation: false, outcome: 'uncertain' },
+    { effect: 'read' as const, code: 'plugin_timeout' as const, released: false, activation: true, outcome: 'uncertain' },
+  ]) {
+    const f = await fixture(t, item.effect), runtime = new PluginRuntime({ ...f, peerFactory: () => ({ processId: randomUUID(), request: async request => {
+      if (request.method === 'deactivate' || request.method === 'activate' && !item.activation) return null;
+      throw new PluginCallError(item.code, item.code === 'plugin_timeout' ? 'Fixture call exceeded its time limit.' : 'Fixture call was cancelled.');
+    }, close: async () => item.released }) });
+    const prepared = await runtime.prepare('test_write', {}, f.context), execution = await runtime.execute(prepared, f.context);
+    assert.equal(execution.outcome, item.outcome); assert.equal(execution.released, item.released); assert.equal((execution.value as { code: string }).code, item.code); if (item.effect === 'write') assert.equal((execution.value as { effectMayHaveOccurred: boolean }).effectMayHaveOccurred, true);
+    await runtime.close();
+  }
+});
+
+test('owner action diagnostics retain the safe cause while redacting credentials supplied before a broker call', async t => {
+  const f = await fixture(t), commandId = randomUUID(), token = 'private-owner-input-sentinel';
+  const runtime = new PluginRuntime({ ...f, peerFactory: () => ({ processId: randomUUID(), request: async request => {
+    if (request.method === 'activate' || request.method === 'deactivate') return null;
+    throw new Error('Credential provider HTTP 401: ' + token, { cause: new Error('The test account token expired.') });
+  }, close: async () => true }) });
+  const result = await runtime.action(f.binding, 'disconnect', { token }, { commandId, owner: true, signal: f.context.signal, authorize: f.context.authorize });
+  assert.equal(result.outcome, 'uncertain'); assert.match(JSON.stringify(result), /HTTP 401/); assert.match(JSON.stringify(result), /test account token expired/); assert.ok(!JSON.stringify(result).includes(token));
+  const record = await readPluginData<{ execution: unknown }>(join(f.directory, 'plugins', 'owner-actions', digest(commandId) + '.json')); assert.deepEqual(record!.execution, result); assert.ok(!JSON.stringify(record).includes(token)); await runtime.close();
+});
 
 test('credential tombstone prevents legacy resurrection after disconnect and package reinstall', async t => {
   const f = await fixture(t); await writeFile(join(f.directory, 'legacy.dpapi'), JSON.stringify({ token: 'old-private-token' }));
@@ -48,7 +91,7 @@ test('broker enforces grants, preparation rules, origin bounds, revisions and re
   assert.deepEqual(brokers.redact({ error: 'private-secret-token leaked' }), { error: '[redacted] leaked' });
   await assert.rejects(() => brokers.call('network.fetch', { url: 'https://other.test/' }, scope), /undeclared/); assert.equal(fetches, 0);
   await assert.rejects(() => brokers.call('network.fetch', { url: 'https://example.test/', method: 'POST' }, { ...scope, phase: 'prepare' }), /preparation|cannot send/);
-  const first = await brokers.call('state.write', { slot: 'settings', expectedRevision: 0, value: { enabled: true } }, scope); assert.deepEqual(first, { revision: 1, value: { enabled: true } });
+  const first = await brokers.call('state.write', { slot: 'settings', expectedRevision: 0, value: { enabled: true } }, scope); assert.deepEqual(first, { revision: 1, schemaId: 'ada:legacy', value: { enabled: true } });
   await assert.rejects(() => brokers.call('state.write', { slot: 'settings', expectedRevision: 0, value: {} }, scope), /changed/);
   await brokers.call('network.fetch', { url: 'https://example.test/' }, scope); assert.equal(fetches, 1);
   const pending = await f.selections.prepare(1, [{ package: f.installed.reference, enabled: true, grants: [], grantRevision: 2 }], 'runtime');
@@ -194,5 +237,5 @@ test('desktop plugin state and credentials stay separate from server state and l
   await writeFile(join(f.directory, 'legacy.dpapi'), JSON.stringify({ token: 'server-private-token' })); assert.deepEqual((await serverCredentials.read(f.manifest, 'account')).value, { token: 'server-private-token' }); assert.equal((await desktopCredentials.read(f.manifest, 'account')).value, undefined);
   const serverBroker = new PluginBrokers(f.directory, f.selections, serverCredentials), desktopBroker = new PluginBrokers(f.directory, desktop, desktopCredentials), scope: PluginBrokerScope = { binding: f.binding, manifest: f.manifest, signal: f.context.signal, authorize: f.context.authorize, cleanup: false };
   await serverBroker.call('state.write', { slot: 'settings', expectedRevision: 0, value: 'server' }, scope); await desktopBroker.call('state.write', { slot: 'settings', expectedRevision: 0, value: 'desktop' }, scope);
-  assert.deepEqual(await serverBroker.call('state.read', { slot: 'settings' }, scope), { revision: 1, value: 'server' }); assert.deepEqual(await desktopBroker.call('state.read', { slot: 'settings' }, scope), { revision: 1, value: 'desktop' });
+  assert.deepEqual(await serverBroker.call('state.read', { slot: 'settings' }, scope), { revision: 1, schemaId: 'ada:legacy', value: 'server' }); assert.deepEqual(await desktopBroker.call('state.read', { slot: 'settings' }, scope), { revision: 1, schemaId: 'ada:legacy', value: 'desktop' });
 });

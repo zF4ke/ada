@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, dirname, basename } from 'node:path';
 import type { BuildComposition, PluginInstalled, PluginLibraryState, PluginManagementCommand, PluginOwnerActionContext, PluginPendingChange, PluginProgress, PluginRef, PluginResolution, PluginSelection, PluginState } from '../../../../packages/protocol/src/plugins.ts';
 import { PluginPackages } from '../../../../packages/plugins/src/acquisition.ts';
 import { PluginSelections } from '../../../../packages/plugins/src/state.ts';
@@ -12,6 +12,8 @@ import type { PluginSubmission } from '../../../../packages/protocol/src/plugins
 import { PluginJobs } from './jobs.ts';
 import type { PluginAsset, PluginBinding, PluginSandboxView } from '../../../../packages/protocol/src/plugins.ts';
 import { boundedFile } from '../../../../packages/plugins/src/files.ts';
+import { requirePluginStateCompatibility } from './state-contract.ts';
+import { planPluginDisable } from '../../../../packages/plugins/src/dependents.ts';
 
 export type PluginBuildPreparation = (plan: PluginResolution, pending: PluginPendingChange, snapshot: PluginState, signal: AbortSignal, progress: (value: PluginProgress) => void, context?: { taskId?: string; stageOnly?: boolean; recordProcess?: (id: string) => Promise<void> }) => Promise<void>;
 export type PluginManagerOptions = { packages: PluginPackages; selections: PluginSelections; runtime: PluginRuntime; adaVersion: string;
@@ -34,16 +36,21 @@ export class PluginManager {
   setRecovery(reason?: string) { this.recoveryReason = reason; }
   async submit(command: Extract<PluginManagementCommand, { kind: 'install' | 'update' | 'select' | 'uninstall' }>, context: PluginOwnerActionContext): Promise<PluginSubmission> { const operationId = await this.jobs.submit(command, context); return { operationId, library: await this.library() }; }
   async library(): Promise<PluginLibraryState> {
-    const state = await this.options.selections.read(), installed = await this.options.packages.list();
+    const state = await this.options.selections.read(), installed = await this.inventory(state);
     const errors = this.options.packages.errors.map(error => ({ ...error, reference: state.active.packages.find(item => item.package.digest === error.digest)?.package }));
     return { state, installed, ...(this.recoveryReason ? { recovery: { dispatchSuspended: true, reason: this.recoveryReason } as const } : {}), jobs: await this.jobs.list(), errors, progress: [...this.operations.values()], host: this.options.host,
       trust: 'Executable plugins run with your Windows account authority. Plugin processes are not an OS sandbox.' };
   }
-  async select(expectedGeneration: number, desired: PluginSelection[], signal: AbortSignal, context?: { taskId?: string; stageOnly?: boolean; recordProcess?: (id: string) => Promise<void> }) {
-    signal.throwIfAborted(); const installed = await this.options.packages.list(), current = await this.options.selections.read();
+  private async inventory(state: PluginState) {
+    return (await this.options.packages.list(true)).filter(item => state.active.packages.some(selected => samePlugin(selected.package, item.reference)) || !item.receipt.removedAt && !state.active.uninstalled?.some(reference => samePlugin(reference, item.reference)));
+  }
+  async select(expectedGeneration: number, desired: PluginSelection[], signal: AbortSignal, context?: { taskId?: string; stageOnly?: boolean; recordProcess?: (id: string) => Promise<void> }, removals: PluginRef[] = []) {
+    signal.throwIfAborted(); const current = await this.options.selections.read(), installed = await this.inventory(current);
     if (current.active.generation !== expectedGeneration) throw new Error('Plugin selection changed. Refresh before continuing.');
     const plan = resolvePlugins(desired, installed, this.options.adaVersion, this.options.availableCompiledRefs, this.options.reservedToolNames);
     for (const item of plan.packages) await this.options.packages.inspect(item.reference);
+    const compatibleState = async () => { for (const item of plan.packages) await requirePluginStateCompatibility(dirname(this.options.selections.root), basename(this.options.selections.root) === 'desktop-plugins' ? 'desktop-plugins' : 'plugins', item.manifest); };
+    await compatibleState();
     if (plan.packages.some(item => !item.manifest.hosts.includes(this.options.host.kind))) throw new Error('An enabled plugin does not support this host placement.');
     const sealed = this.options.buildComposition && verifyBuildComposition(this.options.buildComposition);
     const trusted = sealed?.digest === current.active.buildCompositionDigest ? sealed : undefined;
@@ -52,7 +59,7 @@ export class PluginManager {
     const unknownRemoval = !trusted && current.active.packages.some(item => item.enabled && !installed.some(record => samePlugin(record.reference, item.package)) && !desired.some(next => next.enabled && samePlugin(next.package, item.package)));
     const needsCompile = plan.packages.some(record => Boolean(record.manifest.entries?.desktop || record.manifest.contributes.views?.some(view => view.kind === 'compiled')) && !this.options.availableCompiledRefs?.some(reference => samePlugin(reference, record.reference)));
     const kind = patchChange || needsCompile || unknownRemoval ? 'build' : 'runtime';
-    const snapshot = await this.options.selections.prepare(expectedGeneration, desired, kind), pending = snapshot.pending!;
+    const snapshot = await this.options.selections.prepare(expectedGeneration, desired, kind, removals), pending = snapshot.pending!;
     const controller = new AbortController(); signal = AbortSignal.any([signal, controller.signal]);
     let settled!: () => void; const done = new Promise<void>(resolve => { settled = resolve; }); this.selecting.set(pending.id, { controller, done });
     try {
@@ -66,6 +73,7 @@ export class PluginManager {
         if (!await this.options.runtime.stopPackage(item.package)) throw new Error(`Plugin ${item.package.id} process cleanup is unconfirmed.`);
       }
       signal.throwIfAborted();
+      await compatibleState();
       if (kind === 'build') {
         if (!this.options.prepareBuild) throw new Error('This plugin selection requires a staged personal-release build. The build coordinator is unavailable.');
         await this.options.prepareBuild({ ...plan, requiresBuild: true }, pending, snapshot, signal, this.progress, context);
@@ -82,9 +90,15 @@ export class PluginManager {
   async manage(command: PluginManagementCommand, context: PluginOwnerActionContext): Promise<unknown> {
     const { signal, authorize } = context;
     if (!await authorize()) throw new Error('Plugin management requires owner authorization.'); signal.throwIfAborted();
-    if (command.kind === 'install') { await this.options.packages.acquire(command.source, signal); return this.library(); }
+    if (command.kind === 'install') { const item = await this.options.packages.acquire(command.source, signal); await this.options.selections.markInstalled(item.reference); return this.library(); }
     if (command.kind === 'select') return this.select(command.expectedGeneration, command.packages, signal, context);
     if (command.kind === 'dismiss-job') { await this.jobs.dismiss(command.jobId); return this.library(); }
+    if (command.kind === 'cancel-job') {
+      const job = await this.jobs.inspectJob(command.jobId), state = await this.options.selections.read();
+      if (!['accepted', 'running'].includes(job.status)) return this.library();
+      if (job.pendingId && state.pending?.id === job.pendingId) await this.options.selections.requestCancellation(state.active.generation, job.pendingId);
+      await this.jobs.cancelJob(command.jobId); return this.library();
+    }
     if (command.kind === 'cancel-pending') {
       if (typeof command.pendingId !== 'string' || !command.pendingId) throw new Error('An exact pending plugin change identity is required.');
       await this.options.selections.requestCancellation(command.expectedGeneration, command.pendingId);
@@ -110,6 +124,7 @@ export class PluginManager {
       }
       const replacement = await this.options.packages.acquire(source, signal);
       if (replacement.reference.id !== installed.reference.id || compareVersions(replacement.reference.version, installed.reference.version) <= 0) throw new Error('An update must retain the plugin ID and increase its version.');
+      await this.options.selections.markInstalled(replacement.reference);
       const desired = current.active.packages.map(item => {
         if (!samePlugin(item.package, installed.reference)) return item;
         const grants = item.grants.filter(grant => replacement.manifest.grants.includes(grant));
@@ -119,11 +134,12 @@ export class PluginManager {
       return this.library();
     }
     const state = await this.options.selections.read(); if (state.active.generation !== command.expectedGeneration) throw new Error('Plugin selection changed.');
-    if (state.active.packages.some(item => samePlugin(item.package, command.package))) {
-      await this.select(command.expectedGeneration, state.active.packages.filter(item => !samePlugin(item.package, command.package)), signal, context);
-      if ((await this.options.selections.read()).active.packages.some(item => samePlugin(item.package, command.package))) return this.library();
-    }
-    await this.options.packages.uninstall(command.package); return this.library();
+    if (command.disableDependents !== undefined && typeof command.disableDependents !== 'boolean') throw new Error('Dependent package disabling must be explicitly confirmed.');
+    if (state.active.uninstalled?.some(item => samePlugin(item, command.package))) return this.library();
+    const installed = await this.inventory(state);
+    if (!installed.some(item => samePlugin(item.reference, command.package)) && !state.active.packages.some(item => samePlugin(item.package, command.package))) throw new Error('The exact package is not installed.');
+    const desired = command.disableDependents === true ? planPluginDisable(state.active.packages, installed, command.package.id).packages : state.active.packages;
+    return this.select(command.expectedGeneration, desired.filter(item => !samePlugin(item.package, command.package)), signal, context, [command.package]);
   }
   catalog(url: string, signal = new AbortController().signal) { return this.options.packages.catalog(url, signal); }
   archive(reference: PluginRef) { return this.options.packages.export(reference); }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -12,6 +12,8 @@ import { openDatabase } from '../apps/server/src/security/database.ts';
 import { WindowsProcess, processEnvironment } from '../apps/server/src/work/process.ts';
 import { readConnection } from '../apps/desktop/src/connection.ts';
 import { writeInstallation } from '../apps/desktop/src/installation.ts';
+import { RuntimeReleases, type RuntimeMetadata, type RuntimeRelease } from '../apps/server/src/self-change/releases.ts';
+import { PluginSelections } from '../packages/plugins/src/state.ts';
 
 async function main() {
 const argument = (name: string, fallback: string) => process.argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
@@ -60,6 +62,34 @@ async function waitConnection(data: string) {
   const deadline = Date.now() + 90_000;
   while (Date.now() < deadline) { try { return await readConnection(data); } catch { await delay(100); } }
   throw new Error(`Disposable local server did not become ready: ${data}`);
+}
+async function selectPackagedRuntime(data: string) {
+  const id = randomUUID(), retained = join(data, 'runtime-releases', id);
+  await cp(join(candidate, 'resources/server'), retained, { recursive: true });
+  await cp(join(candidate, 'resources/app'), join(retained, 'desktop'), { recursive: true });
+  await cp(join(candidate, 'resources/plugin-host'), join(retained, 'plugin-host'), { recursive: true });
+  const metadata = JSON.parse(await readFile(join(retained, 'runtime.json'), 'utf8')) as RuntimeMetadata;
+  const desktop = JSON.parse(await readFile(join(retained, 'desktop/desktop.json'), 'utf8'));
+  metadata.desktop = { electron: desktop.electron, sourceHash: desktop.build.sourceHash, storageProtection: 1 };
+  const files: RuntimeRelease['files'] = [];
+  const inventory = async (folder = '') => {
+    for (const entry of await readdir(join(retained, folder), { withFileTypes: true })) {
+      const path = folder ? `${folder}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) await inventory(path);
+      else { const bytes = await readFile(join(retained, path)); files.push({ path, bytes: bytes.length, hash: createHash('sha256').update(bytes).digest('hex') }); }
+    }
+  };
+  await inventory(); files.sort((a, b) => a.path.localeCompare(b.path));
+  const manifest: RuntimeRelease = { version: 1, id, proposalId: randomUUID(), evaluationId: randomUUID(), createdAt: new Date().toISOString(), sourceHash: metadata.build.sourceHash,
+    ...(metadata.build.commit ? { sourceCommit: metadata.build.commit } : {}), ...(metadata.composition ? { composition: metadata.composition } : {}), metadata, files };
+  const bytes = JSON.stringify(manifest), reference = { id, hash: createHash('sha256').update(bytes).digest('hex') };
+  await writeFile(join(retained, 'release.json'), bytes);
+  await new RuntimeReleases(data).select(reference, null, randomUUID());
+  for (const namespace of ['plugins', 'desktop-plugins'] as const) {
+    const selections = new PluginSelections(data, reference.hash, namespace), state = await selections.read();
+    await selections.rebindRelease(state.active.generation, { releaseDigest: reference.hash, buildCompositionDigest: state.active.buildCompositionDigest });
+  }
+  return reference;
 }
 let succeeded = false;
 try {
@@ -117,6 +147,28 @@ try {
     assert.equal(await hash(join(local, 'app/resources/server/main.cjs')), serverBefore);
     checks.push({ name: 'client-only-retained-local-server', codeRetained: true, quiescedAndRestarted: true, ...facts(local) });
   } finally { await stop(local); }
+
+  console.log('Checking a real adopted server runtime survives an independently installed client.');
+  const adopted = await home('adopted-server-client-update'); await installAda(candidate, adopted, () => {});
+  const reference = await selectPackagedRuntime(adopted);
+  const adoptedChild = spawn(join(adopted, 'app/resources/server/node.exe'), [join(adopted, 'app/resources/server/main.cjs'), adopted], { cwd: join(adopted, 'app'), windowsHide: true, env: processEnvironment(adopted), stdio: 'ignore' });
+  children.add(adoptedChild); adoptedChild.once('exit', () => children.delete(adoptedChild));
+  await waitConnection(adopted);
+  try {
+    await installAda(candidate, adopted, () => {}, { client: true, server: false }); await receipts(adopted, true);
+    const connection = await waitConnection(adopted);
+    const response = await fetch(`http://127.0.0.1:${connection.port}/v1/health`, { headers: { Authorization: `Bearer ${connection.token}` } });
+    const health = await response.json() as { maintenance: boolean; runtimeFailed: boolean };
+    assert.equal(health.maintenance, false); assert.equal(health.runtimeFailed, false);
+    assert.deepEqual((await new RuntimeReleases(adopted).selection())?.current, reference);
+    assert.deepEqual(JSON.parse(await readFile(join(adopted, 'desktop/runtime-installed.json'), 'utf8')).reference, reference);
+    assert.equal(JSON.parse(await readFile(join(adopted, 'desktop/runtime-status.json'), 'utf8')).reference, null);
+    const installedDigest = JSON.parse(await readFile(join(adopted, 'app/resources/app/desktop.json'), 'utf8')).build.sourceHash;
+    const desktopState = await new PluginSelections(adopted, installedDigest, 'desktop-plugins').read();
+    assert.equal(desktopState.active.releaseDigest, installedDigest);
+    assert.equal((await new PluginSelections(adopted, reference.hash).read()).active.releaseDigest, reference.hash);
+    checks.push({ name: 'client-only-adopted-server-runtime', selectedServerRetained: true, actualInstalledClientReady: true, independentPluginDigests: true, ...facts(adopted) });
+  } finally { await stop(adopted); }
 
   await mkdir(dirname(output), { recursive: true }); await writeFile(output, JSON.stringify({ passed: true, candidate, previous, modelInference: false, ownerProcessesTouched: false, checks }, null, 2));
   succeeded = true; console.log(JSON.stringify({ passed: true, checks: checks.length, report: output }));

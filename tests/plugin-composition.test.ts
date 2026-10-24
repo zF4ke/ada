@@ -106,8 +106,10 @@ test('ordinary evaluated edits publish changed handler and renderer packages plu
   await symlink(resolve('node_modules'), join(f.repository, 'node_modules'), 'junction');
   await writeFile(join(f.repository, '.gitignore'), 'node_modules/\n');
   await writeFile(join(provider, 'module.ts'), 'export default {handlers:{read:()=>"original handler"}};\n');
+  await mkdir(join(f.repository, 'resources/prompts/integrations'), { recursive: true });
+  await writeFile(join(f.repository, 'resources/prompts/integrations/google.md'), 'Original canonical package guidance.\n');
   await writeFile(join(desktop, 'index.tsx'), 'export default function Settings(){return "original settings";}\n');
-  await writeFile(join(provider, 'ada-plugin.json'), canonicalFixture({ format: 1, id: 'ada.google-calendar', version: '1.0.0', name: 'Fixture', description: 'Fixture builtin package.', license: 'MIT', engines: { ada: '*', pluginApi: '*' }, hosts: ['server', 'desktop'], entries: { server: 'server.mjs', desktop: 'desktop.js' }, dependencies: {}, conflicts: [], after: [], grants: [], files: [], contributes: {} }));
+  await writeFile(join(provider, 'ada-plugin.json'), canonicalFixture({ format: 1, id: 'ada.google-calendar', version: '1.0.0', name: 'Fixture', description: 'Fixture builtin package.', license: 'MIT', engines: { ada: '*', pluginApi: '*' }, hosts: ['server', 'desktop'], entries: { server: 'server.mjs', desktop: 'desktop.js' }, dependencies: {}, conflicts: [], after: [], grants: [], files: [], contributes: { guidance: [{ id: 'usage', description: 'Fixture guidance.', path: 'guidance.md', tools: [] }] } }));
   await compositionGit(f.repository, ['add', '--all'], signal()); await compositionGit(f.repository, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@localhost', 'commit', '-m', 'Add fixture provider build source'], signal());
   const upstream = (await compositionGit(f.repository, ['rev-parse', 'HEAD'], signal())).trim();
   const runCompiler = async (root: string, output: string) => exec(process.execPath, [join(root, 'scripts/compile-plugin-source.mjs'), root, 'google-calendar', output, JSON.stringify({version:'0.15.11',sourceHash:'a'.repeat(64),commit:upstream,node:process.version})], { cwd: root, windowsHide: true, maxBuffer: 8_000_000 });
@@ -140,9 +142,14 @@ test('ordinary evaluated edits publish changed handler and renderer packages plu
   assert.equal((await executeModule(await readFile(join(rebuilt.candidate,'apps/server/core.ts'),'utf8'))).behavior,'owner core');
   assert.equal((await executeModule(await readFile(join(rebuilt.candidate,'apps/desktop/view.ts'),'utf8'))).label,'owner renderer');
   const pending=prepared.pending!.id;await prepareLocalSourcePatches(f.data,proposal,new FakeOwnedCompiler(),signal(),async()=>true);assert.equal((await selections.read()).pending!.id,pending);
+  await writeFile(join(candidate, 'resources/prompts/integrations/google.md'), 'Updated canonical guidance without handler changes.\n');
+  await prepareLocalSourcePatches(f.data,proposal,new FakeOwnedCompiler(),signal(),async()=>true);
+  const prompted = (await selections.read()).pending!.desired.find(item => item.package.id === 'ada.google-calendar')!;
+  assert.notEqual(prompted.package.digest, replacement.package.digest);
+  assert.equal(await readFile(join((await f.packages.inspect(prompted.package)).path, 'guidance.md'), 'utf8'), 'Updated canonical guidance without handler changes.\n');
   await writeFile(join(candidate,'apps/server/core.ts'),'export const behavior="second owner edit";\n');
   await prepareLocalSourcePatches(f.data,proposal,new FakeOwnedCompiler(),signal(),async()=>true);
-  const second=JSON.parse(await readFile(join(candidate,'resources/plugin-composition.json'),'utf8'));assert.equal(second.patches.length,2);
+  const second=JSON.parse(await readFile(join(candidate,'resources/plugin-composition.json'),'utf8'));assert.equal(second.patches.length,3);
   assert.equal((await f.packages.inspect(installed.reference)).reference.digest,installed.reference.digest,'The original provider package remains immutable and available for rollback.');
 }));
 const canonicalFixture=(value:unknown)=>JSON.stringify(value);

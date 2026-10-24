@@ -11,7 +11,7 @@ import { pluginLimits } from '../../../../packages/plugins/src/manifest.ts';
 
 type SlowCommand = Extract<PluginManagementCommand, { kind: 'install' | 'update' | 'select' | 'uninstall' }>;
 type JobRecord = PluginJobSummary & { format: 1; command: SlowCommand; ownerProcess: number; dismissedAt?: string; pendingId?: string };
-type OwnedJob = { controller: AbortController; done: Promise<void>; record: JobRecord; lastPersist: number };
+type OwnedJob = { controller: AbortController; done: Promise<void>; record: JobRecord; lastPersist: number; stopping?: boolean };
 const liveKey = Symbol.for('ada.plugin.owned-jobs');
 const processState = globalThis as typeof globalThis & { [liveKey]?: Set<string> };
 const liveJobs = processState[liveKey] ??= new Set<string>();
@@ -40,11 +40,12 @@ export class PluginJobs {
     });
   }
   private async normalize(command: SlowCommand, id: string): Promise<SlowCommand> {
-    const allowed = command.kind === 'install' ? ['kind', 'source'] : command.kind === 'select' ? ['kind', 'expectedGeneration', 'packages'] : command.kind === 'update' ? ['kind', 'expectedGeneration', 'package', 'source'] : ['kind', 'expectedGeneration', 'package'];
+    const allowed = command.kind === 'install' ? ['kind', 'source'] : command.kind === 'select' ? ['kind', 'expectedGeneration', 'packages'] : command.kind === 'update' ? ['kind', 'expectedGeneration', 'package', 'source'] : ['kind', 'expectedGeneration', 'package', 'disableDependents'];
     if (Object.keys(command).some(key => !allowed.includes(key))) throw new Error('Unknown plugin operation field.');
     const reference = (value: unknown) => { if (!plainObject(value) || Object.keys(value).some(key => !['id', 'version', 'digest'].includes(key)) || !pluginId(value.id) || !validVersion(value.version) || !validDigest(value.digest)) throw new Error('Invalid selected plugin identity.'); };
     if (command.kind !== 'install' && (!Number.isSafeInteger(command.expectedGeneration) || command.expectedGeneration < 0)) throw new Error('Invalid expected plugin generation.');
     if (command.kind === 'update' || command.kind === 'uninstall') reference(command.package);
+    if (command.kind === 'uninstall' && command.disableDependents !== undefined && typeof command.disableDependents !== 'boolean') throw new Error('Dependent package disabling must be explicitly confirmed.');
     if (command.kind === 'select') {
       if (!Array.isArray(command.packages) || command.packages.length > 256) throw new Error('A plugin selection may contain at most 256 package IDs.');
       for (const item of command.packages) {
@@ -92,7 +93,7 @@ export class PluginJobs {
     return id;
   }
   progress(value: PluginProgress) {
-    const id = this.scope.getStore(), job = id ? this.active.get(id) : undefined; if (!job) return;
+    const id = this.scope.getStore(), job = id ? this.active.get(id) : undefined; if (!job || job.stopping) return;
     const changedPhase = job.record.progress?.phase !== value.phase; job.record.progress = value; job.record.updatedAt = value.at;
     if (changedPhase || Date.now() - job.lastPersist > 500) {
       job.lastPersist = Date.now(); const snapshot = structuredClone(job.record);
@@ -107,6 +108,22 @@ export class PluginJobs {
     this.writes = this.writes.then(() => atomicJson(join(this.root, job.record.id + '.json'), structuredClone(job.record))); await this.writes;
   }
   async cancelPending(pendingId: string) { const jobs = [...this.active.values()].filter(job => job.record.pendingId === pendingId); for (const job of jobs) job.controller.abort(); await Promise.all(jobs.map(job => job.done)); await this.writes; }
+  async inspectJob(id: string) {
+    if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('Invalid plugin job identity.');
+    const record = this.active.get(id)?.record ?? await optionalJson<JobRecord>(join(this.root, id + '.json'));
+    if (!record || record.id !== id) throw new Error('Plugin job was not found.');
+    return { id: record.id, status: record.status, pendingId: record.pendingId };
+  }
+  async cancelJob(id: string) {
+    const record = await this.inspectJob(id), job = this.active.get(id);
+    if (!job) { if (['accepted', 'running'].includes((await this.inspectJob(record.id)).status)) throw new Error('This plugin job is owned by another manager. Its process cleanup cannot be confirmed here.'); return; }
+    if (job.stopping) { await job.done; return; }
+    job.stopping = true;
+    job.record.progress = { id, phase: 'stopping', detail: 'Waiting for this operation\'s owned process and file cleanup.', at: new Date().toISOString() }; job.record.updatedAt = job.record.progress.at;
+    this.writes = this.writes.then(() => atomicJson(join(this.root, id + '.json'), structuredClone(job.record)));
+    try { await this.writes; } catch (error) { job.stopping = false; throw error; }
+    job.controller.abort(); await job.done; await this.writes;
+  }
   async dismiss(id: string) {
     if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('Invalid plugin job identity.');
     const path = join(this.root, id + '.json'); await withFileLock(path + '.lock', async () => {

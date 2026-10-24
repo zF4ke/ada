@@ -6,21 +6,28 @@ import type { PluginBrokerRequest, PluginModule, PluginWorkerContext, PluginWork
 import { PluginPackages } from '../../../../packages/plugins/src/acquisition.ts';
 import { plainObject } from '../../../../packages/plugins/src/identity.ts';
 import { pluginLimits } from '../../../../packages/plugins/src/manifest.ts';
+import { pluginFailureMessage } from './errors.ts';
 
 /** Package code is trusted owner code. This worker provides lifecycle ownership, not a security sandbox. */
 export async function runPluginWorker(packagePath: string) {
   const packageRoot = resolve(packagePath), package_ = await new PluginPackages(packageRoot).inspectFolder(packageRoot);
-  const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; callId: string }>(), calls = new Map<string, AbortController>();
+  const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; callId: string; method: PluginBrokerRequest['method']; input: unknown }>(), calls = new Map<string, AbortController>();
+  const secrets = new Set<string>();
+  const remember = (value: unknown): void => { if (typeof value === 'string' && value) secrets.add(value); else if (Array.isArray(value)) value.forEach(remember); else if (plainObject(value)) Object.values(value).forEach(remember); };
+  const rememberCredential = (slot: unknown, value: unknown) => { const declaration = package_.manifest.credentials?.find(item => item.slot === slot); if (!declaration) return; if (!declaration.secretFields) { remember(value); return; } for (const field of declaration.secretFields) { let part = value; for (const key of field.split('.')) part = plainObject(part) ? part[key] : undefined; remember(part); } };
+  const redact = (value: string) => { let text = value; for (const secret of [...secrets].sort((a, b) => b.length - a.length)) text = text.replaceAll(secret, '[redacted]'); return text; };
   let module: PluginModule | undefined, activated = false; const lifetime = new AbortController();
   const send = (value: unknown) => { const frame = JSON.stringify(value) + '\n'; if (Buffer.byteLength(frame) > pluginLimits.messageBytes) throw new Error('Plugin RPC response exceeds its limit.'); process.stdout.write(frame); };
   const context = (request: PluginWorkerRequest, controller: AbortController): PluginWorkerContext => ({ signal: AbortSignal.any([controller.signal, lifetime.signal]), ...request.context,
     broker(method, input) {
       if (controller.signal.aborted || lifetime.signal.aborted || !calls.has(request.id)) return Promise.reject(new Error('Plugin call is no longer active.'));
-      const id = randomUUID(); return new Promise((resolve, reject) => { pending.set(id, { resolve, reject, callId: request.id }); try { send({ protocol: 1, broker: true, id, callId: request.id, method, input } satisfies PluginBrokerRequest); } catch (error) { pending.delete(id); reject(error); } });
+      if (method === 'credential.write' && plainObject(input)) rememberCredential(input.slot, input.value);
+      const id = randomUUID(); return new Promise((resolve, reject) => { pending.set(id, { resolve, reject, callId: request.id, method, input }); try { send({ protocol: 1, broker: true, id, callId: request.id, method, input } satisfies PluginBrokerRequest); } catch (error) { pending.delete(id); reject(error); } });
     } });
   const invoke = async (request: PluginWorkerRequest) => {
     if (calls.has(request.id)) throw new Error('Duplicate plugin call ID.'); const controller = new AbortController(); calls.set(request.id, controller);
     try {
+      for (const declaration of package_.manifest.credentials ?? []) rememberCredential(declaration.slot, request.input);
       const ctx = context(request, controller); let value: unknown;
       if (request.method === 'activate') {
         if (activated) throw new Error('Plugin worker is already activated.');
@@ -43,7 +50,7 @@ export async function runPluginWorker(packagePath: string) {
         value = await module.handlers[request.handler]!(request.input, ctx);
       }
       if (!controller.signal.aborted) send({ protocol: 1, id: request.id, ok: true, value });
-    } catch { if (!controller.signal.aborted) send({ protocol: 1, id: request.id, ok: false, error: 'Plugin handler failed. Inspect package diagnostics without exposing credentials.' }); }
+    } catch (error) { if (!controller.signal.aborted) send({ protocol: 1, id: request.id, ok: false, error: pluginFailureMessage(error, redact) }); }
     finally {
       calls.delete(request.id);
       for (const [id, broker] of pending) if (broker.callId === request.id) { pending.delete(id); broker.reject(new Error('Plugin invocation ended.')); }
@@ -58,7 +65,7 @@ export async function runPluginWorker(packagePath: string) {
     if (typeof value.id !== 'string') { lifetime.abort(); lines.close(); return; }
     if (typeof value.ok === 'boolean') {
       const response = value as PluginWorkerResponse, request = pending.get(response.id); if (!request) return; pending.delete(response.id);
-      if (response.ok) request.resolve(response.value); else request.reject(new Error(response.error ?? 'Plugin broker failed.')); return;
+      if (response.ok) { if (request.method === 'credential.read' && plainObject(request.input) && plainObject(response.value)) rememberCredential(request.input.slot, response.value.value); request.resolve(response.value); } else request.reject(new Error(response.error ?? 'Plugin broker failed.')); return;
     }
     if (!plainObject(value.binding) || !['activate', 'invoke', 'prepare', 'recover', 'deactivate'].includes(String(value.method))) { lifetime.abort(); lines.close(); return; }
     void invoke(value as PluginWorkerRequest).catch(() => { lifetime.abort(); lines.close(); });

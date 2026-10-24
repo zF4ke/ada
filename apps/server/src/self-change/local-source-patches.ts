@@ -62,7 +62,8 @@ export async function prepareLocalSourcePatches(data: string, proposal: ChangePr
   const artifacts = join(directory, 'local-packages', randomUUID()); await mkdir(artifacts, { recursive: true });
   for (const item of desired.filter(item => item.enabled)) {
     const name = item.package.id === 'ada.google-calendar' ? 'google-calendar' : item.package.id === 'ada.discord' ? 'discord' : null;
-    if (!name || !changed.some(path => path.startsWith(`apps/server/src/plugins/builtin/${name}/`) || path.startsWith(`apps/desktop/src/plugins/${name}/`) || path === 'apps/server/src/plugins/builtin/support.ts')) continue;
+    const canonicalGuidance = name === 'google-calendar' ? 'resources/prompts/integrations/google.md' : name === 'discord' ? 'resources/prompts/integrations/discord.md' : undefined;
+    if (!name || !changed.some(path => path.startsWith(`apps/server/src/plugins/builtin/${name}/`) || path.startsWith(`apps/desktop/src/plugins/${name}/`) || path === 'apps/server/src/plugins/builtin/support.ts' || path === canonicalGuidance)) continue;
     const output = join(artifacts, name);
     const result = await processes.run({ attempt: randomUUID(), executable: nodeExecutable, arguments: [join(candidate, 'scripts/compile-plugin-source.mjs'), candidate, name, output, JSON.stringify(buildIdentity)], cwd: candidate, environment: processEnvironment(data) }, signal, authorize);
     if (!result.released || result.outcome !== 'exited' || result.exitCode !== 0 || result.truncated) throw new Error(result.stderr || 'The edited package could not be compiled. Keep the draft and repair its package source before evaluation.');
