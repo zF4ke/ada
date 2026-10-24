@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { readStoredFile } from '../packages/security/src/files.ts';
+import { waitForServerExit } from '../packages/protocol/src/shutdown.ts';
 
 // Graceful local server shutdown for version updates. Never kills: if the
 // recorded server does not answer with its own token, this refuses and exits 1.
@@ -47,10 +48,7 @@ async function main() {
   if (health.instanceId !== instanceId) throw new Error('The answering server is not the recorded one. Refusing to stop it.');
   const stopped = await call(port as number, token as string, '/v1/shutdown', { confirm: true }) as { stopping?: unknown };
   if (stopped.stopping !== true) throw new Error('The server refused the shutdown.');
-  for (let waited = 0; waited < 15_000; waited += 250) {
-    await new Promise(resolve => setTimeout(resolve, 250));
-    if (!alive(pid as number)) { console.log('Server stopped.'); return; }
-  }
+  if(await waitForServerExit(()=>alive(pid as number),undefined,()=>console.log('Waiting for Ada to finish closing safely...'))){console.log('Server stopped.');return;}
   throw new Error('The server accepted the shutdown but is still running.');
 }
 

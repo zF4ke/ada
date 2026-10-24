@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { serverShutdownPolicy } from '../../../../packages/protocol/src/shutdown.ts';
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { join, relative, resolve, sep } from 'node:path';
@@ -53,7 +54,7 @@ export async function installAda(source: string, data: string, report: (percent:
   report(3, 'Preparing the update');
   const stop = join(source, 'resources', 'server', 'stop-server.cjs');
   const node = join(source, 'resources', 'server', 'node.exe');
-  try { if (updates.server) await run(node, [stop, data], { windowsHide: true, timeout: 30000 }); }
+  try { if (updates.server) await run(node, [stop, data], { windowsHide: true, timeout: serverShutdownPolicy.commandMs }); }
   catch (error) {
     if ((error as { code?: number }).code === 20) {
       throw new Error('This older Ada server cannot stop through Setup. Close the server or restart Windows, then run Setup again. Installed files and adopted source were preserved.');

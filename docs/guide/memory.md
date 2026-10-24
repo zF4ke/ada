@@ -33,6 +33,8 @@ Freed database pages can serve later writes immediately. To return substantial u
 
 Older Ada releases cannot read this context format. A downgrade that would discard retained blocks is refused.
 
+Setup allows up to two minutes for the authenticated server to finish closing, including storage reclamation, before reporting that shutdown is still incomplete. It preserves the installed version when that wait expires.
+
 ## Dreaming revisits evidence
 
 Dreaming is a bounded background memory review. It can connect notes, qualify an interpretation, find a contradiction or make no change. It does not train the model or reread the whole memory store on every cycle.
