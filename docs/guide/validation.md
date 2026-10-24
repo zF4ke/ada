@@ -13,7 +13,7 @@ Use the [quality standard](../quality.md) to choose checks. Release-specific cou
 | Background cleanup | Release-flag checks avoid loading full task histories; revision changes and unreleased operations still prevent cleanup |
 | Semantic memory search | Indexed projection lookups, exact ranking comparisons, eligibility checks, deleted-source exclusion and segment coverage |
 | Context storage | Real model admissions and readers, shared blocks after edits, exact recovery, conversion restart, rollback, corruption rejection, erasure, encrypted copies and file reclamation with sparse rowids |
-| Task follow-ups | Completed answers remain intact; inherited context reaches the model as evidence, with age/target/revision guards, shared snapshots, scoped journal reads, reopen and erasure |
+| Task follow-ups | Completed answers remain intact; inherited context reaches the model as evidence, with five-candidate/target/revision guards, shared snapshots, scoped journal reads, reopen and erasure |
 | External history | Thirty-day/all-history ranges, message search, cursors, deduplication and multi-page imports |
 | Import authorization | Real activation checks for own writes, unrelated guidance, Stop and steering |
 | Artifact runtime | Actual DOCX/PDF/XLSX/PPTX creation, independent content checks and rendered pages |

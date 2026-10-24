@@ -6,21 +6,20 @@ import { readContextJson, storeContextJson } from '../context-storage.ts';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-export const followUpWindowMs = 30 * 60 * 1000;
+export const followUpCandidateLimit = 5;
 const marker = '{"$adaTaskContext":';
 export const hasTaskContextReference = (messages: ChatMessage[]) => messages.some(message => message.role === 'user' && typeof message.content === 'string' && message.content.startsWith(marker));
 
-/** Only the latest recent completion is an implicit candidate. Explicit targets may be older. */
+/** Offer the last five delivered completions. The model chooses whether this is a follow-up. */
 export function conversationTasks(db: Database.Database, targetId: string | null, receivedAt: string) {
-  const cutoff = new Date(Date.parse(receivedAt) - followUpWindowMs).toISOString();
-  const latest = db.prepare(`SELECT task_id AS id FROM task WHERE purpose='owner' AND parent_task_id IS NULL AND status='completed' AND intent='run'
-    AND updated_at>=? AND json_extract(continuation,'$.answerDelivery.at')>=? AND json_extract(continuation,'$.answerDelivery.at')<=?
+  return (db.prepare(`WITH candidates AS (SELECT task_id FROM task WHERE purpose='owner' AND parent_task_id IS NULL AND status='completed' AND intent='run'
+    AND json_extract(continuation,'$.answerDelivery.at')<=?
     AND NOT EXISTS(SELECT 1 FROM erased_task e WHERE e.task_id=task.task_id)
-    ORDER BY json_extract(continuation,'$.answerDelivery.sequence') DESC,task_id DESC LIMIT 1`).get(cutoff,cutoff,receivedAt) as {id:string}|undefined;
-  return (db.prepare(`SELECT task_id AS id,goal,revision,intent,status,wait_reason AS waitReason,created_at AS createdAt,updated_at AS updatedAt,
-    CASE WHEN status='completed' AND (parent_task_id IS NULL OR task_id=?) AND (task_id=? OR task_id=?) THEN 1 ELSE 0 END AS reusableContext
-    FROM task WHERE purpose='owner' AND (status NOT IN ('completed','failed','stopped') OR task_id=? OR task_id=?)
-    AND NOT EXISTS(SELECT 1 FROM erased_task e WHERE e.task_id=task.task_id) ORDER BY created_at,task_id`).all(targetId,targetId,latest?.id??null,targetId,latest?.id??null) as
+    ORDER BY json_extract(continuation,'$.answerDelivery.sequence') DESC,task_id DESC LIMIT ?)
+    SELECT task_id AS id,goal,revision,intent,status,wait_reason AS waitReason,created_at AS createdAt,updated_at AS updatedAt,
+    CASE WHEN status='completed' AND (task_id=? OR task_id IN (SELECT task_id FROM candidates)) THEN 1 ELSE 0 END AS reusableContext
+    FROM task WHERE purpose='owner' AND (status NOT IN ('completed','failed','stopped') OR task_id=? OR task_id IN (SELECT task_id FROM candidates))
+    AND NOT EXISTS(SELECT 1 FROM erased_task e WHERE e.task_id=task.task_id) ORDER BY created_at,task_id`).all(receivedAt,followUpCandidateLimit,targetId,targetId) as
     {id:string;goal:string;revision:number;intent:string;status:string;waitReason:string|null;createdAt:string;updatedAt:string;reusableContext:number}[])
     .map(row=>({...row,reusableContext:Boolean(row.reusableContext)}));
 }
@@ -39,7 +38,7 @@ export function inheritTaskContext(db:Database.Database,task:Task,source:Task,re
   const input=db.prepare(`SELECT c.received_at AS receivedAt,h.explicit_task_id AS targetId FROM input_command c JOIN input_handling h USING(command_id) WHERE c.command_id=?`).get(task.sourceCommandId) as {receivedAt:string;targetId:string|null}|undefined;
   const eligible=input&&conversationTasks(db,input.targetId,input.receivedAt).some(item=>item.id===source.id&&item.reusableContext);
   if(!eligible||source.revision!==revision||source.status!=='completed'||source.purpose==='memory-review'||task.id===source.id||db.prepare('SELECT 1 FROM erased_task WHERE task_id=?').get(source.id))
-    throw new CommandError('conflict','Choose the completed task explicitly to reuse older context. Only the latest recent completion is eligible automatically.');
+    throw new CommandError('conflict','Choose the completed task explicitly to reuse context outside the last five completions. The selected task must still be completed at the observed revision.');
   const state=source.continuation as {messages?:ChatMessage[];result?:unknown;answerDelivery?:{at?:string}}|null;
   const ownerSource=source.sourceCommandId?db.prepare(`SELECT c.command_id AS commandId,c.received_at AS receivedAt,r.record_id AS recordId,r.revision_id AS revisionId,p.inline_text AS content
     FROM input_command c JOIN knowledge_revision r ON r.revision_id=c.source_revision_id JOIN payload p ON p.payload_id=r.content_payload_id WHERE c.command_id=? AND p.deleted_at IS NULL`).get(source.sourceCommandId)??null:null;

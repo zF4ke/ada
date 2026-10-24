@@ -8,6 +8,7 @@ import { ConversationStore } from '../apps/server/src/store.ts';
 import { openDatabase } from '../apps/server/src/security/database.ts';
 import { parseModelRequest } from '../apps/server/src/models/request.ts';
 import { fitTaskContext } from '../apps/server/src/work/context-projection.ts';
+import { conversationTasks } from '../apps/server/src/work/follow-up.ts';
 
 test('a conversation follow-up reuses completed context without resuming or replacing the original task',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'Ada task follow-up ')),store=new ConversationStore(join(directory,'ada.sqlite'));
@@ -40,7 +41,7 @@ test('a conversation follow-up reuses completed context without resuming or repl
  }finally{store.close();await rm(directory,{recursive:true,force:true,maxRetries:10});}
 });
 
-test('older context requires an explicit target, and stale selections roll back task creation',async()=>{
+test('old completions remain reusable without a time limit, and stale selections roll back task creation',async()=>{
  for(const mode of ['aged','target','stale','fresh'] as const){
   const directory=await mkdtemp(join(tmpdir(),'Ada follow-up routing ')),path=join(directory,'ada.sqlite'),store=new ConversationStore(path);
   try{
@@ -53,12 +54,12 @@ test('older context requires an explicit target, and stale selections roll back 
    store.accept({version:1,commandId,conversationId:'main',content,...(['target','stale'].includes(mode)?{targetTaskId:taskId}:{})});
    const request=parseModelRequest({id:randomUUID(),model:'fixture',messages:[{role:'user',content}]});store.interpretation.prepare(commandId,request);
    const proposal=[{kind:'start',goal:content,...(mode==='fresh'?{}:{contextFrom:{taskId,revision:mode==='stale'?source.revision-1:source.revision}}),span:{start:0,end:content.length,quote:content}}];
-   if(mode==='aged'||mode==='stale'){
+   if(mode==='stale'){
     assert.throws(()=>store.interpretation.commit(commandId,request.id,proposal),/Choose the completed task explicitly/);
     assert.equal(store.work.snapshot().tasks.length,1,'Rejected context selection must not leave an extra task.');
    }else{
     const handling=store.interpretation.commit(commandId,request.id,proposal),task=store.work.task(handling.taskIds[0]!)!;
-    if(mode==='target')assert.ok(JSON.stringify(store.work.resolveTaskContext(task.id,(task.continuation as {messages:[]}).messages)).includes('Original answer.'));
+    if(mode==='target'||mode==='aged')assert.ok(JSON.stringify(store.work.resolveTaskContext(task.id,(task.continuation as {messages:[]}).messages)).includes('Original answer.'));
     else assert.equal(task.continuation,null,'Starting fresh must not acquire similar historical context.');
    }
    assert.equal(store.work.task(taskId)!.status,'completed');
@@ -84,6 +85,36 @@ test('follow-ups share immutable context and erasure removes their inherited cop
   const plan=store.deletionPlan([evidence.recordId]);assert.ok(ids.every(id=>plan.taskIds.includes(id)));
   store.eraseKnowledge(randomUUID(),[evidence.recordId],plan.fingerprint);
   const check=openDatabase(path);try{assert.deepEqual(check.prepare("SELECT count(*) n FROM context_reference WHERE kind='task-context'").get(),{n:0});}finally{check.close();}
+ }finally{store.close();await rm(directory,{recursive:true,force:true,maxRetries:10});}
+});
+
+test('implicit reuse offers five completions regardless of age, while explicit targets may go further back',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'Ada five follow-up candidates ')),path=join(directory,'ada.sqlite'),store=new ConversationStore(path);
+ try{
+  const ids:string[]=[];
+  for(let index=0;index<7;index++){
+   const taskId=randomUUID();ids.push(taskId);
+   store.work.apply({kind:'start',commandId:randomUUID(),taskId,goal:`Completed investigation ${index}.`,model:'fixture'});
+   store.work.advance(store.work.claim()!,'completed',{version:1,stage:'tools',step:randomUUID(),messages:[],result:{summary:`Answer ${index}.`}},null);
+  }
+  const db=openDatabase(path);
+  try{
+   for(let index=0;index<ids.length;index++)db.prepare("UPDATE task SET continuation=json_set(continuation,'$.answerDelivery.at',?,'$.answerDelivery.sequence',?) WHERE task_id=?")
+    .run(index===6?'2099-01-01T00:00:00Z':'2000-01-01T00:00:00Z',index+1,ids[index]);
+   const candidates=conversationTasks(db,null,new Date().toISOString()).filter(task=>task.reusableContext);
+   assert.deepEqual(new Set(candidates.map(task=>task.id)),new Set(ids.slice(1,6)),'Exclude the sixth-oldest completion and answers delivered after the input.');
+   assert.ok(conversationTasks(db,ids[0]!,new Date().toISOString()).some(task=>task.id===ids[0]&&task.reusableContext),'Explicit selection can reach beyond the five.');
+  }finally{db.close();}
+  for(const [sourceId,targeted,accepted] of [[ids[1]!,false,true],[ids[0]!,true,true],[ids[0]!,false,false]] as const){
+   const commandId=randomUUID(),content='Inspect the evidence behind that answer.';
+   store.accept({version:1,commandId,conversationId:'main',content,...(targeted?{targetTaskId:sourceId}:{})});
+   const request=parseModelRequest({id:randomUUID(),model:'fixture',messages:[{role:'user',content}]});store.interpretation.prepare(commandId,request);
+   const original=store.work.task(sourceId)!;
+   const commit=()=>store.interpretation.commit(commandId,request.id,[{kind:'start',goal:content,contextFrom:{taskId:sourceId,revision:original.revision},span:{start:0,end:content.length,quote:content}}]);
+   if(accepted){const handling=commit();assert.ok(handling.taskIds.length===1);}
+   else{const count=store.work.snapshot().tasks.length;assert.throws(commit,/outside the last five/);assert.equal(store.work.snapshot().tasks.length,count);}
+   assert.deepEqual(store.work.task(sourceId),original);
+  }
  }finally{store.close();await rm(directory,{recursive:true,force:true,maxRetries:10});}
 });
 
