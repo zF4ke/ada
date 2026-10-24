@@ -94,6 +94,8 @@ Dismiss uses the Archive icon for messages, tasks and findings. Reserve the tras
 
 Standalone task answers use Archive and Restore in the same header action slot as other messages. Their message visibility is independent of the Tasks list. Answers tied to an owner input follow that input's visibility.
 
+Keep answer and dreaming header actions at their compact existing position. Their action strip and icon buttons have no background fill, including on hover, so the control area does not mask nearby text. Preserve keyboard focus indication and keep text stationary as actions appear.
+
 Task answers end with a single-line task link in muted gray. Show a rectangular background with the standard 8px control radius only on hover, keeping the text aligned with the reply. Keyboard focus uses an outline with no background fill. Truncate long instructions with an ellipsis, keep a visible arrow and open the full task thread when the link is activated. Preserve the complete instructions in the accessible name, tooltip and thread. Apply the same link in message history.
 
 When the task link ends a reply, leave one 8px inset between its hit area and the following divider. Avoid stacking its margin with the ordinary reply's larger bottom padding. Replies with delivered files keep their normal content spacing.
