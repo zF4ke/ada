@@ -1,3 +1,7 @@
+import { verifyComposition } from './plugin-composition.ts';
+import type { RuntimeMetadata } from './releases.ts';
+import { canonical } from '../../../../packages/plugins/src/identity.ts';
+import type { BuildComposition } from '../../../../packages/protocol/src/plugins.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import * as nodeFiles from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -15,7 +19,7 @@ const { copyFile, lstat, mkdir, open, readFile, readdir, realpath, rename } = pr
 
 type FileEntry = { path: string; hash: string; bytes: number };
 export type EngineManifest = { version: 1; id: string; proposalId: string; evaluationId: string; createdAt: string;
-  sourceCommit?: string; sourceHash?: string; base?: ChangeBase;
+  sourceCommit?: string; sourceHash?: string; base?: ChangeBase;composition?:BuildComposition;pluginSelection?:import('../../../../packages/protocol/src/self-change.ts').CompositionSelectionSeal;
   platform: 'win32'; arch: 'x64'; protocol: 1; schema: number; storageProtection?: 1; build: BuildIdentity; electron: string; files: FileEntry[] };
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const hash = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
@@ -71,6 +75,13 @@ export class EnginePackages {
     if (!inside || inside.startsWith('..') || isAbsolute(inside)) throw new Error('Choose a complete package inside the evaluated candidate.');
     const runtime = JSON.parse(await readFile(join(source, 'resources/server/runtime.json'), 'utf8'));
     const desktop = JSON.parse(await readFile(join(source, 'resources/app/desktop.json'), 'utf8'));
+    if(runtime.composition)verifyComposition(runtime.composition);
+    if(canonical(runtime.composition??null)!==canonical(desktop.composition??null)||canonical(runtime.availableCompiledRefs??[])!==canonical(desktop.availableCompiledRefs??[])||canonical(runtime.pluginSelection??null)!==canonical(desktop.pluginSelection??null))throw new Error('Plugin composition, generation or compiled references differ between artifacts.');
+    if(runtime.composition){
+      const host=JSON.parse(await readFile(join(source,'resources/plugin-host/runtime.json'),'utf8')) as RuntimeMetadata;
+      if(host.build.sourceHash!==runtime.build.sourceHash||canonical(host.composition)!==canonical(runtime.composition)||canonical(host.availableCompiledRefs??[])!==canonical(runtime.availableCompiledRefs??[])||canonical(host.pluginSelection??null)!==canonical(runtime.pluginSelection??null))throw new Error('The client plugin host differs from the evaluated component composition.');
+      for(const path of ['node.exe','AdaJob.exe','plugin-worker.cjs','plugin-git-worker.cjs','builtin-inventory.json'])if(!(await lstat(join(source,'resources/plugin-host',path))).isFile())throw new Error('The evaluated client plugin host is incomplete.');
+    }
     if (![undefined, 1].includes(runtime.storageProtection) || ![undefined, 1].includes(desktop.storageProtection) || runtime.storageProtection !== desktop.storageProtection) throw new Error('Package server and desktop components with matching data protection support.');
     if (runtime.protocol !== 1 || desktop.protocol !== 1 || !Number.isSafeInteger(runtime.schema) || runtime.schema < 1 ||
         runtime.build?.sourceHash !== qualified.buildSourceHash || desktop.build?.sourceHash !== qualified.buildSourceHash ||
@@ -78,7 +89,7 @@ export class EnginePackages {
     if (runtime.build.commit !== qualified.sourceCommit || desktop.build.commit !== qualified.sourceCommit) {
       throw new Error(`Qualification committed the evaluated source as ${qualified.sourceCommit}, but the package was built at another commit. Run the candidate's build and package commands again, then retry stage_engine_change with this same proposal. Keep the saved evaluator and evaluations; do not change package metadata by hand.`);
     }
-    await refreshSourcePackage(this.directory, candidate, qualified.sourceCommit, join(source, 'resources/development/source'), this.processes, signal, authorize);
+    await refreshSourcePackage(this.directory, candidate, qualified.sourceCommit, join(source, 'resources/development/source'), this.processes, signal, authorize,qualified.proposal.baselineCommit);
     const files = await inventory(source, signal);
     if (required.some(path => !files.some(file => file.path === path))) throw new Error('The complete engine package is missing a required entry.');
     if (!await authorize()) throw new Error('Stopped before retaining the engine package.'); signal.throwIfAborted();
@@ -99,7 +110,7 @@ export class EnginePackages {
     if (current.evaluation.id !== qualified.evaluation.id) throw new Error('The evaluation changed during engine staging.');
     await requireCurrentBase(this.directory, qualified.proposal.base, qualified.proposal.id);
     const manifest: EngineManifest = { version: 1, id, proposalId, evaluationId: qualified.evaluation.id, createdAt: new Date().toISOString(),
-      sourceCommit: qualified.sourceCommit, sourceHash: qualified.evaluation.sourceHash, base: qualified.proposal.base,
+      sourceCommit: qualified.sourceCommit, sourceHash: qualified.evaluation.sourceHash, base: qualified.proposal.base,...(runtime.composition?{composition:runtime.composition}:{}),...(runtime.pluginSelection?{pluginSelection:runtime.pluginSelection}:{}),
       platform: 'win32', arch: 'x64', protocol: 1, schema: runtime.schema, ...(runtime.storageProtection === 1 && desktop.storageProtection === 1 ? { storageProtection: 1 } : {}), build: runtime.build, electron: desktop.electron, files };
     const bytes = JSON.stringify(manifest), handle = await open(join(temporary, 'release.json'), 'wx');
     try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
@@ -130,6 +141,7 @@ export class EnginePackages {
       const entry = expected.get(file.path);
       if (!entry || file.bytes !== entry.bytes || file.hash !== entry.hash) throw new Error(`Engine package files differ from the evaluated release: ${file.path}`);
     }
+    if(manifest.composition)verifyComposition(manifest.composition);
     return { root: packageRoot, manifest };
   }
   async probe(root: string, node: string, electron: string, schema: number, signal: AbortSignal, authorize: () => Promise<boolean>, encryptedStorage = false) {

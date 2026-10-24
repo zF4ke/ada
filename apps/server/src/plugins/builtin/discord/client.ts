@@ -3,10 +3,11 @@ import { access, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { protect } from '../../../../packages/security/src/dpapi.ts';
-import { saveProtectedJson, type Protection } from '../../../../packages/security/src/protected-json.ts';
-import type { DiscordUser, DiscordGuild, DiscordChannel, DiscordMessage, DiscordRelationship, DiscordReadRequest, DiscordReadResult, DiscordState } from '../../../../packages/protocol/src/discord.ts';
-import type { Persistence } from '../persistence.ts';
+import { protect } from '../../../../../../packages/security/src/dpapi.ts';
+import { saveProtectedJson, type Protection } from '../../../../../../packages/security/src/protected-json.ts';
+import type { DiscordUser, DiscordGuild, DiscordChannel, DiscordMessage, DiscordRelationship, DiscordReadRequest, DiscordReadResult, DiscordState } from '../../../../../../packages/protocol/src/discord.ts';
+import type { Persistence } from '../../../persistence.ts';
+import type { CredentialStorage } from '../support.ts';
 
 export class DiscordError extends Error {
   constructor(readonly code: 'invalid_input' | 'not_connected' | 'credentials_unavailable' | 'access_denied' | 'not_found' | 'rate_limited' | 'unavailable' | 'invalid_response' | 'cancelled', message: string) { super(message); }
@@ -100,7 +101,7 @@ function route(request: DiscordReadRequest): Route {
   return { url, key: url.pathname, limit: count, cursor };
 }
 type Saved = { version: 1; token: string; account: DiscordUser };
-type Options = { fetcher?: typeof fetch; protection?: Protection; now?: () => number; sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void> };
+type Options = { fetcher?: typeof fetch; protection?: Protection; storage?: CredentialStorage; now?: () => number; sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void> };
 const instances = new Map<string, DiscordConnection>();
 export function discordConnection(directory: string) { let connection = instances.get(directory); if (!connection) { connection = new DiscordConnection(directory); instances.set(directory, connection); } return connection; }
 
@@ -124,7 +125,7 @@ export class DiscordConnection {
   private readonly now: () => number;
   private readonly sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   private readonly path: string;
-  constructor(directory: string, options: Options = {}) {
+  constructor(directory: string, private options: Options = {}) {
     this.path = join(directory, 'discord.credentials'); this.fetcher = options.fetcher ?? fetch; this.protection = options.protection ?? protect;
     this.now = options.now ?? Date.now; this.sleep = options.sleep ?? (async (milliseconds, signal) => { await pause(milliseconds, undefined, { signal }); });
   }
@@ -132,6 +133,15 @@ export class DiscordConnection {
     if (this.loaded) return;
     const generation = this.generation;
     this.loading ??= (async () => {
+      if (this.options.storage) {
+        const value = await this.options.storage.read();
+        if (value !== undefined) {
+          const saved = value as Saved;
+          if (saved.version !== 1 || !this.validToken(saved.token) || !saved.account || saved.account.bot) throw new DiscordError('credentials_unavailable', 'Protected Discord credentials are unavailable. Reconnect in Settings.');
+          if (generation === this.generation) this.saved = saved;
+        }
+        this.loaded = true; return;
+      }
       try { await access(this.path + '.disabled'); this.loaded = true; this.error = 'Discord is disconnected. Reconnect in Settings.'; return; }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new DiscordError('credentials_unavailable', 'Protected Discord credentials are unavailable. Reconnect in Settings.'); }
       let encrypted: Buffer;
@@ -158,22 +168,22 @@ export class DiscordConnection {
     catch { return { connected: false, access: 'read-only', error: 'Protected Discord credentials are unavailable. Reconnect in Settings.' }; }
   }
   private reset() { ++this.generation; this.session.abort(); this.session = new AbortController(); this.saved = undefined; this.loaded = true; this.error = undefined; }
+  close() { this.reset(); }
   async connect(token: unknown, signal: AbortSignal = new AbortController().signal): Promise<DiscordState> {
     if (!this.validToken(token)) throw new DiscordError('invalid_input', 'Enter a Discord user token in the dedicated password field.');
     this.reset(); const generation = this.generation;
     const operation = this.credentials.catch(() => undefined).then(async () => {
       await this.loading?.catch(() => undefined); this.saved = undefined;
-      await mkdir(dirname(this.path), { recursive: true });
-      await writeFile(this.path + '.disabled', 'disconnected\n', { mode: 0o600 });
-      await rm(this.path + '.dpapi', { force: true });
+      if (this.options.storage) await this.options.storage.disconnect();
+      else { await mkdir(dirname(this.path), { recursive: true }); await writeFile(this.path + '.disabled', 'disconnected\n', { mode: 0o600 }); await rm(this.path + '.dpapi', { force: true }); }
       const combined = AbortSignal.any([signal, this.session.signal, AbortSignal.timeout(30_000)]);
       const data = await this.enqueue(() => this.request(route({ action: 'account' }), token, generation, combined));
       this.assertCurrent(generation, combined);
       const account = user(data.value); if (account.bot) throw new DiscordError('invalid_input', 'Connect a personal Discord user account token.');
       const saved: Saved = { version: 1, token, account: redact(account, token) };
-      try { await saveProtectedJson(this.path, saved, this.protection); }
+      try { if (this.options.storage) await this.options.storage.write(saved); else await saveProtectedJson(this.path, saved, this.protection); }
       catch { throw new DiscordError('credentials_unavailable', 'Windows could not save protected Discord credentials. The account is disconnected.'); }
-      this.assertCurrent(generation, combined); await rm(this.path + '.disabled', { force: true });
+      this.assertCurrent(generation, combined); if (!this.options.storage) await rm(this.path + '.disabled', { force: true });
       this.assertCurrent(generation, combined); this.saved = saved; this.error = undefined;
       return this.state();
     });
@@ -185,8 +195,8 @@ export class DiscordConnection {
     this.reset();
     const operation = this.credentials.catch(() => undefined).then(async () => {
       await this.loading?.catch(() => undefined); this.saved = undefined;
-      await mkdir(dirname(this.path), { recursive: true }); await writeFile(this.path + '.disabled', 'disconnected\n', { mode: 0o600 });
-      await rm(this.path + '.dpapi', { force: true }); await rm(this.path + '.disabled', { force: true });
+      if (this.options.storage) await this.options.storage.disconnect();
+      else { await mkdir(dirname(this.path), { recursive: true }); await writeFile(this.path + '.disabled', 'disconnected\n', { mode: 0o600 }); await rm(this.path + '.dpapi', { force: true }); await rm(this.path + '.disabled', { force: true }); }
     });
     this.credentials = operation;
     try { await operation; } catch { throw new DiscordError('credentials_unavailable', 'Discord disconnected in this process, but its saved credential could not be removed.'); }
@@ -229,8 +239,8 @@ export class DiscordConnection {
       }
       if (response.status === 401) {
         await response.body?.cancel().catch(() => undefined); this.reset(); this.error = 'Discord rejected the saved token. Reconnect in Settings.';
-        await writeFile(this.path + '.disabled', 'disconnected\n', { mode: 0o600 }).catch(() => undefined);
-        await rm(this.path + '.dpapi', { force: true }).catch(() => undefined);
+        if (this.options.storage) await this.options.storage.disconnect().catch(() => undefined);
+        else { await writeFile(this.path + '.disabled', 'disconnected\n', { mode: 0o600 }).catch(() => undefined); await rm(this.path + '.dpapi', { force: true }).catch(() => undefined); }
         throw new DiscordError('not_connected', this.error);
       }
       if (response.status === 403 || response.status === 404) { await response.body?.cancel().catch(() => undefined); throw new DiscordError(response.status === 403 ? 'access_denied' : 'not_found', response.status === 403 ? 'Discord denied access to this resource. No retry was made.' : 'The requested Discord resource was not found or is inaccessible.'); }

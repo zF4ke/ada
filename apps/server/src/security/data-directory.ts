@@ -11,8 +11,8 @@ export const dataDirectoryPolicy = { timeoutMs: 300_000 };
 
 /** Resolve beside the server bundle, or its sibling desktop/bootstrap bundle. */
 export function dataDirectoryHelper(bundleDirectory = __dirname, resourcesDirectory = process.resourcesPath): string {
-  const candidates = [join(bundleDirectory, 'AdaDataDirectory.exe'), join(bundleDirectory, '..', 'AdaDataDirectory.exe'), join(bundleDirectory, '..', 'server', 'AdaDataDirectory.exe'),
-    ...(resourcesDirectory ? [join(resourcesDirectory, 'server', 'AdaDataDirectory.exe')] : [])];
+  const candidates = [join(bundleDirectory, 'AdaDataDirectory.exe'), join(bundleDirectory, '..', 'AdaDataDirectory.exe'), join(bundleDirectory, '..', 'plugin-host', 'AdaDataDirectory.exe'), join(bundleDirectory, '..', 'server', 'AdaDataDirectory.exe'),
+    ...(resourcesDirectory ? [join(resourcesDirectory, 'plugin-host', 'AdaDataDirectory.exe'), join(resourcesDirectory, 'server', 'AdaDataDirectory.exe')] : [])];
   const helper = candidates.find(path => existsSync(path));
   if (!helper) throw new Error('Ada data permission helper is missing. Repair the installation.');
   return helper;

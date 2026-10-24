@@ -23,6 +23,20 @@ Ada selects relevant context instead of putting every memory into each prompt. L
 
 Use corrections in normal conversation. Explain what changed or which conclusion was wrong. Ada can revise current understanding while retaining the earlier source.
 
+## How Ada recalls a broader answer
+
+Ada starts with a bounded search for the current question. When an answer has several parts, it can request evidence for those parts together, try alternate names and follow supported relationships. It reads exact retained revisions before using them, including qualifications or corrections needed to interpret a claim. It does not put the entire database into every model call.
+
+Conversation replies and tasks use the same recall service. A later evidence request expands its receipt rather than repeating successful searches from scratch. The service deduplicates revisions and passages, shares successful query work and stops at limits for queries, candidates, hydrated bytes, estimated context tokens and elapsed time. A failed semantic lookup can leave lexical evidence available. An unavailable model server is never started to satisfy retrieval.
+
+Choose **Memory used** beside an answer to inspect the evidence receipt. It distinguishes retrieved material, material delivered to the model, exact passages inspected and evidence the answer recorded as used. Finding a record does not prove the model read it. The receipt also shows missing evidence, changed revisions, search coverage and limits. A bounded search is not a complete audit of everything you have ever said.
+
+Dates keep different meanings. An event date describes the original material; capture and revision dates describe when Ada retained or changed it. A current preference can also have a validity interval. Old sources remain historical evidence when a newer correction changes the answer.
+
+Optional topic briefs retain navigation references and exact evidence passages for repeated questions. They are off unless explicitly requested by the recall tools and do not run a separate summarizing model. Ada still retrieves the referenced evidence and checks whether its revisions are current. A brief cannot replace the original source or make an unsupported conclusion authoritative.
+
+For an important question, name the scope and ask Ada to identify what it could not establish. For example, “Find the changes we discussed for Ada, including old terminology. Separate my requests from your suggestions and show the sources.”
+
 ## How context uses disk space
 
 Ada shares compressed blocks across saved memory offers, model requests and message interpretation requests. Identical blocks are stored once. Reading a snapshot reconstructs and verifies the exact original JSON, so task recovery and evidence retain their original content, dates and identities. This storage work does not call a model or generate embeddings.

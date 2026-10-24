@@ -2,6 +2,7 @@ import { parseNavigationShortcuts } from '../../../packages/protocol/src/navigat
 import { DesktopAlerts } from './desktop-alerts.ts';
 import { registerExternalProjects } from './external-projects.ts';
 import { registerThreadHistory } from './thread-history.ts';
+import { registerPluginManagement } from './plugin-management.ts';
 import { defaultAlerts, parseAlertPreferences } from '../../../packages/protocol/src/desktop-alerts.ts';
 import { lstat, realpath } from 'node:fs/promises';
 import { registerAttachments } from './attachment-bridge.ts';
@@ -40,6 +41,7 @@ let window: BrowserWindow | undefined;
 let tray: Tray | undefined;
 let client: ConversationClient | undefined;
 let localState: LocalStateStore | undefined;
+let desktopPlugins: Awaited<ReturnType<typeof registerPluginManagement>> | undefined;
 let quitting = false;
 let readyToQuit = false;
 let prepareOpen: (() => void) | undefined;
@@ -74,6 +76,7 @@ async function main() {
   localState = local;
   shortcut = local.read().shortcut ?? defaultShortcut;
   const runtimeDirectory = app.isPackaged ? join(process.resourcesPath, 'server') : join(__dirname, '..', 'server');
+  const pluginHostDirectory = join(__dirname, '..', 'plugin-host');
   const nodePath = app.isPackaged ? join(runtimeDirectory, 'node.exe') : process.env.ADA_NODE_PATH;
   const installation = await readInstallation(dataDirectory);
   const remote = new RemoteConnection(dataDirectory);
@@ -100,6 +103,7 @@ async function main() {
   const guard = (event: Electron.IpcMainInvokeEvent) => {
     if (event.sender !== view.webContents || event.senderFrame !== view.webContents.mainFrame || event.senderFrame.url !== 'ada://app/index.html') throw new Error('Invalid desktop sender.');
   };
+  desktopPlugins = await registerPluginManagement({ directory: dataDirectory, runtimeDirectory: pluginHostDirectory, nodeExecutable: join(pluginHostDirectory, 'node.exe'), localServer: () => installation.components.server && conversation.scheduleHost() === 'local', client: conversation, guard, parent: view });
   let companion: ReturnType<typeof attachShareCompanion> | undefined;
   const updateTray = (share: ScreenShare | null) => {
     companion?.setShare(share);
@@ -195,8 +199,6 @@ async function main() {
   ipcMain.handle('ada:model-key', (event, key: unknown) => { guard(event); return conversation.modelRequest('/key', key, true); });
   ipcMain.handle('ada:zen-key', (event, input: unknown) => { guard(event); return conversation.modelRequest('/zen/key', input, true); });
   ipcMain.handle('ada:web-search', (event, key?: string) => { guard(event); return conversation.modelRequest('/search', key === undefined ? undefined : { key }, key !== undefined); });
-  ipcMain.handle('ada:google-calendar', async (event, input) => { guard(event); const { calendarConnection } = await import('./calendar-connection.ts'); return calendarConnection(value => conversation.modelRequest('/calendar', value, value !== undefined), input); });
-  ipcMain.handle('ada:discord', (event, input) => { guard(event); return conversation.modelRequest('/discord', input, input !== undefined); });
   ipcMain.handle('ada:media-connection', (event, input) => { guard(event); return conversation.mediaConnection(input); });
   const personalSource = new PersonalSource(dataDirectory);
   ipcMain.handle('ada:personal-source', (event, input) => {
@@ -367,13 +369,14 @@ else {
       try {
         await localState?.flush();
         await screenSharing?.stop();
+        await desktopPlugins?.close();
         await client?.dispose();
         globalShortcut.unregisterAll(); tray?.destroy();
         readyToQuit = true;
         app.quit();
       } catch {
         quitting = false; client?.start(); show();
-        dialog.showErrorBox('Your latest input could not be saved', 'Ada will stay open. Try editing or saving your input again.');
+        dialog.showErrorBox('Ada could not finish closing', 'Ada will stay open. Its latest input or a running local process has not finished saving or stopping. Try again after the current operation settles.');
       }
     })();
   });

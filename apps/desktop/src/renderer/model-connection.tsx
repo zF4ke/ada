@@ -4,14 +4,13 @@ import { Icon, InlineNotice, TextButton } from './design-system/components.tsx';
 import { BrandIcon } from './design-system/brand-icon.tsx';
 import { ProviderKeyForm } from './provider-key-form.tsx';
 import { WebSearchSettings } from './web-search-settings.tsx';
-import { GoogleCalendarSettings } from './google-calendar-settings.tsx';
-import { DiscordConnection } from './discord-connection.tsx';
+import { PluginConnections } from './plugin-host.tsx';
 import { RecentThreadSettings } from './recent-thread-settings.tsx';
 import { MediaSettings } from './media-settings.tsx';
 import { Dialog } from './design-system/dialog.tsx';
 import { ConnectionStatus } from './connection-status.tsx';
 
-export function ModelConnections({ state, busy, setState, action }: { state: ModelState; busy: boolean; setState(state: ModelState): void; action(work: () => Promise<void>): Promise<void> }) {
+export function ModelConnections({ state, busy, setState, action, visible = true, openPlugins }: { state: ModelState; busy: boolean; visible?: boolean; openPlugins(): void; setState(state: ModelState): void; action(work: () => Promise<void>): Promise<void> }) {
   const [acceptedPolicy, setAcceptedPolicy] = useState('');
   const [details, setDetails] = useState<'data-use' | 'environment'>();
   const accepted = Boolean(state.zenPolicy && (acceptedPolicy === state.zenPolicy.revision || state.configuration.zenPolicy === state.zenPolicy.revision));
@@ -42,8 +41,7 @@ export function ModelConnections({ state, busy, setState, action }: { state: Mod
       <button className="text-button" disabled={busy} onClick={() => void action(async () => setState(await window.ada.models(true)))}><Icon name="refresh" />Check connection</button>
     </section>
     <WebSearchSettings inline />
-    <GoogleCalendarSettings />
-    <DiscordConnection />
+    <PluginConnections visible={visible} manage={openPlugins} />
     <MediaSettings connection={window.ada.mediaConnection} />
     <RecentThreadSettings />
     <TextButton onClick={() => setDetails('environment')}>Environment setup</TextButton>

@@ -9,7 +9,8 @@ interface CipherDatabase extends Database.Database { key(value: Buffer): number;
 function nativeDatabase(path: string, options: Database.Options) {
   if (!process.versions.electron) return new Database(path, options) as CipherDatabase;
   const server = join(process.resourcesPath, 'server', 'main.cjs');
-  const require = createRequire(existsSync(server) ? server : __filename);
+  const client = [join(__dirname, '..', 'plugin-host', 'runtime.json'), join(process.resourcesPath, 'plugin-host', 'runtime.json')].find(path => existsSync(join(dirname(path), 'node_modules', 'better-sqlite3', 'package.json')));
+  const require = createRequire(client ?? (existsSync(server) ? server : __filename));
   const nativeBinding = join(dirname(require.resolve('better-sqlite3/package.json')), 'prebuilds', `${process.platform}-${process.arch}.node`);
   return new Database(path, { ...options, nativeBinding }) as CipherDatabase;
 }

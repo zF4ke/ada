@@ -7,6 +7,7 @@ import { WorkspaceFiles } from '../work/files.ts';
 import { requireCurrentBase, runningSource } from './base.ts';
 import { ChangeBaseError } from './base-error.ts';
 import { buildIdentity } from '../build-identity.ts';
+import { prepareLocalSourcePatches } from './local-source-patches.ts';
 
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -56,7 +57,7 @@ function observation(value: unknown, criteria: ChangeCriteria[]): ChangeObservat
 /** Saved criteria and evaluations are append-only. Worktrees are disposable code, never owner data. */
 export class ChangeCandidates {
   private readonly root: string;
-  constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly installedCommit = buildIdentity.commit) { this.root = resolve(directory, 'self-changes'); }
+  constructor(private readonly directory: string, private readonly processes = new WindowsProcess(), private readonly installedCommit = buildIdentity.commit, private readonly nodeExecutable=process.execPath) { this.root = resolve(directory, 'self-changes'); }
   private path(id: string) { if (!uuid.test(id)) throw new Error('Invalid change identity.'); return join(this.root, id); }
   private async git(cwd: string, args: string[], signal: AbortSignal, authorize: () => Promise<boolean>, input?: Buffer, raw = false, overrides: Record<string, string> = {}) {
     const environment = { ...processEnvironment(this.directory), ...overrides };
@@ -67,7 +68,7 @@ export class ChangeCandidates {
     }
     return raw ? result.stdout : result.stdout.trimEnd();
   }
-  async create(taskId: string, id: string, input: { repository: string; benefit: string; affectedBehavior: string[]; uncertainty: string; evaluator: { path: string; hash: string }; criteria: ChangeCriteria[] }, signal: AbortSignal, authorize: () => Promise<boolean>) {
+  async create(taskId: string, id: string, input: { repository: string; benefit: string; affectedBehavior: string[]; uncertainty: string; evaluator: { path: string; hash: string }; criteria: ChangeCriteria[]; assemblyBaseCommit?: string; evaluationBaselineCommit?:string }, signal: AbortSignal, authorize: () => Promise<boolean>) {
     if (!uuid.test(taskId) || !input.benefit.trim() || !input.uncertainty.trim() || !input.affectedBehavior.length || !input.criteria.length ||
         new Set(input.criteria.map(item => item.id)).size !== input.criteria.length) throw new Error('Describe the benefit, affected behavior, uncertainty, and distinct evaluation criteria.');
     const destination = this.path(id), repository = await realpath(resolve(input.repository));
@@ -75,8 +76,8 @@ export class ChangeCandidates {
     if (resolve(top).toLowerCase() !== repository.toLowerCase()) throw new Error('Choose the repository root.');
     if (await this.git(repository, ['status', '--porcelain'], signal, authorize)) throw new Error('Commit or save the repository changes before preparing a baseline.');
     const { base, manifest } = await runningSource(this.directory);
-    let baselineCommit = this.installedCommit;
-    if (manifest) {
+    let baselineCommit = input.evaluationBaselineCommit??this.installedCommit;
+    if (manifest&&!input.evaluationBaselineCommit) {
       if (manifest.sourceCommit) baselineCommit = manifest.sourceCommit;
       else {
         // Older releases retained the evaluated source snapshot but not its final commit.
@@ -107,12 +108,14 @@ export class ChangeCandidates {
     if (!await authorize()) throw new Error('Stopped before preparing the change.'); signal.throwIfAborted();
     await mkdir(this.root, { recursive: true }); await mkdir(destination);
     const proposal: ChangeProposal = { version: 1, id, taskId, createdAt: new Date().toISOString(), benefit: input.benefit, affectedBehavior: input.affectedBehavior,
-      uncertainty: input.uncertainty, repository, baselineCommit, base, workspace, evaluator: { hash: hash(evaluator), bytes: evaluator.length }, criteria: input.criteria };
+      uncertainty: input.uncertainty, repository, baselineCommit, ...(input.assemblyBaseCommit?{assemblyBaseCommit:input.assemblyBaseCommit}:{}), base, workspace, evaluator: { hash: hash(evaluator), bytes: evaluator.length }, criteria: input.criteria };
     await immutable(join(destination, 'evaluator.mjs'), evaluator);
     await immutable(join(destination, 'proposal.json'), JSON.stringify(proposal));
     await mkdir(workspace, { recursive: true });
     await this.git(repository, ['worktree', 'add', '--detach', join(workspace, 'baseline'), baselineCommit], signal, authorize);
-    await this.git(repository, ['worktree', 'add', '-b', `ada/change-${id}`, join(workspace, 'candidate'), baselineCommit], signal, authorize);
+    if(input.assemblyBaseCommit&&!/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(input.assemblyBaseCommit))throw new Error('An exact assembly-base commit is required.');
+    const canonicalCandidate=input.assemblyBaseCommit||await lstat(join(this.directory,'plugins/selection.json')).catch(()=>null);
+    await this.git(repository, [...(canonicalCandidate?['-c','core.autocrlf=false','-c','core.eol=lf']:[]),'worktree', 'add', '-b', `ada/change-${id}`, join(workspace, 'candidate'), input.assemblyBaseCommit??baselineCommit], signal, authorize);
     await requireCurrentBase(this.directory, base, proposal.id);
     return { proposal, baseline: join(workspace, 'baseline'), candidate: join(workspace, 'candidate') };
   }
@@ -176,7 +179,7 @@ export class ChangeCandidates {
       build.update(entry.path).update('\0');
       if (entry.hash) build.update(Buffer.from(entry.hash, 'hex')); else build.update('deleted');
     }
-    await this.git(workspace, ['merge-base', '--is-ancestor', retained.proposal.baselineCommit, 'HEAD'], signal, authorize);
+    await this.git(workspace, ['merge-base', '--is-ancestor', retained.proposal.assemblyBaseCommit??retained.proposal.baselineCommit, 'HEAD'], signal, authorize);
     const sourceCommit = await this.git(workspace, ['rev-parse', 'HEAD'], signal, authorize);
     if ((await this.source(workspace, signal, authorize)).hash !== source.hash) throw new Error('The candidate changed while committing it. Evaluate it again.');
     return { proposal: retained.proposal, evaluation: candidate, sourceCommit, buildSourceHash: build.digest('hex') };
@@ -245,7 +248,7 @@ export class ChangeCandidates {
     const reports = [];
     for (const sample of revision.samples) {
       signal.throwIfAborted();
-      const execution = await this.processes.run({ attempt: randomUUID(), executable: process.execPath, arguments: [join(directory, 'evaluator.mjs')], cwd: directory, environment: processEnvironment(this.directory), desktop: 'isolated',
+      const execution = await this.processes.run({ attempt: randomUUID(), executable: this.nodeExecutable, arguments: [join(directory, 'evaluator.mjs')], cwd: directory, environment: processEnvironment(this.directory), desktop: 'isolated',
         input: Buffer.from(JSON.stringify({ protocol: 1, criteria: input.criteria, artifacts: sample.artifacts })) }, signal, authorize);
       let checks: ChangeObservation['checks'] = [], error: string | undefined;
       try {
@@ -265,10 +268,11 @@ export class ChangeCandidates {
     const { proposal } = await this.inspect(id), workspace = join(proposal.workspace, side), directory = this.path(id);
     if (await this.git(workspace, ['ls-files', '--unmerged'], signal, authorize)) throw new Error('Resolve the candidate merge conflicts and stage the resolved files before evaluating.');
     if (side === 'baseline' && ((await this.git(workspace, ['rev-parse', 'HEAD'], signal, authorize)) !== proposal.baselineCommit || await this.git(workspace, ['status', '--porcelain'], signal, authorize))) throw new Error('The baseline changed. Preserve the original baseline before comparing.');
+    if (side === 'candidate') await prepareLocalSourcePatches(this.directory, proposal, this.processes, signal, authorize,this.nodeExecutable);
     const before = await this.source(workspace, signal, authorize);
     // Refuse reused evaluation identities before executing anything.
     const reservation = await open(join(directory, `evaluation-${evaluationId}.started`), 'wx'); await reservation.close();
-    const result = await this.processes.run({ attempt: evaluationId, executable: process.execPath, arguments: [join(directory, 'evaluator.mjs')], cwd: workspace, environment: processEnvironment(this.directory), desktop: 'isolated',
+    const result = await this.processes.run({ attempt: evaluationId, executable: this.nodeExecutable, arguments: [join(directory, 'evaluator.mjs')], cwd: workspace, environment: processEnvironment(this.directory), desktop: 'isolated',
       input: Buffer.from(JSON.stringify({ protocol: 1, criteria: proposal.criteria, side, baselineCommit: proposal.baselineCommit })) }, signal, authorize);
     const evaluation: ChangeEvaluation = { version: 1, id: evaluationId, proposalId: id, createdAt: new Date().toISOString(), side, sourceHash: before.hash,
       evaluatorHash: proposal.evaluator.hash, outcome: result.released ? result.outcome === 'cancelled' ? 'cancelled' : 'failed' : 'uncertain', released: result.released,

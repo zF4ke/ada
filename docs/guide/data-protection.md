@@ -14,7 +14,7 @@ Recovery after removing Windows-protected key material and migration between ind
 
 ## What is protected
 
-Encryption covers retained memory and task history in the database, managed attachments and imports, drafts, and managed local recovery copies. Credentials use Windows account protection. The data folder permits access to its owner, SYSTEM and Administrators.
+Encryption covers retained memory and task history in the database, managed attachments and imports, drafts, local theme preferences, plugin state and action receipts, and managed local recovery copies. Credentials use Windows account protection. Both server and desktop plugin stores participate in protection activation. The data folder permits access to its owner, SYSTEM and Administrators.
 
 Ordinary workspaces, development source, generated tool files, model temporary files and historical operational metadata are outside content encryption. Other unrestricted programs running as your Windows account can access unlocked data. Replacing plaintext files does not prove forensic erasure from an SSD.
 

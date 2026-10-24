@@ -8,17 +8,16 @@ import { diagnosticToolNames } from './diagnostic-tools.ts';
 import { javascriptToolNames } from './javascript/schema.ts';
 import { mcpToolNames } from '../mcp/tools.ts';
 import { mediaToolNames } from '../media/tools.ts';
+import { pluginLibraryToolNames } from '../plugins/task-tools.ts';
 
 const families = [
-  { id: 'google', description: 'Find and schedule Google Calendar events and Google Tasks. Search both for entries shown in the Calendar interface. Changes require owner instructions and separately granted write access.', names: new Set(['calendar_list', 'calendar_events', 'calendar_task_lists', 'calendar_tasks', 'calendar_write_event', 'calendar_write_task']) },
-  { id: 'discord', description: 'Read the owner-connected Discord account, guilds, active DMs, relationships and scoped messages; retain selected messages as imported evidence.', names: new Set(['discord_read', 'capture_discord_messages']) },
   { id: 'media', description: 'Generate or edit images, transcribe audio and synthesize speech with the owner-configured media API account.', names: mediaToolNames },
-  { id: 'plugins', description: 'Discover installed plugin dependencies and call explicitly enabled MCP tools through persistent connections.', names: mcpToolNames },
+  { id: 'plugins', description: 'Inspect, install, update and toggle Ada packages, or discover and call enabled MCP tools.', names: new Set([...mcpToolNames, ...pluginLibraryToolNames]) },
   { id: 'javascript', description: 'Run persistent Node JavaScript with retained variables, awaited imports, structured output and owned cancellation.', names: javascriptToolNames },
   { id: 'diagnostics', description: 'Find server host paths, inspect Ada failures, and read or search saved T3 Code and Codex threads.', names: diagnosticToolNames },
   { id: 'browser', description: 'Open and inspect web pages, interact with sites and transfer browser files.', names: browserToolNames },
   { id: 'screen', description: 'Find desktop apps, inspect guarded screen observations, or use a qualified native background workspace while the owner uses the PC.', names: new Set([...screenToolNames, 'find_application', 'launch_application', 'inspect_image', 'background_workspace']) },
-  { id: 'imports', description: 'Retain original files, images and structured or saved external conversations.', names: new Set(['import_image', 'import_asset', 'prepare_discord_import', 'import_sources', 'import_external_thread']) },
+  { id: 'imports', description: 'Retain original files, images and structured or saved external conversations.', names: new Set(['import_image', 'import_asset', 'import_sources', 'import_external_thread']) },
   { id: 'documents', description: 'Extract documents, render PDF pages, inspect images and connect artifact builder runtimes.', names: new Set(['extract_document', 'render_document_page', 'inspect_image', 'load_workspace_dependencies']) },
   { id: 'toolkit', description: 'Build and use personal programs, or launch a registered independent project.', names: new Set([...toolkitToolNames, 'launch_external_project']) },
   { id: 'self-change', description: 'Inspect Ada\'s change contract, prepare and verify source changes, checkpoints and runtime adoption.', names: new Set([...selfChangeToolNames, 'create_checkpoint']) },
@@ -27,19 +26,23 @@ const families = [
 export type ToolFamily = { id: string; description: string; tools: string[] };
 export type ToolDiscoveryResult = { loaded: string[]; families: ToolFamily[] };
 
-export function registeredDeferredTools(): string[] { return [...new Set(families.flatMap(family => [...family.names]))].sort(); }
+export function registeredDeferredTools(plugins: readonly ToolFamily[] = []): string[] { return [...new Set([...families.flatMap(family => [...family.names]), ...plugins.flatMap(family => family.tools)])].sort(); }
 
-function availableFamilies(eligible: readonly (ToolSchema | string)[]): ToolFamily[] {
+function availableFamilies(eligible: readonly (ToolSchema | string)[], plugins: readonly ToolFamily[] = []): ToolFamily[] {
   const names = new Set(eligible.map(tool => typeof tool === 'string' ? tool : tool.function.name));
-  return families.map(family => ({ id: family.id, description: family.description, tools: [...family.names].filter(name => names.has(name)).sort() }))
-    .filter(family => family.tools.length);
+  const merged = new Map<string, ToolFamily>();
+  for (const family of [...families.map(family => ({ id: family.id, description: family.description, tools: [...family.names] })), ...plugins]) {
+    const previous = merged.get(family.id);
+    merged.set(family.id, { ...previous ?? family, tools: [...new Set([...(previous?.tools ?? []), ...family.tools])].filter(name => names.has(name)).sort() });
+  }
+  return [...merged.values()].filter(family => family.tools.length);
 }
 
 /** Discovery changes schema exposure only. The caller supplies the current authority-eligible catalog. */
-export function resolveToolDiscovery(args: unknown, eligible: readonly (ToolSchema | string)[]): ToolDiscoveryResult {
+export function resolveToolDiscovery(args: unknown, eligible: readonly (ToolSchema | string)[], plugins: readonly ToolFamily[] = []): ToolDiscoveryResult {
   if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(key => !['families', 'names'].includes(key))) throw new Error('Use discover_tools with families or exact tool names.');
   const request = args as { families?: unknown; names?: unknown };
-  const available = availableFamilies(eligible), names = new Set(available.flatMap(family => family.tools));
+  const available = availableFamilies(eligible, plugins), names = new Set(available.flatMap(family => family.tools));
   const requested = (value: unknown): string[] => {
     if (value === undefined) return [];
     if (!Array.isArray(value) || value.some(item => typeof item !== 'string') || new Set(value).size !== value.length) throw new Error('Tool discovery selections must be arrays of unique names.');
@@ -53,8 +56,8 @@ export function resolveToolDiscovery(args: unknown, eligible: readonly (ToolSche
 }
 
 /** Core tools remain direct. Specialized families are visible and explicitly discoverable on every model route. */
-export function taskToolCatalog(eligible: ToolSchema[], discovered: readonly string[] = []): ToolSchema[] {
-  const available = availableFamilies(eligible);
+export function taskToolCatalog(eligible: ToolSchema[], discovered: readonly string[] = [], plugins: readonly ToolFamily[] = []): ToolSchema[] {
+  const available = availableFamilies(eligible, plugins);
   if (!available.length) return eligible;
   const deferred = new Set(available.flatMap(family => family.tools)), loaded = new Set(discovered);
   const discovery: ToolSchema = { type: 'function', function: { name: 'discover_tools',

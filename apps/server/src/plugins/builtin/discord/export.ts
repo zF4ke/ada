@@ -1,11 +1,8 @@
 import { JSONParser, TokenType } from '@streamparser/json';
-import type { StoredReader } from '../../../../packages/security/src/files.ts';
-import { lstat } from 'node:fs/promises';
-import { dirname, relative, resolve } from 'node:path';
-import { KnowledgeAssets } from '../knowledge/assets.ts';
-import type { Persistence } from '../persistence.ts';
-import type { WorkspaceFiles } from './files.ts';
-import { retainWorkspaceAsset } from './assets.ts';
+import { dirname, relative, resolve, isAbsolute } from 'node:path';
+import type { PluginWorkerContext } from '../../../../../../packages/protocol/src/plugins.ts';
+export type ExportReader = { read(buffer: Buffer, offset: number, length: number, position: number): Promise<{ bytesRead: number }> };
+export type ExportWorkspace = { root: string; path(path: string): Promise<string>; isFile(path: string): Promise<boolean> };
 
 type ObjectValue = Record<string, unknown>;
 const object = (value: unknown): ObjectValue => {
@@ -13,15 +10,15 @@ const object = (value: unknown): ObjectValue => {
   return value as ObjectValue;
 };
 const known = ['guild', 'channel', 'dateRange', 'exportedAt', 'messageCount'];
-type RetainedAttachment = { recordId: string; revisionId: string; hash: string; bytes: number; mediaType: string };
-type Summary = { messages: number; attachments: number; retained: number; missing: number; remote: number; namespace: string };
+export type RetainedAttachment = { recordId: string; revisionId: string; hash: string; bytes: number; mediaType: string };
+export type Summary = { messages: number; attachments: number; retained: number; missing: number; remote: number; namespace: string };
 function line(id: string, value: unknown, author?: string, occurredAt?: string) {
   const text = JSON.stringify(value);
   if (text.length > 4_000_000) throw new Error('A Discord record exceeds the source size limit.');
   return Buffer.from(JSON.stringify({ id, text, ...(author ? { author } : {}), ...(occurredAt ? { occurredAt } : {}) }) + '\n');
 }
 
-async function* normalize(input: StoredReader, files: WorkspaceFiles, sourcePath: string, original: unknown, signal: AbortSignal,
+export async function* normalize(input: ExportReader, files: ExportWorkspace, sourcePath: string, original: unknown, signal: AbortSignal,
   retain: (path: string) => Promise<RetainedAttachment>, finish: (summary: Summary) => void) {
   const parser = new JSONParser({ paths: ['$.messages.*', ...known.map(key => `$.${key}`)], keepStack: false });
   const metadata: ObjectValue = {}, keys = new Set<string>(), ids = new Set<string>();
@@ -80,8 +77,7 @@ async function* normalize(input: StoredReader, files: WorkspaceFiles, sourcePath
           else {
             try {
               path = relative(files.root, resolve(dirname(sourcePath), attachment.url));
-              const stat = await lstat(await files.path(path));
-              if (stat.isFile()) availability = 'local';
+              if (await files.isFile(path)) availability = 'local';
             } catch { path = undefined; }
             if (availability !== 'local') missing++;
           }
@@ -113,24 +109,36 @@ async function* normalize(input: StoredReader, files: WorkspaceFiles, sourcePath
   finish(summary);
 }
 
-export async function prepareDiscordImport(persistence: Persistence, directory: string, files: WorkspaceFiles, taskId: string,
-  args: { path: string; output: string }, signal: AbortSignal, authorize: () => Promise<boolean>) {
+export async function prepareBrokeredDiscordExport(args: { path: string; output: string }, context: PluginWorkerContext) {
+  const call = (action: string, input: Record<string, unknown>) => context.broker('import.retain', { action, ...input });
+  const root = resolve('/ada-plugin-workspace');
+  const files: ExportWorkspace = {
+    root,
+    async path(path) {
+      if (typeof path !== 'string' || isAbsolute(path) || path.includes(':') || path.includes('\0')) throw new Error('Use a relative workspace path.');
+      const target = resolve(root, path), local = relative(root, target);
+      if (!local || local.startsWith('..') || isAbsolute(local)) throw new Error('The path leaves this task workspace.');
+      return target;
+    },
+    async isFile(path) { return (await call('stat', { path }) as { file: boolean }).file; },
+  };
   if ((await files.path(args.path)).toLowerCase() === (await files.path(args.output)).toLowerCase()) throw new Error('Use a new output path.');
-  const retained = await retainWorkspaceAsset(persistence, directory, files, taskId, { path: args.path, purpose: 'Original Discord export.' }, signal, authorize);
-  if (retained.outcome !== 'succeeded') return retained;
-  const original = retained.value as { hash: string; bytes: number; recordId: string; revisionId: string };
-  const input = await new KnowledgeAssets(directory, persistence).openVerified(original.hash, original.bytes, signal);
+  const original = await call('asset-retain', { path: args.path, purpose: 'Original Discord export.' }) as RetainedAttachment;
+  const input: ExportReader = { async read(buffer, offset, length, position) {
+    const value = await call('asset-read', { hash: original.hash, bytes: original.bytes, offset: position, length: Math.min(length, 32768) }) as { base64: string };
+    const chunk = Buffer.from(value.base64, 'base64'); chunk.copy(buffer, offset); return { bytesRead: chunk.length };
+  } };
   let summary: Summary | undefined;
+  const stream = await call('file-begin', { path: args.output }) as { id: string };
   try {
-    const retain = async (path: string) => {
-      const result = await retainWorkspaceAsset(persistence, directory, files, taskId,
-        { path, purpose: 'Original Discord attachment.' }, signal, authorize);
-      if (result.outcome !== 'succeeded') throw new Error('Attachment retention stopped. Previously retained originals remain available; retry preparation to resume.');
-      const { recordId, revisionId, hash, bytes, mediaType } = result.value as RetainedAttachment;
-      return { recordId, revisionId, hash, bytes, mediaType };
-    };
-    const output = await files.createStream(args.output, normalize(input, files, await files.path(args.path), original, signal, retain, value => { summary = value; }), signal);
-    return { outcome: 'succeeded' as const, released: true, value: { output, original, ...summary,
-      next: 'Import the generated JSONL with import_sources and the returned namespace. Local attachments have retained asset identities in their records and await extraction or image inspection. Missing and remote references require follow-up; they were not downloaded or read.' } };
-  } finally { await input.close(); }
+    for await (const chunk of normalize(input, files, await files.path(args.path), original, context.signal,
+      async path => await call('asset-retain', { path, purpose: 'Original Discord attachment.' }) as RetainedAttachment,
+      value => { summary = value; })) {
+      for (let offset = 0; offset < chunk.length; offset += 32768) await call('file-write', { id: stream.id, base64: chunk.subarray(offset, offset + 32768).toString('base64') });
+    }
+    const output = await call('file-finish', { id: stream.id });
+    return { output, original, ...summary, next: 'Import the generated JSONL with import_sources and the returned namespace. Local attachments have retained asset identities in their records and await extraction or image inspection. Missing and remote references require follow-up; they were not downloaded or read.' };
+  } catch (error) { await call('file-abort', { id: stream.id }).catch(() => undefined); throw error; }
+  finally { await call('asset-close', { hash: original.hash }).catch(() => undefined); }
 }
+

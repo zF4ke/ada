@@ -106,22 +106,19 @@ A checkpoint is a local recovery point. It cannot undo another application's ext
 \manualpage{Update a customized Ada}{Choose what to do with adopted source changes before replacing the release.}
 \sub{Choose in Setup}
 \begin{choices}
-Keep my changes & The default. Setup requires the incoming release to include the adopted source.\\
+Keep my plugins and changes & Prepare and test retained packages with the incoming source. No model calls. The current app keeps running during preparation.\\
 Use this installer's version & Explicitly replace the active release while retaining its previous runtime and adopted source for Recovery.\\
-Merge with Ada & Retain the incoming verified source and prepare a tested merge in a separate workspace. No installed server is required.\\
+Repair with Ada & Resolve conflicting package or source changes in a separate model-assisted workspace. No installed server is required.\\
 \end{choices}
 Replacement does not delete your retained notes or bypass source integrity, data protection or storage compatibility checks. Review the choices on the PC being updated.
 \sub{Keep personal source}
 Open \textbf{Source and updates} in Setup or \textbf{Settings > General > Manage source and updates}. Setup detects an existing editable checkout. Choose Local Git, a manually managed fork URL, or GitHub CLI. Saving a URL does not push code or deploy anything.
 
-Setup opens source conflicts in a separate review window before installation. Its merge workspace copies saved model preferences and Windows-protected provider credentials, without copying notes or chat history. If no model is connected, open that workspace to configure one, then retry the merge. Review its questions, conflict decisions, tests and resulting installer. Closing Setup stops its merge processes and retains the work for retry. A candidate is never activated automatically.
+Choose \textbf{Review update > Prepare compatible update}. Setup retains exact package inputs, rebuilds the proposed source and runs checks. \textbf{Review prepared update} opens Setup for the checked package before anything is installed. Cancel preparation to keep the working release and retained source.
 
-Preparation shows the current operation, copied or verified bytes, a progress bar and elapsed time. Startup uses a pending bar when no total is known. Retries verify and reuse retained source. If a model becomes unavailable, select another in the merge workspace and ask Ada to resume, or retry \textbf{Merge with Ada}. The same task continues with the selected model.
+Preparation shows the current operation and known byte totals, or a pending bar when no total exists. Conflicting patches keep their base, current and proposed inputs. \textbf{Repair with Ada} opens a workspace with saved model preferences and protected provider credentials, without copying notes or chat history. Review conflict decisions, tests and the resulting installer. Closing Setup stops owned preparation processes and retains work for retry.
 
-The GitHub CLI action uses your existing \texttt{gh auth login}. The browser action opens GitHub's fork page. Ada stores no second GitHub credential for these choices.
-\sub{Review the combined change}
-\textbf{Prepare update with Ada} uses the configured model and can incur provider costs. Inspect its candidate, conflict decisions and checks before activation or publication. An accepted request is not a completed merge.
-
+\sub{Keep deployment local}
 Your personal release owns both client and server from the same source. Manage each server's source on that server PC. Pairing grants no remote shell or deployment access. Arbitrary modified clients and upstream servers are not a supported combination.
 
 \manualpage{Keep local storage small}{Automatic recovery copies and candidate builds need bounded retention.}

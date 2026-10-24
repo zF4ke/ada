@@ -1,6 +1,8 @@
 import type { NavigationState } from '../../../packages/protocol/src/navigation.ts';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { DesktopBridge, DesktopState } from '../../../packages/protocol/src/index.ts';
+import { exposeThemeBridge } from './theme-preload.ts';
+exposeThemeBridge();
 
 async function invokeRequest<T>(channel: string, ...args: unknown[]): Promise<T> {
   try { return await ipcRenderer.invoke(channel, ...args) as T; }
@@ -11,6 +13,17 @@ async function invokeRequest<T>(channel: string, ...args: unknown[]): Promise<T>
 }
 
 const bridge: DesktopBridge = {
+  plugins: host => invokeRequest('ada:plugins', host),
+  pluginCommand: (command, host, expectedHostId) => invokeRequest('ada:plugin-command', command, host, expectedHostId),
+  pluginCatalog: (url, host) => invokeRequest('ada:plugin-catalog', url, host),
+  pluginAsset: (reference, path, host, expectedHostId) => invokeRequest('ada:plugin-asset', reference, path, host, expectedHostId),
+  pluginView: (binding, viewId, host, expectedHostId) => invokeRequest('ada:plugin-view', binding, viewId, host, expectedHostId),
+  closePluginView: url => invokeRequest('ada:plugin-view-close', url),
+  choosePluginSource: (kind, host) => invokeRequest('ada:plugin-source', kind, host),
+  reviewPluginChange: (host, pendingId, generation) => invokeRequest('ada:plugin-review', host, pendingId, generation),
+  openPluginLink: (binding, url, host, expectedHostId) => invokeRequest('ada:plugin-link', binding, url, host, expectedHostId),
+  theme: () => invokeRequest('ada:theme-current'),
+  setTheme: selection => invokeRequest('ada:theme-select', selection),
   shortcut: action => ipcRenderer.invoke('ada:shortcut', action),
   onShortcutAction: listener => { const receive = (_event: Electron.IpcRendererEvent, action: import('../../../packages/protocol/src/navigation.ts').ShortcutAction) => listener(action); ipcRenderer.on('ada:shortcut-action', receive); return () => ipcRenderer.removeListener('ada:shortcut-action', receive); },
   onWindowSizing: listener => { const receive = (_event: Electron.IpcRendererEvent, active: boolean) => listener(active); ipcRenderer.on('ada:window-sizing', receive); return () => ipcRenderer.removeListener('ada:window-sizing', receive); },
@@ -23,7 +36,6 @@ const bridge: DesktopBridge = {
   minimize: () => ipcRenderer.invoke('ada:minimize'),
   serverPower: running => ipcRenderer.invoke('ada:server-power', running),
   transferHome: (action, password) => ipcRenderer.invoke('ada:home-transfer', action, password),
-  discord: input => ipcRenderer.invoke('ada:discord', input),
   screenSources: () => ipcRenderer.invoke('ada:screen-sources'),
   selectScreen: id => ipcRenderer.invoke('ada:screen-select', id),
   screenReady: id => ipcRenderer.invoke('ada:screen-ready', id),
@@ -138,7 +150,6 @@ const bridge: DesktopBridge = {
   connectOpenRouter: key => ipcRenderer.invoke('ada:model-key', key),
   connectZen: (key, policy) => ipcRenderer.invoke('ada:zen-key', { key, policy }),
   webSearch: key => ipcRenderer.invoke('ada:web-search', key),
-  googleCalendar: input => ipcRenderer.invoke('ada:google-calendar', input),
   mediaConnection: input => invokeRequest('ada:media-connection', input),
   personalSource: input => invokeRequest('ada:personal-source', input),
   prepareSourceUpdate: () => invokeRequest('ada:prepare-source-update'),

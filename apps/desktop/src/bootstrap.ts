@@ -12,6 +12,7 @@ import { protectDataDirectory, validateDataDirectory } from '../../server/src/se
 import { finishDataProtection } from './data-security.ts';
 import { requireStorageProtectionFile } from '../../../packages/security/src/capability.ts';
 import { openStartupProgress } from './startup-progress.ts';
+import { confirmInstallDesktop, installerBootstrapGate } from './setup/install-recovery.ts';
 
 const isSetup = process.argv.includes('--ada-setup');
 const directory = process.env.ADA_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
@@ -46,6 +47,11 @@ async function boot() {
       const entry = require(selected?.entry ?? installedEntry) as { desktopReady: Promise<void>; restartDesktop(): Promise<void> };
       await entry.desktopReady; startup.close(); await runtime.ready(); await runtime.report(selected?.reference ?? null);
       await engine.ready();
+      if (process.argv.includes('--ada-install-confirm')) {
+        const data = process.env.ADA_INSTALL_CONFIRM_DATA, id = process.env.ADA_INSTALL_CONFIRM_ID, nonce = process.env.ADA_INSTALL_CONFIRM_NONCE;
+        if (!data || !id || !nonce) throw new Error('Missing installer startup confirmation.');
+        await confirmInstallDesktop(data, id, nonce, process.execPath); app.quit(); return;
+      }
       if (isServerStart) { app.quit(); return; }
       let checking = false;
       const timer = setInterval(async () => {
@@ -71,10 +77,16 @@ async function boot() {
   } catch (error) { if (!startup.signal.aborted) throw error; }
   finally { startup.close(); }
 }
-if (isSetup) void import('./setup/main.ts').then(({ openSetup }) => openSetup());
-else if (ownsInstance) {
-  void startBackupCleanup(process.execPath, directory).catch(error => console.warn('Ada backup cleanup could not start:', error));
-  if (isServerStart && !process.argv.includes('--ada-engine-desktop')) void startBackgroundServer(directory);
-  else void boot().catch(error => { dialog.showErrorBox('Ada could not open', error instanceof Error ? error.message : 'Startup failed.'); app.quit(); });
+async function start() {
+  const recoveryDirectory = isSetup ? process.env.ADA_SETUP_DATA_DIR ?? directory : directory;
+  if (await installerBootstrapGate(recoveryDirectory)) {
+    await app.whenReady(); dialog.showErrorBox('Ada Setup is recovering', 'Setup has an unfinished installation. Its retained recovery worker will restore the previous app before Ada can start. Try again after recovery finishes.'); app.quit(); return;
+  }
+  if (isSetup) { const { openSetup } = await import('./setup/main.ts'); await openSetup(); }
+  else if (ownsInstance) {
+    void startBackupCleanup(process.execPath, directory).catch(error => console.warn('Ada backup cleanup could not start:', error));
+    if (isServerStart && !process.argv.includes('--ada-engine-desktop')) await startBackgroundServer(directory);
+    else await boot();
+  } else app.quit();
 }
-else app.quit();
+void start().catch(error => { dialog.showErrorBox('Ada could not open', error instanceof Error ? error.message : 'Startup failed.'); app.quit(); });

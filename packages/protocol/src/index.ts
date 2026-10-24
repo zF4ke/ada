@@ -42,6 +42,17 @@ export type DesktopState = {
   error?: string;
 };
 export type DesktopBridge = {
+  plugins(host?: 'server' | 'desktop'): Promise<import('./plugins.ts').PluginLibraryState>;
+  pluginCommand(command: import('./plugins.ts').PluginManagementCommand, host?: 'server' | 'desktop', expectedHostId?: string): Promise<unknown>;
+  pluginCatalog(url: string, host?: 'server' | 'desktop'): Promise<import('./plugins.ts').PluginCatalog>;
+  pluginAsset(reference: import('./plugins.ts').PluginRef, path: string, host: 'server' | 'desktop', expectedHostId: string): Promise<string>;
+  pluginView(binding: import('./plugins.ts').PluginBinding, viewId: string, host: 'server' | 'desktop', expectedHostId: string): Promise<{ url: string; title: string; actions: string[] }>;
+  closePluginView(url: string): Promise<void>;
+  choosePluginSource(kind: 'local' | 'archive', host?: 'server' | 'desktop'): Promise<import('./plugins.ts').PluginInstallSource | null>;
+  reviewPluginChange(host: 'server' | 'desktop', pendingId: string, generation: number): Promise<void>;
+  openPluginLink(binding: import('./plugins.ts').PluginBinding, url: string, host?: 'server' | 'desktop', expectedHostId?: string): Promise<void>;
+  theme(): Promise<import('./theme.ts').ThemeState>;
+  setTheme(selection: import('./theme.ts').ThemeSelection | null): Promise<import('./theme.ts').ThemeState>;
   shortcut(action: import('./navigation.ts').ShortcutAction): Promise<void>;
   onShortcutAction(listener: (action: import('./navigation.ts').ShortcutAction) => void): () => void;
   onWindowSizing(listener: (active: boolean) => void): () => void;
@@ -54,7 +65,6 @@ export type DesktopBridge = {
   minimize(): Promise<void>;
   serverPower(running: boolean): Promise<void>;
   transferHome(action: import('./devices.ts').HomeTransferAction, password?: string): Promise<import('./devices.ts').HomeTransferResult | null>;
-  discord(input?: { action: 'connect'; token: string } | { action: 'disconnect' }): Promise<import('./discord.ts').DiscordState>;
   screenSources(): Promise<import('./screen-sharing.ts').ScreenSource[]>;
   selectScreen(id: string): Promise<import('./screen-sharing.ts').ScreenShare>;
   screenReady(id: string): Promise<void>;
@@ -161,7 +171,6 @@ export type DesktopBridge = {
   connectOpenRouter(key: string): Promise<ModelState>;
   connectZen(key: string, policy: string): Promise<ModelState>;
   webSearch(key?: string): Promise<import('./web-search.ts').WebSearchState>;
-  googleCalendar(input?: { action: 'configure' | 'authorize' | 'disconnect' | 'check'; clientId?: string; clientSecret?: string; access?: 'read-only' | 'read-write' }): Promise<import('./google-calendar.ts').CalendarState>;
   mediaConnection(input?: import('./media.ts').MediaSettingsInput): Promise<import('./media.ts').MediaState>;
   recentThreads(provider: import('./thread-history.ts').ThreadHistoryProvider, cursor?: string, options?: import('./thread-history.ts').ThreadHistoryListOptions): Promise<import('./thread-history.ts').ThreadHistoryPreview>;
   searchThreads(input: import('./thread-history.ts').ThreadHistorySearchRequest): Promise<import('./thread-history.ts').ThreadHistorySearch>;

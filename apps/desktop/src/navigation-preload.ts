@@ -1,4 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import { exposeThemeBridge } from './theme-preload.ts';
+exposeThemeBridge();
 import type { NavigationBridge, NavigationState } from '../../../packages/protocol/src/navigation.ts';
 
 const bridge: NavigationBridge = {

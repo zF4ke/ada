@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
-import { GoogleCalendar, GoogleWriteUncertain, googleCalendar, googleReadScopes, googleWriteScopes } from '../apps/server/src/work/google-calendar.ts';
-import { googleWritePlan } from '../apps/server/src/work/google-write.ts';
+import { GoogleCalendar, GoogleWriteUncertain, googleReadScopes, googleWriteScopes } from '../apps/server/src/plugins/builtin/google-calendar/client.ts';
+import { googleWritePlan } from '../apps/server/src/plugins/builtin/google-calendar/write.ts';
 import { protect } from '../apps/server/src/models/credentials.ts';
-import { LocalTools } from '../apps/server/src/work/tools.ts';
+import { builtinPluginFixture } from './builtin-plugin-fixture.ts';
 import { requiresStandaloneOperation } from '../apps/server/src/work/operation-policy.ts';
 
 async function fixture(fetcher: typeof fetch, scopes = googleWriteScopes) {
@@ -52,10 +52,10 @@ test('OAuth upgrades and downgrades use explicitly requested scopes and persist 
 
 test('Google writes validate dates, identities and fields before admission, with exclusive write resources', async () => {
   const f = await fixture(async () => { throw new Error('No network allowed'); });
-  const tools = new LocalTools(f.root);
+  const plugins = await builtinPluginFixture(f.root, 'google-calendar');
   try {
-    assert.deepEqual(await tools.prepare('task', 'calendar_write_task', task), [{ key: 'google/calendar', mode: 'write' }]);
-    for (const name of ['calendar_write_event', 'calendar_write_task']) assert.equal(requiresStandaloneOperation(name), true);
+    assert.deepEqual(await plugins.prepare('calendar_write_task', task), [{ key: 'google/calendar', mode: 'write' }]);
+    for (const name of ['calendar_write_event', 'calendar_write_task']) assert.equal(requiresStandaloneOperation(name, (await plugins.runtime.catalog()).tools), true);
     assert.throws(() => googleWritePlan('task', { ...task, dueDate: '2026-10-21T06:00:00Z' }), /without a time/);
     assert.throws(() => googleWritePlan('task', { ...task, dueDate: '2026-02-30' }), /YYYY-MM-DD/);
     assert.throws(() => googleWritePlan('task', { action: 'delete', taskListId: 'list', itemId: 'one' }), /ETag/);
@@ -65,7 +65,7 @@ test('Google writes validate dates, identities and fields before admission, with
     assert.throws(() => googleWritePlan('event', { action: 'create', calendarId: 'primary', summary: 'Work', start: '2026-10-21', end: '2026-10-21' }), /end must follow/);
     assert.throws(() => googleWritePlan('event', { action: 'create', calendarId: 'primary', summary: 'Work', start: '2026-10-21', end: '2026-10-22', attendees: [] }), /Invalid.*fields/);
     await assert.rejects(f.calendar.write('task', task, signal(), async () => false), /cancelled before dispatch/);
-  } finally { await tools.close(); await f.close(); }
+  } finally { await plugins.close(); await f.close(); }
 });
 
 test('create sends once, preserves the scheduled day and verifies the actual returned resource', async () => {
@@ -125,14 +125,13 @@ test('task adapter retains unknown remote effects while releasing the account fo
   const f = await fixture(async () => Response.json({ items: [] }));
   const savedFetch = globalThis.fetch;
   globalThis.fetch = async () => { calls++; throw new Error('fixture-secret'); };
-  googleCalendar(f.root);
+  const plugins = await builtinPluginFixture(f.root, 'google-calendar', { fetcher: globalThis.fetch });
   globalThis.fetch = savedFetch;
-  const tools = new LocalTools(f.root);
   try {
-    const result = await tools.execute('task', 'attempt', 'calendar_write_task', task, signal(), async () => true);
+    const result = await plugins.run('calendar_write_task', task, async () => true, signal());
     assert.equal(result.outcome, 'failed'); assert.equal(result.released, true);
     assert.equal((result.value as { effectMayHaveOccurred: boolean }).effectMayHaveOccurred, true);
     assert.equal((result.value as { retryable: boolean }).retryable, false);
     assert.equal(calls, 1); assert.ok(!JSON.stringify(result).includes('fixture-secret'));
-  } finally { globalThis.fetch = savedFetch; await tools.close(); await f.close(); }
+  } finally { globalThis.fetch = savedFetch; await plugins.close(); await f.close(); }
 });

@@ -7,6 +7,10 @@ declare global {
     mergeStatus(): Promise<{ ok: boolean; error?: string; task?: import('../../../../packages/protocol/src/work.ts').Task; progress?: import('../../../../packages/protocol/src/work.ts').TaskProgress }>;
     mergeOpen(): Promise<{ ok: boolean; error?: string }>; mergeStop(): Promise<void>;
     sourceOpen(): Promise<void>; reviewOpen(): Promise<'replace' | null>; reviewChoice(mode: 'replace'): Promise<void>;
+    preparePlugins(): Promise<import('../../../../packages/protocol/src/self-change.ts').SetupPluginPreparationState>;
+    pluginPreparation(): Promise<import('../../../../packages/protocol/src/self-change.ts').SetupPluginPreparationState | null>;
+    cancelPluginPreparation(): Promise<import('../../../../packages/protocol/src/self-change.ts').SetupPluginPreparationState | null>;
+    reviewPluginPreparation(): Promise<void>;
     personalSource(input?: import('../../../../packages/protocol/src/personal-source.ts').PersonalSourceCommand): Promise<{ ok: boolean; error?: string; value?: import('../../../../packages/protocol/src/personal-source.ts').PersonalSourceState }>;
     createForkPage(): Promise<void>;
     install(components: { client: boolean; server: boolean }, mode: 'preserve' | 'replace'): Promise<{ ok: boolean; error?: string; restartRequired?: boolean; components?: { client: boolean; server: boolean } }>;
@@ -43,6 +47,58 @@ const mergePreparation = document.querySelector<HTMLElement>('#merge-preparation
 const mergeStage = document.querySelector<HTMLElement>('#merge-stage')!;
 const mergeProgress = document.querySelector<HTMLProgressElement>('#merge-progress')!;
 const mergeDetail = document.querySelector<HTMLElement>('#merge-detail')!;
+const preparePlugins = document.querySelector<HTMLButtonElement>('#plugin-prepare')!;
+const cancelPlugins = document.querySelector<HTMLButtonElement>('#plugin-cancel')!;
+const reviewPlugins = document.querySelector<HTMLButtonElement>('#plugin-review')!;
+const pluginError = document.querySelector<HTMLElement>('#plugin-prepare-error')!;
+let pluginPolling: ReturnType<typeof setInterval> | undefined;
+let pluginReading = false;
+function renderPluginPreparation(value: import('../../../../packages/protocol/src/self-change.ts').SetupPluginPreparationState | null) {
+  const active = value?.status === 'checking' || value?.status === 'building';
+  const ready = value?.status === 'ready';
+  preparePlugins.disabled = active || ready;
+  document.querySelector<HTMLElement>('#plugin-prepare-label')!.textContent = active ? 'Preparing update…' : ready ? 'Build verified' : 'Prepare compatible update';
+  cancelPlugins.hidden = !active && !value?.pendingChange; cancelPlugins.disabled = false;
+  cancelPlugins.textContent = active ? 'Cancel preparation' : 'Discard prepared changes';
+  reviewPlugins.hidden = !ready;
+  mergeButton.disabled = active;
+  document.querySelector<HTMLElement>('#plugin-preparation')!.hidden = !value;
+  document.querySelector<HTMLElement>('#plugin-stage')!.textContent = value?.progress?.detail ?? (ready ? 'Compatible build passed its checks. Review it before installing.' : value?.status === 'cancelled' ? 'Preparation cancelled. Your working version is unchanged.' : 'Checking retained packages and update source');
+  const bar = document.querySelector<HTMLProgressElement>('#plugin-progress')!;
+  const progress = value?.progress;
+  if (ready) bar.value = 100;
+  else if (progress?.totalBytes && progress.bytes !== undefined) bar.value = Math.min(100, progress.bytes / progress.totalBytes * 100);
+  else bar.removeAttribute('value');
+  document.querySelector<HTMLElement>('#plugin-detail')!.textContent = progress?.totalBytes ? `${((progress.bytes ?? 0) / 1024 ** 2).toFixed(1)} of ${(progress.totalBytes / 1024 ** 2).toFixed(1)} MB` : '';
+  pluginError.hidden = !value?.error;
+  pluginError.textContent = value?.error ?? '';
+  if (!active) { clearInterval(pluginPolling); pluginPolling = undefined; }
+}
+async function refreshPluginPreparation() {
+  if (pluginReading) return;
+  pluginReading = true;
+  try { renderPluginPreparation(await window.adaSetup.pluginPreparation()); }
+  catch (failure) { pluginError.textContent = failure instanceof Error ? failure.message : 'Could not read preparation progress.'; pluginError.hidden = false; }
+  finally { pluginReading = false; }
+}
+function pollPluginPreparation() { clearInterval(pluginPolling); pluginPolling = setInterval(() => void refreshPluginPreparation(), 1000); }
+preparePlugins.addEventListener('click', async () => {
+  preparePlugins.disabled = true; pluginError.hidden = true;
+  try { renderPluginPreparation(await window.adaSetup.preparePlugins()); pollPluginPreparation(); }
+  catch (failure) { preparePlugins.disabled = false; pluginError.textContent = failure instanceof Error ? failure.message : 'Could not prepare this update.'; pluginError.hidden = false; }
+  document.querySelector<HTMLElement>('#compatible-build')!.scrollIntoView({ block: 'nearest' });
+});
+cancelPlugins.addEventListener('click', async () => {
+  cancelPlugins.disabled = true;
+  try { renderPluginPreparation(await window.adaSetup.cancelPluginPreparation()); }
+  catch (failure) { cancelPlugins.disabled = false; pluginError.textContent = failure instanceof Error ? failure.message : 'Could not cancel preparation.'; pluginError.hidden = false; }
+});
+reviewPlugins.addEventListener('click', async () => {
+  reviewPlugins.disabled = true;
+  try { await window.adaSetup.reviewPluginPreparation(); }
+  catch (failure) { reviewPlugins.disabled = false; pluginError.textContent = failure instanceof Error ? failure.message : 'Could not open the prepared update.'; pluginError.hidden = false; }
+});
+if (panel === 'review') { pollPluginPreparation(); void refreshPluginPreparation(); }
 let preparing = false, preparationStarted = 0;
 let preparationProgress: import('./merge-progress.ts').MergePreparationProgress | undefined;
 function renderPreparation() {
@@ -142,6 +198,7 @@ for (const input of modes) input.addEventListener('change', () => {
   document.querySelector<HTMLElement>('#merge-help')!.hidden = selectedMode() === 'replace';
   document.querySelector<HTMLButtonElement>('#review-continue')!.hidden = selectedMode() !== 'replace';
   mergeButton.hidden = selectedMode() === 'replace';
+  document.querySelector<HTMLElement>('#compatible-build')!.hidden = selectedMode() === 'replace';
 });
 document.querySelector('#review-continue')!.addEventListener('click', () => void window.adaSetup.reviewChoice('replace'));
 button.addEventListener('click', async () => {

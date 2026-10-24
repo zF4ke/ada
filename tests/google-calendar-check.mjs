@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { mkdtemp, readFile, writeFile, rm, mkdir, readdir, copyFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 const output = {};
+const uiOnly = process.argv.includes('--ui-only');
 const root = await mkdtemp(join(tmpdir(), 'Ada-calendar-check-'));
 await mkdir('tmp/calendar-check', { recursive: true });
 let app, calendar;
 const check = (id, detail) => { output[id] = { passed: true, detail }; };
 try {
-  await build({ entryPoints: ['apps/server/src/work/google-calendar.ts'], bundle: true, platform: 'node', format: 'esm', outfile: 'tmp/calendar-check/service.mjs', logLevel: 'silent' });
+  await build({ entryPoints: ['apps/server/src/plugins/builtin/google-calendar/client.ts'], bundle: true, platform: 'node', format: 'esm', outfile: 'tmp/calendar-check/service.mjs', logLevel: 'silent' });
   const { GoogleCalendar, googleReadScopes: calendarScopes } = await import('../tmp/calendar-check/service.mjs?' + Date.now());
   const calls = [];
   let mode = 'normal', refreshes = 0, pendingResolve;
@@ -51,7 +52,7 @@ try {
   const bad = new URL(auth.callback); bad.searchParams.set('state', 'wrong');
   assert.equal((await fetch(bad)).status, 400);
   assert.equal(calls.length, 0);
-  assert.match(await (await fetch(auth.callback)).text(), /connected with read-only/);
+  assert.match(await (await fetch(auth.callback)).text(), /Google connected\. Return to Ada to check granted access\./);
   const tokenCall = calls.find(c => c.body?.grant_type === 'authorization_code');
   assert.equal(createHash('sha256').update(tokenCall.body.code_verifier).digest('base64url'), auth.url.searchParams.get('code_challenge'));
   assert.equal((await calendar.state()).connected, true);
@@ -92,9 +93,9 @@ try {
   assert.equal((await calendar.state()).configured, false);
   check('security', 'Windows DPAPI ciphertext concealed all fixture credentials and a fresh instance decrypted it. Status exposed no secrets. Broader grants were rejected, refresh/revocation worked, disconnect removed storage and discarded late OAuth/read results.');
   const rendererEntry = resolve('tmp/calendar-check/renderer.tsx');
-  await writeFile(rendererEntry, `import React from 'react'; import {createRoot} from 'react-dom/client'; import '../../apps/desktop/src/renderer/style.css'; import '../../apps/desktop/src/renderer/models.css'; import {GoogleCalendarSettings} from '../../apps/desktop/src/renderer/google-calendar-settings.tsx'; createRoot(document.getElementById('root')!).render(<GoogleCalendarSettings/>);`);
-  await build({ entryPoints: [rendererEntry], bundle: true, platform: 'browser', outfile: 'tmp/calendar-check/renderer.js', jsx: 'automatic', logLevel: 'silent' });
-  const script = `window.fixtureState={configured:false,connected:false,authorizing:false}; window.fixtureCalls=[]; window.fixtureLinks=[]; window.fixtureFail=false; window.ada={openExternalLink:async(url)=>{window.fixtureLinks.push(url);},googleCalendar:async(input)=>{if(input){window.fixtureCalls.push(input);if(window.fixtureFail)throw Error('fixture');if(input.action==='configure')window.fixtureState={configured:true,connected:false,authorizing:false};if(input.action==='authorize')window.fixtureState={configured:true,connected:false,authorizing:true};if(input.action==='check')window.fixtureState={configured:true,connected:true,authorizing:false,access:'ready'};if(input.action==='disconnect')window.fixtureState={configured:false,connected:false,authorizing:false};}return window.fixtureState;}};`;
+  await writeFile(rendererEntry, `import React from 'react'; import {createRoot} from 'react-dom/client'; import '../../apps/desktop/src/renderer/style.css'; import '../../apps/desktop/src/renderer/models.css'; import GoogleConnection from '../../apps/desktop/src/plugins/google-calendar/index.tsx'; const binding={package:{id:'ada.google-calendar',version:'1.0.0',digest:'a'.repeat(64)},generation:1,grantRevision:1,releaseDigest:'b'.repeat(64)}; createRoot(document.getElementById('root')!).render(<GoogleConnection binding={binding} action={(id,args)=>window.fixtureAction(id,args)}/>);`);
+  await build({ entryPoints: [rendererEntry], bundle: true, platform: 'browser', outfile: 'tmp/calendar-check/renderer.js', jsx: 'automatic', loader: { '.svg': 'dataurl', '.png': 'dataurl', '.woff2': 'dataurl' }, logLevel: 'silent' });
+  const script = `window.fixtureState={configured:false,connected:false,authorizing:false}; window.fixtureCalls=[]; window.fixtureLinks=[]; window.fixtureFail=false; window.ada={onNavigation:()=>()=>{},openExternalLink:async(url)=>{window.fixtureLinks.push(url);}};window.fixtureAction=async(id,args)=>{if(id!=='state'){window.fixtureCalls.push({action:id,...args});if(window.fixtureFail)throw Error('fixture');if(id==='configure')window.fixtureState={configured:true,connected:false,authorizing:false};if(id==='authorize')window.fixtureState={configured:true,connected:false,authorizing:true};if(id==='check')window.fixtureState={configured:true,connected:true,authorizing:false,access:'ready'};if(id==='disconnect')window.fixtureState={configured:false,connected:false,authorizing:false};}return window.fixtureState;};`;
   await writeFile('tmp/calendar-check/index.html', `<html><head><link rel="stylesheet" href="renderer.css"><style>body{background:var(--surface-field);padding:20px}html,body,#root{height:auto;overflow:auto}</style></head><body><div id="root"></div><script>${script}</script><script src="renderer.js"></script></body></html>`);
   assert.ok(process.env.ADA_CHECK_DESKTOP, 'Run the UI check through scripts/native-background-check.mjs.');
   await writeFile('tmp/calendar-check/electron.cjs', `const {app,BrowserWindow}=require('electron');app.whenReady().then(()=>{const w=new BrowserWindow({width:620,height:700,show:true,webPreferences:{nodeIntegration:false,contextIsolation:true,backgroundThrottling:false}});w.loadFile(require('node:path').join(__dirname,'index.html'));});`);
@@ -126,7 +127,7 @@ try {
   await page.getByRole('button', { name: 'Enable Calendar API' }).click();
   assert.equal((await page.evaluate(() => window.fixtureLinks))[0], 'https://console.cloud.google.com/apis/api/calendar-json.googleapis.com/overview?project=1234567890');
   await page.getByRole('button', { name: 'Check access', exact: true }).click();
-  await page.getByRole('status').filter({ hasText: 'Connected, read-only' }).waitFor();
+  await page.getByRole('status').filter({ hasText: /^Connected$/ }).waitFor();
   assert.equal(await page.getByText('Google Calendar API is disabled', { exact: false }).count(), 0);
   await page.evaluate(() => { window.fixtureState = { configured: true, connected: true, authorizing: false, access: 'ready', tasks: { access: 'permission-needed' } }; });
   await page.getByText('Reconnect to grant access', { exact: true }).waitFor();
@@ -153,16 +154,15 @@ try {
   await page.screenshot({ path: 'tmp/calendar-check/settings.png', fullPage: true });
   check('settings', 'Rendered the real Settings component in Electron. Configuration, password masking, connection polling, read-only status, disconnect and draft-preserving errors worked at 360 and 620 pixels without horizontal overflow. Screenshot retained in tmp/calendar-check/settings.png.');
   await app.close(); app = undefined;
-  const types = spawnSync(process.platform === 'win32' ? 'cmd.exe' : 'npm', process.platform === 'win32' ? ['/d', '/s', '/c', 'npm run typecheck'] : ['run','typecheck'], { encoding: 'utf8', timeout: 90000 });
-  assert.equal(types.status, 0, types.stdout + types.stderr);
-  const entries = ['calendar-http', 'http-request-target', 'tool-catalog', 'models'];
-  await build({ entryPoints: entries.map(name => `tests/${name}.test.ts`), outdir: 'tmp/calendar-check', outExtension: { '.js': '.cjs' }, bundle: true, platform: 'node', format: 'cjs', loader: { '.md': 'text' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core', '@napi-rs/canvas'], define: { __ADA_BUILD__: JSON.stringify({ version: 'fixture', commit: 'fixture', sourceHash: 'fixture', node: process.version }) }, logLevel: 'silent' });
-  await build({ entryPoints: ['apps/server/src/worker.ts', 'apps/server/src/text-worker.ts'], outdir: 'tmp/calendar-check', outExtension: { '.js': '.cjs' }, bundle: true, platform: 'node', format: 'cjs', loader: { '.md': 'text' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core', '@napi-rs/canvas'], define: { __ADA_BUILD__: JSON.stringify({ version: 'fixture', commit: 'fixture', sourceHash: 'fixture', node: process.version }) }, logLevel: 'silent' });
-  for (const name of await readdir('apps/server/src')) if (/^migration.*\.sql$/.test(name)) await copyFile(`apps/server/src/${name}`, `tmp/calendar-check/${name}`);
-  const regressions = spawnSync(process.execPath, ['--test', '--test-concurrency=1', ...entries.map(name => `tmp/calendar-check/${name}.test.cjs`)], { encoding: 'utf8', timeout: 90000 });
-  assert.equal(regressions.status, 0, regressions.stdout + regressions.stderr);
-  check('regression', 'TypeScript and calendar HTTP, request-target, tool-catalog and model regression tests passed. HTTP required authentication, returned sanitized state, launched authorization and disconnected without write actions. No live credentials, model invocation or owner data were used.');
+  if (!uiOnly) {
+    const types = spawnSync(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '--noEmit'], { encoding: 'utf8', timeout: 90000 });
+    assert.equal(types.status, 0, types.stdout + types.stderr);
+    const entries = ['calendar-http', 'http-request-target', 'tool-catalog', 'models'];
+    const regressions = spawnSync(process.execPath, ['--test', '--test-concurrency=1', ...entries.map(name => resolve(`dist/tests/${name}.test.cjs`))], { encoding: 'utf8', timeout: 90000 });
+    assert.equal(regressions.status, 0, regressions.stdout + regressions.stderr);
+    check('regression', 'TypeScript and generated calendar HTTP, request-target, tool-catalog and model regression tests passed. No live credentials, model invocation or owner data were used.');
+  } else output.regression = { skipped: true, detail: 'UI-only run. Generated backend regressions run separately after the coordinated build.' };
 } catch (error) { console.error(error.stack); output.error = error.message; }
 finally { if (app) await app.close(); if (calendar) await calendar.disconnect(); await rm(root, { recursive: true, force: true }); }
 console.log(JSON.stringify(output));
-if (Object.values(output).filter(v => v?.passed).length !== 5) process.exitCode = 1;
+if (Object.values(output).filter(v => v?.passed).length !== (uiOnly ? 4 : 5)) process.exitCode = 1;

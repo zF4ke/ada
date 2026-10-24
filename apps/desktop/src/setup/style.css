@@ -136,3 +136,15 @@ body[data-panel=review] .setup-content>:not(#source-choice),body[data-panel=sour
 @keyframes merge-pending{to{background-position:-200% 0}}
 @media(prefers-reduced-motion:reduce){#merge-progress:indeterminate{animation:none}}
 .source-choice label>svg{width:18px;height:18px;flex:none;stroke:#b6e0da;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;margin-top:2px}
+#compatible-build{margin:16px 0 24px}
+.preparation-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px}
+.preparation-actions button{min-height:40px;font-size:13px}
+.preparation-actions svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#plugin-preparation{margin-top:16px}
+#plugin-stage{color:#e5e5e5}
+#plugin-progress{appearance:none;display:block;width:100%;height:6px;border:0;border-radius:8px;overflow:hidden;background:#ffffff12;accent-color:#b6e0da}
+#plugin-progress::-webkit-progress-bar{background:#ffffff12;border-radius:8px}
+#plugin-progress::-webkit-progress-value{background:#b6e0da;border-radius:8px}
+#plugin-progress:indeterminate{background:linear-gradient(90deg,#ffffff12 0%,#b6e0da 50%,#ffffff12 100%);background-size:200% 100%;animation:merge-pending 1.8s linear infinite}
+#plugin-progress:indeterminate::-webkit-progress-bar{background:transparent}
+@media(prefers-reduced-motion:reduce){#plugin-progress:indeterminate{animation:none}}

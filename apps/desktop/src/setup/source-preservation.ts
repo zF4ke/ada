@@ -1,3 +1,4 @@
+import {inspectPluginPreservation,type PluginPreservationReview,type PreparedPluginInstall} from './plugin-preservation.ts';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sourceManifest } from '../../../server/src/self-change/base.ts';
@@ -6,11 +7,12 @@ import type { ReleaseReference } from '../../../../packages/protocol/src/self-ch
 
 type SourceIntegration = { version: 1; buildCommit: string; supportedCommits: string[] };
 export type SourceUpdateReview = {
+  plugins?:PluginPreservationReview;
   buildCommit: string | null;
   integrated: boolean;
   releases: { folder: string; reference: ReleaseReference; sourceCommit: string; integrated: boolean }[];
 };
-export type SourceUpdateChoice = { mode: 'preserve' } | { mode: 'replace'; reviewed: SourceUpdateReview };
+export type SourceUpdateChoice = { mode: 'preserve';prepared?:PreparedPluginInstall } | { mode: 'replace'; reviewed: SourceUpdateReview };
 class SourceCompatibilityError extends Error {}
 const commit = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(value);
 const rebuild = 'Merge or cherry-pick Ada\'s newly adopted source, validate the combined changes, and rebuild this installer. Your installed release and data were preserved.';
@@ -20,7 +22,8 @@ async function optionalJson(path: string): Promise<unknown | undefined> {
 }
 
 /** Inspect sealed identities without starting or stopping either installed component. */
-export async function inspectSourceUpdate(source: string, data: string): Promise<SourceUpdateReview> {
+export async function inspectSourceUpdate(source: string, data: string,prepared?:PreparedPluginInstall): Promise<SourceUpdateReview> {
+  const plugins=await inspectPluginPreservation(source,data,prepared);
   const selected: { folder: string; reference: ReleaseReference }[] = [];
   try {
     for (const folder of ['runtime-releases', 'engine-releases']) {
@@ -32,7 +35,7 @@ export async function inspectSourceUpdate(source: string, data: string): Promise
     }
     const raw = await optionalJson(join(source, 'resources', 'server', 'source-integration.json'));
     if (raw === undefined) {
-      if (!selected.length) return { buildCommit: null, integrated: true, releases: [] };
+      if (!selected.length) return { buildCommit: null, integrated: !plugins?.namespaces.some(item=>!item.compatible), releases: [],...(plugins?{plugins}:{}) };
       throw new SourceCompatibilityError('The installer has no source integration evidence.');
     }
     const manifest = raw as Partial<SourceIntegration> | null;
@@ -47,7 +50,7 @@ export async function inspectSourceUpdate(source: string, data: string): Promise
       if (retained.id !== reference.id || !commit(retained.sourceCommit)) throw new Error('Invalid retained source identity.');
       releases.push({ folder, reference, sourceCommit: retained.sourceCommit, integrated: manifest.supportedCommits.includes(retained.sourceCommit) });
     }
-    return { buildCommit: manifest.buildCommit, integrated: releases.every(item => item.integrated), releases };
+    return { buildCommit: manifest.buildCommit, integrated: releases.every(item => item.integrated)&&!plugins?.namespaces.some(item=>!item.compatible), releases,...(plugins?{plugins}:{}) };
   } catch (error) {
     const detail = error instanceof SourceCompatibilityError ? error.message : 'The adopted source identity could not be verified.';
     throw new Error(`${detail} ${rebuild}`);
@@ -56,7 +59,7 @@ export async function inspectSourceUpdate(source: string, data: string): Promise
 
 /** Repeat the review after shutdown. Replacement consent covers only those exact sealed releases. */
 export async function requirePreservedSource(source: string, data: string, choice: SourceUpdateChoice = { mode: 'preserve' }): Promise<void> {
-  const current = await inspectSourceUpdate(source, data);
+  const current = await inspectSourceUpdate(source, data,choice.mode==='preserve'?choice.prepared:undefined);
   if (choice.mode === 'replace') {
     if (!choice.reviewed || JSON.stringify(choice.reviewed) !== JSON.stringify(current)) {
       throw new Error('The installed source or installer changed. Review the update choices again before replacing your changes. Your installed release and data were preserved.');

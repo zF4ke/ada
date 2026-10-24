@@ -1,0 +1,131 @@
+import { _electron as electron } from 'playwright';
+import AxeBuilder from '@axe-core/playwright';
+import { createServer } from 'node:http';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import assert from 'node:assert/strict';
+import { productPreviewFixture } from './product-preview-fixture.mjs';
+import { pluginPreviewFixture } from './plugin-preview-fixture.mjs';
+import { requireDesktopEntry, mainDesktopPage } from './desktop-preflight.mjs';
+import { backgroundDesktop } from './background-desktop.mjs';
+
+await requireDesktopEntry();
+const directory = await mkdtemp(join(tmpdir(), 'Ada plugins UI ')), fixture = productPreviewFixture();
+const instanceId = randomUUID(), token = randomBytes(32).toString('hex');
+let counter = { revision: 0, count: 0 };
+const plugins = await pluginPreviewFixture({ instanceId, action: async (command, states) => {
+  if (command.binding.package.id !== 'example.counter') return states[command.binding.package.id];
+  if (command.action === 'increment') {
+    assert.equal(command.expectedStateRevision, counter.revision); assert.equal(command.arguments.expectedRevision, counter.revision);
+    counter = { revision: counter.revision + 1, count: counter.count + 1 };
+  }
+  return counter;
+} });
+const example = await plugins.include(resolve('artifacts/plugin-examples/counter'));
+const server = createServer(async (req, res) => {
+  try {
+    if (req.headers.authorization !== `Bearer ${token}`) { res.writeHead(401).end(); return; }
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (url.pathname === '/v1/health') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ version: 1, instanceId })); }
+    else if (!await plugins.handle(req, res, url)) fixture.handle(req, res, url);
+  } catch (error) { res.writeHead(500).end(JSON.stringify({ message: error.message })); }
+});
+await new Promise(done => server.listen(0, '127.0.0.1', done));
+await mkdir(join(directory, 'desktop'), { recursive: true });
+await writeFile(join(directory, 'connection.json'), JSON.stringify({ version: 1, instanceId, token, port: server.address().port, pid: process.pid }));
+await writeFile(join(directory, 'desktop/input.json'), JSON.stringify({ version: 1, draft: 'Keep my plugin test draft', outbox: [], shortcut: 'Control+Alt+Shift+F9', autoHide: false, alertPreferences: { muted: true, volume: 0, tasks: false, messages: false, taskSound: 'none', messageSound: 'none' } }));
+const env = { ...process.env, ADA_DATA_DIR: directory, ADA_NODE_PATH: process.execPath }; delete env.ELECTRON_RUN_AS_NODE;
+const until = async check => { const deadline = Date.now() + 20000; while (!await check()) { assert.ok(Date.now() < deadline, 'Expected plugin UI state.'); await new Promise(done => setTimeout(done, 30)); } };
+let desktop;
+const evidence = resolve('artifacts/plugins-ui'); await mkdir(evidence, { recursive: true });
+try {
+  desktop = await electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve('dist/desktop/main.cjs'), '--background', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows'], env });
+  const page = await mainDesktopPage(desktop); await backgroundDesktop(desktop);
+  const errors = []; page.on('pageerror', error => errors.push(error.message));
+  await until(() => page.evaluate(async () => (await window.ada.state()).connection === 'connected'));
+  await page.evaluate(() => window.ada.setKeepOpen(true));
+  const rail = desktop.windows().find(page => page.url().endsWith('?navigation')); assert.ok(rail);
+  await rail.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  const library = page.getByRole('region', { name: 'Plugin library', exact: true });
+  await library.getByRole('button', { name: 'Google Calendar and Tasks', exact: true }).waitFor();
+  const google = library.locator('.plugin-row').filter({ has: page.getByRole('button', { name: 'Google Calendar and Tasks', exact: true }) });
+  await until(async () => await google.locator('img.plugin-custom-mark').count() === 1);
+  const typography = [];
+  for (const width of [460, 760]) {
+    await desktop.evaluate(({ BrowserWindow }, width) => { const view = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html'); view.emit('will-resize'); view.setSize(width, 620); view.emit('resized'); }, width);
+    await library.getByRole('button', { name: 'Google Calendar and Tasks', exact: true }).waitFor();
+    await page.screenshot({ path: join(evidence, `library-${width}.png`), animations: 'disabled' });
+    assert.equal(await library.evaluate(element => element.scrollWidth > element.clientWidth + 1), false, 'The plugin library fits the window.');
+    typography.push(await library.locator('.plugin-name').first().evaluate(element => { const style = getComputedStyle(element); return { family: style.fontFamily, size: style.fontSize, weight: style.fontWeight, lineHeight: style.lineHeight }; }));
+    await google.getByRole('button', { name: 'Details', exact: true }).click();
+    const details = page.getByRole('dialog', { name: 'Google Calendar and Tasks', exact: true });
+    await details.getByText('Access through Ada', { exact: true }).waitFor();
+    await page.screenshot({ path: join(evidence, `details-${width}.png`), animations: 'disabled' });
+    const findings = await new AxeBuilder({ page }).include('dialog').withTags(['wcag2a', 'wcag2aa']).setLegacyMode().analyze();
+    assert.deepEqual(findings.violations.map(item => ({ id: item.id, nodes: item.nodes.map(node => node.target) })), []);
+    await page.keyboard.press('Escape'); await details.waitFor({ state: 'detached' });
+  }
+  assert.ok(typography.every(value => /Segoe UI/.test(value.family) && value.size === '14px'));
+  await google.getByRole('switch', { name: 'Enable Google Calendar and Tasks', exact: true }).click();
+  await until(() => !plugins.library.state.active.packages.find(item => item.package.id === 'ada.google-calendar').enabled);
+  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await page.getByRole('region', { name: 'Discord connection', exact: true }).waitFor();
+  assert.equal(await page.getByRole('region', { name: 'Google Calendar connection', exact: true }).count(), 0, 'Disabled integration leaves Connections.');
+  await page.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  await google.getByRole('switch', { name: 'Enable Google Calendar and Tasks', exact: true }).click();
+  await until(() => plugins.library.state.active.packages.find(item => item.package.id === 'ada.google-calendar').enabled);
+  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await page.getByRole('heading', { name: 'Google Calendar and Tasks', exact: true }).waitFor();
+  const counterView = page.frameLocator('iframe[title="Counter example"]');
+  await until(async () => await counterView.locator('#count').textContent() === '0');
+  await counterView.getByRole('button', { name: 'Add one', exact: true }).click();
+  await until(async () => await counterView.locator('#count').textContent() === '1');
+  assert.equal(counter.count, 1, 'A trusted iframe control sends one bound action and receives its result.');
+  const actionCount = plugins.requests.filter(command => command.kind === 'action' && command.binding.package.id === 'example.counter').length;
+  const staleReceipt = await counterView.locator('body').evaluate((_, data) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Missing stale view receipt.')), 5000);
+    const receive = event => { if (event.source === parent && event.data?.type === 'ada:plugin-receipt' && event.data.id === data.id) { clearTimeout(timer); window.removeEventListener('message', receive); resolve(event.data); } };
+    window.addEventListener('message', receive); parent.postMessage(data, '*');
+  }), { type: 'ada:plugin-action', protocol: 1, viewId: 'counter', packageId: example.reference.id, digest: example.reference.digest, generation: -1, id: randomUUID(), action: 'increment', arguments: { expectedRevision: 1 } });
+  assert.match(staleReceipt.error, /revision is invalid/);
+  assert.equal(plugins.requests.filter(command => command.kind === 'action' && command.binding.package.id === 'example.counter').length, actionCount, 'A stale iframe generation cannot dispatch another action.');
+  await page.screenshot({ path: join(evidence, 'connections.png'), animations: 'disabled' });
+  await page.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  const jobId = randomUUID();
+  plugins.library.jobs.push({ id: jobId, kind: 'install', status: 'running', acceptedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), progress: { id: jobId, phase: 'acquiring', bytes: 2048, totalBytes: 8192, at: new Date().toISOString(), detail: 'Synthetic package transfer' } });
+  const transfer = library.getByRole('progressbar', { name: 'Plugin transfer', exact: true });
+  await transfer.waitFor();
+  assert.equal(await transfer.getAttribute('value'), '2048'); assert.equal(await transfer.getAttribute('max'), '8192');
+  await page.screenshot({ path: join(evidence, 'progress.png'), animations: 'disabled' });
+  plugins.library.jobs[0].status = 'interrupted'; plugins.library.jobs[0].error = 'The previous package worker stopped. No external action was retried.';
+  await library.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await until(() => plugins.library.jobs.length === 0);
+  await library.getByRole('tab', { name: 'This PC', exact: true }).click();
+  await library.getByRole('button', { name: 'Orchid', exact: true }).waitFor();
+  await library.getByRole('button', { name: 'Orchid', exact: true }).click();
+  let dialog = page.getByRole('dialog', { name: 'Orchid', exact: true });
+  await dialog.getByRole('button', { name: 'Apply theme', exact: true }).click();
+  await until(() => page.evaluate(() => document.documentElement.dataset.pluginTheme?.includes('orchid')));
+  await page.screenshot({ path: join(evidence, 'theme-orchid.png'), animations: 'disabled' });
+  await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' });
+  const railTheme = await rail.evaluate(() => document.documentElement.dataset.pluginTheme); assert.match(railTheme, /orchid/);
+  await library.getByRole('button', { name: 'Paper', exact: true }).click();
+  dialog = page.getByRole('dialog', { name: 'Paper', exact: true });
+  await dialog.getByRole('button', { name: 'Apply theme', exact: true }).click();
+  await until(() => page.evaluate(() => document.documentElement.dataset.themeAppearance === 'light'));
+  await page.screenshot({ path: join(evidence, 'theme-paper.png'), animations: 'disabled' });
+  await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' });
+  await library.getByRole('button', { name: 'Use Ada default', exact: true }).click();
+  await until(() => page.evaluate(() => !document.documentElement.dataset.pluginTheme));
+  await page.getByRole('tab', { name: 'General', exact: true }).click();
+  assert.equal(await page.locator('textarea').first().inputValue(), 'Keep my plugin test draft');
+  assert.deepEqual(errors, []);
+  await writeFile(join(evidence, 'results.json'), JSON.stringify({ typography, commands: plugins.requests.filter(item => item.kind !== 'library'), errors }, null, 2));
+  console.log('Native plugin library, real compiled connections, access, disable/re-enable, progress, job dismissal and cross-window themes passed.');
+} finally {
+  await desktop?.close(); for (const client of fixture.clients) client.end(); await new Promise(done => server.close(done));
+  await rm(directory, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 });
+}

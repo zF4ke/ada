@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { GoogleCalendar, googleReadScopes } from '../apps/server/src/work/google-calendar.ts';
+import { GoogleCalendar, googleReadScopes } from '../apps/server/src/plugins/builtin/google-calendar/client.ts';
 import { protect } from '../apps/server/src/models/credentials.ts';
-import { LocalTools } from '../apps/server/src/work/tools.ts';
+import { builtinPluginFixture } from './builtin-plugin-fixture.ts';
 
 async function fixture(fetcher: typeof fetch, scopes: string[] | null = googleReadScopes) {
   const root = await mkdtemp(join(tmpdir(), 'Ada calendar access '));
@@ -84,21 +84,21 @@ test('task tools admit read resources, honor Stop and return actionable Tasks fa
     return disabled ? Response.json({ error: { details: [{ reason: 'SERVICE_DISABLED' }] } }, { status: 403 }) : Response.json({ items: [{ id: 'fixture', title: 'Synthetic task' }] });
   };
   t.mock.method(globalThis, 'fetch', fetcher);
-  const f = await fixture(fetcher), tools = new LocalTools(f.root), signal = new AbortController().signal;
+  const f = await fixture(fetcher), plugins = await builtinPluginFixture(f.root, 'google-calendar', { fetcher }), signal = new AbortController().signal;
   try {
     const args = { taskListId: 'fixture-list', count: 10 };
-    assert.deepEqual(await tools.prepare('fixture-task', 'calendar_tasks', args), [{ key: 'google/calendar', mode: 'read' }]);
-    assert.equal((await tools.execute('fixture-task', 'stopped', 'calendar_tasks', args, signal, async () => false)).outcome, 'cancelled');
+    assert.deepEqual(await plugins.prepare('calendar_tasks', args), [{ key: 'google/calendar', mode: 'read' }]);
+    assert.equal((await plugins.run('calendar_tasks', args, async () => false, signal)).outcome, 'cancelled');
     assert.equal(requests, 0);
     for (const [name, value] of [['calendar_task_lists', { count: 10 }], ['calendar_tasks', args]] as const) {
-      assert.equal((await tools.execute('fixture-task', name, name, value, signal, async () => true)).outcome, 'succeeded');
+      assert.equal((await plugins.run(name, value, async () => true, signal)).outcome, 'succeeded');
     }
     disabled = true;
-    const failed = await tools.execute('fixture-task', 'disabled', 'calendar_tasks', args, signal, async () => true);
+    const failed = await plugins.run('calendar_tasks', args, async () => true, signal);
     assert.equal(failed.outcome, 'failed');
     assert.deepEqual(failed.value, { error: "Google Tasks API is disabled for this OAuth client's project. Enable it in Google Cloud, then choose Check access.",
       code: 'api_disabled', retryable: false, setupUrl: 'https://console.cloud.google.com/apis/api/tasks.googleapis.com/overview?project=1234567890' });
-  } finally { await tools.close(); await f.close(); }
+  } finally { await plugins.close(); await f.close(); }
 });
 
 test('a disabled Tasks API does not overwrite successful Calendar access', async () => {

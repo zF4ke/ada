@@ -39,9 +39,9 @@ async function manifestIdentity(directory: string, signal: AbortSignal) {
 
 /** Catalog pointers and exact reads stay separate from task instructions and capabilities. */
 export class InstalledSkills {
-  constructor(private readonly data: string, private readonly host = { home: homedir(), codexHome: process.env.CODEX_HOME }) {}
+  constructor(private readonly data: string, private readonly host = { home: homedir(), codexHome: process.env.CODEX_HOME }, private readonly managedRoots: SkillRoot[] = []) {}
   async roots(projects: string[], signal = new AbortController().signal) {
-    const roots: SkillRoot[] = [{ path: join(this.data, 'skills'), scope: 'ada' }], errors: SkillError[] = [];
+    const roots: SkillRoot[] = [{ path: join(this.data, 'skills'), scope: 'ada' }, ...this.managedRoots], errors: SkillError[] = [];
     for (const project of [...new Set(projects)]) {
       if (!isAbsolute(project)) throw new Error('Supply an absolute known project directory.');
       for (const name of ['.agents', '.codex', '.claude']) roots.push({ path: join(project, name, 'skills'), scope: 'project' });

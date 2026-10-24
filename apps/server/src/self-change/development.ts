@@ -42,6 +42,8 @@ async function verify(root: string, manifestPath: string, signal: AbortSignal): 
 
 async function present(path: string) { return lstat(path).then(() => true, () => false); }
 
+export async function ensureDevelopmentBundle(data:string,bundle:string,processes:WindowsProcess,signal:AbortSignal,authorize:()=>Promise<boolean>){return provision(resolve(data),processes,signal,authorize,resolve(bundle));}
+
 /** Provision source and tools outside the app. Never reset a retained checkout or candidate branch. */
 export async function ensureDevelopment(data: string, processes = new WindowsProcess(), signal = new AbortController().signal, authorize: () => Promise<boolean> = async () => true) {
   const key = resolve(data);
@@ -51,18 +53,18 @@ export async function ensureDevelopment(data: string, processes = new WindowsPro
   try { return await work; } finally { pending.delete(key); }
 }
 
-async function provision(data: string, processes: WindowsProcess, signal: AbortSignal, authorize: () => Promise<boolean>) {
-  const installed = join(data, 'app', 'resources', 'development');
+async function provision(data: string, processes: WindowsProcess, signal: AbortSignal, authorize: () => Promise<boolean>,bundle?:string) {
+  const installed = bundle??join(data, 'app', 'resources', 'development');
   let source = join(installed, 'source'), tools = installed;
   const engine = (await new EngineState(data).selection())?.current;
-  if (engine) {
+  if (engine&&!bundle) {
     const selected = (await new EnginePackages(data).verify(engine, signal)).root;
     const development = join(selected, 'resources', 'development');
     if (await present(join(development, 'source/source.json'))) source = join(development, 'source');
     if (await present(join(development, 'toolchain.json'))) tools = development;
   }
   const runtime = (await new RuntimeReleases(data).selection())?.current;
-  if (runtime) {
+  if (runtime&&!bundle) {
     const selected = (await new RuntimeReleases(data).verify(runtime, signal)).root;
     if (await present(join(selected, 'development/source/source.json'))) source = join(selected, 'development/source');
   }

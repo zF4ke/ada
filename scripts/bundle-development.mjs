@@ -22,6 +22,7 @@ export async function verifiedDownload(spec, target, retained = [], download = f
     const bytes = await readFile(path).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
     if (bytes && valid(bytes)) return path === target ? bytes : publish(bytes);
   }
+  if(process.env.ADA_COMPOSITION_OFFLINE==='1')throw new Error('The exact build-tool archive is missing from the offline cache. Keep the working version and prepare the verified source/build kit before retrying.');
   const response = await download(spec.url, { signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`Build tool download failed: HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
@@ -36,7 +37,7 @@ export async function bundleDevelopment(app) {
   const cache = resolve('artifacts/development'); await mkdir(cache, { recursive: true });
   const data = process.env.ADA_DATA_DIR ?? (process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Ada') : null);
   const zip = data ? join(data, 'development', 'downloads', `${git.hash}.zip`) : join(cache, 'mingit.zip');
-  await verifiedDownload(git, zip, [join(cache, 'mingit.zip'), ...(data ? [join(data, 'app/resources/development/mingit.zip')] : [])]);
+  await verifiedDownload(git, zip, [join(cache, 'mingit.zip'), ...(process.env.ADA_COMPOSITION_DEVELOPMENT?[join(process.env.ADA_COMPOSITION_DEVELOPMENT,'mingit.zip')]:[]), ...(data ? [join(data, 'app/resources/development/mingit.zip')] : [])]);
   const tools = join(cache, 'toolchain'); await rm(tools, { recursive: true, force: true }); await mkdir(tools, { recursive: true });
   const literal = value => `'${value.replaceAll("'", "''")}'`;
   const extract = `Expand-Archive -LiteralPath ${literal(zip)} -DestinationPath ${literal(join(tools, 'git'))}`;

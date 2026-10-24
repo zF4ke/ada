@@ -50,6 +50,9 @@ export async function bundleSource(repository, commit, destination, { allowDirty
     // File-based installation omits empty directories. Keep refs present so the
     // detached checkout remains a valid Git repository after installation.
     await git('update-ref', 'refs/ada/bundled-source', commit);
+    const provenance={baselineCommit:process.env.ADA_COMPOSITION_BASELINE};
+    const composition=await readFile(join(repository,'resources/plugin-composition.json'),'utf8').then(JSON.parse,error=>{if(error.code==='ENOENT')return null;throw error;});
+    for(const [name,reference]of[['upstream-base',composition?.upstream?.commit],['evaluation-baseline',provenance?.baselineCommit]])if(reference&&reference!==commit){if(!/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(reference))throw new Error('Invalid retained composition source commit.');await git('fetch','--depth=1','--no-tags',resolve(repository),reference);await git('update-ref','refs/ada/'+name,reference);}
     await rm(join(checkout, '.git', 'FETCH_HEAD'), { force: true });
     await rm(join(checkout, '.git', 'logs'), { recursive: true, force: true });
     // Retain the evaluated working bytes, including their original line endings.

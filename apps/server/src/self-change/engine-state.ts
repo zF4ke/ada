@@ -1,3 +1,4 @@
+import { canonical } from '../../../../packages/plugins/src/identity.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, readdir, rename, link, unlink } from 'node:fs/promises';
 import { join, resolve, isAbsolute, basename } from 'node:path';
@@ -113,12 +114,13 @@ export class EngineState {
     await this.write(join(this.root, 'active.json'), next); return next;
   }
   async request(request: RuntimeSwitch) {
+    if(request.mode==='adopt'&&request.target){const target=await sourceManifest(resolve(this.root,'..'),'engine-releases',request.target);const plan=target.pluginSelection;if(plan){if(plan.namespace!=='plugins')throw new Error('This composition belongs to the local desktop Setup path.');const expected={pendingId:plan.pendingId,expectedGeneration:plan.expectedGeneration,desired:plan.desired,buildCompositionDigest:target.composition!.digest};if(request.pluginComposition&&canonical(request.pluginComposition)!==canonical(expected))throw new Error('The request differs from the artifact generation seal.');request={...request,pluginComposition:expected};}}
     if (!uuid.test(request.id) || request.taskId !== null && !uuid.test(request.taskId) || !validReference(request.target) || !validReference(request.expected) ||
         !['adopt', 'restore'].includes(request.mode) || !request.reason.trim()) throw new Error('Invalid engine request.');
     const path = join(this.root, 'requests', `${request.id}.json`), prior = await this.read<RuntimeSwitch>(path);
     if (prior) {
       if (prior.taskId !== request.taskId || prior.mode !== request.mode || prior.reason !== request.reason ||
-          !sameRelease(prior.target, request.target) || !sameRelease(prior.expected, request.expected)) throw new Error('That engine request identity is already used.');
+          !sameRelease(prior.target, request.target) || !sameRelease(prior.expected, request.expected) || canonical(prior.pluginComposition??null)!==canonical(request.pluginComposition??null)) throw new Error('That engine request identity is already used.');
       return { id: request.id, requested: true, deployed: false };
     }
     const selected = await this.selection();

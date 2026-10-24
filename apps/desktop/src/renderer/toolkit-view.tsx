@@ -42,6 +42,7 @@ export function ToolkitView({ application, busy, operation, run, bridge = window
     window.addEventListener('message', receive); return () => window.removeEventListener('message', receive);
   }, []);
   useEffect(state, [application, busy, operation, url]);
+  useEffect(() => { window.addEventListener('ada-theme-change', state); return () => window.removeEventListener('ada-theme-change', state); }, []);
   useEffect(() => {
     if (!url || ready) return;
     const timer = setTimeout(() => setError('This app did not finish opening. Its data and actions are available below.'), 10000);

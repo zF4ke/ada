@@ -1,4 +1,5 @@
 import { randomUUID, createHash } from 'node:crypto';
+import { pluginPreviewFixture } from './plugin-preview-fixture.mjs';
 
 /** Representative product data, without owner records, accounts or model calls. */
 export function productPreviewFixture() {
@@ -19,7 +20,7 @@ export function productPreviewFixture() {
   const models = { configured: true, connections: { openrouter: false, zen: false }, liveVerified: [], embeddingMetadata: null,
     configuration: { version: 1, selected: model, routes: [{ model, providers: [], charging: 'subscription', effort: 'medium' }] },
     catalog: [{ id: model, name: 'GPT-6.1-Sol', observedAt: now, modalities: ['text', 'image'], endpoints: [], intelligence: null }] };
-  let png;
+  let png, plugins;
   const clients = new Set();
   const thread = [
     { name: 'model', text: 'I will check the installed build, then test a reply and a delivered file.', thinking: null },
@@ -43,7 +44,11 @@ export function productPreviewFixture() {
     tasks[0].continuation.result.files = [{ path: 'release-checklist.png', hash: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length }];
     for (const client of clients) client.write(`data: ${JSON.stringify({ kind: 'task.changed', sequence: ++snapshot.sequence, task: tasks[0] })}\n\n`);
   }, handle(req, res, url) {
-    if (url.pathname === '/v1/conversation/page') {
+    if (url.pathname.startsWith('/v1/plugins')) {
+      plugins ??= pluginPreviewFixture();
+      void plugins.then(value => value.handle(req, res, url)).catch(error => { res.statusCode = 503; answer(res, { message: error.message }); });
+    }
+    else if (url.pathname === '/v1/conversation/page') {
       let body = ''; req.on('data', value => { body += value; }); req.on('end', () => {
         const page = JSON.parse(body || '{}'), query = page.query?.toLowerCase() ?? '';
         const selected = snapshot.messages.filter(message => (!page.included || page.included.includes(message.commandId)) &&

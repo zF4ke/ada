@@ -1,7 +1,7 @@
 import type { Task, TaskProgress } from '../../../../packages/protocol/src/work.ts';
 import { progressLabel } from './progress-labels.ts';
 
-export type ProgressAttempt = { adapter: string; outcome: string; at: string; retryAt: string | null; text: string | null; released: number; sentAt: string | null; liveShell: number };
+export type ProgressAttempt = { adapter: string; outcome: string; at: string; retryAt: string | null; text: string | null; released: number; sentAt: string | null; liveShell: number; pluginProgress?: string | null };
 type ProgressMessage = { at: string; text: string };
 export const taskProgressPolicy = { recentAttempts: 80, retainedMessages: 50, recentItems: 6, milestones: 5,
   milestoneNarratives: 1, standaloneNarratives: 4, narrativeCharacters: 280, similarityThreshold: .65 } as const;
@@ -9,7 +9,7 @@ export const taskProgressPolicy = { recentAttempts: 80, retainedMessages: 50, re
 /** Project durable execution facts into status without inspecting tool arguments. */
 export function projectTaskProgress(task: Pick<Task, 'intent' | 'status'>, rows: ProgressAttempt[], messages: ProgressMessage[]): TaskProgress {
   const items: TaskProgress = [], narratives: string[] = [];
-  const hasMilestones = rows.some(row => row.outcome === 'succeeded' && row.released && Boolean(progressLabel(row.adapter)));
+  const hasMilestones = rows.some(row => row.outcome === 'succeeded' && row.released && Boolean(progressLabel(row.adapter, false, row.pluginProgress)));
   const latestModel = rows.find(row => row.adapter === 'model');
   const continuing = task.intent === 'run' && (task.status === 'ready' || task.status === 'running');
   if (latestModel && continuing) {
@@ -18,7 +18,7 @@ export function projectTaskProgress(task: Pick<Task, 'intent' | 'status'>, rows:
   }
   const toolsContinuing = task.intent === 'run' && !['completed', 'failed', 'stopped', 'recovering'].includes(task.status);
   for (const row of rows) if (row.adapter !== 'model' && toolsContinuing && !row.released && (row.liveShell || row.outcome === 'pending' && row.sentAt)) {
-    const label = progressLabel(row.adapter, true);
+    const label = progressLabel(row.adapter, true, row.pluginProgress);
     if (label && !items.some(item => item.state === 'active' && item.text === label) && items.length < taskProgressPolicy.recentItems) items.push({ at: row.at, text: label, state: 'active' });
   }
   let milestones = 0;
@@ -30,7 +30,7 @@ export function projectTaskProgress(task: Pick<Task, 'intent' | 'status'>, rows:
     }
     if (row.adapter !== 'model') {
       if (row.outcome !== 'succeeded' || !row.released || milestones === taskProgressPolicy.milestones) continue;
-      const label = progressLabel(row.adapter);
+      const label = progressLabel(row.adapter, false, row.pluginProgress);
       if (!label || items.some(item => item.text === label)) continue;
       items.push({ at: row.at, text: label, state: 'done' }); milestones++; continue;
     }

@@ -1,4 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import { exposeThemeBridge } from './theme-preload.ts';
+exposeThemeBridge();
 import type { ToolkitCommand } from '../../../packages/protocol/src/toolkit.ts';
 contextBridge.exposeInMainWorld('adaPanel', {
   state: () => ipcRenderer.invoke('ada:pinned-state'),

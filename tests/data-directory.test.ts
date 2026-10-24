@@ -11,6 +11,18 @@ import { holdDataDirectory } from '../scripts/data-directory-fixture.ts';
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const native = { skip: process.platform !== 'win32' };
 
+test('client-only and retained client overlays resolve their own permission helper without a Server component', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'Ada client-only permission helper '));
+  try {
+    const resources = join(root, 'resources'), app = join(resources, 'app'), helper = join(resources, 'plugin-host', 'AdaDataDirectory.exe');
+    await mkdir(app, { recursive: true }); await mkdir(join(resources, 'plugin-host')); await writeFile(helper, 'presence fixture');
+    assert.equal(dataDirectoryHelper(app, resources), helper);
+    const retained = join(root, 'runtime-release'), retainedHelper = join(retained, 'plugin-host', 'AdaDataDirectory.exe');
+    await mkdir(join(retained, 'desktop'), { recursive: true }); await mkdir(join(retained, 'plugin-host')); await writeFile(retainedHelper, 'retained permission helper');
+    assert.equal(dataDirectoryHelper(join(retained, 'desktop'), resources), retainedHelper);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('concurrent native provisioners repair one retained tree once, then use the exact ACL fast path', native, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada native ACL café 日本語 😀 '));
   const stages: DataDirectoryProgress[][] = [];

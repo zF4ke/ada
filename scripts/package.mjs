@@ -45,6 +45,7 @@ await cp('dist/desktop/renderer', join(managerDirectory, 'renderer'), { recursiv
 await cp('dist/desktop/assets', join(managerDirectory, 'assets'), { recursive: true });
 await copyFile('dist/desktop/preload.cjs', join(managerDirectory, 'preload.cjs'));
 await copyFile('dist/desktop/manager-entry.cjs', join(managerDirectory, 'manager-entry.cjs'));
+await copyFile('dist/desktop/desktop.json',join(managerDirectory,'desktop.json'));
 await mkdir(join(appDirectory, 'licenses'), { recursive: true });
 await copyFile('apps/desktop/src/renderer/design-system/brands/LICENSE', join(appDirectory, 'licenses/lobe-icons.txt'));
 await copyFile('apps/desktop/src/renderer/design-system/brands/SIMPLE-ICONS-LICENSE', join(appDirectory, 'licenses/simple-icons.txt'));
@@ -60,6 +61,7 @@ for (const name of bundledMcpPackages) {
   for (const notice of notices) await copyFile(join(directory, notice), join(appDirectory, 'licenses', `${metadata.name.replaceAll('/', '-').replaceAll('@', '')}-${metadata.version}-${notice}`));
 }
 await cp('dist/server', join(root, 'resources/server'), { recursive: true, filter: runtimeFiles });
+await cp('dist/plugin-host',join(root,'resources/plugin-host'),{recursive:true,filter:runtimeFiles});
 const artifactSetup = join(root, 'resources/server/artifacts');
 await mkdir(artifactSetup, { recursive: true });
 await copyFile('scripts/setup-artifact-runtime.mjs', join(artifactSetup, 'setup-artifact-runtime.mjs'));
@@ -94,6 +96,7 @@ await copyDependency('playwright-core');
 await copyDependency('pdfjs-dist');
 await copyDependency('@napi-rs/canvas');
 await copyDependency('@napi-rs/canvas-win32-x64-msvc');
+for(const name of ['better-sqlite3','bindings','file-uri-to-path','sqlite-vec','sqlite-vec-windows-x64'])await cp(join(root,'resources/server/node_modules',name),join(root,'resources/plugin-host/node_modules',name),{recursive:true,filter:runtimeFiles});
 // PDF parsing uses the legacy Node build and its fonts, cmaps and wasm assets.
 for (const path of ['pdfjs-dist/build', 'pdfjs-dist/web', 'pdfjs-dist/types', 'pdfjs-dist/legacy/web', 'better-sqlite3/deps', 'better-sqlite3/src']) {
   await rm(join(root, 'resources/server/node_modules', path), { recursive: true, force: true });

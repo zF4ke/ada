@@ -4,21 +4,20 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer } from '../apps/server/src/http.ts';
-import { workTools } from '../apps/server/src/work/tools.ts';
 
 test('calendar Settings requires authentication and explicit write consent without exposing credentials', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada-calendar-http-'));
   const server = await startServer(directory, { suspended: true, probe: true, devices: false });
-  server.resumeRuntime();
+  await server.resumeRuntime();
   const url = `http://127.0.0.1:${server.connection.port}/v1/models/calendar`;
   const headers = { Authorization: `Bearer ${server.connection.token}`, 'Content-Type': 'application/json' };
   const command = (body: unknown) => fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
   try {
     assert.equal((await fetch(url)).status, 401);
-    assert.deepEqual(await (await fetch(url, { headers })).json(), { configured: false, connected: false, authorizing: false });
+    assert.deepEqual(await (await fetch(url, { headers })).json(), { configured: false, connected: false, authorizing: false, authorizationPending: false });
     const configured = await command({ action: 'configure', clientId: '1234567890-fixture.apps.googleusercontent.com', clientSecret: 'fixture-secret' });
     assert.equal(configured.status, 200, await configured.clone().text());
-    assert.deepEqual(await configured.json(), { configured: true, connected: false, authorizing: false, apiSetup: {
+    assert.deepEqual(await configured.json(), { configured: true, connected: false, authorizing: false, authorizationPending: false, apiSetup: {
       calendar: 'https://console.cloud.google.com/apis/api/calendar-json.googleapis.com/overview?project=1234567890',
       tasks: 'https://console.cloud.google.com/apis/api/tasks.googleapis.com/overview?project=1234567890',
     } });
@@ -34,8 +33,9 @@ test('calendar Settings requires authentication and explicit write consent witho
     assert.ok(writeLogin.searchParams.get('scope')?.split(' ').includes('https://www.googleapis.com/auth/calendar.events'));
     assert.equal((await command({ action: 'create' })).status, 400);
     const disconnected = await command({ action: 'disconnect' });
-    assert.deepEqual(await disconnected.json(), { configured: false, connected: false, authorizing: false });
-    assert.deepEqual(workTools.filter(tool => tool.function.name.startsWith('calendar_')).map(tool => tool.function.name).sort(), ['calendar_events', 'calendar_list', 'calendar_task_lists', 'calendar_tasks', 'calendar_write_event', 'calendar_write_task']);
+    assert.deepEqual(await disconnected.json(), { configured: false, connected: false, authorizing: false, authorizationPending: false });
+    const catalog = await server.plugins.catalog();
+    assert.deepEqual(catalog.tools.filter(item => item.binding.package.id === 'ada.google-calendar').flatMap(item => item.tool.aliases ?? []).sort(), ['calendar_events', 'calendar_list', 'calendar_task_lists', 'calendar_tasks', 'calendar_write_event', 'calendar_write_task']);
   } finally {
     await server.close();
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

@@ -132,15 +132,12 @@ try {
   assert.ok((await stat(join(busyData, 'app', 'Ada.exe'))).size > 0);
   await busyDesktop.close();
   busyClosed = true;
-  let leftovers = [];
-  for (let attempt = 0; attempt < 40; attempt++) {
-    leftovers = (await readdir(busyData)).filter(name => /^app\.previous-\d+$/.test(name));
-    if (!leftovers.length) break;
-    await new Promise(resolve => setTimeout(resolve, 250));
-  }
-  assert.deepEqual(leftovers, [], 'The follow-up cleanup must remove the previous app backup.');
+  const transactions = (await readdir(join(busyData, 'setup-recovery'))).filter(name => /^[a-f0-9-]{36}$/i.test(name));
+  const confirmed = (await Promise.all(transactions.map(async id => JSON.parse(await readFile(join(busyData, 'setup-recovery', id, 'journal.json'), 'utf8'))))).filter(item => item.phase === 'confirmed');
+  assert.equal(confirmed.length, 1, 'Real startup confirmation completes the install transaction.');
+  assert.equal(await readFile(join(confirmed[0].backup, 'old-build.txt'), 'utf8'), 'old version', 'The latest confirmed app backup remains available for recovery.');
   assert.equal(await readFile(join(busyData, 'app.previous-manual', 'keep.txt'), 'utf8'), 'unrelated folder');
-  console.log('Locked backup cleanup reports success and removes the old backup afterward.');
+  console.log('Setup retains its confirmed recovery backup and leaves unrelated backups alone.');
 } finally {
   if (!busyClosed) await busyDesktop.close();
   await rm(busyData, { recursive: true, force: true });

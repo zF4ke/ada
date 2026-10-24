@@ -1,3 +1,4 @@
+import { PluginCompositionHandoff } from './plugin-handoff.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { createConnection, createServer } from 'node:net';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -107,9 +108,11 @@ export class EngineHandoffWorker {
           if (!sameRelease(selected.current, value.module)) throw new Error('Compatible code selection changed during the engine handoff.');
           await modules.select(null, selected.current, value.checkpointId);
         }
+        if(value.request.pluginComposition)await new PluginCompositionHandoff(this.directory).select(id);
         await this.state.select(value.request.target, value.request.expected, value.checkpointId, id, value.migration);
         if (value.desktopPid) await this.desktopReady(value, 'desktop');
         if (value.managerPid) await this.desktopReady(value, 'manager');
+        if(value.request.pluginComposition)await new PluginCompositionHandoff(this.directory).complete(id);
         await this.state.write(this.state.path(id, 'candidate-command.json'), { nonce: ready!.nonce, action: 'resume' } satisfies EngineCommand);
         await this.waitPublished(ready!);
         return await this.state.update(value, 'committed');
@@ -122,6 +125,8 @@ export class EngineHandoffWorker {
   }
   private async restore(value: EngineHandoff) {
     const id = value.request.id;
+    if(value.request.pluginComposition)await new PluginCompositionHandoff(this.directory).restore(id,value.error);
+    else if(value.request.target)await new PluginCompositionHandoff(this.directory).restoreRelease(value.request.target.hash,'Selected engine failed during startup.');
     let ready = await this.state.read<EngineReady>(this.state.path(id, 'previous-ready.json'));
     if (!await this.healthy(ready, id, 'previous')) {
       await this.closeCandidate(value);

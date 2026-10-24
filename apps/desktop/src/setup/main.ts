@@ -3,6 +3,7 @@ import { execFile, spawn } from 'node:child_process';
 import { mkdir, rm, stat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { promisify } from 'node:util';
+import {reviewPreparedPluginBuild,type PreparedPluginInstall} from './plugin-preservation.ts';
 import { installAda } from './install.ts';
 import { startBackupCleanup } from './backup-cleanup.ts';
 import { readInstallation, type Components } from '../installation.ts';
@@ -11,6 +12,7 @@ import { prepareMerge } from './merge.ts';
 import { SetupMergeRunner } from './merge-runner.ts';
 import { mergeProgressReporter } from './merge-progress.ts';
 import { PersonalSource } from '../../../server/src/self-change/personal-source.ts';
+import { SetupPluginPreparation } from './plugin-upgrade.ts';
 
 const run = promisify(execFile);
 
@@ -18,6 +20,9 @@ export async function openSetup() {
   const source = dirname(process.execPath);
   const data = process.env.ADA_SETUP_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Ada');
   const version = app.getVersion();
+  const preparedOffset=process.argv.indexOf('--ada-plugin-prepared');
+  let preparedPlugin:PreparedPluginInstall|undefined;
+  if(preparedOffset>=0){const namespace=process.argv[preparedOffset+1],pendingId=process.argv[preparedOffset+2],generation=Number(process.argv[preparedOffset+3]);if(namespace!=='plugins'&&namespace!=='desktop-plugins')throw new Error('Invalid prepared plugin namespace.');preparedPlugin={namespace,pendingId:pendingId??'',generation};const verified=await reviewPreparedPluginBuild(data,namespace,preparedPlugin.pendingId,generation);if(join(source,'Ada.exe').toLowerCase()!==verified.executable.toLowerCase())throw new Error('Open the exact verified prepared Setup.');}
   const setupData = join(app.getPath('temp'), `ada-setup-${process.pid}`);
   await mkdir(setupData, { recursive: true });
   app.setPath('userData', setupData);
@@ -67,6 +72,25 @@ export async function openSetup() {
   });
   const personalSource = new PersonalSource(data);
   const mergeRunner = new SetupMergeRunner(source, data);
+  const pluginPreparation = new SetupPluginPreparation(source, data);
+  const preparingPlugins = async () => ['checking', 'building'].includes((await pluginPreparation.state())?.status ?? '');
+  ipcMain.handle('setup:plugin-prepare', async () => {
+    if (working || installed || !sourceReview) throw new Error('Review the update before preparing a compatible build.');
+    const installation = await readInstallation(data);
+    return pluginPreparation.start(installation.components.server ? 'plugins' : 'desktop-plugins');
+  });
+  ipcMain.handle('setup:plugin-status', () => pluginPreparation.state());
+  ipcMain.handle('setup:plugin-cancel', () => pluginPreparation.cancel());
+  ipcMain.handle('setup:plugin-review', async () => {
+    if (working || installed) throw new Error('Finish the current setup operation first.');
+    const state = await pluginPreparation.state();
+    if (state?.status !== 'ready' || !state.prepared) throw new Error('Wait for a verified compatible build before reviewing it.');
+    const value = state.prepared;
+    const prepared = await reviewPreparedPluginBuild(data, value.namespace, value.pendingId, value.generation);
+    const child = spawn(prepared.executable, prepared.args, { cwd: dirname(prepared.executable), env: prepared.environment, detached: true, stdio: 'ignore', windowsHide: false });
+    await new Promise<void>((accept, reject) => { child.once('spawn', accept); child.once('error', reject); });
+    child.unref(); app.quit();
+  });
   ipcMain.handle('setup:merge-status', async () => {
     try { return { ok: true, ...await mergeRunner.status() }; }
     catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'The merge status is unavailable.' }; }
@@ -86,13 +110,14 @@ export async function openSetup() {
   ipcMain.handle('setup:components', async () => {
     const present = await stat(join(data, 'app', 'Ada.exe')).then(() => true, () => false);
     const installation = await readInstallation(data);
-    sourceReview = await inspectSourceUpdate(source, data);
-    return { installed: present, components: present ? installation.components : { client: true, server: true }, sourceReview };
+    sourceReview = await inspectSourceUpdate(source, data,preparedPlugin);
+    return { installed: present, components: preparedPlugin?.namespace==='desktop-plugins'?{client:true,server:false}:present ? installation.components : { client: true, server: true }, sourceReview };
   });
   view.on('close', event => { if (working) event.preventDefault(); });
   ipcMain.handle('setup:minimize', event => BrowserWindow.fromWebContents(event.sender)?.minimize());
   ipcMain.handle('setup:merge', async () => {
     if (working || installed || !sourceReview) return { ok: false, error: 'Review the update choices before requesting a merge.' };
+    if (await preparingPlugins()) return { ok: false, error: 'Wait for the compatible build, or cancel it before asking Ada to repair a conflict.' };
     working = true;
     const report = mergeProgressReporter(value => { if (detail && !detail.isDestroyed()) detail.webContents.send('setup:merge-progress', value); });
     try {
@@ -114,12 +139,14 @@ export async function openSetup() {
   });
   ipcMain.handle('setup:install', async (_event, updates?: Components, mode: 'preserve' | 'replace' = 'preserve') => {
     if (working || installed) return { ok: false, error: 'Setup is already running.' };
+    if (await preparingPlugins()) return { ok: false, error: 'Wait for the compatible build, or cancel preparation before installing.' };
     if (!sourceReview || !['preserve', 'replace'].includes(mode)) return { ok: false, error: 'Review the update choices before installing.' };
     working = true;
     try {
       await mergeRunner.stop();
+      if(preparedPlugin?.namespace==='desktop-plugins'&&(!updates?.client||updates.server))throw new Error('This prepared desktop composition can update only this PC client. It cannot administer a connected server.');
       const result = await installAda(source, data, (percent, label) => view.webContents.send('setup:progress', { percent, label }), updates,
-        mode === 'replace' ? { mode, reviewed: sourceReview } : { mode });
+        mode === 'replace' ? { mode, reviewed: sourceReview } : { mode, ...(preparedPlugin ? { prepared: preparedPlugin } : {}) });
       target = result.target;
       components = result.components;
       if (process.env.ADA_SETUP_TEST !== '1' || !process.env.ADA_SETUP_DATA_DIR) {
@@ -136,7 +163,7 @@ export async function openSetup() {
         }
       }
       installed = true;
-      if (result.backup) {
+      if (result.backup&&!('retainBackup'in result&&result.retainBackup)) {
         try {
           if (process.env.ADA_SETUP_TEST === '1' && process.env.ADA_SETUP_DATA_DIR && process.env.ADA_SETUP_TEST_BACKUP_BUSY === '1') {
             throw Object.assign(new Error('EBUSY: resource busy or locked, rmdir previous app'), { code: 'EBUSY' });
@@ -159,6 +186,15 @@ export async function openSetup() {
   await view.loadFile(join(__dirname, 'setup', 'index.html'), { query: { version } });
   if (process.env.ADA_SETUP_TEST !== '1') view.show();
   app.on('window-all-closed', () => app.quit());
-  app.once('before-quit', () => mergeRunner.close());
+  let preparationClosed = false, preparationClosing = false;
+  app.on('before-quit', event => {
+    if (preparationClosed) return;
+    event.preventDefault();
+    if (preparationClosing) return;
+    preparationClosing = true;
+    void Promise.all([pluginPreparation.close(), mergeRunner.stop()]).then(() => { preparationClosed = true; app.quit(); }, error => {
+      preparationClosing = false; console.error('Setup could not finish closing preparation:', error);
+    });
+  });
   app.once('will-quit', () => { void rm(setupData, { recursive: true, force: true }).catch(() => {}); });
 }

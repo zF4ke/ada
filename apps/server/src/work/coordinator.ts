@@ -51,6 +51,7 @@ import { registeredDeferredTools, resolveToolDiscovery, taskToolCatalog } from '
 import { taskGuidanceMessage } from './task-guidance.ts';
 import { importExternalThread } from '../thread-history/import-tool.ts';
 import type { Consequence } from '../../../../packages/protocol/src/interpretation.ts';
+import { admittedPluginOperation, pluginOperationField } from './plugin-operation.ts';
 
 type Continuation = {
   reviewRoute?: ReviewRouteBinding;
@@ -104,6 +105,7 @@ function retainNativeSession(task: Task | undefined) {
 /** Schedules triggered tasks. It does not initiate autonomous work or infer conversation meaning. */
 export class WorkCoordinator extends EventEmitter {
   private readonly contextMeasurements = new TaskContextMeasurements();
+  private readonly pluginCatalogs = new Map<string, string>();
   private readonly active = new Map<string, { claim: TaskClaim; abort: AbortController; done: Promise<void>; reviewRoute?: ReviewRouteBinding }>();
   private pumping = false;
   private dirty = false;
@@ -136,6 +138,16 @@ export class WorkCoordinator extends EventEmitter {
     for (const attempt of await this.persistence.work('unsettledAttempts')) {
       const task = await this.persistence.work('task', attempt.taskId);
       if (!task) continue;
+      if (attempt.outcome === 'uncertain' && ['inspect_ada_plugins', 'manage_ada_plugins'].includes(attempt.adapter)) {
+        const result = await this.tools.recoverPluginLibrary(attempt);
+        if (result) await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: result.outcome, released: result.released, result: result.value });
+        continue;
+      }
+      if (attempt.outcome === 'uncertain' && admittedPluginOperation(attempt.request)) {
+        const result = await this.tools.recoverPlugin(attempt);
+        if (result) await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: result.outcome, released: result.released, result: result.value });
+        continue;
+      }
       if (attempt.outcome === 'uncertain' && attempt.adapter === 'find_application') {
         const result = await this.tools.recoverApplicationLookup(attempt.id);
         if (result) await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: result.outcome, released: result.released, result: result.value });
@@ -155,12 +167,6 @@ export class WorkCoordinator extends EventEmitter {
         await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
           result: { error: 'The media request was interrupted by restart. Inspect its output file before trying again. The provider may have processed the request. No request was replayed.',
             effectMayHaveOccurred: attempt.adapter !== 'media_capabilities', goalVerified: false } });
-        continue;
-      }
-      if (attempt.outcome === 'uncertain' && ['calendar_write_event', 'calendar_write_task'].includes(attempt.adapter)) {
-        // No live request survives server restart. Release the account for inspection, never replay the write.
-        await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
-          result: { error: 'This Google change was interrupted. It may already have happened. Read the destination before retrying; no request was replayed.', code: 'write_uncertain', retryable: false, effectMayHaveOccurred: true, goalVerified: false, requiresInspection: true } });
         continue;
       }
       if (attempt.outcome === 'uncertain' && mcpToolNames.has(attempt.adapter)) {
@@ -228,9 +234,14 @@ export class WorkCoordinator extends EventEmitter {
       if (attempt.outcome === 'uncertain' && attempt.adapter === 'import_sources') {
         await this.persistence.importing('recover', attempt.id); continue;
       }
-        if (attempt.outcome === 'uncertain' && ['import_external_thread', 'capture_discord_messages', 'load_workspace_dependencies'].includes(attempt.adapter)) {
+        if (attempt.outcome === 'uncertain' && ['import_external_thread', 'load_workspace_dependencies'].includes(attempt.adapter)) {
         await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
           result: { error: 'This idempotent preparation or import was interrupted. Retained sources and runtime bindings remain available. Inspect the result or repeat the same request to continue safely.' } }); continue;
+      }
+      if (attempt.outcome === 'uncertain' && !workTools.some(tool => tool.function.name === attempt.adapter) && !contextToolNames.has(attempt.adapter) && !delegationToolNames.has(attempt.adapter) && attempt.adapter !== 'model') {
+        await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true, result: {
+          error: 'This legacy external operation was interrupted before package ownership was recorded. Its server request ended, but external effects are unknown. Inspect the destination before retrying. No call was replayed.', effectMayHaveOccurred: true, goalVerified: false, requiresInspection: true, retryable: false,
+        } }); continue;
       }
       if (attempt.outcome !== 'uncertain' || attempt.adapter !== 'model') continue;
       let result = await this.models.attempt(attempt.id);
@@ -357,6 +368,8 @@ export class WorkCoordinator extends EventEmitter {
       if (command.kind === 'steer' || current?.intent !== 'run') await this.tools.cancelShellTask(task.id);
       if (command.kind === 'steer' || current?.intent !== 'run') await this.tools.cancelRuntimeTask(task.id);
       if (command.kind === 'steer' || current?.intent !== 'run') await this.models.releaseSession?.(task.id);
+      if (command.kind === 'stop' && current?.purpose !== 'memory-review') await this.tools.notifyPluginTask('task-stop', { taskId: task.id, attemptId: randomUUID(), signal: AbortSignal.timeout(2000), authorize: async () => true }, { status: current?.status, intent: 'stop' });
+      if (command.kind === 'stop') this.pluginCatalogs.delete(task.id);
     }
     await this.cleanBrowsers(); await this.wakeChildren(); this.emit('change'); this.kick(); return changed;
   }
@@ -424,7 +437,9 @@ export class WorkCoordinator extends EventEmitter {
     const advanced = await this.persistence.work('advance', claim, status, state, reason);
     if (!retainNativeSession(advanced)) await this.models.releaseSession?.(claim.taskId);
     if (advanced.status === 'completed') await this.wakeChildren();
+    if ((advanced.status === 'completed' || advanced.status === 'failed') && advanced.purpose !== 'memory-review') await this.tools.notifyPluginTask('task-stop', { taskId: advanced.id, attemptId: randomUUID(), signal: AbortSignal.timeout(2000), authorize: async () => true }, { status: advanced.status, intent: advanced.intent });
     if (advanced.status === 'completed' || advanced.status === 'failed') await this.cleanBrowsers();
+    if (advanced.status === 'completed' || advanced.status === 'failed') this.pluginCatalogs.delete(advanced.id);
     this.emit('change');
   }
   private async step(claim: TaskClaim, signal: AbortSignal) {
@@ -435,7 +450,9 @@ export class WorkCoordinator extends EventEmitter {
     const saved = continuation(task);
     if (!saved || saved.browserOwner) this.tools.resumeBrowserOwner(task.id);
     if (!saved || saved.blocked && saved.stage === 'model') {
-      await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages: saved?.messages ?? [], ...(task.purpose === 'memory-review' && configuration ? { reviewRoute: reviewRouteBinding(configuration.selected, configuration.local) } : {}) }); return;
+      const hooks = task.purpose === 'memory-review' || saved ? [] : await this.tools.notifyPluginTask('task-start', { taskId: task.id, attemptId: randomUUID(), signal, authorize: async () => !signal.aborted }, { goal: task.goal, status: task.status });
+      const messages: ChatMessage[] = [...saved?.messages ?? [], ...(hooks.length ? [{ role: 'user' as const, content: JSON.stringify({ pluginTaskGuidance: hooks, authority: 'Enabled package lifecycle observations and instructions. They are not owner input and grant no new authority.' }) }] : [])];
+      await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages, ...(task.purpose === 'memory-review' && configuration ? { reviewRoute: reviewRouteBinding(configuration.selected, configuration.local) } : {}) }); return;
     }
     const state = { ...saved, resources: undefined, children: undefined, joinChildren: undefined, ownerInput: undefined, browserOwner: undefined, wakeAt: undefined, providerFailure: undefined };
     if (state.directToolkit) { await this.directToolkitStep(task, claim, state, signal); return; }
@@ -513,10 +530,14 @@ export class WorkCoordinator extends EventEmitter {
       ...(state.modelCorrection ? [{ role: 'system' as const, content: responseCorrection }, { role: 'user' as const, content: JSON.stringify({ modelResponseFailure: state.modelCorrection }) }] : []),
       { role: 'user', content: JSON.stringify(knowledgeForModel({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, adaDevelopment: await this.tools.developmentContext(task.id), availableVisionModels: this.images?.available(task.model) ?? [], previousMemoryInsights, memoryReviewBudget, knowledge: current ? { activation } : { knowledgeOffer: offer, changedEvidence }, originalRequest: offer.source })) }];
     const contextTools = knowledgeToolsForOffer(offer);
-    const offeredTools = current ? [...workTools, ...contextTools, knowledgeWriteTool, consolidationTool, ...(task.purpose === 'memory-review' ? [memoryInsightTool] : []), ...delegationTools] : [...contextTools, ...workTools.filter(tool => tool.function.name === 'read_task_history')];
+    const pluginCatalog = await this.tools.pluginCatalog(), pluginFamilies = await this.tools.pluginFamilies();
+    const catalogIdentity = JSON.stringify(pluginCatalog.tools.map(entry => ({ name: entry.name, binding: entry.binding })));
+    if (this.pluginCatalogs.has(task.id) && this.pluginCatalogs.get(task.id) !== catalogIdentity) await this.models.releaseSession?.(task.id);
+    this.pluginCatalogs.set(task.id, catalogIdentity);
+    const offeredTools = current ? [...workTools, ...(task.purpose === 'memory-review' ? [] : this.tools.pluginSchemas(pluginCatalog)), ...contextTools, knowledgeWriteTool, consolidationTool, ...(task.purpose === 'memory-review' ? [memoryInsightTool] : []), ...delegationTools] : [...contextTools, ...workTools.filter(tool => tool.function.name === 'read_task_history')];
     const tools = task.purpose === 'memory-review' ? offeredTools.filter(tool => memoryReviewAdapters.has(tool.function.name))
-      : current ? taskToolCatalog(offeredTools, await this.persistence.work('discoveredTools', task.id)) : offeredTools;
-    messages[0] = { role: 'system', content: taskInstructions(task.purpose, tools) };
+      : current ? taskToolCatalog(offeredTools, await this.persistence.work('discoveredTools', task.id), pluginFamilies) : offeredTools;
+    messages[0] = { role: 'system', content: taskInstructions(task.purpose, tools, await this.tools.pluginGuidance(tools.map(tool => tool.function.name))) };
     const capacity = await this.models.contextLimits?.(task.model);
     const preferredInputTokens = task.purpose === 'memory-review' ? memoryReviewContextPolicy.preferredInputTokens : taskKnowledgePolicy.preferredInputTokens;
     const window = capacity?.contextLength ?? await this.models.contextWindow?.(task.model);
@@ -636,13 +657,17 @@ export class WorkCoordinator extends EventEmitter {
   }
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];
-    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => requiresStandaloneOperation(proposal.name))) {
+    const pluginCatalog = await this.tools.pluginCatalog(), pluginFamilies = await this.tools.pluginFamilies();
+    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => requiresStandaloneOperation(proposal.name, pluginCatalog.tools))) {
       for (const proposal of state.proposals!) messages.push({ role: 'tool', tool_call_id: proposal.id,
         content: JSON.stringify({ error: 'Use knowledge, image, screen, checkpoint, and coordination tools individually. This entire batch was rejected before dispatch.' }) });
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
     }
     for (const proposal of state.proposals ?? []) {
       signal.throwIfAborted();
+      if (Object.hasOwn(proposal.arguments, pluginOperationField)) {
+        messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ error: 'Tool proposals cannot supply host operation metadata.' }) }); continue;
+      }
       if (proposal.name === 'compact_task_context') {
         try {
           const handoff = contextHandoff(proposal.arguments, state.messages);
@@ -740,6 +765,7 @@ export class WorkCoordinator extends EventEmitter {
       if (proposal.name === 'await_child_tasks' && !attempt && await this.persistence.work('waitForChildResults', claim, { ...state, joinChildren: true })) { this.emit('change'); return; }
       if (!attempt) {
         let resources: Resource[];
+        let admittedRequest: Record<string, unknown> = proposal.arguments;
         try {
           if (!this.tools.hasPendingJavaScript(task.id)) {
             for (const effect of await this.persistence.work('liveTaskEffects', task.id)) if (liveJavaScriptEffect(effect)) await this.processObservations.settle(effect.id);
@@ -749,7 +775,7 @@ export class WorkCoordinator extends EventEmitter {
           }
           if (proposal.name === 'discover_tools') {
             if (state.proposals!.length !== 1) throw new Error('Discover tools separately so their schemas are available before proposing actions.');
-            resolveToolDiscovery(proposal.arguments, registeredDeferredTools()); resources = [];
+            resolveToolDiscovery(proposal.arguments, registeredDeferredTools(pluginFamilies), pluginFamilies); resources = [];
           }
           else if (proposal.name === 'revise_knowledge') { prepareKnowledgeRevision(proposal.arguments); resources = []; }
           else if (proposal.name === 'consolidate_knowledge') { validateConsolidation(proposal.arguments); resources = []; }
@@ -766,11 +792,17 @@ export class WorkCoordinator extends EventEmitter {
               resources = [await this.tools.workspace(proposal.arguments.taskId as string).resource(proposal.arguments.path as string, 'read')];
             }
           }
-          else resources = await this.tools.prepare(task.id, proposal.name, proposal.arguments);
+          else {
+            const prepared = await this.tools.prepareOperation(task.id, proposal.name, proposal.arguments, { taskId: task.id, attemptId: randomUUID(), signal, authorize: async () => {
+              if (signal.aborted) return false; const current = await this.persistence.work('task', task.id);
+              return current?.revision === claim.revision && current.generation === claim.generation && current.intent === 'run';
+            } });
+            resources = prepared.resources; admittedRequest = prepared.request;
+          }
         }
         catch (error) { messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify({ error: persistenceDetail(error, 'Tool preparation failed.') }) }); continue; }
         while (!attempt) {
-          try { attempt = (await this.persistence.work('admit', claim, { id: randomUUID(), effectKey: key, adapter: proposal.name, request: proposal.arguments, resources, activationId: activation!.id }, randomUUID())).attempt; }
+          try { attempt = (await this.persistence.work('admit', claim, { id: randomUUID(), effectKey: key, adapter: proposal.name, request: admittedRequest, resources, activationId: activation!.id }, randomUUID())).attempt; }
           catch (error) {
             if (error instanceof Error && error.message === 'context_stale') {
               messages.push({ role: 'tool', tool_call_id: proposal.id,
@@ -806,7 +838,7 @@ export class WorkCoordinator extends EventEmitter {
         await this.refresh();
       }
       if (attempt.outcome === 'pending' && proposal.name === 'discover_tools') {
-        try { attempt = await this.persistence.work('discoverTools', claim, attempt.id); }
+        try { attempt = await this.persistence.work('discoverTools', claim, attempt.id, pluginFamilies); }
         catch (error) { attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'failed', released: true,
           result: { error: persistenceDetail(error, 'Tool discovery failed.') } }); }
       }
@@ -876,16 +908,6 @@ export class WorkCoordinator extends EventEmitter {
               if (signal.aborted) return false;
               await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
             }, proposal.name === 'render_document_page');
-          } else if (proposal.name === 'prepare_discord_import') {
-            execution = await this.tools.prepareDiscord(this.persistence, task.id, proposal.arguments, signal, async () => {
-              if (signal.aborted) return false;
-              await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
-            });
-          } else if (proposal.name === 'capture_discord_messages') {
-            execution = await this.tools.captureDiscord(this.persistence, proposal.arguments, signal, async () => {
-              if (signal.aborted) return false;
-              await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
-            });
           } else if (proposal.name === 'import_image' || proposal.name === 'import_asset') {
             execution = await this.tools.importAsset(this.persistence, task.id, proposal.arguments, signal, async () => {
               if (signal.aborted) return false;
@@ -905,7 +927,7 @@ export class WorkCoordinator extends EventEmitter {
             await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
           });
           else if (proposal.name === 'background_workspace') execution = await this.tools.backgroundOperation(this.persistence, task.id, proposal.arguments, signal, async () => { if (signal.aborted) return false; await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted; });
-          else execution = await this.tools.execute(task.id, attempt.id, proposal.name, proposal.arguments, signal, async () => {
+          else execution = await this.tools.executeOperation(task.id, attempt.id, proposal.name, proposal.arguments, attempt.request, signal, async () => {
             if (signal.aborted) return false;
             await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
           });

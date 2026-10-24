@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { productPreviewFixture } from './product-preview-fixture.mjs';
 import { requireDesktopEntry } from './desktop-preflight.mjs';
 import { backgroundDesktop } from './background-desktop.mjs';
+import { pluginPreviewFixture } from './plugin-preview-fixture.mjs';
 
 await requireDesktopEntry();
 const directory = await mkdtemp(join(tmpdir(), 'Ada markdown settings ')), fixture = productPreviewFixture();
@@ -23,28 +24,30 @@ fixture.snapshot.tasks = [task]; task.continuation.result = { summary: 'Your ide
 fixture.snapshot.handling[0].consequences[0].text = '**Here are your ideas.**\n\n[Your ideas shared with Ada](ada-only-ideas.md)\n\n[Missing file](missing.md)\n\n[Unsafe](javascript:alert(1))';
 const artifactRequests = [];
 const googleAuthorizations = [];
-let googleAccess = 'read-only';
-const server = createServer((req, res) => {
+const plugins = await pluginPreviewFixture({ instanceId, action: async (command, states) => {
+  const id = command.binding.package.id;
+  if (id === 'ada.google-calendar' && command.action === 'authorize') {
+    googleAuthorizations.push(command.arguments.access);
+    states[id] = { ...states[id], permissions: { calendar: command.arguments.access, tasks: command.arguments.access } };
+    return { url: 'https://accounts.google.com/o/oauth2/v2/auth?fixture=true' };
+  }
+  return states[id];
+} });
+plugins.states['ada.google-calendar'] = { configured: true, connected: true, authorizing: false, authorizationPending: false, access: 'ready', tasks: { access: 'ready' }, permissions: { calendar: 'read-only', tasks: 'read-only' } };
+const server = createServer((req, res) => { void (async () => {
   if (req.headers.authorization !== `Bearer ${token}`) { res.writeHead(401).end(); return; }
   const url = new URL(req.url, 'http://localhost');
   const answer = value => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); };
   if (url.pathname === '/v1/health') answer({ version: 1, instanceId });
-  else if (url.pathname === '/v1/models/calendar') {
-    if (req.method === 'POST') {
-      let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => {
-        const input = JSON.parse(body);
-        if (input.action === 'authorize') { googleAuthorizations.push(input.access); googleAccess = input.access; answer({ url: 'https://accounts.google.com/o/oauth2/v2/auth?fixture=true' }); }
-        else answer({ configured: true, connected: true, authorizing: false });
-      });
-    } else answer({ configured: true, connected: true, authorizing: false, access: 'ready', tasks: { access: 'ready' }, permissions: { calendar: googleAccess, tasks: googleAccess } });
-  }
+  else if (await plugins.handle(req, res, url)) return;
+  else if (url.pathname === '/v1/models/search') answer({ configured: false });
   else if (url.pathname === '/v1/tasks/artifact') {
     const path = url.searchParams.get('path'); artifactRequests.push(path);
     const entry = path === file.path ? file : path === more.path ? more : undefined;
     if (!entry || url.searchParams.get('id') !== task.id) { res.writeHead(404).end(); return; }
     answer({ taskId: task.id, ...entry, files: [file, more], mediaType: 'text/plain', base64: (entry === file ? bytes : moreBytes).toString('base64') });
   } else fixture.handle(req, res, url);
-});
+})().catch(error => { if (!res.headersSent) res.writeHead(500); res.end(JSON.stringify({ message: error.message })); }); });
 await new Promise(done => server.listen(0, '127.0.0.1', done));
 await writeFile(join(directory, 'connection.json'), JSON.stringify({ version: 1, instanceId, token, port: server.address().port, pid: process.pid }));
 await mkdir(join(directory, 'desktop'), { recursive: true });

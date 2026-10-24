@@ -23,13 +23,16 @@ import { dataSecurityState, recoveryPath } from './security/data-protection.ts';
 import { withProtectionLock, withDraftWriterLock } from './security/configuration-lock.ts';
 import { protectDataDirectory } from './security/data-directory.ts';
 import { isEncryptedHomeTransfer, sealHomeTransfer, withUnlockedHomeTransfer } from './security/home-transfer.ts';
+import { PluginPackages } from '../../../packages/plugins/src/acquisition.ts';
+import { PluginSelections } from '../../../packages/plugins/src/state.ts';
+import { canonical } from '../../../packages/plugins/src/identity.ts';
 
 type Entry = { path: string; hash: string; bytes: number };
 export type HomeMigration = { version: 1; id: string; createdAt: string; sourceDirectory: string; sourceRepository?: string;
   files: Entry[]; schema: number; credentials: string[]; tasks: number; records: number; sourceCommit?: string;
   protection?: { version: 1; recoveryHash: string } };
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-const roots = ['assets', 'checkpoints', 'workspaces', 'self-changes', 'runtime-releases', 'engine-releases', 'development/checkout'];
+const roots = ['assets', 'checkpoints', 'workspaces', 'self-changes', 'runtime-releases', 'engine-releases', 'development/checkout','plugins','desktop-plugins','plugin-compositions'];
 const noSignal = new AbortController().signal;
 const run = promisify(execFile);
 async function present(path: string) { try { await lstat(path); return true; } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; return false; } }
@@ -39,12 +42,24 @@ function validPath(path: string) {
     path.split('/').every(part => part !== '' && part !== '.' && part !== '..' && !/[. ]$/.test(part) && !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part));
 }
 const protectedMetadata = ['data-protection.json', 'security/master-password.json'];
-function portable(path: string) { return path === 'ada.sqlite' || protectedMetadata.includes(path) || /^desktop\/input\.json(?:\.[^/]+)?$/.test(path) || roots.some(root => path.startsWith(`${root}/`)); }
+const portableSettings=['mcp.json','personal-source.json','desktop/theme.json'];
+function portable(path: string) { return portableSettings.includes(path) || path === 'ada.sqlite' || protectedMetadata.includes(path) || /^desktop\/input\.json(?:\.[^/]+)?$/.test(path) || roots.some(root => path.startsWith(`${root}/`)); }
 function omitted(path: string) {
   const sealed = /^(?:engine-releases|runtime-releases)\/[a-f0-9-]{36}\//i.test(path);
-  return path.split('/').some(part => part.endsWith('.dpapi') || part === 'node_modules' && !sealed) ||
+  return path.split('/').some(part => /\.dpapi(?:\.[^/]*)?$/.test(part) || part === 'node_modules' && !sealed) ||
+    /^(?:plugins|desktop-plugins)\/(?:\.staging-[^/]+|.*\.[a-f0-9-]{36}\.next)(?:\/|$)/i.test(path) ||
     /^engine-releases\/(?:desktop|manager)-/.test(path) ||
     /\.(?:tmp|staging|lock)$/.test(path);
+}
+async function installationPluginsOnly(data:string,namespace:'plugins'|'desktop-plugins',files:string[]){
+  if(files.some(path=>path!==`${namespace}/selection.json`&&!new RegExp(`^${namespace}/packages/[a-f0-9]{64}/`).test(path)))return false;
+  const store=new PluginPackages(data,{namespace}),installed=await store.list(true);
+  if(store.errors.length||installed.some(item=>item.receipt.origin.kind!=='bundled'||item.receipt.removedAt))return false;
+  const state=await new PluginSelections(data,'0'.repeat(64),namespace).read();
+  if(state.pending||state.previous||state.active.generation>1)return false;
+  const defaults=namespace==='plugins'?installed.filter(item=>item.manifest.enabledByDefault).map(item=>({package:item.reference,enabled:true,grants:item.manifest.grants,grantRevision:1})):[];
+  const sort=(items:typeof defaults)=>[...items].sort((a,b)=>a.package.id.localeCompare(b.package.id));
+  return canonical(sort(state.active.packages))===canonical(sort(defaults));
 }
 async function directory(path: string) { const stat = await lstat(path); if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Migration folders cannot be links.'); }
 async function inventory(root: string, folders: string[], filter = true): Promise<string[]> {
@@ -160,7 +175,7 @@ async function exportHome(data: string, destination: string, key?: Buffer, recov
         const input = JSON.parse((await readStoredFile(join(data, 'desktop/input.json'), 16 * 1024 * 1024)).toString()) as { outbox?: unknown[]; toolkit?: unknown[]; controls?: unknown[] };
         if (!Array.isArray(input.outbox) || [input.outbox, input.toolkit, input.controls].some(values => values?.length)) throw new Error('Finish sending queued messages and actions before exporting this home. Your saved input was preserved.');
       }
-      files.push(...await copy(data, await inventory(data, [...drafts, ...(key ? protectedMetadata : [])]), staging));
+      files.push(...await copy(data, await inventory(data, [...drafts, ...portableSettings, ...(key ? protectedMetadata : [])]), staging));
       files.push({ path: 'ada.sqlite', ...await fileIdentity(join(staging, 'ada.sqlite'), noSignal) });
       const repository = await sourceRepository(data);
       let sourceCommit: string | undefined;
@@ -175,6 +190,10 @@ async function exportHome(data: string, destination: string, key?: Buffer, recov
       const credentials: string[] = [];
       for (const name of ['openrouter', 'zen', 'serper']) if (await present(join(data, `${name}.key.dpapi`))) credentials.push(name);
       if (await present(join(data, 'discord.credentials.dpapi'))) credentials.push('discord');
+      for(const entry of files.filter(file=>/^(?:plugins|desktop-plugins)\/credentials\/[a-f0-9]{64}\/[A-Za-z][A-Za-z0-9_-]*\.json$/.test(file.path))){
+        const record=JSON.parse(await readFile(join(staging,entry.path),'utf8'));
+        if(record.encrypted){delete record.encrypted;record.disconnected=true;record.migrated=true;record.revision=(Number.isSafeInteger(record.revision)?record.revision:0)+1;record.reconnectRequired=true;await writeFile(join(staging,entry.path),JSON.stringify(record));Object.assign(entry,await fileIdentity(join(staging,entry.path),noSignal));credentials.push((entry.path.startsWith('desktop-plugins/')?'desktop-plugin:':'plugin:')+entry.path.split('/')[2]+'/'+entry.path.split('/')[3]!.slice(0,-5));}
+      }
       const manifest: HomeMigration = { version: 1, id, createdAt: new Date().toISOString(), sourceDirectory: data,
         ...(repository ? { sourceRepository: repository } : {}), ...(sourceCommit ? { sourceCommit } : {}), files: files.sort((a, b) => a.path.localeCompare(b.path)), schema, credentials, ...summary,
         ...(key ? { protection: { version: 1 as const, recoveryHash: createHash('sha256').update(recovery!).digest('hex') } } : {}) };
@@ -206,7 +225,7 @@ async function verifyHome(bundle: string, key?: Buffer, recoveryHash?: string): 
   if (value.version !== 1 || !uuid.test(value.id) || typeof value.sourceDirectory !== 'string' || !isAbsolute(value.sourceDirectory) || !supportsHomeStorageSchema(value.schema) || !Array.isArray(value.files) || value.files.length > 250_000 ||
       !Number.isSafeInteger(value.tasks) || value.tasks < 0 || !Number.isSafeInteger(value.records) || value.records < 0 ||
       (value.sourceCommit !== undefined && (typeof value.sourceCommit !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value.sourceCommit))) ||
-      !Array.isArray(value.credentials) || value.credentials.some(name => !['openrouter', 'zen', 'serper', 'discord'].includes(name)) || !Number.isFinite(Date.parse(value.createdAt))) throw new Error('Invalid Ada home transfer.');
+      !Array.isArray(value.credentials) || value.credentials.some(name => !['openrouter', 'zen', 'serper', 'discord'].includes(name)&&!/^(?:plugin|desktop-plugin):[a-f0-9]{64}\/[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(name)) || !Number.isFinite(Date.parse(value.createdAt))) throw new Error('Invalid Ada home transfer.');
   if (value.sourceRepository !== undefined && (typeof value.sourceRepository !== 'string' || !isAbsolute(value.sourceRepository))) throw new Error('Invalid source checkout reference.');
   if (value.files.some(file => !file || !validPath(file.path) || !portable(file.path) || omitted(file.path) || !/^[a-f0-9]{64}$/.test(file.hash) || !Number.isSafeInteger(file.bytes) || file.bytes < 0)) throw new Error('Invalid transfer file.');
   const names = value.files.map(file => file.path.toLowerCase());
@@ -223,7 +242,7 @@ async function verifyHome(bundle: string, key?: Buffer, recoveryHash?: string): 
     const recovery = await readFile(join(bundle, 'security/master-password.json'));
     const marker = JSON.parse(await readFile(join(bundle, 'data-protection.json'), 'utf8')) as { version?: number; phase?: string; recoveryHash?: string };
     if (createHash('sha256').update(recovery).digest('hex') !== value.protection.recoveryHash || marker.version !== 1 || marker.phase !== 'encrypted' || marker.recoveryHash !== value.protection.recoveryHash) throw new Error('The encrypted home recovery metadata changed.');
-    for (const entry of value.files.filter(file => file.path.startsWith('desktop/input.json'))) {
+    for (const entry of value.files.filter(file => file.path.startsWith('desktop/input.json') || /^(?:plugins|desktop-plugins)\/(?:state|owner-actions)\//.test(file.path))) {
       const input = await openStoredFile(join(bundle, entry.path), false, key);
       try {
         const bytes = Buffer.alloc(64 * 1024); let position = 0;
@@ -255,7 +274,7 @@ async function verifyHome(bundle: string, key?: Buffer, recoveryHash?: string): 
 
 function relocated(value: unknown, mappings: { from: string; to: string }[], field?: string): unknown {
   if (typeof value === 'string') {
-    if (field && ['workspace', 'repository', 'node', 'server', 'desktop', 'path', 'cwd'].includes(field)) for (const map of mappings) if (isAbsolute(value) && (resolve(value).toLowerCase() === resolve(map.from).toLowerCase() || contained(map.from, value))) return resolve(map.to, relative(map.from, value));
+    if (field && ['workspace', 'repository', 'node', 'server', 'desktop', 'path', 'cwd','candidate','baseline','packagePath'].includes(field)) for (const map of mappings) if (isAbsolute(value) && (resolve(value).toLowerCase() === resolve(map.from).toLowerCase() || contained(map.from, value))) return resolve(map.to, relative(map.from, value));
     return value;
   }
   if (Array.isArray(value)) return value.map(item => relocated(item, mappings, field));
@@ -279,7 +298,7 @@ async function relocate(staging: string, data: string, manifest: HomeMigration, 
     })();
     db.pragma('wal_checkpoint(TRUNCATE)');
   } finally { db.close(); }
-  const metadata = (await inventory(staging, ['self-changes', 'engine-releases'])).filter(path => path.endsWith('/proposal.json') || path.endsWith('/criteria.json') || path === 'engine-releases/installed.json' || path === 'engine-releases/installed.json.recovery');
+  const metadata = (await inventory(staging, ['self-changes', 'engine-releases','plugin-compositions','plugins/selection.json','desktop-plugins/selection.json',...portableSettings])).filter(path => path.endsWith('/proposal.json') || path.endsWith('/criteria.json') || path === 'engine-releases/installed.json' || path === 'engine-releases/installed.json.recovery'||/^(?:plugins|desktop-plugins)\/selection.json$/.test(path)||portableSettings.includes(path)||path.startsWith('plugin-compositions/')&&path.endsWith('.json'));
   for (const path of metadata) {
     const original = JSON.parse(await readFile(join(staging, path), 'utf8')) as unknown, next = relocated(original, mappings);
     if (path.endsWith('.recovery')) {
@@ -293,7 +312,7 @@ async function relocate(staging: string, data: string, manifest: HomeMigration, 
     await writeFile(join(staging, 'engine-releases/installed.json.recovery'), JSON.stringify({ value: installed, hash: createHash('sha256').update(JSON.stringify(installed)).digest('hex') }));
   }
   // Worktree links are Git metadata, not owner evidence. Keep commits and branches, repair locations.
-  for (const path of await inventory(staging, ['development/checkout/.git/worktrees', 'workspaces'])) if (path.endsWith('/.git') || /\/\.git\/worktrees\/[^/]+\/gitdir$/.test(`/${path}`)) {
+  for (const path of await inventory(staging, ['development/checkout/.git/worktrees', 'workspaces','self-changes','plugin-compositions'])) if (path.endsWith('/.git') || /\/\.git\/worktrees\/[^/]+\/gitdir$/.test(`/${path}`)) {
     const text = await readFile(join(staging, path), 'utf8'); let next = text;
     for (const mapping of mappings) { next = next.replaceAll(mapping.from.replaceAll('\\', '/'), mapping.to.replaceAll('\\', '/')).replaceAll(mapping.from, mapping.to); }
     if (next !== text) {
@@ -337,7 +356,7 @@ async function importHome(data: string, bundle: string, key?: Buffer, originalBu
     // Do not merge candidate/release directories into an unrelated installation.
     for (const root of roots) if (!receipt && await present(join(data, root))) {
       const files = await inventory(data, [root], false);
-      const localInstallationOnly = root === 'engine-releases' && files.every(path => /^engine-releases\/(?:installed\.json(?:\.recovery)?|(?:desktop|manager)-(?:status|failed)\.json)$/.test(path));
+      const localInstallationOnly = root === 'engine-releases' && files.every(path => /^engine-releases\/(?:installed\.json(?:\.recovery)?|(?:desktop|manager)-(?:status|failed)\.json)$/.test(path)) || (root==='plugins'||root==='desktop-plugins')&&await installationPluginsOnly(data,root,files);
       if (files.length && !localInstallationOnly) throw new Error('This server already has retained files or source history. Import into a new installation.');
     }
     await mkdir(staging);
@@ -353,7 +372,7 @@ async function importHome(data: string, bundle: string, key?: Buffer, originalBu
       if (await present(join(staging, 'source-checkout.json'))) await rename(join(staging, 'source-checkout.json'), join(data, 'source-checkout.json'));
       for (const suffix of ['', '-wal', '-shm']) await rm(join(data, `ada.sqlite${suffix}`), { force: true });
       await rename(join(staging, 'ada.sqlite'), join(data, 'ada.sqlite'));
-      for (const path of manifest.files.map(file => file.path).filter(path => path.startsWith('desktop/input.json') || protectedMetadata.includes(path))) {
+      for (const path of manifest.files.map(file => file.path).filter(path => path.startsWith('desktop/input.json') || protectedMetadata.includes(path)||portableSettings.includes(path))) {
         await mkdir(dirname(join(data, path)), { recursive: true }); await rename(join(staging, path), join(data, path));
       }
       if (key) { await rename(join(staging, `${dataKeyName}.dpapi`), join(data, `${dataKeyName}.dpapi`)); forgetDataKey(data); }

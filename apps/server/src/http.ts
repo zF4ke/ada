@@ -31,8 +31,11 @@ import { pipeline } from 'node:stream/promises';
 import type { DevicesCommand } from '../../../packages/protocol/src/devices.ts';
 import type { DevicesOptions } from './devices/service.ts';
 import { WebSearch } from './work/web-search.ts';
-import { googleCalendar } from './work/google-calendar.ts';
-import { discordConnection, DiscordError } from './work/discord.ts';
+import { pluginRoute, legacyPluginRoute } from './plugins/routes.ts';
+import type { PluginCompositionStartup } from './self-change/plugin-handoff.ts';
+import type { PluginServicesOptions } from './plugin-services.ts';
+import { pluginLimits } from '../../../packages/plugins/src/manifest.ts';
+import { assertInstallAvailable } from '../../desktop/src/setup/install-recovery.ts';
 import { presentTask } from './work/presentation.ts';
 import { LocalThreadIngestion } from './thread-history/ingestion.ts';
 import { threadHistoryRoute } from './thread-history/routes.ts';
@@ -50,8 +53,9 @@ async function readJson(request: import('node:http').IncomingMessage, limit = 40
   return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
 }
 
-export async function startServer(dataDirectory: string, options: { suspended?: boolean; probe?: boolean; devices?: boolean | DevicesOptions; onShutdown?: () => unknown } = {}) {
+export async function startServer(dataDirectory: string, options: { suspended?: boolean; probe?: boolean; devices?: boolean | DevicesOptions; onShutdown?: () => unknown; pluginHandoff?: PluginCompositionStartup; pluginOptions?: Pick<PluginServicesOptions, 'runtimeRoot' | 'fetcher' | 'peerFactory'> } = {}) {
   await mkdir(dataDirectory, { recursive: true });
+  if (!options.probe) await assertInstallAvailable(dataDirectory);
   const persistence = new Persistence(join(dataDirectory, 'ada.sqlite'));
   const runtime = await persistence.ready.catch(async error => { await persistence.close(); throw error; });
   await finishKnowledgeErasure(persistence, dataDirectory).catch(async error => { await persistence.close(); throw error; });
@@ -63,11 +67,24 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
   const changes = new EventEmitter();
   changes.setMaxListeners(0);
   const sharedScreen = new SharedScreen();
-  let services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit'), options.suspended, sharedScreen, options.probe).catch(async error => { await persistence.close(); throw error; });
+  const pluginOptions = { ...options.pluginOptions, instanceId, pluginHandoff: options.pluginHandoff };
+  let services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit'), options.suspended, sharedScreen, options.probe, pluginOptions).catch(async error => { await persistence.close(); throw error; });
   changes.on('commit', () => services.indexing.kick());
   const threadHistory = new LocalThreadIngestion(persistence, undefined, () => changes.emit('commit'));
   let maintenance: Promise<unknown> | undefined, closing = false, runtimeFailed = false, activeWrites = 0;
   let switchingRuntime = false;
+  let pluginPreparation: Promise<void> | undefined, preparedServices: typeof services | undefined, resuming: Promise<void> | undefined;
+  const preparePlugins = () => {
+    if (preparedServices === services) return Promise.resolve();
+    if (pluginPreparation) return pluginPreparation;
+    if (closing) return Promise.reject(new Error('The server is closing.'));
+    const current = services;
+    const operation = current.plugins.preparePluginResume().then(() => { preparedServices = current; }).finally(() => { if (pluginPreparation === operation) pluginPreparation = undefined; });
+    pluginPreparation = operation;
+    // The host owns this promise even when an older caller does not await it.
+    void operation.catch(() => undefined); return operation;
+  };
+  const settleResume = async () => { await resuming?.catch(() => undefined); await pluginPreparation?.catch(() => undefined); };
   let devices: Devices | undefined, devicesReady: Promise<void> | undefined;
   if (options.suspended) maintenance = Promise.resolve();
   const erase = async (id: string, roots: string[], fingerprint: string, keepTransfer?: string) => {
@@ -77,6 +94,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
     if (!receipt && reviewed.fingerprint !== fingerprint) throw new CommandError('conflict', 'Deletion scope changed. Review it again.');
     await devices?.interruptTransfers(keepTransfer);
     while (activeWrites) await delay(10);
+    await settleResume(); preparedServices = undefined; resuming = undefined;
     await services.close().catch(error => { runtimeFailed = true; throw error; });
     try {
       await checkpoints.whenIdle();
@@ -94,7 +112,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       return { id, complete: retained?.state === 'complete', error: retained?.error ?? undefined, affectedCheckpoints };
     } finally {
       if (!closing) {
-        try { services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit'), false, sharedScreen); }
+        try { services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit'), false, sharedScreen, options.probe, pluginOptions); }
         catch (error) { runtimeFailed = true; throw error; }
       }
     }
@@ -102,6 +120,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
   const streams = new Set<ServerResponse>();
   const restore = async (id: string, checkpointId: string) => {
     while (activeWrites) await delay(10);
+    await settleResume(); preparedServices = undefined; resuming = undefined;
     await services.close().catch(error => { runtimeFailed = true; throw error; });
     try {
       await checkpoints.whenIdle();
@@ -109,7 +128,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       changes.emit('commit'); return result;
     } finally {
       if (!closing) {
-        try { services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit'), false, sharedScreen); }
+        try { services = await startRuntime(persistence, dataDirectory, checkpoints, () => changes.emit('commit'), false, sharedScreen, options.probe, pluginOptions); }
         catch (error) { runtimeFailed = true; throw error; }
       }
     }
@@ -143,6 +162,14 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       if (mediaResult) { answer(response, mediaResult.status, mediaResult.body); return; }
       const historyResult = await threadHistoryRoute(threadHistory, request.method, url, read);
       if (historyResult) { answer(response, historyResult.status, historyResult.body); return; }
+      if (url.pathname === '/v1/plugins' || url.pathname.startsWith('/v1/plugins/')) {
+        if (mutating && request.headers['x-ada-plugin-host'] !== instanceId) throw new ModelError('stale_plugin_host', 'The connected Ada server changed. Refresh the plugin library before changing it.');
+        const controller = new AbortController(); response.once('close', () => controller.abort());
+        const result = await pluginRoute(services.plugins, request.method, url.pathname,
+          () => readJson(request, url.pathname === '/v1/plugins/command' ? Math.ceil(pluginLimits.archiveBytes * 4 / 3) + 2_000_000 : 64000),
+          { commandId: randomUUID(), owner: true, signal: controller.signal, authorize: async () => !closing && !maintenance && !runtimeFailed });
+        if (result) { answer(response, result.status, result.body); return; }
+      }
       if (request.method === 'GET' && url.pathname === '/v1/health') {
         const components = services.health();
         answer(response, 200, { version: 1, instanceId, runtime, maintenance: Boolean(maintenance), runtimeFailed: runtimeFailed || components.failed,
@@ -335,28 +362,6 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         await services.work.refresh(); changes.emit('commit');
       } else if (request.method === 'GET' && url.pathname === '/v1/models/search') {
         answer(response, 200, await webSearch.state());
-      } else if (request.method === 'GET' && url.pathname === '/v1/models/calendar') {
-        answer(response, 200, await googleCalendar(dataDirectory).state());
-      } else if (request.method === 'GET' && url.pathname === '/v1/models/discord') {
-        answer(response, 200, await discordConnection(dataDirectory).state());
-      } else if (request.method === 'POST' && url.pathname === '/v1/models/discord') {
-        const input = await read() as { action?: string; token?: unknown };
-        if (!input || typeof input !== 'object' || Object.keys(input).some(key => !['action', 'token'].includes(key))) throw new ModelError('invalid_request', 'Invalid Discord connection action.');
-        try {
-          const connection = discordConnection(dataDirectory);
-          if (input.action === 'connect') answer(response, 200, await connection.connect(input.token));
-          else if (input.action === 'disconnect' && input.token === undefined) answer(response, 200, await connection.disconnect());
-          else throw new ModelError('invalid_request', 'Choose a Discord connection action.');
-        } catch (error) { if (error instanceof DiscordError) throw new ModelError('discord_unavailable', error.message); throw error; }
-        finally { input.token = undefined; }
-      } else if (request.method === 'POST' && url.pathname === '/v1/models/calendar') {
-        const input = await read() as { action?: string; clientId?: unknown; clientSecret?: unknown; access?: unknown };
-        const calendar = googleCalendar(dataDirectory);
-        if (input.action === 'configure') answer(response, 200, await calendar.configure(input.clientId, input.clientSecret));
-        else if (input.action === 'check') answer(response, 200, await calendar.check());
-        else if (input.action === 'authorize') answer(response, 200, await calendar.authorize(input.access));
-        else if (input.action === 'disconnect') answer(response, 200, await calendar.disconnect());
-        else answer(response, 400, { error: 'Unknown calendar action.' });
       } else if (request.method === 'POST' && url.pathname === '/v1/models/search') {
         answer(response, 200, await webSearch.connect(await read()));
       } else if (request.method === 'GET' && url.pathname === '/v1/models') {
@@ -515,7 +520,12 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         changes.on('commit', pump);
         response.on('close', () => { closed = true; clearInterval(heartbeat); changes.off('commit', pump); streams.delete(response); });
         void pump();
-      } else answer(response, 404, { error: 'not_found' });
+      } else {
+        const controller = new AbortController(); response.once('close', () => controller.abort());
+        const legacy = await legacyPluginRoute(services.plugins, request.method, url.pathname, read,
+          { commandId: randomUUID(), owner: true, signal: controller.signal, authorize: async () => !closing && !maintenance && !runtimeFailed });
+        if (legacy) answer(response, legacy.status, legacy.body); else answer(response, 404, { error: 'not_found' });
+      }
     } catch (error) {
       if (error instanceof ModelError) { answer(response, 400, { error: error.code, message: error.message }); return; }
       const code = error instanceof CommandError ? error.code : error instanceof Error ? error.message : '';
@@ -549,7 +559,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       };
       devices = new Devices(dataDirectory, persistence, merge, (request, response) => new Promise<void>((resolve, reject) => {
         const forwarded = forwardRequest({ host: '127.0.0.1', port: connection.port, method: request.method, path: request.url,
-          headers: { Authorization: `Bearer ${token}`, ...(request.headers['content-type'] ? { 'Content-Type': request.headers['content-type'] } : {}), ...(request.headers['content-length'] ? { 'Content-Length': request.headers['content-length'] } : {}) } }, upstream => {
+          headers: { Authorization: `Bearer ${token}`, ...(request.headers['content-type'] ? { 'Content-Type': request.headers['content-type'] } : {}), ...(request.headers['content-length'] ? { 'Content-Length': request.headers['content-length'] } : {}), ...(typeof request.headers['x-ada-plugin-host'] === 'string' ? { 'X-Ada-Plugin-Host': request.headers['x-ada-plugin-host'] } : {}) } }, upstream => {
           response.writeHead(upstream.statusCode ?? 503, { 'Content-Type': upstream.headers['content-type'] ?? 'application/json', 'Cache-Control': 'no-store' });
           void pipeline(upstream, response).then(resolve, reject);
         });
@@ -564,22 +574,33 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
     const api = {
     connection,
     runtime,
+    get plugins() { return services.plugins.plugins; },
+    get pluginManager() { return services.plugins.manager; },
+    verifyPluginCompositionStartup(startup: PluginCompositionStartup) { return services.plugins.verifyPluginCompositionStartup(startup); },
+    preparePluginResume() { return preparePlugins(); },
     switchReady(taskId: string, attemptId: string, request?: unknown, adapter?: string) { return persistence.work('runtimeSwitchReady', taskId, attemptId, request, adapter); },
     async prepareRuntimeSwitch() {
+      await resuming;
       if (maintenance || closing || runtimeFailed) throw new Error('Runtime maintenance is already in progress.');
       switchingRuntime = true;
       const drain = async () => {
         while (activeWrites) await delay(10);
-        await services.suspend(); await checkpoints.whenIdle();
+        await services.suspend(); preparedServices = undefined; resuming = undefined; await checkpoints.whenIdle();
         return checkpoints.create();
       };
       maintenance = drain();
       return await maintenance as Awaited<ReturnType<Checkpoints['create']>>;
     },
-    async cancelRuntimeSwitch() { if (switchingRuntime) await services.close(); },
-    resumeRuntime() { switchingRuntime = false; maintenance = undefined; services.resume(); void checkpoints.retain().catch(() => { /* Retention retries on the next checkpoint or settled runtime. */ }); },
+    async cancelRuntimeSwitch() { if (switchingRuntime) { await settleResume(); await services.close(); preparedServices = undefined; resuming = undefined; } },
+    resumeRuntime() {
+      if (closing) return Promise.reject(new Error('The server is closing.'));
+      if (resuming) return resuming;
+      const operation = (async () => { await preparePlugins(); if (closing) return; switchingRuntime = false; maintenance = undefined; services.resume(); void checkpoints.retain().catch(() => { /* Retention retries on the next checkpoint or settled runtime. */ }); })();
+      resuming = operation; void operation.catch(() => undefined); return operation;
+    },
     async close() {
       closing = true;
+      await settleResume();
       await devicesReady?.catch(() => undefined);
       await devices?.close();
       sharedScreen.close();

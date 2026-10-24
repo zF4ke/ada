@@ -23,6 +23,7 @@ const activities: Record<string, string> = {
 };
 
 /** Labels depend only on admitted adapter identity, never command arguments or credentials. */
-export function progressLabel(adapter: string, active = false) {
+export function progressLabel(adapter: string, active = false, admittedLabel?: string | null) {
+  if (admittedLabel) return admittedLabel;
   return active ? activities[adapter] ?? `Using ${adapter.replaceAll('_', ' ')}` : milestones[adapter];
 }

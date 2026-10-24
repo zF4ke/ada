@@ -2,12 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, copyFile, stat, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { installAda } from '../apps/desktop/src/setup/install.ts';
+import { dirname, join } from 'node:path';
+import { installAda as installCandidate } from '../apps/desktop/src/setup/install.ts';
 import { readInstallation } from '../apps/desktop/src/installation.ts';
 import { ensureServer } from '../apps/desktop/src/connection.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { RuntimeReleases } from '../apps/server/src/self-change/releases.ts';
+
+// These component fixtures contain text executables. Startup qualification has separate process fixtures.
+const installAda: typeof installCandidate = (source, data, report, updates, choice) => installCandidate(source, data, report, updates, choice,
+  { worker: false, runningDesktop: async () => false, stop: async () => {}, verify: async () => {}, restart: async () => {} });
 
 test('component installation preserves unselected code and client-only installs cannot start a local server', async () => {
   const root = await mkdtemp(join(tmpdir(), 'Ada component test ')), source = join(root, 'source'), data = join(root, 'owner');
@@ -56,12 +60,17 @@ test('server-only updates retain the adopted client bytes and its Electron execu
     await writeFile(join(source, 'resources/app/main.cjs'), 'launcher one');
     await writeFile(join(source, 'resources/app/desktop-entry.cjs'), 'client one');
     await writeFile(join(source, 'resources/app/desktop.json'), JSON.stringify({ electron: '44.4.5' }));
+    await mkdir(join(source, 'resources/plugin-host'), { recursive: true });
+    await writeFile(join(source, 'resources/plugin-host/obsolete.txt'), 'previous helper file');
     await installAda(source, data, () => {});
     const id = randomUUID(), folder = join(data, 'runtime-releases', id);
     await mkdir(join(folder, 'desktop'), { recursive: true });
-    const payloads = { 'runtime-entry.cjs': 'server self update', 'desktop/desktop-entry.cjs': 'client self update', 'desktop/main.cjs': 'old sealed launcher' };
+    const payloads = { 'runtime-entry.cjs': 'server self update', 'desktop/desktop-entry.cjs': 'client self update', 'desktop/main.cjs': 'old sealed launcher',
+      'desktop/desktop.json': JSON.stringify({ electron: '44.4.5', build: { sourceHash: 'a'.repeat(64) } }),
+      'plugin-host/builtin-inventory.json': JSON.stringify({ format: 1, releaseDigest: 'a'.repeat(64), packages: [] }), 'plugin-host/worker-marker.txt': 'exact adopted client helper' };
     const files = [];
     for (const [path, text] of Object.entries(payloads)) {
+      await mkdir(dirname(join(folder, path)), { recursive: true });
       await writeFile(join(folder, path), text);
       files.push({ path, bytes: Buffer.byteLength(text), hash: createHash('sha256').update(text).digest('hex') });
     }
@@ -80,6 +89,8 @@ test('server-only updates retain the adopted client bytes and its Electron execu
     assert.equal(await readFile(join(data, 'app/Uninstall.exe'), 'utf8'), 'uninstaller two');
     assert.equal(await readFile(join(data, 'app/resources/app/desktop-entry.cjs'), 'utf8'), 'client self update');
     assert.equal(await readFile(join(data, 'app/resources/app/main.cjs'), 'utf8'), 'launcher two');
+    assert.equal(await readFile(join(data, 'app/resources/plugin-host/worker-marker.txt'), 'utf8'), 'exact adopted client helper');
+    await assert.rejects(stat(join(data, 'app/resources/plugin-host/obsolete.txt')), { code: 'ENOENT' });
     // An explicitly installed client takes precedence over the old shared release.
     await releases.select(reference, null, randomUUID());
     await mkdir(join(data, 'desktop'), { recursive: true });

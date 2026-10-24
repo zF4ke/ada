@@ -9,31 +9,32 @@ import assert from 'node:assert/strict';
 import { productPreviewFixture } from './product-preview-fixture.mjs';
 import { requireDesktopEntry } from './desktop-preflight.mjs';
 import { backgroundDesktop } from './background-desktop.mjs';
+import { pluginPreviewFixture } from './plugin-preview-fixture.mjs';
 
 // Run through native-background-check.mjs. The desktop uses only this disposable HTTP fixture.
 await requireDesktopEntry();
 const directory = await mkdtemp(join(tmpdir(), 'Ada Discord UI ')), fixture = productPreviewFixture();
-const instanceId = randomUUID(), bearer = randomBytes(32).toString('hex'), requests = [], pendingConnect = [];
+const instanceId = randomUUID(), bearer = randomBytes(32).toString('hex'), pendingConnect = [];
 const account = { id: '123456789012345678', username: 'fixture-user', displayName: '<img src=x onerror="window.discordUiInjected=true">', bot: false };
-let state = { connected: false, access: 'read-only' };
+const plugins = await pluginPreviewFixture({ instanceId, action: async (command, states) => {
+  const id = command.binding.package.id;
+  if (id !== 'ada.discord' || command.action === 'state') return states[id];
+  if (command.action === 'connect') return new Promise((resolve, reject) => pendingConnect.push(success => {
+    if (!success) { reject(new Error('The fixture rejected this credential.')); return; }
+    states[id] = { connected: true, access: 'read-only', account }; resolve(states[id]);
+  }));
+  if (command.action === 'disconnect') return states[id] = { connected: false, access: 'read-only' };
+  throw new Error('Unexpected fixture action.');
+} });
+const requests = plugins.requests;
 const answer = (res, value) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); };
-const server = createServer((req, res) => {
+const server = createServer((req, res) => { void (async () => {
   if (req.headers.authorization !== `Bearer ${bearer}`) { res.writeHead(401).end(); return; }
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/v1/health') answer(res, { version: 1, instanceId });
-  else if (url.pathname === '/v1/models/discord') {
-    if (req.method === 'GET') { requests.push({ method: 'GET' }); answer(res, state); return; }
-    let body = ''; req.on('data', bytes => { body += bytes; }); req.on('end', () => {
-      const input = JSON.parse(body || '{}'); requests.push({ method: req.method, ...input });
-      if (input.action === 'connect') pendingConnect.push(success => {
-        if (!success) { res.statusCode = 401; answer(res, { message: 'The fixture rejected this credential.' }); return; }
-        state = { connected: true, access: 'read-only', account }; answer(res, state);
-      });
-      else if (input.action === 'disconnect') { state = { connected: false, access: 'read-only' }; answer(res, state); }
-      else { res.statusCode = 400; answer(res, { message: 'Unexpected fixture action.' }); }
-    });
-  } else fixture.handle(req, res, url);
-});
+  else if (url.pathname === '/v1/models/search') answer(res, { configured: false });
+  else if (!await plugins.handle(req, res, url)) fixture.handle(req, res, url);
+})().catch(error => { if (!res.headersSent) res.writeHead(500); res.end(JSON.stringify({ message: error.message })); }); });
 await new Promise(done => server.listen(0, '127.0.0.1', done));
 await writeFile(join(directory, 'connection.json'), JSON.stringify({ version: 1, instanceId, token: bearer, port: server.address().port, pid: process.pid }));
 await mkdir(join(directory, 'desktop'));
@@ -56,7 +57,7 @@ try {
   const section = page.getByRole('region', { name: 'Discord connection', exact: true });
   await section.getByRole('button', { name: 'Connect Discord', exact: true }).waitFor();
   await until(async () => !await section.getByRole('button', { name: 'Connect Discord', exact: true }).isDisabled());
-  assert.ok(requests.length > 0); assert.ok(requests.every(value => value.method === 'GET'), 'Opening Connections only reads local connection state.');
+  assert.ok(requests.some(value => value.kind === 'library')); assert.ok(requests.every(value => value.kind !== 'action' || value.action === 'state'), 'Opening Connections reads package-owned connection state through generic actions.');
   assert.match(await section.innerText(), /Read-only access to DMs, guilds, channels and friends/);
   assert.match(await section.innerText(), /put your account at risk/);
   const providerType = await page.locator('.provider-key-entry input').first().evaluate(element => { const style = getComputedStyle(element); return { family: style.fontFamily, size: style.fontSize, weight: style.fontWeight, lineHeight: style.lineHeight }; });
@@ -83,8 +84,11 @@ try {
   await field.fill('fake-ui-token-accepted'); await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
   await until(() => pendingConnect.length === 1); assert.equal(await field.inputValue(), ''); pendingConnect.shift()(true);
   await dialog.waitFor({ state: 'detached' }); await section.getByText(`Connected as ${account.displayName}.`, { exact: true }).waitFor();
-  assert.equal(await section.locator('img, script').count(), 0); assert.equal(await page.evaluate(() => window.discordUiInjected), undefined);
-  const localState = await page.evaluate(() => window.ada.discord()); assert.equal('token' in localState, false); assert.equal(JSON.stringify(localState).includes('fake-ui-token'), false);
+  assert.equal(await section.getByText(`Connected as ${account.displayName}.`, { exact: true }).locator('img, script').count(), 0); assert.equal(await page.evaluate(() => window.discordUiInjected), undefined);
+  const localState = await page.evaluate(async () => {
+    const library = await window.ada.plugins('server'), selected = library.state.active.packages.find(item => item.package.id === 'ada.discord');
+    return window.ada.pluginCommand({ kind: 'action', commandId: crypto.randomUUID(), binding: { package: selected.package, generation: library.state.active.generation, grantRevision: selected.grantRevision, releaseDigest: library.state.active.releaseDigest }, action: 'state', arguments: {} }, 'server', library.host.id);
+  }); assert.equal(localState.outcome, 'succeeded'); assert.equal('token' in localState.value, false); assert.equal(JSON.stringify(localState).includes('fake-ui-token'), false);
   await mkdir('artifacts/discord-ui', { recursive: true });
   const typography = [];
   for (const width of [460, 760]) {
@@ -106,10 +110,11 @@ try {
   await section.getByRole('button', { name: 'Disconnect', exact: true }).click();
   await until(async () => await section.locator('.connection-status').innerText() === 'Not connected');
   assert.equal(await section.getByText(/^Connected as /).count(), 0);
-  assert.deepEqual(requests.filter(value => value.method !== 'GET').map(value => value.action), ['connect', 'connect', 'disconnect']);
-  assert.deepEqual(requests.filter(value => value.action === 'connect').map(value => value.token), ['fake-ui-token-rejected', 'fake-ui-token-accepted']);
+  const changes = requests.filter(value => value.kind === 'action' && value.binding.package.id === 'ada.discord' && value.action !== 'state');
+  assert.deepEqual(changes.map(value => value.action), ['connect', 'connect', 'disconnect']);
+  assert.deepEqual(changes.filter(value => value.action === 'connect').map(value => value.arguments.token), ['fake-ui-token-rejected', 'fake-ui-token-accepted']);
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ productionComponent: true, preloadIpc: true, localInitialStateOnly: true, fakeCredentialsOnly: true, passwordField: true, submissionCleared: true, cancelEscapeCleared: true, rendererTeardownReopenCleared: true, accountEscaped: true, connectDisconnect: true, accessibility: true, typography, widths: [460, 760] }));
+  console.log(JSON.stringify({ productionComponent: true, genericPluginActions: true, preloadIpc: true, localInitialStateOnly: true, fakeCredentialsOnly: true, passwordField: true, submissionCleared: true, cancelEscapeCleared: true, rendererTeardownReopenCleared: true, accountEscaped: true, connectDisconnect: true, accessibility: true, typography, widths: [460, 760] }));
 } finally {
   for (const pending of pendingConnect) pending(false);
   await desktop?.close(); for (const client of fixture.clients) client.end(); server.closeAllConnections(); await new Promise(done => server.close(done));

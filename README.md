@@ -40,7 +40,8 @@ Setup needs no administrator rights and preserves retained data during updates. 
 - **Work with images and audio.** Configure a media API account for image creation, editing, transcription and generated speech.
 - **Choose your models.** Use supported subscriptions, API routes or a model you loaded locally.
 - **Make it fit.** Configure keyboard shortcuts, choose whether Ada opens expanded, and adjust sound, notifications and auto-hide.
-- **Improve Ada.** Evaluate source changes and verify the adopted runtime.
+- **Extend Ada.** Install and toggle plugins for tools, account connections, views and themes. Inspect their source and access in the plugin library. [Plugins and safe updates](docs/guide/plugins.md).
+- **Improve Ada.** Keep evaluated source changes as retained patch packages, including changes beyond the plugin APIs, and verify the adopted runtime.
 
 Skills and specialized tools load when needed. Long tasks retain recoverable context instead of appending everything to every call.
 
@@ -52,7 +53,7 @@ Skills and specialized tools load when needed. Long tasks retain recoverable con
 
 ## Protect your data
 
-Open **Settings > General > Data protection** and set a master password to encrypt retained memory, task history, managed attachments, drafts and covered local recovery copies. Windows protects the local key and unlocks it automatically for everyday use. The master password provides recovery if Windows can no longer unlock that key.
+Open **Settings > Memory > Data protection** and set a master password to encrypt retained memory, task history, managed attachments, drafts, plugin state and covered local recovery copies. Windows protects the local key and unlocks it automatically for everyday use. The master password provides recovery if Windows can no longer unlock that key.
 
 Encryption is optional and starts when you enable it. Workspaces, development source and generated tool files are outside its scope. Unrestricted programs running as your Windows account can access unlocked data. [Setup, scope and recovery](docs/guide/data-protection.md).
 
@@ -66,7 +67,7 @@ Encrypted sync keeps a separate local key on each server. Update both PCs before
 
 ## Build or contribute
 
-Keep your customizations in local Git, link a fork URL, or use your GitHub CLI sign-in through **Source and updates** in Setup and **Settings > General > Manage source and updates**. Setup detects existing source and opens update conflicts in a separate review window. Ada can prepare a tested merge there even without an installed server. You can also choose the installer's version while retaining the previous release and source. [Personal source and updates](docs/guide/personal-source.md).
+Keep customizations as plugins and retained source patches. Setup can prepare and test a compatible update without a model call, then open its checked installer for review. Conflicting changes can use a separate **Repair with Ada** workspace. Local Git, a fork URL and GitHub CLI remain available through **Source and updates**. [Plugins](docs/guide/plugins.md) | [Personal source and updates](docs/guide/personal-source.md).
 
 Start with [Development](docs/guide/development.md), [AGENTS.md](AGENTS.md) and the [versioning rules](docs/versioning.md). Use [Issues](https://github.com/zF4ke/ada/issues) for defects and work specifications.
 

@@ -2,9 +2,10 @@ import { createServer, type Server } from 'node:http';
 import { randomBytes, createHash } from 'node:crypto';
 import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { protect } from '../models/credentials.ts';
-import type { CalendarState } from '../../../../packages/protocol/src/google-calendar.ts';
-import { googleWritePlan, googleWriteMatches, type GoogleWriteKind } from './google-write.ts';
+import { protect } from '../../../models/credentials.ts';
+import type { CalendarState } from '../../../../../../packages/protocol/src/google-calendar.ts';
+import { googleWritePlan, googleWriteMatches, type GoogleWriteKind } from './write.ts';
+import type { CredentialStorage } from '../support.ts';
 
 export const calendarScopes = ['https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/calendar.events.readonly'];
 export const tasksReadScope = 'https://www.googleapis.com/auth/tasks.readonly';
@@ -16,7 +17,7 @@ const allowedScopes = [...googleReadScopes, ...googleWriteScopes];
 export type GoogleRead = 'calendars' | 'events' | 'task-lists' | 'tasks';
 const timestamp = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
 type Saved = { clientId: string; clientSecret: string; access?: string; refresh?: string; expires?: number; scopes?: string[] };
-export type { CalendarState } from '../../../../packages/protocol/src/google-calendar.ts';
+export type { CalendarState } from '../../../../../../packages/protocol/src/google-calendar.ts';
 export class CalendarError extends Error {
   constructor(message: string, readonly code = 'calendar_unavailable', readonly retryable = false, readonly setupUrl?: string) { super(message); }
 }
@@ -38,12 +39,13 @@ export class GoogleCalendar {
   private access: CalendarState['access'] = 'unverified';
   private checkedAt?: string;
   private setupUrl?: string;
+  private pendingAuthorization?: { body: URLSearchParams; generation: number; access: 'read-only' | 'read-write' };
   private tasks: NonNullable<CalendarState['tasks']> = { access: 'unverified' };
-  constructor(private directory: string, private fetcher: typeof fetch = fetch) {}
+  constructor(private directory: string, private fetcher: typeof fetch = fetch, private storage?: CredentialStorage, private deferredAuthorization = false) {}
   private async load() {
     if (this.loaded) return;
     if (!this.loading) this.loading = (async () => {
-      try { this.saved = JSON.parse((await protect('unprotect', await readFile(join(this.directory, 'google-calendar.dpapi')))).toString()); }
+      try { this.saved = this.storage ? (await this.storage.read() as Saved | undefined) ?? this.saved : JSON.parse((await protect('unprotect', await readFile(join(this.directory, 'google-calendar.dpapi')))).toString()); }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new CalendarError('Could not open protected Google Calendar credentials.'); }
       this.loaded = true;
     })().finally(() => { this.loading = undefined; });
@@ -52,6 +54,7 @@ export class GoogleCalendar {
   private async save(generation: number) {
     const value = JSON.stringify(this.saved);
     const work = this.writes.then(async () => {
+      if (this.storage) { if (generation === this.generation) await this.storage.write(JSON.parse(value)); return; }
       const encrypted = await protect('protect', Buffer.from(value));
       if (generation !== this.generation) return;
       const path = join(this.directory, 'google-calendar.dpapi');
@@ -66,7 +69,18 @@ export class GoogleCalendar {
       ...(this.saved.refresh ? { permissions: { calendar: this.saved.scopes?.includes(calendarWriteScope) ? 'read-write' as const : 'read-only' as const, tasks: this.saved.scopes?.includes(tasksWriteScope) ? 'read-write' as const : 'read-only' as const }, access: this.access, tasks: this.saved.scopes?.some(scope => [tasksReadScope, tasksWriteScope].includes(scope)) ? { ...this.tasks } : { access: 'permission-needed' as const }, ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}), ...(this.setupUrl ? { setupUrl: this.setupUrl } : {}) } : {}), ...(this.error ? { error: this.error } : {}) }; }
     catch { return { configured: false, connected: false, authorizing: false, error: 'Protected Google Calendar credentials are unavailable.' }; }
   }
-  private stop() { clearTimeout(this.timer); this.listener?.close(); this.listener = undefined; this.exchanging = false; }
+  private stop() { clearTimeout(this.timer); this.listener?.close(); this.listener = undefined; this.exchanging = false; this.pendingAuthorization = undefined; }
+  close() { this.stop(); ++this.generation; }
+  hasPendingAuthorization() { return Boolean(this.pendingAuthorization); }
+  async completeAuthorization() {
+    const pending = this.pendingAuthorization;
+    if (!pending) return this.state();
+    this.pendingAuthorization = undefined;
+    try { await this.exchange(pending.body, pending.generation, true, pending.access); }
+    catch { if (pending.generation === this.generation) this.error = 'Google authorization failed. Check the OAuth client and try again.'; }
+    finally { if (pending.generation === this.generation) this.exchanging = false; }
+    return this.state();
+  }
   private resetAccess() { this.access = 'unverified'; this.checkedAt = undefined; this.setupUrl = undefined; this.tasks = { access: 'unverified' }; }
   private apiUrl(service: 'calendar' | 'tasks') {
     const project = this.saved.clientId.match(/^(\d+)-/)?.[1];
@@ -81,7 +95,7 @@ export class GoogleCalendar {
     try { await this.load(); } catch { this.loaded = true; }
     this.stop(); const g = ++this.generation; const token = this.saved.refresh;
     this.saved = { clientId: '', clientSecret: '' }; this.error = undefined; this.resetAccess();
-    await this.writes; if (g === this.generation) await rm(join(this.directory, 'google-calendar.dpapi'), { force: true });
+    await this.writes; if (g === this.generation) { if (this.storage) await this.storage.disconnect(); else await rm(join(this.directory, 'google-calendar.dpapi'), { force: true }); }
     let revoked = true;
     if (token) { try { const response = await this.fetcher('https://oauth2.googleapis.com/revoke', { method: 'POST', body: new URLSearchParams({ token }), redirect: 'error', signal: AbortSignal.timeout(10000) }); revoked = response.ok; } catch { revoked = false; } }
     if (!revoked && g === this.generation) this.error = 'Disconnected locally. Google revocation failed. Remove Ada access in your Google Account permissions.';
@@ -101,6 +115,10 @@ export class GoogleCalendar {
       const code = url.searchParams.get('code');
       if (url.searchParams.has('error') || !code || url.searchParams.getAll('code').length !== 1 || code.length > 4096) { this.error = 'Google authorization was cancelled or denied.'; response.end('Google Calendar was not connected. Return to Ada.'); return; }
       this.exchanging = true;
+      if (this.deferredAuthorization) {
+        this.pendingAuthorization = { body: new URLSearchParams({ code, client_id: this.saved.clientId, client_secret: this.saved.clientSecret, redirect_uri: redirect, grant_type: 'authorization_code', code_verifier: verifier }), generation: g, access };
+        response.end('Google authorization received. Return to Ada to finish connecting.'); return;
+      }
       void this.exchange(new URLSearchParams({ code, client_id: this.saved.clientId, client_secret: this.saved.clientSecret, redirect_uri: redirect, grant_type: 'authorization_code', code_verifier: verifier }), g, true, access).then(() => { response.end(g === this.generation ? 'Google connected. Return to Ada to check granted access.' : 'Authorization cancelled.'); }).catch(() => { if (g === this.generation) this.error = 'Google authorization failed. Check the OAuth client and try again.'; response.end('Google was not connected. Return to Ada.'); }).finally(() => { if (g === this.generation) this.exchanging = false; });
     });
     await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });

@@ -1,4 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import { exposeThemeBridge } from './theme-preload.ts';
+exposeThemeBridge();
 contextBridge.exposeInMainWorld('adaArtifact', {
   read: () => ipcRenderer.invoke('ada:artifact-data'),
   openRelated: (path: string) => ipcRenderer.invoke('ada:artifact-open-related', path),

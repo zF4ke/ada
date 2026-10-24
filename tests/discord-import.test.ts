@@ -5,13 +5,13 @@ import { join, dirname, resolve, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { Persistence } from '../apps/server/src/persistence.ts';
-import { LocalTools } from '../apps/server/src/work/tools.ts';
+import { builtinPluginFixture } from './builtin-plugin-fixture.ts';
 import { KnowledgeAssets } from '../apps/server/src/knowledge/assets.ts';
 
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), 'Ada Discord ')), persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
-  const tools = new LocalTools(directory), taskId = randomUUID(), files = tools.workspace(taskId); await files.initialize();
-  return { directory, persistence, tools, taskId, files, close: async () => { await tools.close(); await persistence.close();
+  const plugins = await builtinPluginFixture(directory, 'discord', { persistence }), tools = plugins.tools, taskId = plugins.taskId, files = tools.workspace(taskId); await files.initialize();
+  return { directory, persistence, tools, plugins, taskId, files, run: (args: Record<string, unknown>) => plugins.run('prepare_discord_import', args), close: async () => { await tools.close(); await persistence.close();
     assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada Discord ')); await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } };
 }
 const message = (id: string, content = 'A note with "quotes", braces {} and café 日本語 😀.') => ({ id, content, timestamp: '2026-09-20T12:34:56+01:00',
@@ -33,9 +33,9 @@ test('Discord preparation streams exact exported message values and order, retai
     const originalBytes = Buffer.from('\uFEFF' + JSON.stringify(document));
     await writeFile(await f.files.path('exports/notes.json'), originalBytes);
     const args = { path: 'exports/notes.json', output: 'notes.jsonl' };
-    const resources = await f.tools.prepare(f.taskId, 'prepare_discord_import', args);
+    const resources = await f.plugins.prepare('prepare_discord_import', args);
     assert.deepEqual(resources.map(item => item.mode), ['read', 'write']);
-    const result = await f.tools.prepareDiscord(f.persistence, f.taskId, args, new AbortController().signal, async () => true);
+    const result = await f.run(args);
     assert.equal(result.outcome, 'succeeded');
     const value = result.value as { namespace: string; messages: number; attachments: number; missing: number; remote: number; original: { hash: string; bytes: number } };
     assert.equal(value.namespace, 'discord/channel/123'); assert.equal(value.messages, 150); assert.equal(value.attachments, 3); assert.equal(value.missing, 1); assert.equal(value.remote, 1);
@@ -69,7 +69,7 @@ test('Discord preparation streams exact exported message values and order, retai
     } while (!first && cursor);
     assert.ok(first); assert.equal(first.number, 1);
     await writeFile(await f.files.path('exports/shuffled.json'), Buffer.from(JSON.stringify({ ...document, messages: [...document.messages].reverse() })));
-    await f.tools.prepareDiscord(f.persistence, f.taskId, { path: 'exports/shuffled.json', output: 'shuffled.jsonl' }, new AbortController().signal, async () => true);
+    assert.equal((await f.run({ path: 'exports/shuffled.json', output: 'shuffled.jsonl' })).outcome, 'succeeded');
     await ingest('shuffled.jsonl');
     assert.equal((await f.persistence.knowledge('inspect', first.recordId))?.revisionId, first.revisionId, 'Reordering the export does not manufacture a correction to unchanged message content');
     assert.equal((await f.persistence.snapshot()).messages.length, 0, 'Imported messages never become owner commands');
@@ -82,12 +82,12 @@ test('truncated, duplicate, wrong-count and escaped attachment exports cannot pu
     const valid = JSON.stringify(exportValue([message('1')]));
     for (const [index, input] of [valid.slice(0, -1), valid.replace('"messageCount":1', '"messageCount":2'), JSON.stringify(exportValue([message('1'), message('1')])), valid + ' trailing', '[]', '{}', valid.replace('"messages":', '"messages":[],"messages":'), Buffer.concat([Buffer.from('{"bad":"'), Buffer.from([255]), Buffer.from('"}')])].entries()) {
       await writeFile(await f.files.path(`bad-${index}.json`), input);
-      await assert.rejects(f.tools.prepareDiscord(f.persistence, f.taskId, { path: `bad-${index}.json`, output: `bad-${index}.jsonl` }, new AbortController().signal, async () => true));
+      assert.equal((await f.run({ path: `bad-${index}.json`, output: `bad-${index}.jsonl` })).outcome, 'failed');
       await assert.rejects(readFile(await f.files.path(`bad-${index}.jsonl`)), { code: 'ENOENT' });
     }
     await writeFile(join(f.directory, 'private.txt'), 'This is outside the task workspace.');
     await writeFile(await f.files.path('outside.json'), JSON.stringify(exportValue([{ ...message('2'), attachments: [{ url: join(f.directory, 'private.txt'), fileName: 'private.txt' }] }])));
-    const result = await f.tools.prepareDiscord(f.persistence, f.taskId, { path: 'outside.json', output: 'outside.jsonl' }, new AbortController().signal, async () => true);
+    const result = await f.run({ path: 'outside.json', output: 'outside.jsonl' });
     assert.equal((result.value as { missing: number }).missing, 1);
     const text = await readFile(await f.files.path('outside.jsonl'), 'utf8'); assert.ok(!text.includes('This is outside the task workspace.'));
     assert.equal((await readdir(f.files.root)).some(name => name.startsWith('.ada-')), false);

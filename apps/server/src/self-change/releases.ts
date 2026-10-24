@@ -1,3 +1,6 @@
+import { verifyComposition } from './plugin-composition.ts';
+import type { BuildComposition, PluginRef } from '../../../../packages/protocol/src/plugins.ts';
+import { canonical } from '../../../../packages/plugins/src/identity.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { copyFile, link, lstat, mkdir, open, readFile, readdir, realpath, rename, unlink } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
@@ -9,9 +12,9 @@ import { refreshSourcePackage } from './source-package.ts';
 import { WindowsProcess } from '../work/process.ts';
 export type { ReleaseReference, RuntimeSelection, RuntimeSwitch } from '../../../../packages/protocol/src/self-change.ts';
 
-export type RuntimeMetadata = { protocol: 1; schema: number; storageProtection?: 1; build: BuildIdentity; desktop?: { electron: string; sourceHash: string; storageProtection?: 1 } };
+export type RuntimeMetadata = { pluginSelection?:import('../../../../packages/protocol/src/self-change.ts').CompositionSelectionSeal;composition?:BuildComposition;availableCompiledRefs?:PluginRef[];protocol: 1; schema: number; storageProtection?: 1; build: BuildIdentity; desktop?: { electron: string; sourceHash: string; storageProtection?: 1 } };
 export type RuntimeRelease = { version: 1; id: string; proposalId: string; evaluationId: string; createdAt: string; sourceHash: string;
-  sourceCommit?: string; base?: ChangeBase;
+  sourceCommit?: string; base?: ChangeBase;composition?:BuildComposition;pluginSelection?:import('../../../../packages/protocol/src/self-change.ts').CompositionSelectionSeal;
   metadata: RuntimeMetadata; files: { path: string; hash: string; bytes: number }[] };
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
@@ -47,6 +50,7 @@ export class RuntimeReleases {
     if (!within || within.startsWith('..') || isAbsolute(within)) throw new Error('Stage a packaged server from inside the evaluated candidate.');
     const metadata = JSON.parse(await readFile(join(source, 'runtime.json'), 'utf8')) as RuntimeMetadata;
     delete metadata.desktop;
+    if(metadata.composition)verifyComposition(metadata.composition);
     if (![undefined, 1].includes(metadata.storageProtection)) throw new Error('Unsupported runtime data protection capability.');
     if (metadata.protocol !== 1 || !Number.isSafeInteger(metadata.schema) || metadata.build?.sourceHash !== qualified.buildSourceHash || metadata.build.node !== process.version) throw new Error('Build the evaluated source with the current Node runtime before staging it.');
     if (metadata.build.commit !== qualified.sourceCommit) {
@@ -56,7 +60,7 @@ export class RuntimeReleases {
     if (!await authorize()) throw new Error('Stopped before staging the release.'); signal.throwIfAborted();
     const destination = this.path(releaseId), staging = `${destination}.${randomUUID()}.staging`;
     const sourcePackage = join(source, '..', 'development', 'source');
-    const hasSource = await refreshSourcePackage(this.directory, candidateRoot, qualified.sourceCommit, sourcePackage, new WindowsProcess(), signal, authorize);
+    const hasSource = await refreshSourcePackage(this.directory, candidateRoot, qualified.sourceCommit, sourcePackage, new WindowsProcess(), signal, authorize,qualified.proposal.baselineCommit);
     await mkdir(this.root, { recursive: true }); await mkdir(staging);
     const files: RuntimeRelease['files'] = [];
     const copy = async (folder = '', sourceRoot = source, destinationPrefix = '') => {
@@ -78,10 +82,11 @@ export class RuntimeReleases {
       await copy('', sourcePackage, 'development/source');
     }
     const desktop = join(source, '..', 'app');
-    let desktopMetadata: { protocol: number; electron: string; storageProtection?: 1; build: BuildIdentity } | undefined;
+    let desktopMetadata: { protocol: number; electron: string; storageProtection?: 1; build: BuildIdentity;composition?:BuildComposition;availableCompiledRefs?:PluginRef[];pluginSelection?:RuntimeMetadata['pluginSelection'] } | undefined;
     try { desktopMetadata = JSON.parse(await readFile(join(desktop, 'desktop.json'), 'utf8')); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     if (desktopMetadata) {
+      if(canonical(desktopMetadata.composition??null)!==canonical(metadata.composition??null)||canonical(desktopMetadata.availableCompiledRefs??[])!==canonical(metadata.availableCompiledRefs??[])||canonical(desktopMetadata.pluginSelection??null)!==canonical(metadata.pluginSelection??null))throw new Error('Desktop and server plugin composition, generation or compiled references differ.');
       if (![undefined, 1].includes(desktopMetadata.storageProtection) || desktopMetadata.storageProtection !== metadata.storageProtection) throw new Error('Package server and desktop components with matching data protection support.');
       const desktopRoot = await realpath(desktop), inside = relative(candidateRoot, desktopRoot);
       if (!inside || inside.startsWith('..') || isAbsolute(inside) || desktopMetadata.protocol !== 1 || desktopMetadata.build.sourceHash !== qualified.buildSourceHash || !/^\d+\.\d+\.\d+$/.test(desktopMetadata.electron)) throw new Error('The desktop must be built from the same evaluated candidate.');
@@ -90,13 +95,21 @@ export class RuntimeReleases {
       }
       if (!(await lstat(join(desktopRoot, 'desktop-entry.cjs'))).isFile()) throw new Error('The desktop package has no entry.');
       await mkdir(join(staging, 'desktop')); await copy('', desktopRoot, 'desktop');
+      const pluginHost=join(source,'..','plugin-host');
+      if(await lstat(pluginHost).catch(error=>{if(error.code==='ENOENT')return null;throw error;})){
+        const hostRoot=await realpath(pluginHost),hostInside=relative(candidateRoot,hostRoot);
+        if((await lstat(pluginHost)).isSymbolicLink()||!hostInside||hostInside.startsWith('..')||isAbsolute(hostInside))throw new Error('The client plugin host must be inside the evaluated package.');
+        const hostMetadata=JSON.parse(await readFile(join(pluginHost,'runtime.json'),'utf8')) as RuntimeMetadata;
+        if(hostMetadata.build.sourceHash!==metadata.build.sourceHash||canonical(hostMetadata.composition??null)!==canonical(metadata.composition??null)||canonical(hostMetadata.pluginSelection??null)!==canonical(metadata.pluginSelection??null))throw new Error('The companion client plugin host differs from the evaluated runtime.');
+        await mkdir(join(staging,'plugin-host'));await copy('',hostRoot,'plugin-host');
+      }else if(metadata.composition)throw new Error('The evaluated desktop has no companion client plugin host.');
       metadata.desktop = { electron: desktopMetadata.electron, sourceHash: desktopMetadata.build.sourceHash, ...(desktopMetadata.storageProtection === 1 ? { storageProtection: 1 } : {}) };
     }
     const current = await candidates.qualify(proposalId, signal, authorize);
     if (current.evaluation.id !== qualified.evaluation.id) throw new Error('The candidate evaluation changed while staging.');
     await requireCurrentBase(this.directory, qualified.proposal.base, qualified.proposal.id);
     const release: RuntimeRelease = { version: 1, id: releaseId, proposalId, evaluationId: qualified.evaluation.id, createdAt: new Date().toISOString(), sourceHash: qualified.evaluation.sourceHash,
-      sourceCommit: qualified.sourceCommit, base: qualified.proposal.base, metadata, files };
+      sourceCommit: qualified.sourceCommit, base: qualified.proposal.base, ...(metadata.composition?{composition:metadata.composition}:{}),...(metadata.pluginSelection?{pluginSelection:metadata.pluginSelection}:{}), metadata, files };
     await write(join(staging, 'release.json'), release); signal.throwIfAborted(); await rename(staging, destination);
     return { id: releaseId, hash: digest(JSON.stringify(release)), metadata };
   }
@@ -123,6 +136,7 @@ export class RuntimeReleases {
       const actual = await fingerprint(path, signal);
       if (actual.hash !== file.hash || actual.bytes !== file.bytes) throw new Error(`Runtime file changed: ${file.path}`);
     }
+    if(release.composition)verifyComposition(release.composition);
     await accessEntry(root); return { root, release };
   }
   async selection(): Promise<RuntimeSelection | null> {
@@ -144,11 +158,12 @@ export class RuntimeReleases {
     return selection;
   }
   async request(request: RuntimeSwitch): Promise<{ requested: boolean; id: string; deployed: boolean }> {
+    if(request.mode==='adopt'&&request.target){const target=await this.verify(request.target);const plan=target.release.pluginSelection;if(plan){if(plan.namespace!=='plugins')throw new Error('A desktop-only composition cannot replace a server runtime.');const expected={pendingId:plan.pendingId,expectedGeneration:plan.expectedGeneration,desired:plan.desired,buildCompositionDigest:target.release.composition!.digest};if(request.pluginComposition&&canonical(request.pluginComposition)!==canonical(expected))throw new Error('The request differs from the artifact generation seal.');request={...request,pluginComposition:expected};}}
     if (!uuid.test(request.id) || request.taskId !== null && !uuid.test(request.taskId) || !request.reason.trim() || !['adopt', 'restore'].includes(request.mode)) throw new Error('Invalid runtime switch request.');
     const folder = join(this.root, 'switches'); await mkdir(folder, { recursive: true });
     try {
       const existing = JSON.parse(await readFile(join(folder, `${request.id}.json`), 'utf8')) as RuntimeSwitch;
-      if (existing.taskId !== request.taskId || existing.mode !== request.mode || !sameRelease(existing.target, request.target) || !sameRelease(existing.expected, request.expected) || existing.reason !== request.reason) throw new Error('That switch identity already refers to another request.');
+      if (existing.taskId !== request.taskId || existing.mode !== request.mode || !sameRelease(existing.target, request.target) || !sameRelease(existing.expected, request.expected) || existing.reason !== request.reason || canonical(existing.pluginComposition??null)!==canonical(request.pluginComposition??null)) throw new Error('That switch identity already refers to another request.');
       return { requested: true, id: request.id, deployed: false };
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     const selection = await this.selection();

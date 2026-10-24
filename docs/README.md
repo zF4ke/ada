@@ -21,6 +21,7 @@ Prefer one document? Read the [PDF manual](../output/pdf/ada-manual.pdf).
 | Reuse loaded data while calculating | [JavaScript](guide/javascript.md) |
 | Create an image, transcript or speech file | [Images and voice](guide/media.md) |
 | Connect MCP tools or open an independent app | [Connected tools and apps](guide/connected-tools.md) |
+| Install plugins, change appearance or preserve customizations | [Plugins and updates](guide/plugins.md) |
 | Set a reminder or future task | [Schedules](guide/schedules.md) |
 | Use more than one PC | [Devices and sync](devices.md) |
 | Encrypt retained data or recover its key | [Data protection](guide/data-protection.md) |
@@ -31,6 +32,7 @@ Prefer one document? Read the [PDF manual](../output/pdf/ada-manual.pdf).
 
 - [Visual system map](architecture/system-map.md). How the parts fit together.
 - [Development](guide/development.md). Code locations, builds and checks.
+- [Plugin development](guide/plugins-development.md). Packages, views, managed APIs and source patches.
 - [Personal source and updates](guide/personal-source.md). Local Git, fork URLs, GitHub CLI and reviewed merges.
 - [Quality standard](quality.md). What a feature must prove before release.
 - [Versioning](versioning.md). When a change becomes a patch, minor or major release.

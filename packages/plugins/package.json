@@ -1,0 +1,1 @@
+{ "name": "@ada/plugins", "version": "1.0.0", "private": true, "type": "module", "dependencies": { "semver": "7.8.5", "ajv": "8.20.0" } }

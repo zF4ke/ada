@@ -1,4 +1,5 @@
 import { useAlertSounds } from './sound-settings.tsx';
+import { PluginThemeProvider } from './plugin-theme.tsx';
 import { AttachmentChips, useAttachments } from './attachments.tsx';
 import { useScreenSharing } from './screen-sharing.tsx';
 import { ShareCompanion } from './share-companion.tsx';
@@ -251,4 +252,4 @@ function App() {
 }
 const parameters = new URLSearchParams(location.search);
 if (parameters.has('server-manager')) document.title = 'Ada Server';
-createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user">{parameters.has('server-manager') ? <ServerManager /> : location.search === '?navigation' ? <NavigationRail /> : parameters.has('application') ? <PinnedApplication /> : parameters.has('artifact') ? <ArtifactWindow /> : <WindowExpansion><TaskThreadNavigation><App /></TaskThreadNavigation></WindowExpansion>}</MotionConfig>);
+createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user"><PluginThemeProvider>{parameters.has('server-manager') ? <ServerManager /> : location.search === '?navigation' ? <NavigationRail /> : parameters.has('application') ? <PinnedApplication /> : parameters.has('artifact') ? <ArtifactWindow /> : <WindowExpansion><TaskThreadNavigation><App /></TaskThreadNavigation></WindowExpansion>}</PluginThemeProvider></MotionConfig>);

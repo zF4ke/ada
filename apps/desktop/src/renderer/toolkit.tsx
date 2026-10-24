@@ -9,6 +9,7 @@ import { ToolkitForm } from './toolkit-form.tsx';
 import { ToolkitView } from './toolkit-view.tsx';
 import './toolkit.css';
 import { ExternalProjects } from './external-projects.tsx';
+import { PluginApplications } from './plugin-applications.tsx';
 
 export type ApplicationBridge = Pick<DesktopBridge, 'runToolkit' | 'navigate' | 'toolkitView' | 'closeToolkitView'>;
 export function Application({ application, state, bridge = window.ada, floating = false }: { application: ToolkitApplication; state: DesktopState; bridge?: ApplicationBridge; floating?: boolean }) {
@@ -54,6 +55,7 @@ export function Toolkit({ state }: { state: DesktopState }) {
     {!applications && !error && <p className="toolkit-muted" role="status">Loading apps…</p>}
 
     <ExternalProjects refresh={refresh} />
+    <PluginApplications />
     {applications?.map(application => <Disclosure key={application.application} title={<span className="toolkit-name"><Icon name="group" />{application.name}</span>}><Application application={application} state={state} /></Disclosure>)}
   </div>;
 }

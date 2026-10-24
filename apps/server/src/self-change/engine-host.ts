@@ -1,7 +1,8 @@
+import { PluginCompositionHandoff } from './plugin-handoff.ts';
 import { spawn } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { readFile, lstat } from 'node:fs/promises';
-import type { startServer } from '../http.ts';
+import type { RuntimeServer } from './host.ts';
 import { EngineState, type EngineInstallation } from './engine-state.ts';
 import { EnginePackages } from './engine-packages.ts';
 import { requireStorageProtection } from '../../../../packages/security/src/capability.ts';
@@ -13,7 +14,7 @@ import { parseSchemaMigration, schemaMigrationIdentity } from './schema-contract
 import type { EngineMigration } from './engine-state.ts';
 import { requireCurrentBase } from './base.ts';
 
-type Server = Awaited<ReturnType<typeof startServer>>;
+type Server = RuntimeServer;
 /** Safe-point preparation belongs to the current server, before the external worker takes over. */
 export class EngineHost {
   readonly state: EngineState;
@@ -78,6 +79,7 @@ export class EngineHost {
         const manager = await this.state.read<{ pid: number; observedAt: string }>(join(this.state.root, 'manager-status.json'));
         let managerPid = manager && Date.now() - Date.parse(manager.observedAt) < 10_000 && Number.isSafeInteger(manager.pid) ? manager.pid : undefined;
         if (managerPid) { try { process.kill(managerPid, 0); } catch { managerPid = undefined; } }
+        await new PluginCompositionHandoff(this.directory).prepare(request,{...metadata,availableCompiledRefs:packaged?JSON.parse(await readFile(join(packaged.root,'resources/app/desktop.json'),'utf8')).availableCompiledRefs:[]});
         const prepared = await this.state.prepare({ version: 1, request, checkpointId: checkpoint.id, installed, ...(desktopPid ? { desktopPid } : {}), ...(managerPid ? { managerPid } : {}), ...(migration ? { migration } : {}),
           module: (await new RuntimeReleases(this.directory).selection())?.current ?? null, phase: 'prepared' });
         let childError: Error | undefined;
@@ -101,7 +103,8 @@ export class EngineHost {
         // The worker has acquired its own lock. It still must wait for coordinator ownership.
         await this.exit(server); return true;
       } catch (error) {
-        server.resumeRuntime();
+        if(request.pluginComposition)await new PluginCompositionHandoff(this.directory).restore(request.id,error instanceof Error?error.message:undefined);
+        await server.preparePluginResume?.(); await server.resumeRuntime();
         await this.state.write(this.state.path(request.id, 'rejected.json'), { status: 'failed', error: error instanceof Error ? error.message : 'Engine preparation failed.', at: new Date().toISOString() });
       }
     }

@@ -12,8 +12,10 @@ import { EnginePackages } from '../../server/src/self-change/engine-packages.ts'
 import { RuntimeReleases } from '../../server/src/self-change/releases.ts';
 import { readConnection } from './connection.ts';
 import { withDraftWriterLock } from '../../server/src/security/configuration-lock.ts';
+import { readInstallation } from './installation.ts';
 
 async function stopServer(directory: string) {
+  if (!(await readInstallation(directory)).components.server) return;
   const connection = await readConnection(directory).catch(() => null);
   if (!connection) return;
   const response = await fetch(`http://127.0.0.1:${connection.port}/v1/shutdown`, { method: 'POST', headers: { Authorization: `Bearer ${connection.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }), signal: AbortSignal.timeout(30_000) });
@@ -42,7 +44,7 @@ export function registerDataSecurity(view: BrowserWindow, directory: string, gua
         await stopServer(directory); await recoverDataProtection(directory, input.password);
       } else {
         if (input.action === 'enable') {
-          const runtime = app.isPackaged ? join(process.resourcesPath, 'server') : join(__dirname, '..', 'server');
+          const runtime = join(__dirname, '..', 'plugin-host');
           const metadata = JSON.parse(await readFile(join(runtime, 'runtime.json'), 'utf8'));
           if (metadata.storageProtection !== 1) throw new Error('Install the Ada update with data protection support first.');
           await requireSelectedSupport(directory);
@@ -81,11 +83,12 @@ export async function finishDataProtection(directory: string, recoveryUI: boolea
 }
 
 async function encryptWithProgress(directory: string) {
+  const runtime = join(__dirname, '..', 'plugin-host');
+  const node = join(runtime, 'node.exe');
+  const metadata = JSON.parse(await readFile(join(runtime, 'runtime.json'), 'utf8'));
+  if (metadata.storageProtection !== 1) throw new Error('This client runtime cannot encrypt local data. Repair the client installation. Existing data was preserved.');
   const keepAlive = () => {};
   app.on('window-all-closed', keepAlive);
-  const runtime = app.isPackaged ? join(process.resourcesPath, 'server') : join(__dirname, '..', 'server');
-  const node = app.isPackaged ? join(runtime, 'node.exe') : process.env.ADA_NODE_PATH;
-  if (!node) throw new Error('The standalone Ada runtime is unavailable. Existing data was preserved.');
   const view = new BrowserWindow({ width: 460, height: 260, resizable: false, show: false, title: 'Encrypting Ada data', autoHideMenuBar: true, backgroundColor: '#0a0a0a', webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   view.webContents.on('will-navigate', event => event.preventDefault());

@@ -42,6 +42,11 @@ test('encrypted home moves retain history, encrypted assets, drafts and source f
     await mkdir(join(f.source, 'desktop')); await writeFile(join(f.source, 'desktop/input.json'), JSON.stringify({ version: 1, draft: 'retained encrypted draft sentinel', outbox: [] }));
     await mkdir(join(f.source, 'workspaces', taskId), { recursive: true }); await writeFile(join(f.source, 'workspaces', taskId, 'result.txt'), 'private workspace sentinel');
     await mkdir(join(f.source, 'development/checkout'), { recursive: true }); await writeFile(join(f.source, 'development/checkout', 'example.ts'), 'private source code sentinel');
+    for(const namespace of ['plugins','desktop-plugins']){
+      await mkdir(join(f.source,namespace,'state'),{recursive:true});await writeFile(join(f.source,namespace,'state/fixture.json'),JSON.stringify({private:'portable plugin state sentinel'}));
+      await mkdir(join(f.source,namespace,'owner-actions'),{recursive:true});await writeFile(join(f.source,namespace,'owner-actions/fixture.json'),JSON.stringify({result:'portable plugin receipt sentinel'}));
+      await mkdir(join(f.source,namespace,'credentials','a'.repeat(64)),{recursive:true});await writeFile(join(f.source,namespace,'credentials','a'.repeat(64),'fixture.json'),JSON.stringify({revision:1,encrypted:'fake machine-bound fixture wrapper',migrated:true}));
+    }
     await prepareDataProtection(f.source, password); await activateDataProtection(f.source);
     const originalWindowsKey = await readFile(join(f.source, 'data-key.json.dpapi'));
     await assert.rejects(exportHomeServer(f.source, f.output, 'wrong fixture master password'), /incorrect/);
@@ -49,6 +54,7 @@ test('encrypted home moves retain history, encrypted assets, drafts and source f
     const transfer = await exportHomeServer(f.source, f.output, password);
     await assert.rejects(verifyHomeServer(transfer.bundle, 'wrong fixture master password'), /incorrect/);
     const manifest = await verifyHomeServer(transfer.bundle, password); assert.equal(manifest.protection?.version, 1);
+    assert.ok(manifest.credentials.includes('plugin:'+'a'.repeat(64)+'/fixture'));assert.ok(manifest.credentials.includes('desktop-plugin:'+'a'.repeat(64)+'/fixture'));
     const scan = async (path: string) => { for (const entry of await import('node:fs/promises').then(fs => fs.readdir(path, { withFileTypes: true }))) { const file = join(path, entry.name); if (entry.isDirectory()) await scan(file); else { const bytes = await readFile(file); for (const sentinel of ['Encrypted migration source sentinel', 'private workspace sentinel', 'private source code sentinel', 'retained encrypted draft sentinel']) assert.equal(bytes.includes(Buffer.from(sentinel)), false); assert.equal(bytes.includes(originalWindowsKey), false); } } };
     await scan(transfer.bundle);
     await assert.rejects(importHomeServer(f.target, transfer.bundle, 'wrong fixture master password'), /incorrect/);
@@ -67,6 +73,11 @@ test('encrypted home moves retain history, encrypted assets, drafts and source f
     assert.equal(JSON.parse((await readStoredFile(join(f.target, 'desktop/input.json'))).toString()).draft, 'retained encrypted draft sentinel');
     assert.equal(await readFile(join(f.target, 'workspaces', taskId, 'result.txt'), 'utf8'), 'private workspace sentinel');
     assert.equal(await readFile(join(f.target, 'development/checkout/example.ts'), 'utf8'), 'private source code sentinel');
+    for(const namespace of ['plugins','desktop-plugins']){
+      assert.equal(JSON.parse((await readStoredFile(join(f.target,namespace,'state/fixture.json'))).toString()).private,'portable plugin state sentinel');
+      assert.equal(JSON.parse((await readStoredFile(join(f.target,namespace,'owner-actions/fixture.json'))).toString()).result,'portable plugin receipt sentinel');
+      const credential=JSON.parse(await readFile(join(f.target,namespace,'credentials','a'.repeat(64),'fixture.json'),'utf8'));assert.equal(credential.encrypted,undefined);assert.equal(credential.reconnectRequired,true);assert.equal(credential.revision,2);
+    }
     await importHomeServer(f.target, transfer.bundle, password);
     const onward = await exportHomeServer(f.target, f.output, password); assert.equal((await verifyHomeServer(onward.bundle, password)).tasks, 2);
   } finally { forgetDataKey(f.source); forgetDataKey(f.target); await f.close(); }

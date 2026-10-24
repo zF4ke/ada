@@ -17,9 +17,10 @@ import { PersonalSourceSettings } from './personal-source.tsx';
 import { ModelPanelTabs, type ModelPanelView } from './model-panel-tabs.tsx';
 import { ModelList } from './model-list.tsx';
 import { ModelConnections } from './model-connection.tsx';
+import { PluginLibrary } from './plugin-library.tsx';
 import { ModelShortcut } from './model-shortcut.tsx';
 import { LocalModelSettings } from './local-model-settings.tsx';
-import { onModelSettingsChanged, onOpenModelSettings } from './model-settings-events.ts';
+import { onModelSettingsChanged, onOpenModelSettings, onOpenPluginSettings } from './model-settings-events.ts';
 import { ModelTestResult } from './model-test-result.tsx';
 import { ModelReasoning } from './model-reasoning.tsx';
 
@@ -69,6 +70,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
   }, [connected]);
   useEffect(() => { if (!settingsSelected) toggle(false); }, [closeRevision]);
   useEffect(() => onOpenModelSettings(() => { if (onSettingsRequested) onSettingsRequested(); else { changeView('settings'); toggle(true); } }), [onSettingsRequested]);
+  useEffect(() => onOpenPluginSettings(() => { setCategory('plugins'); if (onSettingsRequested) onSettingsRequested(); else { changeView('settings'); toggle(true); } }), [onSettingsRequested]);
   useEffect(() => { changeView(settingsSelected ? 'settings' : 'models'); toggle(settingsSelected); }, [settingsSelected]);
   useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = view === 'settings' ? 0 : tabScroll.current[view]; }, [view, open]);
   useEffect(() => {
@@ -141,8 +143,9 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       <motion.div initial={false} animate={tabAnimation('settings')} transition={tabTransition} role={onSettingsRequested ? 'region' : 'tabpanel'} id="model-panel-settings" aria-labelledby={onSettingsRequested ? 'model-panel-title' : 'model-tab-settings'} hidden={view !== 'settings'}>
       <SettingsCategories category={category} change={setCategory} />
       <div role="tabpanel" id="settings-connectors" aria-labelledby="settings-tab-connectors" hidden={category !== 'connectors'}>
-      {state && <ModelConnections state={state} busy={busy} setState={setState} action={action} />}
+      {state && <ModelConnections state={state} busy={busy} setState={setState} action={action} visible={open && view === 'settings' && category === 'connectors'} openPlugins={() => setCategory('plugins')} />}
       </div>
+      <div role="tabpanel" id="settings-plugins" aria-labelledby="settings-tab-plugins" hidden={category !== 'plugins'}><PluginLibrary visible={open && view === 'settings' && category === 'plugins'} /></div>
       <div role="tabpanel" id="settings-models" aria-labelledby="settings-tab-models" hidden={category !== 'models'}>
       {state && <LocalModelSettings key={JSON.stringify([state.configuration.local, state.configuration.localModels])} state={state} busy={busy} visible={open && view === 'settings' && category === 'models'} refresh={baseUrl => window.ada.localModels(baseUrl)}
         result={<ModelTestResult attempt={attempt?.model === localChoice.id ? attempt : undefined} />}

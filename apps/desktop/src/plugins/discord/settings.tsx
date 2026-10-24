@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { DiscordState } from '../../../../packages/protocol/src/discord.ts';
-import { InlineNotice, TextButton } from './design-system/components.tsx';
-import { Dialog } from './design-system/dialog.tsx';
-import { ConnectionStatus } from './connection-status.tsx';
-import { BrandIcon } from './design-system/brand-icon.tsx';
-import './google-calendar-settings.css';
+import type { DiscordState } from '../../../../../packages/protocol/src/discord.ts';
+import { InlineNotice, TextButton } from '../../renderer/design-system/components.tsx';
+import { Dialog } from '../../renderer/design-system/dialog.tsx';
+import { ConnectionStatus } from '../../renderer/connection-status.tsx';
+import { BrandIcon } from '../../renderer/design-system/brand-icon.tsx';
+import '../google-calendar/settings.css';
 
-type Action = { action: 'connect'; token: string } | { action: 'disconnect' };
+export type DiscordInput = { action: 'connect'; token: string } | { action: 'disconnect' };
 
-export function DiscordConnection() {
+export function DiscordConnection({ connection }: { connection(input?: DiscordInput): Promise<DiscordState> }) {
   const [state, setState] = useState<DiscordState>(), [setup, setSetup] = useState(false), [pending, setPending] = useState<'connect' | 'disconnect' | 'refresh'>(), [error, setError] = useState(''), [hasToken, setHasToken] = useState(false);
   const token = useRef<HTMLInputElement | null>(null), mounted = useRef(false), request = useRef(0), inputId = useId(), detailsId = useId();
   const attachToken = useCallback((element: HTMLInputElement | null) => {
@@ -17,10 +17,10 @@ export function DiscordConnection() {
   }, []);
   function clearToken() { if (token.current) token.current.value = ''; setHasToken(false); }
   function closeSetup() { clearToken(); setSetup(false); }
-  async function act(input?: Action) {
+  async function act(input?: DiscordInput) {
     const current = ++request.current; setPending(input?.action ?? 'refresh'); setError('');
     try {
-      const next = await window.ada.discord(input);
+      const next = await connection(input);
       if (!mounted.current || current !== request.current) return;
       setState(next);
       if (input?.action === 'connect' && next.connected) closeSetup();

@@ -1,5 +1,12 @@
 const modelSettingsChangedEvent = 'ada:model-settings-changed';
 const openModelSettingsEvent = 'ada:open-model-settings';
+const openPluginSettingsEvent = 'ada:open-plugin-settings';
+
+export function openPluginSettings() { window.dispatchEvent(new Event(openPluginSettingsEvent)); }
+export function onOpenPluginSettings(open: () => void): () => void {
+  window.addEventListener(openPluginSettingsEvent, open);
+  return () => window.removeEventListener(openPluginSettingsEvent, open);
+}
 
 export function openModelSettings() { window.dispatchEvent(new Event(openModelSettingsEvent)); }
 export function onOpenModelSettings(open: () => void): () => void {

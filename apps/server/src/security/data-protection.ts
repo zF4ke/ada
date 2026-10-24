@@ -227,6 +227,9 @@ async function activate(directory: string, progress: (phase: string) => void) {
       if (entry === 'input.json' || entry.startsWith('input.json.')) await protectExistingFile(join(desktop, entry));
     }
     if (await exists(join(directory, 'connection.json'))) await protectExistingFile(join(directory, 'connection.json'));
+    for (const namespace of ['plugins', 'desktop-plugins']) for (const category of ['state', 'owner-actions']) {
+      for (const path of await files(join(directory, namespace, category))) if (!path.endsWith('.lock')) await protectExistingFile(path);
+    }
     progress('Verifying data protection');
     await publishMarker(directory, 'encrypted');
     await rm(join(directory, 'security', `${dataKeyName}.dpapi`), { force: true }); forgetDataKey(join(directory, 'security'));

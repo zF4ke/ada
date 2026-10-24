@@ -2,10 +2,11 @@ import { execFile } from 'node:child_process';
 import { readdir, realpath, rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
+import { protectedInstallBackups } from '../apps/desktop/src/setup/install-recovery.ts';
 
 const run = promisify(execFile);
 const wait = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
-const backupName = /^app\.previous-\d+$/;
+const backupName = /^app\.previous-\d+(?:-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})?$/i;
 
 async function backupInUse(path: string) {
   const script = 'Get-CimInstance Win32_Process | Select-Object ExecutablePath,CommandLine | ConvertTo-Json -Compress';
@@ -26,6 +27,7 @@ async function cleanup(data: string) {
   for (const entry of await readdir(root, { withFileTypes: true })) {
     if (!entry.isDirectory() || entry.isSymbolicLink() || !backupName.test(entry.name)) continue;
     const path = join(root, entry.name);
+    if ((await protectedInstallBackups(root)).has(resolve(path).toLowerCase())) continue;
     let remaining = true;
     for (let attempt = 0; attempt < 12; attempt++) {
       try {
@@ -33,6 +35,7 @@ async function cleanup(data: string) {
         if (dirname(actual).toLowerCase() !== root.toLowerCase() || actual.toLowerCase() !== resolve(path).toLowerCase()) break;
         if (await backupInUse(path)) { await wait(retryDelay); continue; }
         if (testBusyOnce) { testBusyOnce = false; await wait(retryDelay); continue; }
+        if ((await protectedInstallBackups(root)).has(resolve(path).toLowerCase())) break;
         await rm(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 250 });
         remaining = false;
         break;

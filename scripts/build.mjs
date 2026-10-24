@@ -1,8 +1,10 @@
 import { currentStorageSchema } from '../packages/protocol/src/storage-schema.ts';
 import { build as esbuild } from 'esbuild';
-import { mkdir, copyFile, readdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdir, copyFile, readdir, readFile, writeFile, rm, cp } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { buildPluginPackages } from './build-plugins.mjs';
+import { canonical } from '../packages/plugins/src/identity.ts';
 import { buildNative } from './build-native.mjs';
 
 // Native canvas is shipped as a dependency, including when reached through MCP image tools.
@@ -10,14 +12,22 @@ const build = options => esbuild({ ...options, external: [...new Set(['@napi-rs/
 
 const tracked = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8' }).split('\0')
   .filter(path => /^(apps\/|packages\/|resources\/|scripts\/|package(?:-lock)?\.json$|tsconfig\.json$)/.test(path));
-const source = createHash('sha256');
+const source = createHash('sha256'), assembledSource = createHash('sha256');
 for (const path of [...new Set(tracked)].sort()) {
   source.update(path).update('\0');
-  try { source.update(createHash('sha256').update(await readFile(path)).digest()); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; source.update('deleted'); }
+  try { const bytes = createHash('sha256').update(await readFile(path)).digest(); source.update(bytes); if(path!=='resources/plugin-composition.json')assembledSource.update(path).update('\0').update(bytes); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; source.update('deleted'); if(path!=='resources/plugin-composition.json')assembledSource.update(path).update('\0').update('deleted'); }
 }
 const identity = { version: JSON.parse(await readFile('package.json', 'utf8')).version,
   commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), sourceHash: source.digest('hex'), node: process.version };
+const compiledPlugins = await buildPluginPackages(identity);
+let composition;
+try { composition = JSON.parse(await readFile('resources/plugin-composition.json','utf8')); } catch(error) { if(error.code!=='ENOENT')throw error; }
+if(composition){const {digest,...body}=composition;if(createHash('sha256').update(canonical(body)).digest('hex')!==digest || composition.generatedSourceDigest!==assembledSource.digest('hex') || composition.dependencyLockDigest!==createHash('sha256').update(await readFile('package-lock.json')).digest('hex') || canonical(composition.packages)!==canonical(compiledPlugins.packageRefs)||canonical(composition.compiledInputs??[])!==canonical(compiledPlugins.compiledInputRefs))throw new Error('Plugin composition source, dependency lock, roles or immutable package inputs changed. Reassemble before building.');}
+else{const body={format:1,upstream:{commit:identity.commit,sourceHash:identity.sourceHash},packages:compiledPlugins.packageRefs,order:compiledPlugins.packageRefs.map(item=>item.id),patches:[],dependencyLockDigest:createHash('sha256').update(await readFile('package-lock.json')).digest('hex'),generatedSourceDigest:identity.sourceHash,pluginApi:1,clientContract:'ada-client-v1',serverContract:'ada-server-v1'};composition={...body,digest:createHash('sha256').update(canonical(body)).digest('hex')};}
+let pluginSelection;try{pluginSelection=JSON.parse(await readFile('resources/plugin-selection.json','utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
+if(pluginSelection&&(pluginSelection.format!==1||!Number.isSafeInteger(pluginSelection.expectedGeneration)||!Array.isArray(pluginSelection.desired)))throw new Error('Invalid generation seal.');
+const pluginMetadata={composition,availableCompiledRefs:compiledPlugins.availableCompiledRefs,...(pluginSelection?{pluginSelection}: {})};
 const common = { bundle: true, platform: 'node', target: 'node24', format: 'cjs', sourcemap: true, logLevel: 'warning', loader: { '.md': 'text' }, define: { __ADA_BUILD__: JSON.stringify(identity) } };
 await mkdir('dist/server', { recursive: true });
 await build({ bundle: true, platform: 'node', target: 'node24', format: 'esm', logLevel: 'warning',
@@ -25,9 +35,10 @@ await build({ bundle: true, platform: 'node', target: 'node24', format: 'esm', l
 try { await copyFile('resources/schema-change.json', 'dist/server/schema-change.json'); }
 catch (error) { if (error.code !== 'ENOENT') throw error; await rm('dist/server/schema-change.json', { force: true }); }
 await build({ ...common, format: 'esm', entryPoints: ['apps/server/src/document-worker.ts'], outfile: 'dist/server/document-worker.mjs', external: ['pdfjs-dist/*', '@napi-rs/canvas'] });
-await writeFile('dist/server/runtime.json', JSON.stringify({ protocol: 1, schema: currentStorageSchema, storageProtection: 1, build: identity }));
+await writeFile('dist/server/runtime.json', JSON.stringify({ protocol: 1, schema: currentStorageSchema, storageProtection: 1, build: identity, ...pluginMetadata }));
 await buildNative();
 await mkdir('dist/tests', { recursive: true });
+await build({ ...common, entryPoints: ['tests/self-change-runtime-fixture.ts'], outfile:'dist/tests/self-change-runtime-fixture.cjs',external:['better-sqlite3','sqlite-vec','playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/test-background-workspace.ts'], outfile: 'dist/tests/test-background-workspace.cjs' });
 await build({ ...common, entryPoints: ['scripts/test-setup-merge-development.ts'], outfile: 'dist/tests/test-setup-merge-development.cjs' });
 await build({ ...common, entryPoints: ['scripts/test-background-browser.ts'], outfile: 'dist/tests/test-background-browser.cjs' });
@@ -36,14 +47,19 @@ await build({ ...common, entryPoints: ['scripts/test-background-existing.ts'], o
 await build({ ...common, entryPoints: ['scripts/test-background-apps.ts'], outfile: 'dist/tests/test-background-apps.cjs' });
 await build({ ...common, entryPoints: ['scripts/qualify-native-discord.mjs'], outfile: 'dist/tests/qualify-native-discord.cjs' });
 await mkdir('dist/desktop/renderer', { recursive: true });
-await writeFile('dist/desktop/desktop.json', JSON.stringify({ protocol: 1, storageProtection: 1, electron: JSON.parse(await readFile('node_modules/electron/package.json', 'utf8')).version, build: identity }));
+await writeFile('dist/desktop/desktop.json', JSON.stringify({ protocol: 1, storageProtection: 1, electron: JSON.parse(await readFile('node_modules/electron/package.json', 'utf8')).version, build: identity,...pluginMetadata }));
 await build({ ...common, entryPoints: ['apps/server/src/main.ts', 'apps/server/src/worker.ts'], outdir: 'dist/server', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await build({ ...common, entryPoints: ['apps/server/src/plugins/worker.ts'], outfile:'dist/server/plugin-worker.cjs',external:['better-sqlite3','sqlite-vec','playwright-core'] });
+await build({ ...common, entryPoints: ['apps/server/src/plugins/git-worker.ts'], outfile:'dist/server/plugin-git-worker.cjs' });
 await build({ ...common, entryPoints: ['apps/server/src/home-worker.ts'], outfile: 'dist/server/home-worker.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['apps/server/src/setup-merge-worker.ts'], outfile: 'dist/server/setup-merge-worker.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['apps/server/src/data-protection-worker.ts'], outfile: 'dist/server/data-protection-worker.cjs', external: ['better-sqlite3'] });
 await build({ ...common, entryPoints: ['apps/server/src/runtime-entry.ts'], outdir: 'dist/server', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['apps/server/src/engine-probe.ts'], outfile: 'dist/server/engine-probe.cjs', external: ['./runtime-entry.cjs', 'better-sqlite3'] });
 await build({ ...common, entryPoints: ['apps/server/src/engine-worker.ts'], outfile: 'dist/server/engine-worker.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await build({ ...common, entryPoints: ['apps/desktop/src/setup/install-recovery-worker.ts'], outfile: 'dist/server/install-recovery-worker.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await build({ ...common, entryPoints: ['apps/server/src/plugin-upgrade-worker.ts'], outfile: 'dist/server/plugin-upgrade-worker.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await build({ ...common, entryPoints: ['apps/server/src/self-change/plugin-build-worker.ts'], outfile: 'dist/server/plugin-build-worker.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['apps/server/src/schema-worker.ts'], outfile: 'dist/server/schema-worker.cjs', external: ['better-sqlite3', 'sqlite-vec'] });
 await build({ ...common, entryPoints: ['apps/server/src/engine-desktop-worker.ts'], outfile: 'dist/server/engine-desktop-worker.cjs' });
 await build({ ...common, entryPoints: ['apps/server/src/text-worker.ts'], outfile: 'dist/server/text-worker.cjs' });
@@ -59,7 +75,7 @@ await build({ bundle: true, platform: 'browser', target: 'chrome148', entryPoint
 for (const name of ['index.html', 'style.css']) await copyFile(`apps/desktop/src/setup/${name}`, `dist/desktop/setup/${name}`);
 await copyFile('apps/desktop/src/renderer/design-system/switch.css', 'dist/desktop/setup/switch.css');
 await copyFile('apps/desktop/assets/ada.svg', 'dist/desktop/setup/ada.svg');
-await build({ bundle: true, platform: 'browser', target: 'chrome148', entryPoints: ['apps/desktop/src/renderer/main.tsx'], outfile: 'dist/desktop/renderer/renderer.js', loader: { '.svg': 'dataurl' }, define: { 'process.env.NODE_ENV': '"production"' }, minify: true, sourcemap: true });
+await build({ bundle: true, platform: 'browser', target: 'chrome148', entryPoints: ['apps/desktop/src/renderer/main.tsx'], plugins:[compiledPlugins.plugin], outfile: 'dist/desktop/renderer/renderer.js', loader: { '.svg': 'dataurl' }, define: { 'process.env.NODE_ENV': '"production"' }, minify: true, sourcemap: true });
 await copyFile('apps/server/src/migration.sql', 'dist/server/migration.sql');
 await copyFile('apps/server/src/migration-2.sql', 'dist/server/migration-2.sql');
 await copyFile('apps/server/src/migration-3.sql', 'dist/server/migration-3.sql');
@@ -96,7 +112,7 @@ if (tests.length) {
     if (/\.test\.cjs(?:\.map)?$/.test(name) && !tests.includes(name.replace(/\.test\.cjs(?:\.map)?$/, '.test.ts'))) await rm(`dist/tests/${name}`);
   }
   await copyFile('dist/server/opencode-response.mjs', 'dist/tests/opencode-response.mjs');
-  await build({ ...common, entryPoints: tests.filter(name => name.endsWith('.test.ts')).map(name => `tests/${name}`), outdir: 'dist/tests', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+  await build({ ...common, entryPoints: tests.filter(name => name.endsWith('.test.ts')).map(name => `tests/${name}`), outdir: 'dist/tests', outExtension: { '.js': '.cjs' }, external: ['better-sqlite3', 'sqlite-vec', 'playwright-core', 'esbuild'] });
   await copyFile('dist/server/worker.cjs', 'dist/tests/worker.cjs');
   await copyFile('dist/server/text-worker.cjs', 'dist/tests/text-worker.cjs');
   await copyFile('dist/server/document-worker.mjs', 'dist/tests/document-worker.mjs');
@@ -180,3 +196,7 @@ await build({ ...common, entryPoints: ['scripts/seed-conversation-ui.ts'], outfi
 await build({ ...common, entryPoints: ['scripts/cleanup-backups.ts'], outfile: 'dist/server/cleanup-backups.cjs' });
 
 await build({ ...common, entryPoints: ['scripts/evaluate-shared-chat.ts'], outfile: 'dist/tests/evaluate-shared-chat.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core', '@napi-rs/canvas'] });
+await build({ ...common, entryPoints: ['scripts/test-install-recovery-native.ts'], outfile: 'dist/tests/test-install-recovery-native.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await rm('dist/plugin-host',{recursive:true,force:true});await mkdir('dist/plugin-host',{recursive:true});
+for(const file of ['AdaJob.exe','AdaJob.exe.config','AdaDataDirectory.exe','AdaDataDirectory.exe.config','data-protection-worker.cjs','plugin-worker.cjs','plugin-git-worker.cjs','plugin-upgrade-worker.cjs','plugin-build-worker.cjs','install-recovery-worker.cjs','builtin-inventory.json','runtime.json'])await copyFile('dist/server/'+file,'dist/plugin-host/'+file);
+await cp('dist/server/plugins','dist/plugin-host/plugins',{recursive:true});await copyFile(process.execPath,'dist/plugin-host/node.exe');

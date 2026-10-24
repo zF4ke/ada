@@ -14,26 +14,32 @@ import { ModelPicker } from './apps/desktop/src/renderer/models.tsx';
 import './apps/desktop/src/renderer/style.css';
 const state = { configuration: { selected: 'openrouter/free', routes: [], localModels: [] }, catalog: [], embeddingMetadata: null, configured: false, liveVerified: [] };
 let preferences = { muted: false, volume: 50, tasks: true, messages: true, taskSound: 'chime', messageSound: 'pulse' };
-window.fixture = { fail: false, reads: 0, saves: [], errors: [], notes: [], gains: [], audioFail: false };
+window.fixture = { fail: false, reads: 0, saves: [], errors: [], notes: [], gains: [], audioFail: false, audioNow: 0 };
 window.AudioContext = class {
- currentTime = 0; destination = {};
+ get currentTime() { return window.fixture.audioNow; } destination = {};
  async resume() { if (window.fixture.audioFail) throw Error('Audio unavailable'); }
  createOscillator() { return { type: '', frequency: { value: 0 }, connect() {}, disconnect() {}, start() { window.fixture.notes.push(this.frequency.value); }, stop() {} }; }
  createGain() { return { gain: { setValueAtTime() {}, linearRampToValueAtTime(value) { window.fixture.gains.push(value); }, exponentialRampToValueAtTime() {} }, connect() {}, disconnect() {} }; }
 };
 window.ada = {
+ state: async () => ({ connectionEpoch: 0, local: { navigationShortcuts: {} } }), subscribe: () => () => {}, onNavigation: () => () => {},
+ dataSecurity: async () => ({ phase: 'legacy', recoveryAvailable: false }),
+ mediaConnection: async () => ({ availability: 'not-configured', keyConfigured: false, settings: { enabled: false, endpoint: '', imageModel: '', transcriptionModel: '', speechModel: '', voice: '' } }),
+ plugins: async () => ({ state: { format: 1, active: { format: 1, generation: 1, releaseDigest: 'a'.repeat(64), buildCompositionDigest: null, packages: [], updatedAt: new Date(0).toISOString() }, previous: null, pending: null }, installed: [], progress: [], host: { kind: 'server', id: 'settings-fixture', local: true } }),
  models: async () => state, webSearch: async () => ({ configured: false }),
- googleCalendar: async () => ({ configured: false, connected: false, authorizing: false }),
  alertSettings: async () => { window.fixture.reads++; return preferences; },
  setAlertSettings: async value => { if (window.fixture.fail) throw Error('Disk failure'); preferences = value; window.fixture.saves.push(value); return value; },
  localModels: async () => ({ models: [] }),
 };
 createRoot(document.getElementById('root')).render(<div style={{ padding: 16, height: '100%' }}><ModelPicker connected onOpenChange={() => {}} /></div>);
-`, resolveDir: process.cwd(), loader: 'tsx' }, bundle: true, write: false, outfile: 'settings-fixture.js', platform: 'browser', format: 'iife', jsx: 'automatic', loader: { '.svg': 'dataurl', '.png': 'dataurl', '.woff2': 'dataurl' } });
-const browser = await chromium.launch({ headless: true });
+`, resolveDir: process.cwd(), loader: 'tsx' }, bundle: true, write: false, outfile: 'settings-fixture.js', platform: 'browser', format: 'iife', jsx: 'automatic', loader: { '.svg': 'dataurl', '.png': 'dataurl', '.woff2': 'dataurl' }, plugins: [{ name: 'empty-compiled-settings-fixture', setup(context) {
+ context.onResolve({ filter: /^ada:compiled-plugin-contributions$/ }, () => ({ path: 'empty', namespace: 'settings-fixture' }));
+ context.onLoad({ filter: /.*/, namespace: 'settings-fixture' }, () => ({ contents: 'export const compiledPlugins=[]; export const availableCompiledRefs=[];', loader: 'js' }));
+} }] });
+const browser = await chromium.launch({ headless: true, ...(process.env.ADA_BROWSER_EXECUTABLE ? { executablePath: resolve(process.env.ADA_BROWSER_EXECUTABLE) } : {}) });
 try {
  const page = await browser.newPage({ viewport: { width: 640, height: 800 }, reducedMotion: 'reduce' });
- const errors = []; page.on('pageerror', error => errors.push(error.message));
+ const errors = []; page.on('pageerror', error => { errors.push(error.message); console.error('Settings fixture page error:', error.message); });
  await page.setContent('<html><head></head><body><div id="root"></div></body></html>');
  for (const file of bundle.outputFiles) {
   if (file.path.endsWith('.css')) await page.addStyleTag({ content: file.text });
@@ -41,13 +47,14 @@ try {
  }
  await page.locator('.model-trigger').click();
  await page.getByRole('tab', { name: 'Settings', exact: true }).click();
- assert.equal(await page.getByRole('tablist', { name: 'Settings categories' }).getByRole('tab').count(), 5);
- const connectors = page.getByRole('tab', { name: 'Connectors', exact: true });
+ assert.equal(await page.getByRole('tablist', { name: 'Settings categories' }).getByRole('tab').count(), 6);
+ const connectors = page.getByRole('tab', { name: 'Connections', exact: true });
  await connectors.click();
  await page.getByLabel('OpenRouter API key', { exact: true }).fill('unsaved-secret');
  await page.getByRole('tab', { name: 'Sound', exact: true }).click();
  await page.getByLabel('Alert volume').fill('27');
  await page.getByRole('button', { name: 'Preview task completion sound', exact: true }).click();
+ await page.evaluate(() => { window.fixture.audioNow += 1; });
  await page.getByRole('button', { name: 'Preview ada messages sound', exact: true }).click();
  assert.deepEqual(await page.evaluate(() => window.fixture.notes), [660, 880, 440, 440]);
  assert.ok((await page.evaluate(() => window.fixture.gains)).every(value => Math.abs(value - .27 * .18) < .000001));

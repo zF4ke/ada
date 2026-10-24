@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { unlink, realpath } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { startServer } from './http.ts';
-import { RuntimeHost } from './self-change/host.ts';
+import { PluginCompositionHandoff } from './self-change/plugin-handoff.ts';
+import { RuntimeHost, type RuntimeServer } from './self-change/host.ts';
 import { EngineHost } from './self-change/engine-host.ts';
 import { EngineState, type EngineHandoff } from './self-change/engine-state.ts';
 import { engineDelay, type EngineCommand, type EngineReady } from './self-change/engine-handoff.ts';
@@ -16,6 +17,7 @@ import { recoverToolkitRuns } from './toolkit/runs.ts';
 import { protectDataDirectory, validateDataDirectory } from './security/data-directory.ts';
 import { activateDataProtection } from './security/data-protection.ts';
 import { requireStorageProtectionFile } from '../../../packages/security/src/capability.ts';
+import { assertInstallAvailable } from '../../desktop/src/setup/install-recovery.ts';
 
 const reportStartup = startupReporter(process.argv[2], process.argv.slice(3));
 async function main() {
@@ -23,6 +25,7 @@ async function main() {
   const directory = process.argv[2];
   if (!directory) throw new Error('A local data directory is required.');
   await validateDataDirectory(directory);
+  await assertInstallAvailable(directory);
   await reportStartup('protecting-data');
   let protectionReports = Promise.resolve();
   try {
@@ -62,7 +65,7 @@ async function main() {
     handoff = await engineState.read<EngineHandoff>(engineState.path(handoffId, 'state.json'));
     if (!handoff || !['starting', 'restoring'].includes(handoff.phase)) throw new Error('The engine handoff is not awaiting a coordinator.');
   }
-  const publish = async (server: Awaited<ReturnType<typeof startServer>>) => {
+  const publish = async (server: RuntimeServer) => {
     await reportStartup('listening');
     await engineState.write(descriptor, { ...server.connection, startupAttemptId: startupAttemptId(process.argv.slice(3)) });
   };
@@ -85,13 +88,14 @@ async function main() {
     shutdownAndExit().catch(error => { console.error(error instanceof Error ? error.message : 'Server shutdown failed.'); process.exit(1); });
   };
   await reportStartup('starting-runtime');
-  const server = await host.start({ suspended: true, initialOnly: Boolean(handoffId) && side === 'candidate' && !handoff?.startup });
+  const pluginHandoff=handoffId&&side==='candidate'&&handoff?.request.pluginComposition?(await new PluginCompositionHandoff(dataDirectory).read(handoffId))?.startup:undefined;
+  const server = await host.start({ suspended: true, ...(pluginHandoff?{pluginHandoff}:{}), initialOnly: Boolean(handoffId) && side === 'candidate' && !handoff?.startup });
   process.once('SIGTERM', signalShutdown);
   process.once('SIGINT', signalShutdown);
   if (!handoffId) {
     await assertHomeAvailable(dataDirectory);
     if ((await readInstallation(dataDirectory)).serverPaused) { await shutdown(); throw new Error('Ada Server is stopped. Start it from the server manager.'); }
-    host.resume();
+    await host.resume();
     await reportStartup('ready');
   }
   if (handoffId) {
@@ -100,7 +104,7 @@ async function main() {
       const command = await engineState.read<EngineCommand>(engineState.path(handoffId, `${side}-command.json`));
       if (command && command.nonce === nonce) {
         if (command.action === 'close') { await shutdownAndExit(); return; }
-        if (command.action === 'resume' && awaitingHandoff) { awaitingHandoff = false; host.resume(); await publish(server); }
+        if (command.action === 'resume' && awaitingHandoff) { awaitingHandoff = false; await host.resume(); await publish(server); }
       }
       if (!awaitingHandoff) {
         const state = await engineState.read<EngineHandoff>(engineState.path(handoffId, 'state.json'));

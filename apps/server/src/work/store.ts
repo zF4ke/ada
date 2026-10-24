@@ -22,7 +22,7 @@ import { conversationTasks, inheritTaskContext, resolveTaskContext } from './fol
 import type { ChatMessage } from '../models/request.ts';
 import { liveProcessEffect, liveProcessEffectSql } from './process-effect.ts';
 import { projectTaskProgress, taskProgressPolicy, type ProgressAttempt } from './task-progress.ts';
-import { registeredDeferredTools, resolveToolDiscovery } from './tool-catalog.ts';
+import { registeredDeferredTools, resolveToolDiscovery, type ToolFamily } from './tool-catalog.ts';
 import { discoveredToolNames } from './tool-discovery-store.ts';
 import { completionInputWaitReason, deferredCompletion, hasPendingCompletionInput, pendingCompletionInputSql } from './completion-input.ts';
 import type { Task, TaskClaim, TaskCommand, TaskEvent, WorkSnapshot, OperationRequest, WorkAttempt, AttemptObservation, Resource } from '../../../../packages/protocol/src/work.ts';
@@ -496,13 +496,13 @@ export class WorkStore {
       .all(unreleasedOnly ? 1 : 0, adapters ? 1 : null, JSON.stringify(adapters ?? [])) as { id: string }[]).map(row => this.attempt(row.id)!);
   }
   discoveredTools(taskId: string) { this.requireTask(taskId); return discoveredToolNames(this.db, taskId); }
-  discoverTools(claim: TaskClaim, attemptId: string) {
+  discoverTools(claim: TaskClaim, attemptId: string, plugins: ToolFamily[] = []) {
     return this.db.transaction(() => {
       const task = this.current(claim), attempt = this.attempt(attemptId) ?? conflict('Unknown discovery attempt.');
       if (task.purpose === 'memory-review' || attempt.adapter !== 'discover_tools' || attempt.taskId !== task.id) invalid('Tool discovery is unavailable for this task.');
       if (attempt.outcome === 'succeeded' && attempt.released) return attempt;
       this.markSent(claim, attemptId);
-      const result = resolveToolDiscovery(attempt.request, registeredDeferredTools());
+      const result = resolveToolDiscovery(attempt.request, registeredDeferredTools(plugins), plugins);
       return this.observe({ id: randomUUID(), attemptId, outcome: 'succeeded', released: true, result });
     })();
   }
@@ -512,6 +512,7 @@ export class WorkStore {
   progress(taskId: string): import('../../../../packages/protocol/src/work.ts').TaskProgress {
     const task = this.requireTask(taskId);
     const rows = this.db.prepare(`SELECT o.adapter,a.outcome,a.admitted_at AS at,a.retry_at AS retryAt,a.released,a.sent_at AS sentAt,
+        json_extract(o.request,'$."$adaPlugin".tool.progressLabel') AS pluginProgress,
         ${liveProcessEffectSql} AS liveShell,
         CASE WHEN o.adapter='model' THEN json_extract(a.result,'$.text') WHEN o.adapter='report_task_progress' THEN json_extract(o.request,'$.text') ELSE null END AS text
       FROM operation o JOIN operation_attempt a USING(operation_id)

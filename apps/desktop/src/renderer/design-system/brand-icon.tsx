@@ -16,7 +16,7 @@ import './brand-icon.css';
 
 const brands = {
   google: { image: google, label: 'Google', monochrome: false },
-  discord: { image: discord, label: 'Discord', monochrome: true },
+  discord: { image: discord, label: 'Discord', monochrome: false },
   anthropic: { image: claude, label: 'Claude', monochrome: false },
   qwen: { image: qwen, label: 'Qwen', monochrome: false },
   'z-ai': { image: zai, label: 'Z.ai', monochrome: true },

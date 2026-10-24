@@ -1,21 +1,22 @@
 import { useEffect, useState } from 'react';
-import type { CalendarState } from '../../../../packages/protocol/src/google-calendar.ts';
-import { Dialog } from './design-system/dialog.tsx';
-import { InlineNotice, TextButton } from './design-system/components.tsx';
-import { BrandIcon } from './design-system/brand-icon.tsx';
-import './google-calendar-settings.css';
+import type { CalendarState } from '../../../../../packages/protocol/src/google-calendar.ts';
+import { Dialog } from '../../renderer/design-system/dialog.tsx';
+import { InlineNotice, TextButton } from '../../renderer/design-system/components.tsx';
+import { BrandIcon } from '../../renderer/design-system/brand-icon.tsx';
+import './settings.css';
 
-export function GoogleCalendarSettings() {
+export type CalendarInput = { action: 'configure' | 'authorize' | 'disconnect' | 'check'; clientId?: string; clientSecret?: string; access?: 'read-only' | 'read-write' };
+export function GoogleCalendarSettings({ connection }: { connection(input?: CalendarInput): Promise<CalendarState> }) {
   const [state, setState] = useState<CalendarState>(), [clientId, setId] = useState(''), [clientSecret, setSecret] = useState(''), [setup, setSetup] = useState(false), [busy, setBusy] = useState(false), [checking, setChecking] = useState(false), [error, setError] = useState('');
   useEffect(() => {
     let alive = true;
-    const refresh = () => { void window.ada.googleCalendar().then(value => { if (alive) setState(value); }).catch(() => { if (alive) setError('Calendar settings are unavailable.'); }); };
+    const refresh = () => { void connection().then(value => { if (alive) setState(value); }).catch(() => { if (alive) setError('Calendar settings are unavailable.'); }); };
     refresh(); const timer = setInterval(refresh, 2000);
     return () => { alive = false; clearInterval(timer); };
-  }, []);
-  async function act(input: Parameters<typeof window.ada.googleCalendar>[0]) {
+  }, [connection]);
+  async function act(input?: CalendarInput) {
     setBusy(true); setChecking(input?.action === 'check'); setError('');
-    try { setState(await window.ada.googleCalendar(input)); setSecret(''); setId(''); if (input?.action === 'configure') setSetup(false); }
+    try { setState(await connection(input)); setSecret(''); setId(''); if (input?.action === 'configure') setSetup(false); }
     catch { setError('Calendar connection failed. Check the Google configuration and try again.'); }
     finally { setBusy(false); setChecking(false); }
   }

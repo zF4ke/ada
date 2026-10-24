@@ -18,11 +18,11 @@ for (const fail of [false, true]) test(`standalone engine handoff ${fail ? 'reco
   try {
     old = await startServer(directory, { suspended: true });
     const input = { version: 1, conversationId: 'main', commandId: randomUUID(), content: 'Keep this owner input across engine changes.' };
-    old.resumeRuntime();
+    await old.resumeRuntime();
     const posted = await fetch(`http://127.0.0.1:${old.connection.port}/v1/input`, { method: 'POST', headers: { Authorization: `Bearer ${old.connection.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
     assert.equal(posted.status, 200);
     const current = old;
-    const checkpoint = await current.prepareRuntimeSwitch().catch(async () => { current.resumeRuntime(); return current.prepareRuntimeSwitch(); });
+    const checkpoint = await current.prepareRuntimeSwitch().catch(async () => { await current.resumeRuntime(); return current.prepareRuntimeSwitch(); });
     await old.close();
     old = undefined;
     const entry = join(directory, 'entry.cjs');

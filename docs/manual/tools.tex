@@ -1,3 +1,20 @@
+\manualpage{Install plugins and change appearance}{Inspect a package before enabling it.}
+Open \textbf{Settings > Plugins}. Packages can add tools, account connections, views, themes or source patches that change Ada beyond its contribution APIs. Google Calendar and Tasks and Discord are included plugins.
+\begin{choices}
+Server & Packages and connections on the server this client uses.\\
+This PC & Local desktop packages, views and appearance. No local server is required for themes.\\
+\end{choices}
+\sub{Install, inspect and enable}
+Choose \textbf{Install} for a local folder, package archive or Git repository. \textbf{Browse} reads a catalog without running its packages. Git branches and tags resolve to an exact commit for each explicit installation or update. New packages stay disabled until enabled.
+
+\textbf{Details} shows source, version, digest, dependencies and managed access. Executable plugins run with your Windows account's authority. Their separate processes contain crashes; they are not an operating-system sandbox. Install code you trust.
+\sub{Use its contribution}
+Enabled connections appear in \textbf{Settings > Connections}. Disabling a package keeps saved credentials; \textbf{Disconnect} removes account access. Imported memories remain retained. Tools load their relevant guidance when needed.
+
+In \textbf{This PC > Themes}, open a package and choose \textbf{Apply theme}. The local windows update together. \textbf{Use Ada default} restores the normal appearance. Compiled views and source patches require a checked personal release; ordinary server tools and data-only themes can change without a full restart.
+\sub{Keep changes across updates}
+Setup can rebuild retained packages on incoming source before installation. Failed preparation keeps the working release. Knowledge sync does not install executable packages on other PCs. See \href{https://github.com/zF4ke/ada/blob/master/docs/guide/plugins.md}{Plugins and updates} for the complete workflow.
+
 \manualpage{Use Google Calendar and Tasks}{Check each service and choose its access.}
 Open \textbf{Settings > Connections > Google Calendar and Tasks}. Configure your Desktop app OAuth client. In \textbf{Edit Google configuration}, use \textbf{Enable Calendar API} and \textbf{Enable Tasks API} to open the matching Google Cloud pages. Choose Enable there, return to Ada and sign in.
 \begin{choices}

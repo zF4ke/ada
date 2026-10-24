@@ -11,7 +11,7 @@ import { WindowsProcess, type ProcessRequest } from '../apps/server/src/work/pro
 import { RuntimeReleases } from '../apps/server/src/self-change/releases.ts';
 import { RuntimeHost } from '../apps/server/src/self-change/host.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
-import { startServer } from '../apps/server/src/http.ts';
+import { startFixtureServer as startServer } from './self-change-runtime-fixture.ts';
 import { DesktopRuntime } from '../apps/desktop/src/runtime-selection.ts';
 import { EnginePackages } from '../apps/server/src/self-change/engine-packages.ts';
 import { EngineState } from '../apps/server/src/self-change/engine-state.ts';
@@ -485,8 +485,8 @@ test('provisional runtime replacement and restoration preserve later owner input
 test('the default host loads a sealed CommonJS entry and recovers an interrupted provisional boot', { timeout: 30000 }, async () => {
   const f = await fixture(); let host: RuntimeHost | undefined, persistence: Persistence | undefined;
   try {
-    // Delegate this fixture entry to the actual built server, including its worker and native adapters.
-    const entry = `module.exports=require(${JSON.stringify(resolve('dist/server/runtime-entry.cjs'))});`;
+    // Synthetic artifact identities exercise the plugin-less fixture through the real CommonJS loader.
+    const entry = `exports.startServer=require(${JSON.stringify(resolve('dist/tests/self-change-runtime-fixture.cjs'))}).startFixtureServer;`;
     const { releases, reference } = await releaseFixture(f, entry);
     persistence = new Persistence(join(f.directory, 'ada.sqlite')); await persistence.ready;
     const request = await retainedSwitch(persistence, reference); let publications = 0;
