@@ -6,6 +6,8 @@ A task keeps working toward an outcome while you discuss something else. Closing
 
 ## Start and follow work
 
+Task-start messages show a short description with a link to the task thread. The full instructions stay with the task; older starts use a compact preview of their original goal.
+
 Ask for the result you want, including the checks that matter.
 
 > Create the file, open it again, check the totals and send it here.

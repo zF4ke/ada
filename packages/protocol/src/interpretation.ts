@@ -8,7 +8,7 @@ export type Consequence = Evidence & (
   { kind: 'note' | 'tentative'; meaning: string } |
   { kind: 'reply'; text: string; view?: InteractiveDocument } |
   { kind: 'clarify'; text: string } |
-  { kind: 'start'; goal: string; contextFrom?: { taskId:string; revision:number }; coordinateWith?: { taskId: string; revision: number }[] } |
+  { kind: 'start'; goal: string; summary?: string; contextFrom?: { taskId:string; revision:number }; coordinateWith?: { taskId: string; revision: number }[] } |
   { kind: 'schedule'; spec: ScheduleSpec } |
   { kind: 'schedule-control'; scheduleId: string; revision: number; action: 'pause' | 'resume' | 'cancel' | 'edit'; spec?: ScheduleSpec } |
   { kind: 'steer'; taskId: string; revision: number; goal: string } |
@@ -47,7 +47,7 @@ export function parseConsequences(raw: unknown, source: string): Consequence[] {
     value.span = span;
     const base = ['kind', 'span'];
     const fields: Record<string, string[]> = {
-      note: ['meaning'], tentative: ['meaning'], reply: ['text', 'view'], clarify: ['text'], start: ['goal', 'coordinateWith', 'contextFrom'],
+      note: ['meaning'], tentative: ['meaning'], reply: ['text', 'view'], clarify: ['text'], start: ['goal', 'summary', 'coordinateWith', 'contextFrom'],
       schedule: ['spec'], 'schedule-control': ['scheduleId', 'revision', 'action', 'spec'],
       steer: ['taskId', 'revision', 'goal'], stop: ['taskId', 'revision'], pause: ['taskId', 'revision'], resume: ['taskId', 'revision'],
       hold: ['taskId', 'revision', 'question'], resolve: ['taskId', 'sourceCommandId', 'resolution'],
@@ -55,6 +55,12 @@ export function parseConsequences(raw: unknown, source: string): Consequence[] {
     const allowed = typeof value.kind === 'string' && Object.hasOwn(fields, value.kind) ? fields[value.kind] : undefined;
     if (!allowed || Object.keys(value).some(key => ![...base, ...allowed].includes(key)) || Object.keys(span).some(key => !['start', 'end', 'quote'].includes(key))) return invalid();
     for (const key of allowed) {
+      if(key==='summary'){
+        if(value.summary===undefined)continue;
+        if(typeof value.summary!=='string'||value.summary.length>64_000)return invalid();
+        if(!value.summary.trim())delete value.summary;
+        continue;
+      }
       if (key === 'contextFrom') {
         const context=value.contextFrom;
         if(context!==undefined&&(!context||typeof context!=='object'||Array.isArray(context)||Object.keys(context).some(field=>!['taskId','revision'].includes(field))||!uuid(context.taskId)||!Number.isSafeInteger(context.revision)||context.revision<1))return invalid();

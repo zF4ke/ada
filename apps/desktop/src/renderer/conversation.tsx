@@ -16,12 +16,18 @@ import { InteractiveView } from './interactive-view.tsx';
 import { Markdown } from './markdown.tsx';
 import { TaskThread } from './task-thread.tsx';
 
-function TaskAnswerLink({ id, task }: { id: string; task?: Task }) {
+function TaskAnswerLink({ id, task, label, fallbackGoal }: { id: string; task?: Task; label?: string; fallbackGoal?: string }) {
   const [open, setOpen] = useState(false);
-  const goal = task?.goal ?? 'Task answer';
-  return <><button type="button" className="task-answer-origin" title={goal} aria-label={`Open task thread: ${goal}`} onClick={() => setOpen(true)}>
-    <span>{goal}</span><Icon name="arrow" />
+  const goal = task?.goal ?? fallbackGoal ?? 'Task answer', text = label ?? goal;
+  return <><button type="button" className="task-answer-origin" title={text} aria-label={`Open task thread: ${text}`} onClick={() => setOpen(true)}>
+    <span>{text}</span><Icon name="arrow" />
   </button>{open && <TaskThread task={task ?? { id, goal, waitReason: null, continuation: null }} onClose={() => setOpen(false)} />}</>;
+}
+
+function taskStartSummary(goal:string,summary?:string){
+  const text=(summary?.trim()||goal.split(/(?<=[.!?])\s/u)[0]||goal).replace(/\s+/g,' ').trim();
+  const characters=[...text];
+  return characters.length<=160?text:characters.slice(0,157).join('').replace(/\s+\S*$/u,'')+'…';
 }
 
 function TaskMessages({ task }: { task: Task }) {
@@ -97,9 +103,14 @@ export function Conversation({ snapshot, dismissed, dismissedTaskAnswers = new S
         transition={{ duration: reduced ? 0 : .18 }}>
         <div><ReplyProgress commandId={message.commandId} pending={handling.status === 'pending'} /><StopReply commandId={message.commandId} /></div>
       </motion.li>}</AnimatePresence>
-      {handling?.consequences.map((item, index) => item.kind === 'start' ? <li className="task-start-response" key={index}>
-        <Icon name="tasks" /><span><small>Ada started a task</small>{item.goal}</span>
-      </li> : null)}
+      {handling?.consequences.map((item, index) => {
+        if(item.kind!=='start')return null;
+        const ordinal=handling.consequences.slice(0,index).filter(prior=>prior.kind==='start'||'taskId' in prior).length;
+        const id=handling.taskIds[ordinal],label=taskStartSummary(item.goal,item.summary);
+        return <li className="task-start-response" key={index}><Icon name="tasks" /><span><small>Ada started a task</small>
+          {id?<TaskAnswerLink id={id} task={snapshot.tasks?.find(task=>task.id===id)} label={label} fallbackGoal={item.goal}/>:<span>{label}</span>}
+        </span></li>;
+      })}
       {!history && snapshot.tasks?.filter(task => !task.parentId && task.purpose !== 'memory-review' && task.sourceCommandId === message.commandId).map(task => <TaskMessages key={task.id} task={task} />)}
       {!history && handling?.status === 'failed' && <HandlingError id={message.commandId} message={handling.error} />}
       {!history && handling?.stopped && <HandlingError id={message.commandId} stopped />}

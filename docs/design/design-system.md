@@ -12,6 +12,8 @@ Use rows, spacing and quiet boundaries. A major settings group may have one outl
 
 Keep chrome brief. Omit tall empty headers, sentimental placeholders, branding in the composer, repeated shortcut hints and permanent implementation footers. Small empty views should shrink. Sustained reading and editing deserve enough room for legible text.
 
+Task-start messages show a short owner-facing sentence as a quiet, single-line task-thread link. Keep detailed execution goals in the task thread. Older records use a bounded first-sentence preview. Reuse the gray link and rounded-rectangle hover treatment used below task answers; no permanent fill.
+
 ## Use the shared tokens
 
 The current palette follows T3 Code's neutral hierarchy with Ada's aqua actions and selection. Use semantic roles rather than copying colors into feature styles.
