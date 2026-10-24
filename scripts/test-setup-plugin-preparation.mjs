@@ -65,7 +65,7 @@ try {
   await review.locator('#plugin-cancel').click();
   await review.waitForFunction(() => document.querySelector('#plugin-stage').textContent.includes('cancelled'));
   await review.locator('#plugin-prepare').click();
-  await review.waitForFunction(() => !document.querySelector('#plugin-prepare-error').hidden && /offline source\/build kit is missing/.test(document.querySelector('#plugin-prepare-error').textContent), { timeout: 60000 });
+  await review.waitForFunction(() => !document.querySelector('#plugin-prepare-error').hidden && /offline source\/build kit is missing/.test(document.querySelector('#plugin-prepare-error').textContent), undefined, { timeout: 60000 });
   assert.equal(await review.locator('#plugin-prepare').isEnabled(), true);
   assert.equal(shutdowns, 0); assert.equal(await readFile(join(data, 'installation.json'), 'utf8'), installation);
   assert.equal(await readFile(join(data, 'runtime-releases/active.json'), 'utf8'), active);
@@ -88,6 +88,7 @@ try {
   await review.waitForFunction(() => document.querySelector('#plugin-stage').textContent === 'Checking retained package inputs');
   assert.equal(await review.locator('#plugin-progress').getAttribute('value'), null);
   assert.equal(await review.locator('#plugin-prepare').isDisabled(), true);
+  assert.equal(await review.locator('#plugin-review').isHidden(), true, 'A build cannot be reviewed while it is preparing.');
   assert.equal(await review.locator('#merge').isDisabled(), true);
   await review.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await review.locator('#plugin-progress').evaluate(element => getComputedStyle(element).animationName), 'none');
@@ -96,23 +97,46 @@ try {
   assert.match(await review.locator('#plugin-detail').textContent(), /2.0 of 8.0 MB/);
   for (const [width, height, zoom] of [[560, 500, 1.25], [680, 690, 1]]) {
     await app.evaluate(({ BrowserWindow }, value) => { const view = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('panel=review')); view.setSize(value.width, value.height); view.webContents.setZoomFactor(value.zoom); }, { width, height, zoom });
-    await review.locator('#plugin-preparation').scrollIntoViewIfNeeded();
+    await review.waitForFunction(expected => Math.abs(innerWidth - expected) <= 1, width / zoom);
+    await review.locator('#plugin-preparation-view').evaluate(element => element.scrollIntoView({ block: 'nearest' }));
     const bounds = await review.locator('#plugin-progress').boundingBox();
     const geometry = await review.evaluate(() => ({ width: innerWidth, height: innerHeight, stage: getComputedStyle(document.querySelector('#plugin-stage')).fontFamily, control: getComputedStyle(document.querySelector('#plugin-prepare')).fontFamily, size: getComputedStyle(document.querySelector('#plugin-prepare')).fontSize }));
     assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= geometry.width + 1 && bounds.y >= 0 && bounds.y + bounds.height <= geometry.height + 1);
     assert.match(geometry.stage, /Segoe UI/); assert.equal(geometry.stage, geometry.control); assert.equal(geometry.size, '13px');
-    await review.screenshot({ path: join(output, `measured-${width}-${zoom}.png`) });
+    const actions = await review.evaluate(() => {
+      const rect = element => { const value = element.getBoundingClientRect(); return { left: value.left, right: value.right, top: value.top, bottom: value.bottom }; };
+      const body = document.querySelector('.review-body');
+      const button = document.querySelector('#plugin-prepare');
+      return { body: rect(body), stage: rect(document.querySelector('#plugin-stage')), button: rect(button), label: rect(document.querySelector('#plugin-prepare-label')), mark: rect(button.querySelector('svg')), cancel: rect(document.querySelector('#plugin-cancel')) };
+    });
+    for (const action of [actions.stage, actions.button, actions.cancel]) {
+      assert.ok(action.left >= actions.body.left && action.right <= actions.body.right && action.top >= actions.body.top && action.bottom <= actions.body.bottom, 'The complete preparation action fits inside the scrolling body.');
+    }
+    assert.ok(actions.label.top > actions.button.top + 4 && actions.label.bottom < actions.button.bottom - 4, 'The preparation label has visible vertical padding.');
+    assert.ok(actions.mark.right <= actions.label.left - 4 && Math.abs(actions.mark.top + actions.mark.bottom - actions.label.top - actions.label.bottom) < 2, 'The mark and label share one centered line.');
+    const capture = await app.evaluate(async ({ BrowserWindow }) => {
+      const view = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('panel=review'));
+      view.webContents.setBackgroundThrottling(false);
+      await view.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+      return (await view.webContents.capturePage()).toPNG().toString('base64');
+    });
+    await writeFile(join(output, `measured-${width}-${zoom}.png`), Buffer.from(capture, 'base64'));
+    await writeFile(join(output, `geometry-${width}-${zoom}.json`), JSON.stringify(actions, null, 2));
   }
   await review.locator('#plugin-cancel').click(); await review.waitForFunction(() => document.querySelector('#plugin-stage').textContent.includes('cancelled'));
   assert.equal(await review.locator('#plugin-prepare').isEnabled(), true);
+  assert.equal(await review.locator('#plugin-review').isHidden(), true);
   await review.locator('#plugin-prepare').click();
+  await review.waitForFunction(() => document.querySelector('#plugin-stage').textContent === 'Checking retained package inputs');
   await app.evaluate(() => { const f = globalThis.pluginPreparationFixture; f.state = { ...f.state, status: 'failed', error: 'Fixture package check failed. Retained inputs stay available.' }; });
   await review.locator('#plugin-prepare-error').filter({ hasText: 'Fixture package check failed.' }).waitFor();
   assert.equal(await review.locator('#plugin-prepare').isEnabled(), true);
+  assert.equal(await review.locator('#plugin-review').isHidden(), true);
   await review.locator('#plugin-prepare').click();
+  await review.waitForFunction(() => document.querySelector('#plugin-stage').textContent === 'Checking retained package inputs');
   await app.evaluate(() => { const f = globalThis.pluginPreparationFixture; f.state = f.ready; });
-  await review.locator('#plugin-review').waitFor();
-  assert.equal(await review.locator('#plugin-progress').inputValue().catch(() => review.locator('#plugin-progress').getAttribute('value')), '100');
+  await review.waitForFunction(() => !document.querySelector('#plugin-review').hidden && document.querySelector('#plugin-progress').value === 100);
+  assert.equal(await review.locator('#plugin-progress').getAttribute('value'), '100');
   await review.locator('#plugin-review').click();
   const fixture = await app.evaluate(() => globalThis.pluginPreparationFixture);
   assert.equal(fixture.starts, 3); assert.equal(fixture.cancels, 1); assert.deepEqual(fixture.reviews, [savedReady.prepared]);

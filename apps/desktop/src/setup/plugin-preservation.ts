@@ -1,7 +1,7 @@
 import { readFile, rm, lstat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { BuildComposition, PluginState, RuntimePluginSelection, PluginSelection } from '../../../../packages/protocol/src/plugins.ts';
-import { PluginSelections } from '../../../../packages/plugins/src/state.ts';
+import { PluginSelections, committedPluginSelection } from '../../../../packages/plugins/src/state.ts';
 import { PluginPackages } from '../../../../packages/plugins/src/acquisition.ts';
 import { canonical, samePlugin, digest, packagePath } from '../../../../packages/plugins/src/identity.ts';
 import { satisfies } from '../../../../packages/plugins/src/semver.ts';
@@ -150,7 +150,10 @@ export async function rollbackPluginInstallation(data: string, review: PluginPre
     const packages = prepared?.namespace === item.namespace ? item.state.pending?.desired
       : replace && !item.compatible ? item.state.active.packages.map(selection => ({ ...selection, enabled: false })) : item.state.active.packages;
     if (!packages) throw new Error('The original prepared package selection is missing from the recovery journal.');
-    const expected = { ...item.state.active, generation: item.state.active.generation + 1, releaseDigest: target.sourceHash, buildCompositionDigest: target.compositionDigest, packages };
+    const release = { releaseDigest: target.sourceHash, buildCompositionDigest: target.compositionDigest };
+    const expected = prepared?.namespace === item.namespace
+      ? committedPluginSelection(item.state.active, item.state.pending!, release, '')
+      : { ...item.state.active, generation: item.state.active.generation + 1, ...release, packages };
     const identity = (selection: RuntimePluginSelection | null) => selection && canonical({ ...selection, updatedAt: '' });
     // A crash can occur after restoreExact commits but before the swap journal advances.
     const restored = { ...item.state.active, generation: expected.generation + 1 };

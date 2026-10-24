@@ -16,6 +16,13 @@ function validSelection(value: RuntimePluginSelection) {
   if (value.uninstalled?.some(reference => value.packages.some(item => plainObject(item) && plainObject(item.package) && samePlugin(item.package as PluginRef, reference)))) throw new Error('An installed selection cannot also be marked uninstalled.');
   for (const item of value.packages) if (!plainObject(item) || !plainObject(item.package) || typeof item.package.id !== 'string' || typeof item.package.version !== 'string' || !validDigest(item.package.digest) || typeof item.enabled !== 'boolean' || !Array.isArray(item.grants) || item.grants.some(grant => typeof grant !== 'string') || !Number.isSafeInteger(item.grantRevision) || item.grantRevision < 0 || ids.has(item.package.id)) throw new Error('Invalid retained plugin package selection.'); else ids.add(item.package.id);
 }
+
+/** The exact selection published by a successful pending-composition commit. */
+export function committedPluginSelection(active: RuntimePluginSelection, pending: PluginPendingChange, target: Pick<RuntimePluginSelection, 'releaseDigest' | 'buildCompositionDigest'>, updatedAt: string): RuntimePluginSelection {
+  const uninstalled = [...active.uninstalled ?? [], ...pending.removals ?? []].filter((item, index, all) => all.findIndex(other => samePlugin(item, other)) === index && !pending.desired.some(selected => samePlugin(selected.package, item)));
+  return { format: 1, generation: active.generation + 1, ...target, packages: structuredClone(pending.desired), ...(uninstalled.length ? { uninstalled: structuredClone(uninstalled) } : {}), updatedAt };
+}
+
 export class PluginSelections {
   readonly root: string; private listeners = new Set<(state: PluginState) => void>();
   constructor(directory: string, private readonly initialReleaseDigest: string, namespace: 'plugins' | 'desktop-plugins' = 'plugins') { if (!validDigest(initialReleaseDigest)) throw new Error('An exact base release digest is required.'); this.root = resolve(directory, namespace); }
@@ -87,8 +94,7 @@ export class PluginSelections {
     return this.mutate(expectedGeneration, state => {
       const pending = state.pending; if (!pending || pending.id !== pendingId || !['preparing', 'ready'].includes(pending.status) || pending.cancellationRequested) throw new Error('Plugin composition is not ready for adoption.');
       if (pending.kind === 'runtime' && (target.releaseDigest !== state.active.releaseDigest || target.buildCompositionDigest !== state.active.buildCompositionDigest)) throw new Error('A runtime-only change cannot replace its compatible base release.');
-      const uninstalled = [...state.active.uninstalled ?? [], ...pending.removals ?? []].filter((item, index, all) => all.findIndex(other => samePlugin(item, other)) === index && !pending.desired.some(selected => samePlugin(selected.package, item)));
-      state.previous = state.active; state.active = { format: 1, generation: state.active.generation + 1, ...target, packages: pending.desired, ...(uninstalled.length ? { uninstalled } : {}), updatedAt: new Date().toISOString() }; state.pending = null; return state;
+      state.previous = state.active; state.active = committedPluginSelection(state.active, pending, target, new Date().toISOString()); state.pending = null; return state;
     });
   }
   async markInstalled(reference: PluginRef) {

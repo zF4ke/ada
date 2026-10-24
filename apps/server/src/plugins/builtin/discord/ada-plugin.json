@@ -264,6 +264,7 @@
           "properties": {
             "token": {
               "type": "string",
+              "writeOnly": true,
               "minLength": 20,
               "maxLength": 4096
             }

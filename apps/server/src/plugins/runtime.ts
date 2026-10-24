@@ -100,6 +100,7 @@ export class PluginRuntime {
     const running = { binding, controller, ...('attemptId' in context ? { taskId: context.taskId } : {}) }; this.calls.add(running);
     try {
       if (!await context.authorize() || signal.aborted) throw new PluginCallError(signal.aborted ? pluginAbortCode(signal) : 'plugin_cancelled', 'Plugin invocation is no longer authorized.');
+      const inputSchema = options.tool?.input ?? options.action?.input; if (inputSchema) this.brokers.rememberActionSecrets(inputSchema, input);
       const scope = this.scope(binding, installed.manifest, context, signal, options.cleanup, options.action); scope.phase = options.phase ?? (options.method === 'prepare' ? 'prepare' : options.method === 'recover' ? 'recover' : 'execute');
       scope.grants = options.tool?.grants ?? options.action?.grants; scope.effect = options.tool?.effect ?? options.action?.effect;
       const session = await this.session(installed, binding, scope, options.timeout);
@@ -112,11 +113,11 @@ export class PluginRuntime {
     await this.installed(entry.binding, entry.tool.grants); validateSchemaInput(entry.tool.input, args);
     let resources = structuredClone(entry.tool.resources);
     if (entry.tool.prepare) {
-      let value: unknown;
-      try { value = await this.invoke(entry.binding, entry.tool.prepare, args, context, { method: 'prepare', tool: entry.tool }); }
-      catch (error) { const released = await this.stopBinding(entry.binding); throw new PluginCallError(error instanceof PluginCallError ? error.code : 'plugin_failed', pluginFailureMessage(error, value => this.brokers.redact(value)) + (released ? '' : ' Plugin process cleanup is unconfirmed.')); }
-      if (!plainObject(value) || !Array.isArray(value.resources) || value.resources.length > 128 || value.resources.some(resource => !plainObject(resource) || typeof resource.key !== 'string' || resource.key.length > 512 || !['read', 'write'].includes(String(resource.mode)))) throw new Error('Plugin returned invalid prepared resources.');
-      resources = [...resources, ...value.resources as typeof resources];
+      try {
+        const value = await this.invoke(entry.binding, entry.tool.prepare, args, context, { method: 'prepare', tool: entry.tool });
+        if (!plainObject(value) || !Array.isArray(value.resources) || value.resources.length > 128 || value.resources.some(resource => !plainObject(resource) || typeof resource.key !== 'string' || resource.key.length > 512 || !['read', 'write'].includes(String(resource.mode)))) throw new Error('Plugin returned invalid prepared resources.');
+        resources = [...resources, ...value.resources as typeof resources];
+      } catch (error) { const released = await this.stopBinding(entry.binding); throw new PluginCallError(error instanceof PluginCallError ? error.code : 'plugin_failed', pluginFailureMessage(error, value => this.brokers.redact(value)) + (released ? '' : ' Plugin process cleanup is unconfirmed.')); }
     }
     return { binding: entry.binding, tool: entry.tool, arguments: structuredClone(args), resources };
   }
@@ -154,7 +155,7 @@ export class PluginRuntime {
     const installed = await this.options.packages.inspect(binding.package), action = installed.manifest.contributes.actions?.find(action => action.id === id);
     if (!action) throw new Error('Plugin account action is unavailable.');
     await this.options.selections.requireBinding(binding, action.grants, action.cleanup); validateSchemaInput(action.input, args);
-    this.brokers.rememberActionSecrets(installed.manifest, args);
+    this.brokers.rememberActionSecrets(action.input, args);
     const run = async (): Promise<PluginExecution> => {
       try {
         const value = await this.invoke(binding, action.handler, args, context, { cleanup: action.cleanup, action, timeout: this.options.ownerActionMs ?? 180000 });
@@ -175,7 +176,7 @@ export class PluginRuntime {
   async notify(event: 'task-start' | 'task-stop', context: PluginOperationContext, input: unknown = null): Promise<{ package: PluginRef; hookId: string; guidance?: string; error?: string }[]> {
     const results: { package: PluginRef; hookId: string; guidance?: string; error?: string }[] = [];
     if (Buffer.byteLength(canonical(input)) > 64000) throw new Error('Plugin task notification input exceeds its limit.');
-    const notification = { ...context, signal: AbortSignal.any([context.signal, AbortSignal.timeout(15000)]) }; let remainingGuidance = 32000;
+    const notification = { ...context, signal: AbortSignal.any([context.signal, AbortSignal.timeout(15000)]) }; let remainingGuidance = 32000, remainingDiagnostic = 8000;
     for (const item of (await this.catalog()).hooks.filter(item => item.contribution.event === event)) {
       try {
         if (notification.signal.aborted) throw new Error('Plugin task notification deadline expired.');
@@ -184,7 +185,11 @@ export class PluginRuntime {
         const guidance = plainObject(value) && typeof value.guidance === 'string' ? String(this.brokers.redact(value.guidance)).slice(0, remainingGuidance).toWellFormed() : undefined;
         if (guidance) remainingGuidance -= guidance.length;
         results.push({ package: item.package, hookId: item.contribution.id, ...(guidance ? { guidance } : {}) });
-      } catch { results.push({ package: item.package, hookId: item.contribution.id, error: 'Plugin task notification failed or was revoked.' }); }
+      } catch (error) {
+        const diagnostic = pluginFailureMessage(error, value => this.brokers.redact(value)).slice(0, Math.min(2048, remainingDiagnostic)); remainingDiagnostic -= diagnostic.length;
+        results.push({ package: item.package, hookId: item.contribution.id, error: diagnostic || 'Additional plugin task notification failed.' });
+        if (notification.signal.aborted) break;
+      }
     }
     return results;
   }

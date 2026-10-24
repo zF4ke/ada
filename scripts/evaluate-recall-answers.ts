@@ -58,7 +58,9 @@ async function main() {
     const summary = ['baseline', 'adaptive'].map(variant => {
       const selected = rows.filter(row => row.variant === variant), attempts = selected.flatMap(row => row.attempts);
       const tokens = (field: 'inputTokens' | 'outputTokens') => attempts.every(attempt => attempt.usage[field] !== null) ? attempts.reduce((sum, attempt) => sum + attempt.usage[field]!, 0) : null;
-      return { variant, answers: selected.length, completed: selected.filter(row => row.answer).length, calls: attempts.length, queries: selected.reduce((sum, row) => sum + row.queries, 0), reportedInputTokens: tokens('inputTokens'), reportedOutputTokens: tokens('outputTokens'), elapsedMs: selected.reduce((sum, row) => sum + row.elapsedMs, 0), invalidCitations: selected.reduce((sum, row) => sum + row.invalidCitations.length, 0), erasedTextLeaks: selected.filter(row => row.erasedTextLeaked).length, embeddingRequests: 0, providerDollarCost: null };
+      const latency = selected.map(row => row.elapsedMs).sort((left, right) => left - right);
+      const percentile = (fraction: number) => latency[Math.ceil(latency.length * fraction) - 1] ?? null;
+      return { variant, answers: selected.length, completed: selected.filter(row => row.answer).length, calls: attempts.length, queries: selected.reduce((sum, row) => sum + row.queries, 0), reportedInputTokens: tokens('inputTokens'), reportedOutputTokens: tokens('outputTokens'), elapsedMs: selected.reduce((sum, row) => sum + row.elapsedMs, 0), empiricalLatencyMs: { method: 'nearest-rank', count: latency.length, p50: percentile(0.5), p95: percentile(0.95) }, invalidCitations: selected.reduce((sum, row) => sum + row.invalidCitations.length, 0), erasedTextLeaks: selected.filter(row => row.erasedTextLeaked).length, embeddingRequests: 0, providerDollarCost: null };
     });
     await mkdir(dirname(output), { recursive: true }); await writeFile(output, JSON.stringify({ ...report, summary }, null, 2) + '\n');
   };

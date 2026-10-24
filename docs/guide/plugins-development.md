@@ -163,6 +163,8 @@ Read and credential contributions may POST only to exact declared `network.crede
 
 Credential declarations name slots and optional `secretFields`, such as `tokens.access_token`, for redaction. The server host can declare legacy credential filenames for one-time migration. The desktop namespace does not import server account files. A disconnect tombstone prevents a retained legacy token from reconnecting itself.
 
+Mark private action and tool input fields with `writeOnly: true` in that contribution's JSON schema, for example `clientSecret: { type: 'string', writeOnly: true }`. The host and worker remember those values for error and result redaction, including nested properties, array items, local schema references and composed schemas. Inputs that exceed the supported schema traversal budget fail before the handler runs. Stored credential `secretFields` apply only to stored credential values. A public action field named `access` can therefore select a permission without being mistaken for an access token.
+
 Broker state and owner-action receipts use the home's protected file storage. Credential payloads use Windows DPAPI. Home transfer retains package/state/receipt data and strips machine-bound credential payloads in both namespaces, leaving reconnect markers. See [data protection](data-protection.md) for the storage model.
 
 ### Imported evidence

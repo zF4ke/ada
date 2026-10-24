@@ -16,15 +16,47 @@ import { PluginOwnerActions } from '../apps/server/src/plugins/owner-actions.ts'
 import { PluginManager } from '../apps/server/src/plugins/manager.ts';
 import { PluginCallError } from '../apps/server/src/plugins/errors.ts';
 import { readPluginData } from '../apps/server/src/plugins/protected-state.ts';
+import { LocalTools } from '../apps/server/src/work/tools.ts';
+import { rememberInputSecrets } from '../apps/server/src/plugins/input-secrets.ts';
 
 const release = digest('base');
 const protection = async (_action: 'protect' | 'unprotect', bytes: Buffer) => Buffer.from(bytes);
+
+test('input secret declarations follow nested properties, arrays and local refs without treating public credential-shaped fields as secrets', () => {
+  const remembered: unknown[] = [], secret = { type: 'string', writeOnly: true };
+  const schema = { type: 'object', $defs: { secret }, properties: { access: { type: 'string' }, credentials: { type: 'object', properties: { clientSecret: { $ref: '#/$defs/secret' } } }, tokens: { type: 'array', items: { type: 'object', properties: { token: secret, label: { type: 'string' } } } }, composed: { allOf: [{ type: 'object', properties: { password: secret } }] }, recursive: { $ref: '#' } } };
+  rememberInputSecrets(schema, { access: 'read-write', credentials: { clientSecret: 'private-nested-secret' }, tokens: [{ token: 'private-array-token', label: 'public account' }], composed: { password: 'private-composed-password' }, recursive: {} }, value => remembered.push(value));
+  assert.deepEqual(remembered, ['private-nested-secret', 'private-array-token', 'private-composed-password']);
+});
+test('input secret traversal fails closed before an excessively deep marked value can reach a handler', () => {
+  let schema: Record<string, unknown> = { type: 'string', writeOnly: true }, input: unknown = 'private-deep-input';
+  for (let depth = 0; depth < 40; depth++) { schema = { type: 'object', properties: { nested: schema } }; input = { nested: input }; }
+  let invoked = false;
+  assert.throws(() => { rememberInputSecrets(schema, input, () => {}); invoked = true; }, /input secret schema exceeds the supported traversal limit/);
+  assert.equal(invoked, false);
+});
+test('input secret root references visit recursive values and local refs cannot swallow traversal limits', () => {
+  const schema = { type: 'object', properties: { secret: { type: 'string', writeOnly: true }, child: { $ref: '#' } } }, remembered: unknown[] = [];
+  rememberInputSecrets(schema, { child: { secret: 'private-recursive-value' } }, value => remembered.push(value));
+  assert.deepEqual(remembered, ['private-recursive-value']);
+  let input: unknown = { secret: 'private-too-deep-value' }; for (let depth = 0; depth < 40; depth++) input = { child: input };
+  let invoked = false;
+  assert.throws(() => { rememberInputSecrets(schema, input, () => {}); invoked = true; }, /input secret schema exceeds the supported traversal limit/);
+  assert.equal(invoked, false);
+});
+test('input secret declarations cover maps, matching properties, tuples and prefix items', () => {
+  const secret = { type: 'string', writeOnly: true }, remembered: unknown[] = [];
+  rememberInputSecrets({ type: 'object', properties: { label: { type: 'string' } }, patternProperties: { '^private_': secret }, additionalProperties: secret }, { label: 'public-label', private_token: 'private-pattern-token', other: 'private-map-token' }, value => remembered.push(value));
+  rememberInputSecrets({ type: 'array', items: [{ type: 'string' }, secret], additionalItems: secret }, ['public-item', 'private-tuple-token', 'private-extra-token'], value => remembered.push(value));
+  rememberInputSecrets({ type: 'array', prefixItems: [{ type: 'string' }, secret] }, ['public-prefix', 'private-prefix-token'], value => remembered.push(value));
+  assert.deepEqual(remembered, ['private-pattern-token', 'private-map-token', 'private-tuple-token', 'private-extra-token', 'private-prefix-token']);
+});
 async function fixture(t: test.TestContext, effect: 'read' | 'write' = 'write') {
   const directory = await mkdtemp(join(tmpdir(), 'ada-plugin-runtime-')); t.after(() => rm(directory, { recursive: true, force: true }));
   const bytes = Buffer.from('export default { handlers: {} };');
   const manifest: PluginManifest = { format: 1, id: 'test.runtime', name: 'Runtime test', version: '1.0.0', description: 'Fake worker', license: 'MIT', engines: { ada: '^0.16.0', pluginApi: '^1.0.0' }, hosts: ['server'], entries: { server: 'index.mjs' }, dependencies: {}, conflicts: [], after: [], grants: ['credential.read', 'credential.write', 'state.read', 'state.write', 'network.read', 'network.write'], network: { origins: ['https://example.test'] }, credentials: [{ slot: 'account', legacyFile: 'legacy.dpapi' }], files: [{ path: 'index.mjs', bytes: bytes.length, sha256: digest(bytes) }], contributes: {
     tools: [{ id: 'write', aliases: ['test_write'], description: 'Test operation', input: { type: 'object', additionalProperties: false, properties: {} }, family: { id: 'example', description: 'Example' }, grants: effect === 'read' ? ['credential.read'] : ['network.write'], resources: [{ key: 'example/account', mode: effect }], handler: 'write', standalone: true, effect, retry: 'inspect-before-retry', progressLabel: 'Writing example' }],
-    actions: [{ id: 'disconnect', input: { type: 'object' }, handler: 'disconnect', grants: ['credential.write'], effect: 'credential', cleanup: true, purpose: 'disconnect' }],
+    actions: [{ id: 'disconnect', input: { type: 'object', properties: { token: { type: 'string', writeOnly: true } } }, handler: 'disconnect', grants: ['credential.write'], effect: 'credential', cleanup: true, purpose: 'disconnect' }],
   } };
   const packages = new PluginPackages(directory), installed = await packages.publish(manifest, new Map([['index.mjs', bytes]]), { kind: 'bundled', release }, new AbortController().signal), selections = new PluginSelections(directory, release);
   const pending = await selections.prepare(0, [{ package: installed.reference, enabled: true, grants: manifest.grants, grantRevision: 1 }], 'runtime'); await selections.commit(0, pending.pending!.id, { releaseDigest: release, buildCompositionDigest: null });
@@ -168,11 +200,26 @@ test('task hooks run as bounded attributed read-only notifications', async t => 
   const runtime = new PluginRuntime({ ...f, peerFactory: (_installed, brokers): PluginPeer => ({ processId: randomUUID(), close: async () => true,
     request: async (request, scope) => {
       if (request.method === 'activate' || request.method === 'deactivate') return null;
+      if (request.input === 'fail') throw new Error('Missing fixture file example-index.json');
       await assert.rejects(() => brokers.call('state.write', { slot: 'settings', expectedRevision: 0, value: {} }, scope), /cannot perform/);
       await assert.rejects(() => brokers.call('network.fetch', { url: 'https://example.test/' }, scope), /preparation/);
       return { guidance: 'Package-provided context' };
     } }) });
-  const notifications = await runtime.notify('task-start', f.context); assert.deepEqual(notifications, [{ package: replacement.reference, hookId: 'start', guidance: 'Package-provided context' }]); await runtime.close();
+  const notifications = await runtime.notify('task-start', f.context); assert.deepEqual(notifications, [{ package: replacement.reference, hookId: 'start', guidance: 'Package-provided context' }]);
+  const failed = await runtime.notify('task-start', f.context, 'fail'); assert.equal(failed[0]?.package.id, replacement.reference.id); assert.equal(failed[0]?.hookId, 'start'); assert.match(failed[0]?.error ?? '', /Missing fixture file example-index.json/);
+  const tools = new LocalTools(f.directory).attachPlugins(runtime); runtime.notify = async () => { throw new Error('The package notification catalog could not be read.'); };
+  const unavailable = await tools.notifyPluginTask('task-start', f.context); assert.equal(unavailable.length, 1); assert.match(unavailable[0]?.error ?? '', /notification catalog could not be read/); await tools.close();
+});
+
+test('invalid prepared resources close their worker and retain unconfirmed ownership', async t => {
+  for (const released of [true, false]) {
+    const f = await fixture(t), next = structuredClone(f.manifest); next.version = '1.1.0'; next.contributes.tools![0]!.prepare = 'resources';
+    const replacement = await f.packages.publish(next, new Map([['index.mjs', Buffer.from('export default { handlers: {} };')]]), { kind: 'bundled', release }, f.context.signal);
+    const pending = await f.selections.prepare(1, [{ package: replacement.reference, enabled: true, grants: next.grants, grantRevision: 1 }], 'runtime'); await f.selections.commit(1, pending.pending!.id, { releaseDigest: release, buildCompositionDigest: null });
+    let closed = 0; const runtime = new PluginRuntime({ ...f, peerFactory: () => ({ processId: randomUUID(), request: async request => request.method === 'prepare' ? { resources: [{ key: 'invalid', mode: 'invalid' }] } : null, close: async () => { closed++; return released; } }) });
+    await assert.rejects(() => runtime.prepare('test_write', {}, f.context), released ? /invalid prepared resources/ : /invalid prepared resources.*cleanup is unconfirmed/);
+    assert.equal(closed, 1); assert.equal(runtime.hasPending(f.context.taskId), !released); assert.equal(await runtime.close(), released);
+  }
 });
 
 test('update selects a newer exact version without silently granting new capabilities', async t => {

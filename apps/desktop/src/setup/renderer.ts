@@ -86,7 +86,7 @@ preparePlugins.addEventListener('click', async () => {
   preparePlugins.disabled = true; pluginError.hidden = true;
   try { renderPluginPreparation(await window.adaSetup.preparePlugins()); pollPluginPreparation(); }
   catch (failure) { preparePlugins.disabled = false; pluginError.textContent = failure instanceof Error ? failure.message : 'Could not prepare this update.'; pluginError.hidden = false; }
-  document.querySelector<HTMLElement>('#compatible-build')!.scrollIntoView({ block: 'nearest' });
+  document.querySelector('#plugin-preparation-view')!.scrollIntoView({ block: 'nearest' });
 });
 cancelPlugins.addEventListener('click', async () => {
   cancelPlugins.disabled = true;

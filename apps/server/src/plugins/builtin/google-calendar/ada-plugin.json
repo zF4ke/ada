@@ -467,7 +467,8 @@
               "type": "string"
             },
             "clientSecret": {
-              "type": "string"
+              "type": "string",
+              "writeOnly": true
             }
           },
           "additionalProperties": false,

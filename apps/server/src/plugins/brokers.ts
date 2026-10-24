@@ -2,6 +2,7 @@ import { basename, resolve } from 'node:path';
 import type { PluginBinding, PluginBrokerRequest, PluginManifest } from '../../../../packages/protocol/src/plugins.ts';
 import { localId, plainObject } from '../../../../packages/plugins/src/identity.ts';
 import { accessPluginState } from './state-contract.ts';
+import { rememberInputSecrets } from './input-secrets.ts';
 import type { PluginSelections } from '../../../../packages/plugins/src/state.ts';
 import { PluginCredentials } from './credentials.ts';
 
@@ -29,7 +30,7 @@ export class PluginBrokers {
     if (!fields) { this.remember(value); return; }
     for (const field of fields) { let item = value; for (const part of field.split('.')) item = plainObject(item) ? item[part] : undefined; this.remember(item); }
   }
-  rememberActionSecrets(manifest: PluginManifest, input: unknown) { for (const declaration of manifest.credentials ?? []) this.rememberCredential(manifest, declaration.slot, input); }
+  rememberActionSecrets(schema: import('../../../../packages/protocol/src/plugins.ts').PluginSchema, input: unknown) { rememberInputSecrets(schema, input, value => this.remember(value)); }
   async settleImports(taskId: string, attemptId: string) { try { return await this.imports?.settle?.({ taskId, attemptId }) ?? true; } catch { return false; } }
   async call(method: PluginBrokerRequest['method'], input: unknown, scope: PluginBrokerScope): Promise<unknown> {
     scope.signal.throwIfAborted();

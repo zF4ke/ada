@@ -1,7 +1,7 @@
-import { cp, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { verifiedDownload } from './bundle-development.mjs';
 
 // Official Windows x64 release, including its published SHA-256 asset digest.
@@ -12,11 +12,23 @@ export const ripgrepRelease = {
   bytes: 1789611,
 };
 
-export async function bundleSearch(server) {
-  const cache = resolve('artifacts/development');
+export async function retainSearchArchive(server, { cache = resolve('artifacts/development'), release = ripgrepRelease, environment = process.env } = {}) {
   await mkdir(cache, { recursive: true });
-  const archive = join(cache, `ripgrep-${ripgrepRelease.hash}.zip`);
-  await verifiedDownload(ripgrepRelease, archive);
+  const name = `ripgrep-${release.hash}.zip`, archive = join(cache, name);
+  const retained = [
+    ...(environment.ADA_COMPOSITION_DEVELOPMENT ? [join(environment.ADA_COMPOSITION_DEVELOPMENT, name)] : []),
+    ...(environment.ADA_DATA_DIR ? [join(environment.ADA_DATA_DIR, 'app/resources/development', name)] : []),
+  ];
+  const bytes = await verifiedDownload(release, archive, retained);
+  const development = resolve(server, '../development');
+  await mkdir(development, { recursive: true });
+  await writeFile(join(development, name), bytes);
+  return archive;
+}
+
+export async function bundleSearch(server) {
+  const archive = await retainSearchArchive(server);
+  const cache = dirname(archive);
   const temporary = await mkdtemp(join(cache, 'ripgrep-'));
   const destination = join(server, 'tools/ripgrep');
   const literal = value => `'${value.replaceAll("'", "''")}'`;

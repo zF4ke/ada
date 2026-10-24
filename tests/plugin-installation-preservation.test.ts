@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { canonical } from '../packages/plugins/src/identity.ts';
 import { PluginSelections } from '../packages/plugins/src/state.ts';
+import { PluginPackages } from '../packages/plugins/src/acquisition.ts';
+import type { PluginPreservationReview } from '../apps/desktop/src/setup/plugin-preservation.ts';
 import { inspectPluginPreservation, commitPluginInstallation, rollbackPluginInstallation } from '../apps/desktop/src/setup/plugin-preservation.ts';
 
 const sha=(value:string)=>createHash('sha256').update(value).digest('hex');
@@ -41,6 +43,31 @@ test('rollback is idempotent across a crash after restore CAS and preserves exac
   const review=await inspectPluginPreservation(source,data);await commitPluginInstallation(source,data,review,{server:true,client:true});
   await rollbackPluginInstallation(data,review,{server:true,client:true});const previous=await readFile(join(data,'plugins/selection.json'),'utf8');
   await rollbackPluginInstallation(data,review,{server:true,client:true});assert.equal(await readFile(join(data,'plugins/selection.json'),'utf8'),previous);
+}));
+
+test('failed startup restores staged uninstall markers and repeated recovery preserves the restored selection',()=>fixture(async(data,source)=>{
+  for (const namespace of ['plugins', 'desktop-plugins'] as const) {
+    const packages = new PluginPackages(data, { namespace });
+    const contents = await packages.inspectFolder(join(source, 'resources/server/plugins/fixture'));
+    const installed = await packages.publish(contents.manifest, contents.files, { kind: 'bundled', release: 'a'.repeat(64) }, new AbortController().signal);
+    const selections = new PluginSelections(data, 'a'.repeat(64), namespace);
+    const initial = await selections.initializeIfAbsent([{ package: installed.reference, enabled: true, grants: contents.manifest.grants, grantRevision: 1 }]);
+    const staged = await selections.prepare(initial.active.generation, [], 'build', [installed.reference]);
+    const target = { sourceHash: 'b'.repeat(64), compositionDigest: 'c'.repeat(64) };
+    const review: PluginPreservationReview = { namespaces: [{ namespace, existed: true, state: staged, compatible: true, reasons: [] }], server: target, desktop: target };
+    const prepared = { namespace, pendingId: staged.pending!.id, generation: staged.active.generation };
+    await selections.commit(prepared.generation, prepared.pendingId, { releaseDigest: target.sourceHash, buildCompositionDigest: target.compositionDigest });
+    assert.deepEqual((await selections.read()).active.uninstalled, [installed.reference]);
+    const updates = { server: namespace === 'plugins', client: namespace === 'desktop-plugins' };
+    await rollbackPluginInstallation(data, review, updates, prepared);
+    const restored = await selections.read();
+    assert.deepEqual(restored.active.packages, initial.active.packages);
+    assert.equal(restored.active.uninstalled, undefined);
+    assert.equal(restored.active.releaseDigest, initial.active.releaseDigest);
+    await rollbackPluginInstallation(data, review, updates, prepared);
+    assert.deepEqual(await selections.read(), restored);
+    await packages.inspect(installed.reference);
+  }
 }));
 test('compiled-only inputs never become fresh server defaults and role stripping fails verification',()=>fixture(async(data,source)=>{
   const review=await inspectPluginPreservation(source,data);assert.deepEqual(review!.namespaces.find(item=>item.namespace==='plugins')!.initialPackages,[]);

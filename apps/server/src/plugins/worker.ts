@@ -7,6 +7,7 @@ import { PluginPackages } from '../../../../packages/plugins/src/acquisition.ts'
 import { plainObject } from '../../../../packages/plugins/src/identity.ts';
 import { pluginLimits } from '../../../../packages/plugins/src/manifest.ts';
 import { pluginFailureMessage } from './errors.ts';
+import { rememberInputSecrets } from './input-secrets.ts';
 
 /** Package code is trusted owner code. This worker provides lifecycle ownership, not a security sandbox. */
 export async function runPluginWorker(packagePath: string) {
@@ -27,7 +28,7 @@ export async function runPluginWorker(packagePath: string) {
   const invoke = async (request: PluginWorkerRequest) => {
     if (calls.has(request.id)) throw new Error('Duplicate plugin call ID.'); const controller = new AbortController(); calls.set(request.id, controller);
     try {
-      for (const declaration of package_.manifest.credentials ?? []) rememberCredential(declaration.slot, request.input);
+      for (const contribution of [...package_.manifest.contributes.actions ?? [], ...package_.manifest.contributes.tools ?? []]) if (contribution.handler === request.handler) rememberInputSecrets(contribution.input, request.input, remember);
       const ctx = context(request, controller); let value: unknown;
       if (request.method === 'activate') {
         if (activated) throw new Error('Plugin worker is already activated.');

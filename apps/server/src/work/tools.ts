@@ -70,6 +70,7 @@ import type { SkillRoot } from './skill-metadata.ts';
 import { contextToolNames, knowledgeWriteTool, consolidationTool, memoryInsightTool } from '../knowledge/tools.ts';
 import { delegationToolNames } from './delegation.ts';
 import { PluginTaskLibrary, pluginLibraryTools, pluginLibraryToolNames } from '../plugins/task-tools.ts';
+import { pluginFailureMessage } from '../plugins/errors.ts';
 
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolSchema => ({
   type: 'function', function: { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } },
@@ -183,7 +184,7 @@ export class LocalTools {
     return catalog.tools.filter(entry => !entry.tool.aliases?.length || entry.name === entry.tool.aliases[0]);
   }
   pluginSchemas(catalog: PluginRuntimeCatalog) { return this.preferredPluginTools(catalog).map(pluginToolSchema); }
-  notifyPluginTask(event: 'task-start' | 'task-stop', context: PluginOperationContext, input?: unknown) { return this.plugins?.notify(event, context, input).catch(() => []) ?? Promise.resolve([]); }
+  notifyPluginTask(event: 'task-start' | 'task-stop', context: PluginOperationContext, input?: unknown) { return this.plugins?.notify(event, context, input).catch(error => [{ error: pluginFailureMessage(error, value => this.plugins!.brokers.redact(value)) }]) ?? Promise.resolve([]); }
   private async installedSkills() {
     const roots: SkillRoot[] = (await this.pluginCatalog()).skills.map(item => {
       const path = join(item.path, item.contribution.path);

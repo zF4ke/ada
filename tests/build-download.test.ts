@@ -39,3 +39,28 @@ test('build tools reject an altered download before publishing it to the shared 
     await assert.rejects(readFile(target), { code: 'ENOENT' });
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+test('offline search packaging carries the incoming verified archive into the next development kit', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada search build download '));
+  const { retainSearchArchive } = await import(pathToFileURL(resolve('scripts/bundle-search.mjs')).href);
+  const bytes = Buffer.from('retained search archive fixture'), release = { url: 'https://example.invalid/search.zip', bytes: bytes.length, hash: createHash('sha256').update(bytes).digest('hex') };
+  const name = `ripgrep-${release.hash}.zip`, incoming = join(directory, 'incoming'), server = join(directory, 'next/resources/server'), cache = join(directory, 'candidate/artifacts/development');
+  const previousOffline = process.env.ADA_COMPOSITION_OFFLINE, previousFetch = globalThis.fetch;
+  let downloads = 0;
+  try {
+    process.env.ADA_COMPOSITION_OFFLINE = '1';
+    globalThis.fetch = async () => { downloads++; throw new Error('Unexpected download'); };
+    await mkdir(incoming); await writeFile(join(incoming, name), bytes);
+    const archive = await retainSearchArchive(server, { cache, release, environment: { ADA_COMPOSITION_DEVELOPMENT: incoming } });
+    assert.deepEqual(await readFile(archive), bytes);
+    assert.deepEqual(await readFile(join(server, '../development', name)), bytes, 'The next package must retain its own verified build input.');
+    assert.equal(downloads, 0);
+    await rm(cache, { recursive: true }); await writeFile(join(incoming, name), 'altered archive');
+    await assert.rejects(retainSearchArchive(server, { cache, release, environment: { ADA_COMPOSITION_DEVELOPMENT: incoming } }), /offline cache/);
+    assert.equal(downloads, 0, 'Offline mode must reject altered retained bytes without requesting a download.');
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousOffline === undefined) delete process.env.ADA_COMPOSITION_OFFLINE; else process.env.ADA_COMPOSITION_OFFLINE = previousOffline;
+    assert.equal(dirname(resolve(directory)), resolve(tmpdir())); await rm(directory, { recursive: true, force: true });
+  }
+});

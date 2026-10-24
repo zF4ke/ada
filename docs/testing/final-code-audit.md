@@ -34,6 +34,12 @@ Per-file review ledgers and hashes are retained in the local `artifacts/final-au
 - Installer restart confirmation accepted maintenance or failed-runtime health. It now waits for ready health and records the attempted restart.
 - The obsolete merge sender targeted the installed server despite the isolated merge workspace replacing that path. Removed the helper and its dedicated obsolete tests.
 - Dependency reuse omitted the new plugins workspace manifest from its identity. It now invalidates reuse when that manifest changes, preventing stale dependencies from skipping installation checks.
+- Prepared uninstall recovery omitted newly committed uninstall markers from its expected selection. Commit and recovery now share that selection calculation, with repeated recovery checked for both namespaces.
+- Input redaction confused Google access-mode selectors with stored OAuth access tokens. Secret input annotations now distinguish private action arguments from stored credential fields.
+- Malformed prepared resources could leave a plugin worker open. Validation now stays inside the owned cleanup boundary.
+- Task-hook failures discarded their specific cause. The task now receives a bounded, redacted diagnostic.
+- Offline composition packaging could not find the verified ripgrep archive in the incoming build kit. Packaging now retains that archive and checks it through the same verified-download path on later builds.
+- Scaled Setup preparation could crop action labels and expose Review before a build was ready. The progress group now scrolls together, buttons keep one icon/label row and hidden actions stay hidden.
 
 Feature review also repaired Git selector handling, cancellable acquisition jobs, exact pending-generation cancellation, canonical integration guidance, dependency-aware disable/uninstall and rollback-compatible plugin state. Those changes have separate plugin regressions.
 
