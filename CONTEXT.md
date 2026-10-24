@@ -64,6 +64,18 @@ A retained version of a source or interpretation. Revising current understanding
 **Personal toolkit**:
 Programs and integrations that extend what the owner and Ada can do together. They may be built specifically for the owner or adapted from existing software, and may provide direct interaction with Ada within the program.
 
+**Ada plugin**:
+A versioned package that adds or changes Ada behavior. It can supply integrations, tools, views, themes or source patches. Enabling a package does not by itself authorize an external action or expand an account's permissions.
+
+**Plugin library**:
+The owner's available Ada plugin packages and their origins, versions, compatibility and selected state. An installed package can remain available while disabled.
+
+**Source patch**:
+A retained, inspectable change to Ada's own code, packaged with its expected base and checks. It can change behavior beyond supported plugin contributions and remains part of the owner's personal release.
+
+**Plugin composition**:
+The exact base and ordered plugin versions selected to run together. Its identity distinguishes the working release from a proposed change that has not passed evaluation or adoption.
+
 **Model route**:
 An owner-enabled path to a particular model through a provider account or subscription. A route has its own eligibility, capabilities, price evidence, and trust boundary.
 
