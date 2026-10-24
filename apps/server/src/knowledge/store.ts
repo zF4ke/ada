@@ -6,6 +6,7 @@ import { knowledgeLabel } from '../../../../packages/protocol/src/knowledge.ts';
 import { validateKnowledge, validateSource, type KnowledgeReviewDecision } from './content.ts';
 import { knowledgeConnections } from './connections.ts';
 import { SqlStatements } from '../statements.ts';
+import { knowledgeUsage } from './usage.ts';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 function canonical(value: unknown): string {
@@ -124,7 +125,7 @@ export class KnowledgeStore {
       const counts = generation ? this.statements.prepare('SELECT count(*) AS segments,count(vector) AS indexed FROM knowledge_segment WHERE generation=? AND revision_id=?').get(generation, record.revisionId) as { segments: number; indexed: number } : { segments: 0, indexed: 0 };
       const failures = generation ? this.statements.prepare(`SELECT DISTINCT error FROM knowledge_embedding_batch b WHERE generation=? AND state='failed' AND error IS NOT NULL
         AND EXISTS (SELECT 1 FROM json_each(b.items) item WHERE json_extract(item.value,'$.revisionId')=?)`).all(generation, record.revisionId) as { error: string }[] : [];
-      return { revisionId: record.revisionId, input: input ? { status: input.status, ...(input.error ? { error: input.error } : {}) } : null, reviews,
+      return { revisionId: record.revisionId, input: input ? { status: input.status, ...(input.error ? { error: input.error } : {}) } : null, reviews, usage: knowledgeUsage(this.db,recordId),
         search: { lexical: Boolean(this.statements.prepare('SELECT 1 FROM knowledge_search_record WHERE revision_id=?').get(record.revisionId)), generation: generation ?? null,
           projected: Boolean(projection), ...counts, errors: [...new Set([...(projection?.error ? [projection.error] : []), ...failures.map(row => row.error)])] } };
     })();

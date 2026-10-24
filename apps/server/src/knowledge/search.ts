@@ -201,15 +201,34 @@ export class KnowledgeSearch {
         const key = lineageKey(candidate.record);
         relatedLineages.set(key, (relatedLineages.get(key) ?? 0) + 1);
       }
-      for (const seed of policy.expansion === 'evidence' ? [] : seeds) {
+      const frontier = (policy.expansion === 'evidence' ? [] : seeds).map(seed=>({record:seed.record,depth:0}));
+      const expanded = new Set<string>();
+      for (let position=0;position<frontier.length;position++) {
+        const seed=frontier[position]!;
+        if(expanded.has(seed.record.recordId))continue;
+        expanded.add(seed.record.recordId);
         for (const ref of index.neighbors(seed.record)) {
-          if (selected.has(ref.recordId) || !index.resolve(ref.recordId)) continue;
+          // Cross a discovered relationship or group once, within the same related-record budget.
+          if(seed.depth>0&&!(ref.outbound&&(seed.record.kind==='relationship'&&ref.role==='participant'||seed.record.kind==='group'&&ref.role==='member')))continue;
+          const existing=selected.get(ref.recordId)?.record;
+          if(existing){
+            if(seed.depth===0&&(existing.kind==='relationship'||existing.kind==='group'))frontier.push({record:existing,depth:1});
+            continue;
+          }
+          if (!index.resolve(ref.recordId)) continue;
           if (related >= policy.related) continue;
           const key = lineageKey(ref), count = relatedLineages.get(key) ?? 0;
           if (count >= policy.maximumRepresentativesPerLineage) { lineageFiltered.add(ref.recordId); continue; }
           add(ref, 'related'); related++;
           relatedLineages.set(key, count + 1);
+          const record=selected.get(ref.recordId)?.record;
+          if(seed.depth===0&&record&&(record.kind==='relationship'||record.kind==='group'))frontier.push({record,depth:1});
         }
+      }
+      // Newly discovered interpretations need the same evidence and qualifications as ranked hits.
+      for (const {ref,requiredBy} of index.required([...selected.values()].map(item=>item.record))) {
+        add(ref,'related'); const candidate=selected.get(ref.recordId);
+        if(candidate)candidate.requiredBy=[...new Set([...candidate.requiredBy,...requiredBy])];
       }
       const guidance = [...selected.values()].filter(item => item.reasons.includes('instruction') || item.reasons.includes('direct'));
       const citations = [...selected.values()].flatMap(item => item.record.links);

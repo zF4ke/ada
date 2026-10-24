@@ -83,6 +83,14 @@ Reviews can retain interpretations and relationship records with evidence, parti
 
 The graph shows stored links between records and revisions, including support, challenges, qualifications and relationship participants. A relationship is itself a record you can inspect. Position, distance and the number of edges do not measure confidence or importance. A record's connection view is paged; a small visible neighborhood is not the whole memory store.
 
+### See what dreaming contributes
+
+Open **Memory > Memory review**. Review summaries show what changed or why no change was warranted. **Memory in use** separates stored groups and relationships from the number of your tasks and dreaming reviews that selected them as context. A review selecting its own earlier output counts as review activity, not use in your tasks.
+
+Open a record's **Processing** tab to see its selection counts across revisions and the five most recent owner tasks that selected it. Each entry includes Ada's recorded reason and a link to task activity. Repeated selections within one task count once. These records show context selection, not whether the answer improved. Search exposure and direct reading are not counted, and ordinary conversation has no equivalent selection receipt.
+
+Retrieval can cross a relationship to its other participants, or a group to its members, within the existing related-record budget. It crosses one such bridge per ranked seed, checks eligibility and keeps required evidence and qualifications. A group should serve a concrete recurring question or activity. Membership alone does not establish a learned ability.
+
 Useful findings appear in chat with a purple **Dreaming** label when the model reports a material connection, contradiction or question. Routine processing and speculative filler should stay quiet. Not every review produces a chat card or a new edge. Dismissing a finding hides it on that client and leaves the retained memory and evidence intact.
 
 If something seems missing, inspect the note's processing state and the review list. **Waiting for your conversation and tasks** explains owner priority; **A review needs attention** means an active batch needs continuation or stopping. A saved receipt proves retention, not completed interpretation, review or indexing. You can also ask Ada to review particular notes directly instead of waiting for the automatic rotation.

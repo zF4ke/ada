@@ -24,7 +24,11 @@ export type KnowledgeChange = { recordId: string; revisionId: string; baseRevisi
 export type KnowledgeBatch = { id: string; causeId: string; changes: KnowledgeChange[] };
 export type KnowledgeReference = { recordId: string; revisionId: string; kind: KnowledgeKind; label: string };
 export type KnowledgeHistory = { revisions: KnowledgeRevision[]; nextCursor: number | null };
+export type KnowledgeUsage = { ownerTasks: number; reviewTasks: number; recent: {
+  taskId: string; goal: string; status: string; revisionId: string; purpose: string; selectedAt: string;
+}[] };
 export type KnowledgeProcessing = { revisionId: string; input: { status: string; error?: string } | null;
+  usage?: KnowledgeUsage;
   reviews: { reason: string; state: string; error: string | null }[];
   search: { lexical: boolean; generation: string | null; projected: boolean; segments: number; indexed: number; errors: string[] } };
 export type InputKnowledge = { source: KnowledgeRevision; interpretations: KnowledgeRevision[]; references?: KnowledgeReference[]; handling: string; error?: string };

@@ -5,6 +5,7 @@ import { Icon, IconButton, InlineNotice, TextButton } from './design-system/comp
 import { Disclosure } from './design-system/disclosure.tsx';
 import { TaskProgress } from './task-progress.tsx';
 import { MemoryReviewPolicySettings } from './memory-review-policy.tsx';
+import { Markdown } from './markdown.tsx';
 
 function ReviewRow({ job, refresh }: { job: Reviews['jobs'][number]; refresh(): void }) {
   const [error, setError] = useState<string>();
@@ -13,9 +14,9 @@ function ReviewRow({ job, refresh }: { job: Reviews['jobs'][number]; refresh(): 
   const active = !['completed', 'failed', 'stopped'].includes(task.status);
   const result = (task.continuation as { result?: { summary?: string } } | null)?.result;
   return <li className="memory-review-row">
+    {result?.summary && <div className="memory-review-summary"><Markdown text={result.summary} /></div>}
     <Disclosure title={<><Icon name="connections" /><span>{job.seeds.length} {job.seeds.length === 1 ? 'record' : 'records'}</span><small>{task.intent === 'pause' ? 'Paused' : task.status === 'completed' ? 'Reviewed' : task.status === 'running' ? 'Reviewing' : task.status === 'waiting' ? 'Needs attention' : task.status === 'failed' ? 'Call limit or failure' : task.status === 'stopped' ? 'Stopped' : 'Queued'}</small></>}>
       <p className="revision-note">{[...new Set(job.seeds.map(seed => ({ 'new-source': 'New memories', import: 'Imported material', feedback: 'Later feedback', outcome: 'Recorded outcome', 'changed-source': 'Changed source', revisit: 'Retained evidence' })[seed.reason]))].join(', ')}</p>
-      {result?.summary && <p>{result.summary}</p>}
       {task.waitReason && task.waitReason !== result?.summary && <InlineNotice tone="warning">{task.waitReason}</InlineNotice>}
       {job.budget && <p className="revision-note">{job.budget.used} of {job.budget.limit} model calls used.</p>}
       <TaskProgress taskId={task.id} active={task.status === 'running'} />
@@ -63,6 +64,13 @@ export function MemoryReviews({ ready = true, connectionEpoch = 0 }: { ready?: b
       {value && <TextButton icon={value.enabled ? 'pause' : 'play'} onClick={() => { void window.ada.configureMemoryReviews(!value.enabled).then(setValue).catch(() => setError('Could not change memory review settings.')); }}>{value.enabled ? 'Pause reviews' : 'Enable reviews'}</TextButton>}
     </header>
     <p className="revision-note memory-review-status">{value?.cadence?.state === 'blocked' ? 'A review needs attention. Continue or stop it below to unblock the queue.' : value?.cadence?.state === 'owner-active' ? 'Waiting for your conversation and tasks.' : value?.cadence?.state === 'reviewing' ? 'Reviewing evidence. Your next message takes priority.' : value?.enabled === false ? 'Automatic review is paused.' : 'Reviews changed evidence while you are idle and revisits retained evidence periodically.'}</p>
+    {value?.activity && <section className="memory-use-overview" aria-label="Memory in use">
+      <h3>Memory in use</h3>
+      <p>{value.activity.completedReviews.toLocaleString()} reviews completed, {value.activity.failedReviews.toLocaleString()} failed. {value.activity.insights.toLocaleString()} findings reported.</p>
+      <table><caption>Stored records and tasks that selected them as context</caption><thead><tr><th scope="col">Kind</th><th scope="col">Stored</th><th scope="col">Your tasks</th><th scope="col">Reviews</th></tr></thead>
+        <tbody>{value.activity.kinds.map(item=><tr key={item.kind}><th scope="row"><Icon name={item.kind==='group'?'group':'connections'} />{item.kind==='group'?'Groups':'Relationships'}</th><td>{item.records.toLocaleString()}</td><td>{item.ownerTasks.toLocaleString()}</td><td>{item.reviewTasks.toLocaleString()}</td></tr>)}</tbody></table>
+      <p className="revision-note">Selection shows use as context, not whether it improved the answer. Open a record's Processing tab for selection reasons and task activity.</p>
+    </section>}
     {value?.policy && <>
       <p className="revision-note">At least {value.policy.minimumIntervalSeconds} seconds between batches, after {value.policy.idleSeconds} seconds of chat inactivity. Revisit every {value.policy.revisitIntervalSeconds / 3600} hours. Up to {value.policy.maxTriggers} records and {value.policy.maxModelCalls} model calls per batch, on the selected route.</p>
       {value.cadence && <p className="revision-note">{value.cadence.pendingRecords} queued records. {Date.parse(value.cadence.nextRevisitAt) <= Date.now() ? 'Retained evidence is due for a check when the queue clears.' : `Next retained-evidence check: ${new Date(value.cadence.nextRevisitAt).toLocaleString()}.`}</p>}

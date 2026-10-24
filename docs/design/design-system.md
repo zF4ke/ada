@@ -102,6 +102,8 @@ Continuous histories load older pages when their boundary becomes visible. Prese
 
 Dreaming findings share ordinary reply typography and spacing. Use a compact purple Dreaming label with light text and a dark purple fill. Evidence and Archive sit in the header action slot, visible on hover, keyboard focus and touch, without reserving another row. Keep label text contrast at least 4.5:1.
 
+Memory review shows the actual result summaries before review details. Its usage table distinguishes stored records, owner-task selections and review selections. A record's Processing view links recent selection reasons to task activity. Keep these as observed counts, never confidence or quality scores.
+
 Conversation and Tasks keep History, Expand and Archive in stable toolbar positions. Disable unavailable actions instead of removing them. History follows the current tab; its task view searches hidden goals, waiting reasons, result summaries and delivered file names. Restore changes visibility without changing task execution.
 
 Completed tool rows have no checkmark or status label. Keep completion in the accessible name. Show visible status for running, requested and unsuccessful calls.

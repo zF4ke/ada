@@ -20,6 +20,31 @@ async function fixture() {
 const capture = (store: ConversationStore, text: string) => store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text } });
 const batch = (changes: KnowledgeChange[]) => ({ id: randomUUID(), causeId: randomUUID(), changes });
 
+test('a discovered relationship or group bridges to other members with qualifications inside the related budget',async()=>{
+ for(const kind of ['relationship','group'] as const){
+  const f=await fixture();
+  try{
+   const first=capture(f.store,'Quartzneedle navigation evidence.'),other=capture(f.store,'Copper route observations.'),contrary=capture(f.store,'Weekend route closure.');
+   const participant=interpretation(other,'Copper path is available.');
+   const challenge=interpretation(contrary,'The path closes on weekends.');challenge.links.push({role:'challenges',recordId:participant.recordId,revisionId:participant.revisionId});
+   f.store.knowledge.commit(batch([participant,challenge]));
+   const bridge:KnowledgeChange={...interpretation(first,''),content:kind==='relationship'?{kind:'relationship',relation:'Route dependency',description:'The two route observations concern one journey.',state:'proposed',scope:{mode:'unknown',basis:'inferred',description:'This journey only.',entities:[]}}:{kind:'group',name:'Journey planning',purpose:'Find the route observations together.',abilityEvidence:'unassessed'},
+    links:[{role:'derived_from',recordId:first.recordId,revisionId:first.revisionId},...([first,participant].map(record=>({role:kind==='relationship'?'participant' as const:'member' as const,recordId:record.recordId,revisionId:record.revisionId}))) ]};
+   f.store.knowledge.commit(batch([bridge]));
+   const query={text:'Quartzneedle',policy:{...retrievalPolicy,lexical:1,semantic:1,experiences:1,related:2}};
+   const found=f.store.search.query(query),ids=found.candidates.map(item=>item.record.recordId);
+   assert.ok(ids.includes(bridge.recordId));assert.ok(ids.includes(participant.recordId),'Cross the discovered bridge to the nonmatching participant.');
+   assert.ok(ids.includes(challenge.recordId),'Qualifications of the newly found participant must survive the ordinary related limit.');
+   assert.ok(found.candidates.find(item=>item.record.recordId===challenge.recordId)!.requiredBy.includes(participant.recordId));
+   const bounded=f.store.search.query({...query,policy:{...query.policy,related:1}});
+   assert.ok(!bounded.candidates.some(item=>item.record.recordId===participant.recordId),'Bridge traversal shares the existing related-record budget.');
+   const evidence=f.store.search.query({...query,policy:{...query.policy,expansion:'evidence'}});
+   assert.ok(!evidence.candidates.some(item=>item.record.recordId===bridge.recordId),'Evidence-only retrieval does not cross bridges.');
+   assert.equal(f.store.knowledge.inspect(bridge.recordId)!.content.kind,kind);
+  }finally{await f.close();}
+ }
+});
+
 test('selection tool schemas stay cacheable while persistence rejects invalid offer decisions', async () => {
   const f = await fixture();
   try {

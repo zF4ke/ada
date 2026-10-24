@@ -47,4 +47,21 @@
 
 .memory-review-row > .disclosure > .disclosure-trigger { border-radius: 0; }
 .memory-review-list + .scroll-loader { margin-top: var(--space-4); }
+.memory-review-summary { padding: var(--space-3) 0 var(--space-1); font-size: var(--text-body-size); line-height: 1.6; color: var(--text-body); }
+.memory-review-summary p { margin: 0 0 var(--space-2); }
+.memory-use-overview, .memory-use-detail { margin-block: var(--space-4); }
+.memory-use-overview p, .memory-use-detail p { margin: var(--space-2) 0; }
+.memory-use-overview p:not(.revision-note) { font-size: var(--text-body-size); line-height: var(--line-body); }
+.memory-use-overview table { width: 100%; border-collapse: collapse; font-size: var(--text-control-size); }
+.memory-use-overview caption { text-align: left; color: var(--text-muted); padding-bottom: var(--space-2); }
+.memory-use-overview :is(th,td) { text-align: right; padding: var(--space-2) var(--space-1); border-bottom: 1px solid var(--border-subtle); }
+.memory-use-overview th:first-child { text-align: left; }
+.memory-use-overview tbody th { font-weight: 400; white-space: nowrap; }
+.memory-use-overview th .ui-icon { width: 16px; height: 16px; vertical-align: middle; margin-right: var(--space-2); }
+.memory-use-detail h3 { font-size: var(--text-control-size); font-weight: 600; }
+.memory-use-detail ul { list-style: none; padding: 0; margin: var(--space-3) 0; }
+.memory-use-detail li { padding-block: var(--space-3); border-top: 1px solid var(--border-subtle); }
+.memory-use-link.text-button { display: flex; max-width: 100%; min-width: 0; color: var(--text-muted); background: transparent; border-color: transparent; font-size: var(--text-control-size); }
+.memory-use-link.text-button:hover:enabled { background: var(--control-hover); border-color: transparent; }
+.memory-use-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .memory-review-row .disclosure-content > :is(.text-button,.icon-button) { margin-block: var(--space-3); }

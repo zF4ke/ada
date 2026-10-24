@@ -17,6 +17,8 @@ export function RevisionContent({ record }: { record: KnowledgeRevision }) {
       {record.validFrom && <div><dt>Applies from</dt><dd>{new Date(record.validFrom).toLocaleString()}</dd></div>}
       {record.validUntil && <div><dt>Applies until</dt><dd>{new Date(record.validUntil).toLocaleString()}</dd></div>}
       {value.kind === 'statement' && <div><dt>Confidence</dt><dd>{value.uncertainty}</dd></div>}
+      {value.kind === 'relationship' && <div><dt>Evidence state</dt><dd>{value.state}</dd></div>}
+      {value.kind === 'group' && <div><dt>Ability evidence</dt><dd>{value.abilityEvidence==='observed'?'Linked experience available':'Unassessed'}</dd></div>}
       {'scope' in value && <div><dt>Scope</dt><dd>{value.scope.description || value.scope.mode}{value.scope.basis === 'inferred' ? ' / Inferred' : ''}</dd></div>}
       {value.kind === 'asset' && <div><dt>File</dt><dd>{value.mediaType} / {value.bytes.toLocaleString()} bytes</dd></div>}
     </dl>
