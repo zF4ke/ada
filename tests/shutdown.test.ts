@@ -117,6 +117,85 @@ test('the server entry point exits after graceful cleanup even with a retained N
   }
 });
 
+for (const mode of ['startup', 'ready', 'cleanup-failure'] as const) {
+  test(`entry point shutdown drains ${mode === 'ready' ? 'a ready runtime' : mode === 'startup' ? 'startup before resume' : 'startup without hiding cleanup failure'}`, async () => {
+    const f = await fixture();
+    const entry = resolve('dist/server/main.cjs');
+    const script = `
+      const fs = require('node:fs'), promises = require('node:fs/promises'), path = require('node:path');
+      setInterval(() => {}, 1000);
+      process.argv = [process.execPath, process.argv[1], process.argv[2]];
+      if (${JSON.stringify(mode)} !== 'ready') {
+        let releaseRead, releaseUnlink;
+        const readGate = new Promise(resolve => { releaseRead = resolve; });
+        const unlinkGate = new Promise(resolve => { releaseUnlink = resolve; });
+        process.on('message', message => { if (message === 'release-read') releaseRead(); });
+        const read = promises.readFile, unlink = promises.unlink, reject = Promise.reject;
+        promises.readFile = async function(file, ...args) {
+          if (path.basename(String(file)) === 'home-migration.json' && fs.existsSync(path.join(path.dirname(String(file)), 'connection.json'))) {
+            process.send('startup-held'); await readGate;
+          }
+          return read.call(this, file, ...args);
+        };
+        Promise.reject = function(reason) {
+          if (reason?.message === 'The server is closing.') { process.send('resume-rejected'); releaseUnlink(); }
+          return reject.call(this, reason);
+        };
+        promises.unlink = async function(file, ...args) {
+          if (path.basename(String(file)) === 'connection.json') {
+            await unlinkGate;
+            if (${JSON.stringify(mode)} === 'cleanup-failure') throw new Error('Injected descriptor cleanup failure.');
+          }
+          return unlink.call(this, file, ...args);
+        };
+      }
+      require(process.argv[1]);
+    `;
+    const child = (await import('node:child_process')).spawn(process.execPath, ['-e', script, entry, f.directory], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true });
+    let stderr = ''; child.stderr!.on('data', value => { stderr += value; });
+    const messages = new Set<unknown>(); child.on('message', message => messages.add(message));
+    const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
+    const until = Date.now() + 30_000;
+    const waitFor = async (condition: () => boolean) => {
+      while (!condition() && Date.now() < until && child.exitCode === null) await new Promise(resolve => setTimeout(resolve, 10));
+      assert.ok(condition(), `Entry point did not reach the expected state. ${stderr}`);
+    };
+    try {
+      let record: { port: number; token: string } | undefined;
+      while (!record && Date.now() < until && child.exitCode === null) {
+        try { record = JSON.parse(await readFile(join(f.directory, 'connection.json'), 'utf8')); }
+        catch { await new Promise(resolve => setTimeout(resolve, 10)); }
+      }
+      assert.ok(record, stderr);
+      if (mode === 'ready') {
+        let ready = false;
+        while (!ready && Date.now() < until) {
+          ready = !(await (await call(record.port, record.token, '/v1/health')).json() as { maintenance: boolean }).maintenance;
+          if (!ready) await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        assert.ok(ready);
+      } else await waitFor(() => messages.has('startup-held'));
+      const response = await call(record.port, record.token, '/v1/shutdown', { confirm: true });
+      assert.equal(response.status, 200); assert.deepEqual(await response.json(), { stopping: true });
+      if (mode !== 'ready') { child.send('release-read'); await waitFor(() => messages.has('resume-rejected')); }
+      await waitFor(() => child.exitCode !== null);
+      await assert.rejects(call(record.port, record.token, '/v1/health'), /fetch failed|ECONNREFUSED|other side closed/);
+      if (mode === 'cleanup-failure') {
+        assert.equal(child.exitCode, 1, stderr);
+        assert.match(stderr, /Injected descriptor cleanup failure/);
+        await readFile(join(f.directory, 'connection.json'));
+      } else {
+        assert.equal(child.exitCode, 0, stderr);
+        await assert.rejects(readFile(join(f.directory, 'connection.json')), { code: 'ENOENT' });
+        assert.doesNotMatch(stderr, /The server is closing/);
+      }
+    } finally {
+      if (child.exitCode === null) { child.kill(); await exited; }
+      await f.close();
+    }
+  });
+}
+
 test('older server without a shutdown route has a distinct safe result', async () => {
   const f = await fixture();
   const token = 'a'.repeat(64), instanceId = 'legacy-instance';

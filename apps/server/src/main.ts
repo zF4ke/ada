@@ -78,41 +78,48 @@ async function main() {
     else await publish(server);
   }, undefined, server => engineHost.poll(server), () => shutdownAndExit());
   let shuttingDown: Promise<void> | undefined;
+  let exitRequested = false;
   const shutdown = () => shuttingDown ??= (async () => {
     await host.close();
     await unlink(descriptor).catch(error => { if (error.code !== 'ENOENT') throw error; });
     await new Promise<void>((accept, reject) => ownership.close(error => error ? reject(error) : accept()));
   })();
-  const shutdownAndExit = async () => { await shutdown(); process.exit(0); };
+  const shutdownAndExit = async () => { exitRequested = true; await shutdown(); process.exit(0); };
   const signalShutdown = () => {
     shutdownAndExit().catch(error => { console.error(error instanceof Error ? error.message : 'Server shutdown failed.'); process.exit(1); });
   };
-  await reportStartup('starting-runtime');
-  const pluginHandoff=handoffId&&side==='candidate'&&handoff?.request.pluginComposition?(await new PluginCompositionHandoff(dataDirectory).read(handoffId))?.startup:undefined;
-  const server = await host.start({ suspended: true, ...(pluginHandoff?{pluginHandoff}:{}), initialOnly: Boolean(handoffId) && side === 'candidate' && !handoff?.startup });
-  process.once('SIGTERM', signalShutdown);
-  process.once('SIGINT', signalShutdown);
-  if (!handoffId) {
-    await assertHomeAvailable(dataDirectory);
-    if ((await readInstallation(dataDirectory)).serverPaused) { await shutdown(); throw new Error('Ada Server is stopped. Start it from the server manager.'); }
-    await host.resume();
-    await reportStartup('ready');
-  }
-  if (handoffId) {
-    const until = Date.now() + 120_000;
-    while (Date.now() < until) {
-      const command = await engineState.read<EngineCommand>(engineState.path(handoffId, `${side}-command.json`));
-      if (command && command.nonce === nonce) {
-        if (command.action === 'close') { await shutdownAndExit(); return; }
-        if (command.action === 'resume' && awaitingHandoff) { awaitingHandoff = false; await host.resume(); await publish(server); }
-      }
-      if (!awaitingHandoff) {
-        const state = await engineState.read<EngineHandoff>(engineState.path(handoffId, 'state.json'));
-        if (state?.phase === 'committed' || state?.phase === 'failed') return;
-      }
-      await engineDelay(100);
+  try {
+    await reportStartup('starting-runtime');
+    const pluginHandoff=handoffId&&side==='candidate'&&handoff?.request.pluginComposition?(await new PluginCompositionHandoff(dataDirectory).read(handoffId))?.startup:undefined;
+    const server = await host.start({ suspended: true, ...(pluginHandoff?{pluginHandoff}:{}), initialOnly: Boolean(handoffId) && side === 'candidate' && !handoff?.startup });
+    process.once('SIGTERM', signalShutdown);
+    process.once('SIGINT', signalShutdown);
+    if (!handoffId) {
+      await assertHomeAvailable(dataDirectory);
+      if ((await readInstallation(dataDirectory)).serverPaused) { await shutdown(); throw new Error('Ada Server is stopped. Start it from the server manager.'); }
+      await host.resume();
+      await reportStartup('ready');
     }
-    if (awaitingHandoff) { await shutdown(); throw new Error('The engine handoff did not confirm activation.'); }
+    if (handoffId) {
+      const until = Date.now() + 120_000;
+      while (Date.now() < until) {
+        const command = await engineState.read<EngineCommand>(engineState.path(handoffId, `${side}-command.json`));
+        if (command && command.nonce === nonce) {
+          if (command.action === 'close') { await shutdownAndExit(); return; }
+          if (command.action === 'resume' && awaitingHandoff) { awaitingHandoff = false; await host.resume(); await publish(server); }
+        }
+        if (!awaitingHandoff) {
+          const state = await engineState.read<EngineHandoff>(engineState.path(handoffId, 'state.json'));
+          if (state?.phase === 'committed' || state?.phase === 'failed') return;
+        }
+        await engineDelay(100);
+      }
+      if (awaitingHandoff) { await shutdown(); throw new Error('The engine handoff did not confirm activation.'); }
+    }
+  } catch (error) {
+    await shutdown();
+    if (exitRequested) return;
+    throw error;
   }
 }
 main().catch(async error => { await reportStartup('failed', startupFailure(error)).catch(() => undefined); console.error(error instanceof Error ? error.message : 'Server startup failed.'); process.exit(1); });

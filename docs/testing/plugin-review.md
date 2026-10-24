@@ -14,6 +14,8 @@ The last review also checked secret-input handling, exact rollback comparisons, 
 
 The real offline build also exercised dependency-cache transfer and evaluator diagnostics. Workspace aliases resolve to candidate source, failure stdout remains visible, and Electron setup requires a verified cached archive before its network-blocked installer runs.
 
+Startup/shutdown ordering also has a deterministic entry-point regression. Accepted shutdown waits for shared cleanup, while genuine startup and cleanup failures retain their error outcome.
+
 These are source-review conclusions. They do not claim that every third-party plugin or Windows application was executed.
 
 ## Spec
