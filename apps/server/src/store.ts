@@ -28,6 +28,8 @@ import { ScheduleStore } from './scheduling/store.ts';
 import { MemoryInsights } from './knowledge/insights.ts';
 import { publicHandling } from './conversation/handling-presentation.ts';
 import { compactDatabaseCopy } from './work/journal-compaction.ts';
+import { convertContextPage, collectContextGarbage } from './context-storage.ts';
+import { closeWithContextReclamation, recoverContextReclamation, finishContextReclamation } from './context-reclamation.ts';
 
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const eventQuery = `SELECT e.sequence, c.command_id AS commandId, c.received_at AS receivedAt,
@@ -59,7 +61,8 @@ export class ConversationStore {
   readonly schedules: ScheduleStore;
   readonly insights: MemoryInsights;
 
-  constructor(path: string, migration = readFileSync(join(__dirname, 'migration.sql'), 'utf8')) {
+  constructor(private readonly path: string, migration = readFileSync(join(__dirname, 'migration.sql'), 'utf8')) {
+    recoverContextReclamation(path);
     this.database = openDatabase(path);
     try {
       this.database.pragma('foreign_keys = ON');
@@ -201,12 +204,27 @@ export class ConversationStore {
         this.database.pragma('user_version = 22');
         this.database.prepare('INSERT INTO schema_version VALUES (22,?)').run(new Date().toISOString());
       })();
+      if (version < 23) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-23.sql'), 'utf8'));
+        this.database.pragma('user_version = 23');
+        this.database.prepare('INSERT INTO schema_version VALUES (23,?)').run(new Date().toISOString());
+      })();
       this.insights = new MemoryInsights(this.database, this.knowledge, this.context, this.work);
       this.accounting = new AccountingStore(this.database);
       this.indexing = new KnowledgeIndex(this.database, this.search);
       this.interpretation = new InterpretationStore(this.database, this.work, this.knowledge, this.schedules);
       this.database.prepare('INSERT OR IGNORE INTO conversation VALUES (?,?)').run('main', new Date().toISOString());
+      finishContextReclamation(this.database, path);
     } catch (error) { this.database.close(); throw error; }
+  }
+
+  maintainContextStorage() {
+    const page = convertContextPage(this.database);
+    if (!page.progressed) {
+      const garbage = collectContextGarbage(this.database, 8);
+      return { ...page, progressed: garbage.documents > 0 || garbage.blocks > 0 };
+    }
+    return page;
   }
 
   accept(raw: InputCommand): InputAcceptedEvent {
@@ -348,5 +366,5 @@ export class ConversationStore {
   eventSequence() { return (this.database.prepare('SELECT coalesce(max(sequence),0) AS n FROM client_event').get() as { n: number }).n; }
   pendingDeletionFiles() { return new KnowledgeDeletion(this.database).pendingFiles(); }
   finishDeletionFiles(id: string, error: string | null) { return new KnowledgeDeletion(this.database).finishFiles(id, error); }
-  close() { this.database.close(); }
+  close() { closeWithContextReclamation(this.database, this.path); }
 }

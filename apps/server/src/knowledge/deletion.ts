@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { readContextJson, collectContextGarbage } from '../context-storage.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
 import type { WorkStore } from '../work/store.ts';
@@ -82,9 +83,9 @@ export class KnowledgeDeletion {
         const identities = new Set([...records, ...inputs, ...replies, ...tasks, ...revisions.filter(row => records.has(row.recordId)).map(row => row.revisionId)]);
         for (const row of taskRows) if (row.source && inputs.has(row.source) || row.parent && tasks.has(row.parent) || references(row.continuation, identities)) tasks.add(row.id);
         for (const row of coordination) if (row.source && tasks.has(row.source)) tasks.add(row.task);
-        for (const row of offers) if (references(row.value, identities)) tasks.add(row.task);
-        for (const row of modelRequests) if (references(row.request, identities)) tasks.add(row.task);
-        for (const row of attempts) if (inputs.has(row.input) || references(row.request, identities)) { interpretations.add(row.id); replies.add(row.input); }
+        for (const row of offers) if (references(readContextJson(this.db, row.value), identities)) tasks.add(row.task);
+        for (const row of modelRequests) if (references(readContextJson(this.db, row.request), identities)) tasks.add(row.task);
+        for (const row of attempts) if (inputs.has(row.input) || references(readContextJson(this.db, row.request), identities)) { interpretations.add(row.id); replies.add(row.input); }
         for (const row of consequences) if (interpretations.has(row.attempt)) { if (row.record) records.add(row.record); if (row.task) tasks.add(row.task); }
         for (const row of experiences) if (tasks.has(row.task)) { records.add(row.record); records.add(row.observation); }
         for (const row of observations) for (const task of tasks) if (['browser', 'screen', 'shared-screen', 'image-import', 'asset-import', 'toolkit'].some(kind => row.namespace === `ada/${kind}/${task}`)) records.add(row.record);
@@ -193,6 +194,7 @@ export class KnowledgeDeletion {
       const sequence = Number(this.db.prepare('INSERT INTO memory_change(change_id,cause_id,recorded_at) VALUES(?,?,?)').run(id, id, now).lastInsertRowid);
       for (const record of plan.records) this.db.prepare('INSERT INTO knowledge_change_record VALUES(?,?,?)').run(sequence, record.recordId, record.revisionId);
       this.db.prepare('INSERT OR IGNORE INTO knowledge_delivery SELECT task_id,?,\'pending\' FROM task').run(sequence);
+      collectContextGarbage(this.db);
       return plan;
     })();
   }

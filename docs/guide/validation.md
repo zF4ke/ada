@@ -12,6 +12,7 @@ Use the [quality standard](../quality.md) to choose checks. Release-specific cou
 | Task execution | Real persistence, admission, continuation, completion and owned-process fixtures |
 | Background cleanup | Release-flag checks avoid loading full task histories; revision changes and unreleased operations still prevent cleanup |
 | Semantic memory search | Indexed projection lookups, exact ranking comparisons, eligibility checks, deleted-source exclusion and segment coverage |
+| Context storage | Real model admissions and readers, shared blocks after edits, exact recovery, conversion restart, rollback, corruption rejection, erasure, encrypted copies and file reclamation with sparse rowids |
 | External history | Thirty-day/all-history ranges, message search, cursors, deduplication and multi-page imports |
 | Import authorization | Real activation checks for own writes, unrelated guidance, Stop and steering |
 | Artifact runtime | Actual DOCX/PDF/XLSX/PPTX creation, independent content checks and rendered pages |

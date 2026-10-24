@@ -1,5 +1,5 @@
 /** Current persisted schema shared by packaging and storage compatibility boundaries. */
-export const currentStorageSchema = 22;
+export const currentStorageSchema = 23;
 export const minimumCheckpointStorageSchema = 11;
 const minimumHomeTransferStorageSchema = 18;
 export function supportsHomeStorageSchema(version: number): boolean {

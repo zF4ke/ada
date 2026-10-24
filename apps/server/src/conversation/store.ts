@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { readContextJson, storeContextJson } from '../context-storage.ts';
 import { randomUUID } from 'node:crypto';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
 import { parseConsequences, type Handling } from '../../../../packages/protocol/src/interpretation.ts';
@@ -57,12 +58,12 @@ export class InterpretationStore {
       JOIN knowledge_revision r ON r.revision_id=c.source_revision_id JOIN payload p ON p.payload_id=r.content_payload_id
       LEFT JOIN model_attempt m USING(attempt_id) WHERE p.deleted_at IS NULL ORDER BY a.rowid DESC LIMIT 1`)
       .get() as { commandId: string; request: string; status: string; attempt: string | null } | undefined;
-    return row ? { commandId: row.commandId, request: JSON.parse(row.request), active: row.status === 'interpreting',
+    return row ? { commandId: row.commandId, request: JSON.parse(readContextJson(this.db, row.request)), active: row.status === 'interpreting',
       ...(row.attempt ? { attempt: JSON.parse(row.attempt) } : {}) } : undefined;
   }
   next(): InterpretationJob | undefined {
     const row = this.db.prepare(`${inputQuery} WHERE h.status IN ('pending','interpreting') ORDER BY c.rowid LIMIT 1`).get() as Omit<InterpretationJob, 'request'> & { request: string | null } | undefined;
-    return row ? { ...row, request: row.request ? JSON.parse(row.request) : null } : undefined;
+    return row ? { ...row, request: row.request ? JSON.parse(readContextJson(this.db, row.request)) : null } : undefined;
   }
   private change(commandId: string, patch: Partial<Handling>) {
     const prior = this.get(commandId);
@@ -82,7 +83,7 @@ export class InterpretationStore {
     return this.db.transaction(() => {
       const next = this.next();
       if (!next || next.commandId !== commandId || next.attemptId) throw new CommandError('conflict', 'Input interpretation changed.');
-      this.db.prepare("INSERT INTO interpretation_attempt VALUES(?,?,?,'prepared',NULL,NULL,?)").run(request.id, commandId, JSON.stringify(request), new Date().toISOString());
+      this.db.prepare("INSERT INTO interpretation_attempt VALUES(?,?,?,'prepared',NULL,NULL,?)").run(request.id, commandId, storeContextJson(this.db, 'interpretation', request.id, JSON.stringify(request)), new Date().toISOString());
       this.db.prepare('UPDATE input_handling SET attempt_id=? WHERE command_id=?').run(request.id, commandId);
       this.change(commandId, { status: 'interpreting', error: undefined, retryAt: undefined });
       return { ...next, attemptId: request.id, request };
@@ -171,7 +172,7 @@ export class InterpretationStore {
     let appending = false;
     if (prior) {
       identities.add(prior.commandId);
-      const request = JSON.parse(prior.request) as ModelRequest;
+      const request = JSON.parse(readContextJson(this.db, prior.request)) as ModelRequest;
       for (const message of request.messages) if (message.role === 'user' && typeof message.content === 'string') {
         try {
           const payload = JSON.parse(message.content);
@@ -207,7 +208,7 @@ export class InterpretationStore {
       WHERE a.status='committed' AND p.deleted_at IS NULL
       AND e.sequence<(SELECT sequence FROM client_event WHERE command_id=? AND kind='input.accepted')
       ORDER BY e.sequence DESC LIMIT 1`).get(commandId) as { commandId: string; request: string; value: string | null } | undefined;
-    if (!row?.value || (JSON.parse(row.request) as ModelRequest).model !== model) return [];
+    if (!row?.value || (JSON.parse(readContextJson(this.db, row.request)) as ModelRequest).model !== model) return [];
     const attempt = JSON.parse(row.value) as ModelAttempt, continuation = attempt.continuation as ChatMessage | undefined;
     const call = continuation?.tool_calls?.[0], handling = this.get(row.commandId);
     if (attempt.status !== 'complete' || continuation?.role !== 'assistant' || continuation.tool_calls?.length !== 1 || call?.function.name !== 'interpret_input' || !handling || !['handled', 'needs_input'].includes(handling.status)) return [];
@@ -219,7 +220,7 @@ export class InterpretationStore {
       const job = this.next();
       if (!job || job.commandId !== commandId || job.attemptId !== attemptId) throw new CommandError('conflict', 'The interpretation is no longer current.');
       this.db.prepare("UPDATE interpretation_attempt SET status='continued' WHERE attempt_id=?").run(attemptId);
-      this.db.prepare("INSERT INTO interpretation_attempt VALUES(?,?,?,'prepared',NULL,NULL,?)").run(request.id, commandId, JSON.stringify(request), new Date().toISOString());
+      this.db.prepare("INSERT INTO interpretation_attempt VALUES(?,?,?,'prepared',NULL,NULL,?)").run(request.id, commandId, storeContextJson(this.db, 'interpretation', request.id, JSON.stringify(request)), new Date().toISOString());
       this.db.prepare('UPDATE input_handling SET attempt_id=? WHERE command_id=?').run(request.id, commandId);
       if (retryAt !== undefined && !Number.isFinite(Date.parse(retryAt))) throw new CommandError('invalid_input', 'Invalid interpretation retry time.');
       if (retryAt || this.get(commandId)?.retryAt) this.change(commandId, { retryAt });

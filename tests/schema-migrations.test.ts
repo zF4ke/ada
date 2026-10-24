@@ -45,6 +45,8 @@ test('packaged memory indexes upgrade schema 20 reversibly and retain canonical 
       reverse: ['DROP INDEX knowledge_record_live_statement', 'DROP INDEX knowledge_review_decision_cause', 'DROP INDEX knowledge_review_revision', 'DROP INDEX knowledge_link_target_revision'] };
     const older = new Database(f.path);
     try {
+      const context = JSON.parse(await readFile('resources/schema-change.json', 'utf8'));
+      older.exec(context.reverse.join(';'));
       older.exec('DROP TABLE knowledge_text_sweep'); older.exec(descriptor.reverse.join(';'));
       older.pragma('user_version = 20'); older.prepare('DELETE FROM schema_version WHERE version>=21').run();
     } finally { older.close(); }
@@ -64,14 +66,14 @@ test('packaged memory indexes upgrade schema 20 reversibly and retain canonical 
   } finally { await f.close(); }
 });
 
-test('packaged text sweep cursor upgrades schema 21 reversibly without changing evidence', async () => {
+test('packaged context storage upgrades schema 22 and refuses to discard retained blocks on downgrade', async () => {
   const f = await fixture();
   try {
     const descriptor = JSON.parse(await readFile('resources/schema-change.json', 'utf8'));
     const older = new Database(f.path);
     try {
-      older.exec(descriptor.reverse.join(';')); older.pragma('user_version = 21');
-      older.prepare('DELETE FROM schema_version WHERE version>21').run();
+      older.exec(descriptor.reverse.join(';')); older.pragma('user_version = 22');
+      older.prepare('DELETE FROM schema_version WHERE version>22').run();
     } finally { older.close(); }
     const runner = migrations(descriptor);
     await runner.evaluate(f.path, 'forward'); await runner.apply(f.path, 'forward', randomUUID());
@@ -80,8 +82,12 @@ test('packaged text sweep cursor upgrades schema 21 reversibly without changing 
     try { assert.equal((upgraded.knowledge.browse().records[0]!.content as { text: string }).text, 'Keep this source and its original wording.'); }
     finally { upgraded.close(); }
     const check = new Database(f.path);
-    try { assert.equal(check.pragma('user_version', { simple: true }), currentStorageSchema); assert.deepEqual(check.prepare('SELECT * FROM knowledge_text_sweep').all(), []); }
+    try {
+      assert.equal(check.pragma('user_version', { simple: true }), currentStorageSchema);
+      check.prepare('INSERT INTO context_chunk VALUES(?,?,?)').run('fixture-block',7,Buffer.from('fixture'));
+    }
     finally { check.close(); }
+    await assert.rejects(runner.evaluate(f.path, 'reverse'), /roundtrip|retained|schema/);
   } finally { await f.close(); }
 });
 

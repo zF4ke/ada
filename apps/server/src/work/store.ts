@@ -17,6 +17,7 @@ import { readTaskThread } from './task-thread.ts';
 import { readThreadEvidence } from './task-thread-evidence.ts';
 import { taskClock } from './task-clock.ts';
 import { compactTaskTransition } from './journal-compaction.ts';
+import { readContextJson, storeContextJson } from '../context-storage.ts';
 import { liveProcessEffect, liveProcessEffectSql } from './process-effect.ts';
 import { projectTaskProgress, taskProgressPolicy, type ProgressAttempt } from './task-progress.ts';
 import { registeredDeferredTools, resolveToolDiscovery } from './tool-catalog.ts';
@@ -463,7 +464,7 @@ export class WorkStore {
   }
   attempt(id: string): WorkAttempt | undefined {
     const row = this.db.prepare(`${attemptQuery} WHERE a.attempt_id=?`).get(id) as Omit<WorkAttempt, 'released' | 'request' | 'result'> & { released: number; request: string; result: string } | undefined;
-    return row ? { ...row, request: JSON.parse(row.request), result: JSON.parse(row.result), released: Boolean(row.released) } : undefined;
+    return row ? { ...row, request: JSON.parse(readContextJson(this.db, row.request)), result: JSON.parse(row.result), released: Boolean(row.released) } : undefined;
   }
   attempts(taskId: string): WorkAttempt[] {
     return (this.db.prepare('SELECT a.attempt_id AS id FROM operation_attempt a JOIN operation o USING(operation_id) WHERE o.task_id=? ORDER BY a.admitted_at,a.attempt_number').all(taskId) as { id: string }[]).map(row => this.attempt(row.id)!);
@@ -518,7 +519,7 @@ export class WorkStore {
     return projectTaskProgress(task, rows, messages);
   }
   contextUsage(taskId: string) {
-    return this.db.prepare(`SELECT length(CAST(o.request AS BLOB)) AS bytes,json_extract(a.result,'$.usage.inputTokens') AS tokens,
+    return this.db.prepare(`SELECT coalesce(json_extract(o.request,'$."$adaContext".bytes'),length(CAST(o.request AS BLOB))) AS bytes,json_extract(a.result,'$.usage.inputTokens') AS tokens,
       json_extract(a.result,'$.usage.inputScope') AS scope
       FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=? AND o.adapter='model'
       AND json_extract(a.result,'$.usage.inputTokens')>0 ORDER BY o.rowid DESC,a.attempt_number DESC LIMIT 8`).all(taskId) as { bytes: number; tokens: number; scope: string | null }[];
@@ -605,7 +606,9 @@ export class WorkStore {
       if (prior) conflict('This operation already has an attempt. Reconcile it before retry admission.');
       if (this.conflictingResources(resources)) throw new CommandError('resource_conflict', 'A worker still owns a conflicting resource.');
       if (operation.activationId) this.checkContext(claim.taskId, operation.activationId);
-      this.db.prepare('INSERT INTO operation VALUES(?,?,?,?,?,?,?,?,?)').run(operation.id, claim.taskId, claim.revision, claim.generation, operation.effectKey, operation.adapter, JSON.stringify(operation.request), hash, operation.activationId ?? null);
+      const request = JSON.stringify(operation.request);
+      this.db.prepare('INSERT INTO operation VALUES(?,?,?,?,?,?,?,?,?)').run(operation.id, claim.taskId, claim.revision, claim.generation, operation.effectKey, operation.adapter,
+        operation.adapter === 'model' ? storeContextJson(this.db, 'operation', operation.id, request) : request, hash, operation.activationId ?? null);
       this.db.prepare("INSERT INTO operation_attempt(attempt_id,operation_id,attempt_number,outcome,admitted_at) VALUES(?,?,1,'pending',?)").run(attemptId, operation.id, new Date().toISOString());
       for (const resource of resources) this.db.prepare("INSERT INTO resource_claim VALUES(?,?,?,'owned')").run(resource.key, attemptId, resource.mode);
       return { attempt: this.attempt(attemptId)!, created: true };

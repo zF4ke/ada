@@ -107,7 +107,11 @@ export class Persistence {
   experience<K extends ExperienceMethod>(method: K, ...args: Parameters<KnowledgeExperience[K]>): Promise<ReturnType<KnowledgeExperience[K]>> {
     return this.request({ kind: 'experience', request: { method, args } as ExperienceRequest });
   }
-  async close() { await this.worker.terminate(); }
+  async close() {
+    try { if (!this.failure) await this.request<void>({ kind: 'close' }); }
+    catch (error) { if (!this.failure) throw error; }
+    finally { await this.worker.terminate(); }
+  }
   indexing<K extends IndexMethod>(method: K, ...args: Parameters<KnowledgeIndex[K]>): Promise<ReturnType<KnowledgeIndex[K]>> {
     return this.request({ kind: 'indexing', request: { method, args } as IndexRequest });
   }

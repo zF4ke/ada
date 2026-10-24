@@ -15,6 +15,18 @@ Give corrections in normal conversation. Name the conclusion that was wrong and 
 \sub{Read the graph carefully}
 Nearby records are not necessarily related. Similar wording alone does not support an edge. An empty graph can mean there is too little evidence, or it can warrant checking review and retrieval. More edges are not automatically better memory.
 
+\manualpage{How context uses disk space}{Shared storage preserves the exact evidence without saving every copy in full.}
+\sub{Repeated context shares blocks}
+Saved memory offers, model requests and message interpretation requests use compressed blocks identified by their content. Identical blocks are stored once, including unchanged parts of an edited snapshot. Reading reconstructs and verifies the exact original JSON. Source dates, revision identities and execution evidence stay intact. This work makes no model or embedding calls.
+
+\sub{Existing history converts automatically}
+Older snapshots convert in small transactions after startup. A saved cursor lets conversion resume after interruption. Live tasks can continue between batches. Deleting evidence follows the reconstructed context and removes blocks when no retained snapshot needs them.
+
+\sub{When the file gets smaller}
+Freed SQLite pages can serve later writes immediately. Windows can still show the old file size until a clean server shutdown. When at least 128 MiB and 30\% of the file are unused, Ada prepares and verifies a compact copy, including its rowid cursors, before replacing the original. This can make that shutdown take longer. Failed replacement preserves the original, and interrupted replacement can recover on startup.
+
+Existing checkpoints keep their separate copies under the checkpoint retention policy. Older Ada releases cannot read the new context format; a downgrade that would lose retained blocks is refused.
+
 \manualpage{Follow evidence into understanding}{Keep the original evidence while refining what it means now.}
 \diagram{03-memory-structure}
 \sub{Read the connections}

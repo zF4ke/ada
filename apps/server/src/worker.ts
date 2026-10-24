@@ -42,6 +42,16 @@ export type StoreRequest = { id: number } & (
 const port = parentPort!;
 try {
   const store = new ConversationStore(workerData.path);
+  let closed = false;
+  let maintenance: ReturnType<typeof setTimeout>;
+  const maintain = () => {
+    if (closed) return;
+    let delay = 30_000;
+    try { if (store.maintainContextStorage().progressed) delay = 25; }
+    catch (error) { console.error('Context storage maintenance paused.', storageFailureCode(error) ?? 'storage_failure'); }
+    maintenance = setTimeout(maintain, delay); maintenance.unref();
+  };
+  maintenance = setTimeout(maintain, 1000); maintenance.unref();
   const text = new TextProjectionPump({ pending: () => store.search.textPending(), page: () => store.search.synchronizePage() });
   port.postMessage({ id: 0, value: store.runtime });
   port.on('message', async (request: StoreRequest) => {
@@ -94,9 +104,10 @@ try {
         case 'indexing': value = executeIndex(store.indexing, request.request); break;
         case 'importing': value = executeImport(store.importing, request.request); break;
         case 'experience': value = executeExperience(store.experience, request.request); break;
-        case 'close': store.close(); port.close(); break;
+        case 'close': closed = true; clearTimeout(maintenance); store.close(); break;
       }
       port.postMessage({ id: request.id, value });
+      if (closed) port.close();
     } catch (error) {
       port.postMessage({ id: request.id, error: error instanceof CommandError ? error.code : 'storage_failure', ...(error instanceof CommandError ? { detail: error.message } : {}),
         ...(storageFailureCode(error) ? { failureCode: storageFailureCode(error) } : {}) });

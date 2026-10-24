@@ -23,6 +23,16 @@ Ada selects relevant context instead of putting every memory into each prompt. L
 
 Use corrections in normal conversation. Explain what changed or which conclusion was wrong. Ada can revise current understanding while retaining the earlier source.
 
+## How context uses disk space
+
+Ada shares compressed blocks across saved memory offers, model requests and message interpretation requests. Identical blocks are stored once. Reading a snapshot reconstructs and verifies the exact original JSON, so task recovery and evidence retain their original content, dates and identities. This storage work does not call a model or generate embeddings.
+
+Older snapshots convert automatically in small transactions after startup. An interrupted conversion resumes from its saved position. Deletion follows the reconstructed context and removes blocks once no retained snapshot needs them.
+
+Freed database pages can serve later writes immediately. To return substantial unused space to Windows, Ada prepares and verifies a smaller copy during clean server shutdown when at least 128 MiB and 30% of the database are unused. It checks rowid cursors before adoption and preserves the original if there is insufficient disk space or replacement fails. This can make that shutdown take longer; conversion does not block startup or run a full vacuum during a live task. Existing checkpoints keep their own copies under the checkpoint retention policy.
+
+Older Ada releases cannot read this context format. A downgrade that would discard retained blocks is refused.
+
 ## Dreaming revisits evidence
 
 Dreaming is a bounded background memory review. It can connect notes, qualify an interpretation, find a contradiction or make no change. It does not train the model or reread the whole memory store on every cycle.

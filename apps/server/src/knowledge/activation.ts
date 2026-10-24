@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { readContextJson, storeContextJson } from '../context-storage.ts';
 import { randomUUID } from 'node:crypto';
 import Ajv from 'ajv';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
@@ -111,14 +112,14 @@ export class KnowledgeContext {
       const offered = changes.map(({ sequence }) => ({ sequence, records: this.db.prepare('SELECT record_id AS recordId,revision_id AS revisionId FROM knowledge_change_record WHERE change_sequence=?').all(sequence) as { recordId: string; revisionId: string }[] }));
       const through = moreChanges ? pending[63]!.sequence : candidates.memorySequence;
       const offer: KnowledgeOffer = { id: randomUUID(), taskId, taskRevision: task.revision, goal: task.goal, source, candidates, previous, changes: offered, through, moreChanges };
-      this.db.prepare('INSERT INTO knowledge_offer VALUES(?,?,?,?,?)').run(offer.id, taskId, task.revision, JSON.stringify(offer), new Date().toISOString());
+      this.db.prepare('INSERT INTO knowledge_offer VALUES(?,?,?,?,?)').run(offer.id, taskId, task.revision, storeContextJson(this.db, 'offer', offer.id, JSON.stringify(offer)), new Date().toISOString());
       return offer;
     })();
   }
   offered(id: string): KnowledgeOffer {
     const stored = this.db.prepare('SELECT value FROM knowledge_offer WHERE offer_id=?').get(id) as { value: string } | undefined;
     if (!stored) return conflict('Unknown context offer.');
-    const { inspectionExposure: _exposure, ...offer } = JSON.parse(stored.value) as KnowledgeOffer & { inspectionExposure?: unknown };
+    const { inspectionExposure: _exposure, ...offer } = JSON.parse(readContextJson(this.db, stored.value)) as KnowledgeOffer & { inspectionExposure?: unknown };
     if (!offer.candidates) return conflict('This context offer was erased.');
     for (const record of [...[...offer.candidates.guidance, ...offer.candidates.candidates].map(item => item.record), ...(offer.previous?.records ?? []), ...(offer.previous?.evidence ?? [])]) {
       if (!this.knowledge.reference(record.recordId, record.revisionId)) return conflict('An offered source is no longer accessible.');
@@ -157,12 +158,12 @@ export class KnowledgeContext {
       if (!records.size && !tasks.size) return;
       const row = this.db.prepare('SELECT offer_id AS id,value FROM knowledge_offer WHERE task_id=? ORDER BY rowid DESC LIMIT 1').get(task.id) as { id: string; value: string } | undefined;
       if (!row) return conflict('The task has no retained context offer for inspected evidence.');
-      const offer = JSON.parse(row.value) as KnowledgeOffer & { inspectionExposure?: { records: { recordId: string; revisionId?: string }[]; taskIds: string[] } };
+      const offer = JSON.parse(readContextJson(this.db, row.value)) as KnowledgeOffer & { inspectionExposure?: { records: { recordId: string; revisionId?: string }[]; taskIds: string[] } };
       if (!offer.candidates) return conflict('The task context was erased.');
       for (const ref of offer.inspectionExposure?.records ?? []) records.set(`${ref.recordId}:${ref.revisionId ?? ''}`, ref);
       for (const id of offer.inspectionExposure?.taskIds ?? []) tasks.add(id);
       offer.inspectionExposure = { records: [...records.values()], taskIds: [...tasks] };
-      this.db.prepare('UPDATE knowledge_offer SET value=? WHERE offer_id=?').run(JSON.stringify(offer), row.id);
+      this.db.prepare('UPDATE knowledge_offer SET value=? WHERE offer_id=?').run(storeContextJson(this.db, 'offer', row.id, JSON.stringify(offer)), row.id);
       const remember = this.db.prepare('INSERT OR IGNORE INTO task_context_dependency(task_id,source_task_id) VALUES(?,?)');
       for (const id of tasks) remember.run(task.id, id);
     })();
@@ -219,7 +220,7 @@ export class KnowledgeContext {
     const records = decision.selections.map(ref => this.knowledge.inspect(ref.recordId, ref.revisionId)).filter(record => record !== undefined);
     const evidence = [...new Map(records.flatMap(record => this.knowledge.lineage(record.recordId, record.revisionId)).filter(Boolean).map(source => [source.revisionId, source])).values()];
     const storedOffer = this.db.prepare('SELECT value FROM knowledge_offer WHERE offer_id=?').get(decision.offerId) as { value: string } | undefined;
-    const offer = storedOffer ? JSON.parse(storedOffer.value) as KnowledgeOffer : undefined;
+    const offer = storedOffer ? JSON.parse(readContextJson(this.db, storedOffer.value)) as KnowledgeOffer : undefined;
     const goal = offer?.goal ?? '', citations = records.flatMap(record => record.links);
     const offeredPassages = new Map([...(offer?.candidates?.guidance ?? []), ...(offer?.candidates?.candidates ?? [])].map(candidate => [candidate.record.revisionId, candidate.passages ?? []]));
     const passages = [...new Map([...records, ...evidence].filter(record => record.kind === 'source').map(record => [record.revisionId, record])).values()]
