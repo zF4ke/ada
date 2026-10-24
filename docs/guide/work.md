@@ -55,6 +55,16 @@ Delayed task answers arrive at the end of chat with a link to their task. Older 
 
 ## Long tasks and context
 
+### Follow up on completed work
+
+Ask a follow-up in chat. If the retained answer is enough, Ada can answer directly. If further work is needed, it can create a linked follow-up that inherits the completed task's working context, findings and evidence. The original task stays completed and keeps its original answer. Earlier tool calls are observations, not actions to replay.
+
+In ordinary chat, only the latest owner completion within thirty minutes is eligible for implicit reuse. Similar subjects do not establish a follow-up. For an older completion, use its **Discuss this task** reply button, then send your question. An explicit target can be older without waking the original task. Ask to start fresh when you want independent work. Active tasks still use steering.
+
+Shared snapshots avoid copying the whole history into each task. Follow-ups can read their inherited source journals after context compaction, while unrelated task journals remain unavailable. Current memory and time-sensitive observations are checked again; old context does not grant new permission. Scratch files may have moved or been cleaned up, so Ada checks them before reuse.
+
+### Keep evidence through long runs
+
 Working history is compacted when needed. Original requests, tool arguments and exact retained results remain recoverable through task history. Previously read skill guidance keeps its identities and retrieval references.
 
 Specialized tools and skill bodies load only when needed. Large imports stream through code without asking the model to rewrite every message. A yielded command keeps one owned process session, which Ada polls for actual output or completion.

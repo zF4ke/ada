@@ -194,6 +194,7 @@ export class KnowledgeDeletion {
       const sequence = Number(this.db.prepare('INSERT INTO memory_change(change_id,cause_id,recorded_at) VALUES(?,?,?)').run(id, id, now).lastInsertRowid);
       for (const record of plan.records) this.db.prepare('INSERT INTO knowledge_change_record VALUES(?,?,?)').run(sequence, record.recordId, record.revisionId);
       this.db.prepare('INSERT OR IGNORE INTO knowledge_delivery SELECT task_id,?,\'pending\' FROM task').run(sequence);
+      this.db.prepare(`DELETE FROM context_reference WHERE kind='task-context' AND owner IN (${tasks})`).run();
       collectContextGarbage(this.db);
       return plan;
     })();

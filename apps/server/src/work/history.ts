@@ -3,23 +3,30 @@ import { createHash } from 'node:crypto';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
 import type { WorkAttempt } from '../../../../packages/protocol/src/work.ts';
 import type { ToolSchema } from '../models/request.ts';
+import { mayReadInheritedHistory } from './follow-up.ts';
 
-export type HistoryQuery = { after?: number; operationId?: string; offset?: number; hash?: string };
+export type HistoryQuery = { taskId?: string; after?: number; operationId?: string; offset?: number; hash?: string };
 type HistoryOperation = { cursor: number; operationId: string; adapter: string; attemptId: string; outcome: string; sentAt: string | null; endedAt: string | null; released: boolean };
 export type HistoryPage = { kind: 'index'; operations: HistoryOperation[]; nextCursor: number | null } |
   { kind: 'evidence'; operationId: string; attemptId: string; hash: string; offset: number; content: string; nextOffset: number | null };
 export const historyTool: ToolSchema = { type: 'function', function: { name: 'read_task_history',
-  description: 'Read durable execution evidence for this task, including results no longer in working context. With no operationId, lists eight operations after a returned cursor. With operationId, reads a bounded JSON evidence slice. Continue with the returned offset and hash. Cannot access another task or deleted content. Call alone.',
+  description: 'Read durable execution evidence for this task or an inherited source task, including results no longer in working context. With no operationId, lists eight operations after a returned cursor. With operationId, reads a bounded JSON evidence slice. Continue with the returned offset and hash. Other tasks and deleted content are unavailable. Call alone.',
   parameters: { type: 'object', additionalProperties: false, properties: {
+    taskId:{type:'string',pattern:'^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$',description:'Optional source task from explicitly inherited follow-up context. Other task histories are unavailable.'},
     after: { type: 'integer', minimum: 0 }, operationId: { type: 'string', pattern: '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$' },
     offset: { type: 'integer', minimum: 0 }, hash: { type: 'string', pattern: '^[a-f0-9]{64}$' },
   } },
 } };
 
 export function readTaskHistory(db: Database.Database, taskId: string, query: HistoryQuery, attempt: (id: string) => WorkAttempt | undefined): HistoryPage {
-  if (!query || Object.keys(query).some(key => !['after', 'operationId', 'offset', 'hash'].includes(key)) ||
+  if (!query || Object.keys(query).some(key => !['taskId','after', 'operationId', 'offset', 'hash'].includes(key)) ||
     !Number.isSafeInteger(query.after ?? 0) || (query.after ?? 0) < 0 || !Number.isSafeInteger(query.offset ?? 0) || (query.offset ?? 0) < 0) throw new CommandError('invalid_input', 'Invalid history cursor.');
   if (db.prepare('SELECT 1 FROM erased_task WHERE task_id=?').get(taskId)) throw new CommandError('conflict', 'This task used deleted context.');
+  if(query.taskId!==undefined&&query.taskId!==taskId){
+    if(typeof query.taskId!=='string'||!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(query.taskId)||!mayReadInheritedHistory(db,taskId,query.taskId))throw new CommandError('invalid_input','Only this task and its inherited source histories are available.');
+    if(db.prepare('SELECT 1 FROM erased_task WHERE task_id=?').get(query.taskId))throw new CommandError('conflict','Inherited context was deleted.');
+    taskId=query.taskId;
+  }
   if (!query.operationId) {
     if (query.offset || query.hash) throw new CommandError('invalid_input', 'Choose an operation before reading its content.');
     const rows = db.prepare(`SELECT o.rowid AS cursor,o.operation_id AS operationId,o.adapter,a.attempt_id AS attemptId,a.outcome,a.sent_at AS sentAt,a.ended_at AS endedAt,a.released

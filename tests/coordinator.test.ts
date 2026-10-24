@@ -69,6 +69,37 @@ async function fixture(respond: (request: Invocation, signal?: AbortSignal) => P
 }
 const start = (goal: string): TaskCommand => ({ commandId: randomUUID(), kind: 'start', taskId: randomUUID(), goal, model: 'fixture' });
 
+test('a completed-task follow-up reaches the model with retained context and never replays its actions',async()=>{
+ let inherited=false,finishes=0;
+ const f=await fixture(async request=>{
+  const block=JSON.parse(request.messages.at(-1)!.content as string) as {knowledge:{knowledgeOffer?:KnowledgeOffer}};
+  const offer=block.knowledge.knowledgeOffer;
+  if(offer)return response(request,[proposal('select_knowledge',{offerId:offer.id,selections:[...offer.candidates.guidance,...offer.candidates.candidates].map(item=>({recordId:item.record.recordId,revisionId:item.record.revisionId,purpose:'Use retained evidence.'})),exclusions:[],reviews:offer.changes.map(item=>({sequence:item.sequence,disposition:'applicable',reason:'Inspect current evidence.'})),gaps:[]})]);
+  const followup=request.messages[1]!.content==='Explain that total per person.';
+  if(followup){
+   const context=request.messages.find(message=>message.role==='user'&&typeof message.content==='string'&&message.content.includes('previousTaskContext'));
+   assert.ok(context);assert.ok(JSON.stringify(context).includes('Verified total: 42.'));
+   assert.equal(request.messages.filter(message=>message.role==='assistant'&&message.tool_calls?.some(call=>call.function.name==='finish_task')).length,0,'Old proposals must be data, not a native execution frame.');
+   inherited=true;
+  }
+  finishes++;return response(request,[proposal('finish_task',{summary:followup?'21 per person.':'Verified total: 42.',files:[],evidence:[]})]);
+ });
+ try{
+  const original=start('Calculate a total from already supplied fixture evidence.');await f.work.command(original);
+  await until(async()=>(await f.persistence.work('task',original.taskId))?.status==='completed');
+  const source=(await f.persistence.work('task',original.taskId))!,commandId=randomUUID(),content='Explain that total per person.';
+  await f.persistence.accept({version:1,commandId,conversationId:'main',content});
+  const request={id:randomUUID(),model:'fixture',messages:[{role:'user' as const,content}],tools:[]};
+  await f.persistence.interpretation('prepare',commandId,request);
+  const handling=await f.persistence.interpretation('commit',commandId,request.id,[{kind:'start',goal:content,contextFrom:{taskId:source.id,revision:source.revision},span:{start:0,end:content.length,quote:content}}]);
+  await f.work.refresh();
+  await until(async()=>(await f.persistence.work('task',handling.taskIds[0]!))?.status==='completed');
+  assert.equal(inherited,true);assert.equal(finishes,2);
+  assert.equal(((await f.persistence.work('task',source.id))!.continuation as {result:{summary:string}}).result.summary,'Verified total: 42.');
+  assert.deepEqual(f.faults,[]);
+ }finally{await f.close();}
+});
+
 test('a pending owner message holds an existing finish receipt without another model call', async () => {
   let complete!: () => void, entered!: () => void, calls = 0;
   const gate = new Promise<void>(resolve => { complete = resolve; });

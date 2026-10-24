@@ -20,8 +20,7 @@ export async function conversationBootstrap({ persistence, models, retrieval, sh
   job: InterpretationJob, signal: AbortSignal): Promise<NonNullable<InterpretationJob['request']>> {
   const history = await persistence.interpretation('bootstrapHistory', job.commandId);
   const followUps = await persistence.interpretation('history', job.commandId, '', undefined, 'after');
-  const tasks = (await persistence.work('snapshot')).tasks.filter(task => task.purpose !== 'memory-review')
-    .map(({ id, goal, revision, intent, status, waitReason }) => ({ id, goal, revision, intent, status, waitReason }));
+  const tasks = await persistence.work('conversationTasks',job.targetId,job.receivedAt);
   const holds = await persistence.interpretation('holds');
   const memoryInsights = await persistence.insights('recent');
   const source = await persistence.knowledge('input', job.commandId);

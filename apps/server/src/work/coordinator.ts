@@ -1,4 +1,5 @@
 import { taskInstructions } from './instructions.ts';
+import { hasTaskContextReference } from './follow-up.ts';
 import { TaskWakeups, taskWaitResult } from './task-waits.ts';
 import { parseOwnerQuestion, type OwnerQuestion } from '../../../../packages/protocol/src/questions.ts';
 import handoffInstructions from '../../../../resources/prompts/context-handoff.md';
@@ -504,7 +505,8 @@ export class WorkCoordinator extends EventEmitter {
     const changedEvidence = current ? undefined : await this.persistence.context('changeEvidence', offer.id);
     if (changedEvidence) await this.persistence.context('expose', claim, changedEvidence);
     const guidance = taskGuidanceMessage(await this.persistence.work('taskGuidance', task.id));
-    const messages: ChatMessage[] = [{ role: 'system', content: taskInstructions(task.purpose) }, { role: 'user', content: task.goal }, ...(guidance ? [guidance] : []), ...contextHistoryForModel(state.messages),
+    const history = hasTaskContextReference(state.messages) ? await this.persistence.work('resolveTaskContext',task.id,state.messages) : state.messages;
+    const messages: ChatMessage[] = [{ role: 'system', content: taskInstructions(task.purpose) }, { role: 'user', content: task.goal }, ...(guidance ? [guidance] : []), ...contextHistoryForModel(history),
       ...(state.modelCorrection ? [{ role: 'system' as const, content: responseCorrection }, { role: 'user' as const, content: JSON.stringify({ modelResponseFailure: state.modelCorrection }) }] : []),
       { role: 'user', content: JSON.stringify(knowledgeForModel({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, adaDevelopment: await this.tools.developmentContext(task.id), availableVisionModels: this.images?.available(task.model) ?? [], previousMemoryInsights, memoryReviewBudget, knowledge: current ? { activation } : { knowledgeOffer: offer, changedEvidence }, originalRequest: offer.source })) }];
     const contextTools = knowledgeToolsForOffer(offer);

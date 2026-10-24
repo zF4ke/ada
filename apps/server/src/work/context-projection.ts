@@ -11,6 +11,7 @@ import { minimumKnowledgeContract } from './knowledge-contract.ts';
 import { estimatedTaskInputTokens } from './context-calibration.ts';
 import { modelContextBytes } from '../models/input-size.ts';
 import { omittedHistoryEvidence, requiredTaskResult, retainedTaskEvidence, taskToolGroups } from './tool-result-context.ts';
+import { projectInheritedContext } from './follow-up.ts';
 
 type Request = { messages: ChatMessage[]; tools: ToolSchema[]; generation?: { maxOutputTokens?: number } };
 export type TaskContextPlan<T> = { compact: false; request: T } | { compact: true };
@@ -59,6 +60,7 @@ export function fitTaskContext<T extends Request>(request: T, limits: ModelConte
     : fixedBytes + Math.max(0, (conversationInputTokens(contextLength, output) - fixedBytes * conversationContextPolicy.estimatedTokensPerByte) / messageRatio);
   const preferredBudget = preferredInputTokens ? preferredInputTokens / conversationContextPolicy.estimatedTokensPerByte : budget;
   if (fraction === 1 && requestBytes(request) <= Math.min(budget, preferredBudget)) return request;
+  request={...request,messages:request.messages.map((message,index)=>index>1?projectInheritedContext(message,Math.max(256,Math.floor(Math.min(budget/3,preferredBudget/2)))):message)};
   const fail = () => new ModelError('input_limit', 'The model context cannot fit the task goal, instructions, native calls, fresh tool results and tool schemas. Load a larger context or choose a smaller task or model output allowance. Retained evidence has not been changed.');
   const parsed = request.messages.map(payload);
   const { groups, count } = taskToolGroups(request.messages);

@@ -18,6 +18,8 @@ import { readThreadEvidence } from './task-thread-evidence.ts';
 import { taskClock } from './task-clock.ts';
 import { compactTaskTransition } from './journal-compaction.ts';
 import { readContextJson, storeContextJson } from '../context-storage.ts';
+import { conversationTasks, inheritTaskContext, resolveTaskContext } from './follow-up.ts';
+import type { ChatMessage } from '../models/request.ts';
 import { liveProcessEffect, liveProcessEffectSql } from './process-effect.ts';
 import { projectTaskProgress, taskProgressPolicy, type ProgressAttempt } from './task-progress.ts';
 import { registeredDeferredTools, resolveToolDiscovery } from './tool-catalog.ts';
@@ -60,6 +62,13 @@ export class WorkStore {
     return { ...row, ...taskClock(this.db, id, row.revision), continuation: JSON.parse(row.continuation), dependencies: (this.db.prepare('SELECT prerequisite_id AS id FROM task_dependency WHERE task_id=? ORDER BY prerequisite_id').all(id) as { id: string }[]).map(row => row.id) };
   }
   taskGuidance(id: string) { this.requireTask(id); return readTaskGuidance(this.db, id); }
+  conversationTasks(targetId:string|null,receivedAt:string){return conversationTasks(this.db,targetId,receivedAt);}
+  inheritContext(taskId:string,sourceId:string,revision:number){
+    const task=this.requireTask(taskId),source=this.requireTask(sourceId);
+    const message=inheritTaskContext(this.db,task,source,revision);
+    return this.change(task,'task.context-inherited',{continuation:{version:1,step:randomUUID(),stage:'model',messages:[message]}});
+  }
+  resolveTaskContext(taskId:string,messages:ChatMessage[]){return resolveTaskContext(this.db,taskId,messages);}
   runtimeSwitchReady(taskId: string, attemptId: string, request?: unknown, adapter = 'request_runtime_change'): 'ready' | 'waiting' | 'rejected' {
     const attempt = this.attempt(attemptId), task = this.task(taskId);
     if (!task || task.intent !== 'run' || !attempt || attempt.taskId !== taskId || !['request_runtime_change', 'request_engine_change'].includes(adapter) || attempt.adapter !== adapter || request !== undefined && !isDeepStrictEqual(attempt.request, request)) return 'rejected';

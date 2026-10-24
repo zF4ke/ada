@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 
-type Kind = 'offer' | 'operation' | 'interpretation';
+type Kind = 'offer' | 'operation' | 'interpretation' | 'task-context';
 type Envelope = { $adaContext: { version: 1; hash: string; bytes: number }; model?: string };
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const prefix = '{"$adaContext":';
@@ -54,7 +54,7 @@ export function storeContextJson(db: Database.Database, kind: Kind, owner: strin
   if (value.startsWith(prefix)) throw new Error('Context storage expects original JSON, not a reference.');
   const bytes = Buffer.from(value);
   db.prepare('DELETE FROM context_reference WHERE kind=? AND owner=?').run(kind, owner);
-  if (bytes.length < 4096) return value;
+  if (bytes.length < 4096 && kind !== 'task-context') return value;
   const hash = digest(bytes);
   if (!db.prepare('SELECT 1 FROM context_document WHERE hash=?').get(hash)) {
     const ids: string[] = [];

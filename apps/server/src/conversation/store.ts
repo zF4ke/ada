@@ -260,6 +260,7 @@ export class InterpretationStore {
           this.work.validateOwnerCoordination(item.coordinateWith ?? []);
           taskId = randomUUID();
           this.work.apply({ kind: 'start', commandId: randomUUID(), taskId, sourceCommandId: commandId, goal: item.goal, model: job.request.model });
+          if(item.contextFrom)this.work.inheritContext(taskId,item.contextFrom.taskId,item.contextFrom.revision);
         } else if (item.kind === 'schedule') {
           if (!this.schedules) throw new CommandError('invalid_input', 'Scheduling is unavailable in this runtime.');
           this.schedules.create(randomUUID(), randomUUID(), commandId, job.request.model, item.spec);

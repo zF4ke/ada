@@ -18,6 +18,7 @@ export const scheduleSpecSchema = { type: 'object', additionalProperties: false,
 } };
 const kinds = {
   note: { meaning: string }, tentative: { meaning: string }, reply: { text: string, view: interactiveReplySchema }, clarify: { text: string }, start: { goal: string,
+    contextFrom: {type:'object',additionalProperties:false,required:['taskId','revision'],description:'Inherit completed task context for an actual follow-up. Use only a task marked reusableContext. Preserve its old answer; create a new task for this request. Similar topics alone do not justify inheritance.',properties:{taskId:string,revision}},
     coordinateWith: { type: 'array', maxItems: 20, description: 'Existing owner root tasks whose work the current owner request explicitly asks this new task to coordinate with or preserve. Use observed task identities and revisions. Similar topics alone do not authorize a link.', items: {
       type: 'object', additionalProperties: false, required: ['taskId', 'revision'], properties: { taskId: string, revision },
     } } },
@@ -36,7 +37,7 @@ export const interpretationTools: ToolSchema[] = [
   } } },
   { type: 'function', function: { name: 'interpret_input', description: 'Finish handling the current source. For an ordinary answer, supply a reply consequence with text and the exact source span. Knowledge is optional; do not create memory records for routine questions or every reply. Notes and durable owner guidance can be retained without a reply.', parameters: {
     type: 'object', additionalProperties: false, required: ['consequences'], properties: { consequences: { type: 'array', maxItems: 64, items: { oneOf: [...Object.entries(kinds).map(([kind, properties]) => ({
-      type: 'object', additionalProperties: false, required: ['kind', 'span', ...Object.keys(properties).filter(key => !['view', 'coordinateWith'].includes(key))], properties: { kind: { const: kind }, span, ...properties },
+      type: 'object', additionalProperties: false, required: ['kind', 'span', ...Object.keys(properties).filter(key => !['view', 'coordinateWith','contextFrom'].includes(key))], properties: { kind: { const: kind }, span, ...properties },
     })), ...['pause', 'resume', 'cancel', 'edit'].map(action => ({ type: 'object', additionalProperties: false,
       required: ['kind', 'span', 'scheduleId', 'revision', 'action', ...(action === 'edit' ? ['spec'] : [])], properties: {
         kind: { const: 'schedule-control' }, span, scheduleId: string, revision, action: { const: action }, ...(action === 'edit' ? { spec: scheduleSpecSchema } : {}),
