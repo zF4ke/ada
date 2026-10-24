@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer } from '../apps/server/src/http.ts';
+import { installBuiltinServerFixture } from './builtin-plugin-fixture.ts';
 
 test('calendar Settings requires authentication and explicit write consent without exposing credentials', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada-calendar-http-'));
@@ -13,6 +14,7 @@ test('calendar Settings requires authentication and explicit write consent witho
   const headers = { Authorization: `Bearer ${server.connection.token}`, 'Content-Type': 'application/json' };
   const command = (body: unknown) => fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
   try {
+    await installBuiltinServerFixture(directory, server, 'google-calendar');
     assert.equal((await fetch(url)).status, 401);
     assert.deepEqual(await (await fetch(url, { headers })).json(), { configured: false, connected: false, authorizing: false, authorizationPending: false });
     const configured = await command({ action: 'configure', clientId: '1234567890-fixture.apps.googleusercontent.com', clientSecret: 'fixture-secret' });

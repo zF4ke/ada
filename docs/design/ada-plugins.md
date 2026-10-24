@@ -1,6 +1,6 @@
 # Ada plugins and source patches
 
-Status: implementation contract, 24 October 2026. The [research](../research/ada-plugin-architecture-2026-10-24.md), [current-code inventory](../research/ada-extension-seams-2026-10-24.md) and [ADR 0007](../adr/0007-plugins-and-source-patch-compositions.md) explain the alternatives and tradeoffs. This document describes required behavior, not completed work.
+Implementation contract for Ada 0.16.0, 24 October 2026. Read the [plugin guide](../guide/plugins.md) for current behavior and the [review report](../testing/plugin-review.md) for independent review scope. The [research](../research/ada-plugin-architecture-2026-10-24.md), [original-code inventory](../research/ada-extension-seams-2026-10-24.md) and [ADR 0007](../adr/0007-plugins-and-source-patch-compositions.md) explain the alternatives and tradeoffs. The published release verification record identifies completed runtime and update checks.
 
 ## What the owner can do
 

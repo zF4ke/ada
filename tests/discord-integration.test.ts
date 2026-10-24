@@ -7,7 +7,7 @@ import { startServer } from '../apps/server/src/http.ts';
 import { resolveToolDiscovery, taskToolCatalog } from '../apps/server/src/work/tool-catalog.ts';
 import { requiresStandaloneOperation } from '../apps/server/src/work/operation-policy.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
-import { builtinPluginFixture } from './builtin-plugin-fixture.ts';
+import { builtinPluginFixture, installBuiltinServerFixture } from './builtin-plugin-fixture.ts';
 import { digest } from '../packages/plugins/src/identity.ts';
 
 test('Discord Settings and admitted package tools keep credentials private while reading and retaining selected messages', { skip: process.platform !== 'win32' }, async () => {
@@ -27,6 +27,7 @@ test('Discord Settings and admitted package tools keep credentials private while
   let server: Awaited<ReturnType<typeof startServer>> | undefined, persistence: Persistence | undefined, plugins: Awaited<ReturnType<typeof builtinPluginFixture>> | undefined;
   try {
     server = await startServer(directory, { suspended: true, probe: true, devices: false }); await server.resumeRuntime();
+    await installBuiltinServerFixture(directory, server, 'discord');
     const url = `http://127.0.0.1:${server.connection.port}/v1/models/discord`, headers = { Authorization: `Bearer ${server.connection.token}`, 'Content-Type': 'application/json' };
     assert.equal((await fetch(url)).status, 401);
     assert.deepEqual(await (await fetch(url, { headers })).json(), { connected: false, access: 'read-only' }); assert.equal(urls.length, 0);

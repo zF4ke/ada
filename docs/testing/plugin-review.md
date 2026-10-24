@@ -4,6 +4,8 @@ Independent standards and specification reviews used the fixed baseline `942c2bb
 
 The release also corrects a native verification fixture. Setup intentionally probes startup in an isolated profile; the maintained fixture now launches the installed client normally before checking its real-home status. This changes verification, not production behavior. The release verification record pins the checked source and packaged artifacts.
 
+Calendar and Discord HTTP tests explicitly select their server dependency instead of assuming bundled plugins are enabled. Both tests pass with stock and compiled-only inventories. This keeps client-only compositions testable without enabling unselected server packages.
+
 ## Standards
 
 Zero open documented-standard findings and zero actionable Fowler smell findings remain.

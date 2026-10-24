@@ -7,19 +7,41 @@ import { pathToFileURL } from 'node:url';
 import type { PluginManifest, PluginModule, PluginOperationContext, PluginWorkerRequest } from '../packages/protocol/src/plugins.ts';
 import { PluginPackages } from '../packages/plugins/src/acquisition.ts';
 import { PluginSelections } from '../packages/plugins/src/state.ts';
-import { digest } from '../packages/plugins/src/identity.ts';
+import { canonical, digest } from '../packages/plugins/src/identity.ts';
 import { PluginRuntime } from '../apps/server/src/plugins/runtime.ts';
 import { PluginBrokers, type PluginBrokerScope } from '../apps/server/src/plugins/brokers.ts';
 import { PluginCredentials } from '../apps/server/src/plugins/credentials.ts';
 import { LocalTools, reservedWorkToolNames } from '../apps/server/src/work/tools.ts';
 import { pluginImportBroker } from '../apps/server/src/work/plugin-imports.ts';
 import type { Persistence } from '../apps/server/src/persistence.ts';
+import type { startServer } from '../apps/server/src/http.ts';
 
 const bundles = new Map<string, Promise<Buffer>>();
 const nativeImport = new Function('url', 'return import(url)') as (url: string) => Promise<{ default: PluginModule }>;
 async function bundle(folder: string) {
   if (!bundles.has(folder)) bundles.set(folder, build({ entryPoints: [resolve('apps/server/src/plugins/builtin', folder, 'module.ts')], platform: 'node', target: 'node24', format: 'esm', bundle: true, write: false, logLevel: 'silent' }).then(result => Buffer.from(result.outputFiles[0]!.contents)));
   return bundles.get(folder)!;
+}
+
+/** HTTP tests select their server dependency explicitly, without requiring its desktop view in the build. */
+export async function installBuiltinServerFixture(directory: string, server: Pick<Awaited<ReturnType<typeof startServer>>, 'pluginManager'>, folder: 'google-calendar' | 'discord') {
+  const source = resolve('apps/server/src/plugins/builtin', folder), manifest = JSON.parse(await readFile(join(source, 'ada-plugin.json'), 'utf8')) as PluginManifest;
+  manifest.version += '-http-fixture'; manifest.hosts = ['server']; manifest.entries = { server: 'server.mjs' }; manifest.enabledByDefault = false;
+  delete manifest.contributes.views;
+  const bytes = new Map<string, Buffer>([['server.mjs', await bundle(folder)]]);
+  bytes.set('guidance.md', await readFile(join('resources/prompts/integrations', folder === 'google-calendar' ? 'google.md' : 'discord.md')));
+  for (const path of ['brand.svg', 'BRAND-LICENSE']) bytes.set(path, await readFile(join(source, path)));
+  manifest.files = [...bytes].map(([path, value]) => ({ path, bytes: value.length, sha256: digest(value) }));
+  const signal = new AbortController().signal, installed = await new PluginPackages(directory).publish(manifest, bytes, { kind: 'local', path: source }, signal);
+  const library = await server.pluginManager.library(), prior = library.state.active.packages.find(item => item.package.id === manifest.id);
+  const changedGrants = !prior || canonical([...prior.grants].sort()) !== canonical([...manifest.grants].sort());
+  await server.pluginManager.select(library.state.active.generation, [
+    ...library.state.active.packages.filter(item => item.package.id !== manifest.id),
+    { package: installed.reference, enabled: true, grants: manifest.grants, grantRevision: prior ? prior.grantRevision + Number(changedGrants) : 1 },
+  ], signal);
+  const ready = await server.pluginManager.library();
+  if (ready.recovery) throw new Error('The explicit builtin HTTP fixture did not start: ' + ready.recovery.reason);
+  return installed;
 }
 
 /** Runs the actual package bytes through the real registry and brokers, with fake provider transport. */

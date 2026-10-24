@@ -1,6 +1,6 @@
 # Adaptive memory recall
 
-Status: accepted for implementation, 24 October 2026. Validation is in progress under [issue 116](https://github.com/zF4ke/ada/issues/116). It builds on the current retrieval and evidence rules and is consistent with ADRs [0001](../adr/0001-local-runtime-and-revisioned-state.md) and [0002](../adr/0002-model-calls-and-delegated-execution.md). Primary-source research and its limits are in the [research note](../research/adaptive-memory-recall-2026-10-24.md).
+Implementation contract for Ada 0.16.0, 24 October 2026, tracked in [issue 116](https://github.com/zF4ke/ada/issues/116). Read the [memory guide](../guide/memory.md) for current behavior and the [answer comparison](../testing/adaptive-recall-answers.md) for measured results and limits. This design builds on the retrieval and evidence rules in ADRs [0001](../adr/0001-local-runtime-and-revisioned-state.md) and [0002](../adr/0002-model-calls-and-delegated-execution.md). Primary-source research is in the [research note](../research/adaptive-memory-recall-2026-10-24.md).
 
 ## The outcome
 
