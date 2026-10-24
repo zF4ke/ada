@@ -10,7 +10,7 @@ import { canonical } from '../../../../packages/plugins/src/identity.ts';
 import { compositionSourceHash, verifyComposition } from './plugin-composition.ts';
 import type { BuildComposition } from '../../../../packages/protocol/src/plugins.ts';
 import { buildIdentity } from '../build-identity.ts';
-import { retainedCompiledInputs } from './compiled-inputs.ts';
+import { incomingCompiledInputs, retainedCompiledInputs } from './compiled-inputs.ts';
 
 const run = promisify(execFile);
 
@@ -26,9 +26,12 @@ export async function requireIntegratedSource(repository: string, data: string, 
     const desired=[...state.pending.desired];
     const companionNamespace=process.env.ADA_COMPOSITION_NAMESPACE==='desktop-plugins'?'plugins':'desktop-plugins';
     for(const item of(await new PluginSelections(data,buildIdentity.sourceHash,companionNamespace).read()).active.packages.filter(item=>item.enabled)){if(!desired.some(own=>own.package.id===item.package.id))desired.push(item);}
-    const compiled=await retainedCompiledInputs(data,process.env.ADA_COMPOSITION_NAMESPACE==='desktop-plugins'?'desktop-plugins':'plugins',desired,new AbortController().signal);
+    const namespace=process.env.ADA_COMPOSITION_NAMESPACE==='desktop-plugins'?'desktop-plugins':'plugins',signal=new AbortController().signal;
+    const retained=await retainedCompiledInputs(data,namespace,desired,signal);
+    const compiled=process.env.ADA_COMPOSITION_INCOMING_HOST?await incomingCompiledInputs(data,namespace,desired,retained,process.env.ADA_COMPOSITION_INCOMING_HOST,signal):retained;
     const refs=[...desired.filter(item=>item.enabled).map(item=>item.package),...compiled.map(item=>item.reference)];
-    if (canonical(composed.packages) !== canonical(composed.order.map(id => refs.find(item => item.id === id))) || canonical(composed.compiledInputs??[])!==canonical(compiled.map(item=>item.reference)) ||
+    const ordered=composed.order.map(id => refs.find(item => item.id === id));
+    if (ordered.some(item=>!item) || canonical(composed.packages) !== canonical(ordered) || canonical(composed.compiledInputs??[])!==canonical(compiled.map(item=>item.reference)) ||
       composed.generatedSourceDigest !== await compositionSourceHash(repository, new AbortController().signal, true)) throw new Error('The pending composition source or exact packages changed.');
   }
   for (const folder of ['runtime-releases', 'engine-releases']) {

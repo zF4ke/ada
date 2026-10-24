@@ -46,6 +46,7 @@ Per-file review ledgers and hashes are retained in the local `artifacts/final-au
 - Empty stderr hid useful evaluator stdout and could label a failed check "Passed.". Failing checks now retain their actual output and exit status.
 - Offline npm installation left Electron's lazy binary provisioning implicit. Composition preparation now verifies the exact cached archive and runs the official installer with network creation blocked before checks begin.
 - An accepted shutdown during startup could lose a race to startup error handling, exit with code 1 and leave its connection descriptor. Startup now awaits the shared cleanup. Accepted stops exit cleanly; genuine startup and cleanup failures still report an error.
+- Composition packaging reconstructed compiled inputs only from the old client, omitting verified incoming views that assembly had retained. It now carries the exact incoming host through the build environment and validates both input sets. Missing references report a composition mismatch before JSON canonicalization.
 
 Feature review also repaired Git selector handling, cancellable acquisition jobs, exact pending-generation cancellation, canonical integration guidance, dependency-aware disable/uninstall and rollback-compatible plugin state. Those changes have separate plugin regressions.
 

@@ -28,6 +28,8 @@ The review compared behavior with issues 116 and 117, the accepted recall and pl
 
 Installer rollback and source handoff retain uninstall markers correctly and preserve newer owner reinstalls. A legacy client-only update keeps verified incoming Calendar and Discord views as build-only inputs. It enables no server packages, applies no unselected patches and changes no remote host.
 
+Packaging reconstructs those incoming inputs through the same inventory and byte validation used by assembly. A missing host, changed package or omitted reference blocks preparation. It does not trust the composition's declared references as proof of available bytes.
+
 The answer comparison uses the same subscription route and synthetic histories for both recall paths. Its [report](adaptive-recall-answers.md) includes token use, elapsed time, empirical percentiles and the small-sample limits. It makes no universal speed or quality claim.
 
 Final full-suite results, native startup, offline composition preparation, release publication and installed-data preservation are separate release checks. Their exact outcomes belong in the published verification record rather than being inferred from these review conclusions.
