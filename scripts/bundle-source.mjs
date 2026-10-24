@@ -62,8 +62,8 @@ export async function bundleSource(repository, commit, destination, { allowDirty
       await mkdir(join(checkout, name, '..'), { recursive: true }); await copyFile(join(repository, name), join(checkout, name));
     }
     if (!dirty) {
-      // Refresh copied LF/CRLF bytes against the new index without changing them.
-      await git('add', '--renormalize', '--all');
+      // Refresh copied bytes while preserving CRLF blobs already stored verbatim.
+      await git('add', '--all');
       const expected = (await git('rev-parse', 'HEAD^{tree}')).trim();
       if ((await git('write-tree')).trim() !== expected || (await git('status', '--porcelain')).trim()) {
         throw new Error('The bundled checkout differs from its source commit.');

@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { sourceCheckout } from '../apps/server/src/self-change/source-checkout.ts';
 
-test('bundled source preserves clean mixed line endings without a false dirty checkout', async () => {
+test('bundled source preserves ordinary and immutable CRLF bytes without changing the committed tree', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'ada-source-bundle-'));
   const run = promisify(execFile), repository = join(directory, 'repository'), destination = join(directory, 'bundle');
   await mkdir(repository);
@@ -18,15 +18,26 @@ test('bundled source preserves clean mixed line endings without a false dirty ch
     const bytes = 'first\nsecond\r\nthird\n';
     await writeFile(join(repository, 'mixed.txt'), bytes);
     await writeFile(join(repository, 'lf.txt'), 'unchanged\n');
-    await git('add', '.'); await git('commit', '-m', 'Fixture mixed endings');
+    await git('add', '.');
+    const immutablePath = 'resources/plugin-inputs/fixture/source/license.txt', immutableBytes = 'First immutable line\r\nSecond immutable line\r\n';
+    await mkdir(dirname(join(repository, immutablePath)), { recursive: true });
+    await writeFile(join(repository, immutablePath), immutableBytes);
+    await git('-c', 'core.autocrlf=false', 'add', '--', immutablePath);
+    await git('commit', '-m', 'Fixture mixed endings');
+    await writeFile(join(repository, 'lf.txt'), 'unchanged\r\n');
+    await git('add', '--', 'lf.txt');
     assert.equal(await git('status', '--porcelain'), '');
     const commit = await git('rev-parse', 'HEAD');
     await run(process.execPath, [resolve('scripts/bundle-source.mjs'), repository, commit, destination], { windowsHide: true });
     assert.equal(await readFile(join(destination, 'checkout/mixed.txt'), 'utf8'), bytes);
+    assert.equal(await readFile(join(destination, 'checkout/lf.txt'), 'utf8'), 'unchanged\r\n');
+    assert.equal(await readFile(join(destination, 'checkout', immutablePath), 'utf8'), immutableBytes);
     const manifest = JSON.parse(await readFile(join(destination, 'source.json'), 'utf8'));
     assert.equal(manifest.dirty, false); assert.equal(manifest.commit, commit);
     const status = await run('git', ['status', '--porcelain'], { cwd: join(destination, 'checkout'), windowsHide: true });
     assert.equal(status.stdout.trim(), '');
+    const bundledTree = await run('git', ['write-tree'], { cwd: join(destination, 'checkout'), windowsHide: true });
+    assert.equal(bundledTree.stdout.trim(), await git('rev-parse', 'HEAD^{tree}'));
     const installed = join(directory, 'installed');
     for (const file of manifest.files) {
       const target = join(installed, file.path);
@@ -39,6 +50,9 @@ test('bundled source preserves clean mixed line endings without a false dirty ch
     assert.equal(installedStatus.stdout.trim(), '');
     await writeFile(join(repository, 'mixed.txt'), 'actual change\n');
     await assert.rejects(run(process.execPath, [resolve('scripts/bundle-source.mjs'), repository, commit, join(directory, 'rejected')], { windowsHide: true }), /Commit the source/);
+    await writeFile(join(repository, 'mixed.txt'), bytes);
+    await writeFile(join(repository, immutablePath), immutableBytes + 'Changed immutable content\r\n');
+    await assert.rejects(run(process.execPath, [resolve('scripts/bundle-source.mjs'), repository, commit, join(directory, 'rejected-immutable')], { windowsHide: true }), /Commit the source/);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 

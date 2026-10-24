@@ -30,6 +30,8 @@ Installer rollback and source handoff retain uninstall markers correctly and pre
 
 Packaging reconstructs those incoming inputs through the same inventory and byte validation used by assembly. A missing host, changed package or omitted reference blocks preparation. It does not trust the composition's declared references as proof of available bytes.
 
+Source bundling also preserves committed raw CRLF inputs under Windows Git settings. Ordinary staging replaces forced renormalization; the expected tree and clean-status checks remain. The focused regression covers normalized source, raw immutable inputs, installed round trips and rejection of actual changes.
+
 The answer comparison uses the same subscription route and synthetic histories for both recall paths. Its [report](adaptive-recall-answers.md) includes token use, elapsed time, empirical percentiles and the small-sample limits. It makes no universal speed or quality claim.
 
 Final full-suite results, native startup, offline composition preparation, release publication and installed-data preservation are separate release checks. Their exact outcomes belong in the published verification record rather than being inferred from these review conclusions.
