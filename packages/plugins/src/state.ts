@@ -90,8 +90,9 @@ export class PluginSelections {
     state.pending = null; return state;
   }); }
   /** Publish release and package selection in one CAS record after the existing release handoff verifies readiness. */
-  async commit(expectedGeneration: number, pendingId: string, target: { releaseDigest: string; buildCompositionDigest: string | null }) {
+  async commit(expectedGeneration: number, pendingId: string, target: { releaseDigest: string; buildCompositionDigest: string | null }, expectedState?: PluginState) {
     return this.mutate(expectedGeneration, state => {
+      if (expectedState && canonical(state) !== canonical(expectedState)) throw new Error('Plugin state changed before release adoption.');
       const pending = state.pending; if (!pending || pending.id !== pendingId || !['preparing', 'ready'].includes(pending.status) || pending.cancellationRequested) throw new Error('Plugin composition is not ready for adoption.');
       if (pending.kind === 'runtime' && (target.releaseDigest !== state.active.releaseDigest || target.buildCompositionDigest !== state.active.buildCompositionDigest)) throw new Error('A runtime-only change cannot replace its compatible base release.');
       state.previous = state.active; state.active = committedPluginSelection(state.active, pending, target, new Date().toISOString()); state.pending = null; return state;
@@ -133,8 +134,9 @@ export class PluginSelections {
       await rm(join(this.root, 'selection.json'));
     });
   }
-  async rebindRelease(expectedGeneration: number, target: { releaseDigest: string; buildCompositionDigest: string | null }) {
+  async rebindRelease(expectedGeneration: number, target: { releaseDigest: string; buildCompositionDigest: string | null }, expectedState?: PluginState) {
     return this.mutate(expectedGeneration, state => {
+      if (expectedState && canonical(state) !== canonical(expectedState)) throw new Error('Plugin state changed before release rebinding.');
       if (state.pending) throw new Error('A pending plugin composition must finish before rebinding its release.');
       state.previous = state.active;
       state.active = { ...state.active, ...target, generation: state.active.generation + 1, updatedAt: new Date().toISOString() }; return state;

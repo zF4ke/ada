@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { PluginSelection, RuntimePluginSelection } from '../../../../packages/protocol/src/plugins.ts';
 import type { RuntimeSwitch } from '../../../../packages/protocol/src/self-change.ts';
-import { PluginSelections } from '../../../../packages/plugins/src/state.ts';
+import { committedPluginSelection, PluginSelections } from '../../../../packages/plugins/src/state.ts';
 import { PluginPackages } from '../../../../packages/plugins/src/acquisition.ts';
 import { atomicJson, optionalJson, withFileLock } from '../../../../packages/plugins/src/files.ts';
 import { canonical, validDigest } from '../../../../packages/plugins/src/identity.ts';
@@ -12,8 +12,11 @@ import { requirePluginSelectionStateCompatibility } from '../plugins/state-contr
 
 export type PluginCompositionStartup = { handoffId: string; pendingId: string; expectedGeneration: number; targetReleaseDigest: string; buildCompositionDigest: string; desired: PluginSelection[]; mode?:'adopt'|'restore' };
 type Journal = { format: 1; startup: PluginCompositionStartup; previous: RuntimePluginSelection; previousDesktop?:RuntimePluginSelection;
+  committed?: RuntimePluginSelection;
   phase: 'prepared' | 'selected' | 'committed' | 'restoring' | 'restored'; createdAt: string; error?: string };
-const same = (a: RuntimePluginSelection, b: RuntimePluginSelection) => a.releaseDigest === b.releaseDigest && a.buildCompositionDigest === b.buildCompositionDigest && canonical(a.packages) === canonical(b.packages);
+const same = (a: RuntimePluginSelection, b: RuntimePluginSelection) => a.releaseDigest === b.releaseDigest && a.buildCompositionDigest === b.buildCompositionDigest && canonical(a.packages) === canonical(b.packages) && canonical(a.uninstalled ?? []) === canonical(b.uninstalled ?? []);
+const committed = (journal: Journal): RuntimePluginSelection => journal.committed ?? { ...journal.previous, generation: journal.startup.expectedGeneration + 1, releaseDigest: journal.startup.targetReleaseDigest, buildCompositionDigest: journal.startup.buildCompositionDigest, packages: journal.startup.desired };
+const reboundDesktop = (journal: Journal): RuntimePluginSelection | undefined => journal.previousDesktop && { ...journal.previousDesktop, generation: journal.previousDesktop.generation + 1, releaseDigest: journal.startup.targetReleaseDigest, buildCompositionDigest: journal.startup.buildCompositionDigest };
 
 /** This journal is the recovery boundary across code pointers and the package-selection CAS. */
 export class PluginCompositionHandoff {
@@ -60,7 +63,7 @@ export class PluginCompositionHandoff {
         if(!satisfies(targetMetadata?.build?.version??buildIdentity.version,installed.manifest.engines.ada)||!satisfies('1.0.0',installed.manifest.engines.pluginApi))throw new Error(`Desktop plugin ${selection.package.id} is incompatible with the proposed release.`);
         if((installed.manifest.entries?.desktop||installed.manifest.contributes.patches?.length||installed.manifest.contributes.views?.some(view=>view.kind==='compiled'))&&!targetMetadata?.availableCompiledRefs?.some(item=>samePlugin(item,selection.package)))throw new Error(`Desktop plugin ${selection.package.id} needs a composition containing its exact compiled/source inputs.`);
       }
-      await atomicJson(this.file(request.id), { format: 1, startup, previous: state.active,previousDesktop:desktop.active, phase: 'prepared', createdAt: new Date().toISOString() } satisfies Journal);
+      await atomicJson(this.file(request.id), { format: 1, startup, previous: state.active,previousDesktop:desktop.active, committed: committedPluginSelection(state.active, state.pending, { releaseDigest: startup.targetReleaseDigest, buildCompositionDigest: startup.buildCompositionDigest }, new Date().toISOString()), phase: 'prepared', createdAt: new Date().toISOString() } satisfies Journal);
       return startup;
     });
   }
@@ -71,21 +74,25 @@ export class PluginCompositionHandoff {
       await requirePluginSelectionStateCompatibility(this.directory, 'plugins', new PluginPackages(this.directory), target.desired);
       const desktopSelections=new PluginSelections(this.directory,this.initialReleaseDigest,'desktop-plugins'),desktop=await desktopSelections.read();
       if(journal.previousDesktop&&desktop.active.releaseDigest!==target.targetReleaseDigest&&(desktop.active.generation!==journal.previousDesktop.generation||!same(desktop.active,journal.previousDesktop)||desktop.pending))throw new Error('Desktop plugin selection changed before release adoption.');
+      const expectedDesktop = reboundDesktop(journal);
+      if (expectedDesktop && desktop.active.releaseDigest === target.targetReleaseDigest && (desktop.active.generation !== expectedDesktop.generation || !same(desktop.active, expectedDesktop) || desktop.pending)) throw new Error('Desktop plugin inventory changed after provisional adoption.');
       if (state.active.releaseDigest === target.targetReleaseDigest && state.active.buildCompositionDigest === target.buildCompositionDigest && canonical(state.active.packages) === canonical(target.desired)) {
-        if(state.active.generation!==target.expectedGeneration+1||state.pending)throw new Error('Plugin selection changed after provisional adoption.');
-        if(journal.previousDesktop&&desktop.active.releaseDigest!==target.targetReleaseDigest)await desktopSelections.rebindRelease(desktop.active.generation,{releaseDigest:target.targetReleaseDigest,buildCompositionDigest:target.buildCompositionDigest});
+        if(state.active.generation!==target.expectedGeneration+1||state.pending||!same(state.active,committed(journal)))throw new Error('Plugin selection changed after provisional adoption.');
+        if(journal.previousDesktop&&desktop.active.releaseDigest!==target.targetReleaseDigest)await desktopSelections.rebindRelease(desktop.active.generation,{releaseDigest:target.targetReleaseDigest,buildCompositionDigest:target.buildCompositionDigest},desktop);
         await atomicJson(this.file(id), { ...journal, phase: 'selected' }); return state;
       }
-      const selected = await this.selections.commit(target.expectedGeneration, target.pendingId, { releaseDigest: target.targetReleaseDigest, buildCompositionDigest: target.buildCompositionDigest });
-      if(journal.previousDesktop&&desktop.active.releaseDigest!==target.targetReleaseDigest)await desktopSelections.rebindRelease(desktop.active.generation,{releaseDigest:target.targetReleaseDigest,buildCompositionDigest:target.buildCompositionDigest});
+      if (!same(state.active, journal.previous)) throw new Error('Plugin inventory changed before release adoption.');
+      const selected = await this.selections.commit(target.expectedGeneration, target.pendingId, { releaseDigest: target.targetReleaseDigest, buildCompositionDigest: target.buildCompositionDigest }, state);
+      if(journal.previousDesktop&&desktop.active.releaseDigest!==target.targetReleaseDigest)await desktopSelections.rebindRelease(desktop.active.generation,{releaseDigest:target.targetReleaseDigest,buildCompositionDigest:target.buildCompositionDigest},desktop);
       await atomicJson(this.file(id), { ...journal, phase: 'selected' }); return selected;
     });
   }
   async complete(id: string) {
     const journal = await this.read(id); if (!journal) return;
     const active = (await this.selections.read()).active;
-    if (journal.phase !== 'selected' || active.releaseDigest !== journal.startup.targetReleaseDigest || active.buildCompositionDigest !== journal.startup.buildCompositionDigest) throw new Error('Plugin generation did not commit with its release.');
-    if(journal.previousDesktop&&(await new PluginSelections(this.directory,this.initialReleaseDigest,'desktop-plugins').read()).active.releaseDigest!==journal.startup.targetReleaseDigest)throw new Error('Desktop plugin base did not commit with its release.');
+    if (journal.phase !== 'selected' || active.generation !== journal.startup.expectedGeneration + 1 || !same(active, committed(journal))) throw new Error('Plugin generation did not commit with its release.');
+    const expectedDesktop = reboundDesktop(journal), desktop = expectedDesktop && (await new PluginSelections(this.directory,this.initialReleaseDigest,'desktop-plugins').read()).active;
+    if(expectedDesktop && desktop && (desktop.generation !== expectedDesktop.generation || !same(desktop, expectedDesktop)))throw new Error('Desktop plugin base did not commit with its release.');
     await atomicJson(this.file(id), { ...journal, phase: 'committed' });
   }
   async restore(id: string, error?: string) {
@@ -94,11 +101,13 @@ export class PluginCompositionHandoff {
       await this.requireRestoreState(journal);
       await atomicJson(this.file(id), { ...journal, phase: 'restoring', ...(error ? { error } : {}) });
       const state = await this.selections.read();
+      const desktopSelections = new PluginSelections(this.directory, this.initialReleaseDigest, 'desktop-plugins'), desktop = await desktopSelections.read(), expectedDesktop = reboundDesktop(journal);
+      if (expectedDesktop && desktop.active.releaseDigest === journal.startup.targetReleaseDigest && (desktop.pending || desktop.active.generation !== expectedDesktop.generation || !same(desktop.active, expectedDesktop))) throw new Error('Desktop plugin selection changed during recovery. Keep dispatch stopped.');
       if (!same(state.active, journal.previous)) {
-        if (state.active.generation!==journal.startup.expectedGeneration+1||state.pending||state.active.releaseDigest !== journal.startup.targetReleaseDigest || state.active.buildCompositionDigest !== journal.startup.buildCompositionDigest||canonical(state.active.packages)!==canonical(journal.startup.desired)) throw new Error('An unrelated plugin selection changed during recovery. Keep dispatch stopped and inspect the handoff.');
+        if (state.active.generation!==journal.startup.expectedGeneration+1||state.pending||!same(state.active,committed(journal))) throw new Error('An unrelated plugin selection changed during recovery. Keep dispatch stopped and inspect the handoff.');
         await this.selections.restoreIfExact(state,journal.previous);
       } else if (state.pending?.id === journal.startup.pendingId) await this.selections.cancel(state.active.generation);
-      if(journal.previousDesktop){const selections=new PluginSelections(this.directory,this.initialReleaseDigest,'desktop-plugins'),desktop=await selections.read();if(desktop.active.releaseDigest===journal.startup.targetReleaseDigest){if(desktop.pending||desktop.active.generation!==journal.previousDesktop.generation+1||canonical(desktop.active.packages)!==canonical(journal.previousDesktop.packages))throw new Error('Desktop plugin selection changed during recovery. Keep dispatch stopped.');await selections.restoreIfExact(desktop,journal.previousDesktop);}}
+      if(journal.previousDesktop&&desktop.active.releaseDigest===journal.startup.targetReleaseDigest)await desktopSelections.restoreIfExact(desktop,journal.previousDesktop);
       await atomicJson(this.file(id), { ...journal, phase: 'restored', ...(error ? { error } : {}) });
     });
   }
