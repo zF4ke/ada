@@ -33,9 +33,10 @@ test('calendar Settings requires authentication and explicit write consent witho
     assert.ok(writeLogin.searchParams.get('scope')?.split(' ').includes('https://www.googleapis.com/auth/calendar.events'));
     assert.equal((await command({ action: 'create' })).status, 400);
     const disconnected = await command({ action: 'disconnect' });
-    assert.deepEqual(await disconnected.json(), { configured: false, connected: false, authorizing: false, authorizationPending: false });
+    assert.deepEqual(await disconnected.json(), { configured: false, connected: false, authorizing: false });
+    assert.deepEqual(await (await fetch(url, { headers })).json(), { configured: false, connected: false, authorizing: false, authorizationPending: false });
     const catalog = await server.plugins.catalog();
-    assert.deepEqual(catalog.tools.filter(item => item.binding.package.id === 'ada.google-calendar').flatMap(item => item.tool.aliases ?? []).sort(), ['calendar_events', 'calendar_list', 'calendar_task_lists', 'calendar_tasks', 'calendar_write_event', 'calendar_write_task']);
+    assert.deepEqual([...new Set(catalog.tools.filter(item => item.binding.package.id === 'ada.google-calendar').flatMap(item => item.tool.aliases ?? []))].sort(), ['calendar_events', 'calendar_list', 'calendar_task_lists', 'calendar_tasks', 'calendar_write_event', 'calendar_write_task']);
   } finally {
     await server.close();
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

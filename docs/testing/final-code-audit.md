@@ -41,6 +41,7 @@ Per-file review ledgers and hashes are retained in the local `artifacts/final-au
 - Offline composition packaging could not find the verified ripgrep archive in the incoming build kit. Packaging now retains that archive and checks it through the same verified-download path on later builds.
 - Scaled Setup preparation could crop action labels and expose Review before a build was ready. The progress group now scrolls together, buttons keep one icon/label row and hidden actions stay hidden.
 - Source handoff recovery could restore an older uninstall marker over a newer owner reinstall. Both namespace comparisons now include inventory markers and use lock-local exact-state checks.
+- A compatible client-only update from a pre-plugin release could omit bundled integration views. Candidate assembly now retains verified incoming views as build-only inputs without enabling server packages or accounts.
 
 Feature review also repaired Git selector handling, cancellable acquisition jobs, exact pending-generation cancellation, canonical integration guidance, dependency-aware disable/uninstall and rollback-compatible plugin state. Those changes have separate plugin regressions.
 

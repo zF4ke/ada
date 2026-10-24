@@ -17,7 +17,7 @@ import { compositionGit } from './plugin-composition.ts';
 import { retainSourceDifference } from './local-source-patches.ts';
 import { resolvePlugins } from '../../../../packages/plugins/src/resolution.ts';
 import { samePlugin } from '../../../../packages/plugins/src/identity.ts';
-import { retainedCompiledInputs } from './compiled-inputs.ts';
+import { incomingCompiledInputs, retainedCompiledInputs } from './compiled-inputs.ts';
 
 const hash = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const evaluator = `import{readFile,readdir}from'node:fs/promises';import{spawnSync}from'node:child_process';import{join}from'node:path';
@@ -28,7 +28,7 @@ if(built){const names=(await readdir('dist/tests')).filter(n=>n.endsWith('.test.
 else for(const id of['tests','contracts'])checks.push({id,passed:false,detail:'Build did not pass.'});
 process.stdout.write(JSON.stringify({checks,artifacts}));`;
 
-export type PluginBuildOptions = { repository?: string; upstreamCommit?: string; currentUpstreamCommit?:string; baselineCommit?:string; developmentBundle?:string; namespace?:'plugins'|'desktop-plugins'; nodeExecutable?:string; /** Tests can replace execution, never the default checks. */ processes?: WindowsProcess };
+export type PluginBuildOptions = { repository?: string; upstreamCommit?: string; currentUpstreamCommit?:string; baselineCommit?:string; developmentBundle?:string; incomingPluginHost?:string; namespace?:'plugins'|'desktop-plugins'; nodeExecutable?:string; /** Tests can replace execution, never the default checks. */ processes?: WindowsProcess };
 export type PluginBuildContext={taskId?:string;stageOnly?:boolean;recordProcess?:(id:string)=>Promise<void>;worker?:boolean};
 /** A selection prepares and qualifies code while the working application remains selected. */
 export class PluginBuildCoordinator {
@@ -103,7 +103,8 @@ export class PluginBuildCoordinator {
     }
     const desired=merged(pending.desired),installed=await Promise.all(desired.map(item=>inspect(item.package)));
     plan=resolvePlugins(desired,installed,buildIdentity.version,installed.map(item=>item.reference));
-    const compiledInputs=await retainedCompiledInputs(this.directory,namespace,desired,signal,true);
+    const retainedInputs=await retainedCompiledInputs(this.directory,namespace,desired,signal,true);
+    const compiledInputs=this.options.incomingPluginHost?await incomingCompiledInputs(this.directory,namespace,desired,retainedInputs,this.options.incomingPluginHost,signal):retainedInputs;
     progress({ id: pending.id, phase: 'building', at: new Date().toISOString(), detail: 'Assembling from the exact upstream base.' });
     const assembly = await assembler.assemble({ repository, candidate: prepared.candidate, upstreamCommit, baselineCommit: prepared.proposal.baselineCommit,
       plan,compiledInputs, clientContract: 'ada-client-v1', serverContract: 'ada-server-v1',selection:{pendingId:pending.id,expectedGeneration:pending.expectedGeneration,desired:pending.desired,namespace:this.options.namespace??'plugins'} }, signal);
