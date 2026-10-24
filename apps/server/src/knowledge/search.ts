@@ -57,8 +57,8 @@ export class KnowledgeSearch {
         .run(recordId, record.revisionId, body, digest(body));
     });
   }
-  references(taskId: string, directIds: string[]) {
-    return new CandidateIndex(this.db, this.knowledge, { at: new Date().toISOString(), taskId, application: null }).references(directIds);
+  references(taskId: string, directIds: string[], application?: string) {
+    return new CandidateIndex(this.db, this.knowledge, { at: new Date().toISOString(), taskId, application: application ?? null }).references(directIds);
   }
   textPending() { return this.text.pending(); }
   synchronizePage(budget?: TextProjectionBudget) { return this.text.page(budget); }
@@ -99,6 +99,8 @@ export class KnowledgeSearch {
   }
   query(request: RetrievalQuery): KnowledgeCandidates {
     if (!request || typeof request.text !== 'string' || request.text.length > 64_000 || request.directIds && (!Array.isArray(request.directIds) || request.directIds.some(id => typeof id !== 'string'))) invalid('Invalid knowledge query.');
+    if (request.hydrationBudgetBytes !== undefined && (!Number.isSafeInteger(request.hydrationBudgetBytes) || request.hydrationBudgetBytes < 0 || request.hydrationBudgetBytes > 32_000_000)) invalid('Invalid knowledge hydration budget.');
+    if (request.maximumHydratedRecords !== undefined && (!Number.isSafeInteger(request.maximumHydratedRecords) || request.maximumHydratedRecords < 0 || request.maximumHydratedRecords > 512)) invalid('Invalid knowledge hydration count.');
     const policy = { ...(request.policy ?? retrievalPolicy), maximumRepresentativesPerLineage: request.policy?.maximumRepresentativesPerLineage ?? retrievalWorkingPolicy.maximumRepresentativesPerLineage };
     if (!policy.version || [policy.lexical, policy.semantic, policy.experiences, policy.related, policy.rankOffset].some(value => !Number.isSafeInteger(value) || value < 1 || value > 10_000)) invalid('Invalid retrieval policy.');
     if (policy.expansion !== undefined && !['evidence', 'relationships', 'experiences'].includes(policy.expansion)) invalid('Invalid retrieval expansion.');
@@ -109,12 +111,26 @@ export class KnowledgeSearch {
       const memorySequence = this.synchronize(), filters = { at: date.toISOString(), taskId: request.taskId ?? null, application: request.application ?? null };
       const index = new CandidateIndex(this.db, this.knowledge, filters), eligibleCount = index.eligibleCount;
       const selected = new Map<string, KnowledgeCandidate>();
+      let hydratedBytes = 0;
+      const hydrationOmissions = new Map<string, Ref & { requiredBy: string[]; reasons: KnowledgeCandidate['reasons'] }>();
+      // Size canonical bodies and source quotations before reading their contents.
+      // Metadata and derived passage projections are accounted separately at delivery.
+      const hydrationSize = this.statements.prepare(`SELECT p.byte_length+length(CAST(r.attributes_json AS BLOB))+
+        coalesce((SELECT sum(length(CAST(coalesce(span_quote,'') AS BLOB))) FROM knowledge_link WHERE owner_revision_id=r.revision_id),0) AS bytes
+        FROM knowledge_revision r JOIN payload p ON p.payload_id=r.content_payload_id WHERE r.record_id=? AND r.revision_id=?`);
       const add = (ref: Ref, reason: KnowledgeCandidate['reasons'][number], rank?: number) => {
         if (!index.resolve(ref.recordId)) return;
         let candidate = selected.get(ref.recordId);
         if (!candidate) {
+          const size = (hydrationSize.get(ref.recordId, ref.revisionId) as { bytes: number } | undefined)?.bytes ?? 0;
+          if (request.hydrationBudgetBytes !== undefined && hydratedBytes + size > request.hydrationBudgetBytes || request.maximumHydratedRecords !== undefined && selected.size >= request.maximumHydratedRecords) {
+            const omitted = hydrationOmissions.get(ref.recordId) ?? { ...ref, reasons: [], requiredBy: [] };
+            if (!omitted.reasons.includes(reason)) omitted.reasons.push(reason);
+            hydrationOmissions.set(ref.recordId, omitted); return;
+          }
           const record = this.knowledge.inspect(ref.recordId, ref.revisionId);
           if (!record?.current) return;
+          hydratedBytes += size;
           candidate = { record, reasons: [], rankScore: 0, requiredBy: [], lineage: this.knowledge.lineageReferences(record.recordId, record.revisionId) };
           selected.set(ref.recordId, candidate);
         }
@@ -194,6 +210,7 @@ export class KnowledgeSearch {
       for (const { ref, requiredBy } of index.required(seeds.map(seed => seed.record))) {
         add(ref, 'related'); const candidate = selected.get(ref.recordId);
         if (candidate) candidate.requiredBy = requiredBy;
+        else if (hydrationOmissions.has(ref.recordId)) hydrationOmissions.get(ref.recordId)!.requiredBy = requiredBy;
       }
       let related = 0;
       const relatedLineages = new Map<string, number>();
@@ -229,6 +246,7 @@ export class KnowledgeSearch {
       for (const {ref,requiredBy} of index.required([...selected.values()].map(item=>item.record))) {
         add(ref,'related'); const candidate=selected.get(ref.recordId);
         if(candidate)candidate.requiredBy=[...new Set([...candidate.requiredBy,...requiredBy])];
+        else if(hydrationOmissions.has(ref.recordId))hydrationOmissions.get(ref.recordId)!.requiredBy=[...new Set([...hydrationOmissions.get(ref.recordId)!.requiredBy,...requiredBy])];
       }
       const guidance = [...selected.values()].filter(item => item.reasons.includes('instruction') || item.reasons.includes('direct'));
       const citations = [...selected.values()].flatMap(item => item.record.links);
@@ -247,8 +265,9 @@ export class KnowledgeSearch {
       const omittedByLineage = [...lineageFiltered].filter(id => !selected.has(id)).length;
       return { memorySequence, policy: { ...policy }, guidance, candidates, coverage: { lexicalVersion: 'typed-record-v1', lexicalSequence: memorySequence,
         eligible: eligibleCount, embedded, generation: request.embedding?.generation ?? null, missingDirectIds, lineageFiltered: omittedByLineage,
+        hydratedBytes, ...(hydrationOmissions.size ? { hydrationOmissions: [...hydrationOmissions.values()] } : {}),
         ...(request.semanticError ? { semanticError: request.semanticError } : {}),
-        limited: !request.embedding || embedded < eligibleCount || embedded > policy.semantic || lexical.length > policy.lexical || related >= policy.related || missingDirectIds.length > 0 || omittedByLineage > 0 } };
+        limited: !request.embedding || embedded < eligibleCount || embedded > policy.semantic || lexical.length > policy.lexical || related >= policy.related || missingDirectIds.length > 0 || omittedByLineage > 0 || hydrationOmissions.size > 0 } };
     })();
   }
 }

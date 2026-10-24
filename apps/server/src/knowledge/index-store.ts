@@ -24,7 +24,12 @@ export class KnowledgeIndex {
     return space;
   }
   recover() {
-    this.db.prepare("UPDATE knowledge_embedding_batch SET state='failed',error='Indexing was interrupted. Review its recorded model attempt before retrying.',ended_at=? WHERE state='running'").run(new Date().toISOString());
+    this.db.prepare("UPDATE knowledge_embedding_batch SET state='failed',error='Indexing was interrupted. Its recorded model attempt remains diagnostic evidence.',ended_at=? WHERE state='running'").run(new Date().toISOString());
+    this.recoverInterrupted();
+  }
+  private recoverInterrupted() {
+    this.db.prepare(`UPDATE knowledge_embedding_batch AS failed SET state='retired' WHERE state='failed' AND (lower(error) LIKE '%abort%' OR lower(error) LIKE '%interrupted%')
+      AND (SELECT count(*) FROM knowledge_embedding_batch old WHERE old.generation=failed.generation AND old.items=failed.items AND old.state='retired')<2`).run();
   }
   private current(ref: SegmentRef, generation: string) {
     const row = this.db.prepare(`WITH eligible AS (${eligibleKnowledge}) SELECT p.body,s.span_start AS start,s.span_end AS end,s.input_hash AS hash
@@ -64,7 +69,7 @@ export class KnowledgeIndex {
   }
   plan(generation: string): { batch?: EmbeddingBatch; sources?: ProjectionInput[]; more: boolean } {
     return this.db.transaction(() => {
-      this.generation(generation); this.search.synchronize();
+      this.generation(generation); this.search.synchronize(); this.recoverInterrupted();
       for (const { id } of this.db.prepare("SELECT batch_id AS id FROM knowledge_embedding_batch WHERE generation=? AND state='prepared' ORDER BY created_at").all(generation) as { id: string }[]) {
         const batch = this.load(id); if (batch) return { batch, more: true };
         this.db.prepare("UPDATE knowledge_embedding_batch SET state='obsolete',ended_at=? WHERE batch_id=?").run(new Date().toISOString(), id);
@@ -126,17 +131,48 @@ export class KnowledgeIndex {
     })();
   }
   query(generation: string, inputHash: string) {
-    const row = this.db.prepare('SELECT vectors,attempt_ids AS attempts,error FROM knowledge_query_vector WHERE generation=? AND input_hash=?').get(generation, inputHash) as { vectors: string; attempts: string; error: string | null } | undefined;
-    return row ? { vectors: JSON.parse(row.vectors) as number[][], attempts: JSON.parse(row.attempts) as string[], error: row.error } : undefined;
+    const row = this.db.prepare('SELECT vectors,attempt_ids AS attempts,error,retry_at AS retryAt,retryable FROM knowledge_query_vector WHERE generation=? AND input_hash=?').get(generation, inputHash) as { vectors: string; attempts: string; error: string | null; retryAt: string | null; retryable: number } | undefined;
+    return row ? { vectors: JSON.parse(row.vectors) as number[][], attempts: JSON.parse(row.attempts) as string[], error: row.error, retryAt: row.retryAt, retryable: Boolean(row.retryable) } : undefined;
   }
-  saveQuery(generation: string, inputHash: string, vectors: number[][], attempts: string[], error: string | null = null) {
+  saveQuery(generation: string, inputHash: string, vectors: number[][], attempts: string[], error: string | null = null, retryable = false, retryAt: string | null = null) {
     const space = this.generation(generation);
     if (!/^[a-f0-9]{64}$/.test(inputHash) || !Array.isArray(vectors) || !error && !vectors.length) conflict('Invalid query embedding identity.');
     for (const vector of vectors) vectorBytes(vector, space.dimensions);
     const prior = this.query(generation, inputHash);
-    if (prior) return prior;
-    this.db.prepare('INSERT INTO knowledge_query_vector VALUES(?,?,?,?,?)').run(generation, inputHash, JSON.stringify(vectors), JSON.stringify(attempts), error);
+    if (prior && !prior.error) return prior;
+    this.db.prepare(`INSERT INTO knowledge_query_vector(generation,input_hash,vectors,attempt_ids,error,retry_at,retryable) VALUES(?,?,?,?,?,?,?)
+      ON CONFLICT(generation,input_hash) DO UPDATE SET vectors=excluded.vectors,attempt_ids=excluded.attempt_ids,error=excluded.error,retry_at=excluded.retry_at,retryable=excluded.retryable`)
+      .run(generation, inputHash, JSON.stringify(vectors), JSON.stringify(attempts), error, retryAt, Number(retryable));
     return this.query(generation, inputHash)!;
+  }
+  querySegment(generation: string, inputHash: string, ordinal: number, segmentHash: string) {
+    const row = this.db.prepare('SELECT vectors,attempt_ids AS attempts FROM knowledge_query_segment WHERE generation=? AND input_hash=? AND ordinal=? AND segment_hash=?')
+      .get(generation, inputHash, ordinal, segmentHash) as { vectors: string; attempts: string } | undefined;
+    return row ? { vectors: JSON.parse(row.vectors) as number[][], attempts: JSON.parse(row.attempts) as string[] } : undefined;
+  }
+  saveQuerySegment(generation: string, inputHash: string, ordinal: number, segmentHash: string, vectors: number[][], attempts: string[]) {
+    const space = this.generation(generation);
+    if (!Number.isSafeInteger(ordinal) || ordinal < 0 || !vectors.length || !/^[a-f0-9]{64}$/.test(inputHash) || !/^[a-f0-9]{64}$/.test(segmentHash)) conflict('Invalid partial query identity.');
+    for (const vector of vectors) vectorBytes(vector, space.dimensions);
+    this.db.prepare('INSERT OR IGNORE INTO knowledge_query_segment VALUES(?,?,?,?,?,?)').run(generation, inputHash, ordinal, segmentHash, JSON.stringify(vectors), JSON.stringify(attempts));
+  }
+  retireBatch(id: string) {
+    this.db.prepare("UPDATE knowledge_embedding_batch SET state='retired' WHERE batch_id=? AND state='failed'").run(id);
+  }
+  replacementBatch(id: string) {
+    return this.db.transaction(() => {
+      const previous = this.db.prepare("SELECT generation,items FROM knowledge_embedding_batch WHERE batch_id=? AND state='retired'").get(id) as { generation: string; items: string } | undefined;
+      if (!previous) return conflict('Only a failed, retired embedding batch can be retried.');
+      const replacement = randomUUID();
+      this.db.prepare("INSERT INTO knowledge_embedding_batch VALUES(?,?,'prepared',?,NULL,?,NULL)").run(replacement, previous.generation, previous.items, new Date().toISOString());
+      return this.begin(replacement);
+    })();
+  }
+  finishLatest(id: string, generation: string, vectors: number[][]) {
+    const original = this.db.prepare('SELECT items FROM knowledge_embedding_batch WHERE batch_id=?').get(id) as { items: string } | undefined;
+    if (!original) return conflict('Unknown embedding batch.');
+    const latest = this.db.prepare("SELECT batch_id AS id FROM knowledge_embedding_batch WHERE generation=? AND items=? AND state='running' ORDER BY rowid DESC LIMIT 1").get(generation, original.items) as { id: string } | undefined;
+    return this.finish(latest?.id ?? id, generation, vectors);
   }
   status(generation: string) {
     const counts = this.db.prepare(`WITH eligible AS (${eligibleKnowledge}) SELECT count(*) AS segments,count(s.vector) AS indexed FROM knowledge_segment s JOIN eligible e ON e.revisionId=s.revision_id WHERE generation=@generation`).get({ ...filters(), generation }) as { segments: number; indexed: number };

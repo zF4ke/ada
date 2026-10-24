@@ -10,6 +10,8 @@ type ModelRequest = ReturnType<typeof parseModelRequest> & {
   retryReason?: import('../../../../packages/protocol/src/conversation-progress.ts').ConversationProgress['retryReason'];
   providerFailure?: { code: string; message: string };
 };
+import type { RecallStore } from '../knowledge/recall-store.ts';
+import type { RecallUse } from '../../../../packages/protocol/src/retrieval.ts';
 import type { WorkStore } from '../work/store.ts';
 import type { KnowledgeStore } from '../knowledge/store.ts';
 import type { KnowledgeChange } from '../../../../packages/protocol/src/knowledge.ts';
@@ -35,7 +37,7 @@ const inputQuery = `SELECT c.command_id AS commandId,c.received_at AS receivedAt
 
 export class InterpretationStore {
   private readonly followThrough: FollowThroughStore;
-  constructor(private readonly db: Database.Database, private readonly work: WorkStore, private readonly knowledge: KnowledgeStore, private readonly schedules?: ScheduleStore) {
+  constructor(private readonly db: Database.Database, private readonly work: WorkStore, private readonly knowledge: KnowledgeStore, private readonly schedules?: ScheduleStore, private readonly recall?: RecallStore) {
     this.followThrough = new FollowThroughStore(db, work, {
       get: id => this.get(id), snapshot: () => this.snapshot(), next: () => this.next(), holds: () => this.holds(),
       change: (id, patch) => this.change(id, patch),
@@ -148,7 +150,10 @@ export class InterpretationStore {
   initializeFollowThrough() { return this.followThrough.initializeFollowThrough(); }
   prepareFollowThrough(instructions: string, tools: ToolSchema[] = []) { return this.followThrough.prepareFollowThrough(instructions, tools); }
   retryFollowThrough(job: FollowThroughJob, error?: string) { return this.followThrough.retryFollowThrough(job, error); }
-  commitFollowThrough(job: FollowThroughJob, text: string) { return this.followThrough.commitFollowThrough(job, text); }
+  commitFollowThrough(job: FollowThroughJob, text: string) { return this.db.transaction(() => {
+    this.recall?.answer({ commandId: job.commandId, taskId: job.taskId });
+    return this.followThrough.commitFollowThrough(job, text);
+  })(); }
   continueFollowThrough(job: FollowThroughJob, messages: ChatMessage[], rejected = false) { return this.followThrough.continueFollowThrough(job, messages, rejected); }
   requestFollowThroughContinuation(job: FollowThroughJob, request: { goal: string; reason: string }) { return this.followThrough.requestFollowThroughContinuation(job, request); }
   history(commandId: string, query = '', cursor?: number, direction: 'before' | 'after' = 'before') {
@@ -227,9 +232,9 @@ export class InterpretationStore {
       return { ...job, attemptId: request.id, request, retryAt };
     })();
   }
-  commit(commandId: string, attemptId: string, raw: unknown, proposedKnowledge?: unknown): Handling {
+  commit(commandId: string, attemptId: string, raw: unknown, proposedKnowledge?: unknown, recallUse?: RecallUse): Handling {
     return this.db.transaction(() => {
-      const proposal = JSON.stringify(proposedKnowledge === undefined ? raw : { consequences: raw, knowledge: proposedKnowledge });
+      const proposal = JSON.stringify(recallUse ? { consequences: raw, knowledge: proposedKnowledge, recall: recallUse } : proposedKnowledge === undefined ? raw : { consequences: raw, knowledge: proposedKnowledge });
       const stored = this.db.prepare('SELECT status,proposal FROM interpretation_attempt WHERE attempt_id=? AND command_id=?').get(attemptId, commandId) as { status: string; proposal: string | null } | undefined;
       if (stored?.status === 'committed') {
         if (stored.proposal !== proposal) throw new CommandError('conflict', 'That interpretation already committed different consequences.');
@@ -238,6 +243,7 @@ export class InterpretationStore {
       const job = this.next();
       if (!job || job.commandId !== commandId || job.attemptId !== attemptId || !job.request || stored?.status !== 'prepared') throw new CommandError('conflict', 'The interpretation is no longer current.');
       const consequences = parseConsequences(raw, job.content), taskIds: string[] = [];
+      const recallIds = this.recall?.answer({ commandId, ...(job.targetId ? { taskId: job.targetId } : {}) }, recallUse) ?? [];
       const source = this.db.prepare('SELECT record_id AS id FROM knowledge_revision WHERE revision_id=?').get(job.sourceRevisionId) as { id: string };
       const structured = interpretKnowledge(proposedKnowledge, consequences, { recordId: source.id, revisionId: job.sourceRevisionId, text: job.content });
       const knowledge = structured.assigned;
@@ -285,7 +291,7 @@ export class InterpretationStore {
         this.work.releaseHold(item.sourceCommandId, item.taskId);
       }
       this.db.prepare("UPDATE interpretation_attempt SET status='committed',proposal=? WHERE attempt_id=?").run(proposal, attemptId);
-      return this.change(commandId, { status: consequences.some(item => item.kind === 'clarify' || item.kind === 'hold') ? 'needs_input' : 'handled', consequences, taskIds: [...new Set(taskIds)], followThroughEligible: [...new Set(taskIds)],
+      return this.change(commandId, { recallIds, status: consequences.some(item => item.kind === 'clarify' || item.kind === 'hold') ? 'needs_input' : 'handled', consequences, taskIds: [...new Set(taskIds)], followThroughEligible: [...new Set(taskIds)],
         knowledgeIds: changes.map(change => change.recordId), error: undefined, retryAt: undefined } as Partial<FollowThroughHandling>);
     })();
   }

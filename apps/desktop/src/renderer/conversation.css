@@ -6,7 +6,8 @@
 :is(.memory-insight-heading, .task-answer-heading) .message-actions .icon-button,
 :is(.memory-insight-heading, .task-answer-heading) .message-actions .icon-button:hover:enabled { background: transparent; }
 :is(.memory-insight-heading, .task-answer-heading) .icon-button::before { background: none; }
-:is(.memory-insight, .task-finish-response):is(:hover, :focus-within) .message-actions { opacity: 1; transform: translateY(-50%); pointer-events: auto; }
+:is(.memory-insight, .ada-response):is(:hover, :focus-within) .task-answer-heading .message-actions,
+.memory-insight:is(:hover, :focus-within) .memory-insight-heading .message-actions { opacity: 1; transform: translateY(-50%); pointer-events: auto; }
 @media (hover: none) { :is(.memory-insight-heading, .task-answer-heading) .message-actions { opacity: 1; transform: translateY(-50%); pointer-events: auto; } }
 .ada-response p { margin: var(--space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-body-size); line-height: var(--line-body); color: var(--text-body); }
 .task-start-response { display: flex; align-items: flex-start; gap: 10px; padding: var(--space-3) var(--space-6); border-top: 1px solid var(--border-divider); color: var(--text-body); font-size: var(--text-status-size); line-height: 1.5; }

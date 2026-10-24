@@ -1,6 +1,6 @@
 # Adaptive memory recall
 
-Status: proposed, 24 October 2026. This is a design for discussion, not an implemented feature or an accepted ADR. It builds on the current retrieval and evidence rules and is consistent with ADRs [0001](../adr/0001-local-runtime-and-revisioned-state.md) and [0002](../adr/0002-model-calls-and-delegated-execution.md). Primary-source research and its limits are in the [research note](../research/adaptive-memory-recall-2026-10-24.md).
+Status: accepted for implementation, 24 October 2026. Validation is in progress under [issue 116](https://github.com/zF4ke/ada/issues/116). It builds on the current retrieval and evidence rules and is consistent with ADRs [0001](../adr/0001-local-runtime-and-revisioned-state.md) and [0002](../adr/0002-model-calls-and-delegated-execution.md). Primary-source research and its limits are in the [research note](../research/adaptive-memory-recall-2026-10-24.md).
 
 ## The outcome
 
@@ -90,6 +90,24 @@ This does not require a graph database, another agent harness or another model d
 Distinguish indexed from unindexed, retrieved from inspected, and inspected from actually used. A corpus being fully indexed does not prove all relevant evidence was found. A bounded search being complete does not prove semantic relevance was exhaustive.
 
 For substantial memory answers, retain an inspectable receipt showing sources used, dates checked, known conflicting evidence and the reason search stopped. Surface a limitation in the answer when it could change the conclusion. Routine acknowledgments need no extra status paragraph. Existing selection counts can remain activity measures; quality comes from evaluated outcomes.
+
+## Candidate implementation and evaluation
+
+The implementation shares one recall service across conversation and task retrieval. It keeps exact revision references, batches facets, reuses query vectors, retries transient query failures within limits and resumes successful embedding segments after interruption. A hard hydration allowance checks canonical text before reading it. Required evidence which does not fit remains an explicit obligation, and the affected claim is withheld. Reply and task completion validate relevant evidence again inside their commit transaction.
+
+Receipts distinguish retrieved candidates, passages delivered after context fitting, explicit inspections and actor-declared use. The quiet Memory used action opens the retained receipt and exact source revisions. Capture, event, selected revision and validity dates remain separate. Prepared evidence bytes describe the compact retrieval result; provider accounting measures the complete model request. Neither number is a count of the whole archive.
+
+The reproducible comparison is `node dist/tests/evaluate-adaptive-recall.cjs` after building. It uses five seeded synthetic histories, fixed facet requests, lexical fallback and the same 8K estimated input allowance. It does not call a model or an embedding provider, use the owner's database, or measure answer reasoning.
+
+| Variant | Required evidence found | Mean estimated memory tokens | Mean searches | Brief storage |
+| --- | --- | --- | --- | --- |
+| Original single-query retrieval | 62.5% | About 7,972 | 1 | None |
+| Adaptive facet retrieval | 100% | 2,294 | 5 | None |
+| Adaptive retrieval with brief maintenance | 100% | 4,594 | 10 | 4,467 bytes |
+
+These results support the direct adaptive path for this fixture. They do not establish general answer completeness, provider savings or real-world latency. Brief maintenance costs are included in its totals. Topic briefs remain opt-in through `search_knowledge.topic`, with exact passages and evidence/provenance dependencies. Erasure removes the projection even when only its originating question was erased. Ordinary search does not maintain them.
+
+Regression checks cover contextual corrections, rare qualifications, aliases, old evidence, unknown answers, cancellation, semantic failure, interrupted embeddings, actual delivery, application scope, stale/deleted evidence and topic provenance. Native checks cover the receipt reader at 460px and 760px, keyboard/focus behavior, reconnection and failure states. Release installation and the final independent review are tracked by [issue 117](https://github.com/zF4ke/ada/issues/117).
 
 ## Delivery order and acceptance
 

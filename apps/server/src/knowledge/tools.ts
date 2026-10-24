@@ -1,3 +1,4 @@
+import { recallFacetsSchema } from './recall-schema.ts';
 import type { ToolSchema } from '../models/request.ts';
 import { knowledgeDecisionSchema } from './activation.ts';
 import { knowledgeRevisionSchema } from './content.ts';
@@ -17,8 +18,10 @@ export const knowledgeTools: ToolSchema[] = [
   { type: 'function', function: { name: 'inspect_knowledge_evidence', description: 'Read supporting, challenging and feedback provenance without counting copied interpretations as new sources. These are evidence identities, not a confidence or competence score. Call alone.', parameters: { type: 'object', additionalProperties: false, properties: { recordId: { type: 'string' } }, required: ['recordId'] } } },
   { type: 'function', function: { name: 'inspect_task_experience', description: 'Inspect actual task observations and the context available at dispatch. Exposure is not approval or causal credit. Read pages with nextCursor before claiming complete history. Call alone.', parameters: { type: 'object', additionalProperties: false, properties: { taskId: { type: 'string' }, after: { type: 'integer', minimum: 0 } }, required: ['taskId'] } } },
   { type: 'function', function: { name: 'select_knowledge', description: 'Commit selection for the current knowledge offer. Explain exclusions of guidance and required evidence. Review every offered change. Use uncertain when its effect is unresolved. Call alone before acting.', parameters: knowledgeDecisionSchema } },
-  { type: 'function', function: { name: 'search_knowledge', description: 'Request another knowledge offer for this task, preserving current selections as direct references. Candidate limits apply to one search, not total investigation. Call alone.', parameters: {
-    type: 'object', additionalProperties: false, properties: { query: { type: 'string', maxLength: 64_000 }, directIds: { type: 'array', items: { type: 'string' } } }, required: ['query', 'directIds'],
+  { type: 'function', function: { name: 'search_knowledge', description: 'Expand unresolved memory facets in a single batch. Supply the current receiptId to carry cumulative budgets and checked evidence. Current selections remain direct references. A bounded search never proves exhaustive relevance. Call alone.', parameters: {
+    type: 'object', additionalProperties: false, properties: { receiptId: { type: 'string' }, facets: recallFacetsSchema,
+      topic: { type: 'string', minLength: 1, maxLength: 200, description: 'Opt into experimental exact-passage briefs for this recurring topic. Direct search is the default. No summary model is called.' },
+      query: { type: 'string', maxLength: 64_000 }, directIds: { type: 'array', items: { type: 'string' } } }, required: ['query', 'directIds'],
   } } },
   { type: 'function', function: { name: 'inspect_knowledge', description: 'Read an original or derived revision, using exact revisionId for evidence. Sources return UTF-16 passages with nextOffset; start/end read up to 64000 units. To discover connected interpretations and evidence, supply connectionsAfter: 0 instead of passage offsets, then page with nextCursor. Connection pages retain exact revision identities. Call alone.', parameters: {
     type: 'object', additionalProperties: false, properties: { recordId: { type: 'string' }, revisionId: { type: 'string' }, start: { type: 'integer', minimum: 0 }, end: { type: 'integer', minimum: 0 },

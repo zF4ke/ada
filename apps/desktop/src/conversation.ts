@@ -223,6 +223,29 @@ export class ConversationClient extends EventEmitter {
     if (!response.ok) throw new Error('Indexing progress is unavailable.');
     return await response.json() as IndexState | null;
   }
+  async recallReceipts(scope: import('../../../packages/protocol/src/retrieval.ts').RecallScope, before?: number): Promise<import('../../../packages/protocol/src/retrieval.ts').RecallReceiptPage> {
+    if (!scope || typeof scope !== 'object' || Array.isArray(scope) || Object.keys(scope).some(key => !['commandId', 'taskId', 'application'].includes(key)) ||
+        ![scope.commandId, scope.taskId].some(value => typeof value === 'string' && value.length) || Object.values(scope).some(value => typeof value !== 'string' || !value || value.length > 256) ||
+        before !== undefined && (!Number.isSafeInteger(before) || before < 1)) throw new Error('Choose an answer to inspect.');
+    const connection = this.connection;
+    const response = await this.request(`/v1/knowledge/recall?${new URLSearchParams({ ...scope, limit: '20', ...(before !== undefined ? { before: String(before) } : {}) })}`);
+    if (response.status === 404) throw new Error('Memory evidence is unavailable on this server version.');
+    if (!response.ok) throw new Error('Could not load memory evidence.');
+    const value = await response.json() as import('../../../packages/protocol/src/retrieval.ts').RecallReceiptPage;
+    if (connection !== this.connection) throw new Error('The selected server changed while memory evidence was loading.');
+    return value;
+  }
+  async recallReceipt(id: string): Promise<import('../../../packages/protocol/src/retrieval.ts').RecallReceipt | null> {
+    if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Choose a memory evidence receipt.');
+    const connection = this.connection;
+    const response = await this.request(`/v1/knowledge/recall?${new URLSearchParams({ id })}`);
+    if (connection !== this.connection) throw new Error('The selected server changed while memory evidence was loading.');
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error('Could not load this memory evidence.');
+    const value = await response.json() as import('../../../packages/protocol/src/retrieval.ts').RecallReceipt;
+    if (connection !== this.connection) throw new Error('The selected server changed while memory evidence was loading.');
+    return value;
+  }
   async browseKnowledge(query: string, kind = '', after = 0) {
     const response = await this.request(`/v1/knowledge?${new URLSearchParams({ query, kind, after: String(after), summary: 'true' })}`);
     if (!response.ok) throw new Error('Could not load memory.');
@@ -239,9 +262,12 @@ export class ConversationClient extends EventEmitter {
     return value;
   }
   async knowledgeRecord(id: string, revision?: string) {
+    const connection = this.connection;
     const response = await this.request(`/v1/knowledge/record?${new URLSearchParams({ id, ...(revision ? { revision } : {}) })}`);
     if (!response.ok) throw new Error('This memory record is unavailable.');
-    return response.json() as Promise<import('../../../packages/protocol/src/knowledge.ts').KnowledgeRevision>;
+    const value = await response.json() as import('../../../packages/protocol/src/knowledge.ts').KnowledgeRevision;
+    if (connection !== this.connection) throw new Error('The selected server changed while this source was loading.');
+    return value;
   }
   async sourceImports(after = 0) {
     const response = await this.request(`/v1/knowledge/imports?after=${encodeURIComponent(after)}`);

@@ -23,6 +23,19 @@ async function fixture(encrypted = false) {
 }
 const migrations = (plan: unknown = additive) => new SchemaMigrations(plan, db => vector.load(db));
 
+async function contextMigration() {
+  return JSON.parse(await readFile('tests/fixtures/schema-change-23.json', 'utf8'));
+}
+
+async function rewindToContextSchema(db: Database.Database) {
+  const current = JSON.parse(await readFile('resources/schema-change.json', 'utf8'));
+  assert.equal(current.from, 23);
+  assert.equal(current.to, currentStorageSchema);
+  db.exec(current.reverse.join(';'));
+  db.pragma('user_version = 23');
+  db.prepare('DELETE FROM schema_version WHERE version>23').run();
+}
+
 test('encrypted schema evaluation and reversal preserve canonical evidence without a plaintext temporary copy', { skip: process.platform !== 'win32' }, async () => {
   const f = await fixture(true);
   try {
@@ -45,7 +58,8 @@ test('packaged memory indexes upgrade schema 20 reversibly and retain canonical 
       reverse: ['DROP INDEX knowledge_record_live_statement', 'DROP INDEX knowledge_review_decision_cause', 'DROP INDEX knowledge_review_revision', 'DROP INDEX knowledge_link_target_revision'] };
     const older = new Database(f.path);
     try {
-      const context = JSON.parse(await readFile('resources/schema-change.json', 'utf8'));
+      await rewindToContextSchema(older);
+      const context = await contextMigration();
       older.exec(context.reverse.join(';'));
       older.exec('DROP TABLE knowledge_text_sweep'); older.exec(descriptor.reverse.join(';'));
       older.pragma('user_version = 20'); older.prepare('DELETE FROM schema_version WHERE version>=21').run();
@@ -69,9 +83,10 @@ test('packaged memory indexes upgrade schema 20 reversibly and retain canonical 
 test('packaged context storage upgrades schema 22 and refuses to discard retained blocks on downgrade', async () => {
   const f = await fixture();
   try {
-    const descriptor = JSON.parse(await readFile('resources/schema-change.json', 'utf8'));
+    const descriptor = await contextMigration();
     const older = new Database(f.path);
     try {
+      await rewindToContextSchema(older);
       older.exec(descriptor.reverse.join(';')); older.pragma('user_version = 22');
       older.prepare('DELETE FROM schema_version WHERE version>22').run();
     } finally { older.close(); }
@@ -88,6 +103,34 @@ test('packaged context storage upgrades schema 22 and refuses to discard retaine
     }
     finally { check.close(); }
     await assert.rejects(runner.evaluate(f.path, 'reverse'), /roundtrip|retained|schema/);
+  } finally { await f.close(); }
+});
+
+test('recall schema upgrades 23 without rewriting originals and refuses to discard retained receipts', async () => {
+  const f = await fixture();
+  try {
+    const descriptor = JSON.parse(await readFile('resources/schema-change.json', 'utf8'));
+    const older = new Database(f.path);
+    try { await rewindToContextSchema(older); } finally { older.close(); }
+    const runner = migrations(descriptor);
+    await runner.evaluate(f.path, 'forward');
+    await runner.apply(f.path, 'forward', randomUUID());
+    await runner.evaluate(f.path, 'reverse');
+    const live = new ConversationStore(f.path);
+    try {
+      assert.equal((live.knowledge.browse().records[0]!.content as { text: string }).text, 'Keep this source and its original wording.');
+    } finally { live.close(); }
+    const receipt = new Database(f.path);
+    try {
+      receipt.prepare('INSERT INTO recall_receipt(receipt_id,value,created_at) VALUES(?,?,?)')
+        .run('retained-recall', JSON.stringify({ evidence: [], facets: [] }), '2026-10-24T00:00:00Z');
+    } finally { receipt.close(); }
+    await assert.rejects(runner.evaluate(f.path, 'reverse'), /roundtrip|retained|schema/);
+    const check = new Database(f.path, { readonly: true });
+    try {
+      assert.equal(check.pragma('user_version', { simple: true }), currentStorageSchema);
+      assert.equal((check.prepare('SELECT receipt_id FROM recall_receipt').get() as { receipt_id: string }).receipt_id, 'retained-recall');
+    } finally { check.close(); }
   } finally { await f.close(); }
 });
 

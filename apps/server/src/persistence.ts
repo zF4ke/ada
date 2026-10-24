@@ -14,6 +14,7 @@ import type { InterpretationStore, InterpretationMethod, InterpretationRequest }
 import type { KnowledgeStore, KnowledgeMethod, KnowledgeRequest } from './knowledge/store.ts';
 import type { KnowledgeSearch, SearchMethod, SearchRequest } from './knowledge/search.ts';
 import type { KnowledgeContext, ContextMethod, ContextRequest } from './knowledge/activation.ts';
+import type { RecallStore, RecallMethod, RecallStoreRequest } from './knowledge/recall-store.ts';
 import type { KnowledgeIndex, IndexMethod, IndexRequest } from './knowledge/index-store.ts';
 import type { ToolkitStore, ToolkitMethod, ToolkitRequest } from './toolkit/store.ts';
 import type { KnowledgeTransfer, TransferMethod, TransferRequest } from './knowledge/transfer.ts';
@@ -117,6 +118,9 @@ export class Persistence {
   }
   context<K extends ContextMethod>(method: K, ...args: Parameters<KnowledgeContext[K]>): Promise<ReturnType<KnowledgeContext[K]>> {
     return this.request({ kind: 'context', request: { method, args } as ContextRequest });
+  }
+  recall<K extends RecallMethod>(method: K, ...args: Parameters<RecallStore[K]>): Promise<ReturnType<RecallStore[K]>> {
+    return this.request({ kind: 'recall', request: { method, args } as RecallStoreRequest });
   }
   search<K extends SearchMethod>(method: K, ...args: Parameters<KnowledgeSearch[K]>): Promise<ReturnType<KnowledgeSearch[K]>> {
     return this.request({ kind: 'search', request: { method, args } as SearchRequest });

@@ -1,3 +1,4 @@
+import { clearRecallCache } from './knowledge/recall.ts';
 import { knowledgeLabel } from '../../../packages/protocol/src/knowledge.ts';
 import { KnowledgeAssets } from './knowledge/assets.ts';
 import { attachmentMediaType } from '../../../packages/protocol/src/attachment-files.ts';
@@ -84,6 +85,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         const scope = ({ fingerprint: _fingerprint, ...value }: typeof current) => value;
         if (JSON.stringify(scope(current)) !== JSON.stringify(scope(reviewed))) throw new CommandError('conflict', 'Deletion scope changed while stopping work. Review it again.');
         await persistence.eraseKnowledge(id, roots, current.fingerprint);
+        clearRecallCache(persistence);
       }
       await finishKnowledgeErasure(persistence, dataDirectory);
       const retained = await persistence.deletionReceipt(id);
@@ -391,6 +393,17 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         answer(response, 200, await services.interpreter.progress());
       } else if (request.method === 'POST' && url.pathname === '/v1/conversation/page') {
         answer(response, 200, await persistence.snapshot(await readJson(request, 4_000_000) as import('../../../packages/protocol/src/index.ts').ConversationPageRequest));
+      } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/recall') {
+        const id = url.searchParams.get('id');
+        if (id) {
+          const receipt = await persistence.recall('inspect', id);
+          answer(response, receipt ? 200 : 404, receipt ?? { error: 'recall_unavailable' });
+        } else answer(response, 200, await persistence.recall('list', {
+          ...(url.searchParams.has('commandId') ? { commandId: url.searchParams.get('commandId')! } : {}),
+          ...(url.searchParams.has('taskId') ? { taskId: url.searchParams.get('taskId')! } : {}),
+          ...(url.searchParams.has('before') ? { before: Number(url.searchParams.get('before')) } : {}),
+          ...(url.searchParams.has('limit') ? { limit: Number(url.searchParams.get('limit')) } : {}),
+        }));
       } else if (request.method === 'GET' && url.pathname === '/v1/knowledge/input') {
         const result = await persistence.knowledge('input', url.searchParams.get('id') ?? '');
         answer(response, result ? 200 : 404, result ?? { error: 'source_unavailable' });

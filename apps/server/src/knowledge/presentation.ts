@@ -1,3 +1,5 @@
+import { recallForModel } from './recall-presentation.ts';
+import type { RecallReceipt } from '../../../../packages/protocol/src/retrieval.ts';
 import type { KnowledgePassage } from '../../../../packages/protocol/src/retrieval.ts';
 import type { ChatMessage } from '../models/request.ts';
 
@@ -48,6 +50,7 @@ export function knowledgeForModel(value: unknown): unknown {
     if (!item || typeof item !== 'object') return item;
     if (Array.isArray(item)) return item.map((child, index) => project(child, `${location}[${index}]`));
     let object = item as Record<string, unknown>;
+    if (object.scope && object.facets && object.evidence && object.budget && object.spent && object.stopReason && object.checkedAt) return recallForModel(object as RecallReceipt);
     const content = object.content as Record<string, unknown> | undefined;
     // Match the entire supplied record, not merely its identity. Two views of
     // the same revision can carry different passages or qualifications.

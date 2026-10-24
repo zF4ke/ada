@@ -106,6 +106,8 @@ export type DesktopBridge = {
   knowledgeAbility(id: string, after?: number): Promise<import('./knowledge.ts').KnowledgeAbility>;
   knowledgeHistory(id: string, before?: number): Promise<import('./knowledge.ts').KnowledgeHistory>;
   knowledgeProcessing(id: string): Promise<import('./knowledge.ts').KnowledgeProcessing>;
+  recallReceipts(scope: import('./retrieval.ts').RecallScope, before?: number): Promise<import('./retrieval.ts').RecallReceiptPage>;
+  recallReceipt(id: string): Promise<import('./retrieval.ts').RecallReceipt | null>;
   memoryInsights(after?: number): Promise<import('./memory-insights.ts').MemoryInsightPage>;
   dismissMemoryInsight(id: string): Promise<void>;
   memoryReviews(before?: number): Promise<import('./memory-reviews.ts').MemoryReviews>;

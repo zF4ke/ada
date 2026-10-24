@@ -9,6 +9,7 @@ import { executeInterpretation, type InterpretationRequest } from './conversatio
 import { executeKnowledge, type KnowledgeRequest } from './knowledge/store.ts';
 import { executeSearch, type SearchRequest } from './knowledge/search.ts';
 import { executeContext, type ContextRequest } from './knowledge/activation.ts';
+import { executeRecall, type RecallStoreRequest } from './knowledge/recall-store.ts';
 import { executeIndex, type IndexRequest } from './knowledge/index-store.ts';
 import { executeToolkit, type ToolkitRequest } from './toolkit/store.ts';
 import { executeTransfer, type TransferRequest } from './knowledge/transfer.ts';
@@ -20,6 +21,7 @@ import { storageFailureCode } from './storage-failure.ts';
 import { TextProjectionPump } from './knowledge/text-projection.ts';
 
 export type StoreRequest = { id: number } & (
+  { kind: 'recall'; request: RecallStoreRequest } |
   { kind: 'insights'; request: InsightRequest } |
   { kind: 'schedules'; request: ScheduleRequest } |
   { kind: 'reviews'; request: ReviewRequest } |
@@ -66,6 +68,7 @@ try {
       }
       let value;
       switch (request.kind) {
+        case 'recall': value = executeRecall(store.recall, request.request); break;
         case 'insights': value = executeInsight(store.insights, request.request); break;
         case 'schedules': value = executeSchedule(store.schedules, request.request); break;
         case 'reviews': value = executeReview(store.reviews, request.request); break;

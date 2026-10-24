@@ -4,6 +4,7 @@ import type { Handling } from '../../../../packages/protocol/src/interpretation.
 export function publicHandling(value: Handling): Handling {
   return {
     commandId: value.commandId, revision: value.revision, status: value.status,
+    ...(value.recallIds ? { recallIds: value.recallIds } : {}),
     consequences: value.consequences, taskIds: value.taskIds,
     ...(value.deliveries ? { deliveries: value.deliveries } : {}),
     ...(value.taskReplies !== undefined ? { taskReplies: value.taskReplies } : {}),

@@ -311,7 +311,12 @@ export class ModelService extends EventEmitter {
         // Vector storage belongs to the knowledge index; the attempt retains its space identity.
         attempt.continuation = { generation: configuration.generation, dimensions: configuration.dimensions };
         return result;
-      } catch (error) { attempt.status = combined.aborted ? 'interrupted' : 'failed'; throw error; }
+      } catch (error) {
+        attempt.status = combined.aborted ? 'interrupted' : 'failed';
+        attempt.error = combined.aborted ? 'Embedding was cancelled.' : 'The embedding request failed.';
+        if (error instanceof ModelError) attempt.failure = { code: error.code, retryable: error.retryable, ...(error.retryAfterMs !== undefined ? { retryAfterMs: error.retryAfterMs } : {}) };
+        throw error;
+      }
       finally {
         attempt.endedAt = new Date().toISOString();
         try { await this.persistence.saveModelAttempt(attempt); } catch (error) { this.storageFailed = true; throw error; }

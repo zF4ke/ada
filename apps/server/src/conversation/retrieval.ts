@@ -1,3 +1,5 @@
+import { adaptiveRecall } from '../knowledge/recall.ts';
+import type { RecallFacetRequest } from '../../../../packages/protocol/src/retrieval.ts';
 import { persistenceDetail, type Persistence } from '../persistence.ts';
 import type { ModelAttempt } from '../../../../packages/protocol/src/models.ts';
 import type { InterpretationJob } from './store.ts';
@@ -9,7 +11,7 @@ import { inspectExternalProjects } from '../toolkit/external-projects.ts';
 
 type Tool = NonNullable<ModelAttempt['tools']>[number];
 /** Read-only conversation tools return actionable validation errors to the same model turn. */
-export type ConversationReadStore = Pick<Persistence, 'interpretation' | 'work' | 'schedules' | 'search' | 'experience' | 'knowledge'> & Partial<Pick<Persistence, 'dataDirectory'>>;
+export type ConversationReadStore = Pick<Persistence, 'interpretation' | 'work' | 'schedules' | 'search' | 'experience' | 'knowledge'> & Partial<Pick<Persistence, 'recall'>> & Partial<Pick<Persistence, 'dataDirectory'>>;
 export async function readConversationTool(persistence: ConversationReadStore, tool: Tool, job: Pick<InterpretationJob, 'commandId' | 'targetId'>,
   signal: AbortSignal, retrieval?: Pick<SemanticIndex, 'query'>): Promise<{ value: unknown; rejected: boolean }> {
   let value: unknown;
@@ -35,7 +37,16 @@ export async function readConversationTool(persistence: ConversationReadStore, t
     }
     else if (tool.name === 'search_knowledge') {
       const query = { text: tool.arguments.query as string, directIds: tool.arguments.directIds as string[], ...(job.targetId ? { taskId: job.targetId } : {}) };
-      value = await persistence.search('query', retrieval ? await retrieval.query(query, signal) : query);
+      if (persistence.recall) {
+        const store = persistence as ConversationReadStore & Pick<Persistence, 'recall'>;
+        const scope = { commandId: job.commandId, ...(job.targetId ? { taskId: job.targetId } : {}) };
+        const previous = tool.arguments.receiptId ? await store.recall('inspect', tool.arguments.receiptId as string) : (await store.recall('list', { ...scope, limit: 1 })).items[0];
+        if (previous && (previous.scope.commandId !== scope.commandId || previous.scope.taskId !== scope.taskId)) throw Object.assign(new Error('invalid_input'), { detail: 'The recall receipt belongs to another request.' });
+        const facets = tool.arguments.facets as RecallFacetRequest[] | undefined;
+        const brief = typeof tool.arguments.topic === 'string' ? { topic: tool.arguments.topic, useBriefs: true } : {};
+        value = previous ? await adaptiveRecall(store, retrieval).expand(previous, facets ?? [{ id: 'question', query: query.text, directIds: query.directIds }], signal, brief)
+          : await adaptiveRecall(store, retrieval).prepare({ question: query.text, scope, facets, existing: [], ...brief }, signal);
+      } else value = await persistence.search('query', retrieval ? await retrieval.query(query, signal) : query);
     }
     else if (tool.name === 'inspect_task_experience') value = await persistence.experience('inspect', tool.arguments.taskId as string, tool.arguments.after as number | undefined);
     else if (tool.name === 'inspect_knowledge_evidence') value = await persistence.experience('evidence', tool.arguments.recordId as string);

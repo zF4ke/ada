@@ -8,6 +8,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { ConversationStore } from '../apps/server/src/store.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
+import { ModelError } from '../apps/server/src/models/json.ts';
 import { SemanticIndex } from '../apps/server/src/knowledge/indexer.ts';
 import { defaultConfiguration } from '../apps/server/src/models/service.ts';
 import { segmentText } from '../apps/server/src/knowledge/segments.ts';
@@ -20,8 +21,8 @@ async function cleanup(path: string) {
   assert.equal(dirname(resolve(path)), resolve(tmpdir())); assert.ok(basename(path).startsWith('Ada indexing '));
   await rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
-async function until(predicate: () => Promise<boolean>) {
-  const end = Date.now() + 5000;
+async function until(predicate: () => Promise<boolean>, timeout = 5000) {
+  const end = Date.now() + timeout;
   while (!await predicate()) { if (Date.now() > end) throw new Error('Expected indexing state did not arrive.'); await new Promise(resolve => setTimeout(resolve, 10)); }
 }
 function plan(store: ConversationStore) {
@@ -84,19 +85,18 @@ test('segmented indexes retain valid batch results, discard revised sources, and
   } finally { observer.close(); store.close(); await cleanup(dir); }
 });
 
-test('interrupted indexing holds its inputs until explicit retry and records separate attempt identities', async () => {
+test('interrupted indexing recovers bounded attempts with separate identities and preserves success', async () => {
   const dir = await directory(), path = join(dir, 'ada.sqlite'); let store = new ConversationStore(path);
   try {
     store.saveModelConfiguration({ ...defaultConfiguration(), embedding });
     const source = store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Index this exact source.' } });
     const first = plan(store).batch!; store.indexing.begin(first.id);
     store.close(); store = new ConversationStore(path); store.indexing.recover();
-    assert.equal(store.indexing.plan(embedding.generation).batch, undefined);
-    assert.equal(store.indexing.status(embedding.generation).errors[0]?.attemptId, first.id);
-    assert.match(store.knowledge.recordProcessing(source.recordId, embedding.generation)!.search.errors[0]!, /interrupted/);
+    const resumed = store.indexing.plan(embedding.generation).batch!;
+    assert.notEqual(resumed.id, first.id);
+    assert.deepEqual(resumed.items, first.items);
     assert.deepEqual(store.knowledge.recordProcessing(source.recordId, 'another-generation')!.search.errors, []);
-    store.indexing.retry(embedding.generation);
-    const retry = store.indexing.plan(embedding.generation).batch!;
+    const retry = resumed;
     assert.notEqual(retry.id, first.id); assert.deepEqual(retry.items, first.items);
     store.indexing.begin(retry.id); store.indexing.finish(retry.id, embedding.generation, [[1, 0]]);
     assert.equal(store.indexing.status(embedding.generation).indexed, 1);
@@ -169,7 +169,7 @@ test('the indexing worker and cached query search use one generation without rec
   } finally { await service.close(); await persistence.close(); await cleanup(dir); }
 });
 
-test('shared query cancellation preserves other callers and cached failures require an explicit retry', async () => {
+test('shared query cancellation preserves other callers and transient failures have a bounded cooldown', async () => {
   const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
   await persistence.saveModelConfiguration({ ...defaultConfiguration(), embedding });
   let calls = 0, aborted = 0, release: () => void = () => {};
@@ -201,8 +201,8 @@ test('shared query cancellation preserves other callers and cached failures requ
     await until(async () => aborted === 1);
     const failed = await service.query({ text: 'failure' }, new AbortController().signal);
     assert.match(failed.semanticError!, /provider outage/);
-    await service.query({ text: 'failure' }, new AbortController().signal); assert.equal(calls, 3);
-    await service.retry(); await service.query({ text: 'failure' }, new AbortController().signal); assert.equal(calls, 4);
+    await service.query({ text: 'failure' }, new AbortController().signal); assert.equal(calls, 5);
+    await service.retry(); await service.query({ text: 'failure' }, new AbortController().signal); assert.equal(calls, 8);
   } finally { await service.close(); await persistence.close(); await cleanup(dir); }
 });
 
@@ -237,5 +237,62 @@ test('switching the embedding generation cancels old work without caching its ab
     assert.equal(cancelled, 2);
     assert.equal((await persistence.indexing('status', embedding.generation)).queryErrors.length, 0);
     assert.equal((await service.query({ text: 'find the fixture' }, new AbortController().signal)).embedding?.generation, configured.generation);
+  } finally { await service.close(); await persistence.close(); await cleanup(dir); }
+});
+
+test('transient query failures recover after cooldown while authentication failures remain explicit', async () => {
+  const dir = await directory(), path = join(dir, 'ada.sqlite'), persistence = new Persistence(path); await persistence.ready;
+  await persistence.saveModelConfiguration({ ...defaultConfiguration(), embedding });
+  let calls = 0, outage = true;
+  class Models extends EventEmitter {
+    state() { return { configured: true, configuration: { ...defaultConfiguration(), embedding }, catalog: [], embeddingMetadata: null, liveVerified: [] }; }
+    async embed(_id: string, input: string[]) {
+      calls++;
+      if (input[0] === 'authentication') throw new ModelError('authentication', 'Fixture token rejected.', false);
+      if (outage) throw new ModelError('server', 'Fixture HTTP 503.', true);
+      return { ...embedding, vectors: input.map(() => [1, 0]), usage: { inputTokens: 1, outputTokens: 0, cost: 0, accounting: 'observed' as const } };
+    }
+  }
+  const service = new SemanticIndex(persistence, new Models()), observer = new Database(path);
+  try {
+    await service.initialize();
+    assert.ok((await service.query({ text: 'recover me' }, new AbortController().signal)).semanticError); assert.equal(calls, 3);
+    outage = false;
+    assert.ok((await service.query({ text: 'recover me' }, new AbortController().signal)).semanticError); assert.equal(calls, 3);
+    observer.prepare("UPDATE knowledge_query_vector SET retry_at='2000-01-01T00:00:00Z'").run();
+    assert.ok((await service.query({ text: 'recover me' }, new AbortController().signal)).embedding); assert.equal(calls, 4);
+    assert.ok((await service.query({ text: 'recover me' }, new AbortController().signal)).embedding); assert.equal(calls, 4);
+    await service.query({ text: 'authentication' }, new AbortController().signal); assert.equal(calls, 5);
+    observer.prepare("UPDATE knowledge_query_vector SET retry_at='2000-01-01T00:00:00Z'").run();
+    await service.query({ text: 'authentication' }, new AbortController().signal); assert.equal(calls, 5);
+  } finally { observer.close(); await service.close(); await persistence.close(); await cleanup(dir); }
+});
+
+test('query cancellation resumes successful segment batches without paying for them again', async () => {
+  const dir = await directory(), persistence = new Persistence(join(dir, 'ada.sqlite')); await persistence.ready;
+  await persistence.saveModelConfiguration({ ...defaultConfiguration(), embedding });
+  let calls = 0, hold = true;
+  class Models extends EventEmitter {
+    state() { return { configured: true, configuration: { ...defaultConfiguration(), embedding }, catalog: [], embeddingMetadata: null, liveVerified: [] }; }
+    async embed(_id: string, input: string[], signal: AbortSignal) {
+      calls++;
+      if (calls === 2 && hold) await new Promise<void>((_, reject) => {
+        const stop = () => reject(signal.reason);
+        if (signal.aborted) stop(); else signal.addEventListener('abort', stop, { once: true });
+      });
+      return { ...embedding, vectors: input.map(() => [1, 0]), usage: { inputTokens: 1, outputTokens: 0, cost: 0, accounting: 'observed' as const } };
+    }
+  }
+  const service = new SemanticIndex(persistence, new Models());
+  try {
+    await service.initialize();
+    const text = '過'.repeat(55_000), controller = new AbortController();
+    const first = service.query({ text }, controller.signal), cancelled = assert.rejects(first, /abort/i);
+    await until(async () => calls === 2, 30_000); controller.abort(); await cancelled;
+    hold = false;
+    const recovered = await service.query({ text }, new AbortController().signal);
+    assert.ok(recovered.embedding); assert.equal(calls, 3, 'Only the abandoned second batch is sent again.');
+    await service.query({ text }, new AbortController().signal); assert.equal(calls, 3);
+    assert.equal((await persistence.indexing('status', embedding.generation)).queryErrors.length, 0);
   } finally { await service.close(); await persistence.close(); await cleanup(dir); }
 });

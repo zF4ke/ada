@@ -38,6 +38,8 @@ import { rejectedToolFeedback } from '../models/tool-feedback.ts';
 import { CompletionEvidenceError, validateCompletionEvidence } from './completion-evidence.ts';
 import { diagnosticToolNames, readDiagnosticTool } from './diagnostic-tools.ts';
 import { memoryReviewContextPolicy } from '../models/context-budget.ts';
+import { adaptiveRecall } from '../knowledge/recall.ts';
+import type { RecallFacetRequest } from '../../../../packages/protocol/src/retrieval.ts';
 import { candidateCleanupPolicy } from '../self-change/cleanup.ts';
 import { liveProcessEffect } from './process-effect.ts';
 import { javascriptToolNames, liveJavaScriptEffect } from './javascript/index.ts';
@@ -484,8 +486,9 @@ export class WorkCoordinator extends EventEmitter {
           if (!(error instanceof Error) || !['context_stale', 'conflict'].includes(error.message)) throw error;
         }
       }
-      const query = this.retrieval ? await this.retrieval.query({ text: task.goal }, signal) : undefined;
-      const offer = await this.persistence.context('offer', task.id, task.revision, query);
+      const currentEvidence = await this.persistence.context('current', task.id);
+      const candidates = await adaptiveRecall(this.persistence, this.retrieval).prepare({ question: task.goal, scope: { taskId: task.id }, existing: currentEvidence?.records.map(({ recordId, revisionId }) => ({ recordId, revisionId })) }, signal);
+      const offer = await this.persistence.context('offer', task.id, task.revision, undefined, candidates);
       if (!offer.candidates.guidance.length && !offer.candidates.candidates.length && !offer.changes.length) {
         await this.persistence.context('accept', task.id, { offerId: offer.id, selections: [], exclusions: [], reviews: [], gaps: [] });
       }
@@ -588,6 +591,7 @@ export class WorkCoordinator extends EventEmitter {
       }
       try {
         await this.persistence.work('markSent', claim, attempt.id); signal.throwIfAborted();
+        await this.persistence.recall('delivered', { taskId: task.id }, admittedRequest.messages);
         result = await waitForModelAttempt(this.models, await this.models.invoke({ ...admittedRequest, id: attempt.id }, signal), signal);
       } catch (error) {
         result = { id: attempt.id, model: task.model, startedAt: attempt.admittedAt, endedAt: new Date().toISOString(),
@@ -688,8 +692,13 @@ export class WorkCoordinator extends EventEmitter {
             offerId = undefined;
           } else if (proposal.name === 'search_knowledge') {
             const request = { text: proposal.arguments.query as string, directIds: proposal.arguments.directIds as string[] };
-            const query = this.retrieval ? await this.retrieval.query(request, signal) : request;
-            const offer = await this.persistence.context('offer', task.id, task.revision, query);
+            const previous = proposal.arguments.receiptId ? await this.persistence.recall('inspect', proposal.arguments.receiptId as string) : (await this.persistence.recall('list', { taskId: task.id, limit: 1 })).items[0];
+            if (previous && (previous.scope.taskId !== task.id || previous.scope.commandId)) throw new Error('The recall receipt belongs to another request.');
+            const facets = proposal.arguments.facets as RecallFacetRequest[] | undefined;
+            const brief = typeof proposal.arguments.topic === 'string' ? { topic: proposal.arguments.topic, useBriefs: true } : {};
+            const candidates = previous ? await adaptiveRecall(this.persistence, this.retrieval).expand(previous, facets ?? [{ id: 'question', query: request.text, directIds: request.directIds }], signal, brief)
+              : await adaptiveRecall(this.persistence, this.retrieval).prepare({ question: request.text, scope: { taskId: task.id }, facets, ...brief }, signal);
+            const offer = await this.persistence.context('offer', task.id, task.revision, undefined, candidates);
             value = offer; offerId = offer.id;
           } else if (proposal.name === 'inspect_knowledge_processing') value = await this.persistence.knowledge('processing', proposal.arguments.after as number | undefined);
           else if (proposal.name === 'inspect_task_experience') value = await this.persistence.experience('inspect', proposal.arguments.taskId as string, proposal.arguments.after as number | undefined);

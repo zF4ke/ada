@@ -238,7 +238,7 @@ function App() {
       </>}
       <ol className="messages" aria-label="Conversation">
         <MemoryInsights insights={memoryInsights} onInspect={reference => { inspect(reference.recordId); setInspectedRevision(reference.revisionId); }} />
-        {state && <Conversation controls={state.local.controls} snapshot={state.snapshot} dismissed={dismissed} dismissedTaskAnswers={dismissedTaskAnswers} onInspect={inspect}
+        {state && <Conversation controls={state.local.controls} snapshot={state.snapshot} dismissed={dismissed} dismissedTaskAnswers={dismissedTaskAnswers} onInspect={inspect} ready={state.connection === 'connected'} connectionEpoch={state.connectionEpoch}
         onDismissTaskAnswer={id => { void window.ada.dismissTaskAnswer(id).catch(() => setError('Could not dismiss this answer. Try again.')); }} onDismiss={id => {
           void window.ada.dismissInput(id).catch(() => setError('Could not dismiss this input. Try again.'));
         }} />}

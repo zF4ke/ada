@@ -5,6 +5,7 @@ import type { ModelService } from '../models/service.ts';
 import type { RetrievalQuery } from '../../../../packages/protocol/src/retrieval.ts';
 import { packSegments, segmentRepresentation } from './segments.ts';
 import { segmentInWorker } from '../text-processing.ts';
+import { recoverEmbedding, transientEmbeddingFailure, embeddingRecoveryPolicy } from './recovery.ts';
 
 type Models = Pick<ModelService, 'state' | 'embed'> & { on(event: 'configuration', listener: () => void): unknown; off(event: 'configuration', listener: () => void): unknown };
 export class SemanticIndex extends EventEmitter {
@@ -55,8 +56,16 @@ export class SemanticIndex extends EventEmitter {
         try {
           signal.throwIfAborted();
           const batch = await this.persistence.indexing('begin', plan.batch.id);
-          const result = await this.models.embed(batch.id, batch.input, signal, configured.generation);
-          await this.persistence.indexing('finish', batch.id, result.generation, result.vectors);
+          let current = batch;
+          const result = await recoverEmbedding(async attempt => {
+            if (attempt) {
+              await this.persistence.indexing('retireBatch', current.id);
+              current = await this.persistence.indexing('replacementBatch', current.id);
+            }
+            try { return await this.models.embed(current.id, current.input, signal, configured.generation); }
+            catch (error) { await this.persistence.indexing('fail', current.id, error instanceof Error ? error.message : 'Embedding failed.'); throw error; }
+          }, signal);
+          await this.persistence.indexing('finishLatest', batch.id, result.generation, result.vectors);
           this.error = undefined;
         } catch (error) {
           await this.persistence.indexing('fail', plan.batch.id, error instanceof Error ? error.message : 'Embedding failed.');
@@ -95,20 +104,30 @@ export class SemanticIndex extends EventEmitter {
     await this.persistence.indexing('generation', generation);
     const existing = await this.persistence.indexing('query', generation, hash);
     signal.throwIfAborted();
-    if (existing) { if (existing.error) throw new Error(existing.error); return { generation, vectors: existing.vectors }; }
-    const vectors: number[][] = [], attempts: string[] = [];
+    if (existing && !existing.error) return { generation, vectors: existing.vectors };
+    if (existing?.error && (!existing.retryable || existing.retryAt && Date.parse(existing.retryAt) > Date.now())) throw new Error(existing.error);
+    const vectors: number[][] = [], attempts: string[] = [...(existing?.attempts ?? [])];
     try {
-      for (const batch of packSegments(await segmentInWorker(text, signal))) {
-        const id = randomUUID(); attempts.push(id);
-        const result = await this.models.embed(id, batch.map(segment => segment.text), signal, generation);
-        if (result.generation !== generation) throw new Error('Query generation changed.');
+      const batches = packSegments(await segmentInWorker(text, signal));
+      for (const [ordinal, batch] of batches.entries()) {
+        signal.throwIfAborted();
+        const segmentHash = createHash('sha256').update(JSON.stringify(batch.map(segment => segment.text))).digest('hex');
+        const cached = await this.persistence.indexing('querySegment', generation, hash, ordinal, segmentHash);
+        if (cached) { vectors.push(...cached.vectors); attempts.push(...cached.attempts); continue; }
+        const result = await recoverEmbedding(async () => {
+          const id = randomUUID(); attempts.push(id);
+          const embedded = await this.models.embed(id, batch.map(segment => segment.text), signal, generation);
+          if (embedded.generation !== generation) throw new Error('Query generation changed.');
+          return embedded;
+        }, signal);
+        await this.persistence.indexing('saveQuerySegment', generation, hash, ordinal, segmentHash, result.vectors, attempts.slice());
         vectors.push(...result.vectors);
       }
       const saved = await this.persistence.indexing('saveQuery', generation, hash, vectors, attempts);
       signal.throwIfAborted();
       return { generation, vectors: saved.vectors };
     } catch (error) {
-      if (!signal.aborted) await this.persistence.indexing('saveQuery', generation, hash, [], attempts, error instanceof Error ? error.message : 'Query embedding failed.');
+      if (!signal.aborted) await this.persistence.indexing('saveQuery', generation, hash, [], attempts, error instanceof Error ? error.message : 'Query embedding failed.', transientEmbeddingFailure(error), new Date(Date.now() + embeddingRecoveryPolicy.cooldownMs).toISOString());
       throw error;
     }
   }

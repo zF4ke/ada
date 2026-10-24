@@ -3,6 +3,7 @@ import { readContextJson, storeContextJson } from '../context-storage.ts';
 import { randomUUID } from 'node:crypto';
 import Ajv from 'ajv';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
+import type { KnowledgeCandidates } from '../../../../packages/protocol/src/retrieval.ts';
 import type { KnowledgeOffer, KnowledgeDecision, KnowledgeActivation } from '../../../../packages/protocol/src/activation.ts';
 import type { RetrievalQuery } from '../../../../packages/protocol/src/retrieval.ts';
 import type { KnowledgeStore } from './store.ts';
@@ -84,7 +85,7 @@ export class KnowledgeContext {
         result: { records: records.map(record => ({ recordId: record.recordId, revisionId: record.revisionId })), reviewed: reviews.length } });
     })();
   }
-  offer(taskId: string, revision: number, query?: RetrievalQuery): KnowledgeOffer {
+  offer(taskId: string, revision: number, query?: RetrievalQuery, prepared?: KnowledgeCandidates): KnowledgeOffer {
     return this.db.transaction(() => {
       const task = this.work.task(taskId) ?? conflict('The task no longer exists.');
       if (task.intent !== 'run' || this.work.rebaseProgress(taskId, revision) !== task.revision) conflict('Task intent changed before context selection.');
@@ -92,8 +93,14 @@ export class KnowledgeContext {
       const sourceRef = task.sourceCommandId ? this.db.prepare(`SELECT r.record_id AS recordId,r.revision_id AS revisionId FROM input_command c
         JOIN knowledge_revision r ON r.revision_id=c.source_revision_id WHERE c.command_id=?`).get(task.sourceCommandId) as { recordId: string; revisionId: string } | undefined : undefined;
       const source = sourceRef ? this.knowledge.inspect(sourceRef.recordId, sourceRef.revisionId) ?? null : null;
-      const candidates = this.search.query({ ...query, text: query?.text ?? task.goal, taskId,
+      const candidates = prepared ?? this.search.query({ ...query, text: query?.text ?? task.goal, taskId,
         directIds: [...new Set([...(query?.directIds ?? []), ...(previous?.records.map(record => record.recordId) ?? [])])] });
+      if (prepared) {
+        if (prepared.recall?.scope.taskId !== taskId || prepared.recall.freshness !== 'current') throw new CommandError('context_stale', 'Prepared recall belongs to another task or changed before offering.');
+        const required = this.search.references(taskId, [...prepared.guidance, ...prepared.candidates].map(item => item.record.recordId));
+        const supplied = new Map([...prepared.guidance, ...prepared.candidates].map(item => [item.record.recordId, item.record.revisionId]));
+        if (required.some(item => supplied.get(item.record.recordId) !== item.record.revisionId)) throw new CommandError('context_stale', 'Required guidance or qualifications need another recall page.');
+      }
       const pending = this.db.prepare(`SELECT change_sequence AS sequence FROM knowledge_delivery WHERE task_id=? AND
         (change_sequence>? OR state='pending') AND change_sequence<=? ORDER BY change_sequence LIMIT 65`)
         .all(taskId, previous?.reviewedSequence ?? 0, candidates.memorySequence) as { sequence: number }[];

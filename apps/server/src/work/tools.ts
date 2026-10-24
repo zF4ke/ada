@@ -1,3 +1,4 @@
+import { recallUseSchema } from '../knowledge/recall-schema.ts';
 import { parseOwnerQuestion } from '../../../../packages/protocol/src/questions.ts';
 import { SourceImporter } from '../knowledge/importer.ts';
 import { KnowledgeAssets } from '../knowledge/assets.ts';
@@ -127,8 +128,8 @@ export const workTools = [
   tool('write_stdin', 'Poll an owned shell session with empty chars, send UTF-8 stdin, or cancel its process tree with cancel true. Use the session.id returned by exec_command as session_id. Returns new output and terminal state when the entire process tree settles. Only this task can control its sessions.', { session_id: text, chars: text, cancel: { type: 'boolean' }, yield_time_ms: { type: 'integer', minimum: 0, maximum: shellSessionPolicy.maxYieldMs } }, ['session_id']),
   tool('ask_owner', 'Ask one concise question needed to continue this task. The question appears in chat and the task waits for the owner. Use when missing information or a decision can resolve a blocker. Run alone.', { question: { type: 'string', minLength: 1, maxLength: 2000 }, mode: { enum: ['text', 'single', 'multiple'] }, options: { type: 'array', maxItems: 8, items: { type: 'object', properties: { label: { type: 'string', minLength: 1, maxLength: 120 }, description: { type: 'string', maxLength: 400 } }, required: ['label'], additionalProperties: false } } }, ['question']),
   tool('finish_task', 'Deliver the complete final answer in summary. For owner tasks it appears verbatim in Messages and the task thread, without a second model rewrite. Keep useful Markdown, hyperlinks and requested detail. Put verification operation IDs in evidence, not in ordinary prose. Use ask_owner when an owner answer can resolve a blocker. Otherwise set outcome to blocked if the requested result was not achieved, and explain why. List delivered files with observed hashes and byte lengths. Empty files/evidence are allowed for a purely textual answer.', {
-    summary: text, files: { type: 'array', items: reference }, evidence: { type: 'array', description: 'Exact operationId strings from successful tool result receipts that verify the result. Never descriptions, tool names or native tool-call IDs. Use [] for a purely textual answer without executed checks.', items: text }, outcome: { enum: ['completed', 'blocked'] },
-  }),
+    recall: recallUseSchema, summary: text, files: { type: 'array', items: reference }, evidence: { type: 'array', description: 'Exact operationId strings from successful tool result receipts that verify the result. Never descriptions, tool names or native tool-call IDs. Use [] for a purely textual answer without executed checks.', items: text }, outcome: { enum: ['completed', 'blocked'] },
+  }, ['summary', 'files', 'evidence', 'outcome']),
 ];
 export type ToolExecution = { outcome: 'succeeded' | 'failed' | 'cancelled' | 'uncertain'; released: boolean; value: unknown };
 function shellExecution(result: ShellSessionResult): ToolExecution {
@@ -480,7 +481,7 @@ export class LocalTools {
       if ((await engines.requests()).some(request => request.taskId === taskId && changes.changes.some(change => change.id === request.id && change.status === 'pending'))) throw new Error('The executable update is still pending. Read runtime_state before reporting completion.');
       const references = args.files as FileReference[];
       for (const reference of references) await files.verifyLarge(reference, signal);
-      value = { summary: args.summary, files: references, evidence: args.evidence, taskOutcome: args.outcome ?? 'completed', filesVerified: true };
+      value = { summary: args.summary, files: references, evidence: args.evidence, taskOutcome: args.outcome ?? 'completed', filesVerified: true, ...(args.recall ? { recall: args.recall } : {}) };
     } else throw new Error('Unavailable tool.');
     return { outcome: 'succeeded', released: true, value };
   }

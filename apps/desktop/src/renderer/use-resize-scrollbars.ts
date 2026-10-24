@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-const regions = '.conversation, .model-panel-scroll, .task-thread-reader, .dismissed-panel, .screen-share-panel, .destination-panel, .knowledge-panel, .share-companion-replies';
+const regions = '.conversation, .model-panel-scroll, .task-thread-reader, .dismissed-panel, .screen-share-panel, .destination-panel, .knowledge-panel, .share-companion-replies, .recall-reader';
 
 /** Retain existing scrollbars; reveal newly needed thumbs after native motion settles. */
 export function useResizeScrollbars() {

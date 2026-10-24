@@ -1,3 +1,5 @@
+import { adaptiveRecall, usesLocalConversationContext } from '../knowledge/recall.ts';
+import memoryRecall from '../../../../resources/prompts/memory-recall.md';
 import writing from '../../../../resources/prompts/writing.md';
 import instructions from '../../../../resources/prompts/conversation.md';
 import identity from '../../../../resources/prompts/identity.md';
@@ -24,8 +26,8 @@ export async function conversationBootstrap({ persistence, models, retrieval, sh
   const holds = await persistence.interpretation('holds');
   const memoryInsights = await persistence.insights('recent');
   const source = await persistence.knowledge('input', job.commandId);
-  const query = { text: job.content, ...(job.targetId ? { taskId: job.targetId } : {}) };
-  const knowledge = await persistence.search('query', retrieval ? await retrieval.query(query, signal) : query);
+  const knowledge = await adaptiveRecall(persistence, retrieval).prepare({ question: job.content, scope: { commandId: job.commandId, ...(job.targetId ? { taskId: job.targetId } : {}) },
+    localContext: usesLocalConversationContext(job.content, Boolean(history.items.length)) }, signal);
   const model = models.state().configuration.selected;
   const continuation = isCodexModel(model) ? await persistence.interpretation('committedContinuation', job.commandId, model) : [];
   const sharedScreen = screen?.state() ?? null;
@@ -54,5 +56,5 @@ export async function conversationBootstrap({ persistence, models, retrieval, sh
     }
   }
   return { id: randomUUID(), model, sessionId: 'conversation-main', toolChoice: 'required',
-    messages: [{ role: 'system', content: `${instructions}\n${identity}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, utf16Length: job.content.length, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId, attachments: attachments.files }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen, sharedScreenFrame, memoryInsights, tasks, holds, history, followUps, knowledge }) }, ...continuation, ...visual], tools: interpretationTools };
+    messages: [{ role: 'system', content: `${instructions}\n${identity}\n${memoryRecall}\n${writing}` }, { role: 'user', content: JSON.stringify({ currentSource: { commandId: job.commandId, content: job.content, utf16Length: job.content.length, receivedAt: job.receivedAt, targetId: job.targetId, recordId: source?.source.recordId, revisionId: source?.source.revisionId, attachments: attachments.files }, clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, sharedScreen, sharedScreenFrame, memoryInsights, tasks, holds, history, followUps, knowledge }) }, ...continuation, ...visual], tools: interpretationTools };
 }

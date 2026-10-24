@@ -83,6 +83,7 @@ await copyFile('apps/server/src/migration-20.sql', 'dist/server/migration-20.sql
 await copyFile('apps/server/src/migration-21.sql', 'dist/server/migration-21.sql');
 await copyFile('apps/server/src/migration-22.sql', 'dist/server/migration-22.sql');
 await copyFile('apps/server/src/migration-23.sql', 'dist/server/migration-23.sql');
+await copyFile('apps/server/src/migration-24.sql', 'dist/server/migration-24.sql');
 await copyFile('apps/desktop/src/renderer/index.html', 'dist/desktop/renderer/index.html');
 await copyFile('apps/desktop/src/renderer/data-security-progress.html', 'dist/desktop/renderer/data-security-progress.html');
 await copyFile('apps/desktop/src/renderer/startup-progress.html', 'dist/desktop/renderer/startup-progress.html');
@@ -136,10 +137,12 @@ if (tests.length) {
   await copyFile('apps/server/src/migration-21.sql', 'dist/tests/migration-21.sql');
   await copyFile('apps/server/src/migration-22.sql', 'dist/tests/migration-22.sql');
   await copyFile('apps/server/src/migration-23.sql', 'dist/tests/migration-23.sql');
+  await copyFile('apps/server/src/migration-24.sql', 'dist/tests/migration-24.sql');
 }
 
 await build({ ...common, entryPoints: ['scripts/evaluate-conversation.ts'], outfile: 'dist/tests/evaluate-conversation.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-context-selection.ts'], outfile: 'dist/tests/evaluate-context-selection.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await build({ ...common, entryPoints: ['scripts/evaluate-adaptive-recall.ts'], outfile: 'dist/tests/evaluate-adaptive-recall.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-memory-embedding.ts'], outfile: 'dist/tests/evaluate-memory-embedding.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-memory-reviews.ts'], outfile: 'dist/tests/evaluate-memory-reviews.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/seed-memory-ui.ts'], outfile: 'dist/tests/seed-memory-ui.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });

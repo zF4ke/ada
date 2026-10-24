@@ -71,7 +71,7 @@ export function DismissedMessages({ dismissed, dismissedTaskAnswers, revision, e
     {busy && !page && <p className="dismissed-empty" role="status">Loading messages…</p>}
     {page && !hasConversationMessages(page, dismissed, dismissedTaskAnswers, true) && <p className="dismissed-empty">{query.trim() ? 'No matching messages.' : 'No dismissed messages.'}</p>}
     <ScrollLoader cursor={shown < total ? `visible/${shown}` : page?.history?.olderCursor} busy={busy} error={error} load={older} label="Loading earlier dismissed messages..." />
-    {page && <ol className="messages"><Conversation snapshot={page} dismissed={dismissed} dismissedTaskAnswers={dismissedTaskAnswers} history onInspect={onInspect} visibleLimit={shown} onTotal={setTotal}
+    {page && <ol className="messages"><Conversation snapshot={page} dismissed={dismissed} dismissedTaskAnswers={dismissedTaskAnswers} history onInspect={onInspect} visibleLimit={shown} onTotal={setTotal} connectionEpoch={epoch}
       onRestoreTaskAnswer={id => { void window.ada.restoreTaskAnswer(id).catch(() => setError('Could not restore this answer.')); }}
       onRestore={id => { void window.ada.restoreInput(id).catch(() => setError('Could not restore this message.')); }} /></ol>}
   </section>;

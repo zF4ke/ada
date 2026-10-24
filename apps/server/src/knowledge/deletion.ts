@@ -164,6 +164,9 @@ export class KnowledgeDeletion {
       this.db.prepare(`UPDATE source_import_item SET external_id='deleted:'||ordinal WHERE record_id IN (${records})`).run();
       this.db.prepare(`UPDATE knowledge_embedding_batch SET state='obsolete',error=NULL,ended_at=? WHERE EXISTS (SELECT 1 FROM json_each(items) WHERE json_extract(value,'$.revisionId') IN (${revisions}))`).run(now);
       this.db.prepare('DELETE FROM knowledge_query_vector').run();
+      this.db.prepare('DELETE FROM knowledge_query_segment').run();
+      this.db.prepare(`DELETE FROM recall_receipt WHERE receipt_id IN (SELECT receipt_id FROM recall_dependency WHERE record_id IN (${records})) OR command_id IN (${inputs}) OR task_id IN (${tasks})`).run();
+      this.db.prepare(`DELETE FROM recall_topic_brief WHERE brief_id IN (SELECT brief_id FROM recall_brief_dependency WHERE record_id IN (${records}))`).run();
       this.db.prepare(`UPDATE knowledge_review SET state='complete',error=NULL WHERE record_id IN (${records})`).run();
       this.db.prepare(`UPDATE knowledge_review_decision SET rationale='' WHERE record_id IN (${records})`).run();
       this.db.prepare(`UPDATE knowledge_offer SET value='{"erased":true}' WHERE task_id IN (${tasks})`).run();

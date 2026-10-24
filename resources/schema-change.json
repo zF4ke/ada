@@ -1,33 +1,27 @@
 {
   "version": 1,
-  "from": 22,
-  "to": 23,
+  "from": 23,
+  "to": 24,
   "forward": [
-    "CREATE TABLE context_chunk (\n  hash TEXT PRIMARY KEY, bytes INTEGER NOT NULL CHECK(bytes>0 AND bytes<=32768), data BLOB NOT NULL\n) STRICT;",
-    "CREATE TABLE context_document (\n  hash TEXT PRIMARY KEY, bytes INTEGER NOT NULL CHECK(bytes>0), chunks TEXT NOT NULL CHECK(json_valid(chunks))\n) STRICT;",
-    "CREATE TABLE context_document_chunk (\n  document TEXT NOT NULL REFERENCES context_document(hash) ON DELETE CASCADE,\n  chunk TEXT NOT NULL REFERENCES context_chunk(hash), PRIMARY KEY(document,chunk)\n) STRICT;",
-    "CREATE INDEX context_chunk_users ON context_document_chunk(chunk);",
-    "CREATE TABLE context_reference (\n  kind TEXT NOT NULL, owner TEXT NOT NULL, document TEXT NOT NULL REFERENCES context_document(hash), PRIMARY KEY(kind,owner)\n) STRICT;",
-    "CREATE INDEX context_document_users ON context_reference(document);",
-    "CREATE TABLE context_conversion (kind TEXT PRIMARY KEY, after_rowid INTEGER NOT NULL) STRICT;",
-    "CREATE TRIGGER context_offer_update AFTER UPDATE OF value ON knowledge_offer WHEN json_extract(OLD.value,'$.\"$adaContext\".hash') IS NOT json_extract(NEW.value,'$.\"$adaContext\".hash') BEGIN\n  DELETE FROM context_reference WHERE kind='offer' AND owner=OLD.offer_id AND document=json_extract(OLD.value,'$.\"$adaContext\".hash');\nEND;",
-    "CREATE TRIGGER context_offer_delete AFTER DELETE ON knowledge_offer BEGIN\n  DELETE FROM context_reference WHERE kind='offer' AND owner=OLD.offer_id;\nEND;",
-    "CREATE TRIGGER context_operation_update AFTER UPDATE OF request ON operation WHEN json_extract(OLD.request,'$.\"$adaContext\".hash') IS NOT json_extract(NEW.request,'$.\"$adaContext\".hash') BEGIN\n  DELETE FROM context_reference WHERE kind='operation' AND owner=OLD.operation_id AND document=json_extract(OLD.request,'$.\"$adaContext\".hash');\nEND;",
-    "CREATE TRIGGER context_operation_delete AFTER DELETE ON operation BEGIN\n  DELETE FROM context_reference WHERE kind='operation' AND owner=OLD.operation_id;\nEND;",
-    "CREATE TRIGGER context_interpretation_update AFTER UPDATE OF request ON interpretation_attempt WHEN json_extract(OLD.request,'$.\"$adaContext\".hash') IS NOT json_extract(NEW.request,'$.\"$adaContext\".hash') BEGIN\n  DELETE FROM context_reference WHERE kind='interpretation' AND owner=OLD.attempt_id AND document=json_extract(OLD.request,'$.\"$adaContext\".hash');\nEND;",
-    "CREATE TRIGGER context_interpretation_delete AFTER DELETE ON interpretation_attempt BEGIN\n  DELETE FROM context_reference WHERE kind='interpretation' AND owner=OLD.attempt_id;\nEND;"
+    "ALTER TABLE knowledge_query_vector ADD COLUMN retry_at TEXT;",
+    "ALTER TABLE knowledge_query_vector ADD COLUMN retryable INTEGER NOT NULL DEFAULT 1 CHECK(retryable IN (0,1));",
+    "CREATE TABLE knowledge_query_segment (\n  generation TEXT NOT NULL REFERENCES embedding_generation(generation), input_hash TEXT NOT NULL,\n  ordinal INTEGER NOT NULL, segment_hash TEXT NOT NULL, vectors TEXT NOT NULL CHECK(json_valid(vectors)),\n  attempt_ids TEXT NOT NULL CHECK(json_valid(attempt_ids)), PRIMARY KEY(generation,input_hash,ordinal)\n) STRICT;",
+    "CREATE TABLE recall_receipt (\n  sequence INTEGER PRIMARY KEY, receipt_id TEXT NOT NULL UNIQUE, command_id TEXT, task_id TEXT,\n  value TEXT NOT NULL CHECK(json_valid(value)), created_at TEXT NOT NULL\n) STRICT;",
+    "CREATE INDEX recall_command ON recall_receipt(command_id,sequence);",
+    "CREATE INDEX recall_task ON recall_receipt(task_id,sequence);",
+    "CREATE TABLE recall_dependency (\n  receipt_id TEXT NOT NULL REFERENCES recall_receipt(receipt_id) ON DELETE CASCADE,\n  record_id TEXT NOT NULL, revision_id TEXT NOT NULL, PRIMARY KEY(receipt_id,record_id,revision_id)\n) STRICT;",
+    "CREATE INDEX recall_reverse ON recall_dependency(record_id,receipt_id);",
+    "CREATE TABLE recall_topic_brief (\n  brief_id TEXT PRIMARY KEY, topic TEXT NOT NULL, value TEXT NOT NULL CHECK(json_valid(value)), created_at TEXT NOT NULL\n) STRICT;",
+    "CREATE TABLE recall_brief_dependency (\n  brief_id TEXT NOT NULL REFERENCES recall_topic_brief(brief_id) ON DELETE CASCADE,\n  record_id TEXT NOT NULL, revision_id TEXT NOT NULL, PRIMARY KEY(brief_id,record_id,revision_id)\n) STRICT;",
+    "CREATE INDEX recall_brief_reverse ON recall_brief_dependency(record_id,brief_id);"
   ],
   "reverse": [
-    "DROP TRIGGER context_offer_update",
-    "DROP TRIGGER context_offer_delete",
-    "DROP TRIGGER context_operation_update",
-    "DROP TRIGGER context_operation_delete",
-    "DROP TRIGGER context_interpretation_update",
-    "DROP TRIGGER context_interpretation_delete",
-    "DROP TABLE context_reference",
-    "DROP TABLE context_document_chunk",
-    "DROP TABLE context_document",
-    "DROP TABLE context_chunk",
-    "DROP TABLE context_conversion"
+    "DROP TABLE recall_brief_dependency",
+    "DROP TABLE recall_topic_brief",
+    "DROP TABLE recall_dependency",
+    "DROP TABLE recall_receipt",
+    "DROP TABLE knowledge_query_segment",
+    "ALTER TABLE knowledge_query_vector DROP COLUMN retryable",
+    "ALTER TABLE knowledge_query_vector DROP COLUMN retry_at"
   ]
 }

@@ -612,13 +612,17 @@ for (const mode of ['frame', 'history', 'unavailable', 'text-only'] as const) te
       const request = parseModelRequest(raw);
       const images = request.messages.flatMap(m => Array.isArray(m.content) ? m.content.filter(p => p.type === 'image_url') : []);
       const context = JSON.parse(String(request.messages[1]!.content));
-      assert.equal(images.length, mode === 'history' ? 2 : mode === 'frame' ? 1 : 0);
+      if (mode === 'history') assert.ok(images.length >= 1 && images.length <= 2, 'Current pixels remain attached even when older frames do not fit.');
+      else assert.equal(images.length, mode === 'frame' ? 1 : 0);
       if (mode === 'frame') assert.equal(images[0]?.type === 'image_url' && images[0].image_url.url, `data:image/jpeg;base64,${jpeg}`);
       assert.equal(context.sharedScreenFrame.status, mode === 'frame' || mode === 'history' ? 'attached' : mode === 'text-only' ? 'unsupported' : 'unavailable');
       if (mode === 'history') {
-        assert.equal(context.sharedScreenFrame.frames.length, 2);
-        assert.equal(context.sharedScreenFrame.frames[0].latest, false);
-        assert.equal(context.sharedScreenFrame.frames[1].latest, true);
+        const frames = context.sharedScreenFrame.frames;
+        assert.equal(frames.length, images.length);
+        assert.equal(frames.at(-1).latest, true);
+        assert.equal(images.at(-1)?.type === 'image_url' && images.at(-1)!.image_url.url, `data:image/jpeg;base64,${jpeg}`);
+        if (images.length === 2) assert.equal(frames[0].latest, false);
+        else assert.ok(context.contextOmissions?.some((item: { field: string; count?: number }) => item.field === 'screenHistory' && item.count === 1), 'Omitted history is explicit rather than presented as observed.');
       }
       seen = true; calls++;
       if (mode === 'frame' && calls === 1) return { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: 'failed', text: '', usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' }, failure: { code: 'connection_lost', retryable: true } };

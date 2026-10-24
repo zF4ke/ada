@@ -1,3 +1,4 @@
+import { knowledgeForModel } from '../knowledge/presentation.ts';
 import type { parseModelRequest } from '../models/request.ts';
 import { imageContextPolicy } from '../models/input-size.ts';
 import { boundConversationContext } from './context.ts';
@@ -19,7 +20,7 @@ export function fitInterpretationContext(request: Request, window: number | unde
   const context = bootstrap(request);
   const fraction = context?.value.contextBudget?.optionalFraction ?? 1;
   if (context?.value.knowledge) {
-    context.value.knowledge = boundedInterpreterToolResult('search_knowledge', context.value.knowledge,
+    context.value.knowledge = boundedInterpreterToolResult('search_knowledge', knowledgeForModel(context.value.knowledge),
       window ? bootstrapKnowledgeBytes(window) : conversationContextPolicy.maximumBootstrapKnowledgeBytes);
     request = { ...request, messages: request.messages.map((message, index) => index === context.index ? { ...message, content: JSON.stringify(context.value) } : message) };
   }

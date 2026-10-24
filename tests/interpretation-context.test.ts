@@ -10,7 +10,7 @@ import { defaultConfiguration } from '../apps/server/src/models/service.ts';
 import { parseModelRequest } from '../apps/server/src/models/request.ts';
 import type { ModelAttempt } from '../packages/protocol/src/models.ts';
 
-for (const { rejectFirst, explicitOutput } of [{ rejectFirst: false }, { rejectFirst: true }, { rejectFirst: true, explicitOutput: 128 }]) test(`local interpretation bounds context and recovers with its requested output reserve: ${rejectFirst}/${explicitOutput ?? 'default'}`, async () => {
+for (const { rejectFirst, explicitOutput, irreducible } of [{ rejectFirst: false }, { rejectFirst: true }, { rejectFirst: true, explicitOutput: 128 }, { rejectFirst: true, irreducible: true }]) test(`local interpretation bounds context and recovers with its requested output reserve: ${rejectFirst}/${explicitOutput ?? 'default'}${irreducible ? '/irreducible' : ''}`, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada interpretation context '));
   const persistence = new Persistence(join(directory, 'ada.sqlite'));
   await persistence.ready;
@@ -46,13 +46,18 @@ for (const { rejectFirst, explicitOutput } of [{ rejectFirst: false }, { rejectF
     await persistence.interpretation('prepare', source.commandId, parseModelRequest({ id: randomUUID(), model: 'local/model', toolChoice: 'required',
       ...(explicitOutput ? { generation: { maxOutputTokens: explicitOutput } } : {}),
       messages: [{ role: 'system', content: 'Interpret this exact source. '.repeat(400) }, { role: 'user', content: JSON.stringify({ currentSource,
-        history: { items: Array.from({ length: 12 }, (_, sequence) => ({ commandId: randomUUID(), sequence, content: 'Old evidence. '.repeat(800) })), nextCursor: 10, direction: 'before' },
+        history: { items: Array.from({ length: irreducible ? 0 : 12 }, (_, sequence) => ({ commandId: randomUUID(), sequence, content: 'Old evidence. '.repeat(100) })), nextCursor: 10, direction: 'before' },
         tasks: [], holds: [], knowledge: { guidance: [], candidates: [] }, followUps: { items: [], nextCursor: null, direction: 'after' } }) }], tools: interpretationTools }));
     interpreter.kick();
     const deadline = Date.now() + 5000;
     let handling;
     do { handling = await persistence.interpretation('get', source.commandId); await new Promise(resolve => setTimeout(resolve, 10)); }
     while (handling?.status === 'interpreting' && Date.now() < deadline);
+    if (irreducible) {
+      assert.equal(handling?.status, 'failed'); assert.equal(sizes.length, 1);
+      assert.match(handling?.error ?? '', /No optional context remains.*larger context/);
+      return;
+    }
     assert.equal(handling?.status, 'handled', handling?.error);
     assert.ok(sizes.every(bytes => bytes <= 49152));
     assert.equal(sizes.length, rejectFirst ? 2 : 1);

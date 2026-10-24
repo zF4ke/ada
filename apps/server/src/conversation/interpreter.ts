@@ -120,11 +120,15 @@ export class ConversationInterpreter extends EventEmitter {
         await this.persistence.interpretation('continue', job.commandId, job.attemptId!, { ...fitted, id: randomUUID() });
         this.emit('change'); return;
       }
+      await this.persistence.recall('delivered', { commandId: job.commandId, ...(job.targetId ? { taskId: job.targetId } : {}) }, job.request!.messages);
       this.activity.stage(job, 'waiting');
       const result = await waitForModelAttempt(this.models, await this.models.invoke(job.request!, this.control.signal), this.control.signal);
       this.control.signal.throwIfAborted();
       this.activity.stage(job, 'validating');
-      if (result.status === 'failed' && result.failure?.code === 'input_limit' && await this.shrinkContext(job)) return;
+      if (result.status === 'failed' && result.failure?.code === 'input_limit') {
+        if (await this.shrinkContext(job)) return;
+        throw new ModelError('input_limit', 'The selected model could not fit the exact source, instructions, tools and required context. No optional context remains to reduce. Load a larger context, choose another model, or shorten this request.');
+      }
       if (result.status === 'failed' && (result.failure?.toolFailure || result.failure?.code === 'invalid_tool')) {
         await this.correct(job, result.failure?.toolFailure ?? { kind: 'invalid_tool' }, result); return;
       }
@@ -147,7 +151,7 @@ export class ConversationInterpreter extends EventEmitter {
       if (commit) {
         if (result.tools.length !== 1) { await this.correct(job, { kind: 'mixed-interpretation-and-retrieval', instruction: 'Gather context first, then return interpret_input alone. No consequence was applied.' }, result); return; }
         try {
-          const committed = await this.persistence.interpretation('commit', job.commandId, job.attemptId!, commit.arguments.consequences, commit.arguments.knowledge);
+          const committed = await this.persistence.interpretation('commit', job.commandId, job.attemptId!, commit.arguments.consequences, commit.arguments.knowledge, commit.arguments.recall as import('../../../../packages/protocol/src/retrieval.ts').RecallUse | undefined);
           this.work.ownerInputCommitted?.(committed.consequences);
         }
         catch (error) {

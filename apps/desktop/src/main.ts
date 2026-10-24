@@ -144,6 +144,8 @@ async function main() {
   ipcMain.handle('ada:knowledge-ability', (event, id: string, after?: number) => { guard(event); return conversation.knowledgeAbility(id, after); });
   ipcMain.handle('ada:knowledge-history', (event, id: string, before?: number) => { guard(event); return conversation.knowledgeHistory(id, before); });
   ipcMain.handle('ada:knowledge-processing', (event, id: string) => { guard(event); return conversation.knowledgeProcessing(id); });
+  ipcMain.handle('ada:recall-receipts', (event, scope, before?: number) => { guard(event); return conversation.recallReceipts(scope, before); });
+  ipcMain.handle('ada:recall-receipt', (event, id: string) => { guard(event); return conversation.recallReceipt(id); });
   ipcMain.handle('ada:memory-reviews', (event, before?: number) => { guard(event); return conversation.memoryReviews(before); });
   ipcMain.handle('ada:memory-review-configure', (event, configuration: boolean | import('../../../packages/protocol/src/memory-reviews.ts').MemoryReviewConfiguration) => { guard(event); return conversation.memoryReviews(undefined, configuration); });
   ipcMain.handle('ada:schedules', (event, before?: number, includeFinished?: boolean) => { guard(event); return conversation.schedules(before, includeFinished); });

@@ -33,13 +33,14 @@ test('public handling retains every protocol field while excluding inference and
   });
 });
 
-test('large durable receipts stay available internally across restart without entering desktop or history responses', async () => {
+test('large legacy follow-through receipts survive restart without entering desktop or history responses', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'ada-handling-presentation-')), path = join(directory, 'ada.sqlite');
   const store = new ConversationStore(path);
   try {
     const source = message(store, 'What is the measured total?', true);
     const claim = store.work.claim(); assert.ok(claim);
-    store.work.advance(claim, 'completed', { result: { summary: 'The measured total is 42.' } }, null);
+    // Legacy results without a final answer still use the compatibility follow-through path.
+    store.work.advance(claim, 'completed', { result: { measuredTotal: 42 } }, null);
     const job = store.interpretation.prepareFollowThrough('Owner-facing answer instructions')!;
     const receipt = `internal-receipt-marker:${'x'.repeat(500_000)}`;
     const continued = store.interpretation.continueFollowThrough(job, [...job.request.messages,

@@ -6,10 +6,10 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 
 | Request | Shared instructions |
 | --- | --- |
-| Conversation | `conversation.md`, `identity.md`, `writing.md` |
-| Legacy task findings without a final answer | `conversation-follow-through.md`, `identity.md`, `writing.md` |
-| Owner task | `work.md`, `identity.md`, `knowledge.md`, `writing.md` |
-| Automatic memory review | `memory-review.md`, `identity.md`, `knowledge.md`, `writing.md` |
+| Conversation | `conversation.md`, `identity.md`, `memory-recall.md`, `writing.md` |
+| Legacy task findings without a final answer | `conversation-follow-through.md`, `identity.md`, `memory-recall.md`, `writing.md` |
+| Owner task | `work.md`, `identity.md`, `knowledge.md`, `memory-recall.md`, `writing.md` |
+| Automatic memory review | `memory-review.md`, `identity.md`, `knowledge.md`, `memory-recall.md`, `writing.md` |
 | Image inspection | `image-inspection.md`, `writing.md` |
 
 `writing.md` applies to all Ada-authored text on these paths, including replies, questions, summaries, review findings and messages to other people through task tools. It combines clear-writing preferences with context-sensitive voice guidance. Short ordinary replies and silence are valid; humor is responsive rather than a default performance. Required authorship disclosures remain intact. It is bundled directly; reading an installed unslop skill is not required for ordinary replies. Test requests and internal protocol probes have their own instructions. Following a prompt is model behavior, so inclusion alone does not prove compliance.
@@ -33,6 +33,7 @@ Owner-facing tool fields follow the same writing guidance. Review summaries expl
 - UI changes also require the repository design guide, applicable UI skills, computed typography comparisons and rendered narrow/normal checks. These are task-specific reads rather than extra context in every conversation.
 - `toolkit-development.md` defines how task-built programs expose state, actions, and verification checks.
 - `context-handoff.md` requests a task handoff when working history approaches the selected route's context window.
+- `memory-recall.md` guides batched facet expansion, evidence use declarations, contextual corrections and material recall gaps. Conversation and tasks share it. Direct search is the default; `search_knowledge.topic` opts into experimental exact-passage briefs without a summarizer call. Full receipts stay in persistence; actor requests carry compact obligations and track which exact passages were delivered after context projection.
 - `knowledge.md` explains how task context is selected and revised.
 - `memory-review.md` directs bounded automatic review from changed evidence, imports, feedback, recorded outcomes and periodic retained-evidence samples. It replaces the owner-task instructions for autonomous reviews; shared identity, knowledge and writing guidance still apply.
 - `writing.md` contains the owner's current writing preferences. Conversation replies and task summaries share it. Later applicable owner guidance can revise the style.

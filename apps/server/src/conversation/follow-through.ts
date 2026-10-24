@@ -3,6 +3,7 @@ import type { ModelService } from '../models/service.ts';
 import { waitForModelAttempt } from '../models/wait.ts';
 import instructions from '../../../../resources/prompts/conversation-follow-through.md';
 import identity from '../../../../resources/prompts/identity.md';
+import memoryRecall from '../../../../resources/prompts/memory-recall.md';
 import writing from '../../../../resources/prompts/writing.md';
 import { followThroughReads, followThroughTools, taskContinuation, type FollowThroughPersistence } from './follow-through-tools.ts';
 import { semanticRepairExhausted } from '../models/repair-policy.ts';
@@ -33,7 +34,7 @@ export class ConversationFollowThrough extends EventEmitter {
   private async drain() {
     this.dirty = false;
     while (!this.suspended && !this.lifetime.signal.aborted) {
-      let job = await this.persistence.interpretation('prepareFollowThrough', `${instructions}\n${identity}\n${writing}`, followThroughTools);
+      let job = await this.persistence.interpretation('prepareFollowThrough', `${instructions}\n${identity}\n${memoryRecall}\n${writing}`, followThroughTools);
       if (!job) return;
       let result;
       let limits: ModelContextLimits = {};

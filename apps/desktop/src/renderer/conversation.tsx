@@ -15,6 +15,7 @@ import './conversation.css';
 import { InteractiveView } from './interactive-view.tsx';
 import { Markdown } from './markdown.tsx';
 import { TaskThread } from './task-thread.tsx';
+import { MemoryUsed } from './recall-evidence.tsx';
 
 function TaskAnswerLink({ id, task, label, fallbackGoal }: { id: string; task?: Task; label?: string; fallbackGoal?: string }) {
   const [open, setOpen] = useState(false);
@@ -55,7 +56,7 @@ function HandlingError({ id, message, stopped = false }: { id: string; message?:
   return <li className={`handling-error ${stopped ? 'reply-stopped' : ''}`}><Icon name={stopped ? 'stop' : 'alert'} /><span role={stopped ? 'status' : 'alert'}>{stopped ? 'Reply stopped' : message}{error && <small>{error}</small>}</span><button className="text-button" disabled={retrying} onClick={() => void retry()}>Retry</button></li>;
 }
 
-export function Conversation({ snapshot, dismissed, dismissedTaskAnswers = new Set(), onDismiss, onDismissTaskAnswer, onInspect, history = false, onRestore, onRestoreTaskAnswer, controls, visibleLimit, onTotal }: { controls?: LocalState['controls']; snapshot: Snapshot; dismissed: Set<string>; dismissedTaskAnswers?: Set<string>; onDismiss?(id: string): void; onDismissTaskAnswer?(id: string): void; onInspect(id: string): void; history?: boolean; onRestore?(id: string): void; onRestoreTaskAnswer?(id: string): void; visibleLimit?: number; onTotal?(count: number): void }) {
+export function Conversation({ snapshot, dismissed, dismissedTaskAnswers = new Set(), onDismiss, onDismissTaskAnswer, onInspect, history = false, onRestore, onRestoreTaskAnswer, controls, visibleLimit, onTotal, ready = true, connectionEpoch = 0 }: { controls?: LocalState['controls']; snapshot: Snapshot; dismissed: Set<string>; dismissedTaskAnswers?: Set<string>; onDismiss?(id: string): void; onDismissTaskAnswer?(id: string): void; onInspect(id: string): void; history?: boolean; onRestore?(id: string): void; onRestoreTaskAnswer?(id: string): void; visibleLimit?: number; onTotal?(count: number): void; ready?: boolean; connectionEpoch?: number }) {
   const reduced = useReducedMotion();
   const handlingById = useMemo(() => new Map(snapshot.handling?.map(item => [item.commandId, item])), [snapshot.handling]);
   const files = useMemo(() => (snapshot.tasks ?? []).filter(task => task.status === 'completed').flatMap(task => {
@@ -86,7 +87,7 @@ export function Conversation({ snapshot, dismissed, dismissedTaskAnswers = new S
       if (task && taskAnswerText(task) !== undefined) return;
       timeline.push({ sequence: handling.deliveries?.[index]?.sequence ?? (task ? legacySequence(task.updatedAt) : message.sequence + .1), node:
         <DismissibleItem className="ada-response" key={`reply/${message.commandId}/${index}`} data-task-id={taskId} data-source-command-id={message.commandId} initial={false}>
-          <span className="response-author">Ada</span><Markdown text={item.kind === 'hold' ? item.question : 'text' in item ? item.text : ''} files={taskId ? files.filter(file => file.taskId === taskId) : relatedFiles.length ? relatedFiles : files} />
+          <div className="task-answer-heading"><span className="response-author">Ada</span>{item.kind === 'reply' && <span className="message-actions"><MemoryUsed scope={{ commandId: message.commandId }} receiptIds={handling.recallIds} revision={handling.revision} sequence={snapshot.sequence} ready={ready} connectionEpoch={connectionEpoch} /></span>}</div><Markdown text={item.kind === 'hold' ? item.question : 'text' in item ? item.text : ''} files={taskId ? files.filter(file => file.taskId === taskId) : relatedFiles.length ? relatedFiles : files} />
           {item.kind === 'reply' && item.view && <InteractiveView document={item.view} disabled={history} />}
           {taskId && <TaskAnswerLink id={taskId} task={task} />}
           {task?.status === 'completed' && (task.continuation as { result?: { files?: { path: string; hash: string; bytes: number }[] } } | null)?.result?.files?.map(file => <DeliveredFile key={file.path} taskId={task.id} file={file} />)}
@@ -120,12 +121,13 @@ export function Conversation({ snapshot, dismissed, dismissedTaskAnswers = new S
     if (taskAnswerDismissed(task, dismissed, dismissedTaskAnswers) !== history) continue;
     const action = task.sourceCommandId ? history ? onRestore : onDismiss : history ? onRestoreTaskAnswer : onDismissTaskAnswer;
     const identity = task.sourceCommandId ?? task.id;
-    const state = task.continuation as { answerDelivery?: { sequence: number; at: string }; result?: { summary?: string; files?: { path: string; hash: string; bytes: number }[] } } | null;
+    const state = task.continuation as { answerDelivery?: { sequence: number; at: string }; result?: { summary?: string; recall?: { receiptId: string }; files?: { path: string; hash: string; bytes: number }[] } } | null;
     timeline.push({ sequence: state?.answerDelivery?.sequence ?? legacySequence(task.updatedAt), node:
       <DismissibleItem className="ada-response task-finish-response" data-task-id={task.id} data-source-command-id={task.sourceCommandId} data-status={task.status} key={`answer/${task.id}`} initial={false}>
-        <div><div className="task-answer-heading"><span className="response-author">Ada</span>{action && <span className="message-actions">
-          <IconButton icon={history ? 'history' : 'archive'} label={history ? 'Restore to conversation' : 'Dismiss task answer'} onClick={() => action(identity)} />
-        </span>}</div><Markdown text={taskAnswerText(task) ?? task.waitReason ?? task.goal} files={files.filter(file => file.taskId === task.id)} />
+        <div><div className="task-answer-heading"><span className="response-author">Ada</span><span className="message-actions">
+          <MemoryUsed scope={{ taskId: task.id }} receiptIds={state?.result?.recall ? [state.result.recall.receiptId] : undefined} revision={task.revision} sequence={snapshot.sequence} ready={ready} connectionEpoch={connectionEpoch} />
+          {action && <IconButton icon={history ? 'history' : 'archive'} label={history ? 'Restore to conversation' : 'Dismiss task answer'} onClick={() => action(identity)} />}
+        </span></div><Markdown text={taskAnswerText(task) ?? task.waitReason ?? task.goal} files={files.filter(file => file.taskId === task.id)} />
           <TaskAnswerLink id={task.id} task={task} />
           {task.status === 'completed' && state?.result?.files?.map(file => <DeliveredFile key={file.path} taskId={task.id} file={file} />)}
         </div>

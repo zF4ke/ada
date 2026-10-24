@@ -19,6 +19,7 @@ import { KnowledgeStore } from './knowledge/store.ts';
 import { KnowledgeSearch } from './knowledge/search.ts';
 import { KnowledgeContext } from './knowledge/activation.ts';
 import { KnowledgeImportStore } from './knowledge/import-store.ts';
+import { RecallStore } from './knowledge/recall-store.ts';
 import { KnowledgeIndex } from './knowledge/index-store.ts';
 import { ToolkitStore } from './toolkit/store.ts';
 import { KnowledgeTransfer } from './knowledge/transfer.ts';
@@ -52,6 +53,7 @@ export class ConversationStore {
   readonly search: KnowledgeSearch;
   readonly context: KnowledgeContext;
   readonly indexing: KnowledgeIndex;
+  readonly recall: RecallStore;
   readonly importing: KnowledgeImportStore;
   readonly experience: KnowledgeExperience;
   readonly toolkit: ToolkitStore;
@@ -98,7 +100,11 @@ export class ConversationStore {
         this.database.prepare('INSERT INTO schema_version VALUES (3,?)').run(new Date().toISOString());
         this.database.pragma('user_version = 3');
       })();
-      this.work = new WorkStore(this.database, (taskId, activationId) => this.context.assert(taskId, activationId), task => { this.experience.capture(task); });
+      this.work = new WorkStore(this.database, (taskId, activationId) => this.context.assert(taskId, activationId), task => {
+        const result = (task.continuation as { result?: { recall?: import('../../../packages/protocol/src/retrieval.ts').RecallUse } } | null)?.result;
+        if (result) this.recall?.answer({ taskId: task.id }, result.recall);
+        this.experience.capture(task);
+      });
       if (version < 4) this.database.transaction(() => {
         this.database.exec(readFileSync(join(__dirname, 'migration-4.sql'), 'utf8'));
         this.database.prepare('INSERT INTO schema_version VALUES (4,?)').run(new Date().toISOString());
@@ -209,10 +215,16 @@ export class ConversationStore {
         this.database.pragma('user_version = 23');
         this.database.prepare('INSERT INTO schema_version VALUES (23,?)').run(new Date().toISOString());
       })();
+      if (version < 24) this.database.transaction(() => {
+        this.database.exec(readFileSync(join(__dirname, 'migration-24.sql'), 'utf8'));
+        this.database.pragma('user_version = 24');
+        this.database.prepare('INSERT INTO schema_version VALUES (24,?)').run(new Date().toISOString());
+      })();
+      this.recall = new RecallStore(this.database, this.knowledge, this.search);
       this.insights = new MemoryInsights(this.database, this.knowledge, this.context, this.work);
       this.accounting = new AccountingStore(this.database);
       this.indexing = new KnowledgeIndex(this.database, this.search);
-      this.interpretation = new InterpretationStore(this.database, this.work, this.knowledge, this.schedules);
+      this.interpretation = new InterpretationStore(this.database, this.work, this.knowledge, this.schedules, this.recall);
       this.database.prepare('INSERT OR IGNORE INTO conversation VALUES (?,?)').run('main', new Date().toISOString());
       finishContextReclamation(this.database, path);
     } catch (error) { this.database.close(); throw error; }
