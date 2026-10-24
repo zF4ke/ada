@@ -56,6 +56,7 @@ Test-only prompts live in `tests/` and are imported by evaluation scripts, not o
 - `tests/screen-history-conformance.md`, `tests/screen-chat-conformance.md` and `tests/image-conformance.md` check image delivery and answers without disclosing expected results.
 - `tests/installed-self-change-evaluation.md` specifies observable results for isolated model-authored adoption.
 - `tests/context-selection-evaluation.md`, `tests/context-assembler-evaluation.md`, `tests/context-answer-evaluation.md` and `tests/context-selection-correction.md` compare context selection and retain correction calls in evaluation accounting.
+- `tests/recall-answer-evaluation.md` compares answers from bounded original and adaptive retrieval using held-out synthetic histories and the same explicitly selected route.
 - `tests/task-file-fixture.md`, `tests/task-toolkit-fixture.md` and `tests/task-delegated-toolkit-fixture.md` specify isolated task-execution fixtures.
 
 Keep new system prompts and reusable model instructions here. Dynamic source material stays in typed request data. Tool schemas and their short descriptions stay beside the code that implements their contracts.

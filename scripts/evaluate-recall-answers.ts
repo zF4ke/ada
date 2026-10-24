@@ -4,7 +4,7 @@ import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
-import instructions from '../resources/prompts/evaluate-recall-answer.md';
+import instructions from '../resources/prompts/tests/recall-answer-evaluation.md';
 import writing from '../resources/prompts/writing.md';
 import { readStoredFile } from '../packages/security/src/files.ts';
 import { ConversationStore } from '../apps/server/src/store.ts';

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { installAda } from '../apps/desktop/src/setup/install.ts';
 import { installJournals, verifyInstalledAda } from '../apps/desktop/src/setup/install-recovery.ts';
 import { activateDataProtection, dataSecurityState, prepareDataProtection } from '../apps/server/src/security/data-protection.ts';
-import { readStoredFile } from '../packages/security/src/files.ts';
+import { readStoredFile, writeStoredFile } from '../packages/security/src/files.ts';
 import { openDatabase } from '../apps/server/src/security/database.ts';
 import { WindowsProcess, processEnvironment } from '../apps/server/src/work/process.ts';
 import { readConnection } from '../apps/desktop/src/connection.ts';
@@ -62,6 +62,46 @@ async function waitConnection(data: string) {
   const deadline = Date.now() + 90_000;
   while (Date.now() < deadline) { try { return await readConnection(data); } catch { await delay(100); } }
   throw new Error(`Disposable local server did not become ready: ${data}`);
+}
+async function normalClient(data: string) {
+  const input = join(data, 'desktop/input.json'), temporary = `${input}.${randomUUID()}.next`;
+  const saved = await readStoredFile(input).then(bytes => JSON.parse(bytes.toString()) as Record<string, unknown>, error => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { version: 1, draft: '', outbox: [] };
+    throw error;
+  });
+  await mkdir(dirname(input), { recursive: true });
+  try {
+    await writeStoredFile(temporary, Buffer.from(JSON.stringify({ ...saved, shortcut: 'Control+Alt+Shift+F9', autoHide: false,
+      alertPreferences: { muted: true, volume: 0, tasks: false, messages: false, taskSound: 'none', messageSound: 'none' } })));
+    await rename(temporary, input);
+  } finally { await rm(temporary, { force: true }); }
+  const target = join(data, 'app'), requestedAt = Date.now();
+  const desktop = processRunner.start({ attempt: randomUUID(), executable: join(target, 'Ada.exe'), arguments: ['--background', '--mute-audio'],
+    cwd: target, environment: processEnvironment(data), desktop: 'isolated' }, AbortSignal.timeout(180_000), async () => true);
+  const close = async () => {
+    desktop.cancel(); const result = await desktop.done;
+    assert.equal(result.released, true, result.stderr || result.error);
+    assert.equal(result.desktop?.mode, 'isolated');
+  };
+  try {
+    await desktop.ready;
+    const until = Date.now() + 90_000;
+    while (Date.now() < until) {
+      const outcome = desktop.snapshot();
+      if (outcome.released) throw new Error(outcome.stderr || outcome.error || 'The normal fixture client exited before reporting readiness.');
+      const status = await readFile(join(data, 'desktop/runtime-status.json'), 'utf8').then(text => JSON.parse(text) as { reference: unknown; pid: number; observedAt: string; error?: string }, error => {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+        throw error;
+      });
+      if (status && Date.parse(status.observedAt) >= requestedAt) {
+        assert.equal(status.reference, null); assert.equal(status.error, undefined);
+        assert.ok(Number.isSafeInteger(status.pid) && status.pid > 0); process.kill(status.pid, 0);
+        return { status, close };
+      }
+      await delay(100);
+    }
+    throw new Error('The normal installed client did not report readiness in its disposable home.');
+  } catch (error) { await close(); throw error; }
 }
 async function selectPackagedRuntime(data: string) {
   const id = randomUUID(), retained = join(data, 'runtime-releases', id);
@@ -158,16 +198,30 @@ try {
     await installAda(candidate, adopted, () => {}, { client: true, server: false }); await receipts(adopted, true);
     const connection = await waitConnection(adopted);
     const response = await fetch(`http://127.0.0.1:${connection.port}/v1/health`, { headers: { Authorization: `Bearer ${connection.token}` } });
-    const health = await response.json() as { maintenance: boolean; runtimeFailed: boolean };
+    assert.equal(response.ok, true);
+    const health = await response.json() as { instanceId: string; maintenance: boolean; runtimeFailed: boolean };
     assert.equal(health.maintenance, false); assert.equal(health.runtimeFailed, false);
     assert.deepEqual((await new RuntimeReleases(adopted).selection())?.current, reference);
     assert.deepEqual(JSON.parse(await readFile(join(adopted, 'desktop/runtime-installed.json'), 'utf8')).reference, reference);
-    assert.equal(JSON.parse(await readFile(join(adopted, 'desktop/runtime-status.json'), 'utf8')).reference, null);
-    const installedDigest = JSON.parse(await readFile(join(adopted, 'app/resources/app/desktop.json'), 'utf8')).build.sourceHash;
-    const desktopState = await new PluginSelections(adopted, installedDigest, 'desktop-plugins').read();
-    assert.equal(desktopState.active.releaseDigest, installedDigest);
-    assert.equal((await new PluginSelections(adopted, reference.hash).read()).active.releaseDigest, reference.hash);
-    checks.push({ name: 'client-only-adopted-server-runtime', selectedServerRetained: true, actualInstalledClientReady: true, independentPluginDigests: true, ...facts(adopted) });
+    const selectionBefore = await readFile(join(adopted, 'runtime-releases/active.json'), 'utf8'); facts(adopted);
+    // Installer confirmation uses a separate probe profile. This launch checks the real fixture home.
+    const desktop = await normalClient(adopted);
+    try {
+      assert.equal(desktop.status.reference, null); assert.equal(desktop.status.error, undefined);
+      const installedDigest = JSON.parse(await readFile(join(adopted, 'app/resources/app/desktop.json'), 'utf8')).build.sourceHash;
+      const desktopState = await new PluginSelections(adopted, installedDigest, 'desktop-plugins').read();
+      assert.equal(desktopState.active.releaseDigest, installedDigest);
+      assert.equal((await new PluginSelections(adopted, reference.hash).read()).active.releaseDigest, reference.hash);
+      assert.notEqual(installedDigest, reference.hash);
+      const after = await waitConnection(adopted); assert.equal(after.instanceId, connection.instanceId);
+      const afterResponse = await fetch(`http://127.0.0.1:${after.port}/v1/health`, { headers: { Authorization: `Bearer ${after.token}` } });
+      assert.equal(afterResponse.ok, true);
+      const afterHealth = await afterResponse.json() as typeof health;
+      assert.equal(afterHealth.instanceId, health.instanceId); assert.equal(afterHealth.maintenance, false); assert.equal(afterHealth.runtimeFailed, false);
+      assert.equal(await readFile(join(adopted, 'runtime-releases/active.json'), 'utf8'), selectionBefore);
+    } finally { await desktop.close(); }
+    checks.push({ name: 'client-only-adopted-server-runtime', selectedServerRetained: true, actualInstalledClientReady: true,
+      normalProfileTested: true, isolatedClientReleased: true, independentPluginDigests: true, unchangedRunningServer: true, ...facts(adopted) });
   } finally { await stop(adopted); }
 
   await mkdir(dirname(output), { recursive: true }); await writeFile(output, JSON.stringify({ passed: true, candidate, previous, modelInference: false, ownerProcessesTouched: false, checks }, null, 2));

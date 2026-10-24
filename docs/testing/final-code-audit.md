@@ -42,6 +42,9 @@ Per-file review ledgers and hashes are retained in the local `artifacts/final-au
 - Scaled Setup preparation could crop action labels and expose Review before a build was ready. The progress group now scrolls together, buttons keep one icon/label row and hidden actions stay hidden.
 - Source handoff recovery could restore an older uninstall marker over a newer owner reinstall. Both namespace comparisons now include inventory markers and use lock-local exact-state checks.
 - A compatible client-only update from a pre-plugin release could omit bundled integration views. Candidate assembly now retains verified incoming views as build-only inputs without enabling server packages or accounts.
+- Build dependency reuse omitted workspace-local packages and copied workspace aliases toward cached source. It now copies the complete matching cache and makes aliases resolve to candidate source.
+- Empty stderr hid useful evaluator stdout and could label a failed check "Passed.". Failing checks now retain their actual output and exit status.
+- Offline npm installation left Electron's lazy binary provisioning implicit. Composition preparation now verifies the exact cached archive and runs the official installer with network creation blocked before checks begin.
 
 Feature review also repaired Git selector handling, cancellable acquisition jobs, exact pending-generation cancellation, canonical integration guidance, dependency-aware disable/uninstall and rollback-compatible plugin state. Those changes have separate plugin regressions.
 

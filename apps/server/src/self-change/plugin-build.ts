@@ -1,6 +1,6 @@
-import { cp, lstat, mkdir, readFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { PluginPendingChange, PluginProgress, PluginResolution, PluginState, BuildComposition } from '../../../../packages/protocol/src/plugins.ts';
 import { PluginPackages } from '../../../../packages/plugins/src/acquisition.ts';
 import { PluginSelections } from '../../../../packages/plugins/src/state.ts';
@@ -18,11 +18,12 @@ import { retainSourceDifference } from './local-source-patches.ts';
 import { resolvePlugins } from '../../../../packages/plugins/src/resolution.ts';
 import { samePlugin } from '../../../../packages/plugins/src/identity.ts';
 import { incomingCompiledInputs, retainedCompiledInputs } from './compiled-inputs.ts';
+import { reuseBuildDependencies } from './build-dependencies.ts';
+import { prepareOfflineElectron } from './offline-electron.ts';
 
-const hash = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
-const evaluator = `import{readFile,readdir}from'node:fs/promises';import{spawnSync}from'node:child_process';import{join}from'node:path';
+export const pluginBuildEvaluator = `import{readFile,readdir}from'node:fs/promises';import{spawnSync}from'node:child_process';import{join}from'node:path';
 let input='';for await(const chunk of process.stdin)input+=chunk;const request=JSON.parse(input),checks=[],artifacts=[];
-function check(id,args){const r=spawnSync(process.execPath,args,{cwd:process.cwd(),encoding:'utf8',windowsHide:true,maxBuffer:8000000,env:{...process.env,ADA_EVALUATION:'plugin-composition'}});checks.push({id,passed:r.status===0&&!r.error,detail:(r.error?.message??r.stderr??r.stdout??'').slice(-12000)||'Passed.'});return r.status===0;}
+function check(id,args){const r=spawnSync(process.execPath,args,{cwd:process.cwd(),encoding:'utf8',windowsHide:true,maxBuffer:8000000,env:{...process.env,ADA_EVALUATION:'plugin-composition'}}),passed=r.status===0&&!r.error;checks.push({id,passed,detail:(r.error?.message?.trim()||r.stderr?.trim()||r.stdout?.trim()||(passed?'Passed.':'Exited with status '+r.status+'.')).slice(-12000)});return passed;}
 check('types',['node_modules/typescript/bin/tsc','--noEmit']);const built=check('build',['scripts/build.mjs']);
 if(built){const names=(await readdir('dist/tests')).filter(n=>n.endsWith('.test.cjs'));check('tests',['--test','--test-concurrency=1',...names.map(n=>join('dist/tests',n))]);let passed=false;try{const s=JSON.parse(await readFile('dist/server/runtime.json','utf8')),d=JSON.parse(await readFile('dist/desktop/desktop.json','utf8'));passed=s.build.sourceHash===d.build.sourceHash&&s.protocol===d.protocol&&s.composition?.digest===d.composition?.digest;artifacts.push({name:'contracts',value:{server:s,desktop:d}});}catch{}checks.push({id:'contracts',passed,detail:passed?'Matching server and desktop source/composition contracts.':'Built component contracts differ.'});}
 else for(const id of['tests','contracts'])checks.push({id,passed:false,detail:'Build did not pass.'});
@@ -72,7 +73,7 @@ export class PluginBuildCoordinator {
     if (!nodeModules?.isDirectory()&&!await lstat(npm).catch(()=>null)) throw new Error('Cached build dependencies and the offline npm tool are missing. Prepare the locked build kit before stopping Ada.');
     const taskId = randomUUID(), proposalId = randomUUID(), workspace = join(this.directory, 'workspaces', taskId);
     await mkdir(workspace, { recursive: true });
-    const saved = await new WorkspaceFiles(workspace).write('plugin-evaluator.mjs', evaluator, null, signal);
+    const saved = await new WorkspaceFiles(workspace).write('plugin-evaluator.mjs', pluginBuildEvaluator, null, signal);
     const candidates = new ChangeCandidates(this.directory, processes,this.options.baselineCommit??buildIdentity.commit,nodeExecutable), prepared = await candidates.create(taskId, proposalId, { repository, assemblyBaseCommit: upstreamCommit,...(this.options.baselineCommit?{evaluationBaselineCommit:this.options.baselineCommit}:this.options.namespace==='desktop-plugins'?{evaluationBaselineCommit:buildIdentity.commit??undefined}:{}),
       benefit: 'Apply the selected exact plugin packages while preserving current owner data.', affectedBehavior: ['Selected plugin tools, views and source patches'],
       uncertainty: 'Arbitrary patches can conflict or fail evaluation. The current release remains available until verified startup.', evaluator: { path: 'plugin-evaluator.mjs', hash: saved.hash },
@@ -109,12 +110,17 @@ export class PluginBuildCoordinator {
     const assembly = await assembler.assemble({ repository, candidate: prepared.candidate, upstreamCommit, baselineCommit: prepared.proposal.baselineCommit,
       plan,compiledInputs, clientContract: 'ada-client-v1', serverContract: 'ada-server-v1',selection:{pendingId:pending.id,expectedGeneration:pending.expectedGeneration,desired:pending.desired,namespace:this.options.namespace??'plugins'} }, signal);
     await atomicJson(join(this.directory,'plugin-compositions/migrations',pending.id+'.json'),{format:1,pendingId:pending.id,expectedGeneration:pending.expectedGeneration,namespace,baselineCommit:prepared.proposal.baselineCommit,baselineTree:(await compositionGit(repository,['rev-parse',prepared.proposal.baselineCommit+'^{tree}'],signal)).trim(),currentUpstream,previousTree,legacyPackage:legacy?.reference??null,compositionDigest:assembly.composition.digest});
-    for (const root of [prepared.baseline, prepared.candidate]) {
-      if (nodeModules?.isDirectory()&&hash(await readFile(join(root, 'package-lock.json'))) === hash(await readFile(join(repository, 'package-lock.json'))))await cp(join(repository, 'node_modules'), join(root, 'node_modules'), { recursive: true, dereference: true });
-      else{
+    for (const [side, root] of [['baseline', prepared.baseline], ['candidate', prepared.candidate]] as const) {
+      if (!await authorize()) throw new Error('Stopped before preparing build dependencies.');
+      progress({ id: pending.id, phase: 'building', at: new Date().toISOString(), detail: `Preparing cached dependencies for the ${side} source.` });
+      if (!await reuseBuildDependencies(repository, root, signal)) {
+        progress({ id: pending.id, phase: 'building', at: new Date().toISOString(), detail: `Installing locked dependencies offline for the ${side} source.` });
         const result=await processes.run({attempt:randomUUID(),executable:nodeExecutable,arguments:[npm,'ci','--offline','--ignore-scripts','--no-audit','--no-fund'],cwd:root,environment:processEnvironment(this.directory)},signal,authorize);
         if(!result.released||result.outcome!=='exited'||result.exitCode!==0)throw new Error(`The locked dependency inputs for ${root} are missing from the offline cache. Keep the current version and prepare its exact build cache before retrying. ${result.stderr.slice(-2000)}`);
       }
+      if (!await authorize()) throw new Error('Stopped after preparing build dependencies.');
+      progress({ id: pending.id, phase: 'building', at: new Date().toISOString(), detail: `Checking the offline Electron runtime for the ${side} source.` });
+      await prepareOfflineElectron(root, { directory: this.directory, nodeExecutable, processes, signal, authorize });
     }
     for (const side of ['baseline', 'candidate'] as const) {
       progress({ id: pending.id, phase: 'checking', at: new Date().toISOString(), detail: `Checking the ${side} source in disposable data.` });
