@@ -717,18 +717,11 @@ try {
   assert.equal(await page.getByRole('heading', { name: 'Report design' }).count(), 1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/knowledge-types.png' });
-  await page.getByRole('button', { name: /^Connections/ }).click();
+  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
   await page.locator('.memory-node').first().waitFor();
   assert.equal(await page.locator('.memory-node').count(), 6);
   await page.locator('.memory-neighborhood').scrollIntoViewIfNeeded();
-  await page.waitForFunction(() => {
-    const clip = document.querySelector('.knowledge-connections > .disclosure-clip');
-    return clip && clip.getBoundingClientRect().height >= clip.firstElementChild.getBoundingClientRect().height - 1;
-  });
-  const connectionHeight = await page.locator('.knowledge-connections > .disclosure-clip').evaluate(element => ({
-    clip: element.getBoundingClientRect().height, content: element.firstElementChild.getBoundingClientRect().height,
-  }));
-  assert.ok(connectionHeight.clip >= connectionHeight.content - 1, `Async connections must fit their disclosure: ${JSON.stringify(connectionHeight)}`);
+  assert.equal(await page.locator('.memory-neighborhood').evaluate(element => element.scrollWidth > element.clientWidth + 1), false, 'Connections fit their focused reader.');
   await page.screenshot({ path: 'tmp/desktop/memory-connections.png' });
   await page.getByRole('button', { name: 'More connections', exact: true }).click();
   await page.getByRole('button', { name: /Later feedback/ }).waitFor();
@@ -795,7 +788,7 @@ try {
   await page.getByRole('radio', { name: /Free via CLI/ }).click();
   await openModelView(page, 'settings');
   const openCodeConnection = page.getByRole('region', { name: 'OpenCode connection', exact: true });
-  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await page.getByRole('tab', { name: 'AI providers', exact: true }).click();
   await page.getByLabel('Zen API key').fill('fixture-zen-key');
   assert.equal(await openCodeConnection.getByRole('button', { name: 'Connect', exact: true }).isDisabled(), true);
   await page.getByRole('switch', { name: 'Allow Meta to train on prompts and replies' }).check();
@@ -849,7 +842,7 @@ try {
   assert.equal(engineRestorations, 1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/engine-recovery-narrow.png' });
-  await page.getByText('No checkpoints yet.', { exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Keep a recovery copy', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Create checkpoint', exact: true }).click();
   await page.getByText('Checkpoint saved and verified.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Pin checkpoint', exact: true }).click();
@@ -882,11 +875,11 @@ try {
   assert.equal(checkpointEntries.length, 1);
   await page.getByRole('button', { name: 'Delete checkpoint', exact: true }).click();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
-  await page.getByText('No checkpoints yet.', { exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Keep a recovery copy', exact: true }).waitFor();
   assert.equal(checkpointEntries.length, 0);
   await rail.getByRole('button', { name: 'Apps', exact: true }).click();
   await page.getByRole('heading', { name: 'Apps', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Reading list', exact: true }).click();
+  await page.getByRole('button', { name: /^Reading list/ }).click();
   await page.getByRole('cell', { name: 'The Left Hand of Darkness', exact: true }).waitFor();
   await page.getByRole('region', { name: 'App actions', exact: true }).waitFor();
   await page.getByLabel('Page', { exact: true }).fill('42');
@@ -996,8 +989,8 @@ try {
   assert.equal(await page.getByRole('region', { name: 'Memory connections', exact: true }).count(), 0, 'Reading memory does not require opening the graph.');
   await page.getByRole('tab', { name: 'Content', exact: true }).focus();
   await page.keyboard.press('ArrowRight');
-  assert.equal(await page.getByRole('tab', { name: 'Revision history', exact: true }).getAttribute('aria-selected'), 'true');
-  assert.equal(await page.getByRole('tab', { name: 'Revision history', exact: true }).evaluate(tab => tab === document.activeElement), true, 'Record inspection follows keyboard selection.');
+  assert.equal(await page.getByRole('tab', { name: 'History', exact: true }).getAttribute('aria-selected'), 'true');
+  assert.equal(await page.getByRole('tab', { name: 'History', exact: true }).evaluate(tab => tab === document.activeElement), true, 'Record inspection follows keyboard selection.');
   await page.getByRole('button', { name: /Revision 2 \/ Current/ }).click();
   await page.getByText('Compact report tables with readable labels.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Older', exact: true }).click();
@@ -1031,16 +1024,14 @@ try {
   await page.getByRole('region', { name: 'Memory connections', exact: true }).waitFor();
   await page.waitForTimeout(500);
   await page.screenshot({ path: 'tmp/desktop/memory-browser.png' });
+  await page.getByRole('button', { name: 'Back to memory', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search text', exact: true }).fill('no-match-fixture');
-  await page.getByText('No matching records.', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Imports', exact: true }).click();
+  await page.getByText('No matching memories', { exact: true }).waitFor();
+  await page.getByRole('tab', { name: 'Imports', exact: true }).click();
   await page.getByText('Partially imported / 64 sources', { exact: true }).waitFor();
   assert.equal(await page.getByRole('progressbar', { name: 'Import progress for notes.jsonl' }).getAttribute('value'), '640');
   await page.getByRole('progressbar', { name: 'Import progress for notes.jsonl' }).scrollIntoViewIfNeeded();
-  await page.waitForFunction(() => {
-    const clip = document.querySelector('.memory-imports')?.closest('.disclosure-clip');
-    return clip && clip.getBoundingClientRect().height >= clip.firstElementChild.getBoundingClientRect().height - 1;
-  });
+  assert.equal(await page.locator('.memory-imports').evaluate(element => element.scrollWidth > element.clientWidth + 1), false, 'Import progress fits its destination.');
   await waitForStableViewport(page);
   assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').isVisible()), true, 'Import progress screenshot requires a visible native window');
   await page.screenshot({ path: 'tmp/desktop/import-progress.png' });
@@ -1066,11 +1057,10 @@ try {
   await page.reload();
   await page.getByRole('list', { name: 'Tasks', exact: true }).waitFor();
   assert.equal(await page.locator('ul[aria-label="Tasks"] > .task-row').count(), 1, 'Owned children are not separate top-level tasks.');
-  await page.getByRole('button', { name: /Prepare the reading report.*Waiting/ }).click();
   await page.getByRole('region', { name: 'Subtasks of Prepare the reading report' }).waitFor();
   assert.equal(await page.locator('.task-children .task-row').count(), 2);
-  await page.getByRole('button', { name: 'Selected evidence', exact: true }).first().click();
-  await page.getByRole('button', { name: /Check source references.*Done/ }).click();
+  await page.getByRole('button', { name: 'Check source references', exact: true }).click();
+  await page.getByRole('tab', { name: 'Summary', exact: true }).click();
   await page.getByRole('button', { name: 'report.txt', exact: true }).click();
   const artifactDeadline = Date.now() + 10000;
   while (!desktop.windows().some(view => view.url().includes('?artifact=')) && Date.now() < artifactDeadline) await new Promise(resolve => setTimeout(resolve, 20));
@@ -1087,21 +1077,21 @@ try {
   assert.equal((await readdir(directory)).some(name => name.startsWith('.ada-export-')), false);
   await artifactWindow.screenshot({ path: 'tmp/desktop/delivered-file.png' });
   await Promise.all([artifactWindow.waitForEvent('close'), artifactWindow.getByRole('button', { name: 'Close file window', exact: true }).click().catch(error => { if (!artifactWindow.isClosed()) throw error; })]);
-  await page.getByRole('button', { name: /Check source references.*Done/ }).click();
-  await page.getByRole('button', { name: source, exact: true }).click();
+  await page.getByRole('tab', { name: 'Evidence', exact: true }).click();
+  await page.getByRole('button', { name: source, exact: false }).click();
   await page.getByText('Preserve the original report instructions.', { exact: true }).waitFor();
   await page.screenshot({ path: 'tmp/desktop/task-context.png' });
-  await page.getByRole('button', { name: 'Selected evidence', exact: true }).first().click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Task thread', exact: true }).waitFor({ state: 'detached' });
   await page.waitForTimeout(400);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/delegated-tasks.png' });
   await audit(page, 'delegated-tasks');
-  await page.getByRole('button', { name: /Prepare the reading report.*Waiting/ }).click();
   const browserTask = { ...fixtureTask('Sign in to the research library'), continuation: { version: 1, browserOwner: randomUUID() },
     waitReason: 'Sign in in the browser. Continue this task when you are done.' };
   conversation.tasks.push(browserTask);
   for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'task.changed', sequence: ++conversation.sequence, task: browserTask })}\n\n`);
-  await page.getByRole('button', { name: /Sign in to the research library.*Waiting/ }).click();
+  await page.getByRole('button', { name: 'Sign in to the research library', exact: true }).waitFor();
   const openBrowser = page.getByRole('button', { name: 'Open browser', exact: true });
   await page.keyboard.press('Tab');
   await openBrowser.focus();

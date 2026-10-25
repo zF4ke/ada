@@ -7,6 +7,7 @@ export async function verifyThreadImport({ desktop, page, fixture, audit, waitFo
   await page.waitForFunction(() => !document.querySelector('.model-trigger')?.disabled);
   await page.evaluate(() => window.ada.navigate('settings'));
   await page.getByRole('dialog', { name: 'Settings', exact: true }).waitFor();
+  await page.getByRole('tab', { name: 'Memory', exact: true }).click();
   const section = page.getByRole('region', { name: 'Recent conversations', exact: true });
   const resize = async width => {
     await desktop.evaluate(({ BrowserWindow }, width) => {

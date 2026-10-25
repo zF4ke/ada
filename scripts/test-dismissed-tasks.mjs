@@ -48,14 +48,11 @@ try {
   assert.equal((await archive.boundingBox()).x, archiveBefore.x, 'Opening history keeps Archive in place.');
   const history = page.getByRole('region', { name: 'Dismissed tasks', exact: true });
   await history.waitFor();
-  const parentHeading = history.locator('.task-row[data-status=completed] > .disclosure > .disclosure-trigger').first();
-  await parentHeading.click();
-  const failedIcon = history.locator('.task-row[data-status=failed] > .disclosure > .disclosure-trigger > span > .ui-icon');
+  const failedIcon = history.locator('.task-row[data-status=failed] > .task-row-main > .ui-icon');
   assert.equal(await failedIcon.evaluate(icon => {
     const expected = document.createElement('span'); expected.style.color = 'var(--text-danger)'; document.body.append(expected);
     const matches = getComputedStyle(icon).color === getComputedStyle(expected).color; expected.remove(); return matches;
   }), true, 'A failed child uses the danger color even inside a completed parent.');
-  await parentHeading.click();
   await until(async () => await history.locator('.task-row').count() === 2);
   const search = history.getByRole('searchbox', { name: 'Search dismissed tasks', exact: true });
   assert.equal(await history.locator('.task-row').count(), 2, 'A dismissed child stays under its dismissed parent.');

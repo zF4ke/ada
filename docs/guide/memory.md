@@ -4,6 +4,8 @@
 
 Ada keeps what you said separately from what it believes it means. That lets a correction change its understanding without rewriting the original evidence.
 
+Open **Memory** for **Library**, **Imports**, **Connections** and **Review**. Select a library record to read its content, history, processing or connections, then use **Back to memory** to return. Import progress and background review each have their own destination.
+
 ## What memory contains
 
 | Item | Purpose |
@@ -73,7 +75,7 @@ For example, a correction to your backup preference is queued as changed evidenc
 
 ### Timing, cost and controls
 
-Open **Memory > Memory review > Review cadence and limits**. The values shown there are your saved settings; an existing installation can differ from the initial defaults below.
+Open **Memory > Review > Review cadence and limits**. The values shown there are your saved settings; an existing installation can differ from the initial defaults below.
 
 | Setting | Initial default | What it controls |
 | --- | --- | --- |
@@ -99,7 +101,7 @@ The graph shows stored links between records and revisions, including support, c
 
 ### See what dreaming contributes
 
-Open **Memory > Memory review**. Review summaries show what changed or why no change was warranted. **Memory in use** separates stored groups and relationships from the number of your tasks and dreaming reviews that selected them as context. A review selecting its own earlier output counts as review activity, not use in your tasks.
+Open **Memory > Review**. Review summaries show what changed or why no change was warranted. **Memory in use** separates stored groups and relationships from the number of your tasks and dreaming reviews that selected them as context. A review selecting its own earlier output counts as review activity, not use in your tasks.
 
 Open a record's **Processing** tab to see its selection counts across revisions and the five most recent owner tasks that selected it. Each entry includes Ada's recorded reason and a link to task activity. Repeated selections within one task count once. These records show context selection, not whether the answer improved. Search exposure and direct reading are not counted, and ordinary conversation has no equivalent selection receipt.
 

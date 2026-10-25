@@ -1,6 +1,6 @@
 # Read Discord and retain selected notes
 
-From 0.11.0, open **Settings > Connections > Discord**, choose **Connect Discord** and enter your account token in the dedicated password field. Ada verifies the account and stores the token with Windows account protection on the Ada server. Do not paste it into chat or a task.
+Open **Settings > Plugins > Discord > Settings**, choose **Connect Discord** and enter your account token in the dedicated password field. Ada verifies the account and stores the token with Windows account protection on the Ada server. Do not paste it into chat or a task.
 
 Discord does not support automation of normal user accounts and may terminate accounts that use it. Read-only use has no published exemption. [Discord's policy](https://support.discord.com/hc/en-us/articles/115002192352-Automated-User-Accounts-Self-Bots).
 

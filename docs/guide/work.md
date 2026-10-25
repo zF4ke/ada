@@ -12,13 +12,13 @@ Ask for the result you want, including the checks that matter.
 
 > Create the file, open it again, check the totals and send it here.
 
-Open **Tasks** or **Open task thread** in chat to read its full progress. The thread includes model responses, supplied thinking, tool calls and retained results. Expand the window for a longer read.
+Open **Tasks** to switch between **All tasks**, **Active** and **Scheduled** work. Select a task's title to open its reader. **Activity** contains responses, supplied thinking, tool calls and retained results. **Summary** contains the full request, progress and delivered files. **Evidence** shows selected memories, gaps and exclusions. Expand the window for a longer read.
 
 Tool rows show an icon, a readable name and a short command or target. Open a row to read its arguments and output. Closed rows stay compact; opened details get more space. A request and its execution share one visible entry when their recorded call IDs match. Failed attempts and retries remain separate.
 
 Completed calls have no status marker. Running, requested and unsuccessful calls show their status beside the command.
 
-In Tasks, **Show dismissed tasks** opens hidden tasks. Search their goals, waiting reasons, result summaries or delivered file names. **Restore task** returns one to the task list without resuming or stopping it. **Show tasks** returns to the regular list. Conversation has its own dismissed-message history.
+In Tasks, **Dismissed** opens hidden tasks. Search their goals, waiting reasons, result summaries or delivered file names. **Restore task** returns one to the task list without resuming or stopping it. **Back to tasks** returns to the regular list. Conversation has its own dismissed-message history.
 
 History and Archive keep their toolbar positions. Archive stays visible but disabled in dismissed history or when nothing remains to dismiss.
 

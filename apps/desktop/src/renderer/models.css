@@ -22,9 +22,9 @@
 .model-panel-tabs > [aria-selected=true] { color: var(--text-primary); }
 .model-tab-selection { position: absolute; top: 0; left: 0; border-radius: var(--radius-control); background: var(--control-hover); pointer-events: none; }
 .model-panel-navigation .model-refresh { margin-left: auto; }
-.model-panel-navigation .panel-title { margin: 0; padding: var(--space-2) var(--space-3); font: inherit; font-size: var(--text-body-size); font-weight: 600; line-height: 20px; }
+.model-panel-navigation .panel-title { margin: 0; padding: var(--space-2) var(--space-3); font: inherit; font-size: var(--text-heading-size); font-weight: 600; line-height: 24px; }
 .model-price-combined { grid-column: 3 / 5; }
-.model-unscored { font-size: 11px; color: var(--text-muted); }
+.model-unscored { font-size: var(--text-meta-size); color: var(--text-muted); }
 .model-column-head > :last-child { text-align: right; }
 .model-column-head { padding: var(--space-2) var(--space-3); color: var(--text-muted); font-size: var(--text-meta-size); }
 .model-option { width: 100%; text-align: left; position: relative; isolation: isolate; padding: 9px 12px; color: var(--text-body); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; font-size: var(--text-control-size); }
@@ -34,7 +34,7 @@
 .model-option > span:not(.model-selection) { position: relative; }
 .model-selection { position: absolute; inset: 0; z-index: -1; border: 1px solid var(--selection-border); background: var(--selection-fill); border-radius: inherit; pointer-events: none; }
 
-.model-option small { display: block; margin-top: 3px; color: var(--text-muted); font-size: 12px; }
+.model-option small { display: block; margin-top: 3px; color: var(--text-muted); font-size: var(--text-status-size); }
 .model-mobile-score { display: none; }
 .model-score, .model-price { font-variant-numeric: tabular-nums; font-size: var(--text-meta-size); }
 .model-price { text-align: right; }
@@ -54,7 +54,7 @@
 .local-generation-options { display: flex; flex-wrap: wrap; gap: 8px; }
 .local-generation-options label { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border-divider); border-radius: var(--radius-control); background: var(--surface-field); cursor: pointer; transition: background var(--motion-hover) ease, border-color var(--motion-hover) ease; }
 .local-generation-options label:has(:checked) { border-color: var(--selection-border); background: var(--selection-fill); }
-.local-generation-options input { margin: 0; accent-color: var(--text-success); }
+.local-generation-options input { margin: 0; accent-color: var(--text-accent); }
 .local-generation:disabled label { cursor: default; opacity: .6; }
 .local-model-suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
 .local-model-suggestions button { min-width: 0; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
@@ -69,7 +69,7 @@
 .connection-setup dd { margin: 0; }
 .provider-heading { display: flex; align-items: center; gap: 8px; }
 .provider-heading h4 { margin: 0; font: inherit; font-weight: 600; }
-.provider-heading > span:last-child { margin-left: auto; color: var(--text-muted); font-size: 12px; }
+.provider-heading > span:last-child { margin-left: auto; color: var(--text-muted); font-size: var(--text-status-size); }
 .provider-heading .brand-icon, .provider-heading .ui-icon { width: 18px; height: 18px; flex: none; }
 .provider-key-form { display: grid; gap: 8px; }
 .provider-key-entry { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -100,9 +100,9 @@
 .model-test-output { padding: var(--space-2) 0; font-size: var(--text-status-size); white-space: pre-wrap; }
 .embedding-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(112px, .65fr); gap: var(--space-3); margin: var(--space-4) 0; }
 .embedding-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; margin: var(--space-4) 0 var(--space-5); }
-.setting-detail { color: var(--text-muted); font-size: var(--text-meta-size); }
+.setting-detail { color: var(--text-muted); font-size: var(--text-status-size); font-weight: var(--font-weight-body); line-height: 1.5; }
 .nested-setting-title { display: inline-flex; align-items: center; gap: 8px; }
-.nested-setting-title > .ui-icon { width: 14px; height: 14px; color: var(--text-success); }
+.nested-setting-title > .ui-icon { width: 16px; height: 16px; color: var(--text-accent); }
 .embedding-settings .disclosure-content > .disclosure { margin: 16px 0 0; padding-top: 8px; border-top: 1px solid var(--border-divider); }
 .embedding-settings .disclosure-content > .disclosure > .disclosure-trigger { padding-inline: 0; }
 .embedding-settings .disclosure-content > .disclosure > .disclosure-trigger:is(:hover, :active) { background: transparent; }
@@ -124,7 +124,7 @@
   .model-price-combined { grid-column: 2 / 4; }
 }
 
-.model-column-head small { display: block; margin-top: 2px; font-size: 11px; font-weight: normal; }
+.model-column-head small { display: block; margin-top: 2px; font-size: var(--text-meta-size); font-weight: normal; }
 .model-account > div { margin-top: 0; }
 .model-connection .inline-notice { margin-inline: 0; }
 .model-account .data-use { margin-bottom: var(--space-3); align-items: flex-start; line-height: 1.5; }
@@ -149,12 +149,24 @@
 .model-trigger-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-trigger > svg { flex: none; }
 
-.settings-categories { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-2) 0 var(--space-4); font-size: var(--text-control-size); }
-.settings-categories button { display: inline-flex; align-items: center; gap: 6px; padding: 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); font: inherit; cursor: pointer; }
-.settings-categories button .ui-icon { width: 16px; height: 16px; }
+.settings-layout { display: grid; gap: var(--space-5); padding: var(--space-2); }
+.settings-content { min-width: 0; }
+.settings-content :is(label,h4,dt) { font-weight: var(--font-weight-control); }
+.settings-content :is(input,textarea) { font-weight: var(--font-weight-body); }
+.settings-content > [role=tabpanel] > h3, .settings-content h3 { margin-top: 0; font-size: var(--text-heading-size); font-weight: 600; line-height: 24px; }
+.settings-categories { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); align-self: start; gap: var(--space-1); margin: 0; padding: 4px; border-radius: 12px; background: var(--surface-section); font-size: var(--text-control-size); }
+.settings-categories button { position: relative; isolation: isolate; display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 40px; padding: 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); font: inherit; font-weight: var(--font-weight-control); line-height: 20px; cursor: pointer; transition: color var(--motion-fast) ease, background var(--motion-fast) ease; }
+.settings-categories button > span:last-child { white-space: nowrap; }
+.settings-categories button .ui-icon { width: 18px; height: 18px; }
 .settings-categories button:hover { background: var(--control-hover); color: var(--text-primary); }
-.settings-categories button[aria-selected=true] { background: var(--surface-field); color: var(--text-link); }
+.settings-categories button[aria-selected=true] { color: var(--text-accent); }
+.settings-category-selection { position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--selection-fill); box-shadow: inset 0 0 0 1px var(--selection-border); pointer-events: none; }
 .settings-categories button:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+@media(min-width:680px) {
+  .settings-layout { grid-template-columns: 152px minmax(0,1fr); align-items: start; gap: var(--space-6); }
+  .settings-categories { grid-template-columns: minmax(0,1fr); position: sticky; top: 8px; }
+  .settings-categories button { min-height: 42px; padding-inline: 12px; }
+}
 .sound-settings { display: grid; gap: 16px; padding: 0 12px 16px; }
 .sound-settings h3 { margin: 0; font-size: 14px; }
 .sound-settings label { display: flex; align-items: center; gap: 8px; }

@@ -38,7 +38,7 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
           const style = getComputedStyle(notice);
           return height + notice.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
         }, 0);
-        const panel = element.querySelector(openPanel === 'screen' ? '.screen-share-content' : openPanel === 'devices' ? '.devices-content' : openPanel === 'memory' ? '.memory-browser' : openPanel === 'toolkit' ? '.toolkit-content' : openPanel === 'recovery' ? '.recovery-content' : openPanel === 'costs' ? '.costs-content' : openPanel === 'tasks' ? '.tasks-view-content' : openPanel === 'knowledge' ? '.knowledge-panel-content' : openPanel === 'history' ? '.dismissed-panel-content' : '.model-panel-content');
+        const panel = element.querySelector(openPanel === 'screen' ? '.screen-share-content' : openPanel === 'devices' ? '.devices-content' : openPanel === 'memory' ? '.memory-browser' : openPanel === 'toolkit' ? '.toolkit-content' : openPanel === 'recovery' ? '.recovery-content' : openPanel === 'costs' ? '.costs-content' : openPanel === 'tasks' ? '.task-workspace' : openPanel === 'knowledge' ? '.knowledge-panel-content' : openPanel === 'history' ? '.dismissed-panel-content' : '.model-panel-content');
         const messages = element.querySelector('.conversation-content');
         const navigation = openPanel === 'models' ? element.querySelector('.model-panel-navigation')?.getBoundingClientRect().height ?? 0 : 0;
         const body = openPanel ? Math.min((panel?.scrollHeight ?? 0) + navigation, 440) + 1 : messages?.scrollHeight ?? 0;
@@ -55,7 +55,7 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
     const observer = new ResizeObserver(measure);
     const observe = () => {
       observer.disconnect();
-      element.querySelectorAll('.composer, .model-bar, .context-detail, .screen-share-content, .model-panel-navigation, .model-panel-content, .model-panel [role=tabpanel], .knowledge-panel-content, .dismissed-panel-content, .costs-content, .tasks-view-content, .recovery-content, .toolkit-content, .memory-browser, .devices-content, .conversation-content, .compose-area > .inline-notice, .task-target, .screen-share-status, .connection-progress').forEach(child => observer.observe(child));
+      element.querySelectorAll('.composer, .model-bar, .context-detail, .screen-share-content, .model-panel-navigation, .model-panel-content, .model-panel [role=tabpanel], .knowledge-panel-content, .dismissed-panel-content, .costs-content, .task-workspace, .recovery-content, .toolkit-content, .memory-browser, .devices-content, .conversation-content, .compose-area > .inline-notice, .task-target, .screen-share-status, .connection-progress').forEach(child => observer.observe(child));
       measure();
     };
     const changes = new MutationObserver(observe);

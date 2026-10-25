@@ -66,7 +66,7 @@ Your current input stays exact. Older optional context can be omitted with recov
 
 Ada can inspect a retained conversation failure, task progress or saved T3 Code and Codex messages directly in chat. Reasoning and reading evidence do not require a task. File changes and independent execution do.
 
-External history defaults to thirty days. Ask for older history or a topic search, then import relevant threads if useful. You can do this in chat or **Settings > Connections > Conversation history**. See [Discovery](discovery.md).
+External history defaults to thirty days. Ask for older history or a topic search, then import relevant threads if useful. You can do this in chat or **Settings > Memory > Conversation history**. See [Discovery](discovery.md).
 
 ## Alerts
 

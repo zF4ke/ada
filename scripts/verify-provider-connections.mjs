@@ -2,6 +2,7 @@ import { openModelView } from './model-view-navigation.mjs';
 import assert from 'node:assert/strict';
 
 export async function verifyProviderConnections(page, audit, desktop) {
+  await page.getByRole('tab', { name: 'AI providers', exact: true }).click();
   const original = await page.evaluate(async () => (await window.ada.models()).configuration);
   const openrouter = page.getByRole('region', { name: 'OpenRouter connection', exact: true });
   const opencode = page.getByRole('region', { name: 'OpenCode connection', exact: true });

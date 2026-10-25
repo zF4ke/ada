@@ -73,13 +73,14 @@ try {
   await page.evaluate(() => window.ada.setKeepOpen(true));
   await rail.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('dialog', { name: 'Settings', exact: true }).waitFor();
+  await page.getByRole('tab', { name: 'AI providers', exact: true }).click();
   await page.locator('.provider-key-entry input').first().waitFor();
   const typography = await page.evaluate(() => {
     const style = selector => { const value = getComputedStyle(document.querySelector(selector)); return { family: value.fontFamily, size: value.fontSize, weight: value.fontWeight, lineHeight: value.lineHeight }; };
     return { category: style('#settings-tab-connectors'), navigation: style('#model-panel-title'), provider: style('.provider-key-entry input') };
   });
-  assert.deepEqual(typography.category, typography.provider, 'Settings categories and form fields use the shared control typography.');
-  assert.equal(typography.navigation.size, '14px', 'Models and Settings use the shared view-heading scale.');
+  assert.equal(typography.category.family, typography.provider.family); assert.equal(typography.category.size, typography.provider.size); assert.equal(typography.category.weight, '600'); assert.equal(typography.provider.weight, '500');
+  assert.equal(typography.navigation.size, '16px', 'Models and Settings use the shared view-heading scale.');
   assert.equal(typography.navigation.weight, '600');
   assert.equal(typography.provider.family, typography.navigation.family, 'Fields must inherit the UI font.');
   const fontSession = await desktop.context().newCDPSession(page);
@@ -95,7 +96,7 @@ try {
   await mkdir('artifacts/markdown', { recursive: true });
   assert.equal(await page.locator('.provider-key-form > label').filter({ hasText: /^API key$/ }).count(), 0, 'API key is named once inside its field, with an accessible label.');
   const sectionType = [];
-  for (const category of ['Connections', 'Local models', 'Memory', 'General', 'Sound']) {
+  for (const category of ['AI providers', 'Local models', 'Memory', 'General', 'Sound']) {
     await page.getByRole('tab', { name: category, exact: true }).click();
     const panel = page.getByRole('tabpanel').filter({ visible: true });
     await panel.locator('h3').first().waitFor();
@@ -106,7 +107,7 @@ try {
     sectionType.push(await panel.locator('h3').first().evaluate(element => { const style = getComputedStyle(element); return [style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight]; }));
     for (const toggle of await panel.getByRole('switch').all()) {
       const geometry = await toggle.evaluate(element => ({ width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height }));
-      assert.deepEqual(geometry, { width: 32, height: 18 });
+      assert.deepEqual(geometry, { width: 36, height: 22 });
     }
     const audit = await new AxeBuilder({ page }).setLegacyMode().include('.model-panel').withTags(['wcag2a', 'wcag2aa']).analyze();
     assert.deepEqual(audit.violations.map(rule => rule.id), [], `${category} accessibility`);
@@ -161,7 +162,7 @@ try {
   await page.waitForTimeout(650);
   await page.keyboard.press('Control+Shift+e');
   await page.getByRole('button', { name: 'Expand window', exact: true }).waitFor();
-  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await page.getByRole('tab', { name: 'AI providers', exact: true }).click();
   await page.waitForTimeout(1100);
   const scrollbarFrames = await page.evaluate(() => { window.scrollbarProbe.disconnect(); return window.scrollbarFrames; });
   assert.ok(scrollbarFrames.length > 0, 'Native resize updates scrollbar state.');
@@ -172,25 +173,30 @@ try {
     await new Promise(done => setTimeout(done, 300));
     assert.equal(await page.evaluate(() => innerWidth), width);
     await page.screenshot({ path: `artifacts/markdown/settings-${width}.png` });
-    const google = page.getByRole('region', { name: 'Google Calendar connection', exact: true });
-    const discord = page.getByRole('region', { name: 'Discord connection', exact: true });
-    for (const [name, section] of [['google', google], ['discord', discord]]) {
+    assert.equal(await page.getByRole('region', { name: 'Google Calendar connection', exact: true }).count(), 0, 'Plugin settings stay out of AI providers.');
+    await page.getByRole('tab', { name: 'Plugins', exact: true }).click();
+    const library = page.getByRole('region', { name: 'Plugin library', exact: true });
+    for (const [name, title, region] of [['google', 'Google Calendar and Tasks', 'Google Calendar connection'], ['discord', 'Discord', 'Discord connection']]) {
+      await library.getByRole('button', { name: title, exact: true }).click();
+      const section = page.getByRole('region', { name: region, exact: true });
+      await section.waitFor();
       await section.scrollIntoViewIfNeeded();
       const mark = section.locator('h4 .brand-icon img');
       assert.ok(await mark.evaluate(image => image.complete && image.naturalWidth > 0));
       assert.ok(await section.evaluate(element => element.scrollWidth <= element.clientWidth));
       const heading = await section.locator('h4').evaluate(element => { const style = getComputedStyle(element); const icon = element.querySelector('.brand-icon').getBoundingClientRect(); const rect = element.getBoundingClientRect(); return { family: style.fontFamily, size: style.fontSize, weight: style.fontWeight, icon: icon.width, centered: Math.abs(icon.y + icon.height / 2 - rect.y - rect.height / 2) < 1 }; });
-      assert.equal(heading.family, typography.provider.family); assert.equal(heading.size, '13px'); assert.equal(heading.weight, '600'); assert.equal(heading.icon, 18); assert.equal(heading.centered, true);
-      await page.screenshot({ path: `artifacts/markdown/${name}-${width}.png` });
+      assert.equal(heading.family, typography.provider.family); assert.equal(heading.size, '14px'); assert.equal(heading.weight, '600'); assert.equal(heading.icon, 18); assert.equal(heading.centered, true);
+      await page.screenshot({ path: 'artifacts/markdown/' + name + '-' + width + '.png' });
+      if (name === 'google') {
+        await section.getByRole('button', { name: 'Allow changes', exact: true }).click();
+        await section.getByRole('button', { name: 'Use read-only access', exact: true }).waitFor();
+        assert.equal(await section.getByText('Read and write', { exact: true }).count(), 2);
+        await section.getByRole('button', { name: 'Use read-only access', exact: true }).click();
+        await section.getByRole('button', { name: 'Allow changes', exact: true }).waitFor();
+        assert.deepEqual(googleAuthorizations.slice(-2), ['read-write', 'read-only']);
+      }
+      await library.getByRole('button', { name: 'Back to plugins', exact: true }).click();
     }
-    await google.scrollIntoViewIfNeeded();
-    await google.getByRole('button', { name: 'Allow changes', exact: true }).click();
-    await google.getByRole('button', { name: 'Use read-only access', exact: true }).waitFor();
-    assert.equal(await google.getByText('Read and write', { exact: true }).count(), 2);
-    await page.screenshot({ path: `artifacts/markdown/google-write-${width}.png` });
-    await google.getByRole('button', { name: 'Use read-only access', exact: true }).click();
-    await google.getByRole('button', { name: 'Allow changes', exact: true }).waitFor();
-    assert.deepEqual(googleAuthorizations.slice(-2), ['read-write', 'read-only']);
     assert.ok(await page.locator('.settings-categories').evaluate(element => element.scrollWidth <= element.clientWidth));
     await page.getByRole('tab', { name: 'Memory', exact: true }).click();
     await page.getByRole('button', { name: 'Set master password', exact: true }).click();
@@ -211,7 +217,7 @@ try {
     assert.equal(await security.getByLabel('Confirm master password', { exact: true }).inputValue(), '');
     await page.keyboard.press('Escape');
     await security.waitFor({ state: 'detached' });
-    await page.getByRole('tab', { name: 'Connections', exact: true }).click();
+    await page.getByRole('tab', { name: 'AI providers', exact: true }).click();
   }
   await page.getByRole('tab', { name: 'General', exact: true }).click();
   await page.waitForTimeout(700);

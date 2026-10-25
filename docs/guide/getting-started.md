@@ -8,7 +8,7 @@ Install Ada, connect a model, then ask for something useful.
 
 1. Download the Windows installer from [Releases](https://github.com/zF4ke/ada/releases/latest).
 2. Choose **Client + Server** for this PC. Choose **Client** only when another PC will run your tasks.
-3. Open Ada. In **Settings > Connections**, connect a provider or sign in to the supported subscription route.
+3. Open Ada. In **Settings > AI providers**, connect a provider or sign in to the supported subscription route.
 4. Choose an enabled model.
 
 Setup includes Ada's Node runtime and needs no administrator rights. Updates preserve retained data. The build is unsigned, so Windows may show a publisher warning.

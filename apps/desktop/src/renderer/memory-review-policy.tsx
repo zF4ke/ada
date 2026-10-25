@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { MemoryReviewPolicy, MemoryReviews } from '../../../../packages/protocol/src/memory-reviews.ts';
 import { InlineNotice, TextButton } from './design-system/components.tsx';
-import { Disclosure } from './design-system/disclosure.tsx';
+import { Dialog } from './design-system/dialog.tsx';
 import './memory-review-policy.css';
 
 const fields = [
@@ -14,8 +14,9 @@ const fields = [
 
 export function MemoryReviewPolicySettings({ policy, saved }: { policy: MemoryReviewPolicy; saved(value: MemoryReviews): void }) {
   const [draft, setDraft] = useState(policy), [saving, setSaving] = useState(false), [error, setError] = useState<string>();
-  return <Disclosure className="memory-review-policy" title="Review cadence and limits">
-    <form onSubmit={event => {
+  const [editing, setEditing] = useState(false);
+  return <section className="memory-review-policy"><TextButton icon="settings" onClick={() => setEditing(true)}>Review cadence and limits</TextButton>
+    {editing && <Dialog title="Review cadence and limits" onClose={() => setEditing(false)}><form onSubmit={event => {
       event.preventDefault(); setSaving(true); setError(undefined);
       void window.ada.configureMemoryReviews({ policy: draft }).then(saved).catch(() => setError('Could not save review settings. Your changes are still here.')).finally(() => setSaving(false));
     }}>
@@ -27,6 +28,6 @@ export function MemoryReviewPolicySettings({ policy, saved }: { policy: MemoryRe
       <p className="revision-note">Calls include retries and context preparation. Changing these limits does not switch models. Continue a blocked review explicitly.</p>
       <TextButton type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save review settings'}</TextButton>
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
-    </form>
-  </Disclosure>;
+    </form></Dialog>}
+  </section>;
 }

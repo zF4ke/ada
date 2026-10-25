@@ -1,13 +1,15 @@
 .app-dialog { width: 420px; max-width: calc(100vw - 40px); max-height: calc(100vh - 40px); box-sizing: border-box; padding: 20px; overflow: auto; border: 1px solid var(--border-menu); border-radius: var(--radius-panel); background: var(--surface-panel); color: var(--text-body); box-shadow: var(--shadow-menu); font: inherit; }
 .app-dialog[open] { animation: dialog-enter 180ms var(--ease-enter) both; }
+.app-dialog[open][data-closing=true] { animation: dialog-exit 100ms ease both; pointer-events: none; }
 .app-dialog::backdrop { background: #00000080; animation: dialog-backdrop-enter 140ms ease both; }
 .app-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .app-dialog h2 { margin: 0; color: var(--text-primary); font-size: 16px; font-weight: 600; }
-.app-dialog p { margin: 0; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
+.app-dialog p { margin: 0; color: var(--text-muted); font-size: var(--text-status-size); line-height: 1.6; }
 .app-dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .app-dialog .dialog-primary { background: var(--action-fill); color: var(--text-action); border-color: var(--action-border); }
 .app-dialog .dialog-primary:hover:enabled { background: var(--action-hover); }
 .app-dialog .dialog-primary:disabled { background: var(--control-disabled); color: var(--control-disabled-foreground); }
-@keyframes dialog-enter { from { opacity: 0; transform: translateY(6px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes dialog-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dialog-exit { to { opacity: 0; } }
 @keyframes dialog-backdrop-enter { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .app-dialog[open], .app-dialog::backdrop { animation: none; } }

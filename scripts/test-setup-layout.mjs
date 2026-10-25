@@ -97,7 +97,7 @@ async function verifyPersonalSource() {
     const opened = view.waitForEvent('window');
     await mainPage.locator('#personal-open').click();
     let page = await opened;
-    if (sourceLayout) await page.addStyleTag({ path: resolve('apps/desktop/src/setup/style.css') });
+    if (sourceLayout) await page.addStyleTag({ path: resolve('dist/desktop/setup/style.css') });
     await page.waitForFunction(() => !document.querySelector('#personal-save').disabled);
     assert.equal(await page.locator('input[name="personal-mode"]').count(), 3);
     for (const [width, height] of [[620, 590], [700, 650]]) {
@@ -105,7 +105,7 @@ async function verifyPersonalSource() {
       for (const mode of ['local', 'manual', 'github-cli']) {
         await page.locator(`input[name="personal-mode"][value="${mode}"]`).check();
         const type = await page.locator('#personal-modes strong').first().evaluate(element => { const style = getComputedStyle(element); return { family: style.fontFamily, size: style.fontSize, weight: style.fontWeight }; });
-        assert.match(type.family, /Segoe UI/); assert.equal(type.size, '13px'); assert.equal(type.weight, '600');
+        assert.match(type.family, /Segoe UI/); assert.equal(type.size, '14px'); assert.equal(type.weight, '600');
         await page.locator('#personal-save').scrollIntoViewIfNeeded();
         const rect = await page.locator('#personal-save').boundingBox(); assert.ok(rect && rect.y >= 0 && rect.y + rect.height <= height);
         const title = await page.locator('#source-manager>h2').boundingBox();
@@ -146,7 +146,8 @@ try {
       const packagedSetup = await page.evaluate(() => decodeURIComponent(new URL(location.href).pathname).replace(/^\/(\w:)/, '$1'));
       const files = join(fixture, 'setup');
       await mkdir(files);
-      for (const name of ['index.html', 'style.css']) await copyFile(resolve('apps/desktop/src/setup', name), join(files, name));
+      await copyFile(resolve('apps/desktop/src/setup/index.html'), join(files, 'index.html'));
+      await copyFile(resolve('dist/desktop/setup/style.css'), join(files, 'style.css'));
       for (const name of ['renderer.js', 'ada.svg']) await copyFile(join(dirname(packagedSetup), name), join(files, name));
       await desktop.evaluate(async ({ BrowserWindow }, file) => { await BrowserWindow.getAllWindows()[0].loadFile(file, { query: { version: '0.6.1' } }); }, join(files, 'index.html'));
       await page.locator('#action').waitFor();

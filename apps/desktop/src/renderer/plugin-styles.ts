@@ -8,7 +8,8 @@ export function mountPluginStyles(digest: string, styles: string[]) {
   if (!entry) {
     const links: HTMLLinkElement[] = [], urls: string[] = [];
     const loading = styles.map(text => new Promise<void>((accept, reject) => {
-      const link = document.createElement('link'), url = URL.createObjectURL(new Blob([text], { type: 'text/css' }));
+      // Retained plugins may bundle an older copy of shared controls. Host rules keep priority.
+      const link = document.createElement('link'), url = URL.createObjectURL(new Blob([`@layer ada-plugin {\n${text}\n}`], { type: 'text/css' }));
       link.rel = 'stylesheet'; link.href = url; link.dataset.pluginStyle = digest;
       link.onload = () => accept(); link.onerror = () => reject(new Error('The plugin styles could not load.'));
       links.push(link); urls.push(url); document.head.append(link);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CheckpointEntry } from '../../../../packages/protocol/src/recovery.ts';
-import { Icon, IconButton, InlineNotice } from './design-system/components.tsx';
+import { EmptyState, Icon, IconButton, InlineNotice, Spinner } from './design-system/components.tsx';
 import { AnimatePresence } from 'motion/react';
 import { Panel } from './design-system/panel.tsx';
 import './recovery.css';
@@ -47,7 +47,7 @@ export function Recovery() {
   return <div className="recovery-content">
     <RuntimeRecovery />
     <RuntimeRecovery engine />
-    <div className="recovery-heading"><h2>Checkpoints</h2><button className="recovery-create" disabled={busy} onClick={() => void create()}>
+    <div className="recovery-heading"><h2><Icon name="checkpoint" />Checkpoints</h2><button className="recovery-create" disabled={busy} onClick={() => void create()}>
       <Icon name={busy ? 'refresh' : 'checkpoint'} className={busy ? 'recovery-working' : ''} />{busy ? 'Working…' : 'Create checkpoint'}
     </button></div>
     <p className="recovery-description">Keeps the latest three, plus anything you pin.</p>
@@ -55,8 +55,8 @@ export function Recovery() {
       if (pendingId.current) void create(); else { setError(undefined); void refresh().catch(() => setError('Could not load checkpoints.')); }
     }}>Retry</button></InlineNotice>}
     {notice && <p className="recovery-notice" role="status"><Icon name="check" />{notice}</p>}
-    {!entries && !error && <p className="recovery-empty" role="status">Checking local copies…</p>}
-    {entries?.length === 0 && <p className="recovery-empty">No checkpoints yet.</p>}
+    {!entries && !error && <p className="recovery-empty" role="status"><Spinner />Checking local copies…</p>}
+    {entries?.length === 0 && <EmptyState icon="checkpoint" title="Keep a recovery copy">Create a checkpoint before a large change. Ada verifies it and keeps your pinned copies.</EmptyState>}
     {Boolean(entries?.length) && <ul className="recovery-list" aria-label="Saved checkpoints">{entries!.map(entry => <li key={entry.id}><div className="recovery-row">
       <Icon name="checkpoint" className={entry.error ? 'recovery-invalid' : 'recovery-verified'} />
       <div className="recovery-record"><span>{entry.checkpoint ? new Date(entry.checkpoint.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Unavailable checkpoint'}</span>

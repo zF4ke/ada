@@ -4,7 +4,7 @@ Use a portable MCP server when Ada needs another service's tools. Use **Apps > O
 
 ## Check Google Calendar access
 
-Open **Settings > Connections > Google Calendar and Tasks**. Configure your Desktop app OAuth client in Ada. **Edit Google configuration** includes **Enable Calendar API** and **Enable Tasks API** buttons. Each opens Google Cloud for that client's project when its project number is available. Choose Enable there, return to Ada and sign in. **Check access** tests both services with read-only requests.
+Open **Settings > Plugins > Google Calendar and Tasks > Settings**. Configure your Desktop app OAuth client in Ada. **Edit Google configuration** includes **Enable Calendar API** and **Enable Tasks API** buttons. Each opens Google Cloud for that client's project when its project number is available. Choose Enable there, return to Ada and sign in. **Check access** tests both services with read-only requests.
 
 **Signed in, access not checked** means Ada has a saved authorization. Calendar events and Google Tasks have separate access results. A disabled API needs enabling in Google Cloud; reconnecting alone cannot enable it. After enabling it, allow Google to apply the change and choose **Check access** again. Missing read-only permissions require reconnection. Rate-limit errors need time before retrying.
 

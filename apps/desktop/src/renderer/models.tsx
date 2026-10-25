@@ -23,11 +23,12 @@ import { LocalModelSettings } from './local-model-settings.tsx';
 import { onModelSettingsChanged, onOpenModelSettings, onOpenPluginSettings } from './model-settings-events.ts';
 import { ModelTestResult } from './model-test-result.tsx';
 import { ModelReasoning } from './model-reasoning.tsx';
+import { RecentThreadSettings } from './recent-thread-settings.tsx';
 
 export function ModelPicker({ connected, onOpenChange, trailing, closeRevision = 0, shortcut, autoHide = true, openExpanded = false, settingsSelected = false, onSettingsRequested, onSettingsClose }: { settingsSelected?: boolean; onSettingsRequested?(): void; onSettingsClose?(): void; closeRevision?: number; connected: boolean; onOpenChange(open: boolean): void; trailing?: ReactNode; shortcut?: string; autoHide?: boolean; openExpanded?: boolean }) {
   const [view, setView] = useState<ModelPanelView>('models');
   const [localSetup, setLocalSetup] = useState(false);
-  const [category, setCategory] = useState<SettingsCategory>('connectors');
+  const [category, setCategory] = useState<SettingsCategory>('general');
   const [state, setState] = useState<ModelState>();
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false), [presented, setPresented] = useState(false);
@@ -42,7 +43,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
   const modelReadRevision = useRef(0);
   const reduced = useReducedMotion();
   const tabTransition = { duration: reduced ? 0 : .18, ease: 'easeOut' as const };
-  const tabAnimation = (tab: ModelPanelView) => ({ opacity: view === tab ? 1 : 0, y: reduced || view === tab ? 0 : 6 });
+  const tabAnimation = (tab: ModelPanelView) => ({ opacity: view === tab ? 1 : 0 });
   const openRef = useRef(false);
   const selected = state?.configuration.selected ?? modelChoices[0].id;
   const isLocal = isLocalModel(selected);
@@ -88,7 +89,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
     if (!open) return;
     // Nested menus consume their own Escape. This also covers the brief body-focus
     // interval while a closing menu restores its trigger.
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); close(); } };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !document.querySelector('dialog:modal')) { event.preventDefault(); close(); } };
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
   }, [open]);
@@ -130,7 +131,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       {state ? <><ModelBrandIcon model={selected} compact /><span className="model-trigger-label" title={selectedName}>{selectedName}</span><Icon name="chevron" /></> : connected ? <><span className="loading-dot" aria-hidden="true" /><span role="status">Loading models…</span></> : null}
     </button>{trailing && <span className="model-bar-actions" onClick={() => toggle(false)}>{trailing}</span>}</div>
     {mounted && <Panel key="models" visible={open} onHidden={() => { if (!openRef.current) { setPresented(false); onOpenChange(false); } }} className={presented ? 'model-panel' : 'model-panel-retained'} ref={panel} role="dialog" aria-label={onSettingsRequested ? settingsSelected ? 'Settings' : 'Models' : 'Models and Settings'}>
-      {onSettingsRequested ? <div className="model-panel-navigation"><h2 id="model-panel-title" className="panel-title">{settingsSelected ? 'Settings' : 'Models'}</h2><button className="text-button model-refresh" aria-label="Refresh model information" disabled={busy} onClick={() => void action(async () => setState(await window.ada.models(true)))}><Icon name="refresh" /></button></div> : <ModelPanelTabs view={view} change={changeView} busy={busy} refresh={() => void action(async () => setState(await window.ada.models(true)))} />}
+      {onSettingsRequested ? <div className="model-panel-navigation"><h2 id="model-panel-title" className="panel-title">{settingsSelected ? 'Settings' : 'Models'}</h2><button hidden={settingsSelected} className="text-button model-refresh" aria-label="Refresh model information" disabled={busy} onClick={() => void action(async () => setState(await window.ada.models(true)))}><Icon name="refresh" /></button></div> : <ModelPanelTabs view={view} change={changeView} busy={busy} refresh={() => void action(async () => setState(await window.ada.models(true)))} />}
       <div className="model-panel-scroll" ref={scroll}><div className="model-panel-content">
       <motion.div initial={false} animate={tabAnimation('models')} transition={tabTransition} role={onSettingsRequested ? 'region' : 'tabpanel'} id="model-panel-models" aria-labelledby={onSettingsRequested ? 'model-panel-title' : 'model-tab-models'} hidden={view !== 'models'}>
       <ModelList state={state} busy={busy} select={id => void select(id)} />
@@ -141,9 +142,11 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       <ModelTestResult attempt={attempt?.model === localChoice.id ? undefined : attempt} />
       </motion.div>
       <motion.div initial={false} animate={tabAnimation('settings')} transition={tabTransition} role={onSettingsRequested ? 'region' : 'tabpanel'} id="model-panel-settings" aria-labelledby={onSettingsRequested ? 'model-panel-title' : 'model-tab-settings'} hidden={view !== 'settings'}>
+      <div className="settings-layout">
       <SettingsCategories category={category} change={setCategory} />
+      <div className="settings-content">
       <div role="tabpanel" id="settings-connectors" aria-labelledby="settings-tab-connectors" hidden={category !== 'connectors'}>
-      {state && <ModelConnections state={state} busy={busy} setState={setState} action={action} visible={open && view === 'settings' && category === 'connectors'} openPlugins={() => setCategory('plugins')} />}
+      {state && <ModelConnections state={state} busy={busy} setState={setState} action={action} />}
       </div>
       <div role="tabpanel" id="settings-plugins" aria-labelledby="settings-tab-plugins" hidden={category !== 'plugins'}><PluginLibrary visible={open && view === 'settings' && category === 'plugins'} /></div>
       <div role="tabpanel" id="settings-models" aria-labelledby="settings-tab-models" hidden={category !== 'models'}>
@@ -156,6 +159,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       {state && <EmbeddingSettings visible={open && view === 'settings' && category === 'memory'} configuration={state.configuration} metadata={state.embeddingMetadata} busy={busy}
         onChange={embedding => void action(async () => setState(await window.ada.configureModels({ ...state.configuration, embedding })))} />}
       <DataSecuritySettings />
+      <RecentThreadSettings />
       </div>
       <div role="tabpanel" id="settings-general" aria-labelledby="settings-tab-general" hidden={category !== 'general'}>
       <h3>General</h3>
@@ -165,6 +169,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       <PersonalSourceSettings model={selected} />
       </div>
       <div role="tabpanel" id="settings-sound" aria-labelledby="settings-tab-sound" hidden={category !== 'sound'}><SoundSettings /></div>
+      </div></div>
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
       </motion.div>
     </div></div></Panel>}

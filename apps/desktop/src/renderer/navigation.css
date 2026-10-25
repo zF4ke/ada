@@ -2,15 +2,13 @@
 .navigation-rail { position: relative; isolation: isolate; height: 100dvh; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 6px; background: var(--surface-reflection), var(--surface-glass); }
 .navigation-rail button { flex: none; position: relative; display: grid; place-items: center; width: 42px; height: 44px; padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-muted); transition: color 140ms ease, background 140ms ease; }
 .navigation-rail button:hover { background: var(--surface-row-hover); color: var(--text-primary); }
-.navigation-rail button[aria-current]:hover { background: var(--selection-fill); color: var(--text-success); }
-.navigation-rail button[aria-current] { color: var(--text-success); }
+.navigation-rail button[aria-current]:hover { background: var(--selection-fill); color: var(--text-accent); }
+.navigation-rail button[aria-current] { color: var(--text-accent); }
 .navigation-rail button:focus-visible { outline-offset: -2px; }
 .navigation-rail .ui-icon { width: 20px; height: 20px; }
-.rail-task-count { position: absolute; right: 1px; bottom: 2px; display: grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; background: var(--text-success); color: var(--surface-opaque); font-size: 10px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--surface-opaque); }
+.rail-task-count { position: absolute; right: 1px; bottom: 2px; display: grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; background: var(--action-fill); color: var(--text-action); font-size: 10px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--surface-opaque); }
 .rail-selection { position: absolute; top: 8px; width: 42px; height: 44px; z-index: -1; pointer-events: none; border-radius: var(--radius-control); background: var(--selection-fill); box-shadow: inset 0 0 0 1px var(--selection-border); }
 .destination-panel { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border-divider); scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
-.tasks-view-content { padding-bottom: var(--space-6); }
-.tasks-view-empty { margin: 0; padding: 24px; color: var(--text-muted); font-size: 13px; }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) { .navigation-rail { background: var(--surface-opaque); } }
 @media (forced-colors: active) {
   .navigation-rail button[aria-current] { outline: 2px solid Highlight; outline-offset: -4px; }

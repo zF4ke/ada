@@ -11,10 +11,14 @@ import { Markdown } from './markdown.tsx';
 import { TaskToolRow } from './task-tool-row.tsx';
 import { representedThreadCalls, pendingThreadCalls } from './task-tool-presentation.ts';
 import { useWindowExpansion } from './window-expansion.tsx';
+import { ViewTabs } from './design-system/view-tabs.tsx';
+import { TaskContext } from './task-context.tsx';
+import { TaskProgress } from './task-progress.tsx';
 
 const taskThreadReaderPolicy = { followDistance: 48 } as const;
 
-export function TaskThread({ task, onClose }: { task: Pick<Task, 'id' | 'goal' | 'waitReason' | 'continuation'>; onClose(): void }) {
+export function TaskThread({ task, onClose }: { task: Pick<Task, 'id' | 'goal' | 'waitReason' | 'continuation'> & Partial<Pick<Task, 'revision' | 'status'>>; onClose(): void }) {
+  const [view, setView] = useState<'activity' | 'summary' | 'evidence'>('activity');
   const [resizeError, setResizeError] = useState<string>();
   const { expanded, change } = useWindowExpansion();
   const originallyExpanded = useRef(expanded);
@@ -29,6 +33,7 @@ export function TaskThread({ task, onClose }: { task: Pick<Task, 'id' | 'goal' |
     return () => { if (!originallyExpanded.current) void change(false).catch(() => undefined); };
   }, [task.id]);
   useLayoutEffect(() => {
+    if (view !== 'activity') return;
     const element = reader.current;
     if (!element) return;
     if (anchor.current) {
@@ -37,7 +42,7 @@ export function TaskThread({ task, onClose }: { task: Pick<Task, 'id' | 'goal' |
       anchor.current = undefined;
     }
     else if (follow.current) element.scrollTop = element.scrollHeight;
-  }, [items]);
+  }, [items, view]);
   async function resize() {
     try { await change(!expanded); }
     catch { setResizeError('Could not resize the task reader.'); }
@@ -47,10 +52,10 @@ export function TaskThread({ task, onClose }: { task: Pick<Task, 'id' | 'goal' |
   return <Dialog title="Task thread" onClose={onClose}>
     <section className="task-thread" data-expanded={expanded}>
       <div className="task-thread-toolbar"><TextButton className="window-expand-toggle" icon="expand" aria-pressed={expanded} aria-label={expanded ? 'Compact window' : 'Expand window'} title={expanded ? 'Compact window' : 'Expand window'} onClick={() => void resize()}>{expanded ? 'Compact window' : 'Expand window'}</TextButton>
-        <TextButton className="latest-down" icon="arrow" onClick={() => { follow.current = true; reader.current?.scrollTo({ top: reader.current.scrollHeight }); }}>Latest</TextButton></div>
+        <TextButton className="latest-down" icon="arrow" disabled={view !== 'activity'} onClick={() => { follow.current = true; reader.current?.scrollTo({ top: reader.current.scrollHeight }); }}>Latest</TextButton></div>
+      <ViewTabs<typeof view> label="Task details" value={view} options={[{ id: 'activity', label: 'Activity', icon: 'conversation' }, { id: 'summary', label: 'Summary', icon: 'document' }, ...(task.revision !== undefined ? [{ id: 'evidence' as const, label: 'Evidence', icon: 'connections' as const }] : [])]} onChange={setView} />
       {(error || resizeError) && <InlineNotice tone="danger">{error ?? resizeError}{error && <TextButton disabled={loading} onClick={() => void retry()}>Retry</TextButton>}</InlineNotice>}
-      <div className="task-thread-reader" ref={reader} onScroll={event => { const el = event.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < taskThreadReaderPolicy.followDistance; }} tabIndex={0} aria-label="Task activity">
-        <p className="task-thread-goal">{task.goal}</p>
+      <div className="task-thread-reader" ref={reader} hidden={view !== 'activity'} onScroll={event => { const el = event.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < taskThreadReaderPolicy.followDistance; }} tabIndex={0} aria-label="Task activity">
         <ScrollLoader cursor={older} busy={loading} error={error} load={() => earlier()} label="Loading earlier activity..." />
         {loading && !items.length && <p role="status">Loading activity...</p>}
         {!loading && !items.length && <p>No recorded activity yet.</p>}
@@ -70,6 +75,8 @@ export function TaskThread({ task, onClose }: { task: Pick<Task, 'id' | 'goal' |
         {task.waitReason && <p className="task-thread-wait">{task.waitReason}</p>}
         {result?.result?.summary && <div className="task-thread-summary"><Markdown text={result.result.summary} files={result.result.files?.map(file => ({ taskId: task.id, path: file.path }))} /></div>}
       </div>
+      {view === 'summary' && <div className="task-thread-reader" tabIndex={0} aria-label="Task summary"><h3>Requested work</h3><p className="task-thread-goal">{task.goal}</p><TaskProgress taskId={task.id} active={task.status === 'running' || task.status === 'recovering'} />{task.waitReason && <p className="task-thread-wait">{task.waitReason}</p>}{result?.result?.summary && <Markdown text={result.result.summary} files={result.result.files?.map(file => ({ taskId: task.id, path: file.path }))} />}{result?.result?.files?.length ? <ul className="task-files">{result.result.files.map(file => <li key={file.path}><TextButton icon="document" onClick={() => void window.ada.openArtifact(task.id, file.path).catch(() => setResizeError('This delivered file is unavailable or has changed.'))}>{file.path}</TextButton></li>)}</ul> : null}</div>}
+      {view === 'evidence' && task.revision !== undefined && <div className="task-thread-reader" tabIndex={0} aria-label="Selected evidence"><TaskContext taskId={task.id} revision={task.revision} /></div>}
     </section>
   </Dialog>;
 }

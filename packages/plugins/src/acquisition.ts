@@ -107,7 +107,8 @@ export class PluginPackages {
     if (raw.format !== 1 || typeof raw.id !== 'string' || !Array.isArray(raw.packages) || raw.packages.length > 4096) throw new Error('Invalid plugin catalog.');
     const seen = new Set<string>();
     for (const item of raw.packages) {
-      if (!plainObject(item)) throw new Error('Invalid catalog entry.'); keys(item, ['id', 'version', 'name', 'description', 'url', 'sha256', 'bytes']);
+      if (!plainObject(item)) throw new Error('Invalid catalog entry.'); keys(item, ['id', 'version', 'name', 'description', 'author', 'url', 'sha256', 'bytes']);
+      if (item.author !== undefined && (typeof item.author !== 'string' || !item.author.trim() || item.author.length > 200 || /[\u0000-\u001f\u007f]/.test(item.author))) throw new Error('Invalid catalog author.');
       if (!pluginId(item.id) || !validVersion(item.version) || typeof item.name !== 'string' || typeof item.description !== 'string' || typeof item.url !== 'string' || !validDigest(item.sha256) || !Number.isSafeInteger(item.bytes) || Number(item.bytes) < 1 || Number(item.bytes) > pluginLimits.archiveBytes || seen.has(item.id + '@' + item.version)) throw new Error('Invalid catalog entry.');
       seen.add(item.id + '@' + item.version); const artifact = new URL(item.url); if (artifact.protocol !== 'https:' || artifact.username || artifact.password) throw new Error('Catalog artifact URL is invalid.');
     }

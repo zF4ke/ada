@@ -1,11 +1,12 @@
 @import './design-system/tokens.css';
 
-:root { font-family: var(--font-ui); font-size: var(--text-body-size); color: var(--text-primary); background: transparent; font-synthesis: none; }
+:root { font-family: var(--font-ui); font-size: var(--text-body-size); font-weight: var(--font-weight-body); color: var(--text-primary); background: transparent; font-synthesis: none; }
 * { box-sizing: border-box; }
+:where([hidden]) { display: none !important; }
 html, body, #root { height: 100%; overflow: clip; }
 body { margin: 0; }
 button, input, select, textarea { font: inherit; }
-button { cursor: pointer; }
+button { cursor: pointer; font-weight: var(--font-weight-control); }
 button:disabled { cursor: default; }
 select:enabled, input[type=range]:enabled, input[type=radio]:enabled { cursor: pointer; }
 button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

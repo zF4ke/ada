@@ -3,10 +3,10 @@
   "id": "ada.discord",
   "name": "Discord",
   "description": "Read Discord and retain selected messages or prepare saved exports.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "UNLICENSED",
   "engines": {
-    "ada": ">=0.15.11",
+    "ada": ">=0.16.2 <0.17.0",
     "pluginApi": "^1.0.0"
   },
   "hosts": [
@@ -343,5 +343,6 @@
         }
       }
     ]
-  }
+  },
+  "author": "zF4ke"
 }

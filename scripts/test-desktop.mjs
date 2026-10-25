@@ -313,7 +313,7 @@ public static class AdaTestKeyboard {
     await until(() => row.locator('.brand-icon img').evaluate(image => image.complete && image.naturalWidth > 0));
   }
   await rail.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await page.getByRole('tab', { name: 'AI providers', exact: true }).click();
   const connectionLogo = page.getByRole('region', { name: 'OpenRouter connection', exact: true }).locator('.brand-icon img');
   assert.equal(await connectionLogo.count(), 1, 'The connection has its provider logo');
   await until(() => connectionLogo.evaluate(image => image.complete && image.naturalWidth > 0));
@@ -333,8 +333,7 @@ public static class AdaTestKeyboard {
   assert.equal(await rail.getByRole('button', { name: 'Tasks', exact: true }).getAttribute('aria-description'), '1 open');
   await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
   const taskRow = page.getByRole('list', { name: 'Tasks', exact: true }).locator('.task-row');
-  await taskRow.locator('.disclosure-trigger').click();
-  await taskRow.getByRole('button', { name: 'Discuss this task', exact: true }).click();
+  await taskRow.getByRole('button', { name: 'Discuss', exact: true }).click();
   await until(() => page.evaluate(async () => Boolean((await window.ada.state()).local.draftTargetId)));
   assert.equal(await page.locator('.task-target').innerText(), command.goal);
   await page.reload();
@@ -343,7 +342,6 @@ public static class AdaTestKeyboard {
   await page.getByRole('button', { name: 'Clear task target', exact: true }).click();
   await until(() => page.evaluate(async () => !(await window.ada.state()).local.draftTargetId));
   await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
-  await taskRow.locator('.disclosure-trigger').click();
   await page.screenshot({ path: join(screenshotDirectory, 'task-waiting.png') });
   await taskRow.getByRole('button', { name: 'Stop task', exact: true }).click();
   await until(() => page.evaluate(async () => (await window.ada.state()).snapshot.tasks?.[0]?.status === 'stopped'));

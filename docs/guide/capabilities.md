@@ -64,6 +64,6 @@ For a calculator or comparison directly in chat, ask for an [interactive reply](
 
 ## Images and voice
 
-Configure a separate API account under **Settings > Connections > Images and voice**. Ada can generate or edit images, transcribe an audio file and create speech as a file. Explicit model IDs, provider access and possible charges belong to that account. A chat subscription does not supply media API entitlement. See [Images and voice](media.md).
+Configure a separate API account under **Settings > AI providers > Images and voice**. Ada can generate or edit images, transcribe an audio file and create speech as a file. Explicit model IDs, provider access and possible charges belong to that account. A chat subscription does not supply media API entitlement. See [Images and voice](media.md).
 
 Skills can guide these workflows, but do not grant account access or connect unavailable proprietary services such as a live Excel integration.

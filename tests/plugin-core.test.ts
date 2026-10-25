@@ -15,6 +15,13 @@ async function home(t: test.TestContext) { const path = await mkdtemp(join(tmpdi
 async function publish(store: PluginPackages, value = manifest()) { return store.publish(value, new Map([['index.mjs', Buffer.from('export default { handlers: {} };')]]), { kind: 'bundled', release }, new AbortController().signal); }
 const select = (reference: PluginRef, enabled = true): PluginSelection => ({ package: reference, enabled, grants: ['network.read'], grantRevision: 1 });
 
+test('authorship is optional readable attribution and preserves legacy package identity', () => {
+  const original = manifest();
+  assert.equal(canonical(validateManifest(original)), canonical(original));
+  assert.equal(validateManifest({ ...original, author: 'Ada contributors' }).author, 'Ada contributors');
+  for (const author of ['', '   ', 'x'.repeat(201), 'Owner\nVerified', '\u0000Owner', 7, {}]) assert.throws(() => validateManifest({ ...original, author }), /author/);
+});
+
 test('exact pending cancellation cannot cancel a replacement at the same active generation', async t => {
   const selections = new PluginSelections(await home(t), release), first = await selections.prepare(0, [], 'build');
   await selections.cancel(0, first.pending!.id);

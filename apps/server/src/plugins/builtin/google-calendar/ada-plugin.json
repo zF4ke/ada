@@ -3,10 +3,10 @@
   "id": "ada.google-calendar",
   "name": "Google Calendar and Tasks",
   "description": "Read and change Google calendars and task lists with separately granted account access.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "UNLICENSED",
   "engines": {
-    "ada": ">=0.15.11",
+    "ada": ">=0.16.2 <0.17.0",
     "pluginApi": "^1.0.0"
   },
   "hosts": [
@@ -613,5 +613,6 @@
         }
       }
     ]
-  }
+  },
+  "author": "zF4ke"
 }

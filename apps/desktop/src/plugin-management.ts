@@ -59,8 +59,8 @@ export async function registerPluginManagement(options: DesktopPluginOptions) {
   else manager.setRecovery('The desktop plugin selection belongs to another release. Its executable plugins are paused. Prepare a compatible update or restore the matching release.');
   const themes = new ThemeService(directory, async () => {
     const library = await manager.library();
-    return library.installed.filter(item => library.state.active.packages.some(selection => selection.enabled && samePlugin(selection.package, item.reference)) &&
-      (!library.state.pending || library.state.pending.desired.some(selection => selection.enabled && samePlugin(selection.package, item.reference))));
+    // A palette is validated data. Selecting colors must not activate package code or grants.
+    return library.installed.filter(item => item.integrity !== 'invalid');
   });
   await themes.initialize();
   const updateTheme = () => {
@@ -149,13 +149,7 @@ export async function registerPluginManagement(options: DesktopPluginOptions) {
     guard(event);
     if (selection) {
       const state = await manager.library(), item = state.installed.find(item => samePlugin(item.reference, selection.package));
-      if (!item?.manifest.contributes.themes?.some(theme => theme.id === selection.themeId)) throw new Error('Choose an installed theme on this PC.');
-      if (!state.state.active.packages.some(entry => entry.enabled && samePlugin(entry.package, item.reference))) {
-        const contribution = item.manifest.contributes;
-        if (item.manifest.entries?.server || item.manifest.entries?.desktop || contribution.tools?.length || contribution.actions?.length || contribution.views?.length || contribution.patches?.length || contribution.guidance?.length || contribution.skills?.length || contribution.hooks?.length) throw new Error('Enable and review this executable plugin before applying its theme.');
-        const previous = state.state.active.packages.find(entry => entry.package.id === item.reference.id);
-        await manager.manage({ kind: 'select', expectedGeneration: state.state.active.generation, packages: [...state.state.active.packages.filter(entry => entry.package.id !== item.reference.id), { package: item.reference, enabled: true, grants: [], grantRevision: previous?.grantRevision ?? 1 }] }, owner());
-      }
+      if (!item || item.integrity === 'invalid' || !item.manifest.contributes.themes?.some(theme => theme.id === selection.themeId)) throw new Error('Choose an available installed theme on this PC.');
     }
     return themes.select(selection);
   });

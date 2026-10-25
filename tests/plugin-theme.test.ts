@@ -31,16 +31,16 @@ test('palette data rejects code, remote artwork and changes outside the declared
   assert.throws(() => validateTheme({ ...theme, assets: ['remote.svg'] }), /artwork/);
 });
 
-test('a local theme persists without a server and disable/re-enable preserves the choice', async () => fixture(async directory => {
-  const item = await packageFixture('orchid'); let enabled = true;
-  const installed = async () => enabled ? [item] : [];
+test('a local theme persists without a server and package removal and restoration preserve the choice', async () => fixture(async directory => {
+  const item = await packageFixture('orchid'); let available = true;
+  const installed = async () => available ? [item] : [];
   const service = new ThemeService(directory, installed), selection = { package: item.reference, themeId: 'orchid' };
   assert.equal((await service.select(selection)).theme?.name, 'Orchid');
   const reopened = new ThemeService(directory, installed); await reopened.initialize();
   assert.deepEqual(reopened.current().selection, selection);
-  enabled = false; await reopened.refresh();
+  available = false; await reopened.refresh();
   assert.equal(reopened.current().theme, null); assert.deepEqual(reopened.current().selection, selection); assert.ok(reopened.current().error);
-  enabled = true; await reopened.refresh();
+  available = true; await reopened.refresh();
   assert.equal(reopened.current().theme?.name, 'Orchid'); assert.equal(reopened.current().error, undefined);
   await assert.rejects(reopened.select({ ...selection, package: { ...item.reference, digest: 'a'.repeat(64) } }), /unavailable/);
   assert.deepEqual(reopened.current().selection, selection);

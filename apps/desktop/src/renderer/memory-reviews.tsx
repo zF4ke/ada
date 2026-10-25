@@ -2,28 +2,27 @@ import { useEffect, useRef, useState } from 'react';
 import type { MemoryReviews as Reviews } from '../../../../packages/protocol/src/memory-reviews.ts';
 import { ScrollLoader } from './scroll-loader.tsx';
 import { Icon, IconButton, InlineNotice, TextButton } from './design-system/components.tsx';
-import { Disclosure } from './design-system/disclosure.tsx';
-import { TaskProgress } from './task-progress.tsx';
+import { TaskThread } from './task-thread.tsx';
 import { MemoryReviewPolicySettings } from './memory-review-policy.tsx';
 import { Markdown } from './markdown.tsx';
 
 function ReviewRow({ job, refresh }: { job: Reviews['jobs'][number]; refresh(): void }) {
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<string>(), [opened, setOpened] = useState(false);
   const task = job.task;
   if (!task || task.goal === 'Deleted context') return null;
   const active = !['completed', 'failed', 'stopped'].includes(task.status);
   const result = (task.continuation as { result?: { summary?: string } } | null)?.result;
   return <li className="memory-review-row">
     {result?.summary && <div className="memory-review-summary"><Markdown text={result.summary} /></div>}
-    <Disclosure title={<><Icon name="connections" /><span>{job.seeds.length} {job.seeds.length === 1 ? 'record' : 'records'}</span><small>{task.intent === 'pause' ? 'Paused' : task.status === 'completed' ? 'Reviewed' : task.status === 'running' ? 'Reviewing' : task.status === 'waiting' ? 'Needs attention' : task.status === 'failed' ? 'Call limit or failure' : task.status === 'stopped' ? 'Stopped' : 'Queued'}</small></>}>
+    <div className="memory-review-actions"><TextButton icon="connections" onClick={() => setOpened(true)}>{job.seeds.length} {job.seeds.length === 1 ? 'record' : 'records'}</TextButton><span>{task.intent === 'pause' ? 'Paused' : task.status === 'completed' ? 'Reviewed' : task.status === 'running' ? 'Reviewing' : task.status === 'waiting' ? 'Needs attention' : task.status === 'failed' ? 'Call limit or failure' : task.status === 'stopped' ? 'Stopped' : 'Queued'}</span>
+      {active && <IconButton icon="stop" label="Stop this memory review" onClick={() => { void window.ada.controlTask(task.id, task.revision, 'stop').then(refresh).catch(() => setError('Could not stop this review.')); }} />}
+      {(task.intent === 'pause' || task.status === 'failed' || task.status === 'waiting') && <TextButton icon="play" onClick={() => { void window.ada.controlTask(task.id, task.revision, 'resume').then(refresh).catch(() => setError('Could not resume this review.')); }}>Continue review</TextButton>}
+    </div>
       <p className="revision-note">{[...new Set(job.seeds.map(seed => ({ 'new-source': 'New memories', import: 'Imported material', feedback: 'Later feedback', outcome: 'Recorded outcome', 'changed-source': 'Changed source', revisit: 'Retained evidence' })[seed.reason]))].join(', ')}</p>
       {task.waitReason && task.waitReason !== result?.summary && <InlineNotice tone="warning">{task.waitReason}</InlineNotice>}
       {job.budget && <p className="revision-note">{job.budget.used} of {job.budget.limit} model calls used.</p>}
-      <TaskProgress taskId={task.id} active={task.status === 'running'} />
-      {active && <IconButton icon="stop" label="Stop this memory review" onClick={() => { void window.ada.controlTask(task.id, task.revision, 'stop').then(refresh).catch(() => setError('Could not stop this review.')); }} />}
-      {(task.intent === 'pause' || task.status === 'failed' || task.status === 'waiting') && <TextButton icon="play" onClick={() => { void window.ada.controlTask(task.id, task.revision, 'resume').then(refresh).catch(() => setError('Could not resume this review.')); }}>Continue review</TextButton>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
-    </Disclosure>
+    {opened && <TaskThread task={task} onClose={() => setOpened(false)} />}
   </li>;
 }
 export function MemoryReviews({ ready = true, connectionEpoch = 0 }: { ready?: boolean; connectionEpoch?: number }) {

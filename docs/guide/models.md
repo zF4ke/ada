@@ -4,7 +4,7 @@ Choose a route you can use, then choose the model. Ada's task tools remain its o
 
 ## Connect once
 
-Open **Settings** in the sidebar, then **Connections** to see provider credentials together. You do not need to select each model to find its required key. Environment-based setup is available separately.
+Open **Settings** in the sidebar, then **AI providers** to see provider credentials together. You do not need to select each model to find its required key. Environment-based setup is available separately.
 
 The model picker shows enabled routes, available price evidence and reasoning choices. A free route can be unavailable at its provider. An unavailable route does not authorize a silent paid fallback.
 
@@ -16,7 +16,7 @@ The model picker shows enabled routes, available price evidence and reasoning ch
 
 Sign-in and machine-protected keys stay on their PC. Pairing two servers does not transfer account access.
 
-Image and voice creation use a separate API account under **Connections > Images and voice**, with explicit model IDs and possible provider charges. A Codex chat subscription does not establish that API entitlement. See [Images and voice](media.md).
+Image and voice creation use a separate API account under **AI providers > Images and voice**, with explicit model IDs and possible provider charges. A Codex chat subscription does not establish that API entitlement. See [Images and voice](media.md).
 
 ## Reasoning and context
 
@@ -50,6 +50,6 @@ Ada should retain the specific failure, retry only when appropriate, and explain
 
 ## Settings layout
 
-Connections, Local models, Memory, General and Sound share the same headings and controls. Boolean options use toggles. Memory search shows its provider and dimensions directly. Short tabs fit their content; longer tabs scroll.
+General, Memory, Local models, AI providers, Plugins and Sound share the same headings and controls. Settings opens on General. Category navigation sits beside the content in wider windows and becomes a grid in narrow windows. Boolean options use toggles. Memory search shows its provider and dimensions directly. Short tabs fit their content; longer tabs scroll.
 
 Provider keys have one accessible field with an API key placeholder. A green tick beside **Connected** marks a configured connection. It does not establish that every model route is available.

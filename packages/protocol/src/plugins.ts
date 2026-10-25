@@ -18,7 +18,7 @@ export type PluginTheme = { id: string; name: string; appearance: 'dark' | 'ligh
 export type PluginView = { id: string; title: string; path: string; actions: string[]; kind: 'sandbox' | 'compiled'; slot?: 'settings' | 'navigation'; brand?: { label: string; icon: string; color?: string } };
 export type PluginPatch = { id: string; path: string; kind?: 'diff' | 'overlay'; inputs: { path: string; sha256: string | null }[]; outputs?: { path: string; sha256: string | null }[]; after?: string[]; integrates?: string[] };
 export type PluginManifest = {
-  format: 1; id: string; name: string; description: string; version: string; license: string; enabledByDefault?: boolean;
+  format: 1; id: string; name: string; description: string; version: string; license: string; author?: string; enabledByDefault?: boolean;
   engines: { ada: string; pluginApi: string }; hosts: ('server' | 'desktop')[];
   entries?: { server?: string; desktop?: string; desktopStyles?: string[] }; state?: PluginStateSlot[]; dependencies: Record<string, string>; conflicts: string[]; after: string[];
   grants: string[]; network?: { origins: string[]; credentialEndpoints?: string[] }; externalLinks?: string[]; importNamespaces?: string[]; credentials?: { slot: string; legacyFile?: string; disabledFile?: string; secretFields?: string[] }[]; files: PluginFile[];
@@ -53,7 +53,7 @@ export type PluginLibraryState = { state: PluginState; installed: PluginInstalle
 export type PluginSubmission = { operationId: string; library: PluginLibraryState };
 export type PluginAsset = { mediaType: 'image/svg+xml' | 'image/png' | 'image/webp' | 'image/gif'; base64: string; sha256: string; bytes: number };
 export type PluginSandboxView = { title: string; html: string; actions: string[] };
-export type PluginCatalog = { format: 1; id: string; packages: { id: string; version: string; name: string; description: string; url: string; sha256: string; bytes: number }[] };
+export type PluginCatalog = { format: 1; id: string; packages: { id: string; version: string; name: string; description: string; author?: string; url: string; sha256: string; bytes: number }[] };
 export type PluginInstallSource = { kind: 'local'; path: string } | { kind: 'archive'; path: string; sha256?: string }
   | { kind: 'bundle'; base64: string; sha256: string }
   | { kind: 'git'; url: string; commit?: string; ref?: string; subdirectory?: string }

@@ -59,11 +59,11 @@ export async function verifyModelPicker({ desktop, page, audit, waitForStableVie
   await page.locator('.model-panel-scroll').evaluate(body => { body.scrollTop = 180; });
   const position = await page.locator('.model-panel-scroll').evaluate(body => body.scrollTop);
   await openModelView(page, 'settings');
-  await page.getByRole('tab', { name: 'Connections', exact: true }).focus();
+  await page.getByRole('tab', { name: 'AI providers', exact: true }).focus();
   await page.keyboard.press('End');
   assert.equal(await page.getByRole('tab', { name: 'Sound', exact: true }).evaluate(tab => document.activeElement === tab), true);
   await page.keyboard.press('Home');
-  assert.equal(await page.getByRole('tab', { name: 'Connections', exact: true }).evaluate(tab => document.activeElement === tab), true);
+  assert.equal(await page.getByRole('tab', { name: 'General', exact: true }).evaluate(tab => document.activeElement === tab), true);
   await openModelView(page, 'models');
   assert.equal(await page.locator('.model-panel-scroll').evaluate(body => body.scrollTop), position, 'Returning to Models restores its scroll.');
   await page.locator('.model-trigger').click();

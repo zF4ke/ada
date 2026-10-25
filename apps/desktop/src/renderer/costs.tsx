@@ -3,9 +3,9 @@ import type { AccountingHistory, CostSummary, CostTotal } from '../../../../pack
 import { allModelChoices } from '../../../../packages/protocol/src/models.ts';
 import { ModelBrandIcon } from './design-system/brand-icon.tsx';
 import { ScrollLoader } from './scroll-loader.tsx';
-import { Icon, InlineNotice } from './design-system/components.tsx';
-import { Disclosure } from './design-system/disclosure.tsx';
+import { Icon, InlineNotice, TextButton } from './design-system/components.tsx';
 import './costs.css';
+import { useReaderNavigation } from './use-reader-navigation.ts';
 
 const money = (value: number) => value > 0 && value < .000001 ? '<$0.000001' : `$${value.toLocaleString(undefined, { minimumFractionDigits: value === 0 ? 0 : 2, maximumFractionDigits: 6 })}`;
 function amount(total: CostTotal) { return total.known ? money(total.usd) : total.subscription === total.requests && total.requests > 0 ? 'Subscription' : total.requests ? 'Unknown' : money(0); }
@@ -36,7 +36,8 @@ export function Costs({ ready = true, connectionEpoch = 0 }: { ready?: boolean; 
   const [summary, setSummary] = useState<CostSummary>();
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
-  useEffect(() => { setSummary(undefined); }, [connectionEpoch]);
+  const reader = useReaderNavigation<NonNullable<CostSummary['recent']>[number]>(request => `cost:${request.id}`), selected = reader.value;
+  useEffect(() => { setSummary(undefined); reader.close(); }, [connectionEpoch]);
   useEffect(() => {
     setError(false); if (!ready) return;
     let alive = true;
@@ -57,8 +58,10 @@ export function Costs({ ready = true, connectionEpoch = 0 }: { ready?: boolean; 
     void refresh();
     return () => { alive = false; clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
   }, [revision, ready, connectionEpoch]);
+  const request = summary?.recent?.find(item => item.id === selected?.id) ?? selected;
+  if (request) return <div className="costs-content"><TextButton className="back-link" icon="arrow" autoFocus onClick={reader.close}>Back to costs</TextButton><h2 className="accounting-detail-heading">{allModelChoices.find(choice => choice.id === request.model)?.name ?? request.model}</h2><p className="costs-coverage">{new Date(request.startedAt).toLocaleString()}. {request.providers.join(', ') || 'Provider not recorded'}</p>{request.pending && <p className="costs-coverage">Ada checks again automatically. This does not repeat the model request.</p>}{request.conflict && <InlineNotice tone="warning">Provider reports disagree. This request is excluded from the recorded total.</InlineNotice>}<AccountingEvidence id={request.id} ready={ready} connectionEpoch={connectionEpoch} /></div>;
   return <div className="costs-content">
-    <div className="costs-heading"><h2>Costs</h2><span>USD</span></div>
+    <div className="costs-heading"><h2><Icon name="costs" />Costs</h2><span>USD</span></div>
     {error && <InlineNotice tone="danger"><span>Could not update costs.</span><button onClick={() => setRevision(value => value + 1)}>Retry</button></InlineNotice>}
     {ready && !summary && !error && <p role="status" className="costs-empty">Loading costs…</p>}
     {summary && <>
@@ -74,13 +77,7 @@ export function Costs({ ready = true, connectionEpoch = 0 }: { ready?: boolean; 
           <span>{row.total.requests.toLocaleString()}</span><span className="costs-amount">{amount(row.total)}</span>
         </li>)}</ul>
         <p className="costs-coverage">Recorded by Ada since {new Date(summary.since!).toLocaleDateString()}.{summary.total.pending || summary.total.unknown ? ' Unreported charges are excluded.' : ''}{error ? ' Updates unavailable.' : ''}</p>
-        {!!summary.recent?.length && <section className="accounting-requests" aria-label="Recent requests"><h3 className="accounting-title"><Icon name="history" />Recent requests</h3>{summary.recent.map(request => <Disclosure key={request.id}
-          title={<span className="accounting-title"><span>{allModelChoices.find(choice => choice.id === request.model)?.name ?? request.model}</span><small>{request.conflict ? 'Conflicting reports' : request.pending ? 'Updating cost' : request.cost === null ? 'Unknown' : money(request.cost)}</small></span>}>
-          <p className="costs-coverage">{new Date(request.startedAt).toLocaleString()}. {request.providers.join(', ') || 'Provider not recorded'}</p>
-          {request.pending && <p className="costs-coverage">Ada checks again automatically. This does not repeat the model request.</p>}
-          {request.conflict && <InlineNotice tone="warning">Provider reports disagree. This request is excluded from the recorded total.</InlineNotice>}
-          <AccountingEvidence id={request.id} ready={ready} connectionEpoch={connectionEpoch} />
-        </Disclosure>)}</section>}
+        {!!summary.recent?.length && <section className="accounting-requests" aria-label="Recent requests"><h3 className="accounting-title"><Icon name="history" />Recent requests</h3>{summary.recent.map(request => <button className="accounting-request-link" key={request.id} data-reader-trigger={`cost:${request.id}`} onClick={() => reader.open(request)}><span>{allModelChoices.find(choice => choice.id === request.model)?.name ?? request.model}<small>{new Date(request.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></span><strong>{request.conflict ? 'Conflicting reports' : request.pending ? 'Updating cost' : request.cost === null ? 'Unknown' : money(request.cost)}</strong><Icon name="arrow" /></button>)}</section>}
       </>}
     </>}
   </div>;

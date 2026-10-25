@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { InputKnowledge, KnowledgeRevision, KnowledgeReference } from '../../../../packages/protocol/src/knowledge.ts';
-import { Icon, IconButton, InlineNotice } from './design-system/components.tsx';
+import { IconButton, InlineNotice } from './design-system/components.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
 import { Panel } from './design-system/panel.tsx';
 import './knowledge.css';
@@ -9,6 +9,7 @@ import { KnowledgeDeletion } from './knowledge-deletion.tsx';
 import { AnimatePresence } from 'motion/react';
 import { KnowledgeHistory } from './knowledge-history.tsx';
 import { KnowledgeProcessing } from './knowledge-processing.tsx';
+import { ViewTabs } from './design-system/view-tabs.tsx';
 
 function Interpretation({ record, references }: { record: KnowledgeRevision; references: KnowledgeReference[] }) {
   const value = record.content;
@@ -39,6 +40,7 @@ function Interpretation({ record, references }: { record: KnowledgeRevision; ref
 export function KnowledgeInspector({ id, revisionId, sequence, onClose }: { id: string; revisionId?: string; sequence: number; onClose(): void }) {
   const [value, setValue] = useState<InputKnowledge>(), [error, setError] = useState<string>();
   const [deleting, setDeleting] = useState(false), [deleted, setDeleted] = useState(false);
+  const [view, setView] = useState<'content' | 'history' | 'processing' | 'connections'>('content');
   const deleteTrigger = useRef<HTMLButtonElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => { close.current?.focus(); }, []);
@@ -55,15 +57,11 @@ export function KnowledgeInspector({ id, revisionId, sequence, onClose }: { id: 
       {error && !deleting && <InlineNotice tone="danger">{error}</InlineNotice>}
       {!value && !error && !deleted && <p className="knowledge-status" role="status">Loading…</p>}
       {value && !deleted && <>
+        <ViewTabs<typeof view> label="Source views" value={view} options={[{ id: 'content', label: 'Content' }, { id: 'history', label: 'History' }, { id: 'processing', label: 'Processing' }, { id: 'connections', label: 'Connections' }]} onChange={setView} />
+        <div hidden={view !== 'content'}>
         <article className="knowledge-entry"><div className="knowledge-caption"><span>Original <span className="knowledge-origin">{value.source.origin}</span></span><time>{new Date(value.source.recordedAt).toLocaleString()}</time></div>
           {value.source.content.kind === 'source' ? <p>{value.source.content.text}</p> : <Interpretation record={value.source} references={value.references ?? []} />}
         </article>
-        <Disclosure title={<span className="section-card-title"><Icon name="history" />Revision history<small>Earlier versions of this source</small></span>}
-          className="knowledge-history-disclosure"><KnowledgeHistory key={value.source.recordId} recordId={value.source.recordId} sequence={sequence} /></Disclosure>
-        <Disclosure title={<span className="section-card-title"><Icon name="refresh" />Processing<small>Review and search status</small></span>}
-          className="knowledge-history-disclosure"><KnowledgeProcessing key={value.source.recordId} recordId={value.source.recordId} /></Disclosure>
-        <Disclosure title={<span className="section-card-title"><Icon name="connections" />Connections<small>Related memories and evidence</small></span>}
-          className="knowledge-connections"><KnowledgeNeighborhoodView key={value.source.recordId} rootId={value.source.recordId} sequence={sequence} /></Disclosure>
         {value.interpretations.map(record => <article className="knowledge-entry" key={record.recordId}>
           <div className="knowledge-caption"><span>{({ source: 'Source', statement: 'Interpretation', relationship: 'Relationship', experience: 'Experience', asset: 'Asset', group: 'Group' })[record.kind]}</span><span>Revision {record.number}</span></div>
           <Interpretation record={record} references={value.references ?? []} />
@@ -72,6 +70,10 @@ export function KnowledgeInspector({ id, revisionId, sequence, onClose }: { id: 
         </article>)}
         {value.error ? <InlineNotice tone="danger">{value.error}</InlineNotice> : ['pending', 'interpreting', 'captured'].includes(value.handling) &&
           <p className="knowledge-status">{value.handling === 'captured' ? 'Saved without interpretation.' : value.handling === 'interpreting' ? 'Interpreting' : 'Saved. Interpretation pending.'}</p>}
+        </div>
+        {view === 'history' && <KnowledgeHistory recordId={value.source.recordId} sequence={sequence} />}
+        {view === 'processing' && <KnowledgeProcessing recordId={value.source.recordId} />}
+        {view === 'connections' && <KnowledgeNeighborhoodView rootId={value.source.recordId} sequence={sequence} />}
       </>}
       {value && !deleting && !deleted && <div className="knowledge-delete-action"><button ref={deleteTrigger} onClick={() => setDeleting(true)}>Delete source…</button></div>}
       <AnimatePresence>{deleting && value && <KnowledgeDeletion root={value.source.recordId} onDeleted={() => { setDeleted(true); setError(undefined); }} onCancel={() => {

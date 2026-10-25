@@ -2,11 +2,11 @@
 
 Open **Settings > Plugins** to install, inspect, enable or remove Ada packages. A package can add tools, account connections, views, colors or changes to Ada's own source. Google Calendar and Tasks and Discord are included plugins.
 
-On a server-only installation, open **Ada Server** and choose **Plugins** or **Connections** in its navigation.
+On a server-only installation, open **Ada Server > Plugins**.
 
 ## Choose where it runs
 
-The **Server** tab manages packages on the server your client is connected to. Its account connections and tools run there. **This PC** manages local desktop packages and appearance. Local themes and views work without a local server. A client-only installation does not install or update a remote server.
+The **Runs in** filter shows **All plugins**, **Ada server** or **Desktop app**. Each package row names its location. Server connections and tools run on the server your client is connected to. Desktop packages and appearance belong to this PC. Local themes and views work without a local server. A client-only installation does not install or update a remote server.
 
 An installed package can remain disabled. Disabling its connection tools keeps saved credentials and previously imported memories. **Disconnect** inside that connection removes its account access. Uninstalling a package does not erase imported sources.
 
@@ -14,23 +14,23 @@ An installed package can remain disabled. Disabling its connection tools keeps s
 
 Choose **Install**, then a local folder, an `.ada-plugin` package or a Git repository. A folder contains `ada-plugin.json` and its declared files. A Git branch or tag resolves to an exact commit when you install or update it. Ada keeps the installed version until you request another update.
 
-**Browse** reads a catalog URL without running its packages. Installing from a catalog verifies the declared artifact digest and size. Review **Details** for the source, exact version, package digest, dependencies and access before enabling it. An ordinary package installation leaves it disabled.
+**Browse** reads a catalog URL without running its packages. Installing from a catalog verifies the declared artifact digest and size. Open a package's **Overview** for its source, version, digest and dependencies, or **Access** for permissions. The author is declared attribution, not a verified publisher. An ordinary package installation leaves its executable features disabled.
 
 Executable plugins run with your Windows account's access. Their separate processes contain crashes and give Ada an owned process to stop. They are not an operating-system sandbox. Managed grants restrict Ada's credential, network, state and import APIs, but cannot make arbitrary trusted Node or patched Ada code harmless. Install code you trust.
 
-The library shows acquisition, checks and build progress. A transfer with a known total shows actual bytes. Other work uses a pending bar. Interrupted jobs retain their results and inputs, and never silently replay an account action. **Dismiss** hides a failed job's notice without deleting its history.
+The status line keeps its place while acquisition, checks or builds run. Choose **Details** there for progress, actual transfer bytes when known, and controls for each operation. Interrupted jobs retain their results and inputs, and never silently replay an account action. **Dismiss** hides a failed job's notice without deleting its history.
 
 ## Enable tools, views and themes
 
-Enable a package with its switch. Review the requested managed access when Ada opens **Details**. Ordinary server tools can change without restarting the whole application. Compiled desktop contributions or source patches require a checked personal release. The working version stays active during preparation.
+Enable executable features with a package's switch. Review requested permissions in **Access**. Ordinary server tools can change without restarting the whole application. Compiled desktop contributions or source patches require a checked personal release. The working version stays active during preparation.
 
-Enabled account integrations appear in **Settings > Connections**. Configure and connect them there. Plugin installation does not grant additional Google permissions or authorize an external action. Ada discovers tool descriptions first and loads the relevant package guidance when a task needs those tools.
+Open an enabled plugin's **Settings** to connect its account and configure it. Google and Discord configuration belong to their plugins. Model-provider accounts remain under **Settings > AI providers**. Plugin installation does not grant additional Google permissions or authorize an external action. Ada discovers tool descriptions first and loads the relevant package guidance when a task needs those tools.
 
 If other enabled packages depend on one you disable or uninstall, Ada lists them and offers one combined change. Uninstalling a source patch finishes when its checked release is applied. Cancelling preparation keeps the package installed; restoring the previous release restores its library visibility too.
 
-Plugin views can appear in Connections or Apps. Data-driven forms and isolated HTML views can load without rebuilding the client. Compiled views use the exact package version included in that client. A version mismatch requires a build rather than loading unverified replacement code into the renderer.
+Plugin views can appear in the plugin's Settings or in Apps. Data-driven forms and isolated HTML views can load without rebuilding the client. Compiled views use the exact package version included in that client. A version mismatch requires a build rather than loading unverified replacement code into the renderer.
 
-For appearance, choose **This PC > Themes**, open a package and choose **Apply theme**. **Use Ada default** restores the normal palette. Palette themes update the local windows together, including the navigation rail. A disabled or unavailable theme falls back to Ada's appearance and retains your choice for reconnection. Changes to layout, typography or other application behavior can use compiled contributions or source patches.
+For appearance, choose **Themes** and **Runs in > Desktop app**, then **Use theme** beside a palette. **Current** identifies the acknowledged choice. **Use Ada default** restores the normal palette. Colors update local windows together, including the navigation rail. Choosing a palette reads validated color data and does not enable executable features or change grants. Disabling a mixed package's code keeps its colors. Uninstalling or losing its palette falls back to Ada's appearance and retains your preference for recovery. Layout, typography and other behavior can change through compiled contributions or source patches.
 
 ## Preserve customizations during updates
 

@@ -18,7 +18,7 @@ Previews use example data in the current desktop interface.
 
 1. Download the installer from [Releases](https://github.com/zF4ke/ada/releases/latest).
 2. Choose **Client + Server** for this PC.
-3. Open **Settings > Connections**, connect a provider and choose a model.
+3. Open **Settings > AI providers**, connect a provider and choose a model.
 
 Setup needs no administrator rights and preserves retained data during updates. The Windows build is unsigned. [Full setup guide](docs/guide/getting-started.md).
 

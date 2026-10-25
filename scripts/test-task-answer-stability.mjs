@@ -58,8 +58,7 @@ try {
     await page.evaluate(() => window.ada.navigate('tasks'));
     await until(() => page.locator('.destination-panel[aria-label="Tasks"]').isVisible());
     assert.equal(await page.locator('dialog:modal').count(), 0, 'Leaving Messages must release its task-thread modal so other tabs accept clicks.');
-    await page.locator('.destination-panel .task-row .disclosure-trigger').first().click({ timeout: 2000 });
-    await page.getByRole('button', { name: 'Open task thread', exact: true }).click();
+    await page.locator('.destination-panel .task-row .task-title').first().click({ timeout: 2000 });
     await page.getByRole('dialog', { name: 'Task thread', exact: true }).waitFor();
     await page.evaluate(() => window.ada.navigate('conversation'));
     await until(() => page.locator('dialog:modal').count().then(count => count === 0));

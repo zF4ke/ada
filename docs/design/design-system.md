@@ -20,17 +20,17 @@ The current palette follows T3 Code's neutral hierarchy with Ada's aqua actions 
 
 | Role | Current value |
 | --- | --- |
-| Main surface | `--surface-opaque: #0a0a0a`; glass tint `#0a0a0af5` |
-| Sections, fields and menus | `#111111`; row hover `#141414`; control hover `#1e1e1e` |
-| Primary, body and muted text | `#f5f5f5`, `#e5e5e5`, `#a3a3a3` |
-| Primary action and link | `#b6e0da`, `#bdebe5` |
+| Main surface | `--surface-opaque: #0c1010`; glass tint `#0c1010f5` |
+| Sections, fields and menus | `#151a19`; fields `#1b2220`; row hover `#151b18`; control hover `#26312b` |
+| Primary, body and muted text | `#f1f5f3`, `#dfe7e3`, `#aebbb5` |
+| Primary action and link | `#b2e4d7`, `#bdebe5` |
 | Warning and danger | `#dfc99b`, `#ffc0b9` |
 | Typeface | Segoe UI Variable, Segoe UI, sans-serif |
-| Input, body, controls, status and metadata | 17, 14, 13, 12 and 11 CSS pixels |
-| Input and body line height | 24px and 1.6 |
+| Input, body, controls, status and metadata | 17, 14, 14, 13 and 12 CSS pixels |
+| Input and body line height | 24px and 1.55 |
 | Spacing | 4, 8, 12, 16, 20 and 24px |
 | Control and internal panel radii | 8px and 12px |
-| Icon-button target and icon | 32px and 18px |
+| Icon-button target and icon | 36px and 19px |
 
 Concentrate aqua in the immediate action, selection and focus. Pair state colors with readable text or accessible symbols. Missing data is not zero. Provider and model logos identify their maker, never price or status.
 
@@ -57,7 +57,7 @@ Keep the top composer anchored during ordinary growth. Task-reader expansion mov
 | Component | Required behavior |
 | --- | --- |
 | `IconButton` | Accessible name, stable hit area, visible focus, pressed and disabled states |
-| `TextButton` | Direct action label, optional 14px icon and 6px label gap |
+| `TextButton` | Direct action label, optional 16px icon and 8px label gap |
 | `SelectField` | Themed trigger and menu, keyboard navigation, typeahead and viewport collision handling |
 | Explicitly requested `Disclosure` | Named full-width trigger, expanded state, measured height and inert closing content |
 | `Panel` | Shared entry and exit motion while the composer stays mounted |
@@ -70,7 +70,7 @@ Use one outline icon family with the shared 24px view box. Icons beside visible 
 
 Settings section headings pair a decorative 18px icon with the visible name and an 8px gap. Service connections use their real brand mark; history, shortcuts, security and other sections use the shared outline family. Group the icon with its heading so wrapped status text cannot separate them. Preserve the neighboring heading typography.
 
-Motion explains a real change. Shared control feedback uses 140ms, hover 180ms, press 220ms and arrival 320ms. Renderer panels and disclosures share a spring with stiffness 420 and damping 34; native height uses 420 and 38. Retarget from the current position and velocity. Stable content must not replay arrival on each refresh.
+Motion explains a real change. Shared feedback uses 120ms, hover 150ms and press 180ms. Selection backgrounds and requested disclosures use a spring with stiffness 420 and damping 34; native height uses 420 and 38. Panels and dialogs fade in place. Labels and glyphs keep their boxes during hover and press; do not rotate pressed icons or shrink button text. Retarget from the current position and velocity. Stable content must not replay arrival on each refresh.
 
 For an explicitly requested disclosure, animate measured height when wrapped text or asynchronous data changes. Closing descendants leave the tab order. Stop animation work while hidden. Reduced motion removes spatial effects while preserving pending, selected and error states.
 
@@ -84,7 +84,7 @@ Keep a delivered task answer stable. Messages and the task thread use the same f
 
 Message actions appear on hover or keyboard focus without moving text. Receipts and actions share one slot, aligned with the content gutter. Touch keeps actions visible. Dismissal hides the conversation turn, including its replies; it does not delete memory or stop a task.
 
-Task rows show goal and status together. Keep Stop and Pause visible while work runs. Distinguish queued controls from committed intent and cleanup. Task details disclose progress, waits, files and evidence without a card around every step. Owned children stay under their parent; cap visual indentation after two levels.
+Task rows show a two-line goal button with status and active time beneath it. The goal opens the task thread, whose Activity, Summary and Evidence views keep detailed instructions and provenance out of the list. Tasks has All tasks, Active and Scheduled destinations; Dismissed opens its reversible history. Keep Stop and Pause visible while work runs. Distinguish queued controls from committed intent and cleanup. Task details disclose progress, waits, files and evidence without a card around every step. Owned children stay under their parent; cap visual indentation after two levels.
 
 An open task thread fills the native window. Keep its normal content gutter, header and scrolling history, with no inset dialog frame, border or second corner radius. Expanded and compact sizes use the same layout. Windows continues to own the outer edge.
 
@@ -106,7 +106,7 @@ Dreaming findings share ordinary reply typography and spacing. Use a compact pur
 
 Memory review shows the actual result summaries before review details. Its usage table distinguishes stored records, owner-task selections and review selections. A record's Processing view links recent selection reasons to task activity. Keep these as observed counts, never confidence or quality scores.
 
-Conversation and Tasks keep History, Expand and Archive in stable toolbar positions. Disable unavailable actions instead of removing them. History follows the current tab; its task view searches hidden goals, waiting reasons, result summaries and delivered file names. Restore changes visibility without changing task execution.
+Conversation keeps History, Expand and Archive in stable toolbar positions. Tasks keeps Dismissed in its heading and Expand and Archive in the toolbar. Disable unavailable actions instead of removing them. History follows the current tab; its task view searches hidden goals, waiting reasons, result summaries and delivered file names. Restore changes visibility without changing task execution.
 
 Completed tool rows have no checkmark or status label. Keep completion in the accessible name. Show visible status for running, requested and unsuccessful calls.
 
@@ -118,9 +118,9 @@ Keep useful content selectable, including messages, errors, logs and paths. Prev
 
 Model selection shows identity, available intelligence evidence and price. Keep unknown values distinct from explicit zero prices. State the currency and token unit once. Put source attribution in a short tooltip and avoid implying Ada measured a provider's score.
 
-Connections have one Settings location, independent of the selected model. Group each provider's status, key field and action together. Put environment alternatives behind one deliberate setup action. Preserve entered keys on failure and keep required consent inspectable. The shortcut recorder rejects Windows-key combinations and remains open for another choice.
+Model-provider accounts have one Settings location under AI providers, independent of the selected model. Plugin-specific accounts and configuration belong inside the owning plugin. Group each provider's status, key field and action together. Put environment alternatives behind one deliberate setup action. Preserve entered keys on failure and keep required consent inspectable. The shortcut recorder rejects Windows-key combinations and remains open for another choice.
 
-View headings use the 14px body scale with weight 600. Settings section headings use 13px with weight 600, including Sound. Use toggles for boolean options. Give provider keys one placeholder and an accessible label; a quiet success tick belongs beside Connected. Keep memory configuration directly visible in its dedicated tab. Closing or switching the panel preserves unsaved drafts in memory, without saving API keys to disk.
+View and Settings section headings use 16px with weight 600, including Sound. Reading and fields use 14px medium; controls and category labels use 14px semibold. Supporting text is 13px, metadata 12px. Use the native font files rather than synthetic bold. Use toggles for boolean options. Give provider keys one placeholder and an accessible label; a quiet success tick belongs beside Connected. Keep memory configuration directly visible in its dedicated tab. Closing or switching the panel preserves unsaved drafts in memory, without saving API keys to disk.
 
 Data protection belongs in Memory alongside memory search. Sound uses the speaker icon in its tab and heading; reserve the warning triangle for warnings.
 
@@ -163,3 +163,13 @@ The sharing companion uses the same display-paced native bounds animator as expa
 Reconcile the native sidebar after it loads and whenever Ada regains focus. Restore its visibility and stacking without taking focus from the composer. Keep it hidden with a hidden or minimized owner and during compact screen sharing; remove lifecycle listeners when it closes.
 
 Computer-use feedback belongs to the interactive task, including the model's next-step decision. Pair the steady aqua edge glow with a rounded status pill, Ada's existing mark and the renderer's 13px control typography at semibold weight. Keep the mark within a 14px box so it supports the text instead of dominating it. Match the `--font-ui` family order, Segoe UI Variable followed by Segoe UI, without choosing a separate Text or Display variant. Check the actual resolved renderer font as well as computed CSS. Center the complete logo-and-label group in the pill. Align the visible glyph bounds with the stroked mark bounds, then lower the text by one logical pixel for the owner-reviewed optical alignment. A centered font line box leaves the text visibly low. Center the mark using its stroked path bounds rather than the SVG canvas margins. Use short state labels, soft aqua highlights and per-pixel alpha so glyphs and pointer edges remain smooth. Keep native overlay colors in `AdaControlAppearance.cs`, matching the shared surface, text and action roles. Respect high contrast and disabled transparency. A separate labeled target marker lasts briefly after pointer actions and never moves the owner's pointer to draw itself. Waiting shows a quiet status without an active border. Stop, Pause, completion and runtime shutdown remove it. Keep all feedback click-through, nonactivating and excluded from supported capture paths. Use static rendering rather than a continuous animation.
+
+## Experimental navigation and appearance
+
+The October 2026 experiment covers every desktop destination and the secondary windows. [The design brief](experimental-ui-2026-10.md) records its intent; [research](../research/ada-ui-redesign-2026-10-25.md) records sources and measured limitations. Owner acceptance is separate from implementation and automated checks.
+
+Memory has Library, Imports, Connections and Review destinations. Records and apps open focused reading pages with a named Back action. Preserve the current conversation draft throughout navigation. Use balanced peer navigation at narrow widths, not one stranded tab on a second line.
+
+Plugins use a Runs in filter with All plugins, Ada server and Desktop app. Rows keep their exact host binding. Configuration belongs in each plugin, beside Overview and Access. Reserve an operation status slot so async work does not push the collection. Put byte counts and per-operation controls in the named operation reader.
+
+A palette is validated color data. Use theme changes appearance without enabling executable features, altering grants or preparing code. Current reflects the acknowledged palette. Keep colors when unrelated plugin code is disabled; unavailable or removed palette data falls back while retaining the preference. Use the derived interaction accent for navigation, headings and selected controls. Real success, danger and brand artwork retain their meaning.

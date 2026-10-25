@@ -37,7 +37,7 @@ test('disabling a package cancels a dispatched Google write without replay and r
     if (init?.method === 'POST') { writes++; sent(); return new Promise((_resolve, reject) => init.signal!.addEventListener('abort', () => reject(new Error('cancelled')), { once: true })); }
     return Response.json({ items: [] });
   } });
-  const manager = new PluginManager({ packages: plugins.packages, selections: plugins.selections, runtime: plugins.runtime, adaVersion: '0.15.11', availableCompiledRefs: [plugins.installed.reference], reservedToolNames: reservedWorkToolNames(), host: { kind: 'server', id: 'fixture', local: true } });
+  const manager = new PluginManager({ packages: plugins.packages, selections: plugins.selections, runtime: plugins.runtime, adaVersion: '0.16.2', availableCompiledRefs: [plugins.installed.reference], reservedToolNames: reservedWorkToolNames(), host: { kind: 'server', id: 'fixture', local: true } });
   try {
     await plugins.credentials.write(plugins.manifest, 'account', { clientId: '1234567890-fixture.apps.googleusercontent.com', clientSecret: 'private-client-secret', access: 'private-access-token', refresh: 'private-refresh-token', expires: Date.now() + 3600000, scopes: googleWriteScopes }, 0);
     const pending = plugins.run('calendar_write_task', { action: 'create', taskListId: 'primary', title: 'One change only' });

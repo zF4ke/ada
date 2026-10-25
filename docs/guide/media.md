@@ -1,6 +1,6 @@
 # Create images and voice files
 
-Open **Settings > Connections > Images and voice**, choose **Configure images and voice** and connect an API account. Then ask for an image, an edit, a transcript or generated speech.
+Open **Settings > AI providers > Images and voice**, choose **Configure images and voice** and connect an API account. Then ask for an image, an edit, a transcript or generated speech.
 
 ## Configure the account
 

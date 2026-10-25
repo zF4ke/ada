@@ -4,19 +4,17 @@ import { Icon, InlineNotice, TextButton } from './design-system/components.tsx';
 import { BrandIcon } from './design-system/brand-icon.tsx';
 import { ProviderKeyForm } from './provider-key-form.tsx';
 import { WebSearchSettings } from './web-search-settings.tsx';
-import { PluginConnections } from './plugin-host.tsx';
-import { RecentThreadSettings } from './recent-thread-settings.tsx';
 import { MediaSettings } from './media-settings.tsx';
 import { Dialog } from './design-system/dialog.tsx';
 import { ConnectionStatus } from './connection-status.tsx';
 
-export function ModelConnections({ state, busy, setState, action, visible = true, openPlugins }: { state: ModelState; busy: boolean; visible?: boolean; openPlugins(): void; setState(state: ModelState): void; action(work: () => Promise<void>): Promise<void> }) {
+export function ModelConnections({ state, busy, setState, action }: { state: ModelState; busy: boolean; setState(state: ModelState): void; action(work: () => Promise<void>): Promise<void> }) {
   const [acceptedPolicy, setAcceptedPolicy] = useState('');
   const [details, setDetails] = useState<'data-use' | 'environment'>();
   const accepted = Boolean(state.zenPolicy && (acceptedPolicy === state.zenPolicy.revision || state.configuration.zenPolicy === state.zenPolicy.revision));
   const connections = state.connections;
   return <section className="provider-connections" aria-label="Connections">
-    <h3>Connections</h3>
+    <h3>AI providers</h3>
     <section className="provider-connection" aria-label="OpenRouter connection">
       <div className="provider-heading"><BrandIcon brand="openrouter" compact /><h4>OpenRouter</h4><ConnectionStatus connected={connections?.openrouter ?? state.configured} /></div>
       <ProviderKeyForm provider="OpenRouter" configured={connections?.openrouter ?? state.configured} busy={busy} action={action} save={async key => setState(await window.ada.connectOpenRouter(key))} />
@@ -41,9 +39,7 @@ export function ModelConnections({ state, busy, setState, action, visible = true
       <button className="text-button" disabled={busy} onClick={() => void action(async () => setState(await window.ada.models(true)))}><Icon name="refresh" />Check connection</button>
     </section>
     <WebSearchSettings inline />
-    <PluginConnections visible={visible} manage={openPlugins} />
     <MediaSettings connection={window.ada.mediaConnection} />
-    <RecentThreadSettings />
     <TextButton onClick={() => setDetails('environment')}>Environment setup</TextButton>
     {details && <Dialog title={details === 'data-use' ? 'Data use' : 'Environment setup'} onClose={() => setDetails(undefined)}>
       {details === 'data-use' ? <p className="setting-detail connection-policy-text">{state.zenPolicy?.text ?? 'Refresh model information to check current data use before connecting.'}</p> : <div className="connection-setup">

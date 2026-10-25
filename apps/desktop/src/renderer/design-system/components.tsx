@@ -57,6 +57,14 @@ export function Icon({ name, className = '' }: { name: IconName; className?: str
   return <svg className={`ui-icon ${className}`} viewBox="0 0 24 24" aria-hidden="true"><path d={paths[name]} /></svg>;
 }
 
+export function Spinner({ label, className = '' }: { label?: string; className?: string }) {
+  return <span className={`ui-spinner ${className}`} role={label ? 'status' : undefined} aria-label={label} aria-hidden={label ? undefined : true}><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" opacity=".22" /><path d="M12 4a8 8 0 0 1 8 8" /></svg></span>;
+}
+
+export function EmptyState({ icon, title, children, action }: { icon: IconName; title: string; children?: ReactNode; action?: ReactNode }) {
+  return <div className="empty-state"><span className="empty-state-symbol"><Icon name={icon} /></span><h3>{title}</h3>{children && <p>{children}</p>}{action && <div className="empty-state-action">{action}</div>}</div>;
+}
+
 type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'aria-label'> & {
   ref?: Ref<HTMLButtonElement>;
   label: string;
@@ -70,7 +78,10 @@ export function IconButton({ label, icon, variant = 'quiet', className = '', typ
 }
 
 export function TextButton({ icon, children, className = '', type = 'button', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon?: IconName }) {
-  return <button {...props} type={type} className={`text-button ${className}`}>{icon && <Icon name={icon} />}{children}</button>;
+  return <button {...props} type={type} className={`text-button ${className}`} onClick={event => {
+    event.currentTarget.style.setProperty('--pending-width', `${event.currentTarget.getBoundingClientRect().width}px`);
+    props.onClick?.(event);
+  }}>{icon && <Icon name={icon} />}{children}</button>;
 }
 
 /** Secondary receipt/status content is aligned separately from readable text. */

@@ -1,6 +1,14 @@
 .app-dialog:has(.task-thread) { position: fixed; inset: 0; margin: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; border-radius: 0; box-shadow: none; padding: var(--space-6); display: flex; flex-direction: column; overflow: hidden; background: var(--surface-opaque); animation: none; }
 .app-dialog:has(.task-thread)::backdrop { background: transparent; animation: none; }
 .task-thread { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.task-thread > .view-tabs { flex: none; margin-bottom: 16px; }
+.task-context > .view-tabs { margin-block: 8px 16px; }
+.task-evidence-records { list-style: none; padding: 0; margin: 0; }
+.task-evidence-records button { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 16px 0; border: 0; border-bottom: 1px solid var(--border-divider); background: transparent; color: var(--text-body); text-align: left; }
+.task-evidence-records button:hover { background: var(--surface-row-hover); }
+.task-evidence-records button > span { min-width: 0; flex: 1; }
+.task-evidence-records small { display: block; margin-top: 6px; color: var(--text-muted); font-size: var(--text-status-size); line-height: 1.5; }
+.task-thread-reader h3 { font-size: var(--text-heading-size); margin: 4px 0 12px; }
 .task-thread-toolbar { display: flex; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
 .task-thread-reader { overflow: auto; min-height: 0; flex: 1; padding-right: var(--space-3); scrollbar-gutter: auto; }
 .task-thread-reader > ol { padding: 0; margin: 0; list-style: none; }
@@ -29,7 +37,7 @@
 .task-tool-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .task-tool-row > .ui-icon { width: 16px; height: 16px; }
 .task-tool-label { flex: none; }
-.task-tool-preview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/1.5 Consolas, monospace; }
+.task-tool-preview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--font-weight-body) var(--text-status-size)/1.5 Consolas, monospace; }
 .task-tool-status { margin-left: auto; display: flex; align-items: center; gap: var(--space-1); flex: none; font-size: var(--text-meta-size); }
 .task-tool-status .ui-icon { width: 12px; height: 12px; }
 .task-tool-row time { flex: none; width: 34px; font-size: var(--text-meta-size); font-variant-numeric: tabular-nums; opacity: 0; }

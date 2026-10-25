@@ -62,20 +62,11 @@ export async function verifyUiPolish({ desktop, page, rail, audit, waitForStable
   assert.ok(reading.text.includes('UnbrokenEvidenceReference'.repeat(16)), 'Inspection retains the complete description.');
   await page.screenshot({ path: 'tmp/desktop/ui-polish-memory-long-narrow.png' });
   await audit(page, 'ui-polish-memory-long-narrow');
-  const connections = page.getByRole('button', { name: 'Explore connections', exact: true });
-  await connections.scrollIntoViewIfNeeded();
-  const icon = await connections.evaluate(button => {
-    const title = button.querySelector(':scope > span'), svg = title?.querySelector('svg');
-    if (!title || !svg) return null;
-    const bounds = svg.getBoundingClientRect(), label = title.getBoundingClientRect();
-    return { width: bounds.width, height: bounds.height, centerDifference: Math.abs(bounds.top + bounds.height / 2 - label.top - label.height / 2),
-      stroke: getComputedStyle(svg).stroke, color: getComputedStyle(svg).color, right: bounds.right, titleRight: label.right };
-  });
-  assert.ok(icon && icon.width > 0 && icon.width === icon.height, 'Explore connections uses a visible square icon.');
-  assert.ok(icon.centerDifference <= 2, 'The connections icon aligns vertically with its label.');
-  assert.equal(icon.stroke, icon.color, 'The connections icon follows its themed text color.');
+  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await page.getByRole('region', { name: 'Memory connections', exact: true }).waitFor();
   await page.screenshot({ path: 'tmp/desktop/ui-polish-memory-connections-trigger.png' });
   await navigate('tasks');
+  await page.getByRole('tab', { name: 'Scheduled', exact: true }).click();
   await page.getByRole('heading', { name: 'Scheduled', exact: true }).waitFor();
   await page.getByText('No upcoming schedules.', { exact: true }).waitFor();
   assert.equal(await page.locator('.scheduled-work > .disclosure').count(), 0, 'Scheduled work is a visible section');

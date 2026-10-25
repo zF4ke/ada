@@ -20,16 +20,11 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
   conversation.tasks = [task];
   for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'task.changed', sequence: ++conversation.sequence, task })}\n\n`);
   await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
-  await page.locator('.task-row > .disclosure > .disclosure-trigger').click();
-  const detail = page.locator('.task-detail').first();
-  const spacing = await detail.evaluate(element => {
-    const buttons = [...element.children].filter(child => child.matches('button'));
-    return { gap: parseFloat(getComputedStyle(element).rowGap), buttons: buttons.map(button => ({ top: button.getBoundingClientRect().top, bottom: button.getBoundingClientRect().bottom })) };
-  });
-  assert.equal(spacing.gap, 12);
-  assert.ok(spacing.buttons[1].top - spacing.buttons[0].bottom >= spacing.gap, 'Thread and reply buttons have a visible gap');
+  const row = page.locator('.task-row').first();
+  assert.equal(await row.locator('.task-row-meta').evaluate(element => parseFloat(getComputedStyle(element).gap)), 12);
+  assert.equal(await row.getByRole('button', { name: 'Discuss', exact: true }).count(), 1, 'Follow-up remains directly available.');
   await page.screenshot({ path: 'tmp/desktop/task-detail-spacing.png' });
-  await page.getByRole('button', { name: 'Open task thread', exact: true }).click();
+  await row.locator('.task-title').click();
   const dialog = page.getByRole('dialog', { name: 'Task thread', exact: true });
   const verifyFullWindow = async () => {
     const geometry = await dialog.evaluate(element => {
@@ -139,20 +134,20 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
   await page.screenshot({ path: 'tmp/desktop/task-thread-narrow.png' });
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: 'Open task thread' }).waitFor();
+  await row.locator('.task-title').waitFor();
   const completedTask = { ...task, status: 'completed', revision: 2, continuation: { result: { summary: 'Implemented and verified the requested correction.', files: [{ path: 'handoff.txt' }] } } };
   conversation.tasks = [completedTask];
   for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'task.changed', sequence: ++conversation.sequence, task: completedTask })}\n\n`);
   await page.waitForTimeout(200);
   await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
-  const trigger = page.locator('.task-row > .disclosure > .disclosure-trigger').first();
-  if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
+  await row.locator('.task-title').click();
+  await dialog.getByRole('tab', { name: 'Summary', exact: true }).click();
+  const detail = dialog.getByLabel('Task summary', { exact: true });
   await detail.getByText(completedTask.continuation.result.summary, { exact: true }).waitFor();
-  const completedSpacing = await detail.evaluate(element => {
-    const children = [...element.children].filter(child => child.getBoundingClientRect().height > 0);
-    return children.slice(1).map((child, index) => child.getBoundingClientRect().top - children[index].getBoundingClientRect().bottom);
-  });
-  assert.ok(completedSpacing.every(gap => gap >= 12), 'Summary, delivered files, reply and evidence have consistent separation');
+  await detail.getByRole('button', { name: 'handoff.txt', exact: true }).waitFor();
+  await dialog.getByRole('tab', { name: 'Evidence', exact: true }).click();
+  await dialog.getByLabel('Selected evidence', { exact: true }).waitFor();
+  await dialog.getByRole('tab', { name: 'Summary', exact: true }).click();
   await settleBounds();
   await detail.scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'tmp/desktop/task-detail-spacing.png' });

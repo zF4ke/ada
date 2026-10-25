@@ -40,6 +40,7 @@ Changing any package byte changes its identity. Publish a new semantic version w
 | `id` | Namespaced lowercase ID, such as `example.counter`. Each component starts with a letter. |
 | `version` | Exact semantic version |
 | `name`, `description`, `license` | Package metadata |
+| `author` | Optional readable attribution, at most 200 characters. Older packages can omit it. This is not publisher verification. |
 | `engines.ada`, `engines.pluginApi` | Semantic version ranges. Plugin API v1 is checked as `1.0.0`. |
 | `hosts` | `server`, `desktop`, or both |
 | `entries.server` | Inventoried `.mjs`, `.cjs` or `.js` module for executable contributions |
@@ -212,7 +213,7 @@ One module can serve several declared views by switching on `viewId`. Use `actio
 
 The desktop registry lazily imports exact inventoried module bytes. Its entries are keyed by ID, version and digest. A separately installed compiled module cannot run until a build contains that exact reference. Both component metadata files record `availableCompiledRefs`.
 
-Declare compiled CSS in `entries.desktopStyles`. The build reads the exact inventoried text and enforces a cumulative 4 MiB limit. The host mounts Blob stylesheets for a visible compiled view and removes them on unmount or disable. It does not eagerly load disabled third-party CSS. Relative external assets are not a network escape; bundle assets into the module/CSS or use declared package artwork.
+Declare compiled CSS in `entries.desktopStyles`. The build reads the exact inventoried text and enforces a cumulative 4 MiB limit. The host mounts Blob stylesheets in the `ada-plugin` cascade layer and removes them on unmount or disable. Ada's unlayered shared controls take priority over an older bundled copy. It does not eagerly load disabled third-party CSS. Relative external assets are not a network escape; bundle assets into the module/CSS or use declared package artwork.
 
 `view.brand.icon` is an inventoried package asset path, not a provider name. Optional brand colors use six-digit hex. First-party package sources keep their own assets and notices. The stock compiler copies them into the ordinary inventory.
 
@@ -220,7 +221,7 @@ Declare compiled CSS in `entries.desktopStyles`. The build reads the exact inven
 
 Palette packages need no executable entry. `contributes.themes` declares an ID, name, appearance and allowed color tokens. Runtime palette validation accepts only the [listed palette tokens](../../packages/protocol/src/theme.ts) and hex color values. It rejects artwork and structural CSS. Use a view or source patch for layout and artwork changes.
 
-Palettes belong to `desktop-plugins`, even when the desktop connects to a remote server. Their local selection is stored in `desktop/theme.json` and broadcasts to the client's windows. Disabling or removing the selected theme restores the host palette.
+Palettes belong to `desktop-plugins`, even when the desktop connects to a remote server. Their local selection is stored in `desktop/theme.json` and broadcasts to the client's windows. Choosing validated palette data does not activate executable contributions, change grants or alter the code composition. Disabling unrelated code keeps the palette. Removing or losing the exact installed palette restores the host appearance while retaining the preference for recovery.
 
 ## Hooks, guidance and skills
 

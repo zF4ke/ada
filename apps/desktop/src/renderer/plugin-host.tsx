@@ -6,7 +6,7 @@ import { SelectField } from './design-system/select.tsx';
 import { Dialog } from './design-system/dialog.tsx';
 import { mountPluginStyles } from './plugin-styles.ts';
 import { PluginSandboxView } from './plugin-sandbox-view.tsx';
-import { pluginBinding, runPluginAction, usePluginLibrary } from './plugin-library-state.ts';
+import { runPluginAction } from './plugin-library-state.ts';
 
 export type PluginSettingsProps = { binding: PluginBinding; viewId?: string; action(id: string, args?: Record<string, unknown>, expectedStateRevision?: number): Promise<unknown> };
 const loaded = new Map<string, ComponentType<PluginSettingsProps>>();
@@ -95,24 +95,6 @@ export function PluginContributionView({ item, binding, host = 'server', hostId,
       : view && View ? <CompiledContent item={item} View={View} binding={binding} viewId={view.id} action={action} />
       : view ? <InlineNotice>{item.manifest.name} needs its matching desktop build.<TextButton onClick={manage}>Manage plugins</TextButton></InlineNotice> : null}
   </PluginViewBoundary>;
-}
-
-export function PluginConnections({ visible, manage }: { visible: boolean; manage(): void }) {
-  const { library, error, refresh } = usePluginLibrary('server', visible);
-  if (!visible) return null;
-  const connections = library && !library.recovery ? library.installed.flatMap(item => {
-    const binding = pluginBinding(library, item);
-    return binding && (item.manifest.contributes.settings?.length || item.manifest.contributes.views?.some(view => view.slot === 'settings')) ? [{ item, binding }] : [];
-  }) : [];
-  return <>
-    {error && <InlineNotice tone="warning">{error}<TextButton onClick={() => void refresh()}>Retry</TextButton></InlineNotice>}
-    {library?.recovery && <InlineNotice tone="warning">{library.recovery.reason}<TextButton onClick={manage}>Manage plugins</TextButton></InlineNotice>}
-    {connections.map(({ item, binding }) => <div key={`${library!.host.id}/${item.reference.digest}`}>
-      {item.manifest.contributes.settings?.map(settings => <PluginContributionView key={settings.id} item={item} binding={binding} hostId={library!.host.id} settings={settings} manage={manage} />)}
-      {item.manifest.contributes.views?.filter(view => view.slot === 'settings').map(view => <PluginContributionView key={view.id} item={item} binding={binding} hostId={library!.host.id} view={view} manage={manage} />)}
-    </div>)}
-    {library && !connections?.length && <div className="plugin-connections-empty"><Icon name="connections" /><p>Enable an integration in your plugin library to connect its account.</p><TextButton onClick={manage}>Open plugins</TextButton></div>}
-  </>;
 }
 
 export function PluginMark({ item, host = 'server', hostId }: { item: PluginInstalled; host?: 'server' | 'desktop'; hostId?: string }) {
