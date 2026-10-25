@@ -19,7 +19,7 @@ export function AddOpenRouterModel({ state, busy, refresh, add }: {
     finally { setPending(false); }
   }
   return <><TextButton icon="plus" className="model-add" disabled={busy} onClick={() => { setOpen(true); if (!models.length) void refresh(); }}>Add OpenRouter model</TextButton>
-    {open && <Dialog title="Add OpenRouter model" onClose={() => { if (!pending) setOpen(false); }}><div className="openrouter-models">
+    {open && <Dialog title="Add OpenRouter model" closeDisabled={pending} onClose={() => setOpen(false)}><div className="openrouter-models">
       <SearchInput aria-label="Search OpenRouter models or enter an ID" placeholder="Search models or paste provider/model-id…" value={query} onValueChange={setQuery} />
       <div className="openrouter-model-list" aria-label="OpenRouter models" aria-busy={busy || pending}>
         {matches.slice(0, 60).map(model => {

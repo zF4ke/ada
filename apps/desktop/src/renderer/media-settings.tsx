@@ -21,7 +21,7 @@ export function MediaSettings({ connection }: { connection: (input?: MediaSettin
   return <section className="provider-connection media-settings" aria-label="Images and voice">
     <div className="provider-heading"><h4 className="settings-section-title"><Icon name="image" />Images and voice</h4><span role="status">{state?.availability === 'configured' ? 'Configured' : state ? 'Not configured' : error ? 'Unavailable' : 'Loading'}</span></div>
     <TextButton disabled={!draft} onClick={() => setEditing(true)}>Configure images and voice</TextButton>
-    {editing && draft && <Dialog title="Images and voice" onClose={() => { if (!busy) setEditing(false); }}><form className="media-settings-form" onSubmit={event => { event.preventDefault(); void save(); }}>
+    {editing && draft && <Dialog title="Images and voice" closeDisabled={busy} onClose={() => setEditing(false)}><form className="media-settings-form" onSubmit={event => { event.preventDefault(); void save(); }}>
       <label className="media-enabled"><input type="checkbox" role="switch" className="ui-switch" checked={draft.enabled} disabled={busy} onChange={event => setDraft({ ...draft, enabled: event.target.checked })} />Enable images and voice</label>
       <p className="setting-detail">Uses this API account. Requests may incur charges. Leave a model blank to disable that capability.</p>
       {fields.map(field => <label key={field.name} htmlFor={`media-${field.name}`}>{field.label}<input id={`media-${field.name}`} value={draft[field.name]} disabled={busy} autoComplete="off" spellCheck={false} placeholder={field.placeholder} onChange={event => setDraft({ ...draft, [field.name]: event.target.value })} /></label>)}

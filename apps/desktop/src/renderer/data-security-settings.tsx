@@ -10,7 +10,7 @@ export function DataSecuritySettings() {
   useEffect(() => { let alive = true; void window.ada.dataSecurity().then(value => { if (alive) setState(value); }).catch(() => { if (alive) setError('Data protection is unavailable.'); }); return () => { alive = false; }; }, []);
   const recovery = state?.phase === 'needs-recovery';
   const changing = state?.phase === 'encrypted';
-  function close() { if (busy) return; setOpen(false); setPassword(''); setConfirm(''); setCurrent(''); setError(''); }
+  function close() { setOpen(false); setPassword(''); setConfirm(''); setCurrent(''); setError(''); }
   async function save() {
     if (!recovery && password !== confirm) { setError('The master passwords do not match.'); return; }
     setBusy(true); setError('');
@@ -27,7 +27,7 @@ export function DataSecuritySettings() {
     <TextButton disabled={busy || !state || state.phase === 'migrating'} onClick={() => { setError(''); setOpen(true); }}>{recovery ? 'Recover this PC' : changing ? 'Change master password' : 'Set master password'}</TextButton>
     {message && <p className="setting-detail" role="status">{message}</p>}
     {!open && (error || state?.error) && <InlineNotice tone="danger">{error || state?.error}</InlineNotice>}
-    {open && <Dialog title={recovery ? 'Recover encrypted data' : changing ? 'Change master password' : 'Encrypt this PC'} onClose={close}>
+    {open && <Dialog title={recovery ? 'Recover encrypted data' : changing ? 'Change master password' : 'Encrypt this PC'} closeDisabled={busy} onClose={close}>
       <form className="data-security-form" onSubmit={event => { event.preventDefault(); void save(); }}>
         {!recovery && <p className="setting-detail">Use at least 12 characters and keep the password in your password manager. {changing ? 'Changing it keeps your existing data and device connections.' : 'Ada will restart to encrypt existing data. Keep this PC running until it finishes.'}</p>}
         {state?.recoveryAvailable && !recovery && <label>Current master password<input type="password" autoComplete="current-password" value={current} onChange={event => setCurrent(event.target.value)} disabled={busy} required /></label>}

@@ -180,6 +180,7 @@ try {
   for (const [id, detail] of [[stoppedJob, 'Cancel this transfer'], [unrelatedJob, 'Keep the other transfer']]) plugins.library.jobs.push({ id, kind: 'install', status: 'running', acceptedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), progress: { id, phase: 'acquiring', detail, at: new Date().toISOString() } });
   await library.locator('.plugin-operation-slot').getByRole('button', { name: 'Details', exact: true }).click();
   const cancelling = operations.locator('.plugin-job').filter({ hasText: 'Cancel this transfer' });
+  await operations.evaluate(async element => { await Promise.all(element.getAnimations().map(animation => animation.finished.catch(() => undefined))); });
   const stopWidth = (await cancelling.getByRole('button', { name: 'Stop operation', exact: true }).boundingBox()).width;
   await cancelling.getByRole('button', { name: 'Stop operation', exact: true }).click();
   await until(() => Boolean(releaseStop)); await cancelling.getByRole('button', { name: 'Stopping…', exact: true }).waitFor();

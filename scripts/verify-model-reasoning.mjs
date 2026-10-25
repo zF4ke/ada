@@ -2,7 +2,7 @@ import { openModelView } from './model-view-navigation.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 
-export async function verifyModelReasoning({ page, modelState, audit }) {
+export async function verifyModelReasoning({ page, modelState, audit, holdConfiguration, configurationPending, rejectConfiguration }) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const model = 'z-ai/glm-5.3-flash';
   assert.deepEqual(modelState.catalog.find(entry => entry.id === model)?.reasoning?.supportedEfforts, ['low', 'high', 'max']);
@@ -38,5 +38,24 @@ export async function verifyModelReasoning({ page, modelState, audit }) {
   await page.getByRole('radio', { name: /example\/custom-model/ }).waitFor();
   assert.equal(modelState.configuration.selected, 'example/custom-model');
   assert.deepEqual(modelState.configuration.routes.find(route => route.model === 'example/custom-model'), { model: 'example/custom-model', providers: [], charging: 'paid', providerSelection: 'automatic' });
-  console.log('Advertised reasoning choices, saved High effort, Provider default removal, and free-route restoration passed.');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.getByRole('button', { name: 'Add OpenRouter model', exact: true }).click();
+  await browser.getByRole('searchbox').fill('example/delayed-model');
+  holdConfiguration();
+  await browser.getByRole('button', { name: 'Add model ID', exact: true }).click();
+  const deadline = Date.now() + 5000;
+  while (!configurationPending() && Date.now() < deadline) await page.waitForTimeout(20);
+  assert.ok(configurationPending());
+  assert.equal(await browser.getByRole('button', { name: 'Close add openrouter model', exact: true }).isDisabled(), true);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(180);
+  assert.equal(await browser.getAttribute('data-closing'), null, 'A busy close does not begin an exit that its caller can veto.');
+  assert.equal(await browser.isVisible(), true);
+  rejectConfiguration();
+  await browser.getByText('Fixture model add rejected.', { exact: false }).waitFor();
+  assert.equal(await browser.getByRole('searchbox').inputValue(), 'example/delayed-model');
+  await browser.getByRole('button', { name: 'Add model ID', exact: true }).click();
+  await browser.waitFor({ state: 'detached' });
+  assert.equal(modelState.configuration.selected, 'example/delayed-model');
+  await page.screenshot({ path: 'tmp/desktop/custom-model-added.png' });
+  console.log('Reasoning tiers, keyboard selection, defaults, catalog/direct-ID models and pending-close failure/retry passed.');
 }

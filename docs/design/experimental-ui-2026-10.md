@@ -1,6 +1,6 @@
 # Experimental Ada interface
 
-The owner requested a complete interaction and visual redesign on 25 October 2026. This experiment keeps Ada's compact Windows companion model while changing how its navigation, controls, content and feedback relate. Research and source observations are in [the research notes](../research/ada-ui-redesign-2026-10-25.md). The personal-ui skill stays unchanged until the owner accepts transferable improvements.
+The owner requested a complete interaction and visual redesign on 25 October 2026. This experiment keeps Ada's compact Windows companion model while changing how its navigation, controls, content and feedback relate. Research and source observations are in [the research notes](../research/ada-ui-redesign-2026-10-25.md). The owner subsequently requested personal-ui updates from their explicit feedback. Reusable preferences go there; product-specific layout and colors stay here.
 
 ## Direction
 

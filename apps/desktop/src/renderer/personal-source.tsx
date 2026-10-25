@@ -28,7 +28,7 @@ export function PersonalSourceSettings({ model }: { model: string }) {
   return <section className="personal-source-settings"><h3>Personal source</h3>
     <p className="setting-detail">Keep Ada's changes in a local Git repository or your own fork. You manage the client and server as one personal release.</p>
     <TextButton icon="terminal" onClick={() => void show()}>Manage source and updates</TextButton>
-    {open && <Dialog title="Your Ada source" onClose={() => { if (!busy) setOpen(false); }}>
+    {open && <Dialog title="Your Ada source" closeDisabled={busy} onClose={() => setOpen(false)}>
       <div className="personal-source-form">
         <fieldset disabled={busy || !state}><legend>Choose how to keep your changes</legend>
           {([['local', 'terminal', 'Local Git', 'Keep source on this PC. No GitHub account needed.'], ['manual', 'connections', 'Fork URL', 'Create or manage a repository yourself, then link its URL.'], ['github-cli', 'group', 'GitHub CLI', 'Use the account signed into gh on this PC.']] as const).map(([value, icon, label, detail]) =>

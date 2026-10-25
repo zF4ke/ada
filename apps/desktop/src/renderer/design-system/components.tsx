@@ -79,7 +79,7 @@ export function IconButton({ label, icon, variant = 'quiet', className = '', typ
 
 export function TextButton({ icon, children, className = '', type = 'button', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon?: IconName }) {
   return <button {...props} type={type} className={`text-button ${className}`} onClick={event => {
-    event.currentTarget.style.setProperty('--pending-width', `${event.currentTarget.getBoundingClientRect().width}px`);
+    event.currentTarget.style.setProperty('--pending-width', `${event.currentTarget.offsetWidth}px`);
     props.onClick?.(event);
   }}>{icon && <Icon name={icon} />}{children}</button>;
 }

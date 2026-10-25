@@ -24,6 +24,6 @@ export function ModelReasoning({ state, busy, save }: { state: ModelState; busy:
     save({ ...state.configuration, routes: state.configuration.routes.map(current => current.model === selected ? next : current) });
   }
   return <div className="model-reasoning" aria-busy={busy}><span className="model-reasoning-label"><Icon name="spark" />Reasoning</span>
-    <ViewTabs label="Reasoning tiers" value={selectedTier} filter className="reasoning-tiers" options={options.map(option => ({ id: option.value, label: tierLabels[option.value] ?? option.label, description: option.label }))} onChange={change} />
+    <ViewTabs label="Reasoning tiers" value={selectedTier} disabled={busy} filter className="reasoning-tiers" options={options.map(option => ({ id: option.value, label: tierLabels[option.value] ?? option.label, description: option.label }))} onChange={change} />
   </div>;
 }

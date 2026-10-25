@@ -51,6 +51,7 @@ async function waitForStableViewport(page) {
 const directory = await mkdtemp(join(tmpdir(), 'Ada layout '));
 const instanceId = randomUUID(), token = randomBytes(32).toString('hex');
 let modelsAvailable = false, accountingPolls = 0, indexingRetries = 0;
+let holdModelConfiguration = false, heldModelConfiguration;
 let conversationProgressOverride = {};
 let searchConfigured = false;
 let checkpointEntries = [];
@@ -295,7 +296,7 @@ const server = createServer((request, response) => {
   else if (modelsAvailable && path === '/v1/models/refresh') response.end(JSON.stringify(modelState));
   else if (modelsAvailable && path === '/v1/models/configuration') {
     let body = ''; request.on('data', chunk => { body += chunk; });
-    request.on('end', () => { modelState.configuration = JSON.parse(body); response.end(JSON.stringify(modelState)); });
+    request.on('end', () => { if (holdModelConfiguration) { holdModelConfiguration = false; heldModelConfiguration = response; return; } modelState.configuration = JSON.parse(body); response.end(JSON.stringify(modelState)); });
   }
   else if (modelsAvailable && path === '/v1/models/zen/key') {
     let body = ''; request.on('data', chunk => { body += chunk; });
@@ -369,7 +370,10 @@ try {
       reasoning: { supportedEfforts: ['low', 'high', 'max'] }, intelligence: null,
       endpoints: [{ provider: 'fixture', name: 'Fixture', contextLength: 1048576, parameters: ['tools', 'reasoning', 'reasoning_effort'],
         price: { input: .0000001, output: .0000002, baseFree: false, other: {} } }] });
-    await verifyModelReasoning({ page, modelState, audit });
+    await verifyModelReasoning({ page, modelState, audit,
+      holdConfiguration: () => { holdModelConfiguration = true; }, configurationPending: () => Boolean(heldModelConfiguration),
+      rejectConfiguration: () => { assert.ok(heldModelConfiguration); heldModelConfiguration.writeHead(503); heldModelConfiguration.end(JSON.stringify({ message: 'Fixture model add rejected.' })); heldModelConfiguration = undefined; },
+    });
     assert.deepEqual(accessibility.flatMap(result => result.violations.map(rule => `${result.name}: ${rule.id}`)), [], 'Accessibility violations; see tmp/desktop/accessibility.json');
   } else if (process.argv.includes('--model-picker')) {
     modelsAvailable = true;

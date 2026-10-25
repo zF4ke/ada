@@ -55,8 +55,7 @@ export function KnowledgeInspector({ id, revisionId, sequence, onClose }: { id: 
     <div className="knowledge-panel-content">
       <header className="knowledge-heading"><span>Source details</span><IconButton ref={close} icon="close" label="Close source details" onClick={onClose} /></header>
       {error && !deleting && <InlineNotice tone="danger">{error}<button onClick={() => { setError(undefined); setRetry(value => value + 1); }}>Retry</button></InlineNotice>}
-      {!value && !error && <p className="knowledge-status" role="status">Loading source…</p>}
-      {!value && !error && !deleted && <p className="knowledge-status" role="status">Loading…</p>}
+      {!value && !error && !deleted && <p className="knowledge-status" role="status">Loading source…</p>}
       {value && !deleted && <>
         <ViewTabs<typeof view> label="Source views" value={view} options={[{ id: 'content', label: 'Content' }, { id: 'history', label: 'History' }, { id: 'processing', label: 'Processing' }, { id: 'connections', label: 'Connections' }]} onChange={setView} />
         <div hidden={view !== 'content'}>

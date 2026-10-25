@@ -136,7 +136,6 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       <div className="model-panel-scroll" ref={scroll}><div className="model-panel-content">
       <motion.div initial={false} animate={tabAnimation('models')} transition={tabTransition} role={onSettingsRequested ? 'region' : 'tabpanel'} id="model-panel-models" aria-labelledby={onSettingsRequested ? 'model-panel-title' : 'model-tab-models'} hidden={view !== 'models'}>
       {state && <ModelReasoning key={selected} state={state} busy={busy} save={configuration => void action(async () => setState(await window.ada.configureModels(configuration)))} />}
-      <ModelList state={state} busy={busy} select={id => void select(id)} />
       {state && <AddOpenRouterModel state={state} busy={busy} refresh={() => action(async () => setState(await window.ada.models(true)))} add={async (id, free) => {
         modelReadRevision.current++; setBusy(true);
         const configuration = state.configuration;
@@ -144,6 +143,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
         try { setState(await window.ada.configureModels({ ...configuration, selected: id, routes })); }
         finally { setBusy(false); }
       }} />}
+      <ModelList state={state} busy={busy} select={id => void select(id)} />
       {selected === 'openrouter/free' && <p className="model-router-detail setting-detail">OpenRouter chooses an available free model. Tool support and zero pricing are checked.</p>}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
       {!isLocal && !localSetup && <div className="model-selected-actions"><button className="text-button" disabled={busy || attempt?.status === 'running' || selected === cliChoice.id && !state?.configuration.zenPolicy} onClick={() => void action(async () => setAttempt(await window.ada.testModel(selected)))}><Icon name="play" />Test selected model</button></div>}
