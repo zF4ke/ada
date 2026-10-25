@@ -35,6 +35,7 @@ export type RecallEvidence = RecallRef & { kind: KnowledgeRevision['kind']; reas
 export type RecallReceipt = {
   id: string; parentId?: string; scope: RecallScope; createdAt: string; checkedAt: string; memorySequence: number;
   mode: 'local' | 'focused' | 'expanded'; facets: RecallFacet[]; evidence: RecallEvidence[];
+  unreadDependencies?: RecallRef[];
   budget: RecallBudget; spent: { queries: number; rounds: number; candidates: number; hydratedBytes: number; preparedBytes?: number; estimatedInputTokens: number; elapsedMs: number; embeddingRequests?: number };
   coverage: { eligible: number; embedded: number; generation: string | null; lexicalSequence: number; retrieved: number; inspected: number; used: number; exhaustive: false };
   gaps: { kind: 'semantic-unavailable' | 'unindexed' | 'budget' | 'not-found' | 'unresolved' | 'changed' | 'erased' | 'required-evidence' | 'scope'; message: string; facetId?: string; references?: RecallRef[] }[];

@@ -180,6 +180,9 @@ export class AdaptiveRecall {
       gaps.push({ kind: refs.length ? 'unresolved' : 'not-found', facetId: facet.id, message: refs.length ? 'Retrieved passages still need the acting model to check their support and conflicts.' : 'This bounded search found no supporting passage for this facet.' });
       return { id: facet.id, query: facet.query, ...(facet.at ? { at: facet.at } : {}), status: refs.length ? 'unresolved' as const : 'not-found' as const, evidence: refs };
     });
+    const observed = new Set([...all.map(item => identity(ref(item))), ...(coverage.hydrationOmissions ?? []).map(identity)]);
+    const unreadDependencies = [...new Map(gaps.filter(gap => gap.kind === 'required-evidence').flatMap(gap => gap.references ?? [])
+      .filter(item => observed.has(identity(item)) && !selectedRefs.has(identity(item))).map(item => [identity(item), item])).values()];
     spent.preparedBytes = bytes(selected);
     spent.elapsedMs += Date.now() - started;
     const receipt: RecallReceipt = { id: randomUUID(), ...(previous ? { parentId: previous.id } : {}), scope: request.scope, createdAt: new Date().toISOString(), checkedAt: new Date().toISOString(),
@@ -188,6 +191,7 @@ export class AdaptiveRecall {
         passages: (item.passages ?? []).map(({ start, end, totalLength, offsetUnit }) => ({ start, end, totalLength, offsetUnit })),
         capturedAt: item.record.recordedAt, ...(item.record.content.kind === 'source' && item.record.content.occurredAt ? { occurredAt: item.record.content.occurredAt } : {}), revisedAt: item.record.recordedAt, validFrom: item.record.validFrom, validUntil: item.record.validUntil,
         state: 'retrieved', freshness: 'current', ...(reused.has(identity(ref(item))) ? { reused: true } : {}) })),
+      ...(unreadDependencies.length ? { unreadDependencies } : {}),
       budget, spent, coverage: { eligible: coverage.eligible, embedded: coverage.embedded, generation: coverage.generation, lexicalSequence: coverage.lexicalSequence,
         retrieved: selected.length, inspected: 0, used: 0, exhaustive: false }, gaps, stopReason: stopped ? 'budget' : local ? 'local-context' : previous ? 'needs-evidence' : 'initial-context', freshness: 'current', ...(briefIds.length ? { briefIds } : {}) };
     ownerSignal.throwIfAborted();

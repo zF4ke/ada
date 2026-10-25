@@ -36,6 +36,21 @@ function statement(original: KnowledgeRevision, text: string, extra: KnowledgeCh
     content: { kind: 'statement', mode: 'preference', text, uncertainty: 'asserted', scope: { ...scope, entities: [] } },
     links: [{ role: 'derived_from', ...ref(original) }, ...extra] };
 }
+function withheldInstruction(store: ConversationStore) {
+  const text = 'Use serif typography in the workshop.', original = source(store, text);
+  const instruction = store.knowledge.commit(batch([{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+    content: { kind: 'statement', mode: 'instruction', text, uncertainty: 'asserted', scope: { ...scope, entities: [] } },
+    links: [{ role: 'derived_from', ...ref(original), span: { start: 0, end: text.length, quote: text } }] }]))[0]!;
+  const qualification = source(store, 'Tablet typography is an exception. ' + 'Exact relevant qualification. '.repeat(1000));
+  store.knowledge.commit(batch([statement(qualification, 'Use sans-serif on the workshop tablet only.', [{ role: 'qualifies', ...ref(instruction) }])]));
+  return instruction;
+}
+function reviseInstruction(store: ConversationStore, instruction: KnowledgeRevision, mode: 'instruction' | 'preference') {
+  const text = 'Use monospace typography in the workshop.', changed = source(store, text);
+  store.knowledge.commit(batch([{ recordId: instruction.recordId, revisionId: randomUUID(), baseRevisionId: instruction.revisionId,
+    content: { kind: 'statement', mode, text, uncertainty: 'asserted', scope: { ...scope, entities: [] } },
+    links: [{ role: 'derived_from', ...ref(changed), span: { start: 0, end: text.length, quote: text } }] }]));
+}
 
 test('batched facets recover old multi-session evidence, alternative names and contextual corrections', async () => fixture(async (store, recall) => {
   const original = source(store, 'For Mistral I prefer a dark reader and quiet notifications.');
@@ -107,12 +122,7 @@ test('budgets retain required obligations and do not offer a claim without its o
 }));
 
 for (const change of ['instruction', 'preference', 'erase'] as const) test(`withheld instructions remain exact obligations and invalidate on ${change}`, async () => fixture(async (store, recall) => {
-  const text = 'Use serif typography in the workshop.', original = source(store, text);
-  const instruction = store.knowledge.commit(batch([{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
-    content: { kind: 'statement', mode: 'instruction', text, uncertainty: 'asserted', scope: { ...scope, entities: [] } },
-    links: [{ role: 'derived_from', ...ref(original), span: { start: 0, end: text.length, quote: text } }] }]))[0]!;
-  const qualification = source(store, 'Tablet typography is an exception. ' + 'Exact relevant qualification. '.repeat(1000));
-  store.knowledge.commit(batch([statement(qualification, 'Use sans-serif on the workshop tablet only.', [{ role: 'qualifies', ...ref(instruction) }])]));
+  const instruction = withheldInstruction(store);
   const commandId = randomUUID(), content = 'Hello.';
   store.accept({ version: 1, commandId, conversationId: 'main', content });
   const request = { question: content, scope: { commandId }, budget: { maximumInputTokens: 600, maximumQueries: 1, maximumRounds: 1 } };
@@ -134,12 +144,23 @@ for (const change of ['instruction', 'preference', 'erase'] as const) test(`with
     assert.throws(() => store.recall.mark({ commandId }, { receiptId: cached.recall!.id, used: [] }), /Unknown recall receipt/);
     return;
   }
-  const changedText = 'Use monospace typography in the workshop.', changed = source(store, changedText);
-  store.knowledge.commit(batch([{ recordId: instruction.recordId, revisionId: randomUUID(), baseRevisionId: instruction.revisionId,
-    content: { kind: 'statement', mode: change, text: changedText, uncertainty: 'asserted', scope: { ...scope, entities: [] } },
-    links: [{ role: 'derived_from', ...ref(changed), span: { start: 0, end: changedText.length, quote: changedText } }] }]));
+  reviseInstruction(store, instruction, change);
   assert.equal(store.recall.inspect(cached.recall!.id)!.freshness, 'changed');
   assert.throws(() => store.recall.answer({ commandId }), /changed/);
+}));
+
+for (const change of ['preference', 'erase'] as const) test(`a known unread instruction changed before receipt save is ${change === 'erase' ? 'erased' : 'stale'}`, async () => fixture(async (store, _recall, adapter) => {
+  const instruction = withheldInstruction(store);
+  const racing = { ...adapter, recall: async (method: Parameters<typeof adapter.recall>[0], ...args: unknown[]) => {
+    if (method === 'save') {
+      if (change === 'erase') { const plan = store.deletionPlan([instruction.recordId]); store.eraseKnowledge(randomUUID(), plan.roots, plan.fingerprint); }
+      else reviseInstruction(store, instruction, 'preference');
+    }
+    return Reflect.apply(adapter.recall, adapter, [method, ...args]);
+  } } as Pick<Persistence, 'search' | 'recall'>;
+  const result = await new AdaptiveRecall(racing).prepare({ question: 'Hello.', scope: {}, budget: { maximumInputTokens: 600, maximumQueries: 1, maximumRounds: 1 } }, signal());
+  assert.equal(result.recall!.freshness, change === 'erase' ? 'erased' : 'changed');
+  assert.throws(() => store.recall.answer({}), /changed/);
 }));
 
 test('an unavailable requested reference stays an explicit gap without claiming it changed after retrieval', async () => fixture(async (store, recall) => {
