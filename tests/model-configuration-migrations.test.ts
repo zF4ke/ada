@@ -43,3 +43,9 @@ test('retirement cannot disguise invalid subscription or paid provider routes', 
     assert.throws(() => validateConfiguration({ version: 1, selected: route.model, routes: [route], embedding: null }));
   }
 });
+
+test('an explicit modern OpenRouter route is not mistaken for an old picker migration', () => {
+  const route = { model: retiredFree.model, providers: [], charging: 'free', providerSelection: 'automatic' };
+  const configuration = { version: 1, selected: route.model, routes: [route], embedding: null };
+  assert.deepEqual(validateConfiguration(configuration), configuration);
+});

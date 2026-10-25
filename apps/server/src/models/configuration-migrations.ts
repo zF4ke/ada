@@ -17,7 +17,7 @@ export function migrateModelConfiguration(raw: unknown) {
       if (route.charging !== 'subscription' || !Array.isArray(route.providers) || route.providers.length !== 1 || route.providers[0] !== 'codex')
         throw new ModelError('invalid_configuration', 'Use the exact Codex subscription route.');
       replacement = codexSolChoice.id;
-    } else if (route.model === retiredFree) {
+    } else if (route.model === retiredFree && route.providerSelection === undefined) {
       if (route.charging !== 'free' || !Array.isArray(route.providers) || !route.providers.length || route.effort !== undefined || route.routing !== undefined)
         throw new ModelError('invalid_configuration', 'Use an explicit free provider route.');
       replacement = freeRouterChoice.id;

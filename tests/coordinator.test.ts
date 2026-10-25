@@ -6,7 +6,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import Database from 'better-sqlite3';
 import Ajv from 'ajv';
-import type { ModelAttempt } from '../packages/protocol/src/models.ts';
+import type { ModelAttempt, ModelState } from '../packages/protocol/src/models.ts';
 import type { TaskCommand } from '../packages/protocol/src/work.ts';
 import { Persistence } from '../apps/server/src/persistence.ts';
 import { WorkCoordinator } from '../apps/server/src/work/coordinator.ts';
@@ -1769,7 +1769,7 @@ test('restart reconciles interrupted model inference and Ada continues without r
 });
 
 
-for (const model of ['z-ai/glm-5.3-flash', 'codex/gpt-6.1-sol', 'local/model', 'opencode/muse-spark-1.3-contributor-free', 'external/agent']) test(`missing model record after restart releases only proposal-only inference: ${model}`, { timeout: 15000 }, async () => {
+for (const model of ['z-ai/glm-5.3-flash', 'codex/gpt-6.1-sol', 'local/model', 'example/custom-route', 'example/unconfigured-route', 'opencode/muse-spark-1.3-contributor-free', 'external/agent']) test(`missing model record after restart releases only proposal-only inference: ${model}`, { timeout: 15000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada coordinator restart '));
   let persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
   const command = { ...start('Continue after the missing inference record'), model };
@@ -1790,6 +1790,7 @@ for (const model of ['z-ai/glm-5.3-flash', 'codex/gpt-6.1-sol', 'local/model', '
     await persistence.close();
     persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
     work = new WorkCoordinator(persistence, {
+      state(): ModelState { return { configuration: { version: 1, selected: 'example/custom-route', routes: [{ model: 'example/custom-route', providers: [], charging: 'paid', providerSelection: 'automatic' }], embedding: null }, catalog: [], embeddingMetadata: null, configured: true, liveVerified: [] }; },
       async invoke(raw: unknown) {
         calls++; const request = raw as Invocation;
         assert.notEqual(request.id, inference.id);
@@ -1800,7 +1801,7 @@ for (const model of ['z-ai/glm-5.3-flash', 'codex/gpt-6.1-sol', 'local/model', '
     }, new LocalTools(directory), 1, () => 0);
     const faults: unknown[] = []; work.on('fault', error => faults.push(error));
     await work.initialize();
-    const direct = model !== 'opencode/muse-spark-1.3-contributor-free' && model !== 'external/agent';
+    const direct = !['opencode/muse-spark-1.3-contributor-free', 'external/agent', 'example/unconfigured-route'].includes(model);
     if (direct) await until(async () => (await persistence.work('task', task.id))?.status === 'completed');
     const attempts = await persistence.work('attempts', task.id), recovered = attempts.find(attempt => attempt.id === inference.id)!;
     assert.equal(recovered.released, direct);
