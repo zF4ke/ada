@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { PluginCatalog, PluginLibraryState, PluginManagementCommand, PluginRef } from '../../../../packages/protocol/src/plugins.ts';
+import type { PluginCatalog, PluginLibraryState, PluginManagementCommand, PluginRef, PluginSelection } from '../../../../packages/protocol/src/plugins.ts';
 import type { PluginUpdate, PluginUpdateReview, PluginUpdateBatchReview, UpdateState } from '../../../../packages/protocol/src/updates.ts';
 import { groupPluginUpdates } from '../../../../packages/protocol/src/updates.ts';
 import { canonical, plainObject, samePlugin } from '../../../../packages/plugins/src/identity.ts';
@@ -192,6 +192,10 @@ export class UpdateService {
     }
     throw new Error('The plugin download did not finish.');
   }
+  private updatedSelection(before: PluginSelection, review: PluginUpdateReview): PluginSelection {
+    const grants = review.manifest.grants;
+    return { ...before, package: review.reference, grants, grantRevision: before.grantRevision + Number(canonical([...grants].sort()) !== canonical([...before.grants].sort())) };
+  }
   preparePlugin(id: string) { return this.exclusive({ kind: 'plugin-download', id }, async () => {
     const update = this.value.plugins.find(item => item.id === id); if (!update) throw new Error('Check for the current plugin update first.');
     this.reviews.clear(); this.batch = undefined; this.value.pluginBatchReview = undefined; this.value.pluginReview = undefined;
@@ -239,8 +243,7 @@ export class UpdateService {
           const packages = library.state.active.packages.map(before => {
             const review = items.find(item => item.update.selected && samePlugin(item.update.current, before.package));
             if (!review) return before;
-            const grants = review.manifest.grants;
-            return { ...before, package: review.reference, grants, grantRevision: before.grantRevision + Number(canonical([...grants].sort()) !== canonical([...before.grants].sort())) };
+            return this.updatedSelection(before, review);
           });
           await this.options.command({ kind: 'select', expectedGeneration: first.update.generation, packages }, first.update.host, first.update.hostId);
         }
@@ -263,8 +266,7 @@ export class UpdateService {
     if (review.update.host === 'desktop' && review.manifest.contributes.themes?.length) await this.options.updateTheme?.(review.update.current, review.reference);
     if (review.update.selected) {
       const before = library.state.active.packages.find(item => samePlugin(item.package, review.update.current))!;
-      const grants = review.manifest.grants;
-      const next = { ...before, package: review.reference, grants, grantRevision: before.grantRevision + Number(canonical([...grants].sort()) !== canonical([...before.grants].sort())) };
+      const next = this.updatedSelection(before, review);
       await this.options.command({ kind: 'select', expectedGeneration: review.update.generation, packages: library.state.active.packages.map(item => samePlugin(item.package, before.package) ? next : item) }, review.update.host, review.update.hostId);
     }
     this.reviews.delete(id); this.value.pluginReview = undefined; this.value.plugins = this.value.plugins.filter(item => item.host !== review.update.host || item.hostId !== review.update.hostId || item.current.id !== review.update.current.id); return this.publish();

@@ -72,8 +72,8 @@ try {
     const original = globalThis.fetch; globalThis.updateFixtureRequests = []; globalThis.holdUpdateInstaller = true;
     globalThis.fetch = async (input, init) => {
       const url = String(input);
-      if (url.startsWith('https://api.github.com/repos/zF4ke/ada/releases')) { globalThis.updateFixtureRequests.push('release'); return Response.json([data.release]); }
-      if (url === 'https://raw.githubusercontent.com/zF4ke/ada-plugins/main/catalog.json') { globalThis.updateFixtureRequests.push('catalog'); return Response.json(data.catalog); }
+      if (url.startsWith('https://api.github.com/repos/zF4ke/ada/releases')) { globalThis.updateFixtureRequests.push('release'); return Response.json(globalThis.updateFixtureNoAda ? [] : [data.release]); }
+      if (url === 'https://raw.githubusercontent.com/zF4ke/ada-plugins/main/catalog.json') { globalThis.updateFixtureRequests.push('catalog'); return Response.json(globalThis.updateFixtureCatalogOnlyThemes ? { ...data.catalog, packages: data.catalog.packages.filter(item => item.id.startsWith('ada.theme-')) } : data.catalog); }
       const asset = data.assets.find(item => item.catalog.url === url);
       if (asset) { globalThis.updateFixtureRequests.push('plugin'); return new Response(Buffer.from(asset.archive, 'base64')); }
       if (url === data.release.assets[0].browser_download_url) {
@@ -128,9 +128,15 @@ try {
   }
   assert.equal(await page.evaluate(async () => (await window.ada.plugins('desktop')).state.active.packages.some(item => item.enabled && item.package.id === 'ada.theme-orchid')), false);
   await page.keyboard.press('Escape');
+  await desktop.evaluate(() => { globalThis.updateFixtureCatalogOnlyThemes = true; globalThis.updateFixtureNoAda = true; });
+  await updates.getByRole('button', { name: 'Check now', exact: true }).click();
+  await page.waitForFunction(async () => !(await window.ada.updates()).checking);
+  assert.equal(await page.evaluate(async () => (await window.ada.updates()).plugins.length), 0);
+  await updates.getByRole('button', { name: 'Review downloaded updates', exact: true }).waitFor();
+  assert.equal(await updates.getByText('No newer versions found.', { exact: true }).count(), 0);
   await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
   await rail.getByRole('button', { name: 'Recovery', exact: true }).click();
-  await updates.getByRole('button', { name: 'Review downloaded update', exact: true }).first().click();
+  await updates.getByRole('button', { name: 'Review downloaded updates', exact: true }).click();
   await review.getByRole('button', { name: 'Apply updates', exact: true }).click();
   await review.waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(async () => (await window.ada.theme()).selection.package.version), '1.2.0');
