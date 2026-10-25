@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { productPreviewFixture } from './product-preview-fixture.mjs';
 import { requireDesktopEntry, mainDesktopPage } from './desktop-preflight.mjs';
+import { backgroundDesktop } from './background-desktop.mjs';
 
 await requireDesktopEntry();
 const directory = await mkdtemp(join(tmpdir(), 'ada-product-preview-')), fixture = productPreviewFixture();
@@ -26,6 +27,7 @@ delete env.ELECTRON_RUN_AS_NODE; delete env.OPENROUTER_API_KEY;
 let desktop;
 try {
   desktop = await electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve('dist/desktop/main.cjs'), '--mute-audio'], env });
+  await backgroundDesktop(desktop);
   const page = await mainDesktopPage(desktop);
   page.setDefaultTimeout(15000);
   await page.emulateMedia({ reducedMotion: 'reduce' });

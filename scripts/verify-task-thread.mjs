@@ -21,8 +21,12 @@ export async function verifyTaskThread({ desktop, page, rail, conversation, even
   for (const client of eventClients) client.write(`data: ${JSON.stringify({ kind: 'task.changed', sequence: ++conversation.sequence, task })}\n\n`);
   await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
   const row = page.locator('.task-row').first();
-  assert.equal(await row.locator('.task-row-meta').evaluate(element => parseFloat(getComputedStyle(element).gap)), 12);
-  assert.equal(await row.getByRole('button', { name: 'Discuss', exact: true }).count(), 1, 'Follow-up remains directly available.');
+  const rowGeometry = await row.evaluate(element => {
+    const title = element.querySelector('.task-title').getBoundingClientRect(), metadata = element.querySelector('.task-row-meta').getBoundingClientRect(), actions = element.querySelector('.task-controls').getBoundingClientRect();
+    return { separated: title.right <= metadata.left && metadata.right <= actions.left, aligned: Math.abs((title.top + title.bottom - metadata.top - metadata.bottom) / 2) < 2 };
+  });
+  assert.equal(rowGeometry.separated && rowGeometry.aligned, true, 'Title, metadata and controls stay on one line without overlap.');
+  assert.equal(await row.getByRole('button', { name: 'Discuss task', exact: true }).count(), 1, 'Follow-up remains directly available.');
   await page.screenshot({ path: 'tmp/desktop/task-detail-spacing.png' });
   await row.locator('.task-title').click();
   const dialog = page.getByRole('dialog', { name: 'Task thread', exact: true });
