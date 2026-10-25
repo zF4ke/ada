@@ -14,6 +14,8 @@ A Windows assistant that remembers your notes, sees what you share and works wit
 
 Previews use example data in the current desktop interface.
 
+This branch documents the experimental 0.16.2 interface. The [stable download](https://github.com/zF4ke/ada/releases/latest) remains separate from [experimental releases](https://github.com/zF4ke/ada/releases).
+
 ## Start using it
 
 1. Download the installer from [Releases](https://github.com/zF4ke/ada/releases/latest).
@@ -38,9 +40,9 @@ Setup needs no administrator rights and preserves retained data during updates. 
 - **Explore answers.** Adjust native calculators, charts and comparisons directly in a reply.
 - **Connect more tools.** Enable MCP servers, keep JavaScript state during a task, and open independent projects from Apps.
 - **Work with images and audio.** Configure a media API account for image creation, editing, transcription and generated speech.
-- **Choose your models.** Use supported subscriptions, API routes or a model you loaded locally.
+- **Choose your models.** Use supported subscriptions, add an OpenRouter model by search or ID, or use a model you loaded locally. [Models and reasoning](docs/guide/models.md).
 - **Make it fit.** Configure keyboard shortcuts, choose whether Ada opens expanded, and adjust sound, notifications and auto-hide.
-- **Extend Ada.** Install and toggle plugins for tools, account connections, views and themes. Inspect their source and access in the plugin library. [Plugins and safe updates](docs/guide/plugins.md).
+- **Extend Ada.** Install and toggle plugins for tools, account connections, views and themes. [Find a package](https://github.com/zF4ke/ada-plugins) or read [Plugins and safe updates](docs/guide/plugins.md).
 - **Improve Ada.** Keep evaluated source changes as retained patch packages, including changes beyond the plugin APIs, and verify the adopted runtime.
 
 Skills and specialized tools load when needed. Long tasks retain recoverable context instead of appending everything to every call.
