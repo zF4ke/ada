@@ -30,13 +30,14 @@ const catalog = { format: 1, id: 'test.updates', packages: assets.map(item => it
 const currentVersion = JSON.parse(await readFile('package.json', 'utf8')).version;
 const nextVersion = currentVersion.split('.').map((part, index) => index === 2 ? String(Number(part) + 1) : part).join('.');
 const release = { draft: false, prerelease: false, tag_name: 'v' + nextVersion, html_url: 'https://github.com/zF4ke/ada/releases/tag/v' + nextVersion, body: '## Update fixture\n\nReadable release notes.', assets: [{ name: 'Ada-Setup-' + nextVersion + '.exe', browser_download_url: 'https://github.com/zF4ke/ada/releases/download/v' + nextVersion + '/Ada-Setup-' + nextVersion + '.exe', size: installer.length, digest: 'sha256:' + installerHash }] };
+let catalogEmpty = false;
 const server = createServer((req, res) => { void (async () => {
   if (req.headers.authorization !== 'Bearer ' + token) { res.writeHead(401).end(); return; }
   const url = new URL(req.url, 'http://localhost');
   const answer = value => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); };
   if (url.pathname === '/v1/health') answer({ version: 1, instanceId });
   else if (url.pathname === '/v1/runtime') answer({ selection: null, build: { version: '0.16.3', commit: null }, changes: [], engines: { selection: null, changes: [] } });
-  else if (url.pathname === '/v1/plugins/catalog') answer(catalog);
+  else if (url.pathname === '/v1/plugins/catalog') answer(catalogEmpty ? { ...catalog, packages: [] } : catalog);
   else if (url.pathname === '/v1/plugins/command' && req.method === 'POST') {
     assert.equal(req.headers['x-ada-plugin-host'], instanceId);
     let raw = ''; for await (const chunk of req) raw += chunk; const command = JSON.parse(raw);
@@ -73,7 +74,7 @@ try {
     globalThis.fetch = async (input, init) => {
       const url = String(input);
       if (url.startsWith('https://api.github.com/repos/zF4ke/ada/releases')) { globalThis.updateFixtureRequests.push('release'); return Response.json(globalThis.updateFixtureNoAda ? [] : [data.release]); }
-      if (url === 'https://raw.githubusercontent.com/zF4ke/ada-plugins/main/catalog.json') { globalThis.updateFixtureRequests.push('catalog'); return Response.json(globalThis.updateFixtureCatalogOnlyThemes ? { ...data.catalog, packages: data.catalog.packages.filter(item => item.id.startsWith('ada.theme-')) } : data.catalog); }
+      if (url === 'https://raw.githubusercontent.com/zF4ke/ada-plugins/main/catalog.json') { globalThis.updateFixtureRequests.push('catalog'); return Response.json(globalThis.updateFixtureEmptyCatalog ? { ...data.catalog, packages: [] } : data.catalog); }
       const asset = data.assets.find(item => item.catalog.url === url);
       if (asset) { globalThis.updateFixtureRequests.push('plugin'); return new Response(Buffer.from(asset.archive, 'base64')); }
       if (url === data.release.assets[0].browser_download_url) {
@@ -128,7 +129,8 @@ try {
   }
   assert.equal(await page.evaluate(async () => (await window.ada.plugins('desktop')).state.active.packages.some(item => item.enabled && item.package.id === 'ada.theme-orchid')), false);
   await page.keyboard.press('Escape');
-  await desktop.evaluate(() => { globalThis.updateFixtureCatalogOnlyThemes = true; globalThis.updateFixtureNoAda = true; });
+  catalogEmpty = true;
+  await desktop.evaluate(() => { globalThis.updateFixtureEmptyCatalog = true; globalThis.updateFixtureNoAda = true; });
   await updates.getByRole('button', { name: 'Check now', exact: true }).click();
   await page.waitForFunction(async () => !(await window.ada.updates()).checking);
   assert.equal(await page.evaluate(async () => (await window.ada.updates()).plugins.length), 0);
@@ -167,8 +169,9 @@ try {
   const managerAxe = await new AxeBuilder({ page: manager }).setLegacyMode().include('.recovery-updates').withTags(['wcag2a', 'wcag2aa']).analyze(); assert.deepEqual(managerAxe.violations.map(item => item.id), []);
   console.log(JSON.stringify({ serverManagerRecovery: true, serverManagerUpdateBridge: true, serverManagerAxe: true }));
 } catch (error) {
-  const page = desktop?.windows().find(view => view.url().startsWith('ada://app/index.html'));
-  if (page) console.log(JSON.stringify(await page.evaluate(async () => ({ text: document.body.innerText, updates: await window.ada.updates(), desktop: await window.ada.plugins('desktop').then(value => ({ active: value.state.active, jobs: value.jobs, items: value.installed.map(item => ({ reference: item.reference, origin: item.receipt.origin, integrity: item.integrity })) })) }))));
+  console.error('Update check failed:', error);
+  const page = desktop?.windows().find(view => view.url() === 'ada://app/index.html');
+  if (page && await page.evaluate(() => Boolean(window.ada))) console.log(JSON.stringify(await page.evaluate(async () => ({ text: document.body.innerText, updates: await window.ada.updates(), desktop: await window.ada.plugins('desktop').then(value => ({ active: value.state.active, jobs: value.jobs, items: value.installed.map(item => ({ reference: item.reference, origin: item.receipt.origin, integrity: item.integrity })) })) }))));
   throw error;
 } finally {
   await desktop?.close(); for (const client of fixture.clients) client.end(); server.closeAllConnections(); await new Promise(done => server.close(done));
