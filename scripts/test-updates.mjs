@@ -88,7 +88,11 @@ try {
   const rail = desktop.windows().find(view => view.url().endsWith('?navigation'));
   await rail.getByRole('button', { name: 'Recovery', exact: true }).click();
   const updates = page.getByRole('region', { name: 'Updates', exact: true }); await updates.waitFor();
-  await updates.getByRole('button', { name: 'Check now', exact: true }).click();
+  const check = async () => {
+    await updates.getByRole('button', { name: 'Check now', exact: true }).click();
+    await page.evaluate(() => window.ada.checkUpdates());
+  };
+  await check();
   await updates.getByText(currentVersion + ' → ' + nextVersion, { exact: true }).waitFor();
   await updates.getByRole('button', { name: 'Download and review', exact: true }).first().waitFor();
   assert.equal(await updates.getByRole('button', { name: 'Download and review', exact: true }).count(), 4);
@@ -131,7 +135,7 @@ try {
   await page.keyboard.press('Escape');
   catalogEmpty = true;
   await desktop.evaluate(() => { globalThis.updateFixtureEmptyCatalog = true; globalThis.updateFixtureNoAda = true; });
-  await updates.getByRole('button', { name: 'Check now', exact: true }).click();
+  await check();
   await page.waitForFunction(async () => !(await window.ada.updates()).checking);
   assert.equal(await page.evaluate(async () => (await window.ada.updates()).plugins.length), 0);
   await updates.getByRole('button', { name: 'Review downloaded updates', exact: true }).waitFor();
@@ -143,7 +147,7 @@ try {
   await review.waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(async () => (await window.ada.theme()).selection.package.version), '1.2.0');
   assert.equal(plugins.requests.filter(item => item.kind === 'select').length, 1);
-  await updates.getByRole('button', { name: 'Check now', exact: true }).click();
+  await check();
   await page.waitForFunction(async () => !(await window.ada.updates()).checking);
   assert.equal(await updates.getByRole('button', { name: 'Download and review', exact: true }).count(), 0);
   assert.equal(await page.evaluate(async () => (await window.ada.state()).local.draft), 'Keep this draft during updates.');

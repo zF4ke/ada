@@ -37,3 +37,21 @@ test('Setup cancels its retained blocked pending without a library and preserves
     await assert.rejects(new SetupPluginPreparation(data,data).cancel(),/pending composition changed/);assert.equal((await selections.read()).pending!.id,newer.id);
   }finally{assert.equal(dirname(resolve(data)),resolve(tmpdir()));await rm(data,{recursive:true,force:true,maxRetries:10,retryDelay:100});}
 });
+
+test('Setup discards a completed preparation after adoption without touching the active selection',async()=>{
+  const data=await mkdtemp(join(tmpdir(),'Ada Setup adopted preparation ')),selections=new PluginSelections(data,'a'.repeat(64)),id=randomUUID();
+  try{
+    const pending=(await selections.prepare(0,[],'build')).pending!;
+    const state={id,status:'ready',progress:null,pendingChange:{namespace:'plugins',pendingId:pending.id,generation:0}};
+    await mkdir(join(data,'plugin-compositions/setup-preparations'),{recursive:true});await writeFile(join(data,'plugin-compositions/setup-last.json'),JSON.stringify({id}));
+    await writeFile(join(data,'plugin-compositions/setup-preparations',id+'.json'),JSON.stringify(state));
+    await selections.commit(0,pending.id,{releaseDigest:'b'.repeat(64),buildCompositionDigest:'c'.repeat(64)});
+    const before=await readFile(join(data,'plugins/selection.json'));
+    assert.equal((await new SetupPluginPreparation(data,data).cancel())!.status,'cancelled');
+    assert.deepEqual(await readFile(join(data,'plugins/selection.json')),before);
+    const newer=(await selections.prepare(1,[],'build')).pending!;
+    await writeFile(join(data,'plugin-compositions/setup-preparations',id+'.json'),JSON.stringify(state));
+    await assert.rejects(new SetupPluginPreparation(data,data).cancel(),/pending composition changed/);
+    assert.equal((await selections.read()).pending!.id,newer.id);
+  }finally{assert.equal(dirname(resolve(data)),resolve(tmpdir()));await rm(data,{recursive:true,force:true,maxRetries:10,retryDelay:100});}
+});

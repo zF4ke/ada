@@ -38,7 +38,8 @@ export class SetupPluginPreparation {
     const state=await this.state(),change=state?.pendingChange??state?.prepared;
     if(!state||!change)return state;
     const selections=new PluginSelections(this.data,'0'.repeat(64),change.namespace),current=await selections.read();
-    if(current.active.generation!==change.generation||current.pending&&current.pending.id!==change.pendingId)throw new Error('The pending composition changed. The newer selection was preserved.');
+    const completed=state.status==='ready'&&!current.pending;
+    if(!completed&&(current.active.generation!==change.generation||current.pending&&current.pending.id!==change.pendingId))throw new Error('The pending composition changed. The newer selection was preserved.');
     if(current.pending)await selections.cancel(change.generation,change.pendingId);
     this.current={...state,status:'cancelled',prepared:undefined,pendingChange:undefined};
     await atomicJson(join(this.data,'plugin-compositions/setup-preparations',state.id+'.json'),this.current);
