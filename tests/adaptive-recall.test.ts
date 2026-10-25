@@ -106,7 +106,7 @@ test('budgets retain required obligations and do not offer a claim without its o
   assert.equal(expanded.recall!.spent.queries, 1); assert.equal(expanded.recall!.stopReason, 'budget');
 }));
 
-test('withheld instructions remain exact unread obligations without rebasing an unchanged conversation', async () => fixture(async (store, recall) => {
+for (const change of ['instruction', 'preference', 'erase'] as const) test(`withheld instructions remain exact obligations and invalidate on ${change}`, async () => fixture(async (store, recall) => {
   const text = 'Use serif typography in the workshop.', original = source(store, text);
   const instruction = store.knowledge.commit(batch([{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
     content: { kind: 'statement', mode: 'instruction', text, uncertainty: 'asserted', scope: { ...scope, entities: [] } },
@@ -127,12 +127,27 @@ test('withheld instructions remain exact unread obligations without rebasing an 
   store.interpretation.prepare(commandId, attempt);
   const handled = store.interpretation.commit(commandId, attempt.id, [{ kind: 'reply', text: 'Hello.', span: { start: 0, end: content.length, quote: content } }]);
   assert.equal(handled.status, 'handled'); assert.equal(handled.consequences.length, 1);
+  if (change === 'erase') {
+    const plan = store.deletionPlan([instruction.recordId]);
+    store.eraseKnowledge(randomUUID(), plan.roots, plan.fingerprint);
+    assert.equal(store.recall.inspect(cached.recall!.id), undefined);
+    assert.throws(() => store.recall.mark({ commandId }, { receiptId: cached.recall!.id, used: [] }), /Unknown recall receipt/);
+    return;
+  }
   const changedText = 'Use monospace typography in the workshop.', changed = source(store, changedText);
   store.knowledge.commit(batch([{ recordId: instruction.recordId, revisionId: randomUUID(), baseRevisionId: instruction.revisionId,
-    content: { kind: 'statement', mode: 'instruction', text: changedText, uncertainty: 'asserted', scope: { ...scope, entities: [] } },
+    content: { kind: 'statement', mode: change, text: changedText, uncertainty: 'asserted', scope: { ...scope, entities: [] } },
     links: [{ role: 'derived_from', ...ref(changed), span: { start: 0, end: changedText.length, quote: changedText } }] }]));
   assert.equal(store.recall.inspect(cached.recall!.id)!.freshness, 'changed');
   assert.throws(() => store.recall.answer({ commandId }), /changed/);
+}));
+
+test('an unavailable requested reference stays an explicit gap without claiming it changed after retrieval', async () => fixture(async (store, recall) => {
+  const unavailable = { recordId: randomUUID(), revisionId: randomUUID() };
+  const result = await recall.prepare({ question: 'Unavailable fixture reference.', scope: {}, existing: [unavailable] }, signal());
+  assert.equal(result.recall!.freshness, 'current');
+  assert.ok(result.recall!.gaps.some(gap => gap.kind === 'required-evidence' && gap.references?.some(item => item.recordId === unavailable.recordId)));
+  assert.doesNotThrow(() => store.recall.answer({}));
 }));
 
 test('missing semantic access remains a visible gap and a later recovered query can retrieve evidence', async () => fixture(async (store, _recall, adapter) => {

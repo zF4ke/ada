@@ -7,6 +7,8 @@ import type { KnowledgeSearch } from './search.ts';
 
 const invalid = (message: string): never => { throw new CommandError('invalid_input', message); };
 const key = (ref: RecallRef) => `${ref.recordId}:${ref.revisionId}`;
+const requiredRefs = (receipt: RecallReceipt) => [...new Map(receipt.gaps.filter(gap => gap.kind === 'required-evidence')
+  .flatMap(gap => gap.references ?? []).map(ref => [key(ref), ref])).values()];
 
 /** Receipts retain references and accounting. Source text stays in canonical revisions. */
 export class RecallStore {
@@ -28,6 +30,7 @@ export class RecallStore {
       const firstCapture = new Map(dates.map(item => [item.recordId, item.first]));
       const retained = { ...receipt, evidence: receipt.evidence.map(item => ({ ...item, capturedAt: firstCapture.get(item.recordId) ?? item.capturedAt })) };
       const refs: RecallRef[] = [...retained.evidence];
+      refs.push(...requiredRefs(retained).filter(ref => this.knowledge.reference(ref.recordId, ref.revisionId)?.current));
       if (receipt.scope.commandId) {
         const source = this.db.prepare(`SELECT r.record_id AS recordId,r.revision_id AS revisionId FROM input_command c JOIN knowledge_revision r ON r.revision_id=c.source_revision_id WHERE command_id=?`)
           .get(receipt.scope.commandId) as RecallRef | undefined;
@@ -52,9 +55,14 @@ export class RecallStore {
       const ref = this.knowledge.reference(item.recordId, item.revisionId);
       return { ...item, freshness: !ref ? 'erased' as const : ref.current ? 'current' as const : 'changed' as const };
     });
-    const stale = evidence.filter(item => item.freshness !== 'current');
-    const seen = new Set(evidence.map(key));
-    const knownGaps = new Set(receipt.gaps.filter(gap => gap.kind === 'required-evidence').flatMap(gap => gap.references ?? []).map(key));
+    const knownGaps = new Set(requiredRefs(receipt).map(key)), seen = new Set(evidence.map(key));
+    const dependencies = this.db.prepare('SELECT record_id AS recordId,revision_id AS revisionId FROM recall_dependency WHERE receipt_id=?')
+      .all(receipt.id) as RecallRef[];
+    const unread = dependencies.filter(ref => knownGaps.has(key(ref)) && !seen.has(key(ref))).map(ref => {
+      const current = this.knowledge.reference(ref.recordId, ref.revisionId);
+      return { ...ref, freshness: !current ? 'erased' as const : current.current ? 'current' as const : 'changed' as const };
+    });
+    const stale = [...evidence, ...unread].filter(item => item.freshness !== 'current');
     const required = this.search.references(receipt.scope.taskId ?? '', evidence.filter(item => item.freshness === 'current').map(item => item.recordId), receipt.scope.application);
     const newRequired = required.filter(item => !seen.has(key(item.record)) && !knownGaps.has(key(item.record)) && (item.reasons.includes('instruction') || item.requiredBy.length));
     const freshness = stale.some(item => item.freshness === 'erased') ? 'erased' : stale.length || newRequired.length ? 'changed' : 'current';
