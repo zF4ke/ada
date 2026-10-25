@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { copyFile, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { RuntimeReleases } from '../../../server/src/self-change/releases.ts';
@@ -14,6 +14,7 @@ import { withFileLock } from '../../../../packages/plugins/src/files.ts';
 import { canonical } from '../../../../packages/plugins/src/identity.ts';
 import { inspectPluginPreservation, requirePluginPreservation, commitPluginInstallation } from './plugin-preservation.ts';
 import { applyInstallMigration, cacheInstallRecovery, installJournalPath, launchInstallRecovery, localServerRunning, moveInstallDirectory, prepareInstallJournal, prepareInstallMigration, recoverInstall, requireInstallSeal, restartInstalledServer, saveInstallJournal, sealInstallExecutables, stopInstalledServer, verifyInstalledAda, writeInstallMetadata, type InstallRecoveryHooks } from './install-recovery.ts';
+import { hasRunningInstalledAda, type AdaProcess } from './running-ada.ts';
 
 const run = promisify(execFile);
 
@@ -23,13 +24,11 @@ function within(parent: string, child: string) {
 }
 
 async function runningInstalledAda(target: string) {
-  const script = 'Get-Process | Where-Object ProcessName -eq Ada | Select-Object Id,Path | ConvertTo-Json -Compress';
-  const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true });
+  const script = String.raw`Get-CimInstance Win32_Process -Filter "Name='Ada.exe'" | Select-Object @{n='Id';e={$_.ProcessId}},@{n='ParentId';e={$_.ParentProcessId}},@{n='Path';e={$_.ExecutablePath}},@{n='ElectronChild';e={$_.CommandLine -match '(?:^|\s)"?--type=(?:renderer|gpu-process|utility|crashpad-handler)(?:"|\s|$)'}} | ConvertTo-Json -Compress`;
+  const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 15000, maxBuffer: 1024 * 1024 });
   if (!stdout.trim()) return false;
-  const parsed = JSON.parse(stdout) as { Id: number; Path: string | null } | Array<{ Id: number; Path: string | null }>;
-  const selectedEngines = resolve(target, '..', 'engine-releases').toLowerCase() + sep;
-  return (Array.isArray(parsed) ? parsed : [parsed]).some(candidate => candidate.Id !== process.pid && candidate.Path &&
-    (candidate.Path.toLowerCase() === join(target, 'Ada.exe').toLowerCase() || candidate.Path.toLowerCase().startsWith(selectedEngines) && candidate.Path.toLowerCase().endsWith(`${sep}ada.exe`)));
+  const parsed = JSON.parse(stdout) as AdaProcess | AdaProcess[];
+  return hasRunningInstalledAda(Array.isArray(parsed) ? parsed : [parsed], target, { pid: process.pid, executable: process.execPath });
 }
 
 async function files(root: string, path = root): Promise<Array<{ path: string; size: number }>> {
@@ -101,6 +100,13 @@ async function install(source: string, data: string, report: (percent: number, l
     }
   };
   await include(source, '', path => serverFile(path) ? updates.server : !present || updates.client || launcherFile(path));
+  if (!selectedFiles.has('Uninstall.exe') && targetExists) {
+    const path = join(target, 'Uninstall.exe'), retained = await lstat(path).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+    if (retained) {
+      if (!retained.isFile() || retained.isSymbolicLink()) throw new Error('The installed uninstaller is not a regular file. Run official Setup to repair it.');
+      selectedFiles.set('Uninstall.exe', { path, size: retained.size, relative: 'Uninstall.exe' });
+    }
+  }
   if (present || installedServer) {
     if (!updates.server) await include(target, '', serverFile);
     if (!updates.client) {

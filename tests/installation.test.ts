@@ -98,5 +98,8 @@ test('server-only updates retain the adopted client bytes and its Electron execu
     await writeFile(join(data, 'app/resources/app/desktop-entry.cjs'), 'separately installed client');
     await installAda(source, data, () => {}, { client: false, server: true });
     assert.equal(await readFile(join(data, 'app/resources/app/desktop-entry.cjs'), 'utf8'), 'separately installed client');
+    await rm(join(source, 'Uninstall.exe'));
+    await installAda(source, data, () => {}, { client: true, server: true });
+    assert.equal(await readFile(join(data, 'app/Uninstall.exe'), 'utf8'), 'uninstaller two', 'A checked source package retains the installed NSIS uninstaller.');
   } finally { await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 });
