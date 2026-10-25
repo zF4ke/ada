@@ -14,7 +14,7 @@ import { backgroundDesktop } from './background-desktop.mjs';
 await requireDesktopEntry();
 const directory = await mkdtemp(join(tmpdir(), 'Ada plugins UI ')), fixture = productPreviewFixture();
 const instanceId = randomUUID(), token = randomBytes(32).toString('hex');
-let counter = { revision: 0, count: 0 }, stoppedJob, releaseStop;
+let counter = { revision: 0, count: 0 }, stoppedJob, releaseStop, releaseCatalog, catalogReads = 0;
 const plugins = await pluginPreviewFixture({ instanceId, acceptInstall: true, cancelJob: async job => { if (job.id === stoppedJob) await new Promise(resolve => { releaseStop = resolve; }); }, action: async (command, states) => {
   if (command.binding.package.id !== 'example.counter') return states[command.binding.package.id];
   if (command.action === 'increment') {
@@ -38,6 +38,12 @@ const server = createServer(async (req, res) => {
     if (req.headers.authorization !== `Bearer ${token}`) { res.writeHead(401).end(); return; }
     const url = new URL(req.url, 'http://127.0.0.1');
     if (url.pathname === '/v1/health') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ version: 1, instanceId })); }
+    else if (url.pathname === '/v1/plugins/catalog') {
+      for await (const _ of req) { /* Drain this fixture's catalog request. */ }
+      const number = ++catalogReads, failure = await new Promise(resolve => { releaseCatalog = resolve; });
+      res.writeHead(failure ? 503 : 200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(failure ? { message: 'Stale catalog request failed' } : { format: 1, id: 'fixture', packages: [{ id: 'example.catalog', version: '1.0.0', name: number < 3 ? 'Stale catalog package' : 'Current catalog package', description: 'Synthetic catalog package.', url: 'https://example.invalid/package.ada-plugin', sha256: 'a'.repeat(64), bytes: 12 }] }));
+    }
     else if (!await plugins.handle(req, res, url)) fixture.handle(req, res, url);
   } catch (error) { res.writeHead(500).end(JSON.stringify({ message: error.message })); }
 });
@@ -62,6 +68,11 @@ try {
   await library.getByRole('button', { name: 'Google Calendar and Tasks', exact: true }).waitFor();
   const google = library.locator('.plugin-row').filter({ has: page.getByRole('button', { name: 'Google Calendar and Tasks', exact: true }) });
   await until(async () => await google.locator('img.plugin-custom-mark').count() === 1);
+  await library.getByRole('button', { name: 'Themes', exact: true }).focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await library.getByRole('button', { name: 'Patches', exact: true }).getAttribute('aria-pressed'), 'true', 'Arrow navigation starts from the focused filter.');
+  await page.keyboard.press('Home');
+  assert.equal(await library.getByRole('button', { name: 'All', exact: true }).getAttribute('aria-pressed'), 'true');
   const typography = [];
   for (const width of [460, 760]) {
     await desktop.evaluate(({ BrowserWindow }, width) => { const view = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html'); view.emit('will-resize'); view.setSize(width, 680); view.emit('resized'); }, width);
@@ -118,10 +129,28 @@ try {
   await page.screenshot({ path: join(evidence, 'plugin-settings.png'), animations: 'disabled' });
   await library.getByRole('button', { name: 'Back to plugins', exact: true }).click();
   const handbookRow = library.locator('.plugin-row').filter({ has: page.getByRole('button', { name: 'Read-only handbook', exact: true }) });
-  await handbookRow.getByRole('switch', { name: 'Enable Read-only handbook', exact: true }).check();
+  await handbookRow.getByRole('switch', { name: 'Enable Read-only handbook', exact: true }).click();
+  await until(() => handbookRow.getByRole('switch', { name: 'Enable Read-only handbook', exact: true }).isChecked());
   await handbookRow.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.frameLocator('iframe[title="Read-only handbook"]').getByRole('heading', { name: 'Read-only handbook', exact: true }).waitFor();
   await library.getByRole('button', { name: 'Back to plugins', exact: true }).click();
+  await library.getByRole('tab', { name: 'Browse', exact: true }).click();
+  await library.getByRole('textbox', { name: 'Catalog URL', exact: true }).fill('https://example.invalid/catalog.json');
+  for (const failure of [false, true]) {
+    releaseCatalog = undefined;
+    await library.getByRole('button', { name: 'Browse catalog', exact: true }).click();
+    await until(() => Boolean(releaseCatalog));
+    const calls = catalogReads; plugins.library.host.id = randomUUID();
+    await until(async () => await library.getByRole('button', { name: 'Browse catalog', exact: true }).isEnabled());
+    assert.equal(catalogReads, calls, 'Changing hosts does not replay the old catalog request.');
+    releaseCatalog(failure); await page.waitForTimeout(200);
+    assert.equal(await library.getByText('Stale catalog package', { exact: true }).count(), 0);
+    assert.equal(await library.getByText('Stale catalog request failed', { exact: false }).count(), 0);
+  }
+  releaseCatalog = undefined; await library.getByRole('button', { name: 'Browse catalog', exact: true }).click();
+  await until(() => Boolean(releaseCatalog)); releaseCatalog(false);
+  await library.getByRole('heading', { name: 'Current catalog package', exact: true }).waitFor();
+  await library.getByRole('tab', { name: 'Installed', exact: true }).click();
   const jobId = randomUUID();
   plugins.library.jobs.push({ id: jobId, kind: 'install', status: 'running', acceptedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), progress: { id: jobId, phase: 'acquiring', bytes: 2048, totalBytes: 8192, at: new Date().toISOString(), detail: 'Synthetic package transfer' } });
   await library.locator('.plugin-operation-slot').getByRole('button', { name: 'Details', exact: true }).click();
@@ -212,6 +241,7 @@ try {
   await writeFile(join(evidence, 'results.json'), JSON.stringify({ typography, commands: plugins.requests.filter(item => item.kind !== 'library'), errors }, null, 2));
   console.log('Native plugin library, real compiled connections, access, disable/re-enable, progress, job dismissal and cross-window themes passed.');
 } finally {
+  releaseCatalog?.(true);
   releaseStop?.();
   await desktop?.close(); for (const client of fixture.clients) client.end(); await new Promise(done => server.close(done));
   await rm(directory, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 });

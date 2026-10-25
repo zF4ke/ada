@@ -116,6 +116,7 @@
 .plugin-page-heading > .plugin-custom-mark, .plugin-page-heading > .ui-icon { width: 32px; height: 32px; color: var(--text-accent); }
 .plugin-page-heading h3 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
 .plugin-page-heading p { color: var(--text-muted); font-size: var(--text-status-size); margin: 4px 0 0; }
+.plugin-page-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; color: var(--text-muted); font-size: var(--text-status-size); overflow-wrap: anywhere; }
 .plugin-page-description { margin-block: 16px 20px; color: var(--text-muted); }
 .plugin-author, .plugin-name, .plugin-row-copy > p, .plugin-page-heading p { overflow-wrap: anywhere; }
 .plugin-page-content { padding-top: 20px; }

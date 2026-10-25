@@ -13,7 +13,8 @@ export function SettingsCategories({ category, change }: { category: SettingsCat
   return <div className="settings-categories" role="tablist" aria-label="Settings categories" aria-orientation={vertical ? 'vertical' : 'horizontal'} onKeyDown={event => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key) || !(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'tab') return;
     event.preventDefault();
-    const index = settingsCategories.indexOf(category);
+    const target = event.target;
+    const index = settingsCategories.findIndex(item => `settings-tab-${item}` === target.id);
     const columns = getComputedStyle(event.currentTarget).gridTemplateColumns.split(' ').length;
     const step = event.key === 'ArrowDown' ? columns : event.key === 'ArrowUp' ? -columns : event.key === 'ArrowRight' ? 1 : -1;
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? settingsCategories.length - 1 : (index + step + settingsCategories.length) % settingsCategories.length;

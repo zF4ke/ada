@@ -23,4 +23,3 @@ export function InstallPlugin({ host, setHost, install, close }: { host: PluginH
     <div className="plugin-actions"><TextButton onClick={close} disabled={busy}>Cancel</TextButton><button className="plugin-primary" disabled={busy || method === 'git' && !url.trim()} onClick={() => void submit()}><Icon name={busy ? 'clock' : 'plus'} />{busy ? 'Accepting package…' : method === 'git' ? 'Install from Git' : 'Choose package'}</button></div>
   </div></Dialog>;
 }
-

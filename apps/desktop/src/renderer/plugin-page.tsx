@@ -31,7 +31,7 @@ export function PluginPage({ item, host, hostId, library, busy, initialAccess, c
   }
   return <section className="plugin-page" aria-label={`${item.manifest.name} plugin`}>
     <TextButton icon="arrow" className="back-link" autoFocus onClick={close}>Back to plugins</TextButton>
-    <header className="plugin-page-heading"><PluginMark item={item} host={host} hostId={hostId} /><div><h3>{item.manifest.name}</h3><p>{item.manifest.author ? `By ${item.manifest.author} · ` : ''}{item.reference.version} · {host === 'server' ? 'Ada server' : 'Desktop app'}</p></div></header>
+    <header className="plugin-page-heading"><PluginMark item={item} host={host} hostId={hostId} /><div><h3>{item.manifest.name}</h3><div className="plugin-page-meta">{item.manifest.author && <span>By {item.manifest.author}</span>}<span>Version {item.reference.version}</span><span>{host === 'server' ? 'Ada server' : 'Desktop app'}</span></div></div></header>
     <p className="plugin-page-description">{item.manifest.description}</p>
     <ViewTabs<typeof view> label="Plugin details" value={view} options={[
       ...(configured ? [{ id: 'settings' as const, label: 'Settings', icon: 'settings' as const }] : []),

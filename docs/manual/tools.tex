@@ -1,24 +1,25 @@
 \manualpage{Install plugins and change appearance}{Inspect a package before enabling it.}
 Open \textbf{Settings > Plugins}. Packages can add tools, account connections, views, themes or source patches that change Ada beyond its contribution APIs. Google Calendar and Tasks and Discord are included plugins.
-On a server-only installation, open \textbf{Ada Server} and choose \textbf{Plugins} or \textbf{Connections}.
+On a server-only installation, open \textbf{Ada Server} and choose \textbf{Plugins}.
+The \textbf{Runs in} filter shows all plugins or one location. Every row names its host.
 \begin{choices}
-Server & Packages and connections on the server this client uses.\\
-This PC & Local desktop packages, views and appearance. No local server is required for themes.\\
+Ada server & Packages and connections on the server this client uses.\\
+Desktop app & Local desktop packages, views and appearance. No local server is required for themes.\\
 \end{choices}
 \sub{Install, inspect and enable}
 Choose \textbf{Install} for a local folder, package archive or Git repository. \textbf{Browse} reads a catalog without running its packages. Git branches and tags resolve to an exact commit for each explicit installation or update. New packages stay disabled until enabled.
 
-\textbf{Details} shows source, version, digest, dependencies and managed access. Executable plugins run with your Windows account's authority. Their separate processes contain crashes; they are not an operating-system sandbox. Install code you trust.
+Open a plugin for \textbf{Overview}, \textbf{Settings} and \textbf{Access}, when available. Its author is declared attribution, not a verified publisher. Executable plugins run with your Windows account's authority. Their separate processes contain crashes; they are not an operating-system sandbox. Install code you trust.
 \sub{Use its contribution}
-Enabled connections appear in \textbf{Settings > Connections}. Disabling a package keeps saved credentials; \textbf{Disconnect} removes account access. Imported memories remain retained. Tools load their relevant guidance when needed.
+Open an enabled plugin's \textbf{Settings} to configure and connect it. Disabling a package keeps saved credentials; \textbf{Disconnect} removes account access. Imported memories remain retained. Tools load their relevant guidance when needed.
 
-In \textbf{This PC > Themes}, open a package and choose \textbf{Apply theme}. The local windows update together. \textbf{Use Ada default} restores the normal appearance. Compiled views and source patches require a checked personal release; ordinary server tools and data-only themes can change without a full restart.
+Choose \textbf{Themes}, filter to \textbf{Desktop app}, then choose \textbf{Use theme}. \textbf{Current} marks the acknowledged choice. Choosing colors does not enable code or change permissions. Disabling unrelated features keeps the palette; uninstalling it restores the default while retaining your preference. \textbf{Use Ada default} restores the normal appearance. Compiled views and source patches require a checked personal release; ordinary server tools and data-only themes can change without a full restart.
 \sub{Keep changes across updates}
 Setup can rebuild retained packages on incoming source before installation. Failed preparation keeps the working release. Knowledge sync does not install executable packages on other PCs. See \href{https://github.com/zF4ke/ada/blob/master/docs/guide/plugins.md}{Plugins and updates} for the complete workflow.
 An incompatible older plugin cannot overwrite newer saved state. Ada refuses that code switch and keeps the retained state for a compatible version.
 
 \manualpage{Use Google Calendar and Tasks}{Check each service and choose its access.}
-Open \textbf{Settings > Connections > Google Calendar and Tasks}. Configure your Desktop app OAuth client. In \textbf{Edit Google configuration}, use \textbf{Enable Calendar API} and \textbf{Enable Tasks API} to open the matching Google Cloud pages. Choose Enable there, return to Ada and sign in.
+Open \textbf{Settings > Plugins > Google Calendar and Tasks > Settings}. Configure your Desktop app OAuth client. In \textbf{Edit Google configuration}, use \textbf{Enable Calendar API} and \textbf{Enable Tasks API} to open the matching Google Cloud pages. Choose Enable there, return to Ada and sign in.
 \begin{choices}
 Signed in, access not checked & Ada has a saved authorization. It has not verified a calendar read in this server session.\\
 Connected & Each service shows its read access and whether changes are allowed.\\
@@ -34,7 +35,7 @@ Calendar events and Google Tasks use separate reads. Tasks can span several list
 Choose \textbf{Allow changes} and approve write access with Google. Existing connections stay read-only until then. Ask Ada to create or edit an event for timed work, or a Google Task for a dated to-do. Tasks cannot set a time of day through this API. Ada can also complete, reopen or delete tasks and delete events when requested. Changes check existing versions and read back results. Lost responses require inspecting the destination before retrying. Event tools do not add guests or recurring rules. Requested content can enter task history and the selected model's context.
 
 \manualpage{Read Discord and retain notes}{Connect only when you want on-demand read-only access.}
-Open \textbf{Settings > Connections > Discord}, choose \textbf{Connect Discord} and enter the token in the password field. Ada verifies the account and stores the credential with Windows protection on the server. Do not paste a token into chat or a task.
+Open \textbf{Settings > Plugins > Discord > Settings}, choose \textbf{Connect Discord} and enter the token in the password field. Ada verifies the account and stores the credential with Windows protection on the server. Do not paste a token into chat or a task.
 
 Discord does not support automation of normal user accounts and may terminate accounts that use it. Its published policy supplies no read-only exemption.
 \sub{Ask for a read}
@@ -93,7 +94,7 @@ A successful export does not prove a useful artifact. Reopen the saved file, che
 
 \manualpage{Create images and voice files}{Connect a media API account, then ask for the file you need.}
 \sub{Configure the service deliberately}
-Open \textbf{Settings > Connections > Images and voice}, then choose \textbf{Configure images and voice}. Enter the API base URL, key and explicit model IDs. Speech also needs a voice accepted by that model. Enable the group and choose \textbf{Save}. A blank model disables that capability.
+Open \textbf{Settings > AI providers > Images and voice}, then choose \textbf{Configure images and voice}. Enter the API base URL, key and explicit model IDs. Speech also needs a voice accepted by that model. Enable the group and choose \textbf{Save}. A blank model disables that capability.
 
 This account is separate from chat. A Codex subscription does not establish paid media API access. Requests may incur charges. \textbf{Configured} means fields and a credential are present, not that the account has been tested. Saving settings starts no local model or server.
 \begin{choices}

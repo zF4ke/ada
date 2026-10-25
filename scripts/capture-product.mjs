@@ -19,11 +19,13 @@ const server = createServer((req, res) => {
 });
 await new Promise(done => server.listen(0, '127.0.0.1', done));
 await writeFile(join(directory, 'connection.json'), JSON.stringify({ version: 1, instanceId, token, port: server.address().port, pid: process.pid }));
+await mkdir(join(directory, 'desktop'), { recursive: true });
+await writeFile(join(directory, 'desktop/input.json'), JSON.stringify({ version: 1, draft: '', outbox: [], shortcut: 'Control+Alt+Shift+F9', autoHide: false, alertPreferences: { muted: true, volume: 0, tasks: false, messages: false, taskSound: 'none', messageSound: 'none' } }));
 const env = { ...process.env, ADA_DATA_DIR: directory, ADA_NODE_PATH: process.execPath };
 delete env.ELECTRON_RUN_AS_NODE; delete env.OPENROUTER_API_KEY;
 let desktop;
 try {
-  desktop = await electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve('dist/desktop/main.cjs')], env });
+  desktop = await electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve('dist/desktop/main.cjs'), '--mute-audio'], env });
   const page = await mainDesktopPage(desktop);
   page.setDefaultTimeout(15000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -59,8 +61,7 @@ try {
   await page.screenshot({ path: 'docs/images/client.png' });
   const rail = desktop.windows().find(page => page.url().endsWith('?navigation')); assert.ok(rail);
   await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
-  await page.locator('.task-row[data-status=running] .disclosure-trigger').first().click();
-  await page.getByRole('button', { name: 'Open task thread', exact: true }).click();
+  await page.locator('.task-row[data-status=running] .task-title').first().click();
   const dialog = page.getByRole('dialog', { name: 'Task thread', exact: true });
   await dialog.getByText('Startup passed. The desktop is using the expected version. I am checking the reply and file preview next.', { exact: true }).waitFor();
   await resize();
