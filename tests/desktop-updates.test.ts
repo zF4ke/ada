@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { availableAdaUpdate, checkAdaRelease, downloadAdaUpdate, releaseApi } from '../apps/desktop/src/updates/releases.ts';
 import { UpdateService, officialPluginCatalog, type UpdateDependencies } from '../apps/desktop/src/updates/service.ts';
 import { PluginJobs } from '../apps/server/src/plugins/jobs.ts';
+import { GitHubReleaseClient, GitHubUpdateAccessError } from '../apps/desktop/src/updates/github.ts';
+import type { GitHubReleaseAccess } from '../apps/desktop/src/updates/github.ts';
 import type { PluginLibraryState, PluginManifest, PluginManagementCommand, PluginRef } from '../packages/protocol/src/plugins.ts';
 
 const bytes = Buffer.from('verified installer fixture');
@@ -24,6 +26,50 @@ test('release discovery selects a newer verified official asset without download
   assert.equal(availableAdaUpdate([{ ...release(), html_url: 'https://other.test/release' }], '0.16.3', true), undefined);
   assert.equal(availableAdaUpdate([{ ...release(), assets: [{ ...release().assets[0], digest: undefined }] }], '0.16.3', true), undefined);
   assert.equal(availableAdaUpdate([{ ...release(), assets: [{ ...release().assets[0], browser_download_url: 'https://other.test/file.exe' }] }], '0.16.3', true), undefined);
+});
+
+test('private release metadata uses existing CLI access without downloading or requesting sign-in', async () => {
+  let reads = 0;
+  const github: GitHubReleaseAccess = { releases: async () => { reads++; return [release()]; }, download: async () => { assert.fail('Metadata checks must not download.'); } };
+  const update = await checkAdaRelease('0.16.3', false, new AbortController().signal, async () => new Response(null, { status: 404 }), github);
+  assert.equal(update?.version, '0.16.4'); assert.equal(update?.access, 'github-cli'); assert.equal(reads, 1);
+  await assert.rejects(checkAdaRelease('0.16.3', false, new AbortController().signal, async () => new Response(null, { status: 500 }), github)); assert.equal(reads, 1);
+});
+
+test('private downloads use the owned CLI and still require exact size and hash verification', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada private update ')); t.after(() => rm(directory, { recursive: true, force: true }));
+  const calls: string[][] = [];
+  let delivered = bytes;
+  const github = new GitHubReleaseClient({ directory, runtimeDirectory: resolve('dist/plugin-host'), executable: process.execPath, run: async request => {
+    calls.push(request.arguments); assert.equal(request.environment?.GH_PROMPT_DISABLED, '1');
+    if (request.arguments[0] === 'release') await writeFile(request.arguments[request.arguments.indexOf('--output') + 1]!, delivered);
+    return { outcome: 'exited', exitCode: 0, started: true, released: true, truncated: false, stdout: request.arguments[0] === 'api' ? JSON.stringify([release()]) : '', stderr: '', outputBytes: 0 };
+  } });
+  const update = await checkAdaRelease('0.16.3', false, new AbortController().signal, async () => new Response(null, { status: 404 }), github);
+  const target = await downloadAdaUpdate(update!, join(directory, 'updates'), new AbortController().signal, () => undefined, async () => { assert.fail('Private assets must use their CLI access.'); }, github);
+  assert.deepEqual(await readFile(target), bytes); assert.equal(calls[0]![0], 'api'); assert.ok(calls[0]!.includes('GET')); assert.equal(calls[1]![0], 'release'); assert.ok(calls[1]!.includes('https://github.com/zF4ke/ada')); assert.ok(!calls.flat().includes('auth'));
+  const corrupt: GitHubReleaseAccess = { releases: async () => [], download: async (_update, path) => { await writeFile(path, Buffer.alloc(bytes.length)); } };
+  await assert.rejects(downloadAdaUpdate(update!, join(directory, 'updates'), new AbortController().signal, () => undefined, fetch, corrupt), /verification/);
+  assert.equal((await readdir(join(directory, 'updates'))).length, 1);
+  delivered = Buffer.alloc(bytes.length + 1);
+  await assert.rejects(downloadAdaUpdate(update!, join(directory, 'updates'), new AbortController().signal, () => undefined, fetch, github), /exceeded/);
+  assert.equal((await readdir(join(directory, 'updates'))).length, 1);
+});
+
+test('missing private release access is a retryable update error', async t => {
+  const { service } = await updater(t, { fetch: async () => new Response(null, { status: 404 }), github: { releases: async () => { throw new GitHubUpdateAccessError(); }, download: async () => { assert.fail('No download is authorized.'); } } });
+  const state = await service.check(); assert.equal(state.checking, false); assert.ok(state.errors.some(message => message.includes('gh auth login')));
+});
+
+test('cancelling private metadata joins the owned CLI request', async () => {
+  const controller = new AbortController(); let entered!: () => void, cancelled = false;
+  const started = new Promise<void>(done => { entered = done; });
+  const github = new GitHubReleaseClient({ directory: resolve('artifacts'), runtimeDirectory: resolve('dist/plugin-host'), executable: process.execPath, run: async (_request, signal) => {
+    entered(); await new Promise<void>(done => signal.addEventListener('abort', () => { cancelled = true; done(); }, { once: true }));
+    return { outcome: 'cancelled', exitCode: null, started: true, released: true, truncated: false, stdout: '', stderr: '', outputBytes: 0 };
+  } });
+  const reading = github.releases(controller.signal); await started; controller.abort();
+  await assert.rejects(reading); assert.equal(cancelled, true);
 });
 test('explicit installer download verifies complete bytes and never executes them', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada update download ')); t.after(() => rm(directory, { recursive: true, force: true }));

@@ -7,11 +7,12 @@ import { canonical, plainObject, samePlugin } from '../../../../packages/plugins
 import { compareVersions } from '../../../../packages/plugins/src/semver.ts';
 import { atomicJson, optionalJson } from '../../../../packages/plugins/src/files.ts';
 import { checkAdaRelease, downloadAdaUpdate } from './releases.ts';
+import { GitHubUpdateAccessError, type GitHubReleaseAccess } from './github.ts';
 
 type Host = 'server' | 'desktop';
 export const officialPluginCatalog = 'https://raw.githubusercontent.com/zF4ke/ada-plugins/main/catalog.json';
 export type UpdateDependencies = {
-  version: string; directory: string; fetch?: typeof fetch;
+  version: string; directory: string; fetch?: typeof fetch; github?: GitHubReleaseAccess;
   library(host: Host): Promise<PluginLibraryState>;
   catalog(url: string, host: Host, hostId: string, signal: AbortSignal): Promise<PluginCatalog>;
   command(value: PluginManagementCommand, host: Host, hostId: string): Promise<unknown>;
@@ -87,7 +88,7 @@ export class UpdateService {
     this.value = { ...this.value, checking: true }; this.publish();
     const request = (async () => {
       const results = await Promise.allSettled([
-        checkAdaRelease(this.options.version, this.value.settings.experimental, signal, this.options.fetch),
+        checkAdaRelease(this.options.version, this.value.settings.experimental, signal, this.options.fetch, this.options.github),
         this.scan('desktop', signal), this.scan('server', signal),
       ]);
       if (signal.aborted || revision !== this.revision) {
@@ -99,7 +100,7 @@ export class UpdateService {
         ada: ada.status === 'fulfilled' ? ada.value : this.value.ada,
         plugins: [...(desktop.status === 'fulfilled' ? desktop.value : this.value.plugins.filter(item => item.host === 'desktop')),
           ...(server.status === 'fulfilled' ? server.value : this.value.plugins.filter(item => item.host === 'server'))],
-        errors: [ada.status === 'rejected' ? 'Could not check Ada releases.' : '', desktop.status === 'rejected' ? 'Could not check desktop plugins.' : '', server.status === 'rejected' ? 'Could not check server plugins.' : ''].filter(Boolean) };
+        errors: [ada.status === 'rejected' ? ada.reason instanceof GitHubUpdateAccessError ? ada.reason.message : 'Could not check Ada releases.' : '', desktop.status === 'rejected' ? 'Could not check desktop plugins.' : '', server.status === 'rejected' ? 'Could not check server plugins.' : ''].filter(Boolean) };
       return this.publish();
     })();
     this.checking = request;
@@ -154,7 +155,7 @@ export class UpdateService {
     try {
       const signal = AbortSignal.any([controller.signal, this.lifetime.signal, AbortSignal.timeout(10 * 60 * 1000)]);
       let lastProgress = 0;
-      const path = await downloadAdaUpdate(update, join(this.options.directory, 'updates'), signal, bytes => { if (Date.now() - lastProgress < 150) return; lastProgress = Date.now(); this.value.download = { version: update.version, bytes, total: update.bytes, ready: false }; this.publish(); }, this.options.fetch);
+      const path = await downloadAdaUpdate(update, join(this.options.directory, 'updates'), signal, bytes => { if (Date.now() - lastProgress < 150) return; lastProgress = Date.now(); this.value.download = { version: update.version, bytes, total: update.bytes, ready: false }; this.publish(); }, this.options.fetch, this.options.github);
       this.ready = { path, sha256: update.sha256, version: update.version };
       this.value.download = { version: update.version, bytes: update.bytes, total: update.bytes, ready: true }; return this.publish();
     } catch (failure) { this.value.download.error = controller.signal.aborted ? 'Download cancelled.' : failure instanceof Error ? failure.message : 'The update could not download.'; this.publish(); throw failure; }

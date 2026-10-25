@@ -12,6 +12,8 @@ Availability appears only as a count on Recovery. A check never downloads code, 
 
 For Ada, choose **Download update**. You can cancel the transfer. Once the installer passes its size and SHA-256 checks, choose **Review in Setup** and select what to install. Setup retains its component, plugin and source-preservation checks. This updates components on this PC, not a connected remote server's application.
 
+Private Ada releases use your existing GitHub CLI sign-in on this PC. If access is missing, install GitHub CLI and run `gh auth login` once. Ada never opens sign-in automatically or copies a token into its settings. Plugin checks can still work while release access is unavailable.
+
 For a plugin, choose **Download and review**. Read its requested access and connected sites, then choose **Update plugin**. A disabled plugin stays disabled. Follow preparation and any **Review and apply** action in **Settings > Plugins**. The working version stays active while a required build runs.
 
 Automatic plugin discovery covers installed catalog packages and bundled packages in the official catalog. Git, folder and archive installations keep their manual **Update** action in Plugins. A failed check appears in Recovery with **Check now** available for retry.

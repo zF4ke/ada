@@ -5,10 +5,12 @@ import { join } from 'node:path';
 import type { registerPluginManagement } from './plugin-management.ts';
 import type { UpdateState } from '../../../packages/protocol/src/updates.ts';
 import { UpdateService } from './updates/service.ts';
+import { GitHubReleaseClient } from './updates/github.ts';
 
 export async function registerUpdates(parent: BrowserWindow, directory: string, plugins: Awaited<ReturnType<typeof registerPluginManagement>>, guard: (event: Electron.IpcMainInvokeEvent) => void, changed: (state: UpdateState) => void) {
   const metadata = JSON.parse(await readFile(join(__dirname, 'desktop.json'), 'utf8')) as { build: { version: string } };
   const updates = new UpdateService({ version: metadata.build.version, directory, library: plugins.library, catalog: plugins.catalog, command: plugins.command,
+    github: new GitHubReleaseClient({ directory, runtimeDirectory: join(__dirname, '..', 'plugin-host') }),
     publish: state => { if (!parent.isDestroyed()) parent.webContents.send('ada:updates-change', state); changed(state); },
     launch: async path => {
       const child = spawn(path, [], { detached: true, stdio: 'ignore', windowsHide: true });
