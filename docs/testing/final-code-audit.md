@@ -57,4 +57,8 @@ Focused regressions use fake providers, disposable stores and isolated browser c
 
 Native installer fixtures verify client-only and server-only layouts, migration and reverse recovery, retained facts and owned process cleanup. UI checks compare computed typography and rendered geometry at narrow and normal widths. The combined release also requires the complete generated test suite, final packaged checks and installed runtime identity verification.
 
+Owner-upgrade verification exposed a case the small native fixtures missed. A large archive exceeded Setup's generic three-minute process deadline during schema evaluation. Recovery restored the previous installation before applying the migration. Schema evaluation, application and recovery now share a separate fifteen-minute deadline, and Setup names data validation and migration in its progress. Deadline errors identify the operation instead of claiming startup failed.
+
+Schema-only identity checks no longer calculate unused row digests. Retained-value checks, receipt-trigger checks, integrity checks and forward/reverse roundtrip validation remain. A disposable 64 MiB comparison completed the same evaluation in 3,490 ms before the change and 2,556 ms afterward. This is a single synthetic timing, not a general performance claim. A virtual-clock regression reproduces the original valid four-minute evaluation failure and checks the repaired success and deadline-error paths.
+
 The Windows permission helper validates the data-folder root ACL. Explicit child-file ACL behavior remains an unverified source observation. Automatic approval review rejected the disposable permission-changing reproduction, so this audit made no permission change and does not claim that case passed.

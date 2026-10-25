@@ -10,6 +10,7 @@ import { WindowsProcess, processEnvironment } from '../../../server/src/work/pro
 import { readConnection } from '../connection.ts';
 import { readStoredFile } from '../../../../packages/security/src/files.ts';
 import { serverShutdownPolicy } from '../../../../packages/protocol/src/shutdown.ts';
+import { schemaMigrationPolicy } from '../../../../packages/protocol/src/schema-migration.ts';
 import type { Connection } from '../../../../packages/protocol/src/index.ts';
 
 export type InstallPhase = 'prepared' | 'quiescing' | 'quiesced' | 'swapping' | 'swapped' | 'metadata' | 'confirming' | 'confirmed' | 'rolling-back' | 'restored' | 'blocked';
@@ -153,12 +154,14 @@ export async function localServerRunning(data: string, installedLocalServer: boo
   if (!Number.isSafeInteger(record.pid) || record.pid! < 1) throw new Error('The installed local server process is unknown.');
   try { process.kill(record.pid!, 0); return true; } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false; throw error; }
 }
-export async function ownedInstallProcess(data: string, journal: InstallJournal, root: string, executable: string, args: string[], options: { desktop?: boolean; environment?: Record<string, string>; timeout?: number } = {}) {
+export async function ownedInstallProcess(data: string, journal: InstallJournal, root: string, executable: string, args: string[], options: { desktop?: boolean; environment?: Record<string, string>; timeout?: number; operation?: string } = {}) {
   const attempt = randomUUID(); journal.attempts.push(attempt); await saveInstallJournal(data, journal);
   const helper = join(folder(data, journal.id), 'AdaJob.exe');
+  const signal = AbortSignal.timeout(options.timeout ?? 180_000);
   const result = await new WindowsProcess(helper).run({ attempt, executable, arguments: args, cwd: root,
-    environment: options.environment ?? processEnvironment(), ...(options.desktop ? { desktop: 'isolated' as const } : {}) }, AbortSignal.timeout(options.timeout ?? 180_000), async () => true);
-  if (result.outcome !== 'exited' || result.exitCode !== 0 || !result.released) throw Object.assign(new Error(result.stderr.trim() || result.error || 'The installed runtime did not confirm startup.'), { code: result.exitCode });
+    environment: options.environment ?? processEnvironment(), ...(options.desktop ? { desktop: 'isolated' as const } : {}) }, signal, async () => true);
+  if (result.outcome !== 'exited' || result.exitCode !== 0 || !result.released) throw Object.assign(new Error(result.stderr.trim() || result.error ||
+    (signal.aborted ? `${options.operation ?? 'The installer process'} exceeded its time limit.` : `${options.operation ?? 'The installed runtime'} did not complete.`)), { code: result.exitCode });
   return result.stdout;
 }
 export async function cacheInstallRecovery(data: string, journal: InstallJournal) {
@@ -206,7 +209,8 @@ export async function launchInstallRecovery(data: string, journal: InstallJourna
 export async function prepareInstallMigration(data: string, journal: InstallJournal, lower: string, higher: string, direction: 'forward' | 'reverse') {
   const { parseSchemaMigration, schemaMigrationIdentity } = await import('../../../server/src/self-change/schema-contract.ts');
   const plan = parseSchemaMigration(JSON.parse(await readFile(join(higher, 'resources/server/schema-change.json'), 'utf8')));
-  const raw = await ownedInstallProcess(data, journal, higher, join(higher, 'resources/server/node.exe'), [join(higher, 'resources/server/schema-worker.cjs'), join(data, 'ada.sqlite'), join(higher, 'resources/server/schema-change.json'), direction, journal.id, 'evaluate', JSON.stringify({ lower, higher })]);
+  const raw = await ownedInstallProcess(data, journal, higher, join(higher, 'resources/server/node.exe'), [join(higher, 'resources/server/schema-worker.cjs'), join(data, 'ada.sqlite'), join(higher, 'resources/server/schema-change.json'), direction, journal.id, 'evaluate', JSON.stringify({ lower, higher })],
+    { timeout: schemaMigrationPolicy.workerMs, operation: 'Database migration validation' });
   const evidence = JSON.parse(raw);
   if (evidence.migration !== schemaMigrationIdentity(plan) || evidence.direction !== direction || ![evidence.fromSchema, evidence.toSchema].every(value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value))) throw new Error('The schema evaluation did not match this installer.');
   journal.migration = { lower, higher, direction, migration: evidence.migration, fromSchema: evidence.fromSchema, toSchema: evidence.toSchema }; await saveInstallJournal(data, journal);
@@ -217,7 +221,8 @@ export async function applyInstallMigration(data: string, journal: InstallJourna
   const retained = (path: string) => resolve(path) === resolve(journal.target) ? journal.backup : resolve(path) === resolve(journal.source) ? candidate : path;
   const higher = retained(migration.higher), lower = retained(migration.lower);
   const direction = restore ? migration.direction === 'forward' ? 'reverse' : 'forward' : migration.direction;
-  const raw = await ownedInstallProcess(data, journal, higher, join(higher, 'resources/server/node.exe'), [join(higher, 'resources/server/schema-worker.cjs'), data, join(higher, 'resources/server/schema-change.json'), direction, journal.id, 'ensure', JSON.stringify({ lower, higher, fromSchema: migration.fromSchema, toSchema: migration.toSchema })]);
+  const raw = await ownedInstallProcess(data, journal, higher, join(higher, 'resources/server/node.exe'), [join(higher, 'resources/server/schema-worker.cjs'), data, join(higher, 'resources/server/schema-change.json'), direction, journal.id, 'ensure', JSON.stringify({ lower, higher, fromSchema: migration.fromSchema, toSchema: migration.toSchema })],
+    { timeout: schemaMigrationPolicy.workerMs, operation: 'Database migration' });
   const receipt = JSON.parse(raw); if (receipt.migration !== migration.migration || receipt.direction !== direction) throw new Error('The database migration receipt changed. Current data was retained.');
 }
 export async function verifyInstalledAda(data: string, journal: InstallJournal) {

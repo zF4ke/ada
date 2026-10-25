@@ -24,15 +24,20 @@ function rowDigest(db: Database.Database, name: string, columns: string[]) {
   const digest = createHash('sha256'); for (const row of rows.sort()) digest.update(row);
   return `${rows.length}:${digest.digest('hex')}`;
 }
-function inventory(db: Database.Database): Inventory {
-  const tables = (db.pragma('table_list') as { name: string; type: string; schema: string }[])
+function tableDefinitions(db: Database.Database): Protection {
+  return (db.pragma('table_list') as { name: string; type: string; schema: string }[])
     .filter(table => table.schema === 'main' && table.type === 'table' && !bookkeeping.has(table.name) && (!table.name.startsWith('sqlite_') || table.name === 'sqlite_sequence'))
     .sort((a, b) => a.name.localeCompare(b.name)).map(table => {
       const columns = (db.prepare('SELECT name FROM pragma_table_xinfo(?) WHERE hidden=0 ORDER BY cid').all(table.name) as { name: string }[]).map(row => row.name);
-      return { name: table.name, columns, digest: rowDigest(db, table.name, columns) };
+      return { name: table.name, columns };
     });
+}
+function schemaIdentity(db: Database.Database) {
   const schema = db.prepare(`SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND name<>'ada_schema_receipt' AND tbl_name<>'ada_schema_receipt' ORDER BY type,name`).raw().all();
-  return { schema: hash(JSON.stringify(schema)), tables };
+  return hash(JSON.stringify(schema));
+}
+function inventory(db: Database.Database): Inventory {
+  return { schema: schemaIdentity(db), tables: tableDefinitions(db).map(table => ({ ...table, digest: rowDigest(db, table.name, table.columns) })) };
 }
 function preserve(db: Database.Database, before: Table[]) {
   for (const table of before) {
@@ -72,7 +77,7 @@ export class SchemaMigrations {
     return direction === 'forward' ? { from: this.plan.from, to: this.plan.to } : { from: this.plan.to, to: this.plan.from };
   }
   private protection(db: Database.Database, direction: MigrationDirection): Protection {
-    if (direction === 'forward') return inventory(db).tables.map(({ name, columns }) => ({ name, columns }));
+    if (direction === 'forward') return tableDefinitions(db);
     const row = db.prepare("SELECT protection FROM ada_schema_receipt WHERE migration_hash=? AND direction='forward' ORDER BY rowid DESC LIMIT 1").get(this.identity) as { protection: string } | undefined;
     if (!row) throw new Error('The original schema preservation contract is missing.');
     return JSON.parse(row.protection) as Protection;
@@ -81,7 +86,7 @@ export class SchemaMigrations {
     const expected = this.versions(direction);
     return db.transaction(() => {
       if (version(db) !== expected.from) throw new Error('The database schema changed before migration.');
-      const sourceSchema = inventory(db).schema, bookkeepingSchema = receiptSchema(db);
+      const sourceSchema = schemaIdentity(db), bookkeepingSchema = receiptSchema(db);
       const before = protection.map(table => ({ ...table, digest: rowDigest(db, table.name, table.columns) }));
       const receiptColumns = ['handoff', 'direction', 'migration_hash', 'source_version', 'target_version', 'committed_at', 'protection', 'source_schema', 'target_schema'];
       const receipts = rowDigest(db, 'ada_schema_receipt', receiptColumns);
@@ -91,7 +96,7 @@ export class SchemaMigrations {
       if (rowDigest(db, 'ada_schema_receipt', receiptColumns) !== receipts) throw new Error('Migration changed retained recovery receipts.');
       preserve(db, before); healthy(db);
       db.pragma(`user_version = ${expected.to}`);
-      const targetSchema = inventory(db).schema;
+      const targetSchema = schemaIdentity(db);
       db.prepare('INSERT INTO ada_schema_receipt VALUES(?,?,?,?,?,?,?,?,?)').run(handoff, direction, this.identity, expected.from, expected.to, new Date().toISOString(), JSON.stringify(protection), sourceSchema, targetSchema);
       preserve(db, before); healthy(db);
       return inventory(db);
@@ -130,7 +135,7 @@ export class SchemaMigrations {
       receiptTable(existing);
       const prior = existing.prepare('SELECT migration_hash AS hash,target_version AS target,target_schema AS schema FROM ada_schema_receipt WHERE handoff=? AND direction=?').get(handoff, direction) as { hash: string; target: number; schema: string } | undefined;
       if (prior) {
-        if (prior.hash !== this.identity || prior.target !== this.versions(direction).to || version(existing) !== prior.target || inventory(existing).schema !== prior.schema) throw new Error('The migration receipt does not match the current schema.');
+        if (prior.hash !== this.identity || prior.target !== this.versions(direction).to || version(existing) !== prior.target || schemaIdentity(existing) !== prior.schema) throw new Error('The migration receipt does not match the current schema.');
         healthy(existing); return { migration: this.identity, direction, repeated: true };
       }
     } finally { existing.close(); }
@@ -149,7 +154,7 @@ export class SchemaMigrations {
       const db = this.open(path);
       try { if (version(db) === this.versions(direction).to) {
         const expected = direction === 'forward' ? this.expected?.toSchema : this.expected?.fromSchema;
-        if (!expected || inventory(db).schema !== expected) throw new Error('The current schema does not match the evaluated recovery identity.');
+        if (!expected || schemaIdentity(db) !== expected) throw new Error('The current schema does not match the evaluated recovery identity.');
         healthy(db); return { migration: this.identity, direction, unchanged: true };
       } }
       finally { db.close(); }

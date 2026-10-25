@@ -1,4 +1,5 @@
 import { PluginCompositionHandoff } from './plugin-handoff.ts';
+import { schemaMigrationPolicy } from '../../../../packages/protocol/src/schema-migration.ts';
 import { spawn } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { readFile, lstat } from 'node:fs/promises';
@@ -65,7 +66,7 @@ export class EngineHost {
             executable: join(higher.root, 'resources/server/node.exe'), cwd: higher.root,
             arguments: [join(higher.root, 'resources/server/schema-worker.cjs'), join(this.directory, 'checkpoints', checkpoint.id, 'ada.sqlite'),
               join(higher.root, 'resources/server/schema-change.json'), direction, request.id, 'evaluate', JSON.stringify({ lower: lowerRoot, higher: higher.root })] },
-          AbortSignal.timeout(180_000), async () => true);
+          AbortSignal.timeout(schemaMigrationPolicy.workerMs), async () => true);
           if (qualification.outcome !== 'exited' || qualification.exitCode !== 0 || !qualification.released) throw new Error(qualification.stderr.trim() || 'The schema change did not pass runtime qualification.');
           const evidence = JSON.parse(qualification.stdout);
           if (evidence.migration !== schemaMigrationIdentity(plan) || evidence.direction !== direction ||

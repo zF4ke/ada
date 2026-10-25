@@ -1,4 +1,5 @@
 import { PluginCompositionHandoff } from './plugin-handoff.ts';
+import { schemaMigrationPolicy } from '../../../../packages/protocol/src/schema-migration.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { createConnection, createServer } from 'node:net';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -169,7 +170,7 @@ export class EngineHandoffWorker {
     const result = await new WindowsProcess(join(root, 'resources/server/AdaJob.exe')).run({ attempt: randomUUID(), executable: join(root, 'resources/server/node.exe'),
       arguments: [join(root, 'resources/server/schema-worker.cjs'), this.directory, path, direction, value.request.id, side === 'previous' || value.startup ? 'ensure' : 'apply',
         JSON.stringify({ lower, higher: root, fromSchema: value.migration.fromSchema, toSchema: value.migration.toSchema })], cwd: root },
-    AbortSignal.timeout(this.timeout * 2), async () => true);
+    AbortSignal.timeout(schemaMigrationPolicy.workerMs), async () => true);
     if (result.outcome !== 'exited' || result.exitCode !== 0 || !result.released) throw new Error(result.stderr.trim() || 'Database migration did not complete. Current data was retained.');
     const receipt = JSON.parse(result.stdout);
     if (receipt.migration !== value.migration.hash || receipt.direction !== direction) throw new Error('The database migration receipt did not match this handoff.');

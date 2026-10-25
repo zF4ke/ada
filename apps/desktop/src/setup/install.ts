@@ -149,6 +149,7 @@ async function install(source: string, data: string, report: (percent: number, l
           for (const item of previousRuntime.release.files) if (!item.path.startsWith('desktop/') && !item.path.startsWith('development/')) await retain(join(previousRuntime.root, item.path), join(frozen, 'resources/server', item.path));
           oldRoot = frozen;
         }
+        report(93, 'Checking your data before updating');
         await prepareInstallMigration(data, journal, oldMetadata.schema < incoming.schema ? oldRoot : source, oldMetadata.schema < incoming.schema ? source : oldRoot, oldMetadata.schema < incoming.schema ? 'forward' : 'reverse');
       }
     }
@@ -178,6 +179,7 @@ async function install(source: string, data: string, report: (percent: number, l
     await point('after-backup-rename');
     await moveInstallDirectory(staging, target);
     journal.phase = 'swapped'; await saveInstallJournal(data, journal); await point('after-app-rename');
+    if (journal.migration) report(95, 'Updating your data');
     await applyInstallMigration(data, journal);
     journal.phase = 'metadata'; await saveInstallJournal(data, journal);
     if (selected?.current && updates.server) await metadata('runtime-releases/active.json', { version: 1, current: null, previous: selected.current, provisional: false, checkpointId: selected.checkpointId, adoptedAt: new Date().toISOString(), recoveryReason: 'Setup activated the installed version. The previous self-updated version is available to restore.' });
@@ -195,7 +197,9 @@ async function install(source: string, data: string, report: (percent: number, l
     await commitPluginInstallation(source, data, plugins, updates, prepared, sourceChoice.mode === 'replace', async namespace => { await saveInstallJournal(data, journal); await point(`after-plugin-${namespace}`); });
     await metadata('installation.json', { ...existing, version: 1, components });
     journal.phase = 'confirming'; await saveInstallJournal(data, journal); await point('before-confirmation');
+    report(97, 'Checking Ada startup');
     if (hooks.verify) await hooks.verify(journal); else await verifyInstalledAda(data, journal);
+    report(98, 'Starting Ada');
     if (hooks.restart) await hooks.restart(journal); else await restartInstalledServer(data, journal);
     journal.phase = 'confirmed'; await saveInstallJournal(data, journal); await point('after-confirmation');
     report(98, 'Updating shortcuts');
