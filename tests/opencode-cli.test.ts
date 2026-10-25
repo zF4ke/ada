@@ -297,12 +297,24 @@ test('CLI abort stops the child process', async () => {
     JSON.stringify({ type: 'text', part: { type: 'text', text: 'more' } }),
   ], null);
   const controller = new AbortController();
-  setTimeout(() => controller.abort(), 20);
-  const adapter = new OpenCodeCli(h.spawn, h.resolveBinary);
+  const adapter = new OpenCodeCli((command, args, options) => {
+    const spawned = h.spawn(command, args, options);
+    queueMicrotask(() => controller.abort());
+    return spawned;
+  }, h.resolveBinary);
   await assert.rejects(async () => {
     for await (const _ of adapter.chat({ model: cliChoice.id, messages: [{ role: 'user', content: 'Hi' } as never] }, 'k', controller.signal)) { /* drain */ }
   }, { name: 'AbortError' });
   assert.equal(h.children()[0]?.killCount, 1);
+});
+
+test('CLI abort before preparation does not start a child process', async () => {
+  const h = harness([]), controller = new AbortController();
+  controller.abort();
+  await assert.rejects(async () => {
+    for await (const _ of new OpenCodeCli(h.spawn, h.resolveBinary).chat({ model: cliChoice.id, messages: [{ role: 'user', content: 'Hi' } as never] }, 'k', controller.signal)) { /* drain */ }
+  }, { name: 'AbortError' });
+  assert.equal(h.children().length, 0);
 });
 
 const adder = { function: { name: 'add', description: 'Adds two numbers.', parameters: { type: 'object', properties: { a: { type: 'number' }, b: { type: 'number' } }, required: ['a', 'b'] } } };

@@ -10,6 +10,7 @@ import { AdaptiveRecall, usesLocalConversationContext } from '../apps/server/src
 import type { Persistence } from '../apps/server/src/persistence.ts';
 import type { KnowledgeChange, KnowledgeRevision } from '../packages/protocol/src/knowledge.ts';
 import type { RetrievalQuery, RecallRef } from '../packages/protocol/src/retrieval.ts';
+import { parseModelRequest } from '../apps/server/src/models/request.ts';
 
 const signal = () => new AbortController().signal;
 const ref = ({ recordId, revisionId }: RecallRef) => ({ recordId, revisionId });
@@ -103,6 +104,35 @@ test('budgets retain required obligations and do not offer a claim without its o
   assert.ok(!result.candidates.some(item => item.record.recordId === initial.recordId));
   const expanded = await recall.expand(result.recall!, [{ id: 'more', query: 'typography tablet' }], signal());
   assert.equal(expanded.recall!.spent.queries, 1); assert.equal(expanded.recall!.stopReason, 'budget');
+}));
+
+test('withheld instructions remain exact unread obligations without rebasing an unchanged conversation', async () => fixture(async (store, recall) => {
+  const text = 'Use serif typography in the workshop.', original = source(store, text);
+  const instruction = store.knowledge.commit(batch([{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+    content: { kind: 'statement', mode: 'instruction', text, uncertainty: 'asserted', scope: { ...scope, entities: [] } },
+    links: [{ role: 'derived_from', ...ref(original), span: { start: 0, end: text.length, quote: text } }] }]))[0]!;
+  const qualification = source(store, 'Tablet typography is an exception. ' + 'Exact relevant qualification. '.repeat(1000));
+  store.knowledge.commit(batch([statement(qualification, 'Use sans-serif on the workshop tablet only.', [{ role: 'qualifies', ...ref(instruction) }])]));
+  const commandId = randomUUID(), content = 'Hello.';
+  store.accept({ version: 1, commandId, conversationId: 'main', content });
+  const request = { question: content, scope: { commandId }, budget: { maximumInputTokens: 600, maximumQueries: 1, maximumRounds: 1 } };
+  const first = await recall.prepare(request, signal()), cached = await recall.prepare(request, signal());
+  for (const result of [first, cached]) {
+    assert.equal(result.recall!.freshness, 'current');
+    assert.equal(result.recall!.stopReason, 'budget');
+    assert.ok(!result.recall!.evidence.some(item => item.recordId === instruction.recordId));
+    assert.ok(result.recall!.gaps.some(gap => gap.kind === 'required-evidence' && gap.references?.some(item => item.recordId === instruction.recordId && item.revisionId === instruction.revisionId)));
+  }
+  const attempt = parseModelRequest({ id: randomUUID(), model: 'fixture', messages: [{ role: 'user', content }], tools: [] });
+  store.interpretation.prepare(commandId, attempt);
+  const handled = store.interpretation.commit(commandId, attempt.id, [{ kind: 'reply', text: 'Hello.', span: { start: 0, end: content.length, quote: content } }]);
+  assert.equal(handled.status, 'handled'); assert.equal(handled.consequences.length, 1);
+  const changedText = 'Use monospace typography in the workshop.', changed = source(store, changedText);
+  store.knowledge.commit(batch([{ recordId: instruction.recordId, revisionId: randomUUID(), baseRevisionId: instruction.revisionId,
+    content: { kind: 'statement', mode: 'instruction', text: changedText, uncertainty: 'asserted', scope: { ...scope, entities: [] } },
+    links: [{ role: 'derived_from', ...ref(changed), span: { start: 0, end: changedText.length, quote: changedText } }] }]));
+  assert.equal(store.recall.inspect(cached.recall!.id)!.freshness, 'changed');
+  assert.throws(() => store.recall.answer({ commandId }), /changed/);
 }));
 
 test('missing semantic access remains a visible gap and a later recovered query can retrieve evidence', async () => fixture(async (store, _recall, adapter) => {

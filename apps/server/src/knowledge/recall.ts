@@ -166,7 +166,10 @@ export class AdaptiveRecall {
     const omittedIds = new Set(omitted.map(item => item.recordId));
     const unreadRequiredRoots = new Set((coverage.hydrationOmissions ?? []).flatMap(item => item.requiredBy));
     for (let i = selected.length - 1; i >= 0; i--) if (unreadRequiredRoots.has(selected[i]!.record.recordId) || all.some(item => omittedIds.has(item.record.recordId) && item.requiredBy.includes(selected[i]!.record.recordId))) {
-      omitted.push(ref(selected[i]!)); selected.splice(i, 1);
+      const withheld = selected[i]!;
+      omitted.push(ref(withheld)); selected.splice(i, 1);
+      if (mandatory.has(withheld.record.recordId)) gaps.push({ kind: 'required-evidence',
+        message: 'This record was withheld because required evidence did not fit. Inspect the missing context before using it.', references: [ref(withheld)] });
     }
     const selectedRefs = new Set(selected.map(item => identity(ref(item))));
     if (stopped) gaps.push({ kind: 'budget', message: 'The bounded recall budget stopped retrieval. Additional facets or passages remain unchecked.', references: omitted });
