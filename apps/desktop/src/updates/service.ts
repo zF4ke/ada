@@ -155,7 +155,7 @@ export class UpdateService {
     try {
       const signal = AbortSignal.any([controller.signal, this.lifetime.signal, AbortSignal.timeout(10 * 60 * 1000)]);
       let lastProgress = 0;
-      const path = await downloadAdaUpdate(update, join(this.options.directory, 'updates'), signal, bytes => { if (Date.now() - lastProgress < 150) return; lastProgress = Date.now(); this.value.download = { version: update.version, bytes, total: update.bytes, ready: false }; this.publish(); }, this.options.fetch, this.options.github);
+      const path = await downloadAdaUpdate(update, join(this.options.directory, 'updates'), signal, bytes => { if (this.downloadController !== controller || signal.aborted || Date.now() - lastProgress < 150) return; lastProgress = Date.now(); this.value.download = { version: update.version, bytes, total: update.bytes, ready: false }; this.publish(); }, this.options.fetch, this.options.github);
       this.ready = { path, sha256: update.sha256, version: update.version };
       this.value.download = { version: update.version, bytes: update.bytes, total: update.bytes, ready: true }; return this.publish();
     } catch (failure) { this.value.download.error = controller.signal.aborted ? 'Download cancelled.' : failure instanceof Error ? failure.message : 'The update could not download.'; this.publish(); throw failure; }

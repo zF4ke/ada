@@ -43,11 +43,12 @@ export class GitHubReleaseClient implements GitHubReleaseAccess {
   }
   async download(update: AdaUpdate, target: string, signal: AbortSignal, progress: (bytes: number) => void) {
     const controller = new AbortController(), reading = AbortSignal.any([signal, controller.signal]);
-    let oversize = false, polling = false;
+    let oversize = false, polling = false, settled = false;
     const observe = async () => {
-      if (polling) return; polling = true;
+      if (polling || settled || reading.aborted) return; polling = true;
       try {
         const value = await lstat(target).catch(error => { if (error.code === 'ENOENT') return undefined; throw error; });
+        if (settled || reading.aborted) return;
         if (value) {
           if (!value.isFile() || value.isSymbolicLink() || value.size > update.bytes) { oversize = true; controller.abort(); }
           else progress(value.size);
@@ -63,6 +64,6 @@ export class GitHubReleaseClient implements GitHubReleaseAccess {
       await observe();
       if (oversize) throw new Error('The installer exceeded its verified size.');
       signal.throwIfAborted();
-    } finally { clearInterval(timer); }
+    } finally { settled = true; clearInterval(timer); }
   }
 }

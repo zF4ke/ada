@@ -71,6 +71,17 @@ test('cancelling private metadata joins the owned CLI request', async () => {
   const reading = github.releases(controller.signal); await started; controller.abort();
   await assert.rejects(reading); assert.equal(cancelled, true);
 });
+
+test('late private-download progress cannot overwrite a verified result', async t => {
+  let lateProgress!: (bytes: number) => void;
+  const github: GitHubReleaseAccess = { releases: async () => [release()], download: async (_update, path, _signal, progress) => { lateProgress = progress; await writeFile(path, bytes); } };
+  const { service } = await updater(t, { fetch: async () => new Response(null, { status: 404 }), github });
+  await service.check();
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  await service.downloadAda(); assert.equal(service.state().download?.ready, true);
+  t.mock.timers.tick(200); lateProgress(1);
+  assert.equal(service.state().download?.ready, true); assert.equal(service.state().download?.bytes, bytes.length);
+});
 test('explicit installer download verifies complete bytes and never executes them', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada update download ')); t.after(() => rm(directory, { recursive: true, force: true }));
   const update = availableAdaUpdate([release()], '0.16.3', false)!;
