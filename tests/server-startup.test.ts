@@ -247,6 +247,31 @@ if (process.argv.includes('--ada-startup-attempt')) {
     } finally { serverStartupPolicy.inactivityTimeoutMs = inactivity; await cleanup(directory); }
   });
 
+  for (const kind of ['pending', 'selected'] as const) for (const stalled of [false, true]) test(`schema-bearing ${kind} ${stalled ? 'startup still has an absolute deadline' : 'startup outlives the ordinary handoff deadline'}`, async () => {
+    const directory = await fixture(stalled ? 10_000 : 500), state = new EngineState(directory);
+    const timeout = serverStartupPolicy.handoffTimeoutMs, schemaTimeout = serverStartupPolicy.schemaHandoffTimeoutMs;
+    serverStartupPolicy.handoffTimeoutMs = 250;
+    serverStartupPolicy.schemaHandoffTimeoutMs = stalled ? 250 : 1500;
+    try {
+      const reference = { id: randomUUID(), hash: 'a'.repeat(64) };
+      const migration = { package: reference, direction: 'forward' as const, hash: 'b'.repeat(64), fromSchema: 'c'.repeat(64), toSchema: 'd'.repeat(64), lower: null };
+      if (kind === 'selected') await state.select(reference, null, randomUUID(), undefined, migration);
+      else {
+        const handoff = await state.prepare({ version: 1, installed: { node: process.execPath, server: __filename, desktop: __filename }, checkpointId: randomUUID(), module: null, phase: 'prepared', migration,
+          request: { id: randomUUID(), taskId: null, target: null, expected: null, mode: 'restore', reason: 'Isolated schema recovery fixture.', createdAt: new Date().toISOString() } });
+        await state.update(handoff, 'restoring');
+      }
+      if (stalled) {
+        await assert.rejects(ensureServer(directory, process.execPath, __filename), /did not finish startup within its recovery window/);
+        assert.equal((await readStartupStatus(directory))?.failure, 'startup_timed_out');
+      } else {
+        const connection = await ensureServer(directory, process.execPath, __filename);
+        assert.equal((await readConnection(directory)).instanceId, connection.instanceId);
+        assert.equal((await readStartupStatus(directory))?.phase, 'ready');
+      }
+    } finally { serverStartupPolicy.handoffTimeoutMs = timeout; serverStartupPolicy.schemaHandoffTimeoutMs = schemaTimeout; await cleanup(directory); }
+  });
+
   test('a stalled recognized handoff still has an absolute readiness deadline', async () => {
     const directory = await fixture(10_000), state = new EngineState(directory);
     const timeout = serverStartupPolicy.handoffTimeoutMs;

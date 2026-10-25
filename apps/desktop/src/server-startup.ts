@@ -10,9 +10,10 @@ import { ownershipName, coordinatorPresent } from '../../server/src/self-change/
 import { readStartupStatus, saveStartupStatus, updateStartupStatus, type StartupFailure } from '../../server/src/startup-status.ts';
 import type { Connection } from '../../../packages/protocol/src/index.ts';
 import { dataDirectoryPolicy } from '../../server/src/security/data-directory.ts';
+import { schemaMigrationPolicy } from '../../../packages/protocol/src/schema-migration.ts';
 
 // Two credential recovery operations can each take 15 seconds. Readiness must cover recovery as well as process creation.
-export const serverStartupPolicy = { initializationTimeoutMs: 60_000, handoffTimeoutMs: 180_000, inactivityTimeoutMs: 45_000, protectionTimeoutMs: dataDirectoryPolicy.timeoutMs, pollIntervalMs: 100, ownershipReplyTimeoutMs: 1500, maximumIdentityCharacters: 37 };
+export const serverStartupPolicy = { initializationTimeoutMs: 60_000, handoffTimeoutMs: 180_000, schemaHandoffTimeoutMs: schemaMigrationPolicy.workerMs * 3 + 180_000, inactivityTimeoutMs: 45_000, protectionTimeoutMs: dataDirectoryPolicy.timeoutMs, pollIntervalMs: 100, ownershipReplyTimeoutMs: 1500, maximumIdentityCharacters: 37 };
 const pending = new Map<string, Promise<Connection>>();
 const delay = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
 
@@ -69,8 +70,8 @@ function failureMessage(code: StartupFailure, exitCode?: number): string {
 async function start(directory: string, nodePath: string, entryPath: string, connect: () => Promise<Connection>): Promise<Connection> {
   await allowed(directory);
   const engines = new EngineState(directory);
-  const unfinished = (await engines.handoffs()).some(value => !['committed', 'failed'].includes(value.phase));
-  if (!unfinished) {
+  const unfinished = (await engines.handoffs()).filter(value => !['committed', 'failed'].includes(value.phase));
+  if (!unfinished.length) {
     let connection: Connection | undefined;
     try { connection = await connect(); } catch { /* Start or join the coordinator. */ }
     if (connection) {
@@ -88,8 +89,11 @@ async function start(directory: string, nodePath: string, entryPath: string, con
   let launchFailed = false;
   const attemptId = ownership.attemptId;
   const started = Date.now();
-  const handoff = unfinished || Boolean((await engines.selection())?.current) || Boolean((await new RuntimeReleases(directory).selection())?.current);
-  let deadline = started + (handoff ? serverStartupPolicy.handoffTimeoutMs : serverStartupPolicy.initializationTimeoutMs);
+  const selected = await engines.selection();
+  const handoff = Boolean(unfinished.length || selected?.current || (await new RuntimeReleases(directory).selection())?.current);
+  // Recovery can migrate the candidate, reverse it, then confirm the previous schema.
+  const schemaHandoff = unfinished.some(value => value.migration) || Boolean(selected?.current && selected.migration);
+  let deadline = started + (schemaHandoff ? serverStartupPolicy.schemaHandoffTimeoutMs : handoff ? serverStartupPolicy.handoffTimeoutMs : serverStartupPolicy.initializationTimeoutMs);
   let protectionStarted: number | undefined, protectionFinished = false;
   let retentionWarned = false;
   const retain = async (operation: () => Promise<void>) => {

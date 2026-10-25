@@ -62,3 +62,6 @@ Owner-upgrade verification exposed a case the small native fixtures missed. A la
 Schema-only identity checks no longer calculate unused row digests. Retained-value checks, receipt-trigger checks, integrity checks and forward/reverse roundtrip validation remain. A disposable 64 MiB comparison completed the same evaluation in 3,490 ms before the change and 2,556 ms afterward. This is a single synthetic timing, not a general performance claim. A virtual-clock regression reproduces the original valid four-minute evaluation failure and checks the repaired success and deadline-error paths.
 
 The Windows permission helper validates the data-folder root ACL. Explicit child-file ACL behavior remains an unverified source observation. Automatic approval review rejected the disposable permission-changing reproduction, so this audit made no permission change and does not claim that case passed.
+
+Independent review caught the matching desktop observer bound. Only schema-bearing pending or selected-engine handoffs now receive enough time for candidate migration and reverse recovery. Ordinary startup and handoff deadlines stay unchanged. Delayed real-startup fixtures cover both migration states and their absolute timeout paths; the ordinary stalled-handoff regression remains green.
+
