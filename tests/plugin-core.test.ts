@@ -111,12 +111,30 @@ test('catalog identity/hash mismatch is rejected before installation', async t =
   await assert.rejects(() => store.acquire({ kind: 'catalog', catalog: 'https://example.test/catalog', id: value.id, version: value.version }, new AbortController().signal), /integrity/);
 });
 
+test('a catalog update cannot replace the artifact hash approved during review', async t => {
+  const value = manifest(), seen: string[] = [];
+  const store = new PluginPackages(await home(t), { fetch: async url => {
+    seen.push(String(url));
+    return Response.json({ format: 1, id: 'test', packages: [{ id: value.id, version: value.version, name: value.name, description: value.description, url: 'https://example.test/artifact', bytes: 100, sha256: 'a'.repeat(64) }] });
+  } });
+  await assert.rejects(store.acquire({ kind: 'catalog', catalog: 'https://example.test/catalog', id: value.id, version: value.version, sha256: 'b'.repeat(64) }, new AbortController().signal), /reviewed catalog artifact changed/);
+  assert.deepEqual(seen, ['https://example.test/catalog']);
+});
+
 test('artifact downloads follow bounded HTTPS redirects and reject loops and downgrades', async () => {
   const seen: string[] = [];
   const fetched = await download('https://example.test/release', 100, new AbortController().signal, async url => { seen.push(String(url)); return String(url).endsWith('/release') ? new Response(null, { status: 302, headers: { location: 'https://cdn.example.test/file' } }) : new Response('artifact'); });
   assert.equal(fetched.toString(), 'artifact'); assert.deepEqual(seen, ['https://example.test/release', 'https://cdn.example.test/file']);
   await assert.rejects(() => download('https://example.test/loop', 100, new AbortController().signal, async () => new Response(null, { status: 302, headers: { location: '/loop' } })), /loop/);
   await assert.rejects(() => download('https://example.test/file', 100, new AbortController().signal, async () => new Response(null, { status: 302, headers: { location: 'http://example.test/file' } })), /HTTPS/);
+});
+
+test('decoded compressed downloads enforce their decoded bound without comparing the wire length', async () => {
+  const signal = new AbortController().signal;
+  const compressed = async () => new Response('decoded catalog', { headers: { 'content-encoding': 'gzip', 'content-length': '8' } });
+  assert.equal((await download('https://example.test/catalog', 32, signal, compressed)).toString(), 'decoded catalog');
+  await assert.rejects(() => download('https://example.test/catalog', 10, signal, compressed), /byte limit/);
+  await assert.rejects(() => download('https://example.test/catalog', 32, signal, async () => new Response('short', { headers: { 'content-length': '12' } })), /truncated/);
 });
 
 test('first-start default selection initializes once and preserves explicit disables on later startup', async t => {

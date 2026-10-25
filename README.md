@@ -14,7 +14,7 @@ A Windows assistant that remembers your notes, sees what you share and works wit
 
 Previews use example data in the current desktop interface.
 
-This branch documents the experimental 0.16.2 interface. The [stable download](https://github.com/zF4ke/ada/releases/latest) remains separate from [experimental releases](https://github.com/zF4ke/ada/releases).
+This branch documents the experimental 0.16.3 interface. The [stable download](https://github.com/zF4ke/ada/releases/latest) remains separate from [experimental releases](https://github.com/zF4ke/ada/releases).
 
 ## Start using it
 
@@ -23,6 +23,8 @@ This branch documents the experimental 0.16.2 interface. The [stable download](h
 3. Open **Settings > AI providers**, connect a provider and choose a model.
 
 Setup needs no administrator rights and preserves retained data during updates. The Windows build is unsigned. [Full setup guide](docs/guide/getting-started.md).
+
+Ada and plugin updates appear quietly in **Recovery**. Review and apply them there when ready. [Update guide](docs/guide/recovery.md#check-for-updates).
 
 ## What you can do
 

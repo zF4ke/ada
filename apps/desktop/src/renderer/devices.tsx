@@ -12,6 +12,7 @@ import adaLogo from '../../assets/ada.svg';
 import { DataSecuritySettings } from './data-security-settings.tsx';
 import { DeviceSyncProgress } from './device-sync-progress.tsx';
 import { PluginLibrary } from './plugin-library.tsx';
+import { RecoveryUpdates } from './recovery-updates.tsx';
 
 const roles = { 'client-server': 'Client and server', server: 'Server', client: 'Client' };
 const statuses = { ready: 'Connected', syncing: 'Syncing', paused: 'Paused', offline: 'Offline', error: 'Waiting to reconnect' };
@@ -190,6 +191,14 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
 }
 
 export function ServerManager() {
-  const [section, setSection] = useState<'network' | 'knowledge' | 'settings' | 'plugins'>('network');
-  return <main className="server-manager"><header className="manager-titlebar"><span className="manager-brand"><img src={adaLogo} alt="" /><span>Ada Server</span></span><div><IconButton icon="minimize" label="Minimize" onClick={() => void window.ada.minimize()} /><IconButton icon="close" label="Close server manager" onClick={() => void window.ada.hide()} /></div></header><div className="manager-layout"><aside className="manager-sidebar"><nav aria-label="Server management">{([{ id: 'network', title: 'Devices', icon: 'devices' }, { id: 'knowledge', title: 'Knowledge', icon: 'connections' }, { id: 'plugins', title: 'Plugins', icon: 'puzzle' }, { id: 'settings', title: 'Settings', icon: 'settings' }] as const).map(item => <button key={item.id} aria-current={section === item.id ? 'page' : undefined} onClick={() => setSection(item.id)}><Icon name={item.icon} />{item.title}{section === item.id && <motion.span className="manager-nav-indicator" layoutId="manager-navigation" />}</button>)}</nav></aside><div className="manager-main"><AnimatePresence mode="wait"><Panel key={section}>{section === 'plugins' ? <div className="manager-plugins"><h2>Plugins</h2><PluginLibrary visible /></div> : <DevicesView section={section} />}</Panel></AnimatePresence></div></div></main>;
+  const [section, setSection] = useState<'network' | 'knowledge' | 'settings' | 'plugins' | 'recovery'>('network');
+  const [updates, setUpdates] = useState(0);
+  useEffect(() => {
+    if (!window.ada.updates) return;
+    let alive = true, revision = -1;
+    const receive = (state: import('../../../../packages/protocol/src/updates.ts').UpdateState) => { if (alive && state.revision >= revision) { revision = state.revision; setUpdates(Number(Boolean(state.ada)) + state.plugins.length); } };
+    const stop = window.ada.onUpdates(receive); void window.ada.updates().then(receive, () => undefined);
+    return () => { alive = false; stop(); };
+  }, []);
+  return <main className="server-manager"><header className="manager-titlebar"><span className="manager-brand"><img src={adaLogo} alt="" /><span>Ada Server</span></span><div><IconButton icon="minimize" label="Minimize" onClick={() => void window.ada.minimize()} /><IconButton icon="close" label="Close server manager" onClick={() => void window.ada.hide()} /></div></header><div className="manager-layout"><aside className="manager-sidebar"><nav aria-label="Server management">{([{ id: 'network', title: 'Devices', icon: 'devices' }, { id: 'knowledge', title: 'Knowledge', icon: 'connections' }, { id: 'plugins', title: 'Plugins', icon: 'puzzle' }, { id: 'recovery', title: 'Recovery', icon: 'checkpoint' }, { id: 'settings', title: 'Settings', icon: 'settings' }] as const).map(item => <button key={item.id} aria-current={section === item.id ? 'page' : undefined} aria-description={item.id === 'recovery' && updates ? `${updates} updates available` : undefined} onClick={() => setSection(item.id)}><Icon name={item.icon} />{item.title}{item.id === 'recovery' && updates > 0 && <span className="manager-update-count" aria-hidden="true">{updates > 99 ? '99+' : updates}</span>}{section === item.id && <motion.span className="manager-nav-indicator" layoutId="manager-navigation" />}</button>)}</nav></aside><div className="manager-main"><AnimatePresence mode="wait"><Panel key={section}>{section === 'plugins' ? <div className="manager-plugins"><h2>Plugins</h2><PluginLibrary visible /></div> : section === 'recovery' ? <div className="manager-plugins"><RecoveryUpdates /></div> : <DevicesView section={section} />}</Panel></AnimatePresence></div></div></main>;
 }

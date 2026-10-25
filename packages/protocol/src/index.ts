@@ -42,6 +42,15 @@ export type DesktopState = {
   error?: string;
 };
 export type DesktopBridge = {
+  updates(): Promise<import('./updates.ts').UpdateState>;
+  checkUpdates(): Promise<import('./updates.ts').UpdateState>;
+  configureUpdates(settings: import('./updates.ts').UpdateSettings): Promise<import('./updates.ts').UpdateState>;
+  downloadAdaUpdate(): Promise<import('./updates.ts').UpdateState>;
+  cancelAdaUpdate(): Promise<void>;
+  openAdaUpdate(): Promise<void>;
+  preparePluginUpdate(id: string): Promise<import('./updates.ts').PluginUpdateReview>;
+  applyPluginUpdate(id: string): Promise<import('./updates.ts').UpdateState>;
+  onUpdates(listener: (state: import('./updates.ts').UpdateState) => void): () => void;
   plugins(host?: 'server' | 'desktop'): Promise<import('./plugins.ts').PluginLibraryState>;
   pluginCommand(command: import('./plugins.ts').PluginManagementCommand, host?: 'server' | 'desktop', expectedHostId?: string): Promise<unknown>;
   pluginCatalog(url: string, host?: 'server' | 'desktop'): Promise<import('./plugins.ts').PluginCatalog>;

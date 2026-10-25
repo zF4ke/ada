@@ -1,0 +1,18 @@
+.recovery-updates { padding-bottom: 20px; margin-bottom: 20px; border-bottom: 1px solid var(--border-divider); }
+.update-preferences { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 16px; }
+.update-preferences label { display: inline-flex; gap: 10px; align-items: center; font-size: var(--text-status-size); }
+.update-description, .update-row p, .update-download { color: var(--text-muted); font-size: var(--text-status-size); line-height: 1.6; }
+.update-description { margin: 12px 0; }
+.update-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 14px 0; border-top: 1px solid var(--border-divider); }
+.update-row > div:first-child { flex: 1; min-width: 160px; }
+.update-row h3, .update-dialog h3 { margin: 0; font-size: var(--text-control-size); font-weight: 600; }
+.update-row p { margin: 5px 0 0; }
+.update-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.update-download { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+.update-download progress { flex: 1; min-width: 0; height: 5px; accent-color: var(--text-accent); }
+.update-dialog { padding: 20px 24px 24px; font-size: var(--text-control-size); line-height: 1.6; overflow-wrap: anywhere; }
+.update-dialog > p { margin: 0 0 16px; }
+.update-dialog h3 { margin-top: 20px; }
+.update-dialog ul { padding-left: 20px; margin: 10px 0 16px; }
+.update-dialog > .update-actions { justify-content: flex-end; margin-top: 20px; }
+.update-dialog .markdown-body { margin-bottom: 20px; }

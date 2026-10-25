@@ -25,7 +25,7 @@ export function navigationShortcut(event: Parameters<typeof keyboardBinding>[0],
   const binding = keyboardBinding(event);
   return binding ? shortcutActions.find(destination => navigationBinding(destination, shortcuts) === binding) : undefined;
 }
-export type NavigationState = { destination: Destination; revision: number; openTasks: number; shortcuts?: NavigationShortcuts };
+export type NavigationState = { destination: Destination; revision: number; openTasks: number; updates?: number; shortcuts?: NavigationShortcuts };
 export type NavigationBridge = {
   state(): Promise<NavigationState>;
   select(destination: Destination): Promise<void>;

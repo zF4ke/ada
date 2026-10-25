@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readdir, readFile, rm, mkdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { availableAdaUpdate, checkAdaRelease, downloadAdaUpdate, releaseApi } from '../apps/desktop/src/updates/releases.ts';
+import { UpdateService, officialPluginCatalog } from '../apps/desktop/src/updates/service.ts';
+import { PluginJobs } from '../apps/server/src/plugins/jobs.ts';
+import type { PluginLibraryState, PluginManifest, PluginManagementCommand, PluginRef } from '../packages/protocol/src/plugins.ts';
+
+const bytes = Buffer.from('verified installer fixture');
+const sha256 = createHash('sha256').update(bytes).digest('hex');
+function release(version = '0.16.4', experimental = false) {
+  return { draft: false, prerelease: experimental, tag_name: 'v' + version, html_url: `https://github.com/zF4ke/ada/releases/tag/v${version}`, body: 'Release notes', assets: [{ name: `Ada-Setup-${version}.exe`, browser_download_url: `https://github.com/zF4ke/ada/releases/download/v${version}/Ada-Setup-${version}.exe`, digest: 'sha256:' + sha256, size: bytes.length }] };
+}
+test('release discovery selects a newer verified official asset without downloading it', async () => {
+  const seen: string[] = [];
+  const found = await checkAdaRelease('0.16.3', false, new AbortController().signal, async url => { seen.push(String(url)); return Response.json([release('0.16.5', true), release(), release('0.16.2')]); });
+  assert.equal(found?.version, '0.16.4'); assert.deepEqual(seen, [releaseApi]);
+  assert.equal(availableAdaUpdate([release('0.16.5', true)], '0.16.3', true)?.version, '0.16.5');
+  assert.equal(availableAdaUpdate([release('0.16.2')], '0.16.3', true), undefined);
+  assert.equal(availableAdaUpdate([{ ...release(), draft: true }], '0.16.3', true), undefined);
+  assert.equal(availableAdaUpdate([{ ...release(), html_url: 'https://other.test/release' }], '0.16.3', true), undefined);
+  assert.equal(availableAdaUpdate([{ ...release(), assets: [{ ...release().assets[0], digest: undefined }] }], '0.16.3', true), undefined);
+  assert.equal(availableAdaUpdate([{ ...release(), assets: [{ ...release().assets[0], browser_download_url: 'https://other.test/file.exe' }] }], '0.16.3', true), undefined);
+});
+test('explicit installer download verifies complete bytes and never executes them', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada update download ')); t.after(() => rm(directory, { recursive: true, force: true }));
+  const update = availableAdaUpdate([release()], '0.16.3', false)!;
+  const observed: number[] = [];
+  const target = await downloadAdaUpdate(update, directory, new AbortController().signal, count => observed.push(count), async () => new Response(bytes));
+  assert.deepEqual(await readFile(target), bytes); assert.equal(observed.at(-1), bytes.length);
+});
+test('corrupt, truncated and oversized installers leave no executable behind', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada rejected update ')); t.after(() => rm(directory, { recursive: true, force: true }));
+  const update = availableAdaUpdate([release()], '0.16.3', false)!;
+  for (const bad of [Buffer.from('x'), Buffer.alloc(bytes.length), Buffer.alloc(bytes.length + 1)]) {
+    await assert.rejects(downloadAdaUpdate(update, directory, new AbortController().signal, () => undefined, async () => new Response(bad)), /verification|size/);
+    assert.deepEqual(await readdir(directory), []);
+  }
+});
+
+async function updater(t: test.TestContext) {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada update coordinator ')); t.after(() => rm(directory, { recursive: true, force: true }));
+  const before: PluginRef = { id: 'test.update', version: '1.0.0', digest: 'a'.repeat(64) }, after = { ...before, version: '1.1.0', digest: 'b'.repeat(64) };
+  const manifest = (version: string): PluginManifest => ({ format: 1, id: before.id, version, name: 'Example', description: 'Fixture', license: 'MIT', engines: { ada: '>=0.16.0', pluginApi: '^1.0.0' }, hosts: ['desktop'], dependencies: {}, conflicts: [], after: [], grants: version === '1.0.0' ? ['network.read'] : ['network.read', 'network.write'], files: [], contributes: {} });
+  const library: PluginLibraryState = {
+    state: { format: 1, active: { format: 1, generation: 3, releaseDigest: 'c'.repeat(64), buildCompositionDigest: null, packages: [{ package: before, enabled: true, grants: ['network.read'], grantRevision: 1 }], updatedAt: '' }, previous: null, pending: null },
+    installed: [{ reference: before, manifest: manifest('1.0.0'), receipt: { format: 1, package: before, manifestDigest: before.digest, origin: { kind: 'bundled', release: 'c'.repeat(64) }, acquiredAt: '' }, path: 'fixture', integrity: 'unverified' }],
+    host: { kind: 'desktop', id: 'first-host', local: true }, progress: [], trust: 'Executable plugins run with your Windows account authority. Plugin processes are not an OS sandbox.',
+  };
+  const commands: PluginManagementCommand[] = [], seen: string[] = [];
+  const service = new UpdateService({ version: '0.16.3', directory,
+    fetch: async url => { seen.push(String(url)); return Response.json([release()]); },
+    library: async host => host === 'desktop' ? structuredClone(library) : { ...structuredClone(library), installed: [], host: { kind: 'server', id: 'server', local: false } },
+    catalog: async (url, host, hostId) => { assert.equal(url, officialPluginCatalog); assert.equal(host, 'desktop'); assert.equal(hostId, library.host.id); return { format: 1, id: 'test.catalog', packages: [{ id: before.id, version: after.version, name: 'Example', description: 'Fixture', url: 'https://example.test/plugin', sha256, bytes: bytes.length }] }; },
+    command: async (value, host, hostId) => {
+      assert.equal(host, 'desktop'); assert.equal(hostId, library.host.id); commands.push(value);
+      if (value.kind === 'install') library.installed.push({ reference: after, manifest: manifest('1.1.0'), receipt: { format: 1, package: after, manifestDigest: after.digest, origin: { kind: 'catalog', catalog: officialPluginCatalog, artifact: 'https://example.test/plugin', digest: sha256 }, acquiredAt: '' }, path: 'fixture-new', integrity: 'unverified' });
+      return {};
+    }, publish: () => undefined, launch: async () => { throw new Error('Checks must not launch anything.'); },
+  });
+  t.after(() => service.close()); await service.initialize(); assert.equal(service.state().settings.automatic, true);
+  return { service, library, commands, seen, directory };
+}
+test('automatic checks discover metadata; explicit download and access review precede plugin selection', async t => {
+  const { service, commands, seen } = await updater(t);
+  const state = await service.check(); assert.equal(state.plugins.length, 1); assert.equal(state.ada?.version, '0.16.4');
+  assert.equal(commands.length, 0); assert.deepEqual(seen, [releaseApi]);
+  const review = await service.preparePlugin(state.plugins[0]!.id);
+  assert.equal(commands.length, 1); assert.equal(commands[0]!.kind, 'install');
+  if (commands[0]!.kind === 'install') { assert.equal(commands[0]!.source.kind, 'catalog'); if (commands[0]!.source.kind === 'catalog') assert.equal(commands[0]!.source.sha256, sha256); }
+  assert.deepEqual(review.currentGrants, ['network.read']); assert.deepEqual(review.manifest.grants, ['network.read', 'network.write']);
+  await service.applyPlugin(review.id);
+  const selected = commands[1]!; assert.equal(selected.kind, 'select');
+  if (selected.kind === 'select') { assert.equal(selected.expectedGeneration, 3); assert.equal(selected.packages[0]!.enabled, true); assert.equal(selected.packages[0]!.grantRevision, 2); assert.equal(selected.packages[0]!.package.version, '1.1.0'); }
+});
+test('a host or generation change invalidates downloaded plugin approval before selection', async t => {
+  const { service, library, commands } = await updater(t);
+  const state = await service.check(), review = await service.preparePlugin(state.plugins[0]!.id);
+  library.host.id = 'other-host';
+  await assert.rejects(service.applyPlugin(review.id), /host or selection changed/); assert.equal(commands.length, 1);
+  library.host.id = 'first-host'; library.state.active.generation++;
+  await assert.rejects(service.applyPlugin(review.id), /host or selection changed/); assert.equal(commands.length, 1);
+});
+test('disabling automatic checks persists the setting without another network check', async t => {
+  const { service, seen } = await updater(t);
+  const state = await service.configure({ automatic: false, experimental: false });
+  assert.equal(state.settings.automatic, false); assert.deepEqual(seen, []);
+  service.connectionChanged(); assert.deepEqual(seen, []);
+});
+
+test('damaged optional update preferences do not block startup or start a network check', async t => {
+  const { service, directory, seen } = await updater(t);
+  await mkdir(join(directory, 'desktop'), { recursive: true });
+  await writeFile(join(directory, 'desktop/updates.json'), '{broken');
+  await service.initialize();
+  assert.equal(service.state().settings.automatic, false); assert.equal(service.state().errors.length, 1); assert.equal(seen.length, 0);
+  await service.configure({ automatic: false, experimental: false }); assert.equal(service.state().errors.length, 0);
+});
+
+test('durable plugin admission retains the reviewed catalog hash and rejects malformed hashes', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada reviewed catalog admission '));
+  let receive!: (value: PluginManagementCommand) => void;
+  const executed = new Promise<PluginManagementCommand>(done => { receive = done; });
+  const jobs = new PluginJobs(directory, async value => { receive(value); }, async () => undefined);
+  t.after(async () => { await jobs.close(); await rm(directory, { recursive: true, force: true }); });
+  const owner = { commandId: 'fixture', owner: true as const, signal: new AbortController().signal, authorize: async () => true };
+  await jobs.submit({ kind: 'install', source: { kind: 'catalog', catalog: officialPluginCatalog, id: 'test.update', version: '1.1.0', sha256 } }, owner);
+  const command = await executed; assert.equal(command.kind, 'install');
+  if (command.kind === 'install' && command.source.kind === 'catalog') assert.equal(command.source.sha256, sha256); else assert.fail('Catalog input changed.');
+  await assert.rejects(jobs.submit({ kind: 'install', source: { kind: 'catalog', catalog: officialPluginCatalog, id: 'test.update', version: '1.1.0', sha256: 'invalid' } }, owner), /digest/);
+});

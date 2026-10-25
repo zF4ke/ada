@@ -16,6 +16,8 @@ Linking a URL saves a source preference. It does not verify repository ownership
 
 ## Prepare an update
 
+For an official Ada release, use **Recovery > Updates** to download a verified installer and open Setup. These checks use no model calls. The source tools below are for inspecting and combining source changes.
+
 Choose **Prepare update with Ada**. This sends an owner request through the normal conversation, using the configured model. Provider costs can apply. Follow its task, inspect conflict decisions and checks, and review the resulting candidate before activation or publication.
 
 If Setup finds adopted changes absent from the incoming installer, **Review update** opens a separate window before installation. First choose **Keep my plugins and changes > Prepare compatible update**. Setup combines the incoming source with retained package inputs and checks the resulting release without model calls. Your working Ada stays running during preparation. A successful build opens through **Review prepared update**, which verifies the exact bytes again before installation. [Plugin versions, source patches and recovery](plugins.md).

@@ -61,6 +61,11 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
     state = { ...state, openTasks };
     if (!rail.isDestroyed()) rail.webContents.send('ada:navigation-change', state);
   };
+  const setUpdates = (updates: number) => {
+    if (state.updates === updates) return;
+    state = { ...state, updates };
+    if (!rail.isDestroyed()) rail.webContents.send('ada:navigation-change', state);
+  };
   ipcMain.handle('ada:shortcut', (event, action: ShortcutAction) => { guard(event); if (!shortcutActions.includes(action)) throw new Error('Unknown shortcut action.'); if (destinations.includes(action as Destination)) navigate(action as Destination); else { owner.focus(); owner.webContents.send('ada:shortcut-action', action); } });
   ipcMain.handle('ada:navigate', (event, destination: Destination) => { guard(event); navigate(destination); });
   ipcMain.handle('ada:navigation-focus-main', event => { guard(event, true); owner.focus(); });
@@ -78,5 +83,5 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
   await rail.loadURL(railUrl);
   loaded = true;
   reveal();
-  return { rail, navigate, setOpenTasks, setShortcuts(shortcuts: NavigationShortcuts) { state = { ...state, shortcuts }; if (!rail.isDestroyed()) rail.webContents.send('ada:navigation-change', state); }, setCompact(value: boolean) { compact = value; if (value) conceal(); else reveal(); }, focused: () => !rail.isDestroyed() && rail.isFocused() };
+  return { rail, navigate, setOpenTasks, setUpdates, setShortcuts(shortcuts: NavigationShortcuts) { state = { ...state, shortcuts }; if (!rail.isDestroyed()) rail.webContents.send('ada:navigation-change', state); }, setCompact(value: boolean) { compact = value; if (value) conceal(); else reveal(); }, focused: () => !rail.isDestroyed() && rail.isFocused() };
 }

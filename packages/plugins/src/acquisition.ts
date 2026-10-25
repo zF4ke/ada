@@ -9,7 +9,7 @@ import { decodeArchive, encodeArchive } from './archive.ts';
 
 export type GitRunner = (cwd: string, arguments_: string[], signal: AbortSignal) => Promise<Buffer>;
 export type AcquisitionOptions = { git?: GitRunner; fetch?: typeof fetch; progress?: (progress: PluginProgress) => void; namespace?: 'plugins' | 'desktop-plugins' };
-export async function download(urlText: string, maximum: number, signal: AbortSignal, fetcher = fetch, progress?: (bytes: number, total?: number) => void) {
+export async function httpsDownloadResponse(urlText: string, signal: AbortSignal, fetcher = fetch) {
   let url = new URL(urlText), response: Response | undefined; const visited = new Set<string>();
   for (let redirects = 0; redirects <= 5; redirects++) {
     if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw new Error('Package downloads require an HTTPS URL without credentials.');
@@ -20,8 +20,14 @@ export async function download(urlText: string, maximum: number, signal: AbortSi
   }
   if (!response) throw new Error('Plugin download did not resolve an artifact.');
   if (!response.ok || !response.body) throw new Error('Plugin download failed.');
-  const declared = response.headers.get('content-length'), total = declared && /^\d+$/.test(declared) ? Number(declared) : undefined;
-  if (total !== undefined && total > maximum) { await response.body.cancel(); throw new Error('Plugin download exceeds its byte limit.'); }
+  return response;
+}
+export async function download(urlText: string, maximum: number, signal: AbortSignal, fetcher = fetch, progress?: (bytes: number, total?: number) => void) {
+  const response = await httpsDownloadResponse(urlText, signal, fetcher);
+  const declared = response.headers.get('content-length'), encoding = response.headers.get('content-encoding');
+  // Fetch decodes compressed bodies while retaining the compressed wire length.
+  const total = (!encoding || encoding.toLowerCase() === 'identity') && declared && /^\d+$/.test(declared) ? Number(declared) : undefined;
+  if (total !== undefined && total > maximum) { await response.body?.cancel(); throw new Error('Plugin download exceeds its byte limit.'); }
   let count = 0; const parts: Buffer[] = [];
   for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) { signal.throwIfAborted(); count += chunk.length; if (count > maximum) throw new Error('Plugin download exceeds its byte limit.'); parts.push(Buffer.from(chunk)); progress?.(count, total); }
   if (total !== undefined && count !== total) throw new Error('Plugin download was truncated.'); return Buffer.concat(parts);
@@ -128,6 +134,7 @@ export class PluginPackages {
     } else if (source.kind === 'catalog') {
       const catalog = await this.catalog(source.catalog, signal), item = catalog.packages.find(item => item.id === source.id && item.version === source.version);
       if (!item) throw new Error('Selected plugin version is not in the catalog.');
+      if (source.sha256 !== undefined && (!validDigest(source.sha256) || item.sha256 !== source.sha256)) throw new Error('The reviewed catalog artifact changed. Check for updates again.');
       const bytes = await download(item.url, item.bytes, signal, this.options.fetch, progress);
       if (bytes.length !== item.bytes || digest(bytes) !== item.sha256) throw new Error('Catalog artifact integrity check failed.');
       ({ manifest, files } = decodeArchive(bytes)); if (manifest.id !== item.id || manifest.version !== item.version) throw new Error('Catalog identity does not match its package.');

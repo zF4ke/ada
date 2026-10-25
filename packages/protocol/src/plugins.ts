@@ -57,7 +57,7 @@ export type PluginCatalog = { format: 1; id: string; packages: { id: string; ver
 export type PluginInstallSource = { kind: 'local'; path: string } | { kind: 'archive'; path: string; sha256?: string }
   | { kind: 'bundle'; base64: string; sha256: string }
   | { kind: 'git'; url: string; commit?: string; ref?: string; subdirectory?: string }
-  | { kind: 'catalog'; catalog: string; id: string; version: string };
+  | { kind: 'catalog'; catalog: string; id: string; version: string; sha256?: string };
 export type PluginManagementCommand = { kind: 'install'; source: PluginInstallSource } | { kind: 'select'; expectedGeneration: number; packages: PluginSelection[] }
   | { kind: 'update'; package: PluginRef; expectedGeneration: number; source?: PluginInstallSource }
   | { kind: 'dismiss-job'; jobId: string }

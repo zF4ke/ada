@@ -2,6 +2,20 @@
 
 Keep Ada's retained data. A failed connection is not a reason to delete its database.
 
+## Check for updates
+
+Open **Recovery > Updates**. Ada checks release metadata after startup and every six hours. **Check automatically** turns those checks off or on. Stable releases are the default; enable **Include experimental releases** to see experimental builds too. **Check now** runs a check immediately.
+
+Server-only installations have the same update controls under **Ada Server > Recovery**.
+
+Availability appears only as a count on Recovery. A check never downloads code, starts a build, changes plugin access or restarts Ada.
+
+For Ada, choose **Download update**. You can cancel the transfer. Once the installer passes its size and SHA-256 checks, choose **Review in Setup** and select what to install. Setup retains its component, plugin and source-preservation checks. This updates components on this PC, not a connected remote server's application.
+
+For a plugin, choose **Download and review**. Read its requested access and connected sites, then choose **Update plugin**. A disabled plugin stays disabled. Follow preparation and any **Review and apply** action in **Settings > Plugins**. The working version stays active while a required build runs.
+
+Automatic plugin discovery covers installed catalog packages and bundled packages in the official catalog. Git, folder and archive installations keep their manual **Update** action in Plugins. A failed check appears in Recovery with **Check now** available for retry.
+
 ## Choose the right action
 
 | Situation | What to do |

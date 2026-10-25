@@ -4,7 +4,7 @@ Open **Settings > Plugins** to install, inspect, enable or remove Ada packages. 
 
 On a server-only installation, open **Ada Server > Plugins**.
 
-The [plugin library repository](https://github.com/zF4ke/ada-plugins) contains downloadable themes and a working example. **Browse** starts with its catalog URL. You can replace that URL with another HTTPS catalog.
+The [plugin library repository](https://github.com/zF4ke/ada-plugins) contains themes, Google Calendar and Tasks, Discord and a working example. **Browse** starts with its catalog URL. You can replace that URL with another HTTPS catalog.
 
 ## Plugin or core change?
 
@@ -43,6 +43,8 @@ Plugin views can appear in the plugin's Settings or in Apps. Data-driven forms a
 For appearance, choose **Themes** and **Runs in > Desktop app**, then **Use theme** beside a palette. **Current** identifies the acknowledged choice. **Use Ada default** restores the normal palette. Colors update local windows together, including the navigation rail. Choosing a palette reads validated color data and does not enable executable features or change grants. Disabling a mixed package's code keeps its colors. Uninstalling or losing its palette falls back to Ada's appearance and retains your preference for recovery. Layout, typography and other behavior can change through compiled contributions or source patches.
 
 ## Preserve customizations during updates
+
+**Recovery > Updates** checks catalog and bundled packages for newer versions. Choose **Download and review** to inspect access before applying one. Disabled packages stay disabled. [Update controls and supported sources](recovery.md#check-for-updates).
 
 Plugins retain exact versions and source outside the installed app directory. Source patches also retain their expected input bytes and checks. They can change Ada beyond its supported contribution APIs, so self-change remains available.
 

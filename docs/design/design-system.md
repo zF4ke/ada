@@ -38,6 +38,8 @@ Settings navigation uses `--text-control-size`, matching the adjacent model tabs
 
 Alert tones never overlap. Events received during a tone share that sound; their visual notifications stay distinct. Keep native test fixtures silent and disable desktop notifications in their disposable state.
 
+Optional Ada and plugin updates use a count on Recovery, matching Tasks. Availability causes no toast, sound, dialog or forced navigation. Automatic checks read metadata only. Download, access approval, checked preparation and Setup adoption remain explicit actions inside their own destinations.
+
 The normal content inset is 24px. Preserve equal gutters when controls appear, notices wrap or menus open. Give buttons and helper text an explicit gap; leave at least 12px before a following nested disclosure. Document recurring optical exceptions in the shared component.
 
 ## Keep native and renderer geometry separate

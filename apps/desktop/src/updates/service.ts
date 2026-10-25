@@ -1,0 +1,200 @@
+import { randomUUID, createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { PluginCatalog, PluginLibraryState, PluginManagementCommand } from '../../../../packages/protocol/src/plugins.ts';
+import type { PluginUpdate, PluginUpdateReview, UpdateState } from '../../../../packages/protocol/src/updates.ts';
+import { canonical, plainObject, samePlugin } from '../../../../packages/plugins/src/identity.ts';
+import { compareVersions } from '../../../../packages/plugins/src/semver.ts';
+import { atomicJson, optionalJson } from '../../../../packages/plugins/src/files.ts';
+import { checkAdaRelease, downloadAdaUpdate } from './releases.ts';
+
+type Host = 'server' | 'desktop';
+export const officialPluginCatalog = 'https://raw.githubusercontent.com/zF4ke/ada-plugins/main/catalog.json';
+export type UpdateDependencies = {
+  version: string; directory: string; fetch?: typeof fetch;
+  library(host: Host): Promise<PluginLibraryState>;
+  catalog(url: string, host: Host, hostId: string): Promise<PluginCatalog>;
+  command(value: PluginManagementCommand, host: Host, hostId: string): Promise<unknown>;
+  publish(state: UpdateState): void; launch(path: string): Promise<void>;
+  delay?(milliseconds: number): Promise<void>;
+};
+
+/** Checks discover metadata. Download, selection and Setup launch require distinct owner actions. */
+export class UpdateService {
+  private value: UpdateState;
+  private lifetime = new AbortController();
+  private checking?: Promise<UpdateState>;
+  private checkController?: AbortController;
+  private revision = 0;
+  private action = false;
+  private ready?: { path: string; sha256: string; version: string };
+  private reviews = new Map<string, PluginUpdateReview>();
+  private timer?: ReturnType<typeof setInterval>;
+  private initialTimer?: ReturnType<typeof setTimeout>;
+  private started = false;
+  private downloadController?: AbortController;
+  constructor(private readonly options: UpdateDependencies) {
+    this.value = { revision: 0, currentVersion: options.version, settings: { automatic: true, experimental: false }, checking: false, plugins: [], errors: [] };
+  }
+  async initialize() {
+    try {
+      const saved = await optionalJson<unknown>(join(this.options.directory, 'desktop/updates.json'));
+      if (saved === null) return;
+      if (!plainObject(saved) || typeof saved.automatic !== 'boolean' || typeof saved.experimental !== 'boolean') throw new Error('Invalid update preferences.');
+      this.value.settings = { automatic: saved.automatic, experimental: saved.experimental };
+      if (!saved.experimental && this.value.ada?.experimental) this.value.ada = undefined;
+    } catch {
+      this.value.settings.automatic = false;
+      this.value.errors = ['Could not read update preferences. Choose your settings again.'];
+    }
+  }
+  state(): UpdateState { return structuredClone(this.value); }
+  private publish() { this.value.revision++; this.options.publish(this.state()); return this.state(); }
+  start() {
+    if (this.timer) return;
+    this.started = true;
+    const automatic = () => { void this.automaticCheck(); };
+    this.initialTimer = setTimeout(automatic, 20000);
+    this.timer = setInterval(automatic, 6 * 60 * 60 * 1000);
+    this.initialTimer.unref(); this.timer.unref();
+  }
+  close() { this.started = false; clearTimeout(this.initialTimer); clearInterval(this.timer); this.lifetime.abort(); this.checkController?.abort(); this.downloadController?.abort(); }
+  private async automaticCheck() {
+    if (!this.started) return;
+    await this.initialize();
+    if (!this.started) return;
+    this.publish();
+    if (this.value.settings.automatic) await this.check();
+  }
+  async configure(raw: unknown) {
+    if (this.action) throw new Error('Wait for the current update action to finish.');
+    if (!plainObject(raw) || Object.keys(raw).some(key => !['automatic', 'experimental'].includes(key)) || typeof raw.automatic !== 'boolean' || typeof raw.experimental !== 'boolean') throw new Error('Choose valid update settings.');
+    const settings = { automatic: raw.automatic, experimental: raw.experimental };
+    await atomicJson(join(this.options.directory, 'desktop/updates.json'), settings);
+    this.checkController?.abort(); this.revision++; this.checking = undefined;
+    this.value = { ...this.value, settings, checking: false, errors: [], ada: settings.experimental === this.value.settings.experimental ? this.value.ada : undefined };
+    this.publish(); return settings.automatic ? this.check() : this.state();
+  }
+  connectionChanged() {
+    this.checkController?.abort(); this.revision++; this.checking = undefined;
+    this.value = { ...this.value, checking: false, plugins: this.value.plugins.filter(item => item.host !== 'server') };
+    this.reviews.clear(); this.publish();
+    if (this.started) void this.automaticCheck();
+  }
+  check(): Promise<UpdateState> {
+    if (this.checking) return this.checking;
+    const revision = ++this.revision, controller = this.checkController = new AbortController();
+    const signal = AbortSignal.any([controller.signal, this.lifetime.signal, AbortSignal.timeout(90000)]);
+    this.value = { ...this.value, checking: true }; this.publish();
+    const request = (async () => {
+      const results = await Promise.allSettled([
+        checkAdaRelease(this.options.version, this.value.settings.experimental, signal, this.options.fetch),
+        this.scan('desktop', signal), this.scan('server', signal),
+      ]);
+      if (signal.aborted || revision !== this.revision) {
+        if (revision === this.revision) { this.value = { ...this.value, checking: false, errors: ['The update check timed out. Try again.'] }; this.publish(); }
+        return this.state();
+      }
+      const [ada, desktop, server] = results;
+      this.value = { ...this.value, checking: false, checkedAt: new Date().toISOString(),
+        ada: ada.status === 'fulfilled' ? ada.value : this.value.ada,
+        plugins: [...(desktop.status === 'fulfilled' ? desktop.value : this.value.plugins.filter(item => item.host === 'desktop')),
+          ...(server.status === 'fulfilled' ? server.value : this.value.plugins.filter(item => item.host === 'server'))],
+        errors: [ada.status === 'rejected' ? 'Could not check Ada releases.' : '', desktop.status === 'rejected' ? 'Could not check desktop plugins.' : '', server.status === 'rejected' ? 'Could not check server plugins.' : ''].filter(Boolean) };
+      return this.publish();
+    })();
+    this.checking = request;
+    void request.finally(() => { if (this.checking === request) this.checking = undefined; });
+    return request;
+  }
+  private async scan(host: Host, signal: AbortSignal): Promise<PluginUpdate[]> {
+    const library = await this.options.library(host); signal.throwIfAborted();
+    if (library.state.pending) return [];
+    const installed = new Map<string, typeof library.installed[number]>();
+    for (const item of library.installed) {
+      // Library rows attest metadata. Acquisition and selection verify executable bytes.
+      if (item.integrity === 'invalid' || library.state.active.uninstalled?.some(ref => samePlugin(ref, item.reference))) continue;
+      const selected = library.state.active.packages.find(value => value.package.id === item.reference.id);
+      if (selected && !samePlugin(selected.package, item.reference)) continue;
+      const previous = installed.get(item.reference.id);
+      if (!previous || compareVersions(item.reference.version, previous.reference.version) > 0) installed.set(item.reference.id, item);
+    }
+    if (installed.size > 256) throw new Error('Too many plugin update sources.');
+    const catalogs = new Map<string, Promise<PluginCatalog>>(), updates: PluginUpdate[] = [];
+    for (const item of installed.values()) {
+      signal.throwIfAborted();
+      const origin = item.receipt.origin, url = origin.kind === 'catalog' ? origin.catalog : origin.kind === 'bundled' ? officialPluginCatalog : undefined;
+      if (!url) continue;
+      if (!catalogs.has(url)) {
+        if (catalogs.size >= 32) throw new Error('Too many plugin catalogs to check at once.');
+        catalogs.set(url, this.options.catalog(url, host, library.host.id));
+      }
+      const catalog = await catalogs.get(url)!; signal.throwIfAborted();
+      const next = catalog.packages.filter(next => next.id === item.reference.id && compareVersions(next.version, item.reference.version) > 0).sort((a, b) => compareVersions(b.version, a.version))[0];
+      if (next) updates.push({ id: randomUUID(), name: item.manifest.name, host, hostId: library.host.id, local: library.host.local, generation: library.state.active.generation,
+        selected: library.state.active.packages.some(value => samePlugin(value.package, item.reference)), current: item.reference, version: next.version, catalog: url, sha256: next.sha256, bytes: next.bytes });
+    }
+    return updates;
+  }
+  private async current(update: PluginUpdate) {
+    const library = await this.options.library(update.host);
+    const selected = library.state.active.packages.find(item => item.package.id === update.current.id);
+    if (library.host.id !== update.hostId || library.state.active.generation !== update.generation || library.state.pending || !library.installed.some(item => item.integrity !== 'invalid' && samePlugin(item.reference, update.current)) || (update.selected ? !selected || !samePlugin(selected.package, update.current) : selected !== undefined)) throw new Error('The plugin host or selection changed. Check for updates again.');
+    return library;
+  }
+  private async exclusive<T>(run: () => Promise<T>) {
+    if (this.action) throw new Error('Wait for the current update action to finish.');
+    this.action = true;
+    try { this.lifetime.signal.throwIfAborted(); return await run(); } finally { this.action = false; }
+  }
+  downloadAda() { return this.exclusive(async () => {
+    const update = this.value.ada; if (!update) throw new Error('Check for an available Ada update first.');
+    this.ready = undefined;
+    const controller = this.downloadController = new AbortController();
+    this.value.download = { version: update.version, bytes: 0, total: update.bytes, ready: false }; this.publish();
+    try {
+      const signal = AbortSignal.any([controller.signal, this.lifetime.signal, AbortSignal.timeout(10 * 60 * 1000)]);
+      let lastProgress = 0;
+      const path = await downloadAdaUpdate(update, join(this.options.directory, 'updates'), signal, bytes => { if (Date.now() - lastProgress < 150) return; lastProgress = Date.now(); this.value.download = { version: update.version, bytes, total: update.bytes, ready: false }; this.publish(); }, this.options.fetch);
+      this.ready = { path, sha256: update.sha256, version: update.version };
+      this.value.download = { version: update.version, bytes: update.bytes, total: update.bytes, ready: true }; return this.publish();
+    } catch (failure) { this.value.download.error = controller.signal.aborted ? 'Download cancelled.' : failure instanceof Error ? failure.message : 'The update could not download.'; this.publish(); throw failure; }
+    finally { if (this.downloadController === controller) this.downloadController = undefined; }
+  }); }
+  cancelAdaDownload() { this.downloadController?.abort(); }
+  openAdaSetup() { return this.exclusive(async () => {
+    if (!this.ready || createHash('sha256').update(await readFile(this.ready.path)).digest('hex') !== this.ready.sha256) throw new Error('Download and verify Ada before opening Setup.');
+    await this.options.launch(this.ready.path);
+  }); }
+  preparePlugin(id: string) { return this.exclusive(async () => {
+    const update = this.value.plugins.find(item => item.id === id); if (!update) throw new Error('Check for the current plugin update first.');
+    await this.current(update);
+    const result = await this.options.command({ kind: 'install', source: { kind: 'catalog', catalog: update.catalog, id: update.current.id, version: update.version, sha256: update.sha256 } }, update.host, update.hostId);
+    const jobId = plainObject(result) && typeof result.operationId === 'string' ? result.operationId : undefined;
+    for (let attempt = 0; attempt < 150; attempt++) {
+      this.lifetime.signal.throwIfAborted(); const library = await this.current(update);
+      const job = jobId ? library.jobs?.find(item => item.id === jobId) : undefined;
+      if (job && ['failed', 'interrupted', 'cancelled'].includes(job.status)) throw new Error(job.error ?? 'The plugin download stopped.');
+      const replacement = library.installed.find(item => item.integrity !== 'invalid' && item.reference.id === update.current.id && item.reference.version === update.version && item.receipt.origin.kind === 'catalog' && item.receipt.origin.catalog === update.catalog && item.receipt.origin.digest === update.sha256);
+      if (replacement && (!job || job.status === 'completed')) {
+        const selected = library.state.active.packages.find(item => samePlugin(item.package, update.current));
+        const review = { id: randomUUID(), update, manifest: replacement.manifest, reference: replacement.reference, enabled: Boolean(selected?.enabled), currentGrants: selected?.grants ?? [] };
+        this.reviews.clear(); this.reviews.set(review.id, review); return structuredClone(review);
+      }
+      if (attempt === 149) { if (jobId) await this.options.command({ kind: 'cancel-job', jobId }, update.host, update.hostId); throw new Error('The plugin download timed out. Review its operation in Plugins.'); }
+      await (this.options.delay?.(2000) ?? new Promise(done => setTimeout(done, 2000)));
+    }
+    throw new Error('The plugin download did not finish.');
+  }); }
+  applyPlugin(id: string) { return this.exclusive(async () => {
+    const review = this.reviews.get(id); if (!review) throw new Error('Download and review this plugin update first.');
+    const library = await this.current(review.update);
+    if (review.update.selected) {
+      const before = library.state.active.packages.find(item => samePlugin(item.package, review.update.current))!;
+      const grants = review.manifest.grants;
+      const next = { ...before, package: review.reference, grants, grantRevision: before.grantRevision + Number(canonical([...grants].sort()) !== canonical([...before.grants].sort())) };
+      await this.options.command({ kind: 'select', expectedGeneration: review.update.generation, packages: library.state.active.packages.map(item => samePlugin(item.package, before.package) ? next : item) }, review.update.host, review.update.hostId);
+    }
+    this.reviews.delete(id); this.value.plugins = this.value.plugins.filter(item => item.hostId !== review.update.hostId || item.current.id !== review.update.current.id); return this.publish();
+  }); }
+}

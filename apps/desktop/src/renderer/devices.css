@@ -7,6 +7,7 @@
 .manager-layout { display: flex; flex: 1; min-height: 0; }
 .manager-sidebar { display: flex; flex-direction: column; width: 156px; flex: none; padding: 20px 10px; background: #ffffff02; border-right: 1px solid var(--border-divider); }
 .manager-sidebar nav { display: grid; gap: 6px; }
+.manager-update-count { display: grid; place-items: center; min-width: 16px; height: 16px; margin-left: auto; padding: 0 3px; border-radius: 8px; background: var(--action-fill); color: var(--text-action); font-size: 10px; font-weight: 700; }
 .manager-sidebar nav button { display: flex; position: relative; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-muted); text-align: left; transition: color var(--motion-fast), background var(--motion-hover); }
 .manager-sidebar nav button:hover { color: var(--text-primary); background: var(--surface-row-hover); }
 .manager-sidebar nav button:active { background: var(--selection-fill); }

@@ -44,10 +44,10 @@ export function NavigationRail() {
   }}>
     <motion.span className="rail-selection" aria-hidden="true" initial={false} animate={{ y: selected * 50 }} transition={reduced ? { duration: 0 } : panelSpring} />
     {entries.map(item => <motion.button type="button" key={item.id} title={`${item.label}${navigationBinding(item.id, state.shortcuts) ? `, ${navigationBinding(item.id, state.shortcuts)}` : ''}${item.id === 'tasks' && state.openTasks ? `, ${state.openTasks} open` : ''}`} aria-keyshortcuts={navigationBinding(item.id, state.shortcuts)?.replace('Ctrl+', 'Control+') ?? undefined}
-      aria-label={item.label} aria-description={item.id === 'tasks' && state.openTasks ? `${state.openTasks} open` : undefined} aria-current={state.destination === item.id ? 'page' : undefined}
+      aria-label={item.label} aria-description={item.id === 'tasks' && state.openTasks ? `${state.openTasks} open` : item.id === 'recovery' && state.updates ? `${state.updates} updates available` : undefined} aria-current={state.destination === item.id ? 'page' : undefined}
       onClick={() => {
         setError(false); void window.adaNavigation.select(item.id).catch(() => setError(true));
-      }}><Icon name={item.icon} />{item.id === 'tasks' && state.openTasks > 0 && <span className="rail-task-count" aria-hidden="true">{state.openTasks > 99 ? '99+' : state.openTasks}</span>}</motion.button>)}
+      }}><Icon name={item.icon} />{item.id === 'tasks' && state.openTasks > 0 && <span className="rail-task-count" aria-hidden="true">{state.openTasks > 99 ? '99+' : state.openTasks}</span>}{item.id === 'recovery' && Boolean(state.updates) && <span className="rail-task-count" aria-hidden="true">{state.updates! > 99 ? '99+' : state.updates}</span>}</motion.button>)}
     {error && <span className="sr-only" role="alert">Could not switch views. Try again.</span>}
   </nav>;
 }

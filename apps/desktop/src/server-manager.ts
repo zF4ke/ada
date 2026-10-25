@@ -10,6 +10,7 @@ import { buildIdentity } from '../../server/src/build-identity.ts';
 import type { DevicesState } from '../../../packages/protocol/src/devices.ts';
 import { registerThreadHistory } from './thread-history.ts';
 import { registerPluginManagement } from './plugin-management.ts';
+import { registerUpdates } from './update-management.ts';
 
 export async function openServerManager(directory: string, headless = false) {
   await app.whenReady();
@@ -44,6 +45,7 @@ export async function openServerManager(directory: string, headless = false) {
       return value as T;
     },
   } });
+  const updates = await registerUpdates(view, directory, plugins, guard, () => undefined);
   let pluginsClosed = false, pluginsClosing = false;
   view.on('close', event => {
     if (pluginsClosed) return;
@@ -54,7 +56,7 @@ export async function openServerManager(directory: string, headless = false) {
     event.preventDefault();
     if (pluginsClosing) return;
     pluginsClosing = true;
-    void plugins.close().then(() => { pluginsClosed = true; app.quit(); }, error => {
+    void plugins.close().then(() => { updates.close(); pluginsClosed = true; app.quit(); }, error => {
       pluginsClosing = false;
       console.error('Ada could not finish closing its plugin processes:', error);
       if (!view.isDestroyed()) view.show();

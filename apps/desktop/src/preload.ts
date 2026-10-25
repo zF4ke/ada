@@ -13,6 +13,15 @@ async function invokeRequest<T>(channel: string, ...args: unknown[]): Promise<T>
 }
 
 const bridge: DesktopBridge = {
+  updates: () => invokeRequest('ada:updates'),
+  checkUpdates: () => invokeRequest('ada:updates-check'),
+  configureUpdates: settings => invokeRequest('ada:updates-configure', settings),
+  downloadAdaUpdate: () => invokeRequest('ada:updates-download'),
+  cancelAdaUpdate: () => invokeRequest('ada:updates-cancel-download'),
+  openAdaUpdate: () => invokeRequest('ada:updates-open'),
+  preparePluginUpdate: id => invokeRequest('ada:updates-plugin-prepare', id),
+  applyPluginUpdate: id => invokeRequest('ada:updates-plugin-apply', id),
+  onUpdates: listener => { const receive = (_event: Electron.IpcRendererEvent, state: import('../../../packages/protocol/src/updates.ts').UpdateState) => listener(state); ipcRenderer.on('ada:updates-change', receive); return () => ipcRenderer.removeListener('ada:updates-change', receive); },
   plugins: host => invokeRequest('ada:plugins', host),
   pluginCommand: (command, host, expectedHostId) => invokeRequest('ada:plugin-command', command, host, expectedHostId),
   pluginCatalog: (url, host) => invokeRequest('ada:plugin-catalog', url, host),

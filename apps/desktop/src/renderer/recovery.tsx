@@ -6,6 +6,7 @@ import { Panel } from './design-system/panel.tsx';
 import './recovery.css';
 import { RestoreMemory } from './recovery-restore.tsx';
 import { RuntimeRecovery } from './recovery-runtime.tsx';
+import { RecoveryUpdates } from './recovery-updates.tsx';
 
 function size(bytes: number) { return bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`; }
 export function Recovery() {
@@ -45,6 +46,7 @@ export function Recovery() {
     finally { setBusy(false); }
   }
   return <div className="recovery-content">
+    <RecoveryUpdates />
     <RuntimeRecovery />
     <RuntimeRecovery engine />
     <div className="recovery-heading"><h2><Icon name="checkpoint" />Checkpoints</h2><button className="recovery-create" disabled={busy} onClick={() => void create()}>

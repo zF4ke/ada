@@ -3,6 +3,8 @@ import { DesktopAlerts } from './desktop-alerts.ts';
 import { registerExternalProjects } from './external-projects.ts';
 import { registerThreadHistory } from './thread-history.ts';
 import { registerPluginManagement } from './plugin-management.ts';
+import { registerUpdates } from './update-management.ts';
+import type { UpdateService } from './updates/service.ts';
 import { defaultAlerts, parseAlertPreferences } from '../../../packages/protocol/src/desktop-alerts.ts';
 import { lstat, realpath } from 'node:fs/promises';
 import { registerAttachments } from './attachment-bridge.ts';
@@ -42,6 +44,7 @@ let tray: Tray | undefined;
 let client: ConversationClient | undefined;
 let localState: LocalStateStore | undefined;
 let desktopPlugins: Awaited<ReturnType<typeof registerPluginManagement>> | undefined;
+let updates: UpdateService | undefined;
 let quitting = false;
 let readyToQuit = false;
 let prepareOpen: (() => void) | undefined;
@@ -233,6 +236,9 @@ async function main() {
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Ada', click: show }, { type: 'separator' }, { label: 'Quit desktop', click: () => app.quit() }]));
   tray.on('click', show);
   const navigation = await createNavigationWindow(view, hide, () => readyToQuit);
+  updates = await registerUpdates(view, dataDirectory, desktopPlugins, guard, state => navigation.setUpdates(Number(Boolean(state.ada)) + state.plugins.length));
+  let updateEpoch = conversation.state().connectionEpoch;
+  conversation.on('state', state => { if (state.connectionEpoch !== updateEpoch) { updateEpoch = state.connectionEpoch; updates?.connectionChanged(); } });
   navigation.setShortcuts(local.read().navigationShortcuts ?? {});
   ipcMain.handle('ada:navigation-shortcuts', async (event, raw: unknown) => {
     guard(event); const shortcuts = parseNavigationShortcuts(raw);
@@ -371,6 +377,7 @@ else {
         await screenSharing?.stop();
         await desktopPlugins?.close();
         await client?.dispose();
+        updates?.close();
         globalShortcut.unregisterAll(); tray?.destroy();
         readyToQuit = true;
         app.quit();

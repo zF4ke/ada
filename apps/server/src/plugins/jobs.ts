@@ -55,12 +55,12 @@ export class PluginJobs {
     const source = command.kind === 'install' || command.kind === 'update' ? command.source : undefined;
     if (source) {
       if (!plainObject(source)) throw new Error('Invalid plugin source.');
-      const sourceKeys = source.kind === 'local' ? ['kind', 'path'] : source.kind === 'archive' ? ['kind', 'path', 'sha256'] : source.kind === 'bundle' ? ['kind', 'base64', 'sha256'] : source.kind === 'git' ? ['kind', 'url', 'commit', 'ref', 'subdirectory'] : source.kind === 'catalog' ? ['kind', 'catalog', 'id', 'version'] : [];
+      const sourceKeys = source.kind === 'local' ? ['kind', 'path'] : source.kind === 'archive' ? ['kind', 'path', 'sha256'] : source.kind === 'bundle' ? ['kind', 'base64', 'sha256'] : source.kind === 'git' ? ['kind', 'url', 'commit', 'ref', 'subdirectory'] : source.kind === 'catalog' ? ['kind', 'catalog', 'id', 'version', 'sha256'] : [];
       if (!sourceKeys.length || Object.keys(source).some(key => !sourceKeys.includes(key))) throw new Error('Unknown plugin source field.');
       if ((source.kind === 'local' || source.kind === 'archive') && (typeof source.path !== 'string' || source.path.length > 32768 || source.path.includes('\0'))) throw new Error('Invalid local plugin path.');
       if (source.kind === 'git' && (typeof source.url !== 'string' || source.url.length > 8192 || source.ref !== undefined && (typeof source.ref !== 'string' || source.ref.length > 256) || source.commit !== undefined && (typeof source.commit !== 'string' || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(source.commit)))) throw new Error('Invalid Git plugin source.');
       if (source.kind === 'git' && source.subdirectory !== undefined) packagePath(source.subdirectory);
-      if (source.kind === 'archive' && source.sha256 !== undefined && !validDigest(source.sha256)) throw new Error('Invalid plugin archive digest.');
+      if ((source.kind === 'archive' || source.kind === 'catalog') && source.sha256 !== undefined && !validDigest(source.sha256)) throw new Error('Invalid plugin archive digest.');
       if (source.kind === 'catalog' && (typeof source.catalog !== 'string' || source.catalog.length > 8192 || !pluginId(source.id) || !validVersion(source.version))) throw new Error('Invalid catalog selection.');
       const remote = source.kind === 'catalog' ? source.catalog : source.kind === 'git' && !/^(?:[a-zA-Z]:[\\/]|\/)/.test(source.url) ? source.url : undefined;
       if (remote !== undefined) { const url = new URL(remote); if (url.username || url.password || url.protocol !== 'https:') throw new Error('Plugin sources require HTTPS URLs without embedded credentials.'); }
