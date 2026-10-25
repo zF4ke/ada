@@ -30,7 +30,7 @@
 .memory-imports li + li { border-top: 1px solid var(--border-divider); }
 .import-name { overflow-wrap: anywhere; color: var(--text-primary); }
 .import-status { color: var(--text-muted); font-size: var(--text-status-size); }
-.memory-imports progress { width: 100%; height: 4px; accent-color: var(--focus-ring); }
+.memory-imports progress { appearance: none; border: 0; width: 100%; height: 4px; accent-color: var(--focus-ring); }
 .memory-imports progress::-webkit-progress-bar { background: var(--border-divider); border-radius: 2px; }
 .memory-imports progress::-webkit-progress-value { background: var(--focus-ring); border-radius: 2px; }
 .task-context p, .task-context li { color: var(--text-muted); line-height: 1.6; overflow-wrap: anywhere; }
@@ -53,6 +53,11 @@
 .memory-review-list + .scroll-loader { margin-top: var(--space-4); }
 .memory-review-summary { padding: var(--space-3) 0 var(--space-1); font-size: var(--text-body-size); line-height: 1.6; color: var(--text-body); }
 .memory-review-summary p { margin: 0 0 var(--space-2); }
+.memory-review-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-block: 16px; }
+.memory-review-toolbar > span { color: var(--text-muted); font-size: var(--text-status-size); }
+.memory-review-link { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; padding: 4px 0; background: transparent; border: 0; color: var(--text-muted); font: inherit; font-size: var(--text-status-size); text-align: left; }
+.memory-review-link:hover { color: var(--text-link); }
+.memory-review-link .ui-icon { width: 16px; height: 16px; flex: none; }
 .memory-use-overview, .memory-use-detail { margin-block: var(--space-4); }
 .memory-use-overview p, .memory-use-detail p { margin: var(--space-2) 0; }
 .memory-use-overview p:not(.revision-note) { font-size: var(--text-body-size); line-height: var(--line-body); }

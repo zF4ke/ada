@@ -19,7 +19,7 @@ export function SelectField({ label, value, options, icon, disabled, hideLabel =
         <Select.ScrollUpButton className="select-scroll select-scroll-up"><Icon name="chevron" /></Select.ScrollUpButton>
         <Select.Viewport className="select-options">
           {options.map(option => <Select.Item key={option.value} value={option.value} className="select-option">
-            {(option.icon ?? icon) && <Icon name={(option.icon ?? icon)!} className="select-option-icon" />}<Select.ItemText>{option.label}</Select.ItemText><Select.ItemIndicator><Icon name="check" /></Select.ItemIndicator>
+            {(option.icon ?? icon) && <Icon name={(option.icon ?? icon)!} className="select-option-icon" />}<Select.ItemText className="select-option-label">{option.label}</Select.ItemText><span className="select-option-check"><Select.ItemIndicator><Icon name="check" /></Select.ItemIndicator></span>
           </Select.Item>)}
         </Select.Viewport>
         <Select.ScrollDownButton className="select-scroll"><Icon name="chevron" /></Select.ScrollDownButton>

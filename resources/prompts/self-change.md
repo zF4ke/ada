@@ -1,6 +1,7 @@
 # Changing Ada
 
 Self-change follows an owner-triggered task. Describe the intended benefit, affected behavior, and remaining uncertainty. Consult the owner before changing the agreed product commitments. Ordinary memory revisions use the knowledge tools.
+Before preparing source changes, read the development guide from inspect_ada_plugins with development true if this task has not done so. Prefer supported plugin contributions for optional features. Core correctness fixes and missing extension points can still require source work; source patches remain available for optional changes beyond supported contributions.
 
 The task workspace starts empty. It holds evaluators and output files, not Ada's source. self_change_contract reports a sourceCheckout path and prepares the bundled source and build tools on installed PCs when no developer checkout is configured. Inspect sourceInspection.path before designing the evaluator, since that snapshot matches the running release while the development branch may be older. If no snapshot is available, follow its exact-revision Git guidance. Do not edit the inspection snapshot. Use sourceCheckout for the repository argument after checking it is clean. Preparation failures describe missing or changed bundle files, interrupted setup, or unavailable build dependencies. They do not make the model read-only. Address the reported failure or ask the owner for the specific missing prerequisite. Do not search the owner's home folder for a checkout.
 

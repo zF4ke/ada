@@ -73,10 +73,10 @@ export class ModelService extends EventEmitter {
   }
   state(): ModelState {
     const connections = { local: Boolean(this.configuration.local), openrouter: this.credentials.configured(), zen: this.zen.credentials.configured(), opencodecli: this.zen.credentials.configured(), codex: this.codex.state().available };
-    return { configuration: structuredClone(this.configuration), catalog: [...this.catalog.read(), this.zen.catalog.read(), cliCatalogEntry(), ...this.codex.read(), localMetadata(this.configuration.local)], local: structuredClone(this.localState), embeddingMetadata: this.catalog.readEmbedding(),
+    return { configuration: structuredClone(this.configuration), catalog: [...this.catalog.read(), this.zen.catalog.read(), cliCatalogEntry(), ...this.codex.read(), localMetadata(this.configuration.local)], openRouterModels: this.catalog.inventory(), local: structuredClone(this.localState), embeddingMetadata: this.catalog.readEmbedding(),
       configured: isLocalModel(this.configuration.selected) ? connections.local : isCodexModel(this.configuration.selected) ? this.codex.configured(this.configuration.selected) : this.configuration.selected === zenChoice.id || this.configuration.selected === cliChoice.id ? connections.zen : connections.openrouter, connections, codex: this.codex.state(), zenPolicy: this.zen.catalog.policy(), liveVerified: [...this.verified] };
   }
-  async refresh() { await Promise.allSettled([this.catalog.refresh(), this.zen.catalog.refresh(), this.codex.refresh(), this.refreshLocal()]); return this.state(); }
+  async refresh() { await Promise.allSettled([this.catalog.refresh(this.configuration.routes.map(route => route.model)), this.zen.catalog.refresh(), this.codex.refresh(), this.refreshLocal()]); return this.state(); }
   async discoverLocal(raw: unknown) {
     const { baseUrl } = object(raw);
     if (typeof baseUrl !== 'string') throw new ModelError('invalid_configuration', 'Enter the local model server URL.');
@@ -147,7 +147,8 @@ export class ModelService extends EventEmitter {
     for (const route of configuration.routes) {
       // Choosing an already enabled route works offline. Dispatch still checks fresh evidence.
       if (JSON.stringify(this.configuration.routes.find(prior => prior.model === route.model)) === JSON.stringify(route)) continue;
-      const metadata = isLocalModel(route.model) ? localMetadata(configuration.local) : this.state().catalog.find(entry => entry.id === route.model);
+      const known = this.state().catalog.find(entry => entry.id === route.model);
+      const metadata = isLocalModel(route.model) ? localMetadata(configuration.local) : known ?? await this.catalog.refreshModel(route.model);
       if (route.routing === 'free-models' && metadata && !metadata.error) admitFreeRouter(route, metadata, { tools: false, images: false });
       if (!metadata || metadata.error || route.providers.some(provider => !metadata.endpoints.some(endpoint => endpoint.provider === provider && (route.charging !== 'free' || isFree(endpoint))))) {
         throw new ModelError('metadata_unavailable', 'Refresh model information before changing its route.');

@@ -4,6 +4,7 @@ import { Icon, InlineNotice, TextButton } from './design-system/components.tsx';
 import { Dialog } from './design-system/dialog.tsx';
 import { SelectField } from './design-system/select.tsx';
 import type { PluginHost } from './plugin-library-state.ts';
+import { ViewTabs } from './design-system/view-tabs.tsx';
 export function InstallPlugin({ host, setHost, install, close }: { host: PluginHost; setHost(host: PluginHost): void; install(command: PluginManagementCommand): Promise<unknown>; close(): void }) {
   const [method, setMethod] = useState<'local' | 'archive' | 'git'>('local'), [url, setUrl] = useState(''), [ref, setRef] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<string>();
   async function submit() {
@@ -16,7 +17,7 @@ export function InstallPlugin({ host, setHost, install, close }: { host: PluginH
     finally { setBusy(false); }
   }
   return <Dialog title="Install a plugin" onClose={close}><div className="plugin-dialog-body">
-    <SelectField label="Install in" value={host} disabled={busy} options={[{ value: 'server', label: 'Ada server', icon: 'server' }, { value: 'desktop', label: 'Desktop app', icon: 'laptop' }]} onChange={value => setHost(value as PluginHost)} /><div className="plugin-methods" role="tablist" aria-label="Plugin source">{([{ id: 'local', name: 'Folder', icon: 'group' }, { id: 'git', name: 'Git', icon: 'git-branch' }, { id: 'archive', name: 'Package', icon: 'document' }] as const).map(item => <button key={item.id} role="tab" aria-selected={method === item.id} disabled={busy} onClick={() => setMethod(item.id)}><Icon name={item.icon} />{item.name}</button>)}</div>
+    <SelectField label="Install in" value={host} disabled={busy} options={[{ value: 'server', label: 'Ada server', icon: 'server' }, { value: 'desktop', label: 'Desktop app', icon: 'laptop' }]} onChange={value => setHost(value as PluginHost)} /><ViewTabs<typeof method> label="Plugin source" className="plugin-methods" value={method} onChange={value => { if (!busy) setMethod(value); }} options={[{ id: 'local', label: 'Folder', icon: 'group' }, { id: 'git', label: 'Git', icon: 'git-branch' }, { id: 'archive', label: 'Package', icon: 'document' }]} />
     {method === 'git' ? <div className="plugin-settings-fields"><label className="plugin-field"><span>Repository URL</span><input aria-label="Repository URL" placeholder="https://github.com/owner/plugin" value={url} onChange={event => setUrl(event.target.value)} autoComplete="off" spellCheck={false} /></label><label className="plugin-field"><span>Branch, tag or commit</span><input aria-label="Branch, tag or commit" placeholder="HEAD" value={ref} onChange={event => setRef(event.target.value)} autoComplete="off" spellCheck={false} /></label><p className="setting-detail">Ada records the exact commit it installs. The package stays disabled until you enable it.</p></div>
       : <p>Choose {method === 'local' ? 'a folder containing ada-plugin.json' : 'an .ada-plugin package'} {host === 'server' ? 'on the server PC' : 'on this PC'}.</p>}
     {error && <InlineNotice tone="danger">{error}</InlineNotice>}

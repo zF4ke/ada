@@ -38,23 +38,24 @@ function Interpretation({ record, references }: { record: KnowledgeRevision; ref
 }
 
 export function KnowledgeInspector({ id, revisionId, sequence, onClose }: { id: string; revisionId?: string; sequence: number; onClose(): void }) {
-  const [value, setValue] = useState<InputKnowledge>(), [error, setError] = useState<string>();
+  const [value, setValue] = useState<InputKnowledge>(), [error, setError] = useState<string>(), [retry, setRetry] = useState(0);
   const [deleting, setDeleting] = useState(false), [deleted, setDeleted] = useState(false);
   const [view, setView] = useState<'content' | 'history' | 'processing' | 'connections'>('content');
   const deleteTrigger = useRef<HTMLButtonElement>(null);
   const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => { close.current?.focus(); }, []);
+  useEffect(() => { close.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
     if (deleting || deleted) return;
     let current = true;
     const reading = revisionId ? window.ada.knowledgeRecord(id, revisionId).then(source => ({ source, interpretations: [], references: [], handling: 'evidence' })) : window.ada.inspectInput(id);
     void reading.then(value => { if (current) { setValue(value); setError(undefined); } }, () => { if (current) setError('Could not load the original source.'); });
     return () => { current = false; };
-  }, [id, revisionId, sequence, deleting, deleted]);
+  }, [id, revisionId, sequence, deleting, deleted, retry]);
   return <Panel className="knowledge-panel" aria-label="Source details" role="region" onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>
     <div className="knowledge-panel-content">
       <header className="knowledge-heading"><span>Source details</span><IconButton ref={close} icon="close" label="Close source details" onClick={onClose} /></header>
-      {error && !deleting && <InlineNotice tone="danger">{error}</InlineNotice>}
+      {error && !deleting && <InlineNotice tone="danger">{error}<button onClick={() => { setError(undefined); setRetry(value => value + 1); }}>Retry</button></InlineNotice>}
+      {!value && !error && <p className="knowledge-status" role="status">Loading source…</p>}
       {!value && !error && !deleted && <p className="knowledge-status" role="status">Loading…</p>}
       {value && !deleted && <>
         <ViewTabs<typeof view> label="Source views" value={view} options={[{ id: 'content', label: 'Content' }, { id: 'history', label: 'History' }, { id: 'processing', label: 'Processing' }, { id: 'connections', label: 'Connections' }]} onChange={setView} />

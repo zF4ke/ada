@@ -16,6 +16,7 @@ export function experimentalUiFixture() {
   const answer = (res, data) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(data)); return true; };
   return { records, handle(req, res, url) {
     if (req.method !== 'GET') return false;
+    if (url.pathname === '/v1/knowledge/input') return answer(res, { source, interpretations: [records[1]], references: [], handling: 'handled' });
     if (url.pathname === '/v1/knowledge') return answer(res, { records: records.filter(item => (!url.searchParams.get('kind') || item.kind === url.searchParams.get('kind')) && item.content.text.toLowerCase().includes((url.searchParams.get('query') ?? '').toLowerCase())).map(item => ({ ...item, label: item.content.text })), nextCursor: null });
     if (url.pathname === '/v1/knowledge/record') return answer(res, records.find(item => item.recordId === url.searchParams.get('id')) ?? source);
     if (url.pathname === '/v1/knowledge/history-page') return answer(res, { revisions: [source], nextCursor: null });

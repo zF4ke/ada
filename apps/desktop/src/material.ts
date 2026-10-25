@@ -11,7 +11,7 @@ export function setMaterialTheme(value: ThemeState) {
 }
 
 function opaqueColor(value: string | undefined) {
-  if (!value) return '#0c1010';
+  if (!value) return '#0a0a0a';
   return value.length === 4 || value.length === 5 ? `#${value[1]}${value[1]}${value[2]}${value[2]}${value[3]}${value[3]}` : value.slice(0, 7);
 }
 

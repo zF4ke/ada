@@ -1,4 +1,4 @@
-import { allModelChoices, modelChoices, defaultFreeRoute, freeRouterChoice, isCodexModel, isLocalModel, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { configuredModelChoices, isOpenRouterModel, defaultFreeRoute, freeRouterChoice, isCodexModel, isLocalModel, type ModelState } from '../../../../packages/protocol/src/models.ts';
 
 export async function selectModelRoute(state: ModelState, id: string, refresh: () => Promise<ModelState>,
   configure: (configuration: ModelState['configuration']) => Promise<ModelState>): Promise<{ state: ModelState; error?: string }> {
@@ -9,13 +9,13 @@ export async function selectModelRoute(state: ModelState, id: string, refresh: (
     metadata = current.catalog.find(model => model.id === id);
   }
   const endpoint = metadata?.endpoints[0];
-  const choice = allModelChoices.find(model => model.id === id)!;
+  const choice = configuredModelChoices(current).find(model => model.id === id) ?? current.openRouterModels?.find(model => model.id === id) ?? { id, name: id, free: false };
   const router = id === freeRouterChoice.id && metadata?.router?.kind === 'free-models';
   if (!endpoint && !router && !current.configuration.routes.some(route => route.model === id)) {
     return { state: current, error: metadata?.error ?? `${choice.name} is unavailable right now.` };
   }
   const configuration = current.configuration;
-  const automatic = id !== freeRouterChoice.id && modelChoices.some(choice => choice.id === id);
+  const automatic = id !== freeRouterChoice.id && isOpenRouterModel(id);
   const routes = configuration.routes.some(route => route.model === id) ? configuration.routes.map(route =>
     route.model === id && automatic ? { ...route, providers: [], providerSelection: 'automatic' as const } : route) :
     [...configuration.routes, router ? defaultFreeRoute()

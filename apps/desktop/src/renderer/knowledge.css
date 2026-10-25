@@ -1,5 +1,7 @@
 .knowledge-panel { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border-divider); background: var(--surface-panel); scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
 .knowledge-heading { display: flex; align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-4) var(--space-3) var(--space-6); font-size: var(--text-body-size); }
+.knowledge-panel-content { display: flow-root; }
+.knowledge-panel-content > .inline-notice { margin-inline: 24px; }
 .knowledge-panel-content > .view-tabs { margin: 0 24px 16px; }
 .knowledge-panel-content > :is(.knowledge-history,.knowledge-processing,.knowledge-neighborhood) { margin-inline: 24px; }
 .knowledge-entry { padding: var(--space-4) var(--space-6); border-top: 1px solid var(--border-divider); }

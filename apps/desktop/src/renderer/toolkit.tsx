@@ -13,7 +13,7 @@ import { ViewTabs } from './design-system/view-tabs.tsx';
 import { useReaderNavigation } from './use-reader-navigation.ts';
 
 export type ApplicationBridge = Pick<DesktopBridge, 'runToolkit' | 'navigate' | 'toolkitView' | 'closeToolkitView'>;
-export function Application({ application, state, bridge = window.ada, floating = false }: { application: ToolkitApplication; state: DesktopState; bridge?: ApplicationBridge; floating?: boolean }) {
+export function Application({ application, state, bridge = window.ada }: { application: ToolkitApplication; state: DesktopState; bridge?: ApplicationBridge }) {
   const [selected, setSelected] = useState(application.actions[0]?.name ?? ''), [sending, setSending] = useState(false);
   const [view, setView] = useState<'app' | 'data'>('app');
   const submitting = useRef(false);
@@ -30,10 +30,7 @@ export function Application({ application, state, bridge = window.ada, floating 
     submitting.current = true;
     setSending(true); try { await bridge.runToolkit(command); } finally { submitting.current = false; setSending(false); }
   }
-  const [pinError, setPinError] = useState<string>();
-  return <section className="toolkit-application"><div className="toolkit-intro"><p className="toolkit-purpose">{application.purpose}</p>
-    {!floating && <IconButton icon="window" label={`Open ${application.name} in a window`} onClick={() => { void window.ada.pinApplication(application.application).catch(() => setPinError('Could not open the app window.')); }} />}</div>
-    {pinError && <InlineNotice tone="danger">{pinError}</InlineNotice>}
+  return <section className="toolkit-application"><p className="toolkit-purpose">{application.purpose}</p>
     {application.hasView ? <><ViewTabs<typeof view> label="App details" value={view} options={[{ id: 'app', label: 'App', icon: 'window' }, { id: 'data', label: 'Data', icon: 'group' }]} onChange={setView} /><div hidden={view !== 'app'}><ToolkitView key={application.releaseId} application={application} busy={busy} operation={operation} run={runAction} bridge={bridge} /></div>{view === 'data' && <ToolkitData value={application.state} />}</> : <ToolkitData value={application.state} />}
     {application.actions.length > 0 && <section className="toolkit-actions" aria-label="App actions"><h3>Actions</h3>
       <SelectField label="Action" icon="spark" value={selected} options={application.actions.map(item => ({ value: item.name, label: fieldLabel(item.name) }))} onChange={setSelected} disabled={busy} />
@@ -55,7 +52,7 @@ export function Toolkit({ state }: { state: DesktopState }) {
     return () => { current = false; };
   }, [state.snapshot.sequence, state.connectionEpoch, refresh]);
   const application = applications?.find(item => item.application === selected);
-  return <div className="toolkit-content"><header><h2><Icon name="grid" />{application?.name ?? 'Apps'}</h2><IconButton label="Refresh apps" icon="refresh" onClick={() => setRefresh(value => value + 1)} /></header>
+  return <div className="toolkit-content"><header><h2><Icon name="grid" />{application?.name ?? 'Apps'}</h2><div className="toolkit-header-actions"><IconButton label="Refresh apps" icon="refresh" onClick={() => setRefresh(value => value + 1)} />{application && <TextButton icon="window" onClick={() => { void window.ada.pinApplication(application.application).catch(() => setError('Could not open the app window.')); }}>Open in window</TextButton>}</div></header>
     {error && <InlineNotice tone="danger">{error}<TextButton onClick={() => setRefresh(value => value + 1)}>Retry</TextButton></InlineNotice>}
     {!applications && !error && <p className="toolkit-muted" role="status"><Spinner />Loading apps…</p>}
     {application ? <><TextButton icon="arrow" className="back-link" autoFocus onClick={reader.close}>Back to apps</TextButton><Application application={application} state={state} /></> : <>

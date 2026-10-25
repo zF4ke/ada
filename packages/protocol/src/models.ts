@@ -36,6 +36,18 @@ export function codexModelName(model: string) {
 export const localChoice = { id: 'local/model', name: 'Local model', free: true } as const;
 export function isLocalModel(model: string) { return model === localChoice.id; }
 export const allModelChoices = [...modelChoices, cliChoice, ...codexChoices, localChoice] as const;
+export type OpenRouterModel = { id: string; name: string; free: boolean; modalities: string[]; price: Price };
+/** Reserve local and subscription identities for their own adapters. */
+export function isOpenRouterModel(id: string) {
+  return id.length <= 200 && /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._:-]*$/i.test(id) && !/^(?:local|codex|opencode)\//i.test(id);
+}
+export function configuredModelChoices(state?: Pick<ModelState, 'configuration' | 'catalog'>) {
+  const choices: { id: string; name: string; free: boolean }[] = [...allModelChoices];
+  for (const route of state?.configuration.routes ?? []) if (!choices.some(choice => choice.id === route.model)) {
+    choices.push({ id: route.model, name: state?.catalog.find(model => model.id === route.model)?.name ?? route.model, free: route.charging === 'free' });
+  }
+  return choices;
+}
 export type LocalModelConfiguration = { baseUrl: string; model: string; contextLength: number; maxOutputTokens: number; images: boolean; generationProfile?: LocalGenerationProfile };
 export type LocalModelInfo = { id: string; name?: string; loaded: boolean; contextLength?: number; maximumContextLength?: number; images?: boolean; tools?: boolean; quantization?: string };
 export type LocalModelDiscovery = { models: string[]; details?: LocalModelInfo[]; baseUrl?: string };
@@ -78,7 +90,7 @@ export type ModelConfiguration = {
   zenPolicy?: string;
   zenCharge?: { attemptId: string; cost: string; observedAt: string };
 };
-export type ModelState = { configuration: ModelConfiguration; catalog: ModelMetadata[]; embeddingMetadata: ModelMetadata | null; configured: boolean; liveVerified: string[]; connections?: { openrouter: boolean; zen: boolean; opencodecli: boolean; codex?: boolean; local?: boolean }; local?: LocalModelDiscovery & { error?: string }; zenPolicy?: ZenPolicy | null; codex?: { available: boolean; error?: string; usedPercent: number | null } };
+export type ModelState = { configuration: ModelConfiguration; catalog: ModelMetadata[]; openRouterModels?: OpenRouterModel[]; embeddingMetadata: ModelMetadata | null; configured: boolean; liveVerified: string[]; connections?: { openrouter: boolean; zen: boolean; opencodecli: boolean; codex?: boolean; local?: boolean }; local?: LocalModelDiscovery & { error?: string }; zenPolicy?: ZenPolicy | null; codex?: { available: boolean; error?: string; usedPercent: number | null } };
 export type ModelUsage = { inputTokens: number | null; outputTokens: number | null; cachedInputTokens?: number; cacheWriteInputTokens?: number; cost: number | null; accounting: 'observed' | 'unknown'; inputScope?: 'request'; billing?: 'subscription'; costDecimal?: string; native?: Record<string, unknown>; accountingError?: string };
 export type ToolFailure = { kind: 'json' | 'schema' | 'unknown_tool' | 'identity'; tool: string;
   issues: { path: string; schema: string; keyword: string; message: string }[] };

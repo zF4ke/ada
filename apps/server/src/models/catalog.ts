@@ -1,6 +1,7 @@
 import { modelChoices, freeRouterChoice, embeddingCandidate, type ModelMetadata, type ModelEndpoint, type Price, type ModelConfiguration } from '../../../../packages/protocol/src/models.ts';
 import { ModelError, number, object, strings } from './json.ts';
 import { freeRouterMetadata, admitFreeRouter } from './free-router.ts';
+import { isOpenRouterModel, type OpenRouterModel } from '../../../../packages/protocol/src/models.ts';
 
 const api = 'https://openrouter.ai/api/v1';
 export const metadataLifetime = 15 * 60_000;
@@ -40,17 +41,21 @@ export function parseMetadata(id: string, catalog: unknown, endpointData: unknow
 }
 export class ModelCatalog {
   private entries: ModelMetadata[] = [];
+  private available: OpenRouterModel[] = [];
+  private enabled: string[] = [];
   private embeddingEntry: ModelMetadata | null = null;
   private refreshing?: Promise<ModelMetadata[]>;
   private admissions = new Map<string, Promise<ModelMetadata>>();
   constructor(private readonly transport: typeof fetch = fetch) {}
   read() { return structuredClone(this.entries); }
+  inventory() { return structuredClone(this.available); }
   readEmbedding() { return structuredClone(this.embeddingEntry); }
   refreshModel(model: string): Promise<ModelMetadata> { return this.refreshAdmission(model); }
-  refresh(): Promise<ModelMetadata[]> {
+  refresh(enabled: string[] = []): Promise<ModelMetadata[]> {
+    this.enabled = enabled.filter(isOpenRouterModel);
     if (this.refreshing) return this.refreshing;
     this.refreshing = Promise.all([this.load(), this.loadEmbedding()]).then(([models]) => models).catch(error => {
-      this.entries = modelChoices.map(choice => ({ ...(this.entries.find(entry => entry.id === choice.id) ?? { id: choice.id, name: choice.name, observedAt: '', modalities: [], endpoints: [], intelligence: null }), errorCode: undefined, error: 'Metadata unavailable' }));
+      this.entries = this.choices().map(choice => ({ ...(this.entries.find(entry => entry.id === choice.id) ?? { id: choice.id, name: choice.name, observedAt: '', modalities: [], endpoints: [], intelligence: null }), errorCode: undefined, error: 'Metadata unavailable' }));
       throw error;
     }).finally(() => { this.refreshing = undefined; });
     return this.refreshing;
@@ -63,16 +68,28 @@ export class ModelCatalog {
   private async load() {
     const data = await this.get('/models');
     if (!Array.isArray(data)) throw new ModelError('metadata_invalid', 'Invalid model catalog.');
-    this.entries = await Promise.all(modelChoices.map(choice => this.loadChoice(choice, data)));
+    this.available = data.flatMap(value => {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+      const raw = object(value), id = raw.id;
+      if (typeof id !== 'string' || !isOpenRouterModel(id)) return [];
+      const price = parsePrice(raw.pricing ?? {});
+      return [{ id, name: String(raw.name ?? id), free: price.baseFree, modalities: strings(object(raw.architecture ?? {}).input_modalities), price }];
+    });
+    this.entries = await Promise.all(this.choices().map(choice => this.loadChoice(choice, data)));
     return this.read();
   }
-  private async loadChoice(choice: typeof modelChoices[number], data: unknown[]): Promise<ModelMetadata> {
+  private choices() {
+    const choices: { id: string; name: string }[] = [...modelChoices];
+    for (const id of this.enabled) if (!choices.some(choice => choice.id === id)) choices.push({ id, name: this.available.find(model => model.id === id)?.name ?? id });
+    return choices;
+  }
+  private async loadChoice(choice: { id: string; name: string }, data: unknown[]): Promise<ModelMetadata> {
     try {
       const raw = data.find(value => object(value).id === choice.id);
       if (!raw) return { id: choice.id, name: choice.name, observedAt: new Date().toISOString(), modalities: [], endpoints: [], intelligence: null,
         errorCode: 'model_unavailable' as const, error: modelUnavailable };
       if (choice.id === freeRouterChoice.id) return freeRouterMetadata(object(raw), parsePrice(object(raw).pricing));
-      const detail = object(await this.get(`/models/${choice.id}/endpoints`));
+      const detail = object(await this.get(`/models/${choice.id.split('/').map(encodeURIComponent).join('/')}/endpoints`));
       if (!Array.isArray(detail.endpoints)) throw new ModelError('metadata_invalid', 'Invalid model provider information.');
       const metadata = parseMetadata(choice.id, raw, detail);
       return metadata.endpoints.length ? metadata : { ...metadata, errorCode: 'route_unavailable' as const, error: routeUnavailable };
@@ -86,8 +103,8 @@ export class ModelCatalog {
     const current = this.admissions.get(model);
     if (current) return current;
     const pending = (async () => {
-      const choice = modelChoices.find(choice => choice.id === model);
-      if (!choice) throw new ModelError('model_disabled', 'Enable this model before using it.');
+      if (!isOpenRouterModel(model)) throw new ModelError('model_disabled', 'Choose an OpenRouter model.');
+      const choice = this.choices().find(choice => choice.id === model) ?? { id: model, name: model };
       let metadata: ModelMetadata;
       try {
         const data = await this.get('/models');

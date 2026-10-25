@@ -92,8 +92,9 @@ button:focus-visible{outline:2px solid #e7fff3;outline-offset:3px}
 .source-manager strong{font-size:var(--text-control-size);font-weight:600}
 .source-manager small{font-size:var(--text-status-size);color:var(--text-muted)}
 .source-manager input[type=radio]{accent-color:var(--text-accent);margin:0}
-.source-manager>label,.source-manager div>label{display:grid;gap:8px;margin:16px 0 12px}
-.source-manager input:not([type=radio]){font:inherit;width:100%;padding:9px 12px;border:1px solid #ffffff26;border-radius:8px;background:#111;color:var(--text-body)}
+.source-manager label:has(>input:not([type=radio])){display:grid;gap:8px;margin:16px 0 20px}
+.source-manager input:not([type=radio]){font:inherit;box-sizing:border-box;width:100%;min-height:40px;padding:9px 12px;border:1px solid var(--border-menu);border-radius:var(--radius-control);background:var(--surface-field);color:var(--text-body)}
+.source-manager input::placeholder{color:var(--text-placeholder)}
 .source-manager-actions{display:flex;justify-content:flex-end;gap:12px;margin:20px 0 4px}
 @media(max-height:560px){.mark-wrap{width:64px;height:64px;margin-bottom:12px}.setup-content:has(.error:not([hidden])) .mark-wrap{width:40px;height:40px}h1{font-size:30px}.description{font-size:14px;line-height:1.5;min-height:42px;margin:12px 0 16px}.setup-components label{padding:10px 12px}.setup-components legend{margin-bottom:8px}.progress-area{min-height:30px;margin-top:12px}}
 @media(max-height:500px){.mark-wrap{width:48px;height:48px}.setup-content:has(.error:not([hidden])) .mark-wrap{display:none}h1{font-size:28px}.description{margin-top:8px;margin-bottom:10px}.progress-area{margin-top:8px}}

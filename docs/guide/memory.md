@@ -101,7 +101,7 @@ The graph shows stored links between records and revisions, including support, c
 
 ### See what dreaming contributes
 
-Open **Memory > Review**. Review summaries show what changed or why no change was warranted. **Memory in use** separates stored groups and relationships from the number of your tasks and dreaming reviews that selected them as context. A review selecting its own earlier output counts as review activity, not use in your tasks.
+Open **Memory > Review > Findings** for summaries of what changed or why no change was warranted. **Activity** shows ongoing and earlier review work. **Memory use** separates stored groups and relationships from the number of your tasks and dreaming reviews that selected them as context. A review selecting its own earlier output counts as review activity, not use in your tasks. **Review cadence and limits** opens the scheduling controls separately.
 
 Open a record's **Processing** tab to see its selection counts across revisions and the five most recent owner tasks that selected it. Each entry includes Ada's recorded reason and a link to task activity. Repeated selections within one task count once. These records show context selection, not whether the answer improved. Search exposure and direct reading are not counted, and ordinary conversation has no equivalent selection receipt.
 

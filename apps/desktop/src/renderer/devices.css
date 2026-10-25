@@ -32,6 +32,7 @@
 .devices-content .inline-notice { margin: 16px 0; }
 .devices-page-heading, .devices-compact-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .devices-page-heading p, .devices-compact-heading p { margin-top: 8px; }
+.devices-manager-link { color: var(--text-muted); background: transparent; border-color: transparent; }
 .devices-page-heading > .text-button { color: var(--text-action); background: var(--action-fill); border-color: var(--action-border); }
 .devices-page-heading > .text-button:hover:enabled { background: var(--action-hover); }
 .device-local { display: grid; grid-template-columns: 1fr auto; gap: 14px; padding: 16px; border: 1px solid var(--border-section); border-radius: var(--radius-panel); background: var(--surface-section); }

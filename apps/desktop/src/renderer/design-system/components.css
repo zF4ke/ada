@@ -24,6 +24,8 @@
 .icon-button[aria-pressed=true] { color: var(--text-accent); background: var(--selection-fill); border-color: var(--selection-border); box-shadow: inset 0 1px 0 #ffffff0a; }
 .icon-button[aria-pressed=true]:hover:enabled { background: color-mix(in srgb, var(--action-fill) 17%, var(--surface-panel)); }
 .pin-toggle[aria-pressed=true]::after { content: ''; position: absolute; right: 4px; top: 4px; width: 4px; height: 4px; border-radius: 50%; background: var(--text-accent); animation: pin-on 220ms var(--ease-press) both; }
+.pin-toggle .ui-icon { transition: transform 280ms var(--ease-spring); }
+.pin-toggle[aria-pressed=true] .ui-icon { transform: rotate(-17deg) scale(1.06); }
 @keyframes pin-on { from { opacity: 0; transform: scale(.2); } to { opacity: 1; transform: scale(1); } }
 .icon-button:active:enabled { background: var(--selection-fill); border-color: var(--selection-border); }
 .icon-button-primary { border-color: var(--action-border); color: var(--text-action); background: var(--action-fill); box-shadow: var(--action-shadow); }
@@ -58,11 +60,11 @@
 .message:is(:hover, :focus-within) .message-actions { opacity: 1; transform: none; pointer-events: auto; }
 .message:is(:hover, :focus-within) .message-aside:has(.message-actions) .receipt { opacity: 0; }
 @media (hover: none) { .message-actions { grid-row: 2; opacity: 1; transform: none; pointer-events: auto; } .message-aside { row-gap: 4px; } }
-.inline-notice { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin: 0 var(--space-6) var(--space-4); border: 1px solid #ddc79624; border-radius: var(--radius-control); background: #dbc0800d; color: var(--text-body); font-size: var(--text-status-size); line-height: 1.5; animation: arrive var(--motion-enter) var(--ease-enter) both; }
-.inline-notice-danger { border-color: #f4aaa42b; background: #f2aaa410; }
-.notice-symbol { display: grid; flex: 0 0 20px; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: #ddc79622; color: var(--text-warning); }
-.inline-notice-danger .notice-symbol { background: #f4aaa425; color: var(--text-danger); }
-.notice-symbol .ui-icon { width: 13px; height: 13px; transform: translateY(1px); }
+.inline-notice { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; margin: 0 0 var(--space-4); color: var(--text-body); font-size: var(--text-status-size); line-height: 1.5; animation: arrive var(--motion-enter) var(--ease-enter) both; }
+.compose-area > .inline-notice { margin-inline: var(--space-6); }
+.notice-symbol { display: grid; flex: 0 0 18px; place-items: center; width: 18px; height: 20px; color: var(--text-warning); }
+.inline-notice-danger .notice-symbol { color: var(--text-danger); }
+.notice-symbol .ui-icon { width: 18px; height: 18px; stroke-width: 2.4; }
 .notice-body { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; line-height: 20px; overflow-wrap: anywhere; }
 .inline-notice button { flex: none; background: #ffffff0d; border: 1px solid #ffffff1b; color: var(--text-primary); padding: 4px 9px; border-radius: 6px; text-decoration: none; }
 .inline-notice button:hover { background: #ffffff1c; }
@@ -105,7 +107,9 @@
 .select-menu[data-state=open] { animation: menu-in 260ms var(--ease-press) both; }
 .select-menu[data-state=closed] { animation: menu-out 120ms ease-out both; pointer-events: none; }
 .select-options { padding: 4px; }
-.select-option { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 32px; padding: 6px 10px; border-radius: calc(var(--radius-control) - var(--space-1)); font-size: var(--text-status-size); outline: none; cursor: pointer; user-select: none; transition: background var(--motion-fast) ease; }
+.select-option { position: relative; display: flex; align-items: center; gap: 10px; min-height: 36px; box-sizing: border-box; padding: 8px 10px; border-radius: calc(var(--radius-control) - var(--space-1)); font-size: var(--text-status-size); outline: none; cursor: pointer; user-select: none; transition: background var(--motion-fast) ease; }
+.select-option-label { flex: 1; min-width: 0; text-align: left; }
+.select-option-check { flex: 0 0 16px; width: 16px; height: 16px; }
 .select-option[data-highlighted] { background: var(--selection-fill); }
 .select-option[data-state=checked] { color: var(--text-link); }
 .select-option .ui-icon { width: 16px; height: 16px; color: var(--text-accent); }
@@ -135,8 +139,9 @@
 .ui-spinner svg { width: 100%; height: 100%; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; animation: ui-spin 850ms linear infinite; }
 .text-button .ui-spinner { width: 16px; height: 16px; flex-basis: 16px; }
 @keyframes ui-spin { to { transform: rotate(360deg); } }
-.empty-state { display: grid; justify-items: start; align-content: start; gap: 10px; padding: 24px 0; max-width: 52ch; }
-.empty-state-symbol { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--selection-fill); color: var(--text-accent); }
+.empty-state { display: grid; grid-template-columns: 20px minmax(0,1fr); align-content: start; column-gap: 12px; row-gap: 8px; padding: 16px 0; max-width: 52ch; }
+.empty-state-symbol { grid-column: 1; grid-row: 1; display: grid; place-items: center; width: 20px; height: 24px; color: var(--text-muted); }
+.empty-state > :not(.empty-state-symbol) { grid-column: 2; }
 .empty-state :is(h3,p) { margin: 0; }
 .empty-state h3 { color: var(--text-primary); font-size: var(--text-heading-size); font-weight: 600; }
 .empty-state p { color: var(--text-muted); font-size: var(--text-body-size); line-height: var(--line-body); }

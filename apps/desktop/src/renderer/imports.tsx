@@ -23,7 +23,7 @@ export function Imports({ ready = true, connectionEpoch = 0 }: { ready?: boolean
       <ul>{value.imports.map(item => <li key={item.id}>
         <span className="import-name">{item.path}</span>
         <span className="import-status">{item.complete ? 'Imported' : 'Partially imported'} / {item.sources.toLocaleString()} sources</span>
-        <progress aria-label={`Import progress for ${item.path}`} value={item.offset} max={Math.max(1, item.bytes)} />
+        {!item.complete && <progress aria-label={`Import progress for ${item.path}`} value={item.offset} max={Math.max(1, item.bytes)} />}
         {!item.complete && <small>{Math.floor(item.offset / Math.max(1, item.bytes) * 100)}% retained. Check the task for progress or errors.</small>}
       </li>)}</ul></>}
     {(previous.length > 0 || value?.nextCursor != null) && <nav className="memory-pagination" aria-label="Import pages">

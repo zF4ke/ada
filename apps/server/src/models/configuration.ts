@@ -4,6 +4,7 @@ import { validateLocalConfiguration } from './local.ts';
 import { localModelSettingsKey, localModelLimits, saveLocalModelSettings } from '../../../../packages/protocol/src/local-model-settings.ts';
 import { migrateModelConfiguration } from './configuration-migrations.ts';
 import { modelReasoningEfforts, type ModelReasoningEffort } from '../../../../packages/protocol/src/models.ts';
+import { isOpenRouterModel } from '../../../../packages/protocol/src/models.ts';
 export function defaultConfiguration(): ModelConfiguration {
   return { version: 1, selected: modelChoices[0].id, routes: [defaultFreeRoute()], embedding: null };
 }
@@ -17,12 +18,12 @@ export function retainLocalModelSettings(configuration: ModelConfiguration, prev
 }
 export function validateConfiguration(raw: unknown): ModelConfiguration {
   const value = migrateModelConfiguration(raw);
-  if (value.version !== 1 || typeof value.selected !== 'string' || !Array.isArray(value.routes)) throw new ModelError('invalid_configuration', 'Invalid model settings.');
+  if (value.version !== 1 || typeof value.selected !== 'string' || !Array.isArray(value.routes) || value.routes.length > 100) throw new ModelError('invalid_configuration', 'Invalid model settings.');
   const identities = new Set<string>();
   const routes = value.routes.map(raw => {
-    const route = object(raw), choice = allModelChoices.find(choice => choice.id === route.model);
+    const route = object(raw), choice = allModelChoices.find(choice => choice.id === route.model) ?? (typeof route.model === 'string' && isOpenRouterModel(route.model) ? { id: route.model, free: route.charging === 'free' } : undefined);
     const router = choice?.id === freeRouterChoice.id;
-    const automatic = Boolean(choice && modelChoices.some(model => model.id === choice.id) && !router);
+    const automatic = Boolean(choice && isOpenRouterModel(choice.id) && !router);
     if (route.providerSelection !== undefined && (!automatic || !['automatic', 'manual'].includes(String(route.providerSelection)))) {
       throw new ModelError('invalid_configuration', 'Choose automatic routing or a manual provider selection for an OpenRouter model.');
     }

@@ -20,11 +20,17 @@ Image and voice creation use a separate API account under **AI providers > Image
 
 ## Reasoning and context
 
-Choose a supported reasoning level in the model controls. Providers differ in what they expose. Ada shows supplied reasoning or summaries when available; it should not invent thinking steps.
+Choose a supported reasoning tier beside the model list. The compact selector shows only the selected route's supported levels; **Default** leaves that choice to the provider. Providers differ in what they expose. Ada shows supplied reasoning or summaries when available; it should not invent thinking steps.
 
 Each model has its own context and output settings. Input planning reserves room for a response and protocol overhead. Compaction preserves exact evidence through retrieval references; it does not append the full chat forever.
 
 A planning reserve is not an output ceiling. An explicitly configured model output limit remains a separate setting.
+
+## Add an OpenRouter model
+
+Open the model picker and choose **Add OpenRouter model**. Search the current OpenRouter catalog by name or ID, or paste an exact `provider/model-id`. Choosing a result adds and selects its route. The choice survives restart. Connect your OpenRouter account in **Settings > AI providers** to use it.
+
+Catalog results show input and output prices per million tokens when available. Missing prices and scores stay unknown. Ada checks the model's actual endpoints, tool/image support and pricing before dispatch. A listed model may not support an Ada task. Verified free routes stop if zero pricing can no longer be confirmed; paid use needs a paid route.
 
 ## Local models
 

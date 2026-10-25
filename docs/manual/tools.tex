@@ -8,6 +8,7 @@ Desktop app & Local desktop packages, views and appearance. No local server is r
 \end{choices}
 \sub{Install, inspect and enable}
 Choose \textbf{Install} for a local folder, package archive or Git repository. \textbf{Browse} reads a catalog without running its packages. Git branches and tags resolve to an exact commit for each explicit installation or update. New packages stay disabled until enabled.
+The \href{https://github.com/zF4ke/ada-plugins}{plugin library} provides themes and a working example. Browse starts with its catalog URL.
 
 Open a plugin for \textbf{Overview}, \textbf{Settings} and \textbf{Access}, when available. Its author is declared attribution, not a verified publisher. Executable plugins run with your Windows account's authority. Their separate processes contain crashes; they are not an operating-system sandbox. Install code you trust.
 \sub{Use its contribution}
@@ -15,6 +16,7 @@ Open an enabled plugin's \textbf{Settings} to configure and connect it. Disablin
 
 Choose \textbf{Themes}, filter to \textbf{Desktop app}, then choose \textbf{Use theme}. \textbf{Current} marks the acknowledged choice. Choosing colors does not enable code or change permissions. Disabling unrelated features keeps the palette; uninstalling it restores the default while retaining your preference. \textbf{Use Ada default} restores the normal appearance. Compiled views and source patches require a checked personal release; ordinary server tools and data-only themes can change without a full restart.
 \sub{Keep changes across updates}
+Prefer plugins for optional features and appearance. Core correctness fixes still belong in Ada. A plugin can carry a source patch for a change beyond supported contributions, but it needs a checked build and can still conflict with an updated base. Ordinary plugins reduce merge work through stable contribution contracts.
 Setup can rebuild retained packages on incoming source before installation. Failed preparation keeps the working release. Knowledge sync does not install executable packages on other PCs. See \href{https://github.com/zF4ke/ada/blob/master/docs/guide/plugins.md}{Plugins and updates} for the complete workflow.
 An incompatible older plugin cannot overwrite newer saved state. Ada refuses that code switch and keeps the retained state for a compatible version.
 

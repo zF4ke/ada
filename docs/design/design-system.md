@@ -20,10 +20,10 @@ The current palette follows T3 Code's neutral hierarchy with Ada's aqua actions 
 
 | Role | Current value |
 | --- | --- |
-| Main surface | `--surface-opaque: #0c1010`; glass tint `#0c1010f5` |
-| Sections, fields and menus | `#151a19`; fields `#1b2220`; row hover `#151b18`; control hover `#26312b` |
-| Primary, body and muted text | `#f1f5f3`, `#dfe7e3`, `#aebbb5` |
-| Primary action and link | `#b2e4d7`, `#bdebe5` |
+| Main surface | `--surface-opaque: #0a0a0a`; glass tint `#0a0a0af5` |
+| Sections, fields and menus | `#111111`; row hover `#141414`; control hover `#1e1e1e` |
+| Primary, body and muted text | `#f5f5f5`, `#e5e5e5`, `#a3a3a3` |
+| Primary action and link | `#b6e0da`, `#bdebe5` |
 | Warning and danger | `#dfc99b`, `#ffc0b9` |
 | Typeface | Segoe UI Variable, Segoe UI, sans-serif |
 | Input, body, controls, status and metadata | 17, 14, 14, 13 and 12 CSS pixels |
@@ -70,7 +70,7 @@ Use one outline icon family with the shared 24px view box. Icons beside visible 
 
 Settings section headings pair a decorative 18px icon with the visible name and an 8px gap. Service connections use their real brand mark; history, shortcuts, security and other sections use the shared outline family. Group the icon with its heading so wrapped status text cannot separate them. Preserve the neighboring heading typography.
 
-Motion explains a real change. Shared feedback uses 120ms, hover 150ms and press 180ms. Selection backgrounds and requested disclosures use a spring with stiffness 420 and damping 34; native height uses 420 and 38. Panels and dialogs fade in place. Labels and glyphs keep their boxes during hover and press; do not rotate pressed icons or shrink button text. Retarget from the current position and velocity. Stable content must not replay arrival on each refresh.
+Motion explains a real change. Shared feedback uses 120ms, hover 150ms and press 180ms. Selection backgrounds and requested disclosures use a spring with stiffness 420 and damping 34; native height uses 420 and 38. Panels fade in place; dialogs use a small spring entry. Labels and ordinary glyphs keep their boxes during hover and press. Pin/unpin keeps its intentional tilt. Retarget from the current position and velocity. Stable content must not replay arrival on each refresh. A hidden selection indicator must not animate from zero size when its tab becomes visible. Filtering must not move an offscreen header into view.
 
 For an explicitly requested disclosure, animate measured height when wrapped text or asynchronous data changes. Closing descendants leave the tab order. Stop animation work while hidden. Reduced motion removes spatial effects while preserving pending, selected and error states.
 
@@ -84,7 +84,7 @@ Keep a delivered task answer stable. Messages and the task thread use the same f
 
 Message actions appear on hover or keyboard focus without moving text. Receipts and actions share one slot, aligned with the content gutter. Touch keeps actions visible. Dismissal hides the conversation turn, including its replies; it does not delete memory or stop a task.
 
-Task rows show a two-line goal button with status and active time beneath it. The goal opens the task thread, whose Activity, Summary and Evidence views keep detailed instructions and provenance out of the list. Tasks has All tasks, Active and Scheduled destinations; Dismissed opens its reversible history. Keep Stop and Pause visible while work runs. Distinguish queued controls from committed intent and cleanup. Task details disclose progress, waits, files and evidence without a card around every step. Owned children stay under their parent; cap visual indentation after two levels.
+Task rows keep the goal, active time and compact actions on one line. Status text appears when width permits; the status icon remains visible. The goal opens the task thread, whose Activity, Summary and Evidence views keep detailed instructions and provenance out of the list. Tasks has All tasks, Active and Scheduled destinations; View dismissed opens its reversible history with the history icon. Keep Stop and Pause visible while work runs. Distinguish queued controls from committed intent and cleanup. Task details disclose progress, waits, files and evidence without a card around every step. Owned children stay under their parent; cap visual indentation after two levels.
 
 An open task thread fills the native window. Keep its normal content gutter, header and scrolling history, with no inset dialog frame, border or second corner radius. Expanded and compact sizes use the same layout. Windows continues to own the outer edge.
 

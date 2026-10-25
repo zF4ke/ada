@@ -15,7 +15,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { persistenceDetail, type Persistence } from '../persistence.ts';
 import type { ModelService } from '../models/service.ts';
 import type { ChatMessage } from '../models/request.ts';
-import { isLocalModel, isCliModel, isCodexModel, allModelChoices, zenChoice, type ModelAttempt } from '../../../../packages/protocol/src/models.ts';
+import { isLocalModel, isCliModel, isCodexModel, allModelChoices, isOpenRouterModel, zenChoice, type ModelAttempt } from '../../../../packages/protocol/src/models.ts';
 import { ModelError } from '../models/json.ts';
 import type { Task, TaskCommand, TaskClaim, Resource } from '../../../../packages/protocol/src/work.ts';
 import { LocalTools, workTools } from './tools.ts';
@@ -248,7 +248,7 @@ export class WorkCoordinator extends EventEmitter {
       const model = (attempt.request as { model?: unknown } | null)?.model;
       // Direct connectors only propose actions. An absent inference record cannot
       // justify retaining an execution claim forever or inventing a tool result.
-      if (!result && typeof model === 'string' && !isCliModel(model) && (allModelChoices.some(choice => choice.id === model) || model === zenChoice.id)) {
+      if (!result && typeof model === 'string' && !isCliModel(model) && (allModelChoices.some(choice => choice.id === model) || isOpenRouterModel(model) || model === zenChoice.id)) {
         result = { id: attempt.id, model, startedAt: attempt.admittedAt, endedAt: new Date().toISOString(), status: 'interrupted', text: '',
           usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' },
           error: 'The server restarted before this inference had a retained model result. No proposed actions are assumed to have completed.',

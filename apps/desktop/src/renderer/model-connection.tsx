@@ -14,7 +14,7 @@ export function ModelConnections({ state, busy, setState, action }: { state: Mod
   const accepted = Boolean(state.zenPolicy && (acceptedPolicy === state.zenPolicy.revision || state.configuration.zenPolicy === state.zenPolicy.revision));
   const connections = state.connections;
   return <section className="provider-connections" aria-label="Connections">
-    <h3>AI providers</h3>
+    <div className="model-section-heading"><h3>AI providers</h3><TextButton icon="terminal" onClick={() => setDetails('environment')}>Environment setup</TextButton></div>
     <section className="provider-connection" aria-label="OpenRouter connection">
       <div className="provider-heading"><BrandIcon brand="openrouter" compact /><h4>OpenRouter</h4><ConnectionStatus connected={connections?.openrouter ?? state.configured} /></div>
       <ProviderKeyForm provider="OpenRouter" configured={connections?.openrouter ?? state.configured} busy={busy} action={action} save={async key => setState(await window.ada.connectOpenRouter(key))} />
@@ -40,7 +40,6 @@ export function ModelConnections({ state, busy, setState, action }: { state: Mod
     </section>
     <WebSearchSettings inline />
     <MediaSettings connection={window.ada.mediaConnection} />
-    <TextButton onClick={() => setDetails('environment')}>Environment setup</TextButton>
     {details && <Dialog title={details === 'data-use' ? 'Data use' : 'Environment setup'} onClose={() => setDetails(undefined)}>
       {details === 'data-use' ? <p className="setting-detail connection-policy-text">{state.zenPolicy?.text ?? 'Refresh model information to check current data use before connecting.'}</p> : <div className="connection-setup">
       <p className="setting-detail">Set these variables on the Ada server PC, then restart its server. Saved keys take precedence.</p>

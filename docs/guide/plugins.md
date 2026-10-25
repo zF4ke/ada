@@ -4,6 +4,16 @@ Open **Settings > Plugins** to install, inspect, enable or remove Ada packages. 
 
 On a server-only installation, open **Ada Server > Plugins**.
 
+The [plugin library repository](https://github.com/zF4ke/ada-plugins) contains downloadable themes and a working example. **Browse** starts with its catalog URL. You can replace that URL with another HTTPS catalog.
+
+## Plugin or core change?
+
+Use a plugin for an optional feature, integration, view or appearance. Normal contributions can install independently and reduce edits to Ada's base. Account settings and guidance stay with the plugin. Restricted HTML views and data-only themes can install at runtime; compiled desktop UI needs a checked build.
+
+Core correctness, storage, startup and admission rules may need a direct source fix. A reusable missing capability can justify a small core extension point plus a plugin. Optional changes beyond the contribution APIs can use a plugin's source patch. These preserve full self-change, but their expected base can still conflict during updates. Plugins reduce ordinary merge work; they do not make arbitrary patches conflict-free.
+
+Ada's owner tasks can request the development guide through `inspect_ada_plugins` with `development: true`. The full guide loads for development work rather than every conversation. See [Develop Ada plugins](plugins-development.md) for the contracts.
+
 ## Choose where it runs
 
 The **Runs in** filter shows **All plugins**, **Ada server** or **Desktop app**. Each package row names its location. Server connections and tools run on the server your client is connected to. Desktop packages and appearance belong to this PC. Local themes and views work without a local server. A client-only installation does not install or update a remote server.

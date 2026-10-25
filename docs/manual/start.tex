@@ -99,7 +99,9 @@ Local model & An already running compatible server and a model you loaded manual
 \end{choices}
 The picker shows enabled routes, available price evidence and supported reasoning choices. A route being listed does not guarantee that its provider will serve a request right now.
 \sub{Choose deliberately}
-Use the model controls to select a supported reasoning level. Context and output settings belong to the exact model and endpoint. Different models may need different limits.
+Use the compact reasoning tiers beside the model list to select a supported level. Default leaves the choice to the provider. Context and output settings belong to the exact model and endpoint.
+
+Choose \textbf{Add OpenRouter model} to search the current catalog or enter an exact \texttt{provider/model-id}. Choosing a result adds and selects its route. Ada retains it across restart and checks current endpoints, pricing and capabilities before use. A listed model may not support tools or images. Missing scores and prices remain unknown.
 
 Ada's task tools remain its own across providers. The provider proposes an action; Ada checks and records it before dispatch. Interrupted or invalid responses cannot execute partial proposals.
 \sub{When access fails}

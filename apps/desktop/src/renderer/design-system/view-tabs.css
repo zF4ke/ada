@@ -1,8 +1,8 @@
-.view-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 11px; background: var(--surface-section); }
+.view-tabs { position: relative; isolation: isolate; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 11px; background: var(--surface-section); }
 .view-tabs > button { position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 1 1 auto; min-height: 36px; padding: 7px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); font: 600 var(--text-control-size)/20px var(--font-ui); white-space: nowrap; transition: color var(--motion-fast) ease, background var(--motion-fast) ease; }
 .view-tabs > button:hover { color: var(--text-primary); background: var(--control-hover); }
 .view-tabs > button:is([aria-selected=true],[aria-pressed=true]) { color: var(--text-accent); }
 .view-tabs .ui-icon { width: 17px; height: 17px; }
 .view-tab-count { color: var(--text-muted); font-size: var(--text-meta-size); font-variant-numeric: tabular-nums; }
-.view-tab-selection { position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--selection-fill); box-shadow: inset 0 0 0 1px var(--selection-border); pointer-events: none; }
-@media (max-width: 520px) { .view-tabs:has(> button:nth-child(4)):not(:has(> button:nth-child(5))) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.view-tab-selection { position: absolute; z-index: -1; border-radius: 8px; background: var(--selection-fill); box-shadow: inset 0 0 0 1px var(--selection-border); pointer-events: none; }
+@media (max-width: 520px) { .view-tabs:has(> button:nth-of-type(4)):not(:has(> button:nth-of-type(5))) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }

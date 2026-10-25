@@ -114,7 +114,7 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
   const showKnowledge = compact || section === 'knowledge';
   const showSettings = compact || section === 'settings';
   return <div className={`devices-content ${compact ? 'devices-compact' : ''}`}>
-    {compact && <header className="devices-compact-heading"><div><h2>Devices</h2><p>Knowledge across your PCs.</p></div>{state && state.local.role !== 'client' && <IconButton icon={openingManager ? 'clock' : 'window'} label={openingManager ? 'Opening server manager' : 'Open server manager'} disabled={openingManager} aria-busy={openingManager} onClick={() => void openManager()} />}</header>}
+    {compact && <header className="devices-compact-heading"><div><h2>Devices</h2><p>Knowledge across your PCs.</p></div>{state && state.local.role !== 'client' && <TextButton icon="server" className="devices-manager-link" disabled={openingManager} aria-busy={openingManager} onClick={() => void openManager()}>{openingManager ? 'Opening…' : 'Open server manager'}</TextButton>}</header>}
     {managerError && <InlineNotice tone="danger">{managerError}</InlineNotice>}
     {!state && !error && <div className="device-loading" role="status"><Icon name="devices" /><span>Finding your devices…</span></div>}
     {error && !homeAction && <InlineNotice tone="danger">{error}</InlineNotice>}

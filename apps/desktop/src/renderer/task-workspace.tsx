@@ -16,7 +16,7 @@ export function TaskWorkspace({ tasks, controls, dismissedTasks, dismissed, read
   const visible = tasks.filter(task => task.purpose !== 'memory-review' && !dismissedTasks.includes(task.id));
   const active = visible.filter(task => !['completed', 'stopped'].includes(task.status) && task.intent !== 'stop');
   return <section className="task-workspace" aria-label="Task workspace">
-    <header className="task-workspace-heading"><h2><Icon name={dismissed ? 'archive' : 'tasks'} />{dismissed ? 'Dismissed tasks' : 'Tasks'}</h2><div className="task-workspace-heading-actions"><span>{ready ? `${active.length} active` : <><Spinner />Connecting…</>}</span><TextButton icon={dismissed ? 'arrow' : 'archive'} aria-label={dismissed ? 'Show tasks' : 'Show dismissed tasks'} disabled={!dismissed && !dismissedTasks.length} onClick={() => onDismissed(!dismissed)}>{dismissed ? 'Back to tasks' : 'Dismissed'}</TextButton></div></header>
+    <header className="task-workspace-heading"><div className="task-workspace-title"><h2><Icon name={dismissed ? 'history' : 'tasks'} />{dismissed ? 'Dismissed tasks' : 'Tasks'}</h2><span>{ready ? `${active.length} active` : <><Spinner />Connecting…</>}</span></div><div className="task-workspace-heading-actions"><TextButton icon={dismissed ? 'arrow' : 'history'} aria-label={dismissed ? 'Show tasks' : 'Show dismissed tasks'} disabled={!dismissed && !dismissedTasks.length} onClick={() => onDismissed(!dismissed)}>{dismissed ? 'Back to tasks' : 'View dismissed'}</TextButton></div></header>
     {!dismissed && <ViewTabs<typeof view> label="Task views" value={view} options={[
       { id: 'all', label: 'All tasks', icon: 'tasks' }, { id: 'active', label: 'Active', icon: 'play' },
       { id: 'scheduled', label: 'Scheduled', icon: 'clock' },

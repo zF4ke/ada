@@ -36,7 +36,7 @@ export function PinnedApplication() {
       {value && !value.application && <p className="toolkit-muted">This app is no longer available.</p>}
       {value?.state.connection === 'disconnected' && <InlineNotice>Reconnecting…</InlineNotice>}
       {value?.application && <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 38 }}>
-        <Application key={value.application.application} application={value.application} state={value.state} bridge={window.adaPanel} floating />
+        <Application key={value.application.application} application={value.application} state={value.state} bridge={window.adaPanel} />
       </motion.div>}
     </div>
   </main>;

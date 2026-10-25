@@ -4,7 +4,7 @@ import { taskQuestion } from '../../../../packages/protocol/src/questions.ts';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Task, TaskControl } from '../../../../packages/protocol/src/work.ts';
 import type { LocalState } from '../../../../packages/protocol/src/index.ts';
-import { Icon, IconButton, InlineNotice, TextButton } from './design-system/components.tsx';
+import { Icon, IconButton, InlineNotice } from './design-system/components.tsx';
 import './tasks.css';
 import { TaskThread } from './task-thread.tsx';
 import { ScrollLoader } from './scroll-loader.tsx';
@@ -50,7 +50,6 @@ function TaskRow({ task, controls, onTarget, onDismiss, onRestore, childrenByPar
       <div className="task-row-copy"><button className="task-title" onClick={() => setThreadOpen(true)} title={task.goal}>{task.goal.split('\n')[0]}</button>
         <div className="task-row-meta"><span className="task-status">{pending ? `${pending.command.kind === 'stop' ? 'Stop' : pending.command.kind === 'pause' ? 'Pause' : 'Continue'} pending` : status(task)}</span><span className="task-elapsed" title="Active working time">{elapsedLabel}</span></div>
         {task.waitReason && <p className="task-wait">{task.waitReason}</p>}
-        <div className="task-row-links">{!direct?.directToolkit && <TextButton icon="reply" onClick={() => onTarget(task.id)}>{taskQuestion(task) ? 'Answer in chat' : 'Discuss'}</TextButton>}{browserOwner && <TextButton icon="window" onClick={() => { void window.ada.showTaskBrowser(task.id).catch(error => setError(error instanceof Error ? error.message : 'Could not open the browser.')); }}>Open browser</TextButton>}</div>
       </div>
     </div>
       {children.length > 0 && <section className="task-children" aria-label={`Subtasks of ${task.goal.split('\n')[0]}`} data-indent={depth < 2}>
@@ -58,6 +57,8 @@ function TaskRow({ task, controls, onTarget, onDismiss, onRestore, childrenByPar
         <ul className="tasks"><AnimatePresence initial={false}>{children.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map(child => <TaskRow key={child.id} task={child} controls={controls} onTarget={onTarget} onDismiss={onDismiss} onRestore={onRestore} childrenByParent={childrenByParent} depth={depth + 1} />)}</AnimatePresence></ul>
       </section>}
     <div className="task-controls">
+      {!direct?.directToolkit && <IconButton icon="reply" label={taskQuestion(task) ? 'Answer in chat' : 'Discuss task'} onClick={() => onTarget(task.id)} />}
+      {browserOwner && <IconButton icon="window" label="Open task browser" onClick={() => { void window.ada.showTaskBrowser(task.id).catch(error => setError(error instanceof Error ? error.message : 'Could not open the browser.')); }} />}
       {!onRestore && !complete && <>
         {canContinue ? <IconButton icon="play" label="Continue task" disabled={busy || Boolean(pending)} onClick={() => void control('resume')} /> :
           <IconButton icon="pause" label="Pause task" disabled={busy || Boolean(pending)} onClick={() => void control('pause')} />}

@@ -28,6 +28,14 @@ async function fixture(t: test.TestContext, compiled = false) {
   t.after(() => runtime.close()); return { directory, packages, selections, runtime, installed, getTask, setTask: (value: typeof task) => { task = value; } };
 }
 const signal = () => new AbortController().signal;
+test('plugin development guidance loads only when requested and does not enable packages', async t => {
+  const f = await fixture(t), manager = new PluginManager({ ...f, adaVersion: '0.16.0', host: { kind: 'server', id: 'task-host', local: true } }), tools = new PluginTaskLibrary(f.directory, manager, f.getTask); t.after(() => manager.close());
+  const ordinary = await tools.execute('owner', randomUUID(), 'inspect_ada_plugins', {}, signal(), async () => true);
+  assert.equal(Object.hasOwn(ordinary.value as object, 'development'), false);
+  const requested = await tools.execute('owner', randomUUID(), 'inspect_ada_plugins', { development: true }, signal(), async () => true);
+  assert.equal(typeof (requested.value as { development?: unknown }).development, 'string');
+  assert.equal((await f.selections.read()).active.generation, 0);
+});
 test('native library tools are deferred, standalone, schema-validated and owner-task fenced', async t => {
   const f = await fixture(t), manager = new PluginManager({ ...f, adaVersion: '0.16.0', host: { kind: 'server', id: 'task-host', local: true } }), tools = new PluginTaskLibrary(f.directory, manager, f.getTask); t.after(() => manager.close());
   assert.deepEqual(taskToolCatalog(pluginLibraryTools).map(tool => tool.function.name), ['discover_tools']); assert.equal(requiresStandaloneOperation('manage_ada_plugins'), true);

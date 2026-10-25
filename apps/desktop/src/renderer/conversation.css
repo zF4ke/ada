@@ -2,7 +2,8 @@
 .response-author { color: var(--text-muted); font-size: var(--text-meta-size); }
 :is(.memory-insight-heading, .task-answer-heading) { position: relative; display: flex; align-items: center; min-height: calc(var(--text-meta-size) * var(--line-body)); }
 .dreaming-label { display: inline-flex; align-items: center; padding: 0 6px; border: 1px solid var(--border-dreaming); border-radius: 5px; background: var(--surface-dreaming); color: var(--text-dreaming); font-size: var(--text-meta-size); font-weight: 500; line-height: 1.5; }
-:is(.memory-insight-heading, .task-answer-heading) .message-actions { position: absolute; top: 50%; right: -2px; max-width: calc(100% - 88px); padding: 2px; overflow-x: auto; scrollbar-width: none; background: transparent; transform: translate(4px, -50%); pointer-events: none; }
+:is(.memory-insight-heading, .task-answer-heading) .message-actions { position: absolute; top: 50%; right: -10px; max-width: calc(100% - 88px); padding: 0; overflow-x: auto; scrollbar-width: none; background: transparent; transform: translateY(-50%); pointer-events: none; }
+:is(.memory-insight-heading, .task-answer-heading) .message-actions .icon-button { width: 28px; height: 28px; }
 :is(.memory-insight-heading, .task-answer-heading) .message-actions .icon-button,
 :is(.memory-insight-heading, .task-answer-heading) .message-actions .icon-button:hover:enabled { background: transparent; }
 :is(.memory-insight-heading, .task-answer-heading) .icon-button::before { background: none; }

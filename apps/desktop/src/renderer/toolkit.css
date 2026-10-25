@@ -1,9 +1,11 @@
-.toolkit-content { padding: 20px 24px 24px; font-size: var(--text-control-size); }
+.toolkit-content { padding: 20px 24px 8px; font-size: var(--text-control-size); }
 .toolkit-content > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
 .toolkit-content h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .toolkit-name, .toolkit-status { display: flex; align-items: center; gap: 10px; }
 .toolkit-name .ui-icon { color: var(--text-success); }
-.toolkit-application { padding: 0 4px 12px; }
+.toolkit-application { padding: 0; }
+.toolkit-application > :last-child { margin-bottom: 8px; }
+.toolkit-header-actions { display: flex; align-items: center; gap: 8px; }
 .toolkit-purpose, .toolkit-muted { color: var(--text-muted); line-height: 1.6; margin: 8px 0 16px; }
 .toolkit-data { display: grid; gap: 16px; margin: 16px 0 20px; }
 .toolkit-data dt { color: var(--text-muted); font-size: var(--text-status-size); margin-bottom: 6px; }
@@ -36,7 +38,7 @@
 .toolkit-content > header h2 { display: flex; align-items: center; gap: 10px; font-size: var(--text-heading-size); }
 .toolkit-content > header h2 > .ui-icon { color: var(--text-accent); }
 .toolkit-app-list { margin-block: 16px; }
-.toolkit-app-link { display: flex; align-items: center; gap: 14px; width: 100%; padding: 16px 0; border: 0; border-bottom: 1px solid var(--border-divider); background: transparent; color: var(--text-body); text-align: left; }
+.toolkit-app-link { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 12px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-body); text-align: left; }
 .toolkit-app-link:hover { background: var(--surface-row-hover); }
 .toolkit-app-link > .ui-icon:first-child { color: var(--text-accent); }
 .toolkit-app-link > span { min-width: 0; flex: 1; }

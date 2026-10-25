@@ -24,6 +24,7 @@ import { onModelSettingsChanged, onOpenModelSettings, onOpenPluginSettings } fro
 import { ModelTestResult } from './model-test-result.tsx';
 import { ModelReasoning } from './model-reasoning.tsx';
 import { RecentThreadSettings } from './recent-thread-settings.tsx';
+import { AddOpenRouterModel } from './openrouter-models.tsx';
 
 export function ModelPicker({ connected, onOpenChange, trailing, closeRevision = 0, shortcut, autoHide = true, openExpanded = false, settingsSelected = false, onSettingsRequested, onSettingsClose }: { settingsSelected?: boolean; onSettingsRequested?(): void; onSettingsClose?(): void; closeRevision?: number; connected: boolean; onOpenChange(open: boolean): void; trailing?: ReactNode; shortcut?: string; autoHide?: boolean; openExpanded?: boolean }) {
   const [view, setView] = useState<ModelPanelView>('models');
@@ -47,7 +48,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
   const openRef = useRef(false);
   const selected = state?.configuration.selected ?? modelChoices[0].id;
   const isLocal = isLocalModel(selected);
-  const selectedName = isLocal ? state?.configuration.local?.model ?? 'Local model' : modelChoices.find(model => model.id === selected)?.name ?? 'Models';
+  const selectedName = isLocal ? state?.configuration.local?.model ?? 'Local model' : modelChoices.find(model => model.id === selected)?.name ?? state?.catalog.find(model => model.id === selected)?.name ?? selected;
   async function action(work: () => Promise<void>) {
     modelReadRevision.current++;
     setBusy(true); setError('');
@@ -134,9 +135,16 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       {onSettingsRequested ? <div className="model-panel-navigation"><h2 id="model-panel-title" className="panel-title">{settingsSelected ? 'Settings' : 'Models'}</h2><button hidden={settingsSelected} className="text-button model-refresh" aria-label="Refresh model information" disabled={busy} onClick={() => void action(async () => setState(await window.ada.models(true)))}><Icon name="refresh" /></button></div> : <ModelPanelTabs view={view} change={changeView} busy={busy} refresh={() => void action(async () => setState(await window.ada.models(true)))} />}
       <div className="model-panel-scroll" ref={scroll}><div className="model-panel-content">
       <motion.div initial={false} animate={tabAnimation('models')} transition={tabTransition} role={onSettingsRequested ? 'region' : 'tabpanel'} id="model-panel-models" aria-labelledby={onSettingsRequested ? 'model-panel-title' : 'model-tab-models'} hidden={view !== 'models'}>
+      {state && <ModelReasoning key={selected} state={state} busy={busy} save={configuration => void action(async () => setState(await window.ada.configureModels(configuration)))} />}
       <ModelList state={state} busy={busy} select={id => void select(id)} />
+      {state && <AddOpenRouterModel state={state} busy={busy} refresh={() => action(async () => setState(await window.ada.models(true)))} add={async (id, free) => {
+        modelReadRevision.current++; setBusy(true);
+        const configuration = state.configuration;
+        const routes = configuration.routes.some(route => route.model === id) ? configuration.routes : [...configuration.routes, { model: id, providers: [], charging: free ? 'free' as const : 'paid' as const, providerSelection: 'automatic' as const }];
+        try { setState(await window.ada.configureModels({ ...configuration, selected: id, routes })); }
+        finally { setBusy(false); }
+      }} />}
       {selected === 'openrouter/free' && <p className="model-router-detail setting-detail">OpenRouter chooses an available free model. Tool support and zero pricing are checked.</p>}
-      {state && <ModelReasoning state={state} busy={busy} save={configuration => void action(async () => setState(await window.ada.configureModels(configuration)))} />}
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
       {!isLocal && !localSetup && <div className="model-selected-actions"><button className="text-button" disabled={busy || attempt?.status === 'running' || selected === cliChoice.id && !state?.configuration.zenPolicy} onClick={() => void action(async () => setAttempt(await window.ada.testModel(selected)))}><Icon name="play" />Test selected model</button></div>}
       <ModelTestResult attempt={attempt?.model === localChoice.id ? undefined : attempt} />
