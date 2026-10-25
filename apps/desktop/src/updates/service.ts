@@ -1,8 +1,9 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { PluginCatalog, PluginLibraryState, PluginManagementCommand } from '../../../../packages/protocol/src/plugins.ts';
-import type { PluginUpdate, PluginUpdateReview, UpdateState } from '../../../../packages/protocol/src/updates.ts';
+import type { PluginCatalog, PluginLibraryState, PluginManagementCommand, PluginRef } from '../../../../packages/protocol/src/plugins.ts';
+import type { PluginUpdate, PluginUpdateReview, PluginUpdateBatchReview, UpdateState } from '../../../../packages/protocol/src/updates.ts';
+import { groupPluginUpdates } from '../../../../packages/protocol/src/updates.ts';
 import { canonical, plainObject, samePlugin } from '../../../../packages/plugins/src/identity.ts';
 import { compareVersions } from '../../../../packages/plugins/src/semver.ts';
 import { atomicJson, optionalJson } from '../../../../packages/plugins/src/files.ts';
@@ -17,6 +18,7 @@ export type UpdateDependencies = {
   catalog(url: string, host: Host, hostId: string, signal: AbortSignal): Promise<PluginCatalog>;
   command(value: PluginManagementCommand, host: Host, hostId: string): Promise<unknown>;
   publish(state: UpdateState): void; launch(path: string): Promise<void>;
+  updateTheme?(previous: PluginRef, next: PluginRef): Promise<unknown>;
   delay?(milliseconds: number): Promise<void>;
 };
 
@@ -29,6 +31,7 @@ export class UpdateService {
   private revision = 0;
   private ready?: { path: string; sha256: string; version: string };
   private reviews = new Map<string, PluginUpdateReview>();
+  private batch?: PluginUpdateBatchReview;
   private timer?: ReturnType<typeof setInterval>;
   private initialTimer?: ReturnType<typeof setTimeout>;
   private started = false;
@@ -78,10 +81,11 @@ export class UpdateService {
   connectionChanged() {
     this.checkController?.abort(); this.revision++; this.checking = undefined;
     this.value = { ...this.value, checking: false, plugins: this.value.plugins.filter(item => item.host !== 'server') };
-    this.reviews.clear(); this.value.pluginReview = undefined; this.publish();
+    this.reviews.clear(); this.batch = undefined; this.value.pluginReview = undefined; this.value.pluginBatchReview = undefined; this.publish();
     if (this.started) void this.automaticCheck();
   }
   check(): Promise<UpdateState> {
+    if (this.value.activity) return Promise.resolve(this.state());
     if (this.checking) return this.checking;
     const revision = ++this.revision, controller = this.checkController = new AbortController();
     const signal = AbortSignal.any([controller.signal, this.lifetime.signal, AbortSignal.timeout(90000)]);
@@ -112,6 +116,7 @@ export class UpdateService {
     if (library.state.pending) return [];
     const installed = new Map<string, typeof library.installed[number]>();
     for (const item of library.installed) {
+      if (!item.manifest.hosts.includes(host)) continue;
       // Library rows attest metadata. Acquisition and selection verify executable bytes.
       if (item.integrity === 'invalid' || library.state.active.uninstalled?.some(ref => samePlugin(ref, item.reference))) continue;
       const selected = library.state.active.packages.find(value => value.package.id === item.reference.id);
@@ -144,6 +149,7 @@ export class UpdateService {
   }
   private async exclusive<T>(activity: NonNullable<UpdateState['activity']>, run: () => Promise<T>) {
     if (this.value.activity) throw new Error('Wait for the current update action to finish.');
+    this.checkController?.abort(); this.revision++; this.checking = undefined; this.value.checking = false;
     this.value.activity = activity; this.publish();
     try { this.lifetime.signal.throwIfAborted(); return await run(); } finally { this.value.activity = undefined; this.publish(); }
   }
@@ -166,9 +172,9 @@ export class UpdateService {
     if (!this.ready || createHash('sha256').update(await readFile(this.ready.path)).digest('hex') !== this.ready.sha256) throw new Error('Download and verify Ada before opening Setup.');
     await this.options.launch(this.ready.path);
   }); }
-  preparePlugin(id: string) { return this.exclusive({ kind: 'plugin-download', id }, async () => {
-    const update = this.value.plugins.find(item => item.id === id); if (!update) throw new Error('Check for the current plugin update first.');
+  private async downloadPlugin(update: PluginUpdate): Promise<PluginUpdateReview> {
     await this.current(update);
+    this.lifetime.signal.throwIfAborted();
     const result = await this.options.command({ kind: 'install', source: { kind: 'catalog', catalog: update.catalog, id: update.current.id, version: update.version, sha256: update.sha256 } }, update.host, update.hostId);
     const jobId = plainObject(result) && typeof result.operationId === 'string' ? result.operationId : undefined;
     for (let attempt = 0; attempt < 150; attempt++) {
@@ -179,22 +185,88 @@ export class UpdateService {
       if (replacement && (!job || job.status === 'completed')) {
         const selected = library.state.active.packages.find(item => samePlugin(item.package, update.current));
         const review = { id: randomUUID(), update, manifest: replacement.manifest, reference: replacement.reference, enabled: Boolean(selected?.enabled), currentGrants: selected?.grants ?? [] };
-        this.reviews.clear(); this.reviews.set(review.id, review); this.value.pluginReview = review; this.publish(); return structuredClone(review);
+        return review;
       }
       if (attempt === 149) { if (jobId) await this.options.command({ kind: 'cancel-job', jobId }, update.host, update.hostId); throw new Error('The plugin download timed out. Review its operation in Plugins.'); }
       await (this.options.delay?.(2000) ?? new Promise(done => setTimeout(done, 2000)));
     }
     throw new Error('The plugin download did not finish.');
+  }
+  preparePlugin(id: string) { return this.exclusive({ kind: 'plugin-download', id }, async () => {
+    const update = this.value.plugins.find(item => item.id === id); if (!update) throw new Error('Check for the current plugin update first.');
+    this.reviews.clear(); this.batch = undefined; this.value.pluginBatchReview = undefined; this.value.pluginReview = undefined;
+    const review = await this.downloadPlugin(update);
+    this.reviews.set(review.id, review); this.value.pluginReview = review; this.publish(); return structuredClone(review);
   }); }
+  preparePlugins(ids: string[]) { return this.exclusive({ kind: 'plugins-download' }, async () => {
+    if (!ids.length || ids.length > 512 || new Set(ids).size !== ids.length) throw new Error('Choose the current plugin updates.');
+    const updates = ids.map(id => {
+      const update = this.value.plugins.find(item => item.id === id);
+      if (!update) throw new Error('Check for the current plugin updates first.');
+      return update;
+    });
+    this.reviews.clear(); this.batch = undefined; this.value.pluginReview = undefined; this.value.pluginBatchReview = undefined;
+    for (const update of updates) await this.current(update);
+    const groups = groupPluginUpdates(updates), downloaded = new Set<string>();
+    const items: PluginUpdateReview[] = [];
+    this.value.activity = { kind: 'plugins-download', completed: 0, total: groups.length }; this.publish();
+    for (const update of updates) {
+      items.push(await this.downloadPlugin(update));
+      downloaded.add(update.id);
+      this.value.activity = { kind: 'plugins-download', completed: groups.filter(group => group.every(item => downloaded.has(item.id))).length, total: groups.length }; this.publish();
+    }
+    for (const item of items) await this.current(item.update);
+    const batch = { id: randomUUID(), items };
+    this.batch = batch; this.value.pluginBatchReview = batch; this.publish(); return structuredClone(batch);
+  }); }
+  applyPlugins(id: string) { return this.exclusive({ kind: 'plugins-apply' }, async () => {
+    const batch = this.batch;
+    if (!batch || batch.id !== id) throw new Error('Download and review the current plugin updates first.');
+    const groups = new Map<string, { items: PluginUpdateReview[]; library: PluginLibraryState }>();
+    for (const item of batch.items) {
+      const library = await this.current(item.update), key = JSON.stringify([item.update.host, item.update.hostId]);
+      const group = groups.get(key) ?? { items: [], library };
+      group.items.push(item); groups.set(key, group);
+    }
+    let completed = 0;
+    for (const { items, library } of groups.values()) {
+      try {
+        this.lifetime.signal.throwIfAborted();
+        if (this.batch?.id !== id) throw new Error('The plugin connection changed. Check for updates again.');
+        const first = items[0]!;
+        for (const item of items) if (item.update.host === 'desktop' && item.manifest.contributes.themes?.length) await this.options.updateTheme?.(item.update.current, item.reference);
+        if (items.some(item => item.update.selected)) {
+          const packages = library.state.active.packages.map(before => {
+            const review = items.find(item => item.update.selected && samePlugin(item.update.current, before.package));
+            if (!review) return before;
+            const grants = review.manifest.grants;
+            return { ...before, package: review.reference, grants, grantRevision: before.grantRevision + Number(canonical([...grants].sort()) !== canonical([...before.grants].sort())) };
+          });
+          await this.options.command({ kind: 'select', expectedGeneration: first.update.generation, packages }, first.update.host, first.update.hostId);
+        }
+        completed++;
+        const applied = new Set(items.map(item => item.update.id));
+        this.value.plugins = this.value.plugins.filter(update => !items.some(item => update.host === item.update.host && update.hostId === item.update.hostId && samePlugin(update.current, item.update.current)));
+        batch.items = batch.items.filter(item => !applied.has(item.update.id));
+        if (this.batch?.id === id) this.value.pluginBatchReview = structuredClone(batch);
+        this.publish();
+      } catch (error) {
+        if (completed) throw new Error('Some plugin updates were requested. Check Plugins for progress before retrying the remaining updates. ' + (error instanceof Error ? error.message : 'The next host could not update.'));
+        throw error;
+      }
+    }
+    this.batch = undefined; this.value.pluginBatchReview = undefined; return this.publish();
+  }).then(() => this.state()); }
   applyPlugin(id: string) { return this.exclusive({ kind: 'plugin-apply', id }, async () => {
     const review = this.reviews.get(id); if (!review) throw new Error('Download and review this plugin update first.');
     const library = await this.current(review.update);
+    if (review.update.host === 'desktop' && review.manifest.contributes.themes?.length) await this.options.updateTheme?.(review.update.current, review.reference);
     if (review.update.selected) {
       const before = library.state.active.packages.find(item => samePlugin(item.package, review.update.current))!;
       const grants = review.manifest.grants;
       const next = { ...before, package: review.reference, grants, grantRevision: before.grantRevision + Number(canonical([...grants].sort()) !== canonical([...before.grants].sort())) };
       await this.options.command({ kind: 'select', expectedGeneration: review.update.generation, packages: library.state.active.packages.map(item => samePlugin(item.package, before.package) ? next : item) }, review.update.host, review.update.hostId);
     }
-    this.reviews.delete(id); this.value.pluginReview = undefined; this.value.plugins = this.value.plugins.filter(item => item.hostId !== review.update.hostId || item.current.id !== review.update.current.id); return this.publish();
+    this.reviews.delete(id); this.value.pluginReview = undefined; this.value.plugins = this.value.plugins.filter(item => item.host !== review.update.host || item.hostId !== review.update.hostId || item.current.id !== review.update.current.id); return this.publish();
   }).then(() => this.state()); }
 }

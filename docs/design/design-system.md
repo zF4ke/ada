@@ -36,9 +36,13 @@ Concentrate aqua in the immediate action, selection and focus. Pair state colors
 
 Settings navigation uses `--text-control-size`, matching the adjacent model tabs. Form controls inherit the UI font. Compare computed family, size, weight and line height with the neighboring component after rendering. Unspecified text must inherit the 14px body scale rather than Chromium's 16px default. Verify at the minimum supported width as well as a normal window, with keyboard focus and long content.
 
+Owner messages and Markdown reading content use `--font-weight-reading: 400`. Keep regular prose distinct from medium-weight UI text and semibold headings and controls. Explicit Markdown emphasis remains visible.
+
 Alert tones never overlap. Events received during a tone share that sound; their visual notifications stay distinct. Keep native test fixtures silent and disable desktop notifications in their disposable state.
 
 Optional Ada and plugin updates use a count on Recovery, matching Tasks. Availability causes no toast, sound, dialog or forced navigation. Automatic checks read metadata only. Download, access approval, checked preparation and Setup adoption remain explicit actions inside their own destinations.
+
+Group matching desktop and local server updates into one plugin row, retain both destinations in its label and count that row once. Filter out packages unsupported by the destination. Update all downloads plugin packages for one access review, then requests one combined selection per library. Application updates retain their separate Setup review.
 
 The normal content inset is 24px. Preserve equal gutters when controls appear, notices wrap or menus open. Give buttons and helper text an explicit gap; leave at least 12px before a following nested disclosure. Document recurring optical exceptions in the shared component.
 

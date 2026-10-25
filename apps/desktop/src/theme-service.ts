@@ -2,6 +2,8 @@ import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
+import { samePlugin } from '../../../packages/plugins/src/identity.ts';
+import type { PluginRef } from '../../../packages/protocol/src/plugins.ts';
 import type { PluginInstalled } from '../../../packages/protocol/src/plugins.ts';
 import { validateTheme, type ThemeSelection, type ThemeState } from '../../../packages/protocol/src/theme.ts';
 import { readStoredFile, writeStoredFile } from '../../../packages/security/src/files.ts';
@@ -40,8 +42,14 @@ export class ThemeService extends EventEmitter {
     try { const state = await this.resolve(selection); if (generation === this.generation) this.publish(state); }
     catch { if (generation === this.generation) this.publish({ selection, theme: null, error: 'The selected theme is unavailable. Ada is using its default appearance.' }); }
   }
-  select(selection: ThemeSelection | null): Promise<ThemeState> {
+  select(selection: ThemeSelection | null): Promise<ThemeState> { return this.change(() => selection); }
+  replacePackage(previous: PluginRef, next: PluginRef): Promise<ThemeState> {
+    return this.change(() => this.desired && samePlugin(this.desired.package, previous) ? { ...this.desired, package: next } : undefined);
+  }
+  private change(resolveSelection: () => ThemeSelection | null | undefined): Promise<ThemeState> {
     const run = this.tail.then(async () => {
+      const selection = resolveSelection();
+      if (selection === undefined) return;
       const state = await this.resolve(selection), temporary = join(this.directory, 'desktop', `theme.${randomUUID()}.next`);
       await mkdir(join(this.directory, 'desktop'), { recursive: true });
       try { await writeStoredFile(temporary, Buffer.from(JSON.stringify({ format: 1, selection: state.selection }))); await rename(temporary, join(this.directory, 'desktop', 'theme.json')); }

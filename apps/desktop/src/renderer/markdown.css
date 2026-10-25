@@ -1,4 +1,4 @@
-.markdown-body { min-width: 0; color: var(--text-body); font-size: var(--text-body-size); line-height: var(--line-body); white-space: normal; overflow-wrap: anywhere; user-select: text; }
+.markdown-body { min-width: 0; color: var(--text-body); font-size: var(--text-body-size); font-weight: var(--font-weight-reading); line-height: var(--line-body); white-space: normal; overflow-wrap: anywhere; user-select: text; }
 .markdown-body > :first-child { margin-top: 0; }
 .markdown-body > :last-child { margin-bottom: 0; }
 .markdown-body p { margin: var(--space-3) 0; font: inherit; white-space: pre-wrap; color: inherit; }

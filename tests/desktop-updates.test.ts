@@ -10,6 +10,7 @@ import { PluginJobs } from '../apps/server/src/plugins/jobs.ts';
 import { GitHubReleaseClient, GitHubUpdateAccessError } from '../apps/desktop/src/updates/github.ts';
 import type { GitHubReleaseAccess } from '../apps/desktop/src/updates/github.ts';
 import type { PluginLibraryState, PluginManifest, PluginManagementCommand, PluginRef } from '../packages/protocol/src/plugins.ts';
+import { groupPluginUpdates } from '../packages/protocol/src/updates.ts';
 
 const bytes = Buffer.from('verified installer fixture');
 const sha256 = createHash('sha256').update(bytes).digest('hex');
@@ -197,4 +198,113 @@ test('durable plugin admission retains the reviewed catalog hash and rejects mal
   const command = await executed; assert.equal(command.kind, 'install');
   if (command.kind === 'install' && command.source.kind === 'catalog') assert.equal(command.source.sha256, sha256); else assert.fail('Catalog input changed.');
   await assert.rejects(jobs.submit({ kind: 'install', source: { kind: 'catalog', catalog: officialPluginCatalog, id: 'test.update', version: '1.1.0', sha256: 'invalid' } }, owner), /digest/);
+});
+
+async function batchUpdater(t: test.TestContext) {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada batch updates '));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const ids = ['test.first', 'test.second', 'test.theme'];
+  const reference = (id: string, version: string): PluginRef => ({ id, version, digest: createHash('sha256').update(id + version).digest('hex') });
+  const manifest = (id: string, version: string): PluginManifest => ({ format: 1, id, version, name: id, description: 'Fixture', license: 'MIT', engines: { ada: '>=0.16.0', pluginApi: '^1.0.0' }, hosts: id === 'test.theme' ? ['desktop'] : ['desktop', 'server'], dependencies: {}, conflicts: [], after: [], grants: version === '1.0.0' ? ['network.read'] : ['network.read', 'network.write'], files: [], contributes: {} });
+  const makeLibrary = (host: 'desktop' | 'server'): PluginLibraryState => ({
+    state: { format: 1, active: { format: 1, generation: 3, releaseDigest: 'c'.repeat(64), buildCompositionDigest: null, packages: ids.map((id, index) => ({ package: reference(id, '1.0.0'), enabled: index === 0, grants: ['network.read'], grantRevision: 1 })), updatedAt: '' }, previous: null, pending: null },
+    installed: ids.map(id => ({ reference: reference(id, '1.0.0'), manifest: manifest(id, '1.0.0'), receipt: { format: 1, package: reference(id, '1.0.0'), manifestDigest: reference(id, '1.0.0').digest, origin: { kind: 'bundled', release: 'c'.repeat(64) }, acquiredAt: '' }, path: 'fixture', integrity: 'unverified' })),
+    host: { kind: host, id: host + '-host', local: true }, progress: [], trust: 'Executable plugins run with your Windows account authority. Plugin processes are not an OS sandbox.',
+  });
+  const libraries = { desktop: makeLibrary('desktop'), server: makeLibrary('server') };
+  const commands: { value: PluginManagementCommand; host: 'desktop' | 'server' }[] = [];
+  let failDownload = false, failServerSelection = false;
+  const service = new UpdateService({ version: '0.16.5', directory, fetch: async () => Response.json([]),
+    library: async host => structuredClone(libraries[host]),
+    catalog: async () => ({ format: 1, id: 'test.catalog', packages: ids.map(id => ({ id, version: '1.1.0', name: id, description: 'Fixture', url: 'https://example.test/' + id, sha256, bytes: bytes.length })) }),
+    command: async (value, host, hostId) => {
+      const library = libraries[host]; assert.equal(hostId, library.host.id); commands.push({ value, host });
+      if (value.kind === 'install' && value.source.kind === 'catalog') {
+        if (failDownload && host === 'server') throw new Error('Fixture download failed.');
+        const next = reference(value.source.id, '1.1.0');
+        library.installed.push({ reference: next, manifest: manifest(next.id, next.version), receipt: { format: 1, package: next, manifestDigest: next.digest, origin: { kind: 'catalog', catalog: officialPluginCatalog, artifact: 'https://example.test/' + next.id, digest: sha256 }, acquiredAt: '' }, path: 'fixture-new', integrity: 'unverified' });
+      } else if (value.kind === 'select') {
+        if (host === 'server' && failServerSelection) throw new Error('Fixture selection failed.');
+        assert.equal(value.expectedGeneration, library.state.active.generation);
+        library.state.active.packages = value.packages; library.state.active.generation++;
+      }
+      return {};
+    }, publish: () => undefined, launch: async () => assert.fail('No installer launch.'), delay: async () => undefined,
+  });
+  t.after(() => service.close());
+  return { service, libraries, commands, failDownload: () => { failDownload = true; }, failServerSelection: () => { failServerSelection = true; } };
+}
+
+test('updates group local desktop and server parts while excluding server-only theme copies', async t => {
+  const { service } = await batchUpdater(t);
+  const state = await service.check();
+  assert.equal(state.plugins.length, 5);
+  assert.equal(groupPluginUpdates(state.plugins).length, 3);
+  const first = state.plugins[0]!;
+  const remote = { ...first, id: 'remote', host: 'server' as const, hostId: 'remote-host', local: false };
+  assert.equal(groupPluginUpdates([...state.plugins, remote]).length, 4);
+  assert.equal(groupPluginUpdates([first, { ...first, sha256: 'f'.repeat(64) }]).length, 2);
+});
+
+test('bulk update downloads for one review and selects every host once, retaining disabled states', async t => {
+  const { service, libraries, commands } = await batchUpdater(t);
+  const state = await service.check(); assert.equal(commands.length, 0);
+  const review = await service.preparePlugins(state.plugins.map(item => item.id));
+  assert.equal(review.items.length, 5); assert.ok(commands.every(command => command.value.kind === 'install'));
+  assert.ok(review.items.every(item => item.manifest.grants.includes('network.write') && !item.currentGrants.includes('network.write')));
+  await service.applyPlugins(review.id);
+  const selections = commands.filter(command => command.value.kind === 'select');
+  assert.deepEqual(selections.map(command => command.host), ['desktop', 'server']);
+  for (const host of ['desktop', 'server'] as const) {
+    const packages = libraries[host].state.active.packages;
+    assert.equal(packages[0]!.enabled, true); assert.equal(packages[1]!.enabled, false);
+    assert.equal(packages[0]!.package.version, '1.1.0'); assert.equal(packages[1]!.package.version, '1.1.0');
+    assert.equal(packages[0]!.grantRevision, 2);
+  }
+  assert.equal(libraries.server.state.active.packages[2]!.package.version, '1.0.0');
+  assert.equal(service.state().plugins.length, 0); assert.equal(service.state().pluginBatchReview, undefined);
+  await assert.rejects(service.applyPlugins(review.id), /review/);
+});
+
+test('a changed bulk target rejects the whole approval before any selection', async t => {
+  const { service, libraries, commands } = await batchUpdater(t);
+  const state = await service.check(), review = await service.preparePlugins(state.plugins.map(item => item.id));
+  libraries.server.state.active.generation++;
+  await assert.rejects(service.applyPlugins(review.id), /host or selection changed/);
+  assert.ok(commands.every(command => command.value.kind === 'install'));
+});
+
+test('a failed bulk download cannot approve or select the successful downloads', async t => {
+  const { service, commands, failDownload } = await batchUpdater(t);
+  const state = await service.check(); failDownload();
+  await assert.rejects(service.preparePlugins(state.plugins.map(item => item.id)), /download failed/);
+  assert.equal(service.state().pluginBatchReview, undefined);
+  assert.ok(commands.every(command => command.value.kind === 'install'));
+});
+
+test('partial bulk selection retains only the remaining approval and never replays a completed host', async t => {
+  const { service, commands, failServerSelection } = await batchUpdater(t);
+  const state = await service.check(), review = await service.preparePlugins(state.plugins.map(item => item.id));
+  failServerSelection(); await assert.rejects(service.applyPlugins(review.id), /Some plugin updates were requested/);
+  assert.ok(service.state().pluginBatchReview!.items.every(item => item.update.host === 'server'));
+  assert.ok(service.state().plugins.every(item => item.host === 'server'));
+  await assert.rejects(service.applyPlugins(review.id), /selection failed/);
+  assert.equal(commands.filter(command => command.host === 'desktop' && command.value.kind === 'select').length, 1);
+});
+
+test('a metadata recheck before bulk approval cannot leave duplicate obsolete update rows', async t => {
+  const { service } = await batchUpdater(t);
+  const first = await service.check(), review = await service.preparePlugins(first.plugins.map(item => item.id));
+  const rechecked = await service.check();
+  assert.notEqual(first.plugins[0]!.id, rechecked.plugins[0]!.id);
+  await service.applyPlugins(review.id);
+  assert.deepEqual(service.state().plugins, []);
+});
+
+test('switching connections invalidates a bulk review before any selection', async t => {
+  const { service, commands } = await batchUpdater(t);
+  const state = await service.check(), review = await service.preparePlugins(state.plugins.map(item => item.id));
+  service.connectionChanged();
+  await assert.rejects(service.applyPlugins(review.id), /review/);
+  assert.ok(commands.every(command => command.value.kind === 'install'));
 });

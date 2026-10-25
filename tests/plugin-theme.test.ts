@@ -57,6 +57,31 @@ test('theme selection serializes writes and failed loading preserves the origina
   assert.equal(reopened.current().theme, null); assert.ok(reopened.current().error); assert.deepEqual(await readFile(path), before);
 }));
 
+test('an explicit package update keeps the chosen palette on the new exact package', async () => fixture(async directory => {
+  const orchid = await packageFixture('orchid');
+  const next = structuredClone(orchid); next.manifest.version = '9.0.0';
+  next.reference = { ...orchid.reference, version: '9.0.0', digest: digest(canonical(next.manifest)) };
+  const service = new ThemeService(directory, async () => [orchid, next]);
+  await service.select({ package: orchid.reference, themeId: 'orchid' });
+  await service.replacePackage(orchid.reference, next.reference);
+  assert.deepEqual(service.current().selection, { package: next.reference, themeId: 'orchid' });
+  const reopened = new ThemeService(directory, async () => [orchid, next]); await reopened.initialize();
+  assert.deepEqual(reopened.current().selection, service.current().selection);
+}));
+
+test('a queued theme update preserves a newer owner choice and a missing palette preserves old bytes', async () => fixture(async directory => {
+  const orchid = await packageFixture('orchid'), paper = await packageFixture('paper');
+  const next = structuredClone(orchid); next.manifest.version = '9.0.0'; next.manifest.contributes.themes = [];
+  next.reference = { ...orchid.reference, version: '9.0.0', digest: digest(canonical(next.manifest)) };
+  const service = new ThemeService(directory, async () => [orchid, paper, next]);
+  await service.select({ package: orchid.reference, themeId: 'orchid' });
+  const before = await readFile(join(directory, 'desktop/theme.json'));
+  await assert.rejects(service.replacePackage(orchid.reference, next.reference), /unavailable/);
+  assert.deepEqual(await readFile(join(directory, 'desktop/theme.json')), before);
+  await Promise.all([service.select({ package: paper.reference, themeId: 'paper' }), service.replacePackage(orchid.reference, next.reference)]);
+  assert.equal(service.current().theme?.name, 'Paper');
+}));
+
 test('encrypted homes keep local theme preferences inside protected storage', { skip: process.platform !== 'win32' }, async () => fixture(async directory => {
   await mkdir(join(directory, 'desktop'), { recursive: true });
   const key = await createDataKey(directory); key.fill(0);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { PluginUpdateReview, UpdateSettings, UpdateState } from '../../../../packages/protocol/src/updates.ts';
+import { groupPluginUpdates, pluginUpdateLocations, type PluginUpdateBatchReview, type UpdateSettings, type UpdateState } from '../../../../packages/protocol/src/updates.ts';
 import { Icon, InlineNotice, Spinner, TextButton } from './design-system/components.tsx';
 import { Dialog } from './design-system/dialog.tsx';
 import { Markdown } from './markdown.tsx';
@@ -7,7 +7,7 @@ import './recovery-updates.css';
 
 export function RecoveryUpdates() {
   const [state, setState] = useState<UpdateState>(), [error, setError] = useState<string>(), [busy, setBusy] = useState<string>();
-  const [review, setReview] = useState<PluginUpdateReview>(), [notes, setNotes] = useState(false), [notice, setNotice] = useState<string>();
+  const [reviewing, setReviewing] = useState(false), [notes, setNotes] = useState(false), [notice, setNotice] = useState<string>();
   useEffect(() => {
     if (!window.ada.updates) return;
     let alive = true;
@@ -22,6 +22,8 @@ export function RecoveryUpdates() {
   }
   const configure = (settings: UpdateSettings) => void run('settings', () => window.ada.configureUpdates(settings));
   if (!state && !error) return null;
+  const review = reviewing ? state?.pluginBatchReview : undefined;
+  const groups = groupPluginUpdates(state?.plugins ?? []);
   const pending = Boolean(busy || state?.activity), downloading = state?.activity?.kind === 'ada-download';
   return <section className="recovery-updates" aria-label="Updates">
     <div className="recovery-heading"><h2><Icon name="refresh" />Updates</h2><TextButton icon="refresh" disabled={pending || state?.checking} onClick={() => void run('check', () => window.ada.checkUpdates())}>{state?.checking ? 'Checking…' : 'Check now'}</TextButton></div>
@@ -30,20 +32,40 @@ export function RecoveryUpdates() {
       <p className="update-description">Checks run quietly. You choose when to download and apply updates.</p>
       <div className="update-row"><div><h3>Ada on this PC</h3><p>{state.currentVersion}{state.ada ? ` → ${state.ada.version}${state.ada.experimental ? ' experimental' : ''}` : ''}</p></div><div className="update-actions">{state.ada && <><TextButton disabled={pending} onClick={() => setNotes(true)}>Release notes</TextButton>{state.download?.ready && state.download.version === state.ada.version ? <TextButton icon="window" disabled={pending} onClick={() => void run('ada-open', () => window.ada.openAdaUpdate())}>Review in Setup</TextButton> : <TextButton icon="arrow" disabled={pending} onClick={() => void run('ada-download', () => window.ada.downloadAdaUpdate())}>{downloading ? 'Downloading…' : 'Download update'}</TextButton>}</>}</div></div>
       {state.download && <div className="update-download" role="status">{downloading ? <><progress value={state.download.bytes} max={state.download.total} aria-label="Ada update download" /><span>{Math.round(state.download.bytes / state.download.total * 100)}%</span><TextButton onClick={() => void window.ada.cancelAdaUpdate().catch(() => setError('Could not cancel the download.'))}>Cancel download</TextButton></> : state.download.ready ? <span>Installer verified. Review your components and retained changes in Setup.</span> : state.download.error ? <InlineNotice tone="warning">{state.download.error}</InlineNotice> : null}</div>}
-      {state.plugins.map(item => {
-        const downloaded = state.pluginReview?.update.hostId === item.hostId && state.pluginReview.update.current.id === item.current.id && state.pluginReview.reference.version === item.version ? state.pluginReview : undefined;
-        return <div className="update-row" key={item.id}><div><h3>{item.name}</h3><p>{item.current.version} → {item.version} / {item.host === 'desktop' ? 'This PC' : item.local ? 'Local server' : 'Connected server'}</p></div><TextButton disabled={pending} icon="puzzle" onClick={() => downloaded ? setReview(downloaded) : void run(item.id, async () => setReview(await window.ada.preparePluginUpdate(item.id)))}>{state.activity?.kind === 'plugin-download' && state.activity.id === item.id ? <><Spinner />Downloading…</> : downloaded ? 'Review downloaded update' : 'Download and review'}</TextButton></div>;
+      {groups.length > 0 && <div className="update-plugin-heading"><h3>Plugin updates</h3><TextButton icon="refresh" disabled={pending || state.checking} onClick={() => state.pluginBatchReview ? setReviewing(true) : void run('plugins-download', async () => { await window.ada.preparePluginUpdates(state.plugins.map(item => item.id)); setReviewing(true); })}>{state.pluginBatchReview ? 'Review downloaded updates' : 'Update all'}</TextButton></div>}
+      {groups.map(group => {
+        const item = group[0]!;
+        const downloaded = state.pluginBatchReview?.items.some(review => group.some(update => review.update.id === update.id));
+        return <div className="update-row" key={item.id}><div><h3>{item.name}</h3><p>{item.current.version} → {item.version} / {pluginUpdateLocations(group)}</p></div><TextButton disabled={pending || state.checking} icon="puzzle" onClick={() => downloaded ? setReviewing(true) : void run(item.id, async () => { await window.ada.preparePluginUpdates(group.map(update => update.id)); setReviewing(true); })}>{downloaded ? 'Review downloaded update' : 'Download and review'}</TextButton></div>;
       })}
-      {state.activity?.kind === 'plugin-apply' && <p className="update-description" role="status"><Spinner />Updating plugin…</p>}
+      {state.activity?.kind === 'plugins-download' && <p className="update-description" role="status"><Spinner />Downloading plugin updates{state.activity.total ? ` ${state.activity.completed ?? 0} of ${state.activity.total}` : ''}…</p>}
+      {state.activity?.kind === 'plugins-apply' && <p className="update-description" role="status"><Spinner />Requesting plugin updates…</p>}
       {!state.checking && !state.ada && !state.plugins.length && state.checkedAt && !state.errors.length && <p className="update-description">No newer versions found.</p>}
       {state.errors.map(message => <InlineNotice key={message} tone="warning">{message}</InlineNotice>)}
       {!state.checkedAt && !state.checking && <p className="update-description">Choose Check now to look for available versions.</p>}
     </>}
     {error && <InlineNotice tone="warning">{error}</InlineNotice>}{notice && <p className="update-description" role="status">{notice}</p>}
     {notes && state?.ada && <Dialog title={`Ada ${state.ada.version}`} onClose={() => setNotes(false)}><div className="update-dialog"><Markdown text={state.ada.notes || 'No release notes were supplied.'} /><TextButton onClick={() => setNotes(false)}>Close</TextButton></div></Dialog>}
-    {review && <Dialog title={`Update ${review.manifest.name}`} closeDisabled={pending} onClose={() => setReview(undefined)}><div className="update-dialog"><p>{review.update.current.version} → {review.reference.version}</p><p>{review.manifest.description}</p><h3>Access through Ada</h3>{review.manifest.grants.length ? <ul>{review.manifest.grants.map(grant => <li key={grant}>{grant}{!review.currentGrants.includes(grant) ? ' / New' : ''}</li>)}</ul> : <p>No managed permissions requested.</p>}{Boolean(review.manifest.network?.origins.length) && <><h3>Connected sites</h3><ul>{review.manifest.network!.origins.map(origin => <li key={origin}>{origin}</li>)}</ul></>}
-      <p>{review.enabled ? 'The plugin stays enabled after its checks pass.' : 'The plugin stays disabled.'}</p>{Boolean(review.manifest.entries?.desktop || review.manifest.contributes.patches?.length) && <p>A checked build may be required. The current version stays active during preparation.</p>}
-      <div className="update-actions"><TextButton disabled={pending} onClick={() => setReview(undefined)}>Cancel</TextButton><TextButton className="dialog-primary" disabled={pending} onClick={() => void run('plugin-apply', async () => { await window.ada.applyPluginUpdate(review.id); setReview(undefined); setNotice('Update requested. Open Settings > Plugins for progress and any prepared build review.'); })}>{busy === 'plugin-apply' ? 'Updating…' : review.update.selected ? 'Update plugin' : 'Keep downloaded version'}</TextButton></div>
+    {review && <Dialog title="Review plugin updates" closeDisabled={pending} onClose={() => setReviewing(false)}><div className="update-dialog">
+      <PluginReviews review={review} />
+      <p>Enabled plugins stay enabled. Disabled plugins stay disabled. Compiled views and source patches may need a checked build.</p>
+      <div className="update-actions"><TextButton disabled={pending} onClick={() => setReviewing(false)}>Cancel</TextButton><TextButton className="dialog-primary" disabled={pending} onClick={() => void run('plugins-apply', async () => { await window.ada.applyPluginUpdates(review.id); setReviewing(false); setNotice('Updates requested. Open Settings > Plugins for progress and any prepared build review.'); })}>{busy === 'plugins-apply' ? 'Updating…' : 'Apply updates'}</TextButton></div>
     </div></Dialog>}
+
   </section>;
+}
+
+function PluginReviews({ review }: { review: PluginUpdateBatchReview }) {
+  return groupPluginUpdates(review.items.map(item => item.update)).map(group => {
+    const items = review.items.filter(item => group.some(update => update.id === item.update.id));
+    const first = items[0]!;
+    return <section className="update-review-package" key={first.id}>
+      <h3>{first.manifest.name}</h3><p>{first.update.current.version} → {first.reference.version} / {pluginUpdateLocations(group)}</p>
+      <h4>Access through Ada</h4>{first.manifest.grants.length ? <ul>{first.manifest.grants.map(grant => {
+        const added = items.filter(item => !item.currentGrants.includes(grant)).map(item => item.update);
+        return <li key={grant}>{grant}{added.length ? ' / New for ' + pluginUpdateLocations(added).toLowerCase() : ''}</li>;
+      })}</ul> : <p>No managed permissions requested.</p>}
+      {Boolean(first.manifest.network?.origins.length) && <><h4>Connected sites</h4><ul>{first.manifest.network!.origins.map(origin => <li key={origin}>{origin}</li>)}</ul></>}
+    </section>;
+  });
 }

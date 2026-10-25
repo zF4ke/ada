@@ -8,6 +8,8 @@
 .update-row h3, .update-dialog h3 { margin: 0; font-size: var(--text-control-size); font-weight: 600; }
 .update-row p { margin: 5px 0 0; }
 .update-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.update-plugin-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-top: 20px; margin-bottom: 8px; }
+.update-plugin-heading h3 { margin: 0; font-size: var(--text-control-size); font-weight: 600; }
 .update-download { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
 .update-download progress { flex: 1; min-width: 0; height: 5px; accent-color: var(--text-accent); }
 .update-dialog { padding: 20px 24px 24px; font-size: var(--text-control-size); line-height: 1.6; overflow-wrap: anywhere; }
@@ -16,3 +18,7 @@
 .update-dialog ul { padding-left: 20px; margin: 10px 0 16px; }
 .update-dialog > .update-actions { justify-content: flex-end; margin-top: 20px; }
 .update-dialog .markdown-body { margin-bottom: 20px; }
+.update-review-package { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border-divider); }
+.update-review-package:first-child h3 { margin-top: 0; }
+.update-review-package > p { margin: 6px 0 12px; color: var(--text-muted); }
+.update-review-package h4 { margin: 12px 0 6px; font-size: var(--text-status-size); font-weight: 600; }

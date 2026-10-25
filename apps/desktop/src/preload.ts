@@ -21,6 +21,8 @@ const bridge: DesktopBridge = {
   openAdaUpdate: () => invokeRequest('ada:updates-open'),
   preparePluginUpdate: id => invokeRequest('ada:updates-plugin-prepare', id),
   applyPluginUpdate: id => invokeRequest('ada:updates-plugin-apply', id),
+  preparePluginUpdates: ids => invokeRequest('ada:updates-plugins-prepare', ids),
+  applyPluginUpdates: id => invokeRequest('ada:updates-plugins-apply', id),
   onUpdates: listener => { const receive = (_event: Electron.IpcRendererEvent, state: import('../../../packages/protocol/src/updates.ts').UpdateState) => listener(state); ipcRenderer.on('ada:updates-change', receive); return () => ipcRenderer.removeListener('ada:updates-change', receive); },
   plugins: host => invokeRequest('ada:plugins', host),
   pluginCommand: (command, host, expectedHostId) => invokeRequest('ada:plugin-command', command, host, expectedHostId),

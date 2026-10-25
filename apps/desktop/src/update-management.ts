@@ -10,6 +10,7 @@ import { GitHubReleaseClient } from './updates/github.ts';
 export async function registerUpdates(parent: BrowserWindow, directory: string, plugins: Awaited<ReturnType<typeof registerPluginManagement>>, guard: (event: Electron.IpcMainInvokeEvent) => void, changed: (state: UpdateState) => void) {
   const metadata = JSON.parse(await readFile(join(__dirname, 'desktop.json'), 'utf8')) as { build: { version: string } };
   const updates = new UpdateService({ version: metadata.build.version, directory, library: plugins.library, catalog: plugins.catalog, command: plugins.command,
+    updateTheme: (previous, next) => plugins.themes.replacePackage(previous, next),
     github: new GitHubReleaseClient({ directory, runtimeDirectory: join(__dirname, '..', 'plugin-host') }),
     publish: state => { if (!parent.isDestroyed()) parent.webContents.send('ada:updates-change', state); changed(state); },
     launch: async path => {
@@ -27,6 +28,12 @@ export async function registerUpdates(parent: BrowserWindow, directory: string, 
   const identity = (raw: unknown) => { if (typeof raw !== 'string' || !/^[a-f0-9-]{36}$/.test(raw)) throw new Error('Review the current update first.'); return raw; };
   ipcMain.handle('ada:updates-plugin-prepare', (event, id: unknown) => { guard(event); return updates.preparePlugin(identity(id)); });
   ipcMain.handle('ada:updates-plugin-apply', (event, id: unknown) => { guard(event); return updates.applyPlugin(identity(id)); });
+  ipcMain.handle('ada:updates-plugins-prepare', (event, ids: unknown) => {
+    guard(event);
+    if (!Array.isArray(ids) || !ids.length || ids.length > 512) throw new Error('Choose the current plugin updates.');
+    return updates.preparePlugins(ids.map(identity));
+  });
+  ipcMain.handle('ada:updates-plugins-apply', (event, id: unknown) => { guard(event); return updates.applyPlugins(identity(id)); });
   if (app.isPackaged && !process.env.ADA_CHECK_DESKTOP && !process.env.ADA_EVALUATION) updates.start();
   return updates;
 }

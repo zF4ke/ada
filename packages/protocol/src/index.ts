@@ -50,6 +50,8 @@ export type DesktopBridge = {
   openAdaUpdate(): Promise<void>;
   preparePluginUpdate(id: string): Promise<import('./updates.ts').PluginUpdateReview>;
   applyPluginUpdate(id: string): Promise<import('./updates.ts').UpdateState>;
+  preparePluginUpdates(ids: string[]): Promise<import('./updates.ts').PluginUpdateBatchReview>;
+  applyPluginUpdates(id: string): Promise<import('./updates.ts').UpdateState>;
   onUpdates(listener: (state: import('./updates.ts').UpdateState) => void): () => void;
   plugins(host?: 'server' | 'desktop'): Promise<import('./plugins.ts').PluginLibraryState>;
   pluginCommand(command: import('./plugins.ts').PluginManagementCommand, host?: 'server' | 'desktop', expectedHostId?: string): Promise<unknown>;
