@@ -452,12 +452,12 @@ export class ConversationClient extends EventEmitter {
     if (!response.ok) throw new Error(value.message ?? 'Model settings are unavailable.');
     return value as T;
   }
-  async pluginRequest<T>(path = '', payload?: unknown, expectedHostId?: string): Promise<T> {
+  async pluginRequest<T>(path = '', payload?: unknown, expectedHostId?: string, signal?: AbortSignal): Promise<T> {
     if (!['', '/command', '/catalog', '/archive', '/asset', '/view'].includes(path)) throw new Error('Unknown plugin request.');
     const connection = this.connection, epoch = this.connectionEpoch;
     const response = await this.request(`/v1/plugins${path}`, {
       ...(payload !== undefined ? { method: 'POST', headers: { 'Content-Type': 'application/json', ...(expectedHostId ? { 'X-Ada-Plugin-Host': expectedHostId } : {}) }, body: JSON.stringify(payload) } : {}),
-      signal: AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(path === '/command' ? 600_000 : 60_000)]),
+      signal: AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(path === '/command' ? 600_000 : 60_000), ...signal ? [signal] : []]),
     });
     const value = await response.json() as { message?: string };
     if (connection !== this.connection || epoch !== this.connectionEpoch) throw new Error('The connected server changed. Refresh the plugin library.');

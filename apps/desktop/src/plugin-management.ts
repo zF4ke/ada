@@ -96,11 +96,12 @@ export async function registerPluginManagement(options: DesktopPluginOptions) {
     guard(event); if (typeof expectedHostId !== 'string') throw new Error('Refresh the current plugin host before making changes.');
     return command(value, target(host), expectedHostId);
   });
-  const catalog = async (url: string, host: 'server' | 'desktop', expectedHostId: string) => {
+  const catalog = async (url: string, host: 'server' | 'desktop', expectedHostId: string, signal?: AbortSignal) => {
     if (typeof url !== 'string' || url.length > 4000) throw new Error('Enter a valid catalog URL.');
     const current = await library(host);
     if (current.host.id !== expectedHostId) throw new Error('The plugin host changed. Check for updates again.');
-    return host === 'desktop' ? manager.catalog(url, lifetime.signal) : client.pluginRequest<import('../../../packages/protocol/src/plugins.ts').PluginCatalog>('/catalog', { url }, expectedHostId);
+    const reading = signal ? AbortSignal.any([lifetime.signal, signal]) : lifetime.signal;
+    return host === 'desktop' ? manager.catalog(url, reading) : client.pluginRequest<import('../../../packages/protocol/src/plugins.ts').PluginCatalog>('/catalog', { url }, expectedHostId, reading);
   };
   ipcMain.handle('ada:plugin-catalog', async (event, url: unknown, host?: unknown) => {
     guard(event); if (typeof url !== 'string' || url.length > 4000) throw new Error('Enter a valid catalog URL.');

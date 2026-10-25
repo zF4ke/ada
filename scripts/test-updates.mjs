@@ -66,6 +66,9 @@ try {
   assert.deepEqual(await desktop.evaluate(() => globalThis.updateFixtureRequests.filter(value => ['installer', 'plugin'].includes(value))), []);
   assert.equal(await rail.getByRole('button', { name: 'Recovery', exact: true }).getAttribute('aria-description'), '2 updates available');
   await updates.getByRole('button', { name: 'Download update', exact: true }).click();
+  await updates.getByRole('button', { name: 'Cancel download', exact: true }).waitFor();
+  await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await rail.getByRole('button', { name: 'Recovery', exact: true }).click();
   await updates.getByRole('button', { name: 'Cancel download', exact: true }).click();
   await updates.getByText('Download cancelled.', { exact: true }).waitFor();
   await desktop.evaluate(() => { globalThis.holdUpdateInstaller = false; });
@@ -79,6 +82,10 @@ try {
   const review = page.getByRole('dialog', { name: 'Update Orchid', exact: true }); await review.waitFor();
   await review.getByText('No managed permissions requested.', { exact: true }).waitFor();
   assert.equal(await page.evaluate(async () => (await window.ada.plugins('desktop')).state.active.packages.some(item => item.enabled && item.package.id === 'ada.theme-orchid')), false);
+  await page.keyboard.press('Escape');
+  await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await rail.getByRole('button', { name: 'Recovery', exact: true }).click();
+  await updates.getByRole('button', { name: 'Review downloaded update', exact: true }).click();
   await review.getByRole('button', { name: 'Keep downloaded version', exact: true }).click();
   await review.waitFor({ state: 'hidden' });
   await updates.getByRole('button', { name: 'Check now', exact: true }).click();

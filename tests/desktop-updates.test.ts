@@ -5,7 +5,7 @@ import { mkdtemp, readdir, readFile, rm, mkdir, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { availableAdaUpdate, checkAdaRelease, downloadAdaUpdate, releaseApi } from '../apps/desktop/src/updates/releases.ts';
-import { UpdateService, officialPluginCatalog } from '../apps/desktop/src/updates/service.ts';
+import { UpdateService, officialPluginCatalog, type UpdateDependencies } from '../apps/desktop/src/updates/service.ts';
 import { PluginJobs } from '../apps/server/src/plugins/jobs.ts';
 import type { PluginLibraryState, PluginManifest, PluginManagementCommand, PluginRef } from '../packages/protocol/src/plugins.ts';
 
@@ -41,7 +41,7 @@ test('corrupt, truncated and oversized installers leave no executable behind', a
   }
 });
 
-async function updater(t: test.TestContext) {
+async function updater(t: test.TestContext, overrides: Partial<UpdateDependencies> = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada update coordinator ')); t.after(() => rm(directory, { recursive: true, force: true }));
   const before: PluginRef = { id: 'test.update', version: '1.0.0', digest: 'a'.repeat(64) }, after = { ...before, version: '1.1.0', digest: 'b'.repeat(64) };
   const manifest = (version: string): PluginManifest => ({ format: 1, id: before.id, version, name: 'Example', description: 'Fixture', license: 'MIT', engines: { ada: '>=0.16.0', pluginApi: '^1.0.0' }, hosts: ['desktop'], dependencies: {}, conflicts: [], after: [], grants: version === '1.0.0' ? ['network.read'] : ['network.read', 'network.write'], files: [], contributes: {} });
@@ -59,7 +59,7 @@ async function updater(t: test.TestContext) {
       assert.equal(host, 'desktop'); assert.equal(hostId, library.host.id); commands.push(value);
       if (value.kind === 'install') library.installed.push({ reference: after, manifest: manifest('1.1.0'), receipt: { format: 1, package: after, manifestDigest: after.digest, origin: { kind: 'catalog', catalog: officialPluginCatalog, artifact: 'https://example.test/plugin', digest: sha256 }, acquiredAt: '' }, path: 'fixture-new', integrity: 'unverified' });
       return {};
-    }, publish: () => undefined, launch: async () => { throw new Error('Checks must not launch anything.'); },
+    }, publish: () => undefined, launch: async () => { throw new Error('Checks must not launch anything.'); }, ...overrides,
   });
   t.after(() => service.close()); await service.initialize(); assert.equal(service.state().settings.automatic, true);
   return { service, library, commands, seen, directory };
@@ -69,10 +69,12 @@ test('automatic checks discover metadata; explicit download and access review pr
   const state = await service.check(); assert.equal(state.plugins.length, 1); assert.equal(state.ada?.version, '0.16.4');
   assert.equal(commands.length, 0); assert.deepEqual(seen, [releaseApi]);
   const review = await service.preparePlugin(state.plugins[0]!.id);
+  assert.equal(service.state().activity, undefined); assert.equal(service.state().pluginReview?.id, review.id);
   assert.equal(commands.length, 1); assert.equal(commands[0]!.kind, 'install');
   if (commands[0]!.kind === 'install') { assert.equal(commands[0]!.source.kind, 'catalog'); if (commands[0]!.source.kind === 'catalog') assert.equal(commands[0]!.source.sha256, sha256); }
   assert.deepEqual(review.currentGrants, ['network.read']); assert.deepEqual(review.manifest.grants, ['network.read', 'network.write']);
   await service.applyPlugin(review.id);
+  assert.equal(service.state().activity, undefined); assert.equal(service.state().pluginReview, undefined);
   const selected = commands[1]!; assert.equal(selected.kind, 'select');
   if (selected.kind === 'select') { assert.equal(selected.expectedGeneration, 3); assert.equal(selected.packages[0]!.enabled, true); assert.equal(selected.packages[0]!.grantRevision, 2); assert.equal(selected.packages[0]!.package.version, '1.1.0'); }
 });
@@ -98,6 +100,33 @@ test('damaged optional update preferences do not block startup or start a networ
   await service.initialize();
   assert.equal(service.state().settings.automatic, false); assert.equal(service.state().errors.length, 1); assert.equal(seen.length, 0);
   await service.configure({ automatic: false, experimental: false }); assert.equal(service.state().errors.length, 0);
+});
+
+test('disabling checks aborts a held catalog response and releases the old check', async t => {
+  let entered!: () => void, aborted = false;
+  const waiting = new Promise<void>(done => { entered = done; });
+  const { service } = await updater(t, { catalog: async (_url, _host, _hostId, signal) => {
+    entered(); return new Promise((_done, reject) => { signal.addEventListener('abort', () => { aborted = true; reject(new Error('Catalog cancelled.')); }, { once: true }); });
+  } });
+  const check = service.check(); await waiting;
+  await service.configure({ automatic: false, experimental: false }); await check;
+  assert.equal(aborted, true); assert.equal(service.state().checking, false); assert.equal(service.state().settings.automatic, false);
+});
+
+test('automatic checks start after the startup delay and reread a disabled shared preference', async t => {
+  let checked!: () => void, disabled!: () => void, requests = 0;
+  const firstCheck = new Promise<void>(done => { checked = done; }), observedDisabled = new Promise<void>(done => { disabled = done; });
+  const { service, directory, commands } = await updater(t, {
+    fetch: async () => { requests++; checked(); return Response.json([]); },
+    publish: state => { if (!state.settings.automatic) disabled(); },
+  });
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] }); service.start();
+  t.mock.timers.tick(19999); assert.equal(requests, 0);
+  t.mock.timers.tick(1); await firstCheck; await service.check(); assert.equal(requests, 1); assert.equal(commands.length, 0);
+  await mkdir(join(directory, 'desktop'), { recursive: true });
+  await writeFile(join(directory, 'desktop/updates.json'), JSON.stringify({ automatic: false, experimental: false }));
+  t.mock.timers.tick(6 * 60 * 60 * 1000); await observedDisabled;
+  assert.equal(requests, 1); assert.equal(service.state().settings.automatic, false); assert.equal(commands.length, 0);
 });
 
 test('durable plugin admission retains the reviewed catalog hash and rejects malformed hashes', async t => {

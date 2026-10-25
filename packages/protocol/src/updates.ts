@@ -8,4 +8,6 @@ export type UpdateState = {
   revision: number; currentVersion: string; settings: UpdateSettings; checking: boolean; checkedAt?: string;
   ada?: AdaUpdate; plugins: PluginUpdate[]; errors: string[];
   download?: { version: string; bytes: number; total: number; ready: boolean; error?: string };
+  activity?: { kind: 'ada-download' | 'ada-open' | 'plugin-download' | 'plugin-apply'; id?: string };
+  pluginReview?: PluginUpdateReview;
 };

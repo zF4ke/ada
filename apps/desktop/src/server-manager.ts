@@ -33,12 +33,12 @@ export async function openServerManager(directory: string, headless = false) {
   const guard = (event: Electron.IpcMainInvokeEvent) => { if (event.sender !== view.webContents || event.senderFrame !== view.webContents.mainFrame || event.senderFrame.url !== url) throw new Error('Invalid management sender.'); };
   const pluginHostDirectory = join(__dirname, '..', 'plugin-host');
   const plugins = await registerPluginManagement({ directory, runtimeDirectory: pluginHostDirectory, nodeExecutable: join(pluginHostDirectory, 'node.exe'), localServer: () => true, guard, parent: view, client: {
-    async pluginRequest<T>(path = '', payload?: unknown, expectedHostId?: string): Promise<T> {
+    async pluginRequest<T>(path = '', payload?: unknown, expectedHostId?: string, signal?: AbortSignal): Promise<T> {
       if ((await readInstallation(directory)).serverPaused) throw new Error('Start Ada Server to manage its plugins.');
       const target = await connection();
       const response = await fetch(`http://127.0.0.1:${target.port}/v1/plugins${path}`, {
         headers: { Authorization: `Bearer ${target.token}`, 'Content-Type': 'application/json', ...(expectedHostId ? { 'X-Ada-Plugin-Host': expectedHostId } : {}) },
-        ...(payload === undefined ? {} : { method: 'POST', body: JSON.stringify(payload) }), signal: AbortSignal.timeout(60000),
+        ...(payload === undefined ? {} : { method: 'POST', body: JSON.stringify(payload) }), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000),
       });
       const value = await response.json() as { message?: string };
       if (!response.ok) throw new Error(value.message ?? 'The plugin request could not finish.');

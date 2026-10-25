@@ -22,7 +22,7 @@ export function RecoveryUpdates() {
   }
   const configure = (settings: UpdateSettings) => void run('settings', () => window.ada.configureUpdates(settings));
   if (!state && !error) return null;
-  const pending = Boolean(busy), downloading = state?.download && !state.download.ready && !state.download.error && busy === 'ada-download';
+  const pending = Boolean(busy || state?.activity), downloading = state?.activity?.kind === 'ada-download';
   return <section className="recovery-updates" aria-label="Updates">
     <div className="recovery-heading"><h2><Icon name="refresh" />Updates</h2><TextButton icon="refresh" disabled={pending || state?.checking} onClick={() => void run('check', () => window.ada.checkUpdates())}>{state?.checking ? 'Checking…' : 'Check now'}</TextButton></div>
     {state && <>
@@ -30,7 +30,11 @@ export function RecoveryUpdates() {
       <p className="update-description">Checks run quietly. You choose when to download and apply updates.</p>
       <div className="update-row"><div><h3>Ada on this PC</h3><p>{state.currentVersion}{state.ada ? ` → ${state.ada.version}${state.ada.experimental ? ' experimental' : ''}` : ''}</p></div><div className="update-actions">{state.ada && <><TextButton disabled={pending} onClick={() => setNotes(true)}>Release notes</TextButton>{state.download?.ready && state.download.version === state.ada.version ? <TextButton icon="window" disabled={pending} onClick={() => void run('ada-open', () => window.ada.openAdaUpdate())}>Review in Setup</TextButton> : <TextButton icon="arrow" disabled={pending} onClick={() => void run('ada-download', () => window.ada.downloadAdaUpdate())}>{downloading ? 'Downloading…' : 'Download update'}</TextButton>}</>}</div></div>
       {state.download && <div className="update-download" role="status">{downloading ? <><progress value={state.download.bytes} max={state.download.total} aria-label="Ada update download" /><span>{Math.round(state.download.bytes / state.download.total * 100)}%</span><TextButton onClick={() => void window.ada.cancelAdaUpdate().catch(() => setError('Could not cancel the download.'))}>Cancel download</TextButton></> : state.download.ready ? <span>Installer verified. Review your components and retained changes in Setup.</span> : state.download.error ? <InlineNotice tone="warning">{state.download.error}</InlineNotice> : null}</div>}
-      {state.plugins.map(item => <div className="update-row" key={item.id}><div><h3>{item.name}</h3><p>{item.current.version} → {item.version} / {item.host === 'desktop' ? 'This PC' : item.local ? 'Local server' : 'Connected server'}</p></div><TextButton disabled={pending} icon="puzzle" onClick={() => void run(item.id, async () => setReview(await window.ada.preparePluginUpdate(item.id)))}>{busy === item.id ? <><Spinner />Downloading…</> : 'Download and review'}</TextButton></div>)}
+      {state.plugins.map(item => {
+        const downloaded = state.pluginReview?.update.hostId === item.hostId && state.pluginReview.update.current.id === item.current.id && state.pluginReview.reference.version === item.version ? state.pluginReview : undefined;
+        return <div className="update-row" key={item.id}><div><h3>{item.name}</h3><p>{item.current.version} → {item.version} / {item.host === 'desktop' ? 'This PC' : item.local ? 'Local server' : 'Connected server'}</p></div><TextButton disabled={pending} icon="puzzle" onClick={() => downloaded ? setReview(downloaded) : void run(item.id, async () => setReview(await window.ada.preparePluginUpdate(item.id)))}>{state.activity?.kind === 'plugin-download' && state.activity.id === item.id ? <><Spinner />Downloading…</> : downloaded ? 'Review downloaded update' : 'Download and review'}</TextButton></div>;
+      })}
+      {state.activity?.kind === 'plugin-apply' && <p className="update-description" role="status"><Spinner />Updating plugin…</p>}
       {!state.checking && !state.ada && !state.plugins.length && state.checkedAt && !state.errors.length && <p className="update-description">No newer versions found.</p>}
       {state.errors.map(message => <InlineNotice key={message} tone="warning">{message}</InlineNotice>)}
       {!state.checkedAt && !state.checking && <p className="update-description">Choose Check now to look for available versions.</p>}

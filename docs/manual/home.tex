@@ -104,6 +104,19 @@ Restoration previews the change and preserves newer independent input, Stop inte
 
 A checkpoint is a local recovery point. It cannot undo another application's external action.
 
+\manualpage{Check for Ada and plugin updates}{Open Recovery. You choose when to download and apply.}
+Open \textbf{Recovery > Updates}, or \textbf{Ada Server > Recovery} on a server-only installation. Availability appears only as a count on Recovery. A check never downloads code, starts a build or restarts Ada.
+\sub{Update Ada on this PC}
+Choose \textbf{Download update}. You can cancel the transfer. After the installer passes its size and SHA-256 checks, choose \textbf{Review in Setup}. Select the components to update and review any retained plugin or source changes before installation.
+
+This updates components on this PC. It does not replace a connected remote server's application.
+\sub{Review a plugin update}
+Choose \textbf{Download and review}. Read the requested access and connected sites, then choose \textbf{Update plugin}. A disabled plugin stays disabled. Follow progress and any prepared build review in \textbf{Settings > Plugins}. The working version stays active during preparation.
+\sub{Control automatic checks}
+\textbf{Check automatically} checks metadata after startup and every six hours. Turn it off to check only with \textbf{Check now}. Stable releases are the default; choose \textbf{Include experimental releases} to see experimental builds too.
+
+Automatic plugin discovery covers catalog and bundled packages. Git, folder and archive installations keep their manual \textbf{Update} action in Plugins. Failed checks stay in Recovery for retry.
+
 \manualpage{Update a customized Ada}{Choose what to do with adopted source changes before replacing the release.}
 \sub{Choose in Setup}
 \begin{choices}
