@@ -1,1 +1,3 @@
 *.pdf binary
+# Immutable packages must keep their inventoried bytes on every checkout.
+resources/bundled-plugins/** -text whitespace=cr-at-eol,-blank-at-eof
