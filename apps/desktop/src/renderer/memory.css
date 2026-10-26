@@ -3,6 +3,7 @@
 .memory-browser h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: var(--text-heading-size); font-weight: 600; }
 .memory-browser h2 > .ui-icon { color: var(--text-accent); }
 .memory-browser > .view-tabs { margin-bottom: 20px; }
+.memory-view-description { margin: 0 0 16px; color: var(--text-muted); font-size: var(--text-status-size); line-height: var(--line-body); }
 .memory-record-page > .back-link { margin-bottom: 16px; }
 .memory-record-page > h3 { margin: 0 0 16px; font-size: var(--text-heading-size); line-height: 1.5; overflow-wrap: anywhere; }
 .memory-filters { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 16px; align-items: end; margin-bottom: 16px; }

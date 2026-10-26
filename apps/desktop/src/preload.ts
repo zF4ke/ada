@@ -144,6 +144,8 @@ const bridge: DesktopBridge = {
   setOpenExpanded: value => ipcRenderer.invoke('ada:open-expanded', value),
   windowExpanded: () => ipcRenderer.invoke('ada:window-expanded'),
   onWindowExpanded: listener => { const receive = (_event: Electron.IpcRendererEvent, expanded: boolean) => listener(expanded); ipcRenderer.on('ada:window-expanded', receive); return () => ipcRenderer.removeListener('ada:window-expanded', receive); },
+  displaySettings: () => ipcRenderer.invoke('ada:display-settings'),
+  setDisplaySettings: value => ipcRenderer.invoke('ada:display-settings-save', value),
   setAutoHide: value => ipcRenderer.invoke('ada:auto-hide', value),
   openExternalLink: url => ipcRenderer.invoke('ada:open-external-link', url),
   alertSettings: () => ipcRenderer.invoke('ada:alert-settings'),

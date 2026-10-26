@@ -9,6 +9,7 @@ import { selectModelRoute } from './model-selection.ts';
 import './models.css';
 import { SettingsCategories, type SettingsCategory } from './settings-categories.tsx';
 import { SoundSettings } from './sound-settings.tsx';
+import { DisplaySettings } from './display-settings.tsx';
 import { WindowSettings } from './window-settings.tsx';
 import { NavigationShortcutSettings } from './navigation-shortcuts.tsx';
 import { DataSecuritySettings } from './data-security-settings.tsx';
@@ -176,6 +177,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       <NavigationShortcutSettings />
       <PersonalSourceSettings model={selected} />
       </div>
+      <div role="tabpanel" id="settings-display" aria-labelledby="settings-tab-display" hidden={category !== 'display'}><DisplaySettings /></div>
       <div role="tabpanel" id="settings-sound" aria-labelledby="settings-tab-sound" hidden={category !== 'sound'}><SoundSettings /></div>
       </div></div>
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}

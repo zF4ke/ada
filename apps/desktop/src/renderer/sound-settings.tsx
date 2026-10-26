@@ -3,6 +3,7 @@ import { defaultAlerts, type AlertPreferences, type AlertSound } from '../../../
 import { SelectField } from './design-system/select.tsx';
 import { Icon, InlineNotice } from './design-system/components.tsx';
 import { playAlertSound } from './alert-sound.ts';
+import { BarSlider } from './design-system/bar-slider.tsx';
 export { playAlertSound } from './alert-sound.ts';
 export function useAlertSounds() { useEffect(() => window.ada.onAlertSound(({ sound, volume }) => { void playAlertSound(sound, volume).catch(error => console.error('Alert sound could not play.', error)); }), []); }
 export function SoundSettings() {
@@ -17,7 +18,7 @@ export function SoundSettings() {
   return <section className="sound-settings" aria-label="Sound and notifications">
     <h3 className="settings-section-title"><Icon name="volume" />Sound</h3>
     <label><input type="checkbox" role="switch" className="ui-switch" checked={preferences.muted} disabled={disabled} onChange={event => setPreferences({ ...preferences, muted: event.target.checked })} />Mute alert sounds</label>
-    <label>Volume<input aria-label="Alert volume" type="range" min="0" max="100" value={preferences.volume} disabled={disabled} onChange={event => setPreferences({ ...preferences, volume: Number(event.target.value) })} /><output>{preferences.volume}%</output></label>
+    <div className="sound-volume"><span>Volume</span><BarSlider label="Alert volume" value={preferences.volume} disabled={disabled} change={volume => setPreferences({ ...preferences, volume })} /><output aria-hidden="true">{preferences.volume}%</output></div>
     {(['tasks', 'messages'] as const).map(kind => { const field = kind === 'tasks' ? 'taskSound' : 'messageSound'; const label = kind === 'tasks' ? 'Task completion' : 'Ada messages'; return <div className="sound-setting" key={kind}>
       <label><input type="checkbox" role="switch" className="ui-switch" checked={preferences[kind]} disabled={disabled} onChange={event => setPreferences({ ...preferences, [kind]: event.target.checked })} />{label} notifications</label>
       <div className="sound-options"><SelectField hideLabel label={`${label} sound`} value={preferences[field]} options={options} disabled={disabled} onChange={sound => setPreferences({ ...preferences, [field]: sound as AlertSound })} />

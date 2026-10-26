@@ -1,0 +1,11 @@
+.bar-slider { position: relative; flex: 1; min-width: 100px; height: 32px; border-radius: var(--radius-control); }
+.bar-slider-bars { position: absolute; inset: 6px 2px; display: flex; align-items: center; gap: 3px; pointer-events: none; }
+.bar-slider-bars > span { flex: 1; height: 18px; border-radius: 2px; background: linear-gradient(to top, var(--text-accent) var(--bar-fill), var(--border-menu) var(--bar-fill)); transition: transform 120ms var(--ease-spring), filter 120ms ease; }
+.bar-slider-bars > span[data-current] { transform: scaleY(1.17); }
+.bar-slider:hover .bar-slider-bars > span[data-current] { filter: brightness(1.15); }
+.bar-slider > input.bar-slider-input { position: absolute; inset: 0; width: 100%; min-width: 0; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+.bar-slider:focus-within { outline: 1px solid var(--focus-ring); outline-offset: 3px; }
+.bar-slider[data-disabled] { opacity: .5; }
+.bar-slider[data-disabled] input { cursor: default; }
+@media (prefers-reduced-motion: reduce) { .bar-slider-bars > span { transition: none; } }
+@media (forced-colors: active) { .bar-slider-bars > span { background: linear-gradient(to top, Highlight var(--bar-fill), GrayText var(--bar-fill)); } }

@@ -22,6 +22,7 @@ export function KnowledgeExplorer({ sequence, ready = true, connectionEpoch = 0 
   }, [query, kind, after, sequence, ready, connectionEpoch]);
   function reset() { setAfter(0); setPrevious([]); setSelected(undefined); }
   return <section className="knowledge-explorer" aria-label="Connected memory" aria-busy={!ready || !value && !error}>
+    <p className="memory-view-description">Open a relationship, group or experience to follow its evidence links.</p>
     <div className="memory-filters"><div className="memory-search"><span>Search connections</span><SearchInput aria-label="Search connections" value={query} maxLength={500} placeholder="Find connected knowledge…"
       onValueChange={value => { setQuery(value); reset(); }} /></div>
       <SelectField label="Show" value={kind} options={kinds} onChange={value => { setKind(value); reset(); }} /></div>

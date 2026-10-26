@@ -45,6 +45,8 @@ The composer stays available as you move between views. Its context indicator si
 
 The sidebar follows Ada when you switch back from another app. It stays hidden in the compact screen-sharing companion.
 
+In **Settings > Display**, adjust **Window size** and **Interface scale** with **−** and **+**. Automatic height keeps short content compact; turn off **Fit window to content** for a fixed size. See [Display and window size](display.md).
+
 ## If something fails
 
 Read the specific error and try the relevant recovery action. You can ask Ada to inspect a retained failure. A missing provider, offline server and invalid tool call need different fixes.

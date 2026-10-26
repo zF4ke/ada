@@ -176,6 +176,10 @@ The October 2026 experiment covers every desktop destination and the secondary w
 
 Memory has Library, Imports, Connections and Review destinations. Records and apps open focused reading pages with a named Back action. Preserve the current conversation draft throughout navigation. Use balanced peer navigation at narrow widths, not one stranded tab on a second line.
 
+Library browses every saved record. Connections focuses on relationship, group and experience records and their evidence links. State that difference briefly in each view. Review cadence forms use explicit 16px gaps between fields, explanatory text and their action; narrow dialogs scroll the fields while retaining the header and Save control.
+
+Display settings separate native window size from interface scale. The size stepper scales both dimensions together, with automatic height enabled by default and a fixed-size option. Interface scale applies to text, controls and the navigation rail and is saved locally. Keep Reset reachable at large scales and allow settings content to scroll in short viewports. The segmented volume control is an owner-feedback trial; do not generalize it into the personal UI skill before acceptance.
+
 Plugins use a Runs in filter with All plugins, Ada server and Desktop app. Rows keep their exact host binding. Configuration belongs in each plugin, beside Overview and Access. Reserve an operation status slot so async work does not push the collection. Put byte counts and per-operation controls in the named operation reader.
 
 A palette is validated color data. Use theme changes appearance without enabling executable features, altering grants or preparing code. Current reflects the acknowledged palette. Keep colors when unrelated plugin code is disabled; unavailable or removed palette data falls back while retaining the preference. Use the derived interaction accent for navigation, headings and selected controls. Real success, danger and brand artwork retain their meaning.

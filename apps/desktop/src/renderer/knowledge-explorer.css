@@ -1,4 +1,4 @@
-.knowledge-explorer { padding: var(--space-3) 0; }
+.knowledge-explorer { padding: 0; }
 .knowledge-explorer-results, .ability-evidence ul { list-style: none; margin: 0; padding: 0; }
 .knowledge-explorer-detail { padding: var(--space-3) var(--space-2); }
 .knowledge-explorer-selected { padding-top: var(--space-3); }

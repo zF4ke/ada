@@ -1,4 +1,6 @@
 import { parseNavigationShortcuts } from '../../../packages/protocol/src/navigation.ts';
+import { defaultDisplay, parseDisplayPreferences } from '../../../packages/protocol/src/display.ts';
+import { displayWindowSize } from './display-geometry.ts';
 import { DesktopAlerts } from './desktop-alerts.ts';
 import { registerExternalProjects } from './external-projects.ts';
 import { registerThreadHistory } from './thread-history.ts';
@@ -88,9 +90,10 @@ async function main() {
   client = new ConversationClient(local, signal => installation.components.server ? ensureServer(dataDirectory, nodePath!, join(runtimeDirectory, 'main.cjs'), signal) : remote.connect(signal));
   const conversation = client;
   const initialArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const initialDisplay = local.read().display ?? defaultDisplay, initialSize = displayWindowSize(initialDisplay, initialArea);
   window = new BrowserWindow({
-    width: 680, height: 76, minWidth: 460, minHeight: 76, show: false,
-    x: Math.round(initialArea.x + (initialArea.width - 680) / 2), y: Math.round(initialArea.y + initialArea.height * .22),
+    width: initialSize.width, height: initialDisplay.fitToContent ? 76 : initialSize.height, minWidth: Math.min(460, initialSize.width), minHeight: 76, show: false,
+    x: Math.round(initialArea.x + (initialArea.width - initialSize.width) / 2), y: Math.round(initialArea.y + Math.min(initialArea.height * .22, initialArea.height - initialSize.height)),
     title: 'Ada', frame: false, backgroundColor: '#08090a',
     icon: join(__dirname, 'assets', 'ada.ico'),
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
@@ -98,7 +101,10 @@ async function main() {
   const view = window;
   let companion: ReturnType<typeof attachShareCompanion> | undefined;
   view.setAlwaysOnTop(Boolean(local.read().keepOpen));
-  const presentation = attachPresentation(view);
+  view.webContents.setZoomMode('isolated');
+  view.webContents.setZoomFactor(initialDisplay.interfaceScale / 100);
+  view.webContents.on('did-finish-load', () => view.webContents.setZoomFactor((local.read().display ?? defaultDisplay).interfaceScale / 100));
+  const presentation = attachPresentation(view, () => local.read().display ?? defaultDisplay);
   prepareOpen = () => { if (!companion?.active()) presentation.reading(Boolean(local.read().openExpanded), true); };
   ipcMain.handle('ada:window-expanded', event => { guard(event); return presentation.expanded(); });
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -236,7 +242,7 @@ async function main() {
   tray.setToolTip('Ada');
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Ada', click: show }, { type: 'separator' }, { label: 'Quit desktop', click: () => app.quit() }]));
   tray.on('click', show);
-  const navigation = await createNavigationWindow(view, hide, () => readyToQuit);
+  const navigation = await createNavigationWindow(view, hide, () => readyToQuit, initialDisplay.interfaceScale / 100);
   updates = await registerUpdates(view, dataDirectory, desktopPlugins, guard, state => navigation.setUpdates(Number(Boolean(state.ada)) + groupPluginUpdates(state.plugins).length));
   let updateEpoch = conversation.state().connectionEpoch;
   conversation.on('state', state => { if (state.connectionEpoch !== updateEpoch) { updateEpoch = state.connectionEpoch; updates?.connectionChanged(); } });
@@ -329,6 +335,17 @@ async function main() {
     if (typeof value !== 'boolean') throw new Error('Invalid opening size.');
     await local.change(state => ({ ...state, openExpanded: value }));
     view.webContents.send('ada:state-change', conversation.state());
+  });
+  ipcMain.handle('ada:display-settings', event => { guard(event); return local.read().display ?? defaultDisplay; });
+  ipcMain.handle('ada:display-settings-save', async (event, value: unknown) => {
+    guard(event);
+    const preferences = parseDisplayPreferences(value), previous = local.read().display ?? defaultDisplay;
+    await local.change(state => ({ ...state, display: preferences }));
+    view.webContents.setZoomFactor(preferences.interfaceScale / 100);
+    navigation.setScale(preferences.interfaceScale / 100);
+    if (previous.windowSize !== preferences.windowSize || previous.fitToContent !== preferences.fitToContent) presentation.configureDisplay();
+    view.webContents.send('ada:state-change', conversation.state());
+    return preferences;
   });
   ipcMain.handle('ada:auto-hide', async (event, value: boolean) => {
     guard(event);

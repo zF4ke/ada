@@ -33,7 +33,7 @@ export type ConversationPageRequest = { limit: number; before?: number; excluded
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
 export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number; host?: string; startupAttemptId?: string };
 export type PendingInput = { command: InputCommand; error?: string };
-export type LocalState = { version: 1; draft: string; draftAttachments?: Attachment[]; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; dismissedTasks?: string[]; dismissedTaskAnswers?: string[]; reminderNotices?: Record<string, string[]>; reminderDeliveryCursors?: Record<string, number>; insightClientId?: string; shortcut?: string; navigationShortcuts?: import('./navigation.ts').NavigationShortcuts; keepOpen?: boolean; autoHide?: boolean; openExpanded?: boolean; alertPreferences?: import('./desktop-alerts.ts').AlertPreferences; alertLedger?: Record<string, import('./desktop-alerts.ts').AlertLedger>; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
+export type LocalState = { version: 1; draft: string; draftAttachments?: Attachment[]; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; dismissedTasks?: string[]; dismissedTaskAnswers?: string[]; reminderNotices?: Record<string, string[]>; reminderDeliveryCursors?: Record<string, number>; insightClientId?: string; shortcut?: string; navigationShortcuts?: import('./navigation.ts').NavigationShortcuts; keepOpen?: boolean; autoHide?: boolean; openExpanded?: boolean; display?: import('./display.ts').DisplayPreferences; alertPreferences?: import('./desktop-alerts.ts').AlertPreferences; alertLedger?: Record<string, import('./desktop-alerts.ts').AlertLedger>; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
 export type DesktopState = {
   connection: 'connecting' | 'connected' | 'disconnected';
   connectionEpoch?: number;
@@ -162,6 +162,8 @@ export type DesktopBridge = {
   setShortcut(accelerator: string): Promise<void>;
   setNavigationShortcuts(shortcuts: import('./navigation.ts').NavigationShortcuts): Promise<void>;
   setKeepOpen(value: boolean): Promise<void>;
+  displaySettings(): Promise<import('./display.ts').DisplayPreferences>;
+  setDisplaySettings(value: import('./display.ts').DisplayPreferences): Promise<import('./display.ts').DisplayPreferences>;
   setAutoHide(value: boolean): Promise<void>;
   setOpenExpanded(value: boolean): Promise<void>;
   windowExpanded(): Promise<boolean>;

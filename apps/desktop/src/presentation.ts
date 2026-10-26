@@ -2,9 +2,11 @@ import { BrowserWindow, screen } from 'electron';
 import { attachMaterial } from './material.ts';
 import { taskReaderWindow } from './task-reader-window.ts';
 import { windowSizing } from './window-sizing.ts';
+import { defaultDisplay, type DisplayPreferences } from '../../../packages/protocol/src/display.ts';
+import { displayWindowSize } from './display-geometry.ts';
 
 /** Native backdrop and one retargetable height spring. The composer stays anchored. */
-export function attachPresentation(view: BrowserWindow) {
+export function attachPresentation(view: BrowserWindow, display: () => DisplayPreferences = () => defaultDisplay) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let position = view.getBounds().height;
   let target = position;
@@ -13,6 +15,7 @@ export function attachPresentation(view: BrowserWindow) {
   let directResize = false;
   let manualSize = false;
   let contentRevision: string | undefined;
+  let lastFit: { height: number; reducedMotion: boolean; revision?: string } | undefined;
   let suspended = false, externallySuspended = false;
   const cancel = () => { clearTimeout(timer); timer = undefined; windowSizing(view, false); };
   const frameInterval = () => {
@@ -22,7 +25,7 @@ export function attachPresentation(view: BrowserWindow) {
   };
   const reader = taskReaderWindow(view, frameInterval, value => {
     suspended = value || externallySuspended; cancel(); position = view.getBounds().height; velocity = 0;
-  });
+  }, display);
   const applyHeight = (height: number) => {
     const bounds = view.getBounds();
     const area = screen.getDisplayMatching(bounds).workArea;
@@ -47,12 +50,14 @@ export function attachPresentation(view: BrowserWindow) {
     if (!Number.isFinite(height) || typeof reducedMotion !== 'boolean') throw new Error('Invalid window measurement.');
     if (revision !== undefined && (typeof revision !== 'string' || revision.length > 100)) throw new Error('Invalid content revision.');
     if (suspended) return;
+    lastFit = { height, reducedMotion, revision };
+    if (!display().fitToContent) return;
     // A manual resize lasts until the conversation or the active panel changes.
     // It must not permanently disable growth for new messages.
     if (revision !== contentRevision) { manualSize = false; contentRevision = revision; }
     const frameHeight = view.getBounds().height - view.getContentBounds().height;
     const area = screen.getDisplayMatching(view.getBounds()).workArea;
-    target = Math.max(76, Math.min(Math.ceil(height) + frameHeight, 620, area.height - 32));
+    target = Math.max(76, Math.min(Math.ceil(height * display().interfaceScale / 100) + frameHeight, displayWindowSize(display(), area).height));
     if (directResize || manualSize) return;
     if (reducedMotion || !view.isVisible()) {
       cancel(); position = target; velocity = 0; applyHeight(target); return;
@@ -63,7 +68,18 @@ export function attachPresentation(view: BrowserWindow) {
   view.on('will-move', () => { reader.stop(); cancel(); position = view.getBounds().height; velocity = 0; });
   view.on('will-resize', () => { directResize = true; manualSize = true; cancel(); reader.stop(); velocity = 0; });
   view.on('resized', () => { directResize = false; position = view.getBounds().height; });
-  view.on('hide', () => { cancel(); reader.finish(); if (suspended) return; manualSize = false; position = target; velocity = 0; applyHeight(target); });
+  view.on('hide', () => { cancel(); reader.finish(); if (suspended || !display().fitToContent) return; manualSize = false; position = target; velocity = 0; applyHeight(target); });
   view.on('closed', () => { cancel(); reader.stop(); });
-  return { fit, expanded: reader.expanded, reading: reader.reading, suspend(value: boolean) { externallySuspended = value; suspended = value || reader.expanded(); cancel(); if (!suspended) { position = view.getBounds().height; velocity = 0; manualSize = false; contentRevision = undefined; } } };
+  return { fit, expanded: reader.expanded, reading: reader.reading, configureDisplay() {
+    const expanded = reader.expanded();
+    if (expanded) reader.reading(false, true);
+    cancel();
+    const bounds = view.getBounds(), area = screen.getDisplayMatching(bounds).workArea, preferences = display();
+    const size = displayWindowSize(preferences, area), height = preferences.fitToContent ? Math.min(bounds.height, size.height) : size.height;
+    view.setMinimumSize(Math.min(460, size.width), 76);
+    view.setBounds({ width: size.width, height, x: Math.max(area.x, Math.min(bounds.x + Math.round((bounds.width - size.width) / 2), area.x + area.width - size.width)), y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)) });
+    position = target = height; velocity = 0; manualSize = false; contentRevision = undefined;
+    if (expanded) reader.reading(true, true);
+    else if (preferences.fitToContent && lastFit) fit(lastFit.height, true, lastFit.revision);
+  }, suspend(value: boolean) { externallySuspended = value; suspended = value || reader.expanded(); cancel(); if (!suspended) { position = view.getBounds().height; velocity = 0; manualSize = false; contentRevision = undefined; } } };
 }

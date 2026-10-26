@@ -42,6 +42,7 @@ export function Memory({ sequence, ready = true, connectionEpoch = 0 }: { sequen
     ]} />}
     <div id="memory-library" role="tabpanel" aria-label="Memory library" hidden={view !== 'browse'}>
     {!selected ? <>
+    <p className="memory-view-description">All saved records, including original sources and interpretations.</p>
     <div className="memory-filters"><div className="memory-search"><span>Search text</span><SearchInput aria-label="Search text" value={query} maxLength={500} placeholder="Search memory…" onValueChange={value => { setQuery(value); reset(); }} /></div>
       <SelectField label="Show" icon="grid" value={kind} options={kinds.map(item => ({ ...item, icon: item.value === 'all' ? 'grid' as const : icons[item.value] }))} onChange={value => { setKind(value); reset(); }} /></div>
     {error && <InlineNotice tone="danger">{error}<TextButton onClick={() => setRefresh(value => value + 1)}>Retry</TextButton></InlineNotice>}

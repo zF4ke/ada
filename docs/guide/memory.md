@@ -6,6 +6,8 @@ Ada keeps what you said separately from what it believes it means. That lets a c
 
 Open **Memory** for **Library**, **Imports**, **Connections** and **Review**. Select a library record to read its content, history, processing or connections, then use **Back to memory** to return. Import progress and background review each have their own destination.
 
+**Library** lists all saved records, including original sources and interpretations. **Connections** focuses on relationships, groups and experiences so you can follow their evidence links. These records also appear in Library; Connections is a focused way to explore how they relate.
+
 ## What memory contains
 
 | Item | Purpose |

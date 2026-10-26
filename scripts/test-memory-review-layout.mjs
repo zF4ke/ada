@@ -1,0 +1,140 @@
+import { _electron as electron } from 'playwright';
+import { createServer } from 'node:http';
+import { randomUUID, randomBytes } from 'node:crypto';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import assert from 'node:assert/strict';
+import { productPreviewFixture } from './product-preview-fixture.mjs';
+import { requireDesktopEntry, mainDesktopPage } from './desktop-preflight.mjs';
+import { backgroundDesktop } from './background-desktop.mjs';
+
+await requireDesktopEntry();
+const directory = await mkdtemp(join(tmpdir(), 'Ada memory review layout ')), fixture = productPreviewFixture();
+const instanceId = randomUUID(), token = randomBytes(32).toString('hex');
+const reviews = { enabled: false, sequence: 0, policy: { minimumIntervalSeconds: 120, idleSeconds: 30, revisitIntervalSeconds: 86400, maxTriggers: 8, maxModelCalls: 16 }, jobs: [], nextCursor: null };
+let rejectSave = true, saved;
+const source = { recordId: randomUUID(), revisionId: randomUUID(), kind: 'source', status: 'current', needsReview: false, label: 'Original workshop note' };
+const relationship = { ...source, recordId: randomUUID(), revisionId: randomUUID(), kind: 'relationship', label: 'Workshop planning evidence' };
+const server = createServer((req, res) => { void (async () => {
+  if (req.headers.authorization !== `Bearer ${token}`) { res.writeHead(401).end(); return; }
+  const url = new URL(req.url, 'http://localhost');
+  const answer = value => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); };
+  if (url.pathname === '/v1/health') answer({ version: 1, instanceId });
+  else if (url.pathname === '/v1/knowledge') answer({ records: [source, relationship], nextCursor: null });
+  else if (url.pathname === '/v1/knowledge/search-connected') answer({ records: [relationship], nextCursor: null });
+  else if (url.pathname === '/v1/knowledge/reviews') {
+    if (req.method === 'POST') {
+      let body = ''; for await (const chunk of req) body += chunk;
+      if (rejectSave) { rejectSave = false; res.writeHead(503); answer({ message: 'Fixture save failure.' }); return; }
+      saved = JSON.parse(body).policy; reviews.policy = saved;
+    }
+    answer(reviews);
+  } else fixture.handle(req, res, url);
+})().catch(error => { if (!res.headersSent) res.writeHead(500); res.end(JSON.stringify({ message: error.message })); }); });
+await new Promise(done => server.listen(0, '127.0.0.1', done));
+await writeFile(join(directory, 'connection.json'), JSON.stringify({ version: 1, instanceId, token, port: server.address().port, pid: process.pid }));
+await mkdir(join(directory, 'desktop'), { recursive: true });
+await writeFile(join(directory, 'desktop/input.json'), JSON.stringify({ version: 1, draft: '', outbox: [], keepOpen: true, autoHide: false, shortcut: 'Control+Alt+Shift+F9', alertPreferences: { muted: true, volume: 0, tasks: false, messages: false, taskSound: 'none', messageSound: 'none' } }));
+const env = { ...process.env, ADA_DATA_DIR: directory, ADA_NODE_PATH: process.execPath }; delete env.ELECTRON_RUN_AS_NODE;
+let desktop;
+const launch = () => electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve('dist/desktop/main.cjs'), '--background', '--mute-audio'], env });
+try {
+  desktop = await launch();
+  let page = await mainDesktopPage(desktop); await backgroundDesktop(desktop);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
+  let rail = desktop.windows().find(view => view.url().endsWith('?navigation')); assert.ok(rail);
+  await rail.getByRole('button', { name: 'Memory', exact: true }).click();
+  const library = page.getByRole('tabpanel', { name: 'Memory library', exact: true });
+  await library.getByText('All saved records, including original sources and interpretations.', { exact: true }).waitFor();
+  await library.getByRole('button', { name: /Original workshop note/ }).waitFor();
+  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
+  const connected = page.getByRole('tabpanel', { name: 'Memory connections', exact: true });
+  await connected.getByText('Open a relationship, group or experience to follow its evidence links.', { exact: true }).waitFor();
+  await connected.getByRole('button', { name: /Workshop planning evidence/ }).waitFor();
+  assert.equal(await connected.getByRole('button', { name: /Original workshop note/ }).count(), 0);
+  await page.getByRole('tab', { name: 'Review', exact: true }).click();
+  await page.getByRole('button', { name: 'Review cadence and limits', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Review cadence and limits', exact: true });
+  await mkdir('artifacts/memory-review-layout', { recursive: true });
+  const geometry = [];
+  for (const width of [380, 460, 760]) {
+    await desktop.evaluate(({ BrowserWindow }, width) => { const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html'); view.setMinimumSize(320, 320); view.emit('will-resize'); view.setSize(width, width === 380 ? 540 : 740); view.emit('resized'); }, width);
+    await page.waitForTimeout(300);
+    await dialog.locator('.memory-review-policy-body').evaluate(element => { element.scrollTop = element.scrollHeight; });
+    await dialog.getByRole('button', { name: 'Save review settings', exact: true }).scrollIntoViewIfNeeded();
+    const measured = await dialog.evaluate(element => {
+      const fields = element.querySelector('.memory-review-policy-fields').getBoundingClientRect(), note = element.querySelector('.revision-note').getBoundingClientRect(), button = element.querySelector('button[type=submit]').getBoundingClientRect();
+      const header = element.querySelector('header').getBoundingClientRect(), bounds = element.getBoundingClientRect();
+      return { width: innerWidth, fieldToNote: note.top - fields.bottom, noteToSave: button.top - note.bottom, overflow: element.scrollWidth > element.clientWidth, weight: getComputedStyle(element.querySelector('input')).fontWeight, headerVisible: header.top >= bounds.top && header.bottom <= innerHeight, saveVisible: button.top >= bounds.top && button.bottom <= innerHeight };
+    });
+    await dialog.screenshot({ path: `artifacts/memory-review-layout/dialog-${width}.png` });
+    assert.ok(measured.fieldToNote >= 15.5 && measured.noteToSave >= 15.5, JSON.stringify(measured)); assert.equal(measured.overflow, false);
+    assert.ok(measured.headerVisible && measured.saveVisible);
+    geometry.push(measured); await dialog.screenshot({ path: `artifacts/memory-review-layout/dialog-${width}.png` });
+  }
+  await dialog.getByLabel('Between batches (seconds)', { exact: true }).fill('240');
+  await dialog.getByRole('button', { name: 'Save review settings', exact: true }).click();
+  await dialog.getByText('Could not save review settings. Your changes are still here.', { exact: true }).waitFor();
+  assert.equal(await dialog.getByLabel('Between batches (seconds)', { exact: true }).inputValue(), '240');
+  await dialog.getByRole('button', { name: 'Save review settings', exact: true }).click();
+  await page.waitForFunction(async () => (await window.ada.memoryReviews()).policy.minimumIntervalSeconds === 240);
+  assert.equal(saved.minimumIntervalSeconds, 240); assert.equal(saved.maxModelCalls, 16);
+  await page.keyboard.press('Escape');
+  await page.evaluate(async () => { const value = await window.ada.alertSettings(); await window.ada.setAlertSettings({ ...value, muted: true, volume: 60 }); });
+  await rail.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Display', exact: true }).click();
+  const display = page.getByRole('region', { name: 'Display settings', exact: true });
+  await display.getByRole('button', { name: 'Increase window size', exact: true }).click();
+  await display.getByRole('switch', { name: 'Fit window to content', exact: true }).uncheck();
+  const bounds = () => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').getBounds());
+  const capture = async path => { const bytes = await desktop.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').webContents.capturePage()).toPNG().toString('base64')); await writeFile(path, Buffer.from(bytes, 'base64')); };
+  await page.waitForFunction(async () => !(await window.ada.displaySettings()).fitToContent);
+  assert.deepEqual((( { width, height }) => ({ width, height }))(await bounds()), { width: 748, height: 682 });
+  await capture('artifacts/memory-review-layout/display-100.png');
+  for (let index = 0; index < 5; index++) await display.getByRole('button', { name: 'Increase interface scale', exact: true }).click();
+  await page.waitForFunction(async () => (await window.ada.displaySettings()).interfaceScale === 125);
+  const zoom = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(view => view.webContents.getURL().startsWith('ada://app/index.html')).map(view => ({ rail: view.webContents.getURL().includes('?navigation'), factor: view.webContents.getZoomFactor(), bounds: view.getBounds() })));
+  assert.ok(zoom.every(value => value.factor === 1.25)); assert.equal(zoom.find(value => value.rail).bounds.width, 70);
+  assert.equal((await bounds()).width, 748); assert.equal((await bounds()).height, 682);
+  await capture('artifacts/memory-review-layout/display-125.png');
+  await page.evaluate(() => window.ada.setDisplaySettings({ windowSize: 70, interfaceScale: 200, fitToContent: false }));
+  await display.getByRole('group', { name: 'Interface scale', exact: true }).getByText('200%', { exact: true }).waitFor();
+  assert.equal(await display.evaluate(element => element.scrollWidth > element.clientWidth), false);
+  await display.getByRole('group', { name: 'Interface scale', exact: true }).getByRole('button', { name: 'Reset', exact: true }).click();
+  await page.evaluate(() => window.ada.setDisplaySettings({ windowSize: 100, interfaceScale: 100, fitToContent: false }));
+  await page.getByRole('tab', { name: 'Sound', exact: true }).click();
+  const volume = page.getByRole('slider', { name: 'Alert volume', exact: true });
+  assert.equal(await volume.inputValue(), '60');
+  await capture('artifacts/memory-review-layout/sound-bars.png');
+  await volume.focus(); await page.keyboard.press('Home'); assert.equal(await volume.inputValue(), '0');
+  await page.keyboard.press('End'); assert.equal(await volume.inputValue(), '100');
+  await page.keyboard.press('ArrowLeft'); assert.equal(await volume.inputValue(), '99');
+  const box = await volume.boundingBox(); await volume.click({ position: { x: box.width * .6, y: box.height / 2 } });
+  assert.ok(Math.abs(Number(await volume.inputValue()) - 60) <= 2);
+  await page.evaluate(() => window.ada.setDisplaySettings({ windowSize: 70, interfaceScale: 200, fitToContent: false }));
+  await volume.scrollIntoViewIfNeeded();
+  assert.equal(await page.locator('.sound-volume').evaluate(element => element.scrollWidth > element.clientWidth), false);
+  await capture('artifacts/memory-review-layout/sound-bars-200.png');
+  await page.evaluate(() => window.ada.setDisplaySettings({ windowSize: 110, interfaceScale: 125, fitToContent: false }));
+  const composer = page.locator('.composer textarea'); await composer.fill('Keep this draft and selection.');
+  await composer.evaluate(element => element.setSelectionRange(5, 9));
+  await page.keyboard.press('Control+Shift+e');
+  await page.getByRole('button', { name: 'Compact window', exact: true }).waitFor();
+  await page.keyboard.press('Control+Shift+e');
+  await page.getByRole('button', { name: 'Expand window', exact: true }).waitFor();
+  await page.waitForFunction(() => { const field = document.querySelector('.composer textarea'); return document.activeElement === field && field.selectionStart === 5 && field.selectionEnd === 9; });
+  assert.equal((await bounds()).width, 748); assert.equal((await bounds()).height, 682);
+  await page.waitForFunction(async () => (await window.ada.state()).local.draft === 'Keep this draft and selection.');
+  await desktop.close(); desktop = await launch(); page = await mainDesktopPage(desktop); await backgroundDesktop(desktop);
+  await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
+  assert.deepEqual(await page.evaluate(() => window.ada.displaySettings()), { windowSize: 110, interfaceScale: 125, fitToContent: false });
+  assert.equal((await bounds()).width, 748); assert.equal((await bounds()).height, 682);
+  assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').webContents.getZoomFactor()), 1.25);
+  assert.equal(await page.evaluate(async () => (await window.ada.state()).local.draft), 'Keep this draft and selection.');
+  console.log(JSON.stringify({ geometry, distinctMemoryViews: true, failedSavePreservesDraft: true, savedPolicy: true, display: { proportionalSize: true, nativeScale: true, railScale: true, scaleResetAt200: true, expandedRestoresCustomSizeAndSelection: true, restartPreservesSettings: true, draftPreserved: true }, slider: { keyboard: true, pointer: true, narrowAt200: true, mutedFixture: true } }));
+} finally {
+  await desktop?.close(); for (const client of fixture.clients) client.end(); server.closeAllConnections(); await new Promise(done => server.close(done));
+  assert.equal(resolve(directory, '..'), resolve(tmpdir())); await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 });
+}

@@ -3,17 +3,21 @@ import { join } from 'node:path';
 import { attachMaterial } from './material.ts';
 import { destinations, shortcutActions, type ShortcutAction, type Destination, type NavigationState, type NavigationShortcuts } from '../../../packages/protocol/src/navigation.ts';
 
-const width = 56, height = 16 + destinations.length * 44 + (destinations.length - 1) * 6, gap = 12;
+const baseWidth = 56, baseHeight = 16 + destinations.length * 44 + (destinations.length - 1) * 6, gap = 12;
 const mainUrl = 'ada://app/index.html', railUrl = 'ada://app/index.html?navigation';
 
 /** A real child window leaves the desktop gap uncovered and clickable. */
-export async function createNavigationWindow(owner: BrowserWindow, hide: () => Promise<void>, canClose: () => boolean) {
+export async function createNavigationWindow(owner: BrowserWindow, hide: () => Promise<void>, canClose: () => boolean, scale = 1) {
+  let width = Math.round(baseWidth * scale), height = Math.round(baseHeight * scale);
   const rail = new BrowserWindow({
     parent: owner, width, height, show: false, frame: false, resizable: false, movable: false,
     minimizable: false, maximizable: false, skipTaskbar: true, title: 'Ada navigation', backgroundColor: '#08090a',
     webPreferences: { preload: join(__dirname, 'navigation-preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   attachMaterial(rail);
+  rail.webContents.setZoomMode('isolated');
+  rail.webContents.setZoomFactor(scale);
+  rail.webContents.on('did-finish-load', () => rail.webContents.setZoomFactor(scale));
   rail.on('page-title-updated', event => event.preventDefault());
   rail.on('close', event => { if (!canClose() && !owner.isDestroyed()) { event.preventDefault(); void hide(); } });
   rail.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -30,7 +34,8 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
       const ownerWidth = constrain ? Math.min(bounds.width, Math.max(owner.getMinimumSize()[0]!, area.width - width - gap)) : bounds.width;
       const x = constrain ? Math.max(area.x + width + gap, Math.min(bounds.x, area.x + area.width - ownerWidth)) : bounds.x;
       if (x !== bounds.x || ownerWidth !== bounds.width) owner.setBounds({ ...bounds, x, width: ownerWidth });
-      const next = { x: x - width - gap, y: constrain ? Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)) : bounds.y, width, height };
+      const railHeight = Math.min(height, area.height);
+      const next = { x: x - width - gap, y: constrain ? Math.max(area.y, Math.min(bounds.y, area.y + area.height - railHeight)) : bounds.y, width, height: railHeight };
       const current = rail.getBounds();
       if (Object.keys(next).some(key => next[key as keyof typeof next] !== current[key as keyof typeof next])) rail.setBounds(next);
     } finally { syncing = false; }
@@ -83,5 +88,8 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
   await rail.loadURL(railUrl);
   loaded = true;
   reveal();
-  return { rail, navigate, setOpenTasks, setUpdates, setShortcuts(shortcuts: NavigationShortcuts) { state = { ...state, shortcuts }; if (!rail.isDestroyed()) rail.webContents.send('ada:navigation-change', state); }, setCompact(value: boolean) { compact = value; if (value) conceal(); else reveal(); }, focused: () => !rail.isDestroyed() && rail.isFocused() };
+  return { rail, navigate, setOpenTasks, setUpdates, setScale(value: number) {
+    scale = value; width = Math.round(baseWidth * scale); height = Math.round(baseHeight * scale);
+    rail.webContents.setZoomFactor(scale); fit();
+  }, setShortcuts(shortcuts: NavigationShortcuts) { state = { ...state, shortcuts }; if (!rail.isDestroyed()) rail.webContents.send('ada:navigation-change', state); }, setCompact(value: boolean) { compact = value; if (value) conceal(); else reveal(); }, focused: () => !rail.isDestroyed() && rail.isFocused() };
 }

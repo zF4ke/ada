@@ -1,9 +1,11 @@
 import { screen, type BrowserWindow, type Rectangle } from 'electron';
 import { windowBoundsMotion } from './window-bounds-motion.ts';
+import { defaultDisplay, type DisplayPreferences } from '../../../packages/protocol/src/display.ts';
+import { displayWindowSize } from './display-geometry.ts';
 
 const geometry = { width: 1040, height: 900, edgeInset: 16 } as const;
 
-export function taskReaderWindow(view: BrowserWindow, frameInterval: () => number, suspend: (value: boolean) => void) {
+export function taskReaderWindow(view: BrowserWindow, frameInterval: () => number, suspend: (value: boolean) => void, display: () => DisplayPreferences = () => defaultDisplay) {
   let original: Rectangle | undefined, expanded = false;
   const animation = windowBoundsMotion(view, frameInterval);
   return { expanded: () => expanded, stop: animation.stop, finish: animation.finish, reading(value: boolean, reducedMotion = false) {
@@ -13,7 +15,7 @@ export function taskReaderWindow(view: BrowserWindow, frameInterval: () => numbe
     if (value) {
       original ??= view.getBounds(); suspend(true);
       const area = screen.getDisplayMatching(original).workArea;
-      const width = Math.min(geometry.width, area.width - geometry.edgeInset * 2), height = Math.min(geometry.height, area.height - geometry.edgeInset * 2);
+      const { width, height } = displayWindowSize(display(), area, true);
       const x = Math.round(original.x + (original.width - width) / 2), y = Math.round(original.y + (original.height - height) / 2);
       animation.move({ width, height,
         x: Math.max(area.x + geometry.edgeInset, Math.min(x, area.x + area.width - width - geometry.edgeInset)),
