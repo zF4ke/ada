@@ -1,5 +1,8 @@
-import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode, Ref } from 'react';
+import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from 'react';
 import './components.css';
+export function TextInput({ className = '', type = 'text', ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  return <input type={type} className={`ui-text-input ${className}`} {...props} />;
+}
 
 export type IconName = 'apps' | 'keyboard' | 'archive' | 'terminal' | 'edit' | 'image' | 'screen' | 'window' | 'close' | 'send' | 'check' | 'circle' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs' | 'connections' | 'group' | 'checkpoint' | 'pin' | 'trash' | 'alert' | 'volume' | 'spark' | 'grid' | 'server' | 'devices' | 'laptop' | 'copy' | 'plus' | 'settings' | 'expand' | 'minimize' | 'arrow' | 'search' | 'puzzle' | 'palette' | 'git-branch';
 export function ViewTitle({ icon, children, id }: { icon: IconName; children: ReactNode; id?: string }) {

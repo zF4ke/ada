@@ -166,14 +166,14 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       </div>
       <div role="tabpanel" id="settings-memory" aria-labelledby="settings-tab-memory" hidden={category !== 'memory'}>
       {state && <EmbeddingSettings visible={open && view === 'settings' && category === 'memory'} configuration={state.configuration} metadata={state.embeddingMetadata} busy={busy}
-        onChange={embedding => void action(async () => setState(await window.ada.configureModels({ ...state.configuration, embedding })))} />}
+        onChange={embedding => action(async () => setState(await window.ada.configureModels({ ...state.configuration, embedding })))} />}
       <DataSecuritySettings />
       <RecentThreadSettings />
       </div>
       <div role="tabpanel" id="settings-general" aria-labelledby="settings-tab-general" hidden={category !== 'general'}>
       <h3>General</h3>
       <WindowSettings autoHide={autoHide} openExpanded={openExpanded} />
-      <ModelShortcut shortcut={shortcut} busy={busy} />
+      <ModelShortcut shortcut={shortcut} />
       <NavigationShortcutSettings />
       <PersonalSourceSettings model={selected} />
       </div>

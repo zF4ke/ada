@@ -77,6 +77,7 @@ export class ModelService extends EventEmitter {
       configured: isLocalModel(this.configuration.selected) ? connections.local : isCodexModel(this.configuration.selected) ? this.codex.configured(this.configuration.selected) : this.configuration.selected === zenChoice.id || this.configuration.selected === cliChoice.id ? connections.zen : connections.openrouter, connections, codex: this.codex.state(), zenPolicy: this.zen.catalog.policy(), liveVerified: [...this.verified] };
   }
   async refresh() { await Promise.allSettled([this.catalog.refresh(this.configuration.routes.map(route => route.model)), this.zen.catalog.refresh(), this.codex.refresh(), this.refreshLocal()]); return this.state(); }
+  refreshEmbeddingMetadata() { return this.catalog.refreshEmbedding(); }
   async discoverLocal(raw: unknown) {
     const { baseUrl } = object(raw);
     if (typeof baseUrl !== 'string') throw new ModelError('invalid_configuration', 'Enter the local model server URL.');

@@ -1,4 +1,6 @@
 import { ModelError } from '../models/json.ts';
+import type { RecallReceipt } from '../../../../packages/protocol/src/retrieval.ts';
+import { recallForModel } from './recall-presentation.ts';
 
 const previewPolicy = {
   // Narrow prose before discarding identities. Empty prose still leaves exact lookups.
@@ -7,8 +9,8 @@ const previewPolicy = {
   entryCountLimits: [8, 4, 2, 1],
 } as const;
 
-const prose = new Set(['text', 'content', 'summary', 'goal', 'label', 'description', 'reason', 'qualification', 'waitReason', 'error', 'message', 'quote']);
-const optionalArrays = new Set(['items', 'candidates', 'guidance', 'observations', 'progress', 'claims', 'records', 'interpretations', 'passages']);
+const prose = new Set(['text', 'content', 'summary', 'goal', 'label', 'description', 'reason', 'qualification', 'waitReason', 'error', 'message', 'quote', 'query']);
+const optionalArrays = new Set(['items', 'candidates', 'guidance', 'observations', 'progress', 'claims', 'records', 'interpretations', 'passages', 'gaps', 'facets', 'references', 'unreadDependencies']);
 const lookup: Record<string, string> = {
   conversation_history: 'Use conversation_history with the query, direction and nextCursor to read omitted entries. Text previews retain commandId and sequence. Search knowledge for the original source text and inspect its exact revision for longer evidence.',
   search_knowledge: 'Use inspect_knowledge with exact recordId, revisionId and passage offsets to read original evidence. Search again with directIds for omitted candidates.',
@@ -29,6 +31,9 @@ function project(value: unknown, textLimit: number, entryLimit: number): unknown
   if (!value || typeof value !== 'object') return value;
   if (Array.isArray(value)) return value.map(item => project(item, textLimit, entryLimit));
   let original = value as Record<string, unknown>;
+  if (original.scope && Array.isArray(original.facets) && Array.isArray(original.evidence) && Array.isArray(original.gaps) && original.budget && original.spent && original.stopReason && original.checkedAt) {
+    return project(recallForModel(original as RecallReceipt), textLimit, entryLimit);
+  }
   const content = original.content as Record<string, unknown> | undefined;
   if (original.kind === 'source' && typeof original.recordId === 'string' && typeof original.revisionId === 'string' && typeof content?.text === 'string' && content.text.length > textLimit) {
     original = { ...original, content: { ...content, text: '' }, sourceTextOmitted: true,
@@ -37,6 +42,7 @@ function project(value: unknown, textLimit: number, entryLimit: number): unknown
         text: content.text, totalLength: content.text.length, complete: true, offsetUnit: 'utf16' }] };
   }
   const result: Record<string, unknown> = {};
+  const omissions: Record<string, number> = {};
   const passage = typeof original.recordId === 'string' && typeof original.revisionId === 'string' &&
     typeof original.start === 'number' && typeof original.end === 'number' && typeof original.text === 'string';
   for (const [key, child] of Object.entries(original)) {
@@ -46,10 +52,12 @@ function project(value: unknown, textLimit: number, entryLimit: number): unknown
       result.previewTruncated = true;
     } else if (Array.isArray(child) && optionalArrays.has(key) && child.length > entryLimit) {
       result[key] = child.slice(0, entryLimit).map(item => project(item, textLimit, entryLimit));
-      result[`${key}Omitted`] = child.length - entryLimit;
+      const marker = `${key}Omitted`, previous = original[marker];
+      omissions[marker] = child.length - entryLimit + (typeof previous === 'number' && Number.isSafeInteger(previous) && previous >= 0 ? previous : 0);
       result.previewTruncated = true;
     } else result[key] = project(child, textLimit, entryLimit);
   }
+  Object.assign(result, omissions);
   if (passage && result.textTruncated) {
     const end = Number(original.start) + String(result.text).length;
     result.end = end; result.complete = false; result.originalEnd = original.originalEnd ?? original.end; result.nextOffset = end;

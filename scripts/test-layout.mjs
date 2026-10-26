@@ -271,6 +271,7 @@ const server = createServer((request, response) => {
       { model: 'openai/text-embedding-3-small', kind: 'embedding', total: { usd: .00423, requests: 8, known: 8, unknown: 0, pending: 0 } },
       { model, kind: 'chat', total: { usd: 0, requests: 2, known: 2, unknown: 0, pending: 0 } }] }));
   else if (path === '/v1/models') response.end(JSON.stringify(modelState));
+  else if (path === '/v1/models/embedding/refresh') response.end(JSON.stringify(modelState.embeddingMetadata));
   else if (path === '/v1/models/search') {
     let body = ''; request.on('data', chunk => { body += chunk; });
     request.on('end', () => { if (body) searchConfigured = true; response.end(JSON.stringify({ configured: searchConfigured })); });

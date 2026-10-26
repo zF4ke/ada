@@ -1,5 +1,9 @@
 @import './switch.css';
 @import './tokens.css';
+.ui-text-input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 8px 12px; border: 1px solid var(--border-menu); border-radius: var(--radius-control); background: var(--surface-field); color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-control-size); font-weight: var(--font-weight-body); line-height: 20px; }
+.ui-text-input::placeholder { color: var(--text-placeholder); }
+.ui-text-input:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+.ui-text-input:disabled { color: var(--control-disabled-foreground); }
 
 .ui-icon { width: var(--icon-size); height: var(--icon-size); flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: var(--icon-stroke); stroke-linecap: round; stroke-linejoin: round; }
 .icon-button {

@@ -38,6 +38,8 @@ Settings navigation uses `--text-control-size`, matching the adjacent model tabs
 
 Message composers, owner messages and Markdown reading content use `--font-weight-reading: 400`. Keep regular prose distinct from medium-weight UI text and semibold headings and controls. Explicit Markdown emphasis remains visible.
 
+Plain text and URL fields use the shared `TextInput`, including fields inside dialogs. Keep their font, padding, dark surface, border and focus treatment consistent with neighboring settings fields. Give each independent setting its own save state. Queue dependent shortcut writes against the latest saved map, and keep unrelated rows enabled. Pending switches use `aria-busy` without a brief opacity flash.
+
 Alert tones never overlap. Events received during a tone share that sound; their visual notifications stay distinct. Keep native test fixtures silent and disable desktop notifications in their disposable state.
 
 Optional Ada and plugin updates use a count on Recovery, matching Tasks. Availability causes no toast, sound, dialog or forced navigation. Automatic checks read metadata only. Download, access approval, checked preparation and Setup adoption remain explicit actions inside their own destinations.

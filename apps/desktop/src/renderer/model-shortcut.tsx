@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { InlineNotice } from './design-system/components.tsx';
 
-export function ModelShortcut({ shortcut, busy }: { shortcut?: string; busy: boolean }) {
+export function ModelShortcut({ shortcut }: { shortcut?: string }) {
   const [recording, setRecording] = useState(false);
   const [shortcutError, setShortcutError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -22,7 +22,7 @@ export function ModelShortcut({ shortcut, busy }: { shortcut?: string; busy: boo
     })();
   }
   return (
-      <section className="model-shortcut"><span>Open Ada</span><button className="text-button" type="button" disabled={busy || saving} aria-busy={saving} data-recording-shortcut={recording} aria-label="Record shortcut to open Ada" aria-pressed={recording}
+      <section className="model-shortcut"><span>Open Ada</span><button className="text-button" type="button" disabled={saving} aria-busy={saving} data-recording-shortcut={recording} aria-label="Record shortcut to open Ada" aria-pressed={recording}
         onClick={() => { setRecording(true); setShortcutError(''); }} onKeyDown={recordShortcut}>{recording ? 'Press shortcut…' : (shortcut ?? 'Ctrl+Shift+Space').replaceAll('Control+', 'Ctrl+').replaceAll('Super+', 'Win+')}</button>
         {recording && <p className="shortcut-help">Press Escape to cancel.</p>}
         {shortcutError && <InlineNotice tone="warning">{shortcutError}</InlineNotice>}

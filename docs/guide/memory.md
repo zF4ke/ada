@@ -25,6 +25,8 @@ Ask Ada a question or search **Memory**. Open a record to inspect its source, re
 
 Ada selects relevant context instead of putting every memory into each prompt. Lexical search works independently of optional embeddings. An embedding route can help find related wording, but has its own cost, hardware and indexing state.
 
+In **Settings > Memory**, **Find memories by meaning** uses the OpenRouter connection from **AI providers**. Opening this section loads the current provider price. If that lookup fails, choose **Refresh memory search information** beside the price, then enable search when the provider is available. Refreshing prices does not generate embeddings. Turning this option off keeps your notes and leaves lexical search available.
+
 Use corrections in normal conversation. Explain what changed or which conclusion was wrong. Ada can revise current understanding while retaining the earlier source.
 
 ## How Ada recalls a broader answer
@@ -32,6 +34,8 @@ Use corrections in normal conversation. Explain what changed or which conclusion
 Ada starts with a bounded search for the current question. When an answer has several parts, it can request evidence for those parts together, try alternate names and follow supported relationships. It reads exact retained revisions before using them, including qualifications or corrections needed to interpret a claim. It does not put the entire database into every model call.
 
 Conversation replies and tasks use the same recall service. A later evidence request expands its receipt rather than repeating successful searches from scratch. The service deduplicates revisions and passages, shares successful query work and stops at limits for queries, candidates, hydrated bytes, estimated context tokens and elapsed time. A failed semantic lookup can leave lexical evidence available. An unavailable model server is never started to satisfy retrieval.
+
+Detailed recall receipts stay retained. Model context uses grouped evidence gaps and bounded reference previews, keeping the unresolved counts visible without filling the conversation with the entire audit.
 
 Choose **Memory used** beside an answer to inspect the evidence receipt. It distinguishes retrieved material, material delivered to the model, exact passages inspected and evidence the answer recorded as used. Finding a record does not prove the model read it. The receipt also shows missing evidence, changed revisions, search coverage and limits. A bounded search is not a complete audit of everything you have ever said.
 

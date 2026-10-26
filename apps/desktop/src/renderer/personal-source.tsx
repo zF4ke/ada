@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PersonalSourceMode, PersonalSourceState } from '../../../../packages/protocol/src/personal-source.ts';
 import { Dialog } from './design-system/dialog.tsx';
-import { Icon, InlineNotice, TextButton } from './design-system/components.tsx';
+import { TextInput, Icon, InlineNotice, TextButton } from './design-system/components.tsx';
 import './personal-source.css';
 import { ModelBrandIcon } from './design-system/brand-icon.tsx';
 import { allModelChoices } from '../../../../packages/protocol/src/models.ts';
@@ -35,16 +35,16 @@ export function PersonalSourceSettings({ model }: { model: string }) {
             <label className="personal-source-mode" key={value}><input type="radio" name="personal-source-mode" checked={mode === value} onChange={() => setMode(value)} /><Icon name={icon} /><span><strong>{label}</strong><small>{detail}</small></span></label>)}
         </fieldset>
         {mode !== 'local' && <div className="personal-source-repository">
-          <label>Repository URL<input type="url" autoComplete="off" placeholder="https://github.com/you/ada" value={repository} onChange={event => setRepository(event.target.value)} disabled={busy || !state} /></label>
+          <label>Repository URL<TextInput type="url" autoComplete="off" placeholder="https://github.com/you/ada" value={repository} onChange={event => setRepository(event.target.value)} disabled={busy || !state} /></label>
           <TextButton icon="plus" disabled={busy} onClick={() => void window.ada.openExternalLink('https://github.com/zF4ke/ada/fork')}>Create fork on GitHub</TextButton>
           <p className="setting-detail">A fork follows its upstream access rules. Use a separate private repository if you need an independent access policy. Linking saves the URL without uploading code.</p>
         </div>}
         {mode === 'github-cli' && <div className="personal-source-create">
-          <label>New fork name<input value={name} onChange={event => setName(event.target.value)} disabled={busy || !state?.githubCli} maxLength={100} /></label>
+          <label>New fork name<TextInput value={name} onChange={event => setName(event.target.value)} disabled={busy || !state?.githubCli} maxLength={100} /></label>
           <TextButton icon="plus" disabled={busy || !state?.githubCli || !name.trim()} onClick={() => void action(async () => { apply(await window.ada.personalSource({ action: 'create-fork', name: name.trim() })); setNotice('Fork created and linked. No local code was uploaded.'); })}>Create fork with GitHub CLI</TextButton>
           {!state?.githubCli && <p className="setting-detail">Install GitHub CLI and run gh auth login, or choose Fork URL.</p>}
         </div>}
-        <label>Existing local Ada checkout, optional<input value={checkout} onChange={event => setCheckout(event.target.value)} placeholder="Use Ada's managed source" disabled={busy || !state} /></label>
+        <label>Existing local Ada checkout, optional<TextInput value={checkout} onChange={event => setCheckout(event.target.value)} placeholder="Use Ada's managed source" disabled={busy || !state} /></label>
         {state?.sourcePath && <p className="setting-detail personal-source-path">Current checkout: {state.sourcePath}</p>}
         {state?.runningCommit && <p className="setting-detail personal-source-path">Running commit: {state.runningCommit}</p>}
         <p className="setting-detail">Prepare a merge with your configured model, inspect its tests and conflicts, then review before activation or publication. Provider costs can apply. These controls manage this PC's source.</p>

@@ -180,6 +180,7 @@ export type DesktopBridge = {
   costs(dayStart: string): Promise<CostSummary>;
   accountingHistory(id: string, before?: number): Promise<import('./costs.ts').AccountingHistory>;
   models(refresh?: boolean): Promise<ModelState>;
+  refreshEmbeddingMetadata(): Promise<import('./models.ts').ModelMetadata>;
   localModels(baseUrl: string): Promise<LocalModelDiscovery>;
   configureModels(configuration: ModelConfiguration): Promise<ModelState>;
   connectOpenRouter(key: string): Promise<ModelState>;

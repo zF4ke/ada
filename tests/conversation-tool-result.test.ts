@@ -2,6 +2,35 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { boundedInterpreterToolResult } from '../apps/server/src/conversation/tool-result.ts';
 import { readConversationTool } from '../apps/server/src/conversation/retrieval.ts';
+import type { RecallReceipt } from '../packages/protocol/src/retrieval.ts';
+
+test('smaller previews add omitted references to the earlier omission count', () => {
+  const value = { references: Array.from({ length: 20 }, (_, index) => ({ recordId: `${'r'.repeat(60)}-${index}`, revisionId: `${'v'.repeat(60)}-${index}` })), referencesOmitted: 30 };
+  const result = boundedInterpreterToolResult('search_knowledge', value, 1024) as typeof value;
+  assert.ok(result.references.length < value.references.length);
+  assert.equal(result.references.length + result.referencesOmitted, 50);
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 1024);
+});
+
+test('expanded recall audit gaps fit the tool budget without failing the conversation', () => {
+  const references = Array.from({ length: 15 }, (_, index) => ({ recordId: `record-${index}`, revisionId: `revision-${index}` }));
+  const receipt: RecallReceipt = {
+    id: 'expanded-receipt', scope: { commandId: 'current-input' }, createdAt: '2026-10-26', checkedAt: '2026-10-26', memorySequence: 1,
+    mode: 'expanded', facets: [{ id: 'server', query: 'private server', status: 'unresolved', evidence: references }],
+    evidence: references.map(reference => ({ ...reference, kind: 'source', reasons: ['direct'], requiredBy: ['server'], passages: [], capturedAt: '2026-10-26', revisedAt: '2026-10-26', state: 'retrieved', freshness: 'current' })),
+    gaps: Array.from({ length: 52 }, (_, index) => ({ kind: 'required-evidence', facetId: 'server', message: `Inspect original evidence ${index} before drawing a conclusion.`, references: [references[index % references.length]!] })),
+    budget: { maximumQueries: 5, maximumRounds: 3, maximumCandidates: 50, maximumHydratedBytes: 64000, maximumInputTokens: 8000, maximumElapsedMs: 5000 },
+    spent: { queries: 5, rounds: 3, candidates: 15, hydratedBytes: 20000, estimatedInputTokens: 5000, elapsedMs: 1000 },
+    coverage: { eligible: 15, embedded: 0, generation: null, lexicalSequence: 1, retrieved: 15, inspected: 0, used: 0, exhaustive: false },
+    stopReason: 'budget', freshness: 'current', unreadDependencies: references.slice(0, 8),
+  };
+  const value = { candidates: [], guidance: [], recall: receipt }, original = JSON.stringify(value);
+  const result = boundedInterpreterToolResult('search_knowledge', value, 2048) as { recall: { id: string; totalGaps: number; gaps: unknown[]; stopReason: string } };
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 2048);
+  assert.equal(result.recall.id, receipt.id); assert.equal(result.recall.totalGaps, 52);
+  assert.equal(result.recall.stopReason, 'budget'); assert.ok(result.recall.gaps.length > 0);
+  assert.equal(JSON.stringify(value), original, 'The retained audit must keep all original gap references.');
+});
 
 test('large knowledge result becomes a bounded preview with exact inspectable references', () => {
   const text = 'Original 😀 evidence. '.repeat(5000);

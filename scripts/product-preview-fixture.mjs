@@ -60,6 +60,7 @@ export function productPreviewFixture() {
     else if (url.pathname === '/v1/conversation') answer(res, snapshot);
     else if (url.pathname === '/v1/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.write(': ready\n\n'); clients.add(res); res.on('close', () => clients.delete(res)); }
     else if (url.pathname === '/v1/models' || url.pathname === '/v1/models/refresh') answer(res, models);
+    else if (url.pathname === '/v1/models/embedding/refresh') answer(res, models.embeddingMetadata ?? { id: 'openai/text-embedding-3-small', name: 'Embedding fixture', observedAt: '', modalities: [], endpoints: [], intelligence: null, error: 'Fixture metadata unavailable' });
     else if (url.pathname === '/v1/models/discord') answer(res, { connected: false, access: 'read-only' });
     else if (url.pathname === '/v1/tasks/progress') answer(res, url.searchParams.get('id') === running ? [{ at: now, state: 'active', message: true, text: 'The new build starts cleanly. I am checking replies and the file viewer now.' }] : []);
     else if (url.pathname === '/v1/tasks/thread') answer(res, { items: thread, olderCursor: null });

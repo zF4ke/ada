@@ -45,16 +45,20 @@ export class ModelCatalog {
   private enabled: string[] = [];
   private embeddingEntry: ModelMetadata | null = null;
   private refreshing?: Promise<ModelMetadata[]>;
+  private refreshingEmbedding?: Promise<ModelMetadata>;
   private admissions = new Map<string, Promise<ModelMetadata>>();
   constructor(private readonly transport: typeof fetch = fetch) {}
   read() { return structuredClone(this.entries); }
   inventory() { return structuredClone(this.available); }
   readEmbedding() { return structuredClone(this.embeddingEntry); }
+  refreshEmbedding(): Promise<ModelMetadata> {
+    return this.refreshingEmbedding ??= this.loadEmbedding().then(() => this.readEmbedding()!).finally(() => { this.refreshingEmbedding = undefined; });
+  }
   refreshModel(model: string): Promise<ModelMetadata> { return this.refreshAdmission(model); }
   refresh(enabled: string[] = []): Promise<ModelMetadata[]> {
     this.enabled = enabled.filter(isOpenRouterModel);
     if (this.refreshing) return this.refreshing;
-    this.refreshing = Promise.all([this.load(), this.loadEmbedding()]).then(([models]) => models).catch(error => {
+    this.refreshing = Promise.all([this.load(), this.refreshEmbedding()]).then(([models]) => models).catch(error => {
       this.entries = this.choices().map(choice => ({ ...(this.entries.find(entry => entry.id === choice.id) ?? { id: choice.id, name: choice.name, observedAt: '', modalities: [], endpoints: [], intelligence: null }), errorCode: undefined, error: 'Metadata unavailable' }));
       throw error;
     }).finally(() => { this.refreshing = undefined; });

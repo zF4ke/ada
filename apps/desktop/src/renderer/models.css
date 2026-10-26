@@ -229,6 +229,7 @@
 .connection-status { display: inline-flex; align-items: center; gap: 5px; }
 .provider-heading .connection-status .ui-icon { width: 14px; height: 14px; color: var(--text-success); }
 .embedding-settings { display: grid; gap: 12px; }
+.embedding-price { display: flex; align-items: center; gap: 8px; }
 #model-panel-settings .embedding-settings h3 { margin-bottom: calc(var(--settings-heading-gap) - 12px); }
 .embedding-settings p { margin: 0; }
 #settings-memory > :is(.embedding-settings,.data-security-settings,.recent-thread-settings) { margin: 0; padding: 24px 0; border: 0; }

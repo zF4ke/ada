@@ -369,6 +369,8 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       } else if (request.method === 'POST' && url.pathname === '/v1/models/refresh') {
         answer(response, 200, await services.models.refresh());
         services.interpreter.kick();
+      } else if (request.method === 'POST' && url.pathname === '/v1/models/embedding/refresh') {
+        answer(response, 200, await services.models.refreshEmbeddingMetadata());
       } else if (request.method === 'POST' && url.pathname === '/v1/models/configuration') {
         answer(response, 200, await services.models.configure(await read()));
       } else if (request.method === 'POST' && url.pathname === '/v1/models/local/discover') {

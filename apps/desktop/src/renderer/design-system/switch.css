@@ -4,6 +4,7 @@ input.ui-switch[role=switch]:checked { border-color: var(--text-link, #bdebe5); 
 input.ui-switch[role=switch]:checked::before { transform: translateX(14px); background: var(--surface-panel, #0a0a0a); }
 input.ui-switch[role=switch]:focus-visible { outline: 2px solid var(--focus-ring, #b9dbdc); outline-offset: 3px; }
 input.ui-switch[role=switch]:disabled { opacity: .45; cursor: default; }
+input.ui-switch[role=switch][aria-busy=true] { opacity: 1; cursor: progress; }
 @media (prefers-reduced-motion: reduce) { input.ui-switch[role=switch], input.ui-switch[role=switch]::before { transition: none; } }
 @media (forced-colors: active) { input.ui-switch[role=switch] { border-color: ButtonText; } input.ui-switch[role=switch]::before { background: ButtonText; } input.ui-switch[role=switch]:checked { background: Highlight; } input.ui-switch[role=switch]:checked::before { background: HighlightText; } }
 
