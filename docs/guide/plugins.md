@@ -18,7 +18,7 @@ Ada's owner tasks can request the development guide through `inspect_ada_plugins
 
 The **Runs in** filter shows **All plugins**, **Ada server** or **Desktop app**. Each package row names its location. Server connections and tools run on the server your client is connected to. Desktop packages and appearance belong to this PC. Local themes and views work without a local server. A client-only installation does not install or update a remote server.
 
-The library shows one entry per plugin. Its location and any pending replacement stay together. Superseded installed versions are removed after replacement succeeds; active and unfinished startup inputs remain available until the transition finishes. Published package archives stay in GitHub.
+The library shows one entry per plugin. Its location and any pending replacement stay together. Superseded installed versions are removed after replacement succeeds. Active and unfinished startup inputs remain available until the transition finishes, then cleanup resumes automatically. Published package archives stay in GitHub.
 
 An installed package can remain disabled. Disabling its connection tools keeps saved credentials and previously imported memories. **Disconnect** inside that connection removes its account access. Uninstalling a package does not erase imported sources.
 

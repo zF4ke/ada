@@ -369,3 +369,41 @@ test('unreadable retained package preferences suspend cleanup without hiding the
   await f.packages.inspect(older.reference);
   await f.packages.inspect(f.installed.reference);
 });
+
+async function desktopRetirementFixture(t: test.TestContext, version = '1.0.0') {
+  const f = await fixture(t), packages = new PluginPackages(f.directory, { namespace: 'desktop-plugins' }), selections = new PluginSelections(f.directory, release, 'desktop-plugins');
+  const bytes = new Map([['index.mjs', Buffer.from('export default { handlers: {} };')]]);
+  const old = await packages.publish({ ...f.manifest, version, hosts: ['server', 'desktop'] }, bytes, { kind: 'bundled', release }, f.context.signal);
+  const next = await f.packages.publish({ ...f.manifest, version: '1.2.0', hosts: ['server'] }, bytes, { kind: 'bundled', release }, f.context.signal);
+  const root = join(f.directory, 'incoming-bundle');
+  await mkdir(join(root, 'plugins'), { recursive: true }); await cp(next.path, join(root, 'plugins', next.reference.id), { recursive: true });
+  await writeFile(join(root, 'builtin-inventory.json'), JSON.stringify({ format: 1, releaseDigest: release, packages: [{ path: 'plugins/' + next.reference.id, digest: next.reference.digest }] }));
+  const runtime = new PluginRuntime({ ...f, packages, selections }), manager = new PluginManager({ ...f, packages, selections, runtime, adaVersion: '0.16.0', host: { kind: 'desktop', id: 'desktop', local: true } });
+  t.after(() => manager.close());
+  return { ...f, packages, selections, old, manager, root };
+}
+
+test('unsupported bundled package retirement resumes after Setup confirmation without restarting the manager', async t => {
+  const f = await desktopRetirementFixture(t), folder = join(f.directory, 'setup-recovery', randomUUID()), path = join(folder, 'journal.json');
+  await mkdir(folder, { recursive: true }); await writeFile(path, JSON.stringify({ phase: 'confirming' }));
+  await f.manager.importBundled(f.root, f.context.signal, { initialize: false });
+  await f.packages.inspect(f.old.reference);
+  assert.equal((await f.manager.library()).installed.length, 1, 'Setup still protects the previous installation.');
+  await writeFile(path, JSON.stringify({ phase: 'confirmed' }));
+  assert.equal((await f.manager.library()).installed.length, 0, 'Deferred retirement removes the obsolete physical desktop copy.');
+  await assert.rejects(f.packages.inspect(f.old.reference), { code: 'ENOENT' });
+});
+
+test('unsupported bundled package retirement does not delete a higher optional desktop version', async t => {
+  const f = await desktopRetirementFixture(t, '2.0.0');
+  await f.manager.importBundled(f.root, f.context.signal, { initialize: false });
+  assert.deepEqual((await f.manager.library()).installed.map(item => item.reference), [f.old.reference]);
+  await f.packages.inspect(f.old.reference);
+});
+
+test('probe-only bundled inventory does not retain a desktop retirement policy', async t => {
+  const f = await desktopRetirementFixture(t);
+  await f.manager.importBundled(f.root, f.context.signal, { publish: false, initialize: false });
+  assert.deepEqual((await f.manager.library()).installed.map(item => item.reference), [f.old.reference]);
+  await f.packages.inspect(f.old.reference);
+});
