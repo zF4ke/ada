@@ -54,6 +54,7 @@ test('update reads compatible old state; rollback refuses newer owner state befo
   const value = { count: 8, ownerNote: 'new owner facts after update' };
   const saved = await f.write(f.current.manifest, 1, value); assert.equal(saved.schemaId, newContract.schemaId);
   const before = await readFile(f.path), selection = await f.selections.read();
+  await f.packages.publish(f.old.manifest, new Map(), { kind: 'local', path: 'fixture' }, signal);
   await assert.rejects(() => f.manager.select(2, f.selected(f.old), signal), /cannot read saved schema/);
   assert.deepEqual(await f.selections.read(), selection); assert.deepEqual(await readFile(f.path), before);
   await assert.rejects(() => accessPluginState(f.root, f.old.manifest, 'settings'), /cannot read/);
@@ -68,6 +69,7 @@ test('explicit compatible rollback retains newer schema identity and owner value
   await f.manager.select(0, f.selected(f.current), signal);
   const value = { count: 5, ownerNote: 'retain on compatible rollback' }; await f.write(f.current.manifest, 0, value);
   const before = await readFile(f.path);
+  await f.packages.publish(compatible.manifest, new Map(), { kind: 'local', path: 'fixture' }, signal);
   await f.manager.select(1, f.selected(compatible), signal);
   assert.equal((await f.selections.read()).active.packages[0]!.package.version, '1.1.0');
   assert.deepEqual((await accessPluginState(f.root, compatible.manifest, 'settings')).value, value); assert.deepEqual(await readFile(f.path), before);

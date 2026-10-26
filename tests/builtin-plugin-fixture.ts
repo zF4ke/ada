@@ -26,7 +26,7 @@ async function fixtureAssets(source: string, manifest: PluginManifest, bytes: Ma
 /** HTTP tests select their server dependency explicitly, without requiring its desktop view in the build. */
 export async function installBuiltinServerFixture(directory: string, server: Pick<Awaited<ReturnType<typeof startServer>>, 'pluginManager'>, folder: 'google-calendar' | 'discord') {
   const source = resolve('resources/bundled-plugins', folder), manifest = JSON.parse(await readFile(join(source, 'ada-plugin.json'), 'utf8')) as PluginManifest;
-  manifest.version += '-http-fixture'; manifest.hosts = ['server']; manifest.entries = { server: 'server.mjs' }; manifest.enabledByDefault = false;
+  manifest.version = manifest.version.replace(/\d+$/, patch => String(Number(patch) + 1)) + '-http-fixture'; manifest.hosts = ['server']; manifest.entries = { server: 'server.mjs' }; manifest.enabledByDefault = false;
   delete manifest.contributes.views;
   const bytes = new Map<string, Buffer>([['server.mjs', await bundle(folder)]]);
   await fixtureAssets(source, manifest, bytes);
