@@ -154,3 +154,7 @@ progress::-moz-progress-bar { background: var(--action-fill); border-radius: 999
 progress:not([value])::-webkit-progress-bar { background: linear-gradient(90deg, transparent 15%, var(--action-fill) 50%, transparent 85%) var(--surface-section); background-size: 45% 100%; background-repeat: no-repeat; animation: ui-progress 1.4s ease-in-out infinite alternate; }
 @keyframes ui-progress { from { background-position: -70% 0; } to { background-position: 170% 0; } }
 @media (prefers-reduced-motion: reduce) { progress::-webkit-progress-value { transition: none; } progress:not([value])::-webkit-progress-bar { animation: none; background-position: center; } }
+
+.view-heading { min-height: 36px; box-sizing: content-box; }
+.view-heading h2.view-title { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-heading-size); font-weight: 600; line-height: 24px; }
+.view-heading h2.view-title > .ui-icon { width: 19px; height: 19px; flex: none; color: var(--text-accent); }

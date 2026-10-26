@@ -34,7 +34,7 @@ The current palette follows T3 Code's neutral hierarchy with Ada's aqua actions 
 
 Concentrate aqua in the immediate action, selection and focus. Pair state colors with readable text or accessible symbols. Missing data is not zero. Provider and model logos identify their maker, never price or status.
 
-Settings navigation uses `--text-control-size`, matching the adjacent model tabs. Form controls inherit the UI font. Compare computed family, size, weight and line height with the neighboring component after rendering. Unspecified text must inherit the 14px body scale rather than Chromium's 16px default. Verify at the minimum supported width as well as a normal window, with keyboard focus and long content.
+Settings navigation uses `--text-control-size`, matching the adjacent model tabs. Main view headers share `ViewTitle`: 16px semibold text, 24px line height and a 19px icon. Use the same icon in the navigation rail. Keep the header row at least 36px high with 20px above it and 24px side insets. Secondary descriptions follow the header instead of changing its title alignment. Compare computed family, size, weight, line height and rendered bounds across every destination at narrow and normal widths. Form controls inherit the UI font; unspecified text inherits the 14px body scale rather than Chromium's 16px default.
 
 Message composers, owner messages and Markdown reading content use `--font-weight-reading: 400`. Keep regular prose distinct from medium-weight UI text and semibold headings and controls. Explicit Markdown emphasis remains visible.
 
@@ -54,9 +54,9 @@ Use translucency at the window boundary. Inner reading and settings areas need a
 
 The [navigation rail](../../apps/desktop/src/navigation-window.ts) is a separate native child window, 56 logical pixels wide with a 12px desktop gap. Its height follows the destination count. Keep that gap uncovered, hide the rail with the launcher and preserve the draft when navigating. Arrow keys move between named controls; Escape returns focus to the launcher.
 
-[Presentation](../../apps/desktop/src/presentation.ts) owns automatic height and manual resizing. Measure intrinsic content, include the native frame difference and cap automatic growth at 620 logical pixels or the available work area. A manually enlarged view fills that height and scrolls internally. New conversation or panel content can resume automatic sizing. Hidden conversation content uses `display: none`.
+[Presentation](../../apps/desktop/src/presentation.ts) owns automatic height and manual resizing. Report uncapped intrinsic content and include the native frame difference. At 100% window size, the native height limit is 620px; the chosen size scales that limit within the available work area. Avoid a second fixed renderer limit that prevents tall content from using the selected height. A manually enlarged view fills that height and scrolls internally. New conversation or panel content can resume automatic sizing. Hidden conversation content uses `display: none`.
 
-Keep the top composer anchored during ordinary growth. Task-reader expansion moves all four native edges around the original center, clamps to the work area and restores prior bounds. Main window and rail move together across displays; avoid snapping them back during a drag.
+Keep the top composer anchored during ordinary content growth. Deliberate size adjustments and task-reader expansion move all four native edges around the original center through the shared bounds spring. Clamp to the work area and restore prior bounds when compacting. Center the size-adjustment dialog so repeated clicks stay under the pointer. Preserve the current view, scroll position and draft. Main window and rail move together across displays; avoid snapping them back during a drag.
 
 ## Reuse controls and motion
 

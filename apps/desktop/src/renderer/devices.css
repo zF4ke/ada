@@ -18,7 +18,7 @@
 .manager-main { flex: 1; min-width: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb-composer) transparent; }
 .manager-plugins { padding: var(--space-6); color: var(--text-body); }
 .manager-plugins > h2 { margin: 0 0 var(--space-5); font-size: var(--text-body-size); font-weight: 600; }
-.devices-content { max-width: 980px; margin: 0 auto; padding: 22px 24px 24px; color: var(--text-body); }
+.devices-content { max-width: 980px; margin: 0 auto; padding: 20px 24px 24px; color: var(--text-body); }
 .device-transfer { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border-divider); }
 .devices-content .device-transfer > h2 { margin-bottom: 6px; }
 .device-transfer-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
@@ -143,7 +143,7 @@
 .device-conflict small { display: block; color: var(--text-muted); margin-top: 6px; }
 .device-loading { display: flex; gap: 12px; align-items: center; padding: 40px 0; color: var(--text-muted); font-size: var(--text-status-size); }
 .device-loading .ui-icon { color: var(--text-accent); animation: loading-pulse 1.4s ease-in-out infinite; }
-.devices-compact { padding: 22px 24px 28px; }
+.devices-compact { padding: 20px 24px 28px; }
 .devices-compact .device-local { padding: 18px; gap: 20px; }
 .devices-compact .device-stats { gap: 12px; padding-top: 16px; }
 .devices-compact .device-stats strong { font-size: 17px; }
@@ -162,3 +162,6 @@
 .device-sync-targets .ui-icon { flex: none; color: var(--text-accent); width: 18px; height: 18px; }
 .device-sync-targets li > span { display: grid; gap: 3px; font-size: var(--text-control-size); }
 .device-sync-targets code { color: var(--text-muted); font: inherit; font-size: var(--text-meta-size); }
+
+.devices-compact-heading { margin-bottom: 16px; }
+.devices-content p.devices-view-description { margin: 0 0 20px; }

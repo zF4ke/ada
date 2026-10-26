@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { allModelChoices as modelChoices, cliChoice, localChoice, isLocalModel, type ModelAttempt, type ModelState } from '../../../../packages/protocol/src/models.ts';
-import { Icon, InlineNotice } from './design-system/components.tsx';
+import { ViewTitle, Icon, InlineNotice } from './design-system/components.tsx';
 import { ModelBrandIcon } from './design-system/brand-icon.tsx';
 import { EmbeddingSettings } from './embedding-settings.tsx';
 import { Panel } from './design-system/panel.tsx';
@@ -72,7 +72,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
     return () => { alive = false; clearTimeout(timer); unsubscribe(); refreshModels.current = undefined; };
   }, [connected]);
   useEffect(() => { if (!settingsSelected) toggle(false); }, [closeRevision]);
-  useEffect(() => onOpenModelSettings(() => { if (onSettingsRequested) onSettingsRequested(); else { changeView('settings'); toggle(true); } }), [onSettingsRequested]);
+  useEffect(() => onOpenModelSettings(() => { setCategory('connectors'); if (onSettingsRequested) onSettingsRequested(); else { changeView('settings'); toggle(true); } }), [onSettingsRequested]);
   useEffect(() => onOpenPluginSettings(() => { setCategory('plugins'); if (onSettingsRequested) onSettingsRequested(); else { changeView('settings'); toggle(true); } }), [onSettingsRequested]);
   useEffect(() => { changeView(settingsSelected ? 'settings' : 'models'); toggle(settingsSelected); }, [settingsSelected]);
   useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = view === 'settings' ? 0 : tabScroll.current[view]; }, [view, open]);
@@ -133,7 +133,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       {state ? <><ModelBrandIcon model={selected} compact /><span className="model-trigger-label" title={selectedName}>{selectedName}</span><Icon name="chevron" /></> : connected ? <><span className="loading-dot" aria-hidden="true" /><span role="status">Loading models…</span></> : null}
     </button>{trailing && <span className="model-bar-actions" onClick={event => { if (!(event.target instanceof Element && event.target.closest('.window-expand-toggle, .pin-toggle'))) toggle(false); }}>{trailing}</span>}</div>
     {mounted && <Panel key="models" visible={open} onHidden={() => { if (!openRef.current) { setPresented(false); onOpenChange(false); } }} className={presented ? 'model-panel' : 'model-panel-retained'} ref={panel} role="dialog" aria-label={onSettingsRequested ? settingsSelected ? 'Settings' : 'Models' : 'Models and Settings'}>
-      {onSettingsRequested ? <div className="model-panel-navigation"><h2 id="model-panel-title" className="panel-title">{settingsSelected ? 'Settings' : 'Models'}</h2><button hidden={settingsSelected} className="text-button model-refresh" aria-label="Refresh model information" disabled={busy} onClick={() => void action(async () => setState(await window.ada.models(true)))}><Icon name="refresh" /></button></div> : <ModelPanelTabs view={view} change={changeView} busy={busy} refresh={() => void action(async () => setState(await window.ada.models(true)))} />}
+      {onSettingsRequested ? <div className="model-panel-navigation view-heading"><ViewTitle id="model-panel-title" icon={settingsSelected ? 'settings' : 'model'}>{settingsSelected ? 'Settings' : 'Models'}</ViewTitle><button hidden={settingsSelected} className="text-button model-refresh" aria-label="Refresh model information" disabled={busy} onClick={() => void action(async () => setState(await window.ada.models(true)))}><Icon name="refresh" /></button></div> : <ModelPanelTabs view={view} change={changeView} busy={busy} refresh={() => void action(async () => setState(await window.ada.models(true)))} />}
       <div className="model-panel-scroll" ref={scroll}><div className="model-panel-content">
       <motion.div initial={false} animate={tabAnimation('models')} transition={tabTransition} role={onSettingsRequested ? 'region' : 'tabpanel'} id="model-panel-models" aria-labelledby={onSettingsRequested ? 'model-panel-title' : 'model-tab-models'} hidden={view !== 'models'}>
       {state && <ModelReasoning key={selected} state={state} busy={busy} save={configuration => void action(async () => setState(await window.ada.configureModels(configuration)))} />}

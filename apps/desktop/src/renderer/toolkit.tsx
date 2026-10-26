@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DesktopState, DesktopBridge } from '../../../../packages/protocol/src/index.ts';
 import type { ToolkitApplication, ToolkitCommand } from '../../../../packages/protocol/src/toolkit.ts';
-import { EmptyState, Icon, IconButton, InlineNotice, Spinner, TextButton } from './design-system/components.tsx';
+import { ViewTitle, EmptyState, Icon, IconButton, InlineNotice, Spinner, TextButton } from './design-system/components.tsx';
 import { SelectField } from './design-system/select.tsx';
 import { ToolkitData, fieldLabel } from './toolkit-data.tsx';
 import { ToolkitForm } from './toolkit-form.tsx';
@@ -52,7 +52,7 @@ export function Toolkit({ state }: { state: DesktopState }) {
     return () => { current = false; };
   }, [state.snapshot.sequence, state.connectionEpoch, refresh]);
   const application = applications?.find(item => item.application === selected);
-  return <div className="toolkit-content"><header><h2><Icon name="grid" />{application?.name ?? 'Apps'}</h2><div className="toolkit-header-actions"><IconButton label="Refresh apps" icon="refresh" onClick={() => setRefresh(value => value + 1)} />{application && <TextButton icon="window" onClick={() => { void window.ada.pinApplication(application.application).catch(() => setError('Could not open the app window.')); }}>Open in window</TextButton>}</div></header>
+  return <div className="toolkit-content"><header className="view-heading"><ViewTitle icon="grid">{application?.name ?? 'Apps'}</ViewTitle><div className="toolkit-header-actions"><IconButton label="Refresh apps" icon="refresh" onClick={() => setRefresh(value => value + 1)} />{application && <TextButton icon="window" onClick={() => { void window.ada.pinApplication(application.application).catch(() => setError('Could not open the app window.')); }}>Open in window</TextButton>}</div></header>
     {error && <InlineNotice tone="danger">{error}<TextButton onClick={() => setRefresh(value => value + 1)}>Retry</TextButton></InlineNotice>}
     {!applications && !error && <p className="toolkit-muted" role="status"><Spinner />Loading apps…</p>}
     {application ? <><TextButton icon="arrow" className="back-link" autoFocus onClick={reader.close}>Back to apps</TextButton><Application application={application} state={state} /></> : <>

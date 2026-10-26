@@ -8,3 +8,8 @@
 .display-steps > .text-button:not(.display-reset) { width: 36px; padding: 0; font-size: 20px; }
 .display-steps output { min-width: 6ch; text-align: center; font-size: var(--text-control-size); font-variant-numeric: tabular-nums; }
 .display-steps .display-reset { margin-left: 8px; }
+.display-size-adjust { justify-self: start; }
+.display-size-adjust > span { margin-left: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.window-size-adjustment { display: grid; gap: 20px; }
+.window-size-adjustment .display-steps { justify-content: center; }
+.app-dialog:has(> .window-size-adjustment) { width: 360px; }

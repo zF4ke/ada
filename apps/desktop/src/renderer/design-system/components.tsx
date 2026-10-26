@@ -2,6 +2,9 @@ import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode, Ref } from 'react
 import './components.css';
 
 export type IconName = 'keyboard' | 'archive' | 'terminal' | 'edit' | 'image' | 'screen' | 'window' | 'close' | 'send' | 'check' | 'circle' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs' | 'connections' | 'group' | 'checkpoint' | 'pin' | 'trash' | 'alert' | 'volume' | 'spark' | 'grid' | 'server' | 'devices' | 'laptop' | 'copy' | 'plus' | 'settings' | 'expand' | 'minimize' | 'arrow' | 'search' | 'puzzle' | 'palette' | 'git-branch';
+export function ViewTitle({ icon, children, id }: { icon: IconName; children: ReactNode; id?: string }) {
+  return <h2 className="view-title" id={id}><Icon name={icon} />{children}</h2>;
+}
 const paths: Record<IconName, string> = {
   puzzle: 'M4 8h4a3 3 0 1 1 5 0h7v5a3 3 0 1 0 0 5v3h-7a3 3 0 1 0-5 0H4v-7a3 3 0 1 0 0-5V8Z',
   palette: 'M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-3.7 1.5 1.5 0 0 1 1-2.8h2A4 4 0 0 0 21 11a9 9 0 0 0-9-8ZM7 10h.01M10 6h.01M15 6h.01M17 10h.01',

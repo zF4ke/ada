@@ -3,7 +3,7 @@ import type { AccountingHistory, CostSummary, CostTotal } from '../../../../pack
 import { allModelChoices } from '../../../../packages/protocol/src/models.ts';
 import { ModelBrandIcon } from './design-system/brand-icon.tsx';
 import { ScrollLoader } from './scroll-loader.tsx';
-import { Icon, InlineNotice, TextButton } from './design-system/components.tsx';
+import { ViewTitle, Icon, InlineNotice, TextButton } from './design-system/components.tsx';
 import './costs.css';
 import { useReaderNavigation } from './use-reader-navigation.ts';
 
@@ -61,7 +61,7 @@ export function Costs({ ready = true, connectionEpoch = 0 }: { ready?: boolean; 
   const request = summary?.recent?.find(item => item.id === selected?.id) ?? selected;
   if (request) return <div className="costs-content"><TextButton className="back-link" icon="arrow" autoFocus onClick={reader.close}>Back to costs</TextButton><h2 className="accounting-detail-heading">{allModelChoices.find(choice => choice.id === request.model)?.name ?? request.model}</h2><p className="costs-coverage">{new Date(request.startedAt).toLocaleString()}. {request.providers.join(', ') || 'Provider not recorded'}</p>{request.pending && <p className="costs-coverage">Ada checks again automatically. This does not repeat the model request.</p>}{request.conflict && <InlineNotice tone="warning">Provider reports disagree. This request is excluded from the recorded total.</InlineNotice>}<AccountingEvidence id={request.id} ready={ready} connectionEpoch={connectionEpoch} /></div>;
   return <div className="costs-content">
-    <div className="costs-heading"><h2><Icon name="costs" />Costs</h2><span>USD</span></div>
+    <div className="costs-heading view-heading"><ViewTitle icon="costs">Costs</ViewTitle><span>USD</span></div>
     {error && <InlineNotice tone="danger"><span>Could not update costs.</span><button onClick={() => setRevision(value => value + 1)}>Retry</button></InlineNotice>}
     {ready && !summary && !error && <p role="status" className="costs-empty">Loading costs…</p>}
     {summary && <>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CheckpointEntry } from '../../../../packages/protocol/src/recovery.ts';
-import { EmptyState, Icon, IconButton, InlineNotice, Spinner } from './design-system/components.tsx';
+import { ViewTitle, EmptyState, Icon, IconButton, InlineNotice, Spinner } from './design-system/components.tsx';
 import { AnimatePresence } from 'motion/react';
 import { Panel } from './design-system/panel.tsx';
 import './recovery.css';
@@ -46,6 +46,7 @@ export function Recovery() {
     finally { setBusy(false); }
   }
   return <div className="recovery-content">
+    <header className="view-heading recovery-page-heading"><ViewTitle icon="checkpoint">Recovery</ViewTitle></header>
     <RecoveryUpdates />
     <RuntimeRecovery />
     <RuntimeRecovery engine />

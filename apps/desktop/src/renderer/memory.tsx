@@ -1,7 +1,7 @@
 import { SearchInput } from './design-system/search-input.tsx';
 import { useEffect, useState } from 'react';
 import { type KnowledgeSummary } from '../../../../packages/protocol/src/knowledge.ts';
-import { EmptyState, Icon, IconButton, InlineNotice, Spinner, TextButton, type IconName } from './design-system/components.tsx';
+import { ViewTitle, EmptyState, Icon, IconButton, InlineNotice, Spinner, TextButton, type IconName } from './design-system/components.tsx';
 import { SelectField } from './design-system/select.tsx';
 import { ViewTabs } from './design-system/view-tabs.tsx';
 import { Imports } from './imports.tsx';
@@ -35,7 +35,7 @@ export function Memory({ sequence, ready = true, connectionEpoch = 0 }: { sequen
   }, [query, kind, page, refresh, ready, connectionEpoch, view]);
   function reset() { setPage(0); setPrevious([]); setSelected(undefined); }
   return <section className="memory-browser" aria-label="Memory" aria-busy={view === 'browse' && (!ready || !value && !error)}>
-    <header><h2><Icon name="connections" />Memory</h2><IconButton icon="refresh" label="Refresh memory" disabled={view !== 'browse' || Boolean(selected) || !ready} onClick={() => setRefresh(value => value + 1)} /></header>
+    <header className="view-heading"><ViewTitle icon="connections">Memory</ViewTitle><IconButton icon="refresh" label="Refresh memory" disabled={view !== 'browse' || Boolean(selected) || !ready} onClick={() => setRefresh(value => value + 1)} /></header>
     {!selected && <ViewTabs label="Memory views" value={view} onChange={value => { setView(value); setSelected(undefined); }} options={[
       { id: 'browse', label: 'Library', icon: 'group', panel: 'memory-library' }, { id: 'imports', label: 'Imports', icon: 'document', panel: 'memory-imports' },
       { id: 'connections', label: 'Connections', icon: 'connections', panel: 'memory-connections' }, { id: 'review', label: 'Review', icon: 'spark', panel: 'memory-review' },

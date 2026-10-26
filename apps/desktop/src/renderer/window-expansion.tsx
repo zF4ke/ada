@@ -8,10 +8,10 @@ export function WindowExpansion({ children }: { children: ReactNode }) {
   useEffect(() => {
     let current = true, received = false;
     let frame = 0;
-    const restore = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => {
+    const restore = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => {
       for (const [element, top] of pendingScroll.current) if (element.isConnected) element.scrollTop = top;
       pendingScroll.current.clear();
-    }); };
+    }); }); };
     const stopSizing = window.ada.onWindowSizing(active => { if (active) cancelAnimationFrame(frame); else restore(); });
     const unsubscribe = window.ada.onWindowExpanded(value => { received = true; setExpanded(value); });
     void window.ada.windowExpanded().then(value => { if (current && !received) setExpanded(value); }).catch(() => {});

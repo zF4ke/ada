@@ -41,7 +41,7 @@ export function useContentSize(root: RefObject<HTMLElement | null>, field: RefOb
         const panel = element.querySelector(openPanel === 'screen' ? '.screen-share-content' : openPanel === 'devices' ? '.devices-content' : openPanel === 'memory' ? '.memory-browser' : openPanel === 'toolkit' ? '.toolkit-content' : openPanel === 'recovery' ? '.recovery-content' : openPanel === 'costs' ? '.costs-content' : openPanel === 'tasks' ? '.task-workspace' : openPanel === 'knowledge' ? '.knowledge-panel-content' : openPanel === 'history' ? '.dismissed-panel-content' : '.model-panel-content');
         const messages = element.querySelector('.conversation-content');
         const navigation = openPanel === 'models' ? element.querySelector('.model-panel-navigation')?.getBoundingClientRect().height ?? 0 : 0;
-        const body = openPanel ? Math.min((panel?.scrollHeight ?? 0) + navigation, 440) + 1 : messages?.scrollHeight ?? 0;
+        const body = openPanel ? (panel?.scrollHeight ?? 0) + navigation + 1 : messages?.scrollHeight ?? 0;
         const context = contextOpen ? (element.querySelector('.context-detail')?.getBoundingClientRect().height ?? 0) + 24 : 0;
         const height = chrome + notices + Math.max(body, context);
         const revision = `${contentRevision}/${openPanel ?? 'conversation'}`;

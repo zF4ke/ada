@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { DevicesState, DevicesCommand, SyncPeer, ManagementState } from '../../../../packages/protocol/src/devices.ts';
-import { Icon, IconButton, InlineNotice, TextButton, type IconName } from './design-system/components.tsx';
+import { ViewTitle, Icon, IconButton, InlineNotice, TextButton, type IconName } from './design-system/components.tsx';
 import { SelectField } from './design-system/select.tsx';
 import { Panel } from './design-system/panel.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
@@ -115,7 +115,7 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
   const showKnowledge = compact || section === 'knowledge';
   const showSettings = compact || section === 'settings';
   return <div className={`devices-content ${compact ? 'devices-compact' : ''}`}>
-    {compact && <header className="devices-compact-heading"><div><h2>Devices</h2><p>Knowledge across your PCs.</p></div>{state && state.local.role !== 'client' && <TextButton icon="server" className="devices-manager-link" disabled={openingManager} aria-busy={openingManager} onClick={() => void openManager()}>{openingManager ? 'Opening…' : 'Open server manager'}</TextButton>}</header>}
+    {compact && <><header className="devices-compact-heading view-heading"><ViewTitle icon="devices">Devices</ViewTitle>{state && state.local.role !== 'client' && <TextButton icon="server" className="devices-manager-link" disabled={openingManager} aria-busy={openingManager} onClick={() => void openManager()}>{openingManager ? 'Opening…' : 'Open server manager'}</TextButton>}</header><p className="devices-view-description">Knowledge across your PCs.</p></>}
     {managerError && <InlineNotice tone="danger">{managerError}</InlineNotice>}
     {!state && !error && <div className="device-loading" role="status"><Icon name="devices" /><span>Finding your devices…</span></div>}
     {error && !homeAction && <InlineNotice tone="danger">{error}</InlineNotice>}
@@ -162,7 +162,7 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
         {management && <>{management.components.server && <div className="device-setting"><div><h3>Start server at login</h3><p>Keep tasks and sync running when the client is closed.</p></div><Toggle label="Start server at login" checked={management.serverAtLogin} disabled={busy} onChange={value => void settings('serverAtLogin', value)} /></div>}{management.components.client && <div className="device-setting"><div><h3>Start client at login</h3><p>Make Ada available from the tray.</p></div><Toggle label="Start client at login" checked={management.clientAtLogin} disabled={busy} onChange={value => void settings('clientAtLogin', value)} /></div>}
           {!compact && <div className="device-storage"><Icon name="group" /><div><h3>Data location</h3><p>{management.dataDirectory}</p></div><TextButton icon="arrow" onClick={() => void window.ada.revealData()}>Open folder</TextButton></div>}
         </>}
-        {management?.serverRunning && <div className="device-setting"><div><h3>Provider connections</h3><p>{compact ? 'Manage model keys, web search and local runtime settings.' : "Open Ada's model picker and choose Settings to manage provider keys."}</p></div>{compact && <TextButton icon="model" onClick={openModelSettings}>Open model settings</TextButton>}</div>}
+        {management?.serverRunning && <div className="device-setting"><div><h3>Provider connections</h3><p>{compact ? 'Manage provider accounts, model keys and web search.' : "Open Settings > AI providers in Ada to manage provider accounts."}</p></div>{compact && <TextButton icon="model" onClick={openModelSettings}>Open model settings</TextButton>}</div>}
         {!compact && management?.components.server && <section className="device-transfer" aria-labelledby="device-transfer-title">
           <h2 id="device-transfer-title">Move this server</h2>
           <p>Transfer memory, tasks, files, and history to a new PC. Use knowledge sync to keep two servers.</p>

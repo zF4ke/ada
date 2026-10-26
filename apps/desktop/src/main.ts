@@ -337,13 +337,19 @@ async function main() {
     view.webContents.send('ada:state-change', conversation.state());
   });
   ipcMain.handle('ada:display-settings', event => { guard(event); return local.read().display ?? defaultDisplay; });
-  ipcMain.handle('ada:display-settings-save', async (event, value: unknown) => {
+  ipcMain.handle('ada:display-adjustment', (event, active: unknown, reducedMotion = false) => {
     guard(event);
+    if (typeof active !== 'boolean' || typeof reducedMotion !== 'boolean') throw new Error('Invalid window adjustment.');
+    presentation.adjustWindowSize(active, reducedMotion);
+  });
+  ipcMain.handle('ada:display-settings-save', async (event, value: unknown, reducedMotion = false) => {
+    guard(event);
+    if (typeof reducedMotion !== 'boolean') throw new Error('Invalid motion preference.');
     const preferences = parseDisplayPreferences(value), previous = local.read().display ?? defaultDisplay;
     await local.change(state => ({ ...state, display: preferences }));
     view.webContents.setZoomFactor(preferences.interfaceScale / 100);
     navigation.setScale(preferences.interfaceScale / 100);
-    if (previous.windowSize !== preferences.windowSize || previous.fitToContent !== preferences.fitToContent) presentation.configureDisplay();
+    if (previous.windowSize !== preferences.windowSize || previous.fitToContent !== preferences.fitToContent) presentation.configureDisplay(reducedMotion);
     view.webContents.send('ada:state-change', conversation.state());
     return preferences;
   });

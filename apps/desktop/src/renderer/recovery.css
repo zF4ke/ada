@@ -1,4 +1,5 @@
 .recovery-content { padding: 20px 24px 24px; }
+.recovery-page-heading { display: flex; align-items: center; margin-bottom: 16px; }
 .recovery-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .recovery-heading h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .recovery-create { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 10px; border: 1px solid var(--selection-border); border-radius: var(--radius-control); background: var(--selection-fill); color: var(--text-primary); font: inherit; font-size: var(--text-status-size); transition: background 140ms ease; }

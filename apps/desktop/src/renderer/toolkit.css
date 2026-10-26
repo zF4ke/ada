@@ -1,5 +1,5 @@
 .toolkit-content { padding: 20px 24px 8px; font-size: var(--text-control-size); }
-.toolkit-content > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.toolkit-content > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .toolkit-content h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .toolkit-name, .toolkit-status { display: flex; align-items: center; gap: 10px; }
 .toolkit-name .ui-icon { color: var(--text-success); }

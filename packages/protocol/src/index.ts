@@ -163,7 +163,8 @@ export type DesktopBridge = {
   setNavigationShortcuts(shortcuts: import('./navigation.ts').NavigationShortcuts): Promise<void>;
   setKeepOpen(value: boolean): Promise<void>;
   displaySettings(): Promise<import('./display.ts').DisplayPreferences>;
-  setDisplaySettings(value: import('./display.ts').DisplayPreferences): Promise<import('./display.ts').DisplayPreferences>;
+  setDisplaySettings(value: import('./display.ts').DisplayPreferences, reducedMotion?: boolean): Promise<import('./display.ts').DisplayPreferences>;
+  adjustWindowSize(active: boolean, reducedMotion?: boolean): Promise<void>;
   setAutoHide(value: boolean): Promise<void>;
   setOpenExpanded(value: boolean): Promise<void>;
   windowExpanded(): Promise<boolean>;

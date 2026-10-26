@@ -1,5 +1,5 @@
 .costs-content { padding: 20px 24px; }
-.costs-heading { display: flex; align-items: baseline; justify-content: space-between; }
+.costs-heading { display: flex; align-items: center; justify-content: space-between; }
 .costs-heading h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: var(--text-heading-size); font-weight: 600; }
 .costs-heading h2 > .ui-icon { color: var(--text-accent); }
 .costs-heading > span, .costs-coverage, .costs-empty { color: var(--text-muted); font-size: var(--text-status-size); }

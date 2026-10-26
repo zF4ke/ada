@@ -1,4 +1,4 @@
-import { BrowserWindow, screen } from 'electron';
+import { BrowserWindow, screen, systemPreferences } from 'electron';
 import { attachMaterial } from './material.ts';
 import { taskReaderWindow } from './task-reader-window.ts';
 import { windowSizing } from './window-sizing.ts';
@@ -17,6 +17,8 @@ export function attachPresentation(view: BrowserWindow, display: () => DisplayPr
   let contentRevision: string | undefined;
   let lastFit: { height: number; reducedMotion: boolean; revision?: string } | undefined;
   let suspended = false, externallySuspended = false;
+  let configuringDisplay = false;
+  let adjustingWindow = false;
   const cancel = () => { clearTimeout(timer); timer = undefined; windowSizing(view, false); };
   const frameInterval = () => {
     // Match the display the window is on: a fixed 60 Hz cadence looks laggy on high-refresh monitors.
@@ -51,7 +53,7 @@ export function attachPresentation(view: BrowserWindow, display: () => DisplayPr
     if (revision !== undefined && (typeof revision !== 'string' || revision.length > 100)) throw new Error('Invalid content revision.');
     if (suspended) return;
     lastFit = { height, reducedMotion, revision };
-    if (!display().fitToContent) return;
+    if (!display().fitToContent || configuringDisplay || adjustingWindow) return;
     // A manual resize lasts until the conversation or the active panel changes.
     // It must not permanently disable growth for new messages.
     if (revision !== contentRevision) { manualSize = false; contentRevision = revision; }
@@ -65,21 +67,26 @@ export function attachPresentation(view: BrowserWindow, display: () => DisplayPr
     if (!timer && Math.abs(view.getBounds().height - target) > .5) { windowSizing(view, true); position = view.getBounds().height; lastFrame = performance.now(); timer = setTimeout(step, 0); }
   };
   attachMaterial(view);
-  view.on('will-move', () => { reader.stop(); cancel(); position = view.getBounds().height; velocity = 0; });
-  view.on('will-resize', () => { directResize = true; manualSize = true; cancel(); reader.stop(); velocity = 0; });
+  view.on('will-move', () => { configuringDisplay = false; reader.stop(); cancel(); position = view.getBounds().height; velocity = 0; });
+  view.on('will-resize', () => { configuringDisplay = false; directResize = true; manualSize = true; cancel(); reader.stop(); velocity = 0; });
   view.on('resized', () => { directResize = false; position = view.getBounds().height; });
   view.on('hide', () => { cancel(); reader.finish(); if (suspended || !display().fitToContent) return; manualSize = false; position = target; velocity = 0; applyHeight(target); });
   view.on('closed', () => { cancel(); reader.stop(); });
-  return { fit, expanded: reader.expanded, reading: reader.reading, configureDisplay() {
-    const expanded = reader.expanded();
-    if (expanded) reader.reading(false, true);
+  const configureDisplay = (reducedMotion = false) => {
     cancel();
-    const bounds = view.getBounds(), area = screen.getDisplayMatching(bounds).workArea, preferences = display();
-    const size = displayWindowSize(preferences, area), height = preferences.fitToContent ? Math.min(bounds.height, size.height) : size.height;
+    const bounds = reader.compactBounds(), area = screen.getDisplayMatching(bounds).workArea, preferences = display();
+    const size = displayWindowSize(preferences, area), frame = view.getBounds().height - view.getContentBounds().height;
+    const height = preferences.fitToContent && lastFit && !adjustingWindow ? Math.max(76, Math.min(Math.ceil(lastFit.height * preferences.interfaceScale / 100) + frame, size.height)) : size.height;
     view.setMinimumSize(Math.min(460, size.width), 76);
-    view.setBounds({ width: size.width, height, x: Math.max(area.x, Math.min(bounds.x + Math.round((bounds.width - size.width) / 2), area.x + area.width - size.width)), y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)) });
+    const next = { width: size.width, height, x: Math.max(area.x, Math.min(bounds.x + Math.round((bounds.width - size.width) / 2), area.x + area.width - size.width)), y: Math.max(area.y, Math.min(bounds.y + Math.round((bounds.height - height) / 2), area.y + area.height - height)) };
     position = target = height; velocity = 0; manualSize = false; contentRevision = undefined;
-    if (expanded) reader.reading(true, true);
-    else if (preferences.fitToContent && lastFit) fit(lastFit.height, true, lastFit.revision);
-  }, suspend(value: boolean) { externallySuspended = value; suspended = value || reader.expanded(); cancel(); if (!suspended) { position = view.getBounds().height; velocity = 0; manualSize = false; contentRevision = undefined; } } };
+    configuringDisplay = true;
+    reader.resize(next, reducedMotion || !view.isVisible() || systemPreferences.getAnimationSettings().prefersReducedMotion, () => {
+      configuringDisplay = false; position = view.getBounds().height;
+      if (!reader.expanded() && preferences.fitToContent && lastFit) fit(lastFit.height, true, lastFit.revision);
+    });
+  };
+  return { fit, expanded: reader.expanded, reading: reader.reading, configureDisplay,
+    adjustWindowSize(active: boolean, reducedMotion: boolean) { adjustingWindow = active; configureDisplay(reducedMotion); },
+    suspend(value: boolean) { externallySuspended = value; suspended = value || reader.expanded(); cancel(); if (!suspended) { position = view.getBounds().height; velocity = 0; manualSize = false; contentRevision = undefined; } } };
 }
