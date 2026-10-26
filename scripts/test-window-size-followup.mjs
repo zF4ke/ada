@@ -89,7 +89,7 @@ try {
       assert.equal(await page.evaluate(async () => (await window.ada.displaySettings()).fitToContent), true);
     }
     console.log(JSON.stringify({ stationaryClicks: steps.length, springFrames: frames.length, fitToContent: fitting }));
-  } else   if (mode === 'devices') {
+  } else if (mode === 'devices') {
     await page.getByRole('tab', { name: 'Sound', exact: true }).click();
     await rail.getByRole('button', { name: 'Devices', exact: true }).click();
     await page.getByRole('button', { name: 'Open model settings', exact: true }).click();
