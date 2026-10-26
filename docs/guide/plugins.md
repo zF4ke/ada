@@ -44,6 +44,8 @@ Plugin views can appear in the plugin's Settings or in Apps. Data-driven forms a
 
 For appearance, choose **Themes** and **Runs in > Desktop app**, then **Use theme** beside a palette. **Current** identifies the acknowledged choice. **Use Ada default** restores the normal palette. Colors update local windows together, including the navigation rail. Choosing a palette reads validated color data and does not enable executable features or change grants. Disabling a mixed package's code keeps its colors. Uninstalling or losing its palette falls back to Ada's appearance and retains your preference for recovery. Layout, typography and other behavior can change through compiled contributions or source patches.
 
+**GitHub Dark** adapts [GitHub Dark Default for VS Code](https://github.com/primer/github-vscode-theme), with slate surfaces, blue accents and green primary actions. Its package includes the upstream MIT license.
+
 ## Preserve customizations during updates
 
 **Recovery > Updates** checks catalog and bundled packages for newer versions. Choose **Download and review** to inspect access before applying one. Disabled packages stay disabled. [Update controls and supported sources](recovery.md#check-for-updates).

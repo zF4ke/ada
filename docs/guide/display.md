@@ -10,6 +10,8 @@ Use **−** and **+** to resize the window. Width and height scale together, wit
 
 **Reset** beside Window size returns it to 100%.
 
+Expand and Compact keep the current view and settings tab. If expanding makes the whole page fit, Compact restores the earlier scroll position.
+
 ## Interface scale
 
 Use **−** and **+** to resize text, icons and controls together. The navigation rail scales with them. This keeps the window-size setting separate from readability.

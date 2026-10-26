@@ -86,6 +86,10 @@ try {
   await rail.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('tab', { name: 'Display', exact: true }).click();
   const display = page.getByRole('region', { name: 'Display settings', exact: true });
+  const github = await page.evaluate(async () => (await window.ada.plugins('desktop')).installed.find(item => item.reference.id === 'ada.theme-github'));
+  assert.ok(github, 'GitHub Dark is available as a desktop plugin');
+  await page.evaluate(reference => window.ada.setTheme({ package: reference, themeId: 'github-dark' }), github.reference);
+  await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--surface-opaque').trim() === '#0d1117');
   await display.getByRole('button', { name: 'Increase window size', exact: true }).click();
   await display.getByRole('switch', { name: 'Fit window to content', exact: true }).uncheck();
   const bounds = () => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').getBounds());
@@ -93,6 +97,7 @@ try {
   await page.waitForFunction(async () => !(await window.ada.displaySettings()).fitToContent);
   assert.deepEqual((( { width, height }) => ({ width, height }))(await bounds()), { width: 748, height: 682 });
   await capture('artifacts/memory-review-layout/display-100.png');
+  await capture('artifacts/memory-review-layout/github-dark.png');
   for (let index = 0; index < 5; index++) await display.getByRole('button', { name: 'Increase interface scale', exact: true }).click();
   await page.waitForFunction(async () => (await window.ada.displaySettings()).interfaceScale === 125);
   const zoom = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(view => view.webContents.getURL().startsWith('ada://app/index.html')).map(view => ({ rail: view.webContents.getURL().includes('?navigation'), factor: view.webContents.getZoomFactor(), bounds: view.getBounds() })));
@@ -113,6 +118,24 @@ try {
   await page.keyboard.press('ArrowLeft'); assert.equal(await volume.inputValue(), '99');
   const box = await volume.boundingBox(); await volume.click({ position: { x: box.width * .6, y: box.height / 2 } });
   assert.ok(Math.abs(Number(await volume.inputValue()) - 60) <= 2);
+  const settingsScroll = page.locator('.model-panel-scroll');
+  await settingsScroll.evaluate(element => { element.scrollTop = 90; });
+  const beforeExpandScroll = await settingsScroll.evaluate(element => element.scrollTop);
+  await page.getByRole('button', { name: 'Expand window', exact: true }).click();
+  await page.getByRole('button', { name: 'Compact window', exact: true }).waitFor();
+  assert.equal(await page.getByRole('tab', { name: 'Sound', exact: true }).getAttribute('aria-selected'), 'true', 'Expand changed the current settings tab');
+  assert.equal(await settingsScroll.evaluate(element => element.scrollTop), await settingsScroll.evaluate((element, top) => Math.min(top, element.scrollHeight - element.clientHeight), beforeExpandScroll), 'Expand changed the current scroll position');
+  await page.getByRole('button', { name: 'Compact window', exact: true }).click();
+  await page.getByRole('button', { name: 'Expand window', exact: true }).waitFor();
+  assert.equal(await page.getByRole('tab', { name: 'Sound', exact: true }).getAttribute('aria-selected'), 'true', 'Compact changed the current settings tab');
+  await page.waitForFunction(top => document.querySelector('.model-panel-scroll').scrollTop === top, beforeExpandScroll);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.getByRole('button', { name: 'Expand window', exact: true }).click();
+  await page.waitForFunction(() => innerWidth === 1040);
+  assert.equal(await page.getByRole('tab', { name: 'Sound', exact: true }).getAttribute('aria-selected'), 'true');
+  await page.getByRole('button', { name: 'Compact window', exact: true }).click();
+  await page.waitForFunction(top => innerWidth === 680 && document.querySelector('.model-panel-scroll').scrollTop === top, beforeExpandScroll);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.evaluate(() => window.ada.setDisplaySettings({ windowSize: 70, interfaceScale: 200, fitToContent: false }));
   await volume.scrollIntoViewIfNeeded();
   assert.equal(await page.locator('.sound-volume').evaluate(element => element.scrollWidth > element.clientWidth), false);
@@ -133,7 +156,8 @@ try {
   assert.equal((await bounds()).width, 748); assert.equal((await bounds()).height, 682);
   assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').webContents.getZoomFactor()), 1.25);
   assert.equal(await page.evaluate(async () => (await window.ada.state()).local.draft), 'Keep this draft and selection.');
-  console.log(JSON.stringify({ geometry, distinctMemoryViews: true, failedSavePreservesDraft: true, savedPolicy: true, display: { proportionalSize: true, nativeScale: true, railScale: true, scaleResetAt200: true, expandedRestoresCustomSizeAndSelection: true, restartPreservesSettings: true, draftPreserved: true }, slider: { keyboard: true, pointer: true, narrowAt200: true, mutedFixture: true } }));
+  assert.equal(await page.evaluate(async () => (await window.ada.theme()).selection?.package.id), 'ada.theme-github');
+  console.log(JSON.stringify({ geometry, distinctMemoryViews: true, failedSavePreservesDraft: true, savedPolicy: true, githubTheme: { pluginInstalled: true, paletteApplied: true, restartPreservesSelection: true }, display: { proportionalSize: true, nativeScale: true, railScale: true, scaleResetAt200: true, buttonPreservesViewAndScroll: true, animatedExpansionPreservesViewAndScroll: true, expandedRestoresCustomSizeAndSelection: true, restartPreservesSettings: true, draftPreserved: true }, slider: { keyboard: true, pointer: true, narrowAt200: true, mutedFixture: true } }));
 } finally {
   await desktop?.close(); for (const client of fixture.clients) client.end(); server.closeAllConnections(); await new Promise(done => server.close(done));
   assert.equal(resolve(directory, '..'), resolve(tmpdir())); await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 });
