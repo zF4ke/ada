@@ -195,7 +195,8 @@ if (process.argv.includes('--ada-startup-attempt')) {
     const directory = await fixture();
     await writeFile(join(directory, 'fixture.json'), JSON.stringify({ delayMs: 5000, protectionMs: 500 }));
     const policy = { ...serverStartupPolicy };
-    Object.assign(serverStartupPolicy, { inactivityTimeoutMs: 250, initializationTimeoutMs: 500, protectionTimeoutMs: 1500 });
+    // Keep the absolute startup bound separate from the inactivity deadline asserted here.
+    Object.assign(serverStartupPolicy, { inactivityTimeoutMs: 250, initializationTimeoutMs: 2500, protectionTimeoutMs: 1500 });
     try {
       await assert.rejects(ensureServer(directory, process.execPath, __filename), /stopped making progress/);
       assert.equal((await readStartupStatus(directory))?.failure, 'startup_stalled');
