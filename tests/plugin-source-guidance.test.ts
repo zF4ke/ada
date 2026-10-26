@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, readFile, writeFile, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, mkdir, rm, cp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { PluginPackages } from '../packages/plugins/src/acquisition.ts';
 
 const compile = (source: string, output: string) => promisify(execFile)(process.execPath, [resolve('scripts/compile-plugin-source.mjs'), source, output], { windowsHide: true, maxBuffer: 8_000_000 });
@@ -16,6 +17,10 @@ test('integration packages rebuild from their own source and own their guidance'
       const source = resolve('resources/bundled-plugins', name, 'source'), output = join(root, name);
       await compile(source, output);
       const contents = await new PluginPackages(join(root, 'data')).inspectFolder(output);
+      const moved = join(root, 'different-checkout', name), repeated = join(root, 'repeated', name);
+      await cp(source, moved, { recursive: true });
+      await compile(moved, repeated);
+      assert.deepEqual((await new PluginPackages(join(root, 'data')).inspectFolder(repeated)).manifest, contents.manifest, 'Package identity must not depend on its checkout path.');
       assert.deepEqual(contents.files.get('source/guidance.md'), await readFile(join(source, 'guidance.md')));
       assert.ok(!contents.files.has('guidance.md'));
       assert.equal(contents.manifest.contributes.guidance![0]!.path, 'source/guidance.md');
@@ -38,7 +43,8 @@ test('an unregistered integration compiles and installs its own account settings
     const installed = await new PluginPackages(join(root, 'home')).acquire({ kind: 'local', path: output }, new AbortController().signal);
     assert.equal(installed.reference.id, 'example.unregistered');
     assert.equal(installed.manifest.contributes.settings![0]!.title, 'Account');
-    assert.match(await readFile(join(installed.path, 'server.mjs'), 'utf8'), /connected: false/);
+    const module = await import(pathToFileURL(join(installed.path, 'server.mjs')).href);
+    assert.equal((await module.default.handlers.state()).value.connected, false);
     assert.equal(await readFile(join(installed.path, 'source/guide.md'), 'utf8'), 'This integration owns its workflow.');
   } finally { await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });

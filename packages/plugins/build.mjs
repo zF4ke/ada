@@ -24,7 +24,7 @@ export async function compilePlugin(source, destination) {
     if (!entry) continue;
     packagePath(entry);
     const output = template.entries?.[host]; packagePath(output);
-    await build({ entryPoints: [join(source, entry)], outfile: join(destination, output), bundle: true, platform: host === 'server' ? 'node' : 'browser', target: host === 'server' ? 'node24' : 'chrome148', format: 'esm', jsx: 'automatic', alias, nodePaths: [dependencies],
+    await build({ entryPoints: [join(source, entry)], outfile: join(destination, output), bundle: true, minify: true, platform: host === 'server' ? 'node' : 'browser', target: host === 'server' ? 'node24' : 'chrome148', format: 'esm', jsx: 'automatic', alias, nodePaths: [dependencies],
       loader: { '.svg': 'dataurl', '.md': 'text' }, external: host === 'desktop' ? ['react', 'react-dom'] : ['@napi-rs/canvas'], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'warning' });
   }
   const files = [];
