@@ -1,3 +1,4 @@
+import { pluginCleanupProtection } from '../../../../packages/plugins/src/cleanup.ts';
 import { readFile } from 'node:fs/promises';
 import { join, dirname, basename } from 'node:path';
 import type { BuildComposition, PluginInstalled, PluginLibraryState, PluginManagementCommand, PluginOwnerActionContext, PluginPendingChange, PluginProgress, PluginRef, PluginResolution, PluginSelection, PluginState } from '../../../../packages/protocol/src/plugins.ts';
@@ -11,13 +12,13 @@ import type { PluginInstallSource } from '../../../../packages/protocol/src/plug
 import type { PluginSubmission } from '../../../../packages/protocol/src/plugins.ts';
 import { PluginJobs } from './jobs.ts';
 import type { PluginAsset, PluginBinding, PluginSandboxView } from '../../../../packages/protocol/src/plugins.ts';
-import { boundedFile } from '../../../../packages/plugins/src/files.ts';
+import { boundedFile, withFileLock } from '../../../../packages/plugins/src/files.ts';
 import { requirePluginStateCompatibility } from './state-contract.ts';
 import { planPluginDisable } from '../../../../packages/plugins/src/dependents.ts';
 
 export type PluginBuildPreparation = (plan: PluginResolution, pending: PluginPendingChange, snapshot: PluginState, signal: AbortSignal, progress: (value: PluginProgress) => void, context?: { taskId?: string; stageOnly?: boolean; recordProcess?: (id: string) => Promise<void> }) => Promise<void>;
 export type PluginManagerOptions = { packages: PluginPackages; selections: PluginSelections; runtime: PluginRuntime; adaVersion: string;
-  host: PluginLibraryState['host']; buildCompositionDigest?: string | null; buildComposition?: BuildComposition; availableCompiledRefs?: PluginRef[]; reservedToolNames?: readonly string[]; prepareBuild?: PluginBuildPreparation; onRuntimeSelection?: () => Promise<void> };
+  host: PluginLibraryState['host']; buildCompositionDigest?: string | null; buildComposition?: BuildComposition; availableCompiledRefs?: PluginRef[]; reservedToolNames?: readonly string[]; prepareBuild?: PluginBuildPreparation; onRuntimeSelection?: () => Promise<void>; retainedPackages?: () => Promise<PluginRef[]> };
 export class PluginManager {
   private readonly operations = new Map<string, PluginProgress>();
   private readonly unsubscribe: () => void;
@@ -36,10 +37,31 @@ export class PluginManager {
   setRecovery(reason?: string) { this.recoveryReason = reason; }
   async submit(command: Extract<PluginManagementCommand, { kind: 'install' | 'update' | 'select' | 'uninstall' }>, context: PluginOwnerActionContext): Promise<PluginSubmission> { const operationId = await this.jobs.submit(command, context); return { operationId, library: await this.library() }; }
   async library(): Promise<PluginLibraryState> {
+    await this.removeSuperseded();
     const state = await this.options.selections.read(), installed = await this.inventory(state);
     const errors = this.options.packages.errors.map(error => ({ ...error, reference: state.active.packages.find(item => item.package.digest === error.digest)?.package }));
     return { state, installed, ...(this.recoveryReason ? { recovery: { dispatchSuspended: true, reason: this.recoveryReason } as const } : {}), jobs: await this.jobs.list(), errors, progress: [...this.operations.values()], host: this.options.host,
       trust: 'Executable plugins run with your Windows account authority. Plugin processes are not an OS sandbox.' };
+  }
+  private async removeSuperseded(retiredIds: ReadonlySet<string> = new Set()) {
+    await withFileLock(join(this.options.selections.root, 'selection.lock'), async () => {
+      const state = await this.options.selections.read(), installed = await this.options.packages.list(true);
+      const protection = await pluginCleanupProtection(dirname(this.options.selections.root), basename(this.options.selections.root) === 'desktop-plugins' ? 'desktop-plugins' : 'plugins');
+      if (protection.blocked) return;
+      const protectedRefs = [...state.active.packages, ...state.pending?.desired ?? []].map(item => item.package);
+      let retained: PluginRef[];
+      try { retained = await this.options.retainedPackages?.() ?? []; }
+      catch { return; }
+      protectedRefs.push(...protection.packages, ...retained);
+      for (const item of installed) {
+        if (item.integrity === 'invalid' || protectedRefs.some(reference => samePlugin(reference, item.reference))) continue;
+        const replacement = installed.find(next => next.reference.id === item.reference.id && next.integrity !== 'invalid' && compareVersions(next.reference.version, item.reference.version) > 0);
+        if (replacement || retiredIds.has(item.reference.id)) {
+          if (replacement) { try { await this.options.packages.inspect(replacement.reference); } catch { continue; } }
+          await this.options.packages.remove(item.reference, protectedRefs);
+        }
+      }
+    });
   }
   private async inventory(state: PluginState) {
     return (await this.options.packages.list(true)).filter(item => state.active.packages.some(selected => samePlugin(selected.package, item.reference)) || !item.receipt.removedAt && !state.active.uninstalled?.some(reference => samePlugin(reference, item.reference)));
@@ -90,7 +112,7 @@ export class PluginManager {
   async manage(command: PluginManagementCommand, context: PluginOwnerActionContext): Promise<unknown> {
     const { signal, authorize } = context;
     if (!await authorize()) throw new Error('Plugin management requires owner authorization.'); signal.throwIfAborted();
-    if (command.kind === 'install') { const item = await this.options.packages.acquire(command.source, signal); await this.options.selections.markInstalled(item.reference); return this.library(); }
+    if (command.kind === 'install') { const item = await this.options.packages.acquire(command.source, signal); if (!item.manifest.hosts.includes(this.options.host.kind)) throw new Error(`This package runs in ${item.manifest.hosts.map(host => host === 'server' ? 'Ada server' : 'Desktop app').join(' and ')}. Install it there.`); await this.options.selections.markInstalled(item.reference); return this.library(); }
     if (command.kind === 'select') return this.select(command.expectedGeneration, command.packages, signal, context);
     if (command.kind === 'dismiss-job') { await this.jobs.dismiss(command.jobId); return this.library(); }
     if (command.kind === 'cancel-job') {
@@ -175,11 +197,12 @@ export class PluginManager {
   async importBundled(root: string, signal: AbortSignal, options: { publish?: boolean; initialize?: boolean } = {}): Promise<PluginInstalled[]> {
     const inventory: unknown = JSON.parse(await readFile(join(root, 'builtin-inventory.json'), 'utf8'));
     if (!plainObject(inventory) || inventory.format !== 1 || !validDigest(inventory.releaseDigest) || !Array.isArray(inventory.packages) || inventory.packages.length > 256) throw new Error('Invalid bundled plugin inventory.');
-    const result: PluginInstalled[] = [], defaults: PluginSelection[] = [];
+    const result: PluginInstalled[] = [], defaults: PluginSelection[] = [], retiredIds = new Set<string>();
     for (const entry of inventory.packages) {
       if (!plainObject(entry) || !validDigest(entry.digest)) throw new Error('Invalid bundled plugin identity.');
       const path = packagePath(entry.path), contents = await this.options.packages.inspectFolder(join(root, path));
       if (digest(canonical(contents.manifest)) !== entry.digest) throw new Error('Bundled plugin manifest identity changed.');
+      if (!contents.manifest.hosts.includes(this.options.host.kind)) { retiredIds.add(contents.manifest.id); continue; }
       const reference = { id: contents.manifest.id, version: contents.manifest.version, digest: entry.digest };
       if (entry.role !== undefined && entry.role !== 'compiled-only') throw new Error('Unknown bundled plugin build role.');
       const compiledOnly = this.options.buildComposition?.compiledInputs?.some(item => samePlugin(item, reference)) ?? false;
@@ -190,6 +213,7 @@ export class PluginManager {
     }
     resolvePlugins(defaults, result, this.options.adaVersion, this.options.availableCompiledRefs, this.options.reservedToolNames);
     if (options.initialize !== false) await this.options.selections.initializeIfAbsent(defaults, this.options.buildCompositionDigest ?? null);
+    if (options.publish !== false && retiredIds.size) await this.removeSuperseded(retiredIds);
     return result;
   }
 }

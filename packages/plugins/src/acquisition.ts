@@ -173,6 +173,6 @@ export class PluginPackages {
   }
   async remove(reference: PluginRef, protectedRefs: PluginRef[]) {
     if (protectedRefs.some(item => samePlugin(item, reference))) throw new Error('An active, previous or pending composition protects this package.');
-    await this.inspect(reference); await rm(this.path(reference), { recursive: true });
+    await withFileLock(join(this.root, 'store.lock'), async () => { await this.inspect(reference); await rm(this.path(reference), { recursive: true }); });
   }
 }

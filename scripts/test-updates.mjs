@@ -19,7 +19,7 @@ const instanceId = randomUUID(), token = randomBytes(32).toString('hex'), plugin
 const assets = [];
 for (const id of ['ada.discord', 'ada.theme-paper', 'ada.google-calendar', 'ada.theme-orchid']) {
   const root = resolve('dist/server/plugins/' + id), manifest = JSON.parse(await readFile(join(root, 'ada-plugin.json'), 'utf8'));
-  manifest.version = '1.2.0';
+  manifest.version = manifest.version.split('.').map((part, index) => index === 1 ? String(Number(part) + 1) : part).join('.');
   const files = new Map(await Promise.all(manifest.files.map(async file => [file.path, await readFile(join(root, file.path))])));
   const archive = encodeArchive(manifest, files), sha256 = createHash('sha256').update(archive).digest('hex');
   const reference = { id, version: manifest.version, digest: createHash('sha256').update(canonical(manifest)).digest('hex') };
@@ -29,6 +29,13 @@ const installer = Buffer.from('This is a test fixture. Never execute it.'), inst
 const catalog = { format: 1, id: 'test.updates', packages: assets.map(item => item.catalog) };
 const currentVersion = JSON.parse(await readFile('package.json', 'utf8')).version;
 const nextVersion = currentVersion.split('.').map((part, index) => index === 2 ? String(Number(part) + 1) : part).join('.');
+async function until(check) {
+  const deadline = Date.now() + 15_000;
+  while (!await check()) {
+    if (Date.now() >= deadline) throw new Error('Update fixture did not reach its expected state.');
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+}
 const release = { draft: false, prerelease: false, tag_name: 'v' + nextVersion, html_url: 'https://github.com/zF4ke/ada/releases/tag/v' + nextVersion, body: '## Update fixture\n\nReadable release notes.', assets: [{ name: 'Ada-Setup-' + nextVersion + '.exe', browser_download_url: 'https://github.com/zF4ke/ada/releases/download/v' + nextVersion + '/Ada-Setup-' + nextVersion + '.exe', size: installer.length, digest: 'sha256:' + installerHash }] };
 let catalogEmpty = false;
 const server = createServer((req, res) => { void (async () => {
@@ -76,7 +83,7 @@ try {
       if (url.startsWith('https://api.github.com/repos/zF4ke/ada/releases')) { globalThis.updateFixtureRequests.push('release'); return Response.json(globalThis.updateFixtureNoAda ? [] : [data.release]); }
       if (url === 'https://raw.githubusercontent.com/zF4ke/ada-plugins/main/catalog.json') { globalThis.updateFixtureRequests.push('catalog'); return Response.json(globalThis.updateFixtureEmptyCatalog ? { ...data.catalog, packages: [] } : data.catalog); }
       const asset = data.assets.find(item => item.catalog.url === url);
-      if (asset) { globalThis.updateFixtureRequests.push('plugin'); return new Response(Buffer.from(asset.archive, 'base64')); }
+      if (asset) { globalThis.updateFixtureRequests.push('plugin'); const bytes = Buffer.from(asset.archive, 'base64'); if (!globalThis.holdPluginTransfers) return new Response(bytes); return new Response(new ReadableStream({ start(controller) { const half = Math.max(1, Math.floor(bytes.length / 2)); controller.enqueue(bytes.subarray(0, half)); globalThis.releasePluginTransfer = () => { controller.enqueue(bytes.subarray(half)); controller.close(); }; } }), { headers: { 'Content-Length': String(bytes.length) } }); }
       if (url === data.release.assets[0].browser_download_url) {
         globalThis.updateFixtureRequests.push('installer'); const bytes = Buffer.from(data.installer, 'base64');
         if (!globalThis.holdUpdateInstaller) return new Response(bytes);
@@ -118,11 +125,26 @@ try {
   await updates.getByRole('button', { name: 'Release notes', exact: true }).click();
   await page.getByRole('dialog', { name: 'Ada ' + nextVersion, exact: true }).getByRole('heading', { name: 'Update fixture', exact: true }).waitFor();
   await page.keyboard.press('Escape');
+  await desktop.evaluate(() => { globalThis.holdPluginTransfers = true; });
   await updates.getByRole('button', { name: 'Update all', exact: true }).click();
+  await updates.locator('.update-status').getByText(/Downloading plugin updates/).waitFor();
+  await until(async () => await updates.locator('.update-plugin-progress').count() === 4);
+  const alignment = await updates.locator('.update-status').evaluate(element => { const icon = element.querySelector('.ui-spinner').getBoundingClientRect(), text = element.querySelector('span:not(.ui-spinner)').getBoundingClientRect(); return { centers: Math.abs(icon.y + icon.height / 2 - text.y - text.height / 2), gap: text.x - icon.right }; });
+  assert.ok(alignment.centers <= 1 && alignment.gap >= 8);
+  for (const width of [460, 760]) {
+    await desktop.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(width, 740), width);
+    await page.waitForTimeout(250);
+    const widths = await updates.locator('.update-plugin-progress progress').evaluateAll(bars => bars.map(bar => bar.getBoundingClientRect().width));
+    assert.ok(Math.max(...widths) - Math.min(...widths) <= 1, 'Every plugin progress bar has the same width.');
+    await page.screenshot({ path: 'artifacts/update-groups/progress-' + width + '.png' });
+  }
+  await until(() => desktop.evaluate(() => typeof globalThis.releasePluginTransfer === 'function'));
+  await desktop.evaluate(() => { globalThis.holdPluginTransfers = false; globalThis.releasePluginTransfer(); });
+
   const review = page.getByRole('dialog', { name: 'Review plugin updates', exact: true }); await review.waitFor();
   await review.getByText('No managed permissions requested.', { exact: true }).first().waitFor();
   assert.equal(await review.locator('.update-review-package').count(), 4);
-  assert.equal(await page.evaluate(async () => (await window.ada.updates()).pluginBatchReview.items.length), 6);
+  assert.equal(await page.evaluate(async () => (await window.ada.updates()).pluginBatchReview.items.length), 4);
   for (const width of [460, 760]) {
     await desktop.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(width, 740), width);
     await page.waitForTimeout(250);
@@ -161,7 +183,7 @@ try {
     await page.screenshot({ path: `tmp/desktop/optional-updates-${width}.png` });
   }
   const axe = await new AxeBuilder({ page }).setLegacyMode().include('.recovery-updates').withTags(['wcag2a', 'wcag2aa']).analyze(); assert.deepEqual(axe.violations.map(item => ({ id: item.id, impact: item.impact })), []);
-  console.log(JSON.stringify({ metadataOnlyChecks: true, quietRecoveryBadge: true, explicitInstallerDownload: true, cancellationAndRetry: true, verifiedInstaller: true, pluginReview: true, bulkUpdateReview: true, groupedPluginRows: 4, reviewedHostParts: 6, disabledPreserved: true, draftPreserved: true, geometry, axe: true }));
+  console.log(JSON.stringify({ metadataOnlyChecks: true, quietRecoveryBadge: true, explicitInstallerDownload: true, cancellationAndRetry: true, verifiedInstaller: true, pluginReview: true, bulkUpdateReview: true, groupedPluginRows: 4, reviewedHostParts: 4, disabledPreserved: true, draftPreserved: true, geometry, axe: true }));
   await desktop.close(); desktop = undefined;
   desktop = await electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve('dist/desktop/main.cjs'), '--ada-server-manager', '--mute-audio'], env });
   const manager = await mainDesktopPage(desktop, 'ada://app/index.html?server-manager');

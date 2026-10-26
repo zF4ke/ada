@@ -6,4 +6,4 @@ Claude, Qwen, Z.ai, DeepSeek, Xiaomi MiMo and NVIDIA identify the model maker. N
 
 Only these assets are bundled. Images load from compiled data URLs without network requests. Monochrome marks use a light treatment on Ada's dark background. Keep filenames and attribution when updating assets; inspect new SVGs for scripts, external resources, and unsupported rendering before bundling them.
 
-The Google mark uses the same pinned LobeHub source. The Discord mark is an unmodified SVG from [Simple Icons](https://github.com/simple-icons/simple-icons/blob/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/discord.svg), pinned to `4d29a35c954699b389a834aacc97dd6e7e74143c`. Its CC0 license is in `SIMPLE-ICONS-LICENSE` and ships as `resources/app/licenses/simple-icons.txt`. Both identify their connection beside a visible name.
+The Google mark uses the same pinned LobeHub source. Integration plugins own their connection artwork and its license inside their package source.

@@ -36,7 +36,7 @@ Concentrate aqua in the immediate action, selection and focus. Pair state colors
 
 Settings navigation uses `--text-control-size`, matching the adjacent model tabs. Form controls inherit the UI font. Compare computed family, size, weight and line height with the neighboring component after rendering. Unspecified text must inherit the 14px body scale rather than Chromium's 16px default. Verify at the minimum supported width as well as a normal window, with keyboard focus and long content.
 
-Owner messages and Markdown reading content use `--font-weight-reading: 400`. Keep regular prose distinct from medium-weight UI text and semibold headings and controls. Explicit Markdown emphasis remains visible.
+Message composers, owner messages and Markdown reading content use `--font-weight-reading: 400`. Keep regular prose distinct from medium-weight UI text and semibold headings and controls. Explicit Markdown emphasis remains visible.
 
 Alert tones never overlap. Events received during a tone share that sound; their visual notifications stay distinct. Keep native test fixtures silent and disable desktop notifications in their disposable state.
 
@@ -126,7 +126,7 @@ Model selection shows identity, available intelligence evidence and price. Keep 
 
 Model-provider accounts have one Settings location under AI providers, independent of the selected model. Plugin-specific accounts and configuration belong inside the owning plugin. Group each provider's status, key field and action together. Put environment alternatives behind one deliberate setup action. Preserve entered keys on failure and keep required consent inspectable. The shortcut recorder rejects Windows-key combinations and remains open for another choice.
 
-View and Settings section headings use 16px with weight 600, including Sound. Reading and fields use 14px medium; controls and category labels use 14px semibold. Supporting text is 13px, metadata 12px. Use the native font files rather than synthetic bold. Use toggles for boolean options. Give provider keys one placeholder and an accessible label; a quiet success tick belongs beside Connected. Keep memory configuration directly visible in its dedicated tab. Closing or switching the panel preserves unsaved drafts in memory, without saving API keys to disk.
+View and Settings section headings use 16px with weight 600, including Sound. Reading uses 14px regular weight; single-line fields use medium weight; controls and category labels use 14px semibold. Supporting text is 13px, metadata 12px. Use the native font files rather than synthetic bold. Use toggles for boolean options. Give provider keys one placeholder and an accessible label; a quiet success tick belongs beside Connected. Keep memory configuration directly visible in its dedicated tab. Closing or switching the panel preserves unsaved drafts in memory, without saving API keys to disk.
 
 Data protection belongs in Memory alongside memory search. Sound uses the speaker icon in its tab and heading; reserve the warning triangle for warnings.
 

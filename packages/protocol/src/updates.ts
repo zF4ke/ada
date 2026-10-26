@@ -5,6 +5,7 @@ export type AdaUpdate = { version: string; tag: string; notes: string; url: stri
 export type PluginUpdate = { id: string; name: string; host: 'server' | 'desktop'; hostId: string; local: boolean; generation: number; selected: boolean; current: PluginRef; version: string; catalog: string; sha256: string; bytes: number };
 export type PluginUpdateReview = { id: string; update: PluginUpdate; manifest: PluginManifest; reference: PluginRef; enabled: boolean; currentGrants: string[] };
 export type PluginUpdateBatchReview = { id: string; items: PluginUpdateReview[] };
+export type PluginUpdateProgress = { id: string; status: 'queued' | 'downloading' | 'checking' | 'ready' | 'failed' | 'cancelled'; bytes?: number; total?: number };
 
 /** Matching local parts share a row while keeping their distinct installation targets. */
 export function groupPluginUpdates(updates: PluginUpdate[]): PluginUpdate[][] {
@@ -29,4 +30,5 @@ export type UpdateState = {
   activity?: { kind: 'ada-download' | 'ada-open' | 'plugin-download' | 'plugin-apply' | 'plugins-download' | 'plugins-apply'; id?: string; completed?: number; total?: number };
   pluginReview?: PluginUpdateReview;
   pluginBatchReview?: PluginUpdateBatchReview;
+  pluginProgress?: PluginUpdateProgress[];
 };

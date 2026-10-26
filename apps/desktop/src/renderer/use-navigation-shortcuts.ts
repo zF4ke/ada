@@ -5,11 +5,13 @@ export function useNavigationShortcuts(navigate: (destination: ShortcutAction) =
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       const destination = navigationShortcut(event, shortcuts);
-      if (!destination || event.defaultPrevented || event.repeat || document.querySelector('[data-recording-shortcut=true]')) return;
+      if (!destination || event.defaultPrevented || document.querySelector('[data-recording-shortcut=true]')) return;
       event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
       void navigate(destination).catch(() => undefined);
     };
-    window.addEventListener('keydown', keydown);
-    return () => window.removeEventListener('keydown', keydown);
+    window.addEventListener('keydown', keydown, true);
+    return () => window.removeEventListener('keydown', keydown, true);
   }, [navigate, shortcuts]);
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { GoogleCalendar, googleReadScopes } from '../apps/server/src/plugins/builtin/google-calendar/client.ts';
+import { GoogleCalendar, googleReadScopes } from '../resources/bundled-plugins/google-calendar/source/server/client.ts';
 import { protect } from '../apps/server/src/models/credentials.ts';
 import { builtinPluginFixture } from './builtin-plugin-fixture.ts';
 

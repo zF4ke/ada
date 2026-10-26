@@ -1,6 +1,8 @@
+import { PluginCompositionHandoff } from '../apps/server/src/self-change/plugin-handoff.ts';
+import { pluginLibraryRows } from '../packages/plugins/src/library.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, cp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -226,7 +228,7 @@ test('update selects a newer exact version without silently granting new capabil
   const f = await fixture(t), next = structuredClone(f.manifest); next.version = '1.1.0'; next.grants.push('knowledge.import');
   const archive = encodeArchive(next, new Map([['index.mjs', Buffer.from('export default { handlers: {} };')]])), runtime = new PluginRuntime(f), manager = new PluginManager({ ...f, runtime, adaVersion: '0.16.0', host: { kind: 'server', id: 'test', local: true } });
   await manager.manage({ kind: 'update', package: f.installed.reference, expectedGeneration: 1, source: { kind: 'bundle', base64: archive.toString('base64'), sha256: digest(archive) } }, { commandId: randomUUID(), owner: true, signal: f.context.signal, authorize: async () => true });
-  const active = (await f.selections.read()).active; assert.equal(active.generation, 2); assert.equal(active.packages[0]!.package.version, '1.1.0'); assert.equal(active.packages[0]!.enabled, true); assert.equal(active.packages[0]!.grants.includes('knowledge.import'), false); assert.equal((await f.packages.list()).length, 2);
+  const active = (await f.selections.read()).active; assert.equal(active.generation, 2); assert.equal(active.packages[0]!.package.version, '1.1.0'); assert.equal(active.packages[0]!.enabled, true); assert.equal(active.packages[0]!.grants.includes('knowledge.import'), false); assert.equal((await f.packages.list()).length, 1);
   manager.close(); await runtime.close();
 });
 
@@ -285,4 +287,85 @@ test('desktop plugin state and credentials stay separate from server state and l
   const serverBroker = new PluginBrokers(f.directory, f.selections, serverCredentials), desktopBroker = new PluginBrokers(f.directory, desktop, desktopCredentials), scope: PluginBrokerScope = { binding: f.binding, manifest: f.manifest, signal: f.context.signal, authorize: f.context.authorize, cleanup: false };
   await serverBroker.call('state.write', { slot: 'settings', expectedRevision: 0, value: 'server' }, scope); await desktopBroker.call('state.write', { slot: 'settings', expectedRevision: 0, value: 'desktop' }, scope);
   assert.deepEqual(await serverBroker.call('state.read', { slot: 'settings' }, scope), { revision: 1, schemaId: 'ada:legacy', value: 'server' }); assert.deepEqual(await desktopBroker.call('state.read', { slot: 'settings' }, scope), { revision: 1, schemaId: 'ada:legacy', value: 'desktop' });
+});
+
+
+test('a successful replacement removes superseded bytes while active and pending versions stay runnable', async t => {
+  const f = await fixture(t), runtime = new PluginRuntime(f), manager = new PluginManager({ ...f, runtime, adaVersion: '0.16.0', host: { kind: 'server', id: 'test', local: true } });
+  t.after(() => manager.close());
+  const bytes = Buffer.from('export default { handlers: {} };'), next = await f.packages.publish({ ...f.manifest, version: '2.0.0' }, new Map([['index.mjs', bytes]]), { kind: 'catalog', catalog: 'https://example.test/catalog.json', artifact: 'https://example.test/package.ada-plugin', digest: 'a'.repeat(64) }, f.context.signal);
+  const selection = { package: next.reference, enabled: false, grants: f.manifest.grants, grantRevision: 1 };
+  const pending = await f.selections.prepare(1, [selection], 'runtime');
+  assert.equal((await manager.library()).installed.length, 2);
+  await f.packages.inspect(f.installed.reference);
+  await f.selections.commit(1, pending.pending!.id, { releaseDigest: release, buildCompositionDigest: null });
+  const library = await manager.library();
+  assert.deepEqual(library.installed.map(item => item.reference), [next.reference]);
+  await assert.rejects(f.packages.inspect(f.installed.reference), /ENOENT|missing|not installed/i);
+  assert.equal((await f.selections.read()).active.packages[0]!.enabled, false);
+});
+
+
+test('the library shows one plugin across retained versions and hosts without changing its active binding', async t => {
+  const f = await fixture(t), runtime = new PluginRuntime(f), manager = new PluginManager({ ...f, runtime, adaVersion: '0.16.0', host: { kind: 'server', id: 'server', local: true } });
+  t.after(() => manager.close());
+  const newer = { ...f.installed, reference: { ...f.installed.reference, version: '2.0.0', digest: 'b'.repeat(64) } };
+  const library = await manager.library(), rows = pluginLibraryRows([{ host: 'server', hostId: 'server', item: newer }, { host: 'desktop', hostId: 'desktop', item: newer }, { host: 'server', hostId: 'server', item: f.installed }], { server: library });
+  assert.equal(rows.length, 1); assert.equal(rows[0]!.parts.length, 3);
+  assert.equal(rows[0]!.hostId, 'server'); assert.deepEqual(rows[0]!.item.reference, f.installed.reference);
+});
+
+
+for (const transaction of ['handoff', 'setup'] as const) test(`superseded packages survive an unfinished ${transaction} until replacement is confirmed`, async t => {
+  const f = await fixture(t), runtime = new PluginRuntime(f), manager = new PluginManager({ ...f, runtime, adaVersion: '0.16.0', host: { kind: 'server', id: 'test', local: true } });
+  t.after(() => manager.close());
+  const before = (await f.selections.read()).active, bytes = Buffer.from('export default { handlers: {} };');
+  const next = await f.packages.publish({ ...f.manifest, version: '2.0.0' }, new Map([['index.mjs', bytes]]), { kind: 'bundled', release }, f.context.signal);
+  const desired = [{ package: next.reference, enabled: false, grants: f.manifest.grants, grantRevision: 1 }];
+  const pending = await f.selections.prepare(1, desired, 'runtime');
+  const id = randomUUID(), folder = transaction === 'handoff' ? join(f.directory, 'plugin-compositions/handoffs') : join(f.directory, 'setup-recovery', id);
+  await mkdir(folder, { recursive: true });
+  const path = join(folder, transaction === 'handoff' ? id + '.json' : 'journal.json');
+  const journal = transaction === 'handoff' ? { phase: 'selected', previous: before, startup: { desired } } : { phase: 'confirming' };
+  await writeFile(path, JSON.stringify(journal));
+  await f.selections.commit(1, pending.pending!.id, { releaseDigest: release, buildCompositionDigest: null });
+  assert.equal((await manager.library()).installed.length, 2);
+  await f.packages.inspect(f.installed.reference);
+  await writeFile(path, JSON.stringify({ ...journal, phase: transaction === 'handoff' ? 'committed' : 'confirmed' }));
+  assert.equal((await manager.library()).installed.length, 1);
+});
+
+
+test('manual code restore rehydrates deleted exact plugin bytes before its compatibility check', async t => {
+  const f = await fixture(t), runtime = new PluginRuntime(f), manager = new PluginManager({ ...f, runtime, adaVersion: '0.16.0', host: { kind: 'server', id: 'test', local: true } });
+  t.after(() => manager.close());
+  const oldComposition = 'c'.repeat(64), nextRelease = 'b'.repeat(64), targetId = randomUUID();
+  await f.selections.rebindRelease(1, { releaseDigest: release, buildCompositionDigest: oldComposition });
+  const serverRoot = join(f.directory, 'engine-releases', targetId, 'package/resources/server');
+  await mkdir(join(serverRoot, 'plugins'), { recursive: true });
+  await cp(f.installed.path, join(serverRoot, 'plugins/test.runtime'), { recursive: true });
+  await writeFile(join(serverRoot, 'builtin-inventory.json'), JSON.stringify({ format: 1, releaseDigest: release, packages: [{ path: 'plugins/test.runtime', digest: f.installed.reference.digest }] }));
+  const bytes = Buffer.from('export default { handlers: {} };'), next = await f.packages.publish({ ...f.manifest, version: '2.0.0' }, new Map([['index.mjs', bytes]]), { kind: 'bundled', release: nextRelease }, f.context.signal);
+  const pending = await f.selections.prepare(2, [{ package: next.reference, enabled: true, grants: f.manifest.grants, grantRevision: 1 }], 'build');
+  await f.selections.commit(2, pending.pending!.id, { releaseDigest: nextRelease, buildCompositionDigest: 'd'.repeat(64) });
+  assert.equal((await manager.library()).installed.length, 1);
+  await assert.rejects(f.packages.inspect(f.installed.reference), /ENOENT/);
+  const id = randomUUID(), handoff = new PluginCompositionHandoff(f.directory, release);
+  const startup = await handoff.prepare({ id, mode: 'restore', target: { id: targetId, hash: release }, expected: null, taskId: null, createdAt: new Date().toISOString(), reason: 'Restore fixture.' }, { composition: { digest: oldComposition }, build: { version: '0.16.0' } });
+  assert.ok(startup); await f.packages.inspect(f.installed.reference);
+  assert.equal((await manager.library()).installed.length, 2, 'The pending restore protects its rehydrated code.');
+  await handoff.select(id); await handoff.complete(id);
+  assert.deepEqual((await f.selections.read()).active.packages[0]!.package, f.installed.reference);
+});
+
+test('unreadable retained package preferences suspend cleanup without hiding the library', async t => {
+  const f = await fixture(t), runtime = new PluginRuntime(f);
+  const older = await f.packages.publish({ ...f.manifest, version: '0.5.0' }, new Map([['index.mjs', Buffer.from('export default { handlers: {} };')]]), { kind: 'bundled', release }, f.context.signal);
+  const manager = new PluginManager({ ...f, runtime, adaVersion: '0.16.0', host: { kind: 'server', id: 'test', local: true }, retainedPackages: async () => { throw new SyntaxError('Unreadable theme preference.'); } });
+  t.after(() => manager.close());
+  const library = await manager.library();
+  assert.deepEqual(library.state.active.packages[0]!.package, f.installed.reference);
+  assert.equal(library.installed.length, 2);
+  await f.packages.inspect(older.reference);
+  await f.packages.inspect(f.installed.reference);
 });

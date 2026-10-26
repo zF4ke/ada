@@ -144,6 +144,22 @@ test('a host or generation change invalidates downloaded plugin approval before 
   library.host.id = 'first-host'; library.state.active.generation++;
   await assert.rejects(service.applyPlugin(review.id), /host or selection changed/); assert.equal(commands.length, 1);
 });
+
+test('unselected plugin review survives removal of superseded installed bytes', async t => {
+  let current!: PluginLibraryState;
+  const { service, library, commands } = await updater(t, { library: async host => {
+    const copy = structuredClone(current);
+    if (host === 'server') return { ...copy, installed: [], host: { kind: 'server', id: 'server', local: false } };
+    if (copy.installed.length > 1) copy.installed = copy.installed.filter(item => item.reference.version !== '1.0.0');
+    return copy;
+  } });
+  current = library; library.state.active.packages = [];
+  const state = await service.check(), review = await service.preparePlugin(state.plugins[0]!.id);
+  await service.applyPlugin(review.id);
+  assert.equal(commands.length, 1);
+  assert.equal(commands[0]!.kind, 'install');
+  assert.equal(service.state().pluginReview, undefined);
+});
 test('disabling automatic checks persists the setting without another network check', async t => {
   const { service, seen } = await updater(t);
   const state = await service.configure({ automatic: false, experimental: false });
@@ -279,6 +295,9 @@ test('a failed bulk download cannot approve or select the successful downloads',
   const state = await service.check(); failDownload();
   await assert.rejects(service.preparePlugins(state.plugins.map(item => item.id)), /download failed/);
   assert.equal(service.state().pluginBatchReview, undefined);
+  assert.equal(service.state().activity, undefined);
+  assert.ok(service.state().pluginProgress?.some(item => item.status === 'failed'));
+  assert.ok(service.state().pluginProgress?.every(item => ['ready', 'failed', 'cancelled'].includes(item.status)));
   assert.ok(commands.every(command => command.value.kind === 'install'));
 });
 

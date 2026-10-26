@@ -1,4 +1,3 @@
-import { compileBuiltinPackage } from './compile-plugin-source.mjs';
 import { mkdir, readFile, readdir, writeFile, cp, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -40,7 +39,7 @@ export async function buildPluginPackages(identity) {
       if (manifest.entries?.desktop) modules.push({ reference: item.reference, path: resolve(item.path, manifest.entries.desktop), styles: await styleTexts(item.path,manifest) });
     }
   } else {
-    const source = 'apps/server/src/plugins/builtin';
+    const source = 'resources/bundled-plugins';
     const names = await readdir(source).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
     for (const name of names.sort()) {
       const root = join(source, name); if (!(await stat(root)).isDirectory()) continue;
@@ -48,7 +47,10 @@ export async function buildPluginPackages(identity) {
       if(!pluginId(template.id))throw new Error('Invalid builtin package identity.');
       const path = `plugins/${template.id}`, target = join('dist/server', path);
       await rm(target, { recursive: true, force: true }); await mkdir(target, { recursive: true });
-      const {manifest,reference}=await compileBuiltinPackage(process.cwd(),name,target,identity);
+      const manifest = validateManifest(template), reference = { id: manifest.id, version: manifest.version, digest: hash(canonical(manifest)) };
+      const actual = (await inventory(root)).sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+      if (canonical(actual) !== canonical([...manifest.files].sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0))) throw new Error('Bundled plugin bytes changed. Rebuild the owning package before bundling it.');
+      await cp(root, target, { recursive: true });
       const digest=reference.digest;packages.push({path,digest});packageRefs.push(reference);
       if (manifest.entries?.desktop) modules.push({ reference, path: resolve(target, manifest.entries.desktop),styles:await styleTexts(target,manifest) });
     }

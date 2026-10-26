@@ -1,9 +1,9 @@
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, writeFile, rm, cp, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { join, dirname, resolve, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PluginPackages } from '../packages/plugins/src/acquisition.ts';
@@ -15,7 +15,6 @@ import { PluginCompositionHandoff } from '../apps/server/src/self-change/plugin-
 import type { PluginPatch, PluginSelection } from '../packages/protocol/src/plugins.ts';
 import type { ChangeProposal } from '../packages/protocol/src/self-change.ts';
 import { prepareLocalSourcePatches, retainSourceDifference } from '../apps/server/src/self-change/local-source-patches.ts';
-import { WindowsProcess, type ProcessRequest } from '../apps/server/src/work/process.ts';
 import {retainedCompiledInputs} from '../apps/server/src/self-change/compiled-inputs.ts';
 
 const exec = promisify(execFile), signal = () => new AbortController().signal;
@@ -98,61 +97,27 @@ test('a changed desired generation cannot be adopted after preparation', async (
   assert.equal((await selections.read()).active.releaseDigest, 'a'.repeat(64));
 }));
 
-test('ordinary evaluated edits publish changed handler and renderer packages plus a reproducible core patch', async () => fixture(async f => {
-  const provider = join(f.repository, 'apps/server/src/plugins/builtin/google-calendar'), desktop = join(f.repository, 'apps/desktop/src/plugins/google-calendar');
-  await mkdir(provider, { recursive: true }); await mkdir(desktop, { recursive: true }); await mkdir(join(f.repository, 'scripts'));
-  await cp('scripts/compile-plugin-source.mjs', join(f.repository, 'scripts/compile-plugin-source.mjs'));
-  await cp('packages/plugins/src', join(f.repository, 'packages/plugins/src'), { recursive: true });
-  await symlink(resolve('node_modules'), join(f.repository, 'node_modules'), 'junction');
-  await writeFile(join(f.repository, '.gitignore'), 'node_modules/\n');
-  await writeFile(join(provider, 'module.ts'), 'export default {handlers:{read:()=>"original handler"}};\n');
-  await mkdir(join(f.repository, 'resources/prompts/integrations'), { recursive: true });
-  await writeFile(join(f.repository, 'resources/prompts/integrations/google.md'), 'Original canonical package guidance.\n');
-  await writeFile(join(desktop, 'index.tsx'), 'export default function Settings(){return "original settings";}\n');
-  await writeFile(join(provider, 'ada-plugin.json'), canonicalFixture({ format: 1, id: 'ada.google-calendar', version: '1.0.0', name: 'Fixture', description: 'Fixture builtin package.', license: 'MIT', engines: { ada: '*', pluginApi: '*' }, hosts: ['server', 'desktop'], entries: { server: 'server.mjs', desktop: 'desktop.js' }, dependencies: {}, conflicts: [], after: [], grants: [], files: [], contributes: { guidance: [{ id: 'usage', description: 'Fixture guidance.', path: 'guidance.md', tools: [] }] } }));
-  await compositionGit(f.repository, ['add', '--all'], signal()); await compositionGit(f.repository, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@localhost', 'commit', '-m', 'Add fixture provider build source'], signal());
-  const upstream = (await compositionGit(f.repository, ['rev-parse', 'HEAD'], signal())).trim();
-  const runCompiler = async (root: string, output: string) => exec(process.execPath, [join(root, 'scripts/compile-plugin-source.mjs'), root, 'google-calendar', output, JSON.stringify({version:'0.15.11',sourceHash:'a'.repeat(64),commit:upstream,node:process.version})], { cwd: root, windowsHide: true, maxBuffer: 8_000_000 });
-  const originalOutput = join(f.root, 'original-provider'); await runCompiler(f.repository, originalOutput);
-  const original = await f.packages.inspectFolder(originalOutput), installed = await f.packages.publish(original.manifest, original.files, { kind: 'bundled', release: 'a'.repeat(64) }, signal());
-  const selections = new PluginSelections(f.data, 'a'.repeat(64)); await selections.initializeIfAbsent([{package:installed.reference,enabled:true,grants:[],grantRevision:1}]);
+test('evaluated core edits retain independent package identities and reproduce only the core patch', async () => fixture(async f => {
+  const original = await publish(f.packages, 'example.independent', Buffer.from('Independent package.'));
+  const selections = new PluginSelections(f.data, 'a'.repeat(64));
+  await selections.initializeIfAbsent([{ package: original.reference, enabled: true, grants: [], grantRevision: 1 }]);
   const id = randomUUID(), workspace = join(f.data, 'self-changes', id), baseline = join(workspace, 'baseline'), candidate = join(workspace, 'candidate');
-  await compositionGit(f.repository, ['worktree', 'add', '--detach', baseline, upstream], signal());
-  await compositionGit(f.repository, ['worktree', 'add', '--detach', candidate, upstream], signal());
-  await symlink(resolve('node_modules'), join(candidate, 'node_modules'), 'junction');
-  const proposal:ChangeProposal={version:1,id,taskId:randomUUID(),createdAt:new Date().toISOString(),benefit:'Change core and provider behavior.',affectedBehavior:['Fixture behavior'],uncertainty:'Synthetic fixture.',repository:f.repository,baselineCommit:upstream,workspace,evaluator:{hash:'a'.repeat(64),bytes:0},criteria:[]};
+  await compositionGit(f.repository, ['worktree', 'add', '--detach', baseline, f.commit], signal());
+  await compositionGit(f.repository, ['worktree', 'add', '--detach', candidate, f.commit], signal());
+  const proposal: ChangeProposal = { version: 1, id, taskId: randomUUID(), createdAt: new Date().toISOString(), benefit: 'Change core behavior.', affectedBehavior: ['Fixture'], uncertainty: 'Fixture', repository: f.repository, baselineCommit: f.commit, workspace, evaluator: { hash: 'a'.repeat(64), bytes: 0 }, criteria: [] };
   await writeFile(join(candidate, 'apps/server/core.ts'), 'export const behavior="owner core";\n');
-  await writeFile(join(candidate, 'apps/desktop/view.ts'), 'export const label="owner renderer";\n');
-  await writeFile(join(candidate, 'apps/server/src/plugins/builtin/google-calendar/module.ts'), 'export default {handlers:{read:()=>"owner handler"}};\n');
-  await writeFile(join(candidate, 'apps/desktop/src/plugins/google-calendar/index.tsx'), 'export default function Settings(){return "owner settings";}\n');
-  class FakeOwnedCompiler extends WindowsProcess { override async run(request:ProcessRequest) {const result=await exec(request.executable,request.arguments,{cwd:request.cwd,windowsHide:true,maxBuffer:8_000_000});return{outcome:'exited' as const,started:true,released:true,exitCode:0,stdout:result.stdout,stderr:result.stderr,outputBytes:Buffer.byteLength(result.stdout+result.stderr),truncated:false};} }
-  await prepareLocalSourcePatches(f.data,proposal,new FakeOwnedCompiler(),signal(),async()=>true);
-  const prepared=await selections.read(), replacement=prepared.pending!.desired.find(item=>item.package.id==='ada.google-calendar')!;
-  assert.notEqual(replacement.package.digest,installed.reference.digest);assert.match(replacement.package.version,/-local\./);
-  const actual=await f.packages.inspect(replacement.package);
-  assert.match(await readFile(join(actual.path,'server.mjs'),'utf8'),/owner handler/);assert.match(await readFile(join(actual.path,'desktop.js'),'utf8'),/owner settings/);
-  const executeModule=(bytes:string)=>import('data:text/javascript;base64,'+Buffer.from(bytes).toString('base64'));
-  assert.equal((await executeModule(await readFile(join(actual.path,'server.mjs'),'utf8'))).default.handlers.read(),'owner handler');
-  assert.equal((await executeModule(await readFile(join(actual.path,'desktop.js'),'utf8'))).default(),'owner settings');
-  const selected=await Promise.all(prepared.pending!.desired.map(item=>f.packages.inspect(item.package)));
-  const seal=JSON.parse(await readFile(join(candidate,'resources/plugin-composition.json'),'utf8'));
-  const rebuilt=await new PluginCompositionAssembler(f.data).assemble({repository:f.repository,candidate:join(f.data,'rebuilt-owner-change'),upstreamCommit:upstream,baselineCommit:upstream,plan:resolvePlugins(prepared.pending!.desired,selected,'0.15.11',selected.map(item=>item.reference)),clientContract:'ada-client-v1',serverContract:'ada-server-v1'},signal());
-  assert.equal(rebuilt.composition.upstream.commit,upstream);assert.equal(seal.patches.length,1);
-  assert.match(await readFile(join(rebuilt.candidate,'apps/server/core.ts'),'utf8'),/owner core/);assert.match(await readFile(join(rebuilt.candidate,'apps/desktop/view.ts'),'utf8'),/owner renderer/);
-  assert.equal((await executeModule(await readFile(join(rebuilt.candidate,'apps/server/core.ts'),'utf8'))).behavior,'owner core');
-  assert.equal((await executeModule(await readFile(join(rebuilt.candidate,'apps/desktop/view.ts'),'utf8'))).label,'owner renderer');
-  const pending=prepared.pending!.id;await prepareLocalSourcePatches(f.data,proposal,new FakeOwnedCompiler(),signal(),async()=>true);assert.equal((await selections.read()).pending!.id,pending);
-  await writeFile(join(candidate, 'resources/prompts/integrations/google.md'), 'Updated canonical guidance without handler changes.\n');
-  await prepareLocalSourcePatches(f.data,proposal,new FakeOwnedCompiler(),signal(),async()=>true);
-  const prompted = (await selections.read()).pending!.desired.find(item => item.package.id === 'ada.google-calendar')!;
-  assert.notEqual(prompted.package.digest, replacement.package.digest);
-  assert.equal(await readFile(join((await f.packages.inspect(prompted.package)).path, 'guidance.md'), 'utf8'), 'Updated canonical guidance without handler changes.\n');
-  await writeFile(join(candidate,'apps/server/core.ts'),'export const behavior="second owner edit";\n');
-  await prepareLocalSourcePatches(f.data,proposal,new FakeOwnedCompiler(),signal(),async()=>true);
-  const second=JSON.parse(await readFile(join(candidate,'resources/plugin-composition.json'),'utf8'));assert.equal(second.patches.length,3);
-  assert.equal((await f.packages.inspect(installed.reference)).reference.digest,installed.reference.digest,'The original provider package remains immutable and available for rollback.');
+  await prepareLocalSourcePatches(f.data, proposal, signal());
+  const prepared = await selections.read();
+  assert.deepEqual(prepared.pending!.desired.find(item => item.package.id === 'example.independent')!.package, original.reference);
+  const pending = prepared.pending!.id;
+  await prepareLocalSourcePatches(f.data, proposal, signal());
+  assert.equal((await selections.read()).pending!.id, pending);
+  const installed = await Promise.all(prepared.pending!.desired.map(item => f.packages.inspect(item.package)));
+  const rebuilt = await new PluginCompositionAssembler(f.data).assemble({ repository: f.repository, candidate: join(f.data, 'rebuilt'), upstreamCommit: f.commit, baselineCommit: f.commit, plan: resolvePlugins(prepared.pending!.desired, installed, '0.15.11', installed.map(item => item.reference)), clientContract: 'ada-client-v1', serverContract: 'ada-server-v1' }, signal());
+  assert.match(await readFile(join(rebuilt.candidate, 'apps/server/core.ts'), 'utf8'), /owner core/);
+  assert.equal(rebuilt.composition.patches.length, 1);
 }));
-const canonicalFixture=(value:unknown)=>JSON.stringify(value);
+
 
 test('legacy source differences are retained once, with upstream-equivalent bytes producing no extra package',()=>fixture(async f=>{
   await writeFile(join(f.repository,'apps/server/core.ts'),'export const behavior="legacy edit";\n');
@@ -182,4 +147,27 @@ test('a remote client retains exact compiled bytes without applying disabled mix
   assert.equal((await new PluginSelections(f.data,'a'.repeat(64)).read()).active.packages.length,0,'Keeping renderer inputs never creates a local server selection.');
   const newer=await f.packages.publish({...manifest,version:'2.0.0'},files,{kind:'local',path:f.repository},signal());
   await assert.rejects(new PluginCompositionAssembler(f.data,{inspect:ref=>f.packages.inspect(ref)}).assemble({repository:f.repository,candidate:join(f.data,'conflicting-roles'),upstreamCommit:f.commit,baselineCommit:f.commit,plan:resolvePlugins([{package:newer.reference,enabled:true,grants:[],grantRevision:1}],[newer],'0.15.11',[newer.reference]),compiledInputs:[mixed],clientContract:'v1',serverContract:'v1'},signal()),/conflicting immutable package versions/);
+}));
+
+for (const mode of ['manual restore', 'failed startup recovery'] as const) test(`${mode} preserves missing disabled packages without requiring executable recovery inputs`, async () => fixture(async f => {
+  const installed = await publish(f.packages, 'fixture.disabled', Buffer.from('Disabled package, never included in a release.'));
+  const initialRelease = 'a'.repeat(64), initialComposition = 'c'.repeat(64), targetRelease = 'b'.repeat(64), targetComposition = 'd'.repeat(64);
+  const selections = new PluginSelections(f.data, initialRelease), disabled: PluginSelection = { package: installed.reference, enabled: false, grants: [], grantRevision: 1 };
+  await selections.initializeIfAbsent([disabled], initialComposition);
+  const pending = await selections.prepare(1, [], 'build'), id = randomUUID();
+  const handoff = new PluginCompositionHandoff(f.data, initialRelease);
+  await handoff.prepare({ id, taskId: null, createdAt: new Date().toISOString(), mode: 'adopt', target: { id: randomUUID(), hash: targetRelease }, expected: null, reason: 'Replace fixture code.',
+    pluginComposition: { pendingId: pending.pending!.id, expectedGeneration: 1, desired: [], buildCompositionDigest: targetComposition } });
+  await handoff.select(id); await handoff.complete(id);
+  await f.packages.remove(installed.reference, []);
+  await assert.rejects(f.packages.inspect(installed.reference), { code: 'ENOENT' });
+  if (mode === 'manual restore') {
+    const restoreId = randomUUID();
+    await handoff.prepare({ id: restoreId, taskId: null, createdAt: new Date().toISOString(), mode: 'restore', target: { id: randomUUID(), hash: initialRelease }, expected: { id: randomUUID(), hash: targetRelease }, reason: 'Restore fixture code.' },
+      { composition: { digest: initialComposition }, build: { version: '0.15.11' } });
+    await handoff.select(restoreId); await handoff.complete(restoreId);
+  } else await handoff.restore(id, 'Synthetic later startup failure.');
+  assert.equal((await selections.read()).active.releaseDigest, initialRelease);
+  assert.deepEqual((await selections.read()).active.packages, [disabled]);
+  await assert.rejects(f.packages.inspect(installed.reference), { code: 'ENOENT' }, 'Restoring disabled metadata does not reacquire executable bytes.');
 }));

@@ -268,7 +268,7 @@ export class ChangeCandidates {
     const { proposal } = await this.inspect(id), workspace = join(proposal.workspace, side), directory = this.path(id);
     if (await this.git(workspace, ['ls-files', '--unmerged'], signal, authorize)) throw new Error('Resolve the candidate merge conflicts and stage the resolved files before evaluating.');
     if (side === 'baseline' && ((await this.git(workspace, ['rev-parse', 'HEAD'], signal, authorize)) !== proposal.baselineCommit || await this.git(workspace, ['status', '--porcelain'], signal, authorize))) throw new Error('The baseline changed. Preserve the original baseline before comparing.');
-    if (side === 'candidate') await prepareLocalSourcePatches(this.directory, proposal, this.processes, signal, authorize,this.nodeExecutable);
+    if (side === 'candidate') await prepareLocalSourcePatches(this.directory, proposal, signal);
     const before = await this.source(workspace, signal, authorize);
     // Refuse reused evaluation identities before executing anything.
     const reservation = await open(join(directory, `evaluation-${evaluationId}.started`), 'wx'); await reservation.close();

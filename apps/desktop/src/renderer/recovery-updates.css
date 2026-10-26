@@ -3,6 +3,10 @@
 .update-preferences label { display: inline-flex; gap: 10px; align-items: center; font-size: var(--text-status-size); }
 .update-description, .update-row p, .update-download { color: var(--text-muted); font-size: var(--text-status-size); line-height: 1.6; }
 .update-description { margin: 12px 0; }
+.update-status { display: flex; align-items: center; gap: 8px; }
+.update-status .ui-spinner { flex: 0 0 auto; }
+.update-plugin-progress { display: grid; grid-template-columns: minmax(0, 1fr) 132px; align-items: center; gap: 12px; flex-basis: 100%; font-size: var(--text-status-size); color: var(--text-muted); }
+.update-plugin-progress progress { width: 100%; min-width: 0; height: 5px; accent-color: var(--text-accent); }
 .update-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 14px 0; border-top: 1px solid var(--border-divider); }
 .update-row > div:first-child { flex: 1; min-width: 160px; }
 .update-row h3, .update-dialog h3 { margin: 0; font-size: var(--text-control-size); font-weight: 600; }
@@ -22,3 +26,6 @@
 .update-review-package:first-child h3 { margin-top: 0; }
 .update-review-package > p { margin: 6px 0 12px; color: var(--text-muted); }
 .update-review-package h4 { margin: 12px 0 6px; font-size: var(--text-status-size); font-weight: 600; }
+
+.update-plugin-progress[data-failed] { color: var(--text-warning); }
+.update-plugin-progress[data-failed] progress::-webkit-progress-value { background: var(--text-warning); }

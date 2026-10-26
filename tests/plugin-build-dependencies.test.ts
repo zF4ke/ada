@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { execFile } from 'node:child_process';
 import { reuseBuildDependencies } from '../apps/server/src/self-change/build-dependencies.ts';
-import { pluginBuildEvaluator } from '../apps/server/src/self-change/plugin-build.ts';
+import { pluginBuildEvaluator, pluginBuildEvaluatorFor } from '../apps/server/src/self-change/plugin-build.ts';
 
 const signal = new AbortController().signal;
 async function file(root: string, path: string, text: string) { await mkdir(dirname(join(root, path)), { recursive: true }); await writeFile(join(root, path), text); }
@@ -87,4 +87,23 @@ for (const failure of ['types', 'tests'] as const) test(`plugin evaluator retain
     const result = JSON.parse(output), check = result.checks.find((item: { id: string }) => item.id === failure);
     assert.equal(check.passed, false); assert.match(check.detail, new RegExp(failure + ' fixture failed')); assert.notEqual(check.detail, 'Passed.');
   } finally { assert.equal(dirname(resolve(directory)), resolve(tmpdir())); await rm(directory, { recursive: true, force: true }); }
+});
+
+
+for (const mode of ['compatibility', 'core', 'patch'] as const) test(`plugin evaluation scopes ${mode} checks without silently skipping required coverage`, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada evaluation scope '));
+  try {
+    await file(directory, 'evaluator.mjs', pluginBuildEvaluatorFor(mode === 'core'));
+    await file(directory, 'node_modules/typescript/bin/tsc', 'process.exit(0);');
+    await file(directory, 'scripts/build.mjs', "import fs from 'node:fs'; for (const side of ['server','desktop']) { fs.mkdirSync('dist/'+side,{recursive:true}); fs.writeFileSync('dist/'+side+'/'+(side==='server'?'runtime.json':'desktop.json'),JSON.stringify({protocol:1,build:{sourceHash:'fixture'}})); }");
+    await file(directory, 'resources/plugin-composition.json', JSON.stringify({ patches: mode === 'patch' ? [{}] : [] }));
+    for (const name of ['plugin-core','plugin-runtime','plugin-state-contract','plugin-worker','plugin-example','plugin-source-guidance','builtin-plugins']) await file(directory, `dist/tests/${name}.test.cjs`, "require('node:test').test('compatibility fixture',()=>{});");
+    await file(directory, 'dist/tests/unrelated.test.cjs', "require('node:test').test('full regression sentinel',()=>{throw Error('full regression was selected');});");
+    const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;
+    const child = execFile(process.execPath, [join(directory, 'evaluator.mjs')], { cwd: directory, env, windowsHide: true, maxBuffer: 1_000_000 }); child.stdin!.end('{}');
+    const output = await new Promise<string>((resolveResult, reject) => { let text = ''; child.stdout!.on('data', value => text += value); child.once('error', reject); child.once('exit', code => code === 0 ? resolveResult(text) : reject(Error('Evaluator exit '+code))); });
+    const result = JSON.parse(output);
+    assert.equal(result.checks.find((item: { id: string }) => item.id === 'tests').passed, mode === 'compatibility');
+    assert.equal(result.artifacts.find((item: { name: string }) => item.name === 'test-scope').value, mode === 'compatibility' ? 'plugin compatibility' : 'full regression');
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });

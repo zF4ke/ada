@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import { DiscordConnection, DiscordError } from '../apps/server/src/plugins/builtin/discord/client.ts';
+import { DiscordConnection, DiscordError } from '../resources/bundled-plugins/discord/source/server/client.ts';
 import { ConversationStore } from '../apps/server/src/store.ts';
-import type { DiscordReadRequest } from '../packages/protocol/src/discord.ts';
+import type { DiscordReadRequest } from '../resources/bundled-plugins/discord/source/types.ts';
 import type { Persistence } from '../apps/server/src/persistence.ts';
 import type { Protection } from '../packages/security/src/protected-json.ts';
 

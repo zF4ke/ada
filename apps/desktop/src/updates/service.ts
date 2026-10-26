@@ -2,7 +2,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PluginCatalog, PluginLibraryState, PluginManagementCommand, PluginRef, PluginSelection } from '../../../../packages/protocol/src/plugins.ts';
-import type { PluginUpdate, PluginUpdateReview, PluginUpdateBatchReview, UpdateState } from '../../../../packages/protocol/src/updates.ts';
+import type { PluginUpdate, PluginUpdateReview, PluginUpdateBatchReview, PluginUpdateProgress, UpdateState } from '../../../../packages/protocol/src/updates.ts';
 import { groupPluginUpdates } from '../../../../packages/protocol/src/updates.ts';
 import { canonical, plainObject, samePlugin } from '../../../../packages/plugins/src/identity.ts';
 import { compareVersions } from '../../../../packages/plugins/src/semver.ts';
@@ -81,7 +81,7 @@ export class UpdateService {
   connectionChanged() {
     this.checkController?.abort(); this.revision++; this.checking = undefined;
     this.value = { ...this.value, checking: false, plugins: this.value.plugins.filter(item => item.host !== 'server') };
-    this.reviews.clear(); this.batch = undefined; this.value.pluginReview = undefined; this.value.pluginBatchReview = undefined; this.publish();
+    this.reviews.clear(); this.batch = undefined; this.value.pluginReview = undefined; this.value.pluginBatchReview = undefined; this.value.pluginProgress = undefined; this.publish();
     if (this.started) void this.automaticCheck();
   }
   check(): Promise<UpdateState> {
@@ -144,14 +144,18 @@ export class UpdateService {
   private async current(update: PluginUpdate) {
     const library = await this.options.library(update.host);
     const selected = library.state.active.packages.find(item => item.package.id === update.current.id);
-    if (library.host.id !== update.hostId || library.state.active.generation !== update.generation || library.state.pending || !library.installed.some(item => item.integrity !== 'invalid' && samePlugin(item.reference, update.current)) || (update.selected ? !selected || !samePlugin(selected.package, update.current) : selected !== undefined)) throw new Error('The plugin host or selection changed. Check for updates again.');
+    const available = library.installed.some(item => item.integrity !== 'invalid' && (samePlugin(item.reference, update.current) || !update.selected && item.reference.id === update.current.id && item.reference.version === update.version && item.receipt.origin.kind === 'catalog' && item.receipt.origin.catalog === update.catalog && item.receipt.origin.digest === update.sha256));
+    if (library.host.id !== update.hostId || library.state.active.generation !== update.generation || library.state.pending || !available || (update.selected ? !selected || !samePlugin(selected.package, update.current) : selected !== undefined)) throw new Error('The plugin host or selection changed. Check for updates again.');
     return library;
   }
   private async exclusive<T>(activity: NonNullable<UpdateState['activity']>, run: () => Promise<T>) {
     if (this.value.activity) throw new Error('Wait for the current update action to finish.');
     this.checkController?.abort(); this.revision++; this.checking = undefined; this.value.checking = false;
     this.value.activity = activity; this.publish();
-    try { this.lifetime.signal.throwIfAborted(); return await run(); } finally { this.value.activity = undefined; this.publish(); }
+    try { this.lifetime.signal.throwIfAborted(); return await run(); } catch (error) {
+      if (activity.kind === 'plugins-download' || activity.kind === 'plugin-download') this.value.pluginProgress = this.value.pluginProgress?.map(item => item.status === 'queued' ? { ...item, status: 'cancelled' } : item.status === 'downloading' || item.status === 'checking' ? { ...item, status: 'failed' } : item);
+      throw error;
+    } finally { this.value.activity = undefined; this.publish(); }
   }
   downloadAda() { return this.exclusive({ kind: 'ada-download' }, async () => {
     const update = this.value.ada; if (!update) throw new Error('Check for an available Ada update first.');
@@ -175,14 +179,19 @@ export class UpdateService {
   private async downloadPlugin(update: PluginUpdate): Promise<PluginUpdateReview> {
     await this.current(update);
     this.lifetime.signal.throwIfAborted();
+    this.value.pluginProgress = [...(this.value.pluginProgress ?? []).filter(item => item.id !== update.id), { id: update.id, status: 'downloading', bytes: 0, total: update.bytes }]; this.publish();
     const result = await this.options.command({ kind: 'install', source: { kind: 'catalog', catalog: update.catalog, id: update.current.id, version: update.version, sha256: update.sha256 } }, update.host, update.hostId);
     const jobId = plainObject(result) && typeof result.operationId === 'string' ? result.operationId : undefined;
     for (let attempt = 0; attempt < 150; attempt++) {
       this.lifetime.signal.throwIfAborted(); const library = await this.current(update);
       const job = jobId ? library.jobs?.find(item => item.id === jobId) : undefined;
+      const transfer = job?.progress;
+      const progress: PluginUpdateProgress = { id: update.id, status: transfer?.phase === 'validating' ? 'checking' as const : 'downloading' as const, bytes: transfer?.bytes ?? (transfer?.phase === 'validating' ? update.bytes : this.value.pluginProgress?.find(item => item.id === update.id)?.bytes ?? 0), total: transfer?.totalBytes ?? update.bytes };
+      this.value.pluginProgress = [...(this.value.pluginProgress ?? []).filter(item => item.id !== update.id), progress]; this.publish();
       if (job && ['failed', 'interrupted', 'cancelled'].includes(job.status)) throw new Error(job.error ?? 'The plugin download stopped.');
       const replacement = library.installed.find(item => item.integrity !== 'invalid' && item.reference.id === update.current.id && item.reference.version === update.version && item.receipt.origin.kind === 'catalog' && item.receipt.origin.catalog === update.catalog && item.receipt.origin.digest === update.sha256);
       if (replacement && (!job || job.status === 'completed')) {
+        this.value.pluginProgress = this.value.pluginProgress.map(item => item.id === update.id ? { ...item, status: 'ready', bytes: update.bytes, total: update.bytes } : item); this.publish();
         const selected = library.state.active.packages.find(item => samePlugin(item.package, update.current));
         const review = { id: randomUUID(), update, manifest: replacement.manifest, reference: replacement.reference, enabled: Boolean(selected?.enabled), currentGrants: selected?.grants ?? [] };
         return review;
@@ -198,6 +207,7 @@ export class UpdateService {
   }
   preparePlugin(id: string) { return this.exclusive({ kind: 'plugin-download', id }, async () => {
     const update = this.value.plugins.find(item => item.id === id); if (!update) throw new Error('Check for the current plugin update first.');
+    this.value.pluginProgress = [{ id: update.id, status: 'queued', bytes: 0, total: update.bytes }]; this.publish();
     this.reviews.clear(); this.batch = undefined; this.value.pluginBatchReview = undefined; this.value.pluginReview = undefined;
     const review = await this.downloadPlugin(update);
     this.reviews.set(review.id, review); this.value.pluginReview = review; this.publish(); return structuredClone(review);
@@ -213,6 +223,7 @@ export class UpdateService {
     for (const update of updates) await this.current(update);
     const groups = groupPluginUpdates(updates), downloaded = new Set<string>();
     const items: PluginUpdateReview[] = [];
+    this.value.pluginProgress = updates.map(update => ({ id: update.id, status: 'queued', bytes: 0, total: update.bytes }));
     this.value.activity = { kind: 'plugins-download', completed: 0, total: groups.length }; this.publish();
     for (const update of updates) {
       items.push(await this.downloadPlugin(update));

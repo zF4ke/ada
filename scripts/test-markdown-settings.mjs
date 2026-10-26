@@ -144,6 +144,8 @@ try {
     sample();
   }));
   assert.equal(JSON.parse(await readFile(join(directory, 'desktop/input.json'), 'utf8')).navigationShortcuts.tasks, 'Ctrl+Alt+T');
+  await page.getByRole('tab', { name: 'General', exact: true }).click();
+  await page.evaluate(() => { window.resizeFocusBefore = document.activeElement; window.resizeSelectionBefore = getSelection()?.toString() ?? ''; });
   const compactSize = await page.evaluate(() => [innerWidth, innerHeight]);
   await page.keyboard.press('Control+Shift+e');
   await page.getByRole('button', { name: 'Compact window', exact: true }).waitFor();
@@ -151,6 +153,8 @@ try {
   await page.keyboard.press('Control+Shift+e');
   await page.getByRole('button', { name: 'Expand window', exact: true }).waitFor();
   await until(() => page.evaluate(([width, height]) => Math.abs(innerWidth - width) <= 1 && Math.abs(innerHeight - height) <= 1, compactSize));
+  assert.equal(await page.evaluate(() => document.activeElement === window.resizeFocusBefore && (getSelection()?.toString() ?? '') === window.resizeSelectionBefore), true, 'Ctrl+Shift+E preserves focus and selection.');
+  assert.equal(await page.locator('.composer textarea').evaluate(element => getComputedStyle(element).fontWeight), '400');
   await page.waitForTimeout(200);
   await page.evaluate(() => {
     window.scrollbarFrames = [];

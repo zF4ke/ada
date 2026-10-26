@@ -48,7 +48,7 @@ export type PluginOwnerActionContext = { commandId: string; expectedStateRevisio
 export type PluginOwnerActionRecord = { format: 1; commandId: string; binding: PluginBinding; action: string; inputDigest: string; createdAt: string; sentAt: string | null; execution?: PluginExecution };
 export type PluginInstalled = { reference: PluginRef; manifest: PluginManifest; receipt: PluginReceipt; path: string; integrity?: 'verified' | 'unverified' | 'invalid'; verifiedAt?: string; error?: string };
 export type PluginProgress = { id: string; phase: 'acquiring' | 'validating' | 'resolving' | 'building' | 'checking' | 'staging' | 'adopting' | 'stopping' | 'complete' | 'failed'; packageId?: string; bytes?: number; totalBytes?: number; detail?: string; at: string };
-export type PluginJobSummary = { id: string; kind: 'install' | 'update' | 'select' | 'uninstall'; status: 'accepted' | 'running' | 'completed' | 'failed' | 'interrupted' | 'cancelled'; acceptedAt: string; updatedAt: string; progress?: PluginProgress; error?: string };
+export type PluginJobSummary = { id: string; kind: 'install' | 'update' | 'select' | 'uninstall'; status: 'accepted' | 'running' | 'completed' | 'failed' | 'interrupted' | 'cancelled'; acceptedAt: string; updatedAt: string; pendingId?: string; progress?: PluginProgress; error?: string };
 export type PluginLibraryState = { state: PluginState; installed: PluginInstalled[]; recovery?: { dispatchSuspended: true; reason: string }; jobs?: PluginJobSummary[]; errors?: { digest: string; error: string; reference?: PluginRef }[]; progress: PluginProgress[]; host: { kind: 'server' | 'desktop'; id: string; local: boolean }; trust: 'Executable plugins run with your Windows account authority. Plugin processes are not an OS sandbox.' };
 export type PluginSubmission = { operationId: string; library: PluginLibraryState };
 export type PluginAsset = { mediaType: 'image/svg+xml' | 'image/png' | 'image/webp' | 'image/gif'; base64: string; sha256: string; bytes: number };
@@ -70,3 +70,4 @@ export type PluginBrokerRequest = { protocol: 1; broker: true; id: string; callI
 export type PluginWorkerContext = { signal: AbortSignal; taskId?: string; attemptId?: string; broker(method: PluginBrokerRequest['method'], input: unknown): Promise<unknown> };
 export type PluginModule = { activate?(context: PluginWorkerContext): Promise<void> | void; deactivate?(context: PluginWorkerContext): Promise<void> | void;
   handlers: Record<string, (input: unknown, context: PluginWorkerContext) => Promise<unknown> | unknown> };
+export const samePlugin = (a: PluginRef, b: PluginRef) => a.id === b.id && a.version === b.version && a.digest === b.digest;

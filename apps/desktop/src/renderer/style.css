@@ -17,7 +17,7 @@ button:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1p
 .workspace[data-models-open=true] .compose-area { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .drag-strip { position: absolute; inset: 0 0 auto; height: 16px; -webkit-app-region: drag; }
 .composer { display: flex; flex: none; align-items: flex-start; gap: 18px; padding: var(--space-5) var(--space-4) var(--space-5) var(--space-6); min-height: 76px; }
-textarea { flex: 1; min-width: 0; display: block; resize: none; border: 0; outline: none; background: transparent; padding: var(--space-1) 0; font-size: var(--text-input-size); line-height: var(--line-input); color: var(--text-primary); caret-color: var(--caret); scrollbar-width: thin; scrollbar-color: var(--scroll-thumb-composer) transparent; }
+textarea { font-weight: var(--font-weight-reading); flex: 1; min-width: 0; display: block; resize: none; border: 0; outline: none; background: transparent; padding: var(--space-1) 0; font-size: var(--text-input-size); line-height: var(--line-input); color: var(--text-primary); caret-color: var(--caret); scrollbar-width: thin; scrollbar-color: var(--scroll-thumb-composer) transparent; }
 textarea::placeholder { color: var(--text-placeholder); }
 .composer-actions { display: flex; align-items: center; gap: 10px; height: var(--control-size); }
 .reply-actions { display: flex; align-items: center; gap: var(--space-1); }

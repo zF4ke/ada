@@ -18,6 +18,8 @@ Ada's owner tasks can request the development guide through `inspect_ada_plugins
 
 The **Runs in** filter shows **All plugins**, **Ada server** or **Desktop app**. Each package row names its location. Server connections and tools run on the server your client is connected to. Desktop packages and appearance belong to this PC. Local themes and views work without a local server. A client-only installation does not install or update a remote server.
 
+The library shows one entry per plugin. Its location and any pending replacement stay together. Superseded installed versions are removed after replacement succeeds; active and unfinished startup inputs remain available until the transition finishes. Published package archives stay in GitHub.
+
 An installed package can remain disabled. Disabling its connection tools keeps saved credentials and previously imported memories. **Disconnect** inside that connection removes its account access. Uninstalling a package does not erase imported sources.
 
 ## Install and inspect
@@ -32,7 +34,7 @@ The status line keeps its place while acquisition, checks or builds run. Choose 
 
 ## Enable tools, views and themes
 
-Enable executable features with a package's switch. Review requested permissions in **Access**. Ordinary server tools can change without restarting the whole application. Compiled desktop contributions or source patches require a checked personal release. The working version stays active during preparation.
+Enable executable features with a package's switch. Review requested permissions in **Access**. Ordinary server tools can change without restarting the whole application. Compiled desktop contributions or source patches require a checked personal release. The working version stays active during preparation. Ordinary contribution updates run focused compatibility checks. Changes to Ada source or source patches retain the full regression checks.
 
 Open an enabled plugin's **Settings** to connect its account and configure it. Google and Discord configuration belong to their plugins. Model-provider accounts remain under **Settings > AI providers**. Plugin installation does not grant additional Google permissions or authorize an external action. Ada discovers tool descriptions first and loads the relevant package guidance when a task needs those tools.
 

@@ -11,7 +11,7 @@ import { canonical, digest } from '../packages/plugins/src/identity.ts';
 import { createDataKey, forgetDataKey } from '../packages/security/src/data-key.ts';
 
 async function packageFixture(name: string): Promise<PluginInstalled> {
-  const manifest = validateManifest(JSON.parse(await readFile(`apps/server/src/plugins/builtin/theme-${name}/ada-plugin.json`, 'utf8')));
+  const manifest = validateManifest(JSON.parse(await readFile(`resources/bundled-plugins/theme-${name}/ada-plugin.json`, 'utf8')));
   const reference = { id: manifest.id, version: manifest.version, digest: digest(canonical(manifest)) };
   return { reference, manifest, path: 'unused-data-only-palette', receipt: { format: 1, package: reference, manifestDigest: reference.digest, origin: { kind: 'bundled', release: '0'.repeat(64) }, acquiredAt: '2026-10-24T00:00:00Z' } };
 }

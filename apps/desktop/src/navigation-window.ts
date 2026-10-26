@@ -66,7 +66,7 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
     state = { ...state, updates };
     if (!rail.isDestroyed()) rail.webContents.send('ada:navigation-change', state);
   };
-  ipcMain.handle('ada:shortcut', (event, action: ShortcutAction) => { guard(event); if (!shortcutActions.includes(action)) throw new Error('Unknown shortcut action.'); if (destinations.includes(action as Destination)) navigate(action as Destination); else { owner.focus(); owner.webContents.send('ada:shortcut-action', action); } });
+  ipcMain.handle('ada:shortcut', (event, action: ShortcutAction) => { guard(event); if (!shortcutActions.includes(action)) throw new Error('Unknown shortcut action.'); if (destinations.includes(action as Destination)) navigate(action as Destination); else { if (!owner.isFocused()) owner.focus(); owner.webContents.send('ada:shortcut-action', action); } });
   ipcMain.handle('ada:navigate', (event, destination: Destination) => { guard(event); navigate(destination); });
   ipcMain.handle('ada:navigation-focus-main', event => { guard(event, true); owner.focus(); });
   owner.on('move', follow); owner.on('moved', fit); owner.on('resize', follow);

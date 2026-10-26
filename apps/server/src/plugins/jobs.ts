@@ -24,7 +24,7 @@ export class PluginJobs {
       const record = await optionalJson<JobRecord>(join(this.root, name)); if (!record) continue;
       if (record.dismissedAt) continue;
       const active = this.active.get(record.id)?.record ?? record;
-      result.push({ id: active.id, kind: active.kind, status: active.status, acceptedAt: active.acceptedAt, updatedAt: active.updatedAt, ...(active.progress ? { progress: active.progress } : {}), ...(active.error ? { error: active.error } : {}) });
+      result.push({ id: active.id, kind: active.kind, status: active.status, acceptedAt: active.acceptedAt, updatedAt: active.updatedAt, ...(active.pendingId ? { pendingId: active.pendingId } : {}), ...(active.progress ? { progress: active.progress } : {}), ...(active.error ? { error: active.error } : {}) });
     }
     return result.sort((a, b) => b.acceptedAt.localeCompare(a.acceptedAt));
   }

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { cp, mkdir, rm } from 'node:fs/promises';
+import { cp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ChangeProposal } from '../../../../packages/protocol/src/self-change.ts';
 import type { BuildComposition, PluginInstalled, PluginManifest, PluginSelection, PluginResolution } from '../../../../packages/protocol/src/plugins.ts';
@@ -10,13 +10,11 @@ import { canonical } from '../../../../packages/plugins/src/identity.ts';
 import { atomicJson, optionalJson } from '../../../../packages/plugins/src/files.ts';
 import { compositionBlob, compositionGit, PluginCompositionAssembler } from './plugin-composition.ts';
 import { buildIdentity } from '../build-identity.ts';
-import { processEnvironment, WindowsProcess } from '../work/process.ts';
 import {retainedCompiledInputs} from './compiled-inputs.ts';
 
 const sha = (value: Buffer | string) => createHash('sha256').update(value).digest('hex');
 export const compositionProjection = (path: string) => /^resources\/plugin-(?:composition\.json|inputs(?:\.json|\/)|selection\.json)/.test(path);
 type Preparation = { pendingId: string; generation: number; tree: string; composition: BuildComposition };
-const identity = (manifest: PluginManifest) => canonical({ ...manifest, version: '' });
 
 export async function retainSourceDifference(store:PluginPackages,root:string,beforeTree:string,afterTree:string,plan:PluginResolution,proposal:ChangeProposal,upstream:string,signal:AbortSignal){
   const paths=(await compositionGit(root,['diff','--name-only','-z',beforeTree,afterTree],signal)).split('\0').filter(path=>path&&!compositionProjection(path));
@@ -32,7 +30,7 @@ export async function retainSourceDifference(store:PluginPackages,root:string,be
 }
 
 /** Turn owner edits into immutable inputs before their candidate evaluation begins. */
-export async function prepareLocalSourcePatches(data: string, proposal: ChangeProposal, processes: WindowsProcess, signal: AbortSignal, authorize: () => Promise<boolean>,nodeExecutable=process.execPath) {
+export async function prepareLocalSourcePatches(data: string, proposal: ChangeProposal, signal: AbortSignal) {
   if (proposal.assemblyBaseCommit) return;
   const selections = new PluginSelections(data, buildIdentity.sourceHash);
   // Historical fixtures and legacy homes acquire selections at normal plugin initialization.
@@ -59,21 +57,6 @@ export async function prepareLocalSourcePatches(data: string, proposal: ChangePr
   const merged=()=>{const result=structuredClone(desired);for(const item of companionState.active.packages.filter(item=>item.enabled)){const prior=result.find(own=>own.package.id===item.package.id);if(prior&&canonical(prior.package)!==canonical(item.package))throw new Error('The server and desktop require conflicting immutable package versions.');if(!prior)result.push(item);}return result;};
   for(const item of companionState.active.packages)if(!installed.some(own=>canonical(own.reference)===canonical(item.package)))installed.push(await companionStore.inspect(item.package));
   const inspect=async(reference:PluginInstalled['reference'])=>companionState.active.packages.some(item=>canonical(item.package)===canonical(reference))?companionStore.inspect(reference):store.inspect(reference);
-  const artifacts = join(directory, 'local-packages', randomUUID()); await mkdir(artifacts, { recursive: true });
-  for (const item of desired.filter(item => item.enabled)) {
-    const name = item.package.id === 'ada.google-calendar' ? 'google-calendar' : item.package.id === 'ada.discord' ? 'discord' : null;
-    const canonicalGuidance = name === 'google-calendar' ? 'resources/prompts/integrations/google.md' : name === 'discord' ? 'resources/prompts/integrations/discord.md' : undefined;
-    if (!name || !changed.some(path => path.startsWith(`apps/server/src/plugins/builtin/${name}/`) || path.startsWith(`apps/desktop/src/plugins/${name}/`) || path === 'apps/server/src/plugins/builtin/support.ts' || path === canonicalGuidance)) continue;
-    const output = join(artifacts, name);
-    const result = await processes.run({ attempt: randomUUID(), executable: nodeExecutable, arguments: [join(candidate, 'scripts/compile-plugin-source.mjs'), candidate, name, output, JSON.stringify(buildIdentity)], cwd: candidate, environment: processEnvironment(data) }, signal, authorize);
-    if (!result.released || result.outcome !== 'exited' || result.exitCode !== 0 || result.truncated) throw new Error(result.stderr || 'The edited package could not be compiled. Keep the draft and repair its package source before evaluation.');
-    const compiled = await store.inspectFolder(output), prior = installed.find(value => value.reference.id === item.package.id)!;
-    if (identity(compiled.manifest) === identity(prior.manifest)) continue;
-    const version = compiled.manifest.version.split('-')[0] + '-local.' + sha(identity(compiled.manifest)).slice(0, 20);
-    const replacement = await store.publish({ ...compiled.manifest, version }, compiled.files, { kind: 'local', path: output }, signal);
-    if (item.grants.some(grant => !replacement.manifest.grants.includes(grant))) throw new Error('The edited package removed an active grant declaration. Review its grants in the plugin library before evaluating the draft.');
-    item.package = replacement.reference; installed.splice(installed.indexOf(prior), 1, replacement);
-  }
   // First reconstruct what the selected packages already supply. This removes legacy
   // changes only when their resulting bytes are already present in the upstream base.
   const scratch = join(directory, 'assemblies', randomUUID());

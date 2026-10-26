@@ -1,3 +1,4 @@
+import { restorePluginInputs } from '../../../../packages/plugins/src/restore.ts';
 import { join } from 'node:path';
 import type { PluginSelection, RuntimePluginSelection } from '../../../../packages/protocol/src/plugins.ts';
 import type { RuntimeSwitch } from '../../../../packages/protocol/src/self-change.ts';
@@ -16,7 +17,7 @@ type Journal = { format: 1; startup: PluginCompositionStartup; previous: Runtime
   phase: 'prepared' | 'selected' | 'committed' | 'restoring' | 'restored'; createdAt: string; error?: string };
 const same = (a: RuntimePluginSelection, b: RuntimePluginSelection) => a.releaseDigest === b.releaseDigest && a.buildCompositionDigest === b.buildCompositionDigest && canonical(a.packages) === canonical(b.packages) && canonical(a.uninstalled ?? []) === canonical(b.uninstalled ?? []);
 const committed = (journal: Journal): RuntimePluginSelection => journal.committed ?? { ...journal.previous, generation: journal.startup.expectedGeneration + 1, releaseDigest: journal.startup.targetReleaseDigest, buildCompositionDigest: journal.startup.buildCompositionDigest, packages: journal.startup.desired };
-const reboundDesktop = (journal: Journal): RuntimePluginSelection | undefined => journal.previousDesktop && { ...journal.previousDesktop, generation: journal.previousDesktop.generation + 1, releaseDigest: journal.startup.targetReleaseDigest, buildCompositionDigest: journal.startup.buildCompositionDigest };
+const reboundDesktop = (journal: Journal): RuntimePluginSelection | undefined => journal.previousDesktop && (journal.previousDesktop.releaseDigest === journal.startup.targetReleaseDigest ? journal.previousDesktop : { ...journal.previousDesktop, generation: journal.previousDesktop.generation + 1, releaseDigest: journal.startup.targetReleaseDigest, buildCompositionDigest: journal.startup.buildCompositionDigest });
 
 /** This journal is the recovery boundary across code pointers and the package-selection CAS. */
 export class PluginCompositionHandoff {
@@ -37,8 +38,11 @@ export class PluginCompositionHandoff {
         const buildCompositionDigest=targetMetadata?.composition?.digest??previous.buildCompositionDigest;
         if(!buildCompositionDigest)throw new Error('This older code has no plugin composition contract. Use the retained recovery manager instead of activating incompatible packages.');
         const desired=previous.packages.map(item=>{const current=state.active.packages.find(current=>current.package.id===item.package.id);const grants=current?item.grants.filter(grant=>current.grants.includes(grant)):item.grants;return{...item,grants,grantRevision:current?current.grantRevision+Number(canonical([...grants].sort())!==canonical([...current.grants].sort())):1};});
-        await requirePluginSelectionStateCompatibility(this.directory, 'plugins', new PluginPackages(this.directory), desired);
         const pending=await this.selections.prepare(state.active.generation,desired,'build');
+        try {
+          await restorePluginInputs(this.directory, 'plugins', desired.filter(item => item.enabled).map(item => item.package));
+          await requirePluginSelectionStateCompatibility(this.directory, 'plugins', new PluginPackages(this.directory), desired);
+        } catch (error) { await this.selections.cancel(state.active.generation, pending.pending!.id); throw error; }
         request.pluginComposition={pendingId:pending.pending!.id,expectedGeneration:state.active.generation,desired,buildCompositionDigest};
       }
     }
@@ -98,8 +102,8 @@ export class PluginCompositionHandoff {
   async restore(id: string, error?: string) {
     return withFileLock(join(this.root, 'handoff.lock'), async () => {
       const journal = await this.read(id); if (!journal || journal.phase === 'restored') return;
-      await this.requireRestoreState(journal);
       await atomicJson(this.file(id), { ...journal, phase: 'restoring', ...(error ? { error } : {}) });
+      await this.requireRestoreState(journal);
       const state = await this.selections.read();
       const desktopSelections = new PluginSelections(this.directory, this.initialReleaseDigest, 'desktop-plugins'), desktop = await desktopSelections.read(), expectedDesktop = reboundDesktop(journal);
       if (expectedDesktop && desktop.active.releaseDigest === journal.startup.targetReleaseDigest && (desktop.pending || desktop.active.generation !== expectedDesktop.generation || !same(desktop.active, expectedDesktop))) throw new Error('Desktop plugin selection changed during recovery. Keep dispatch stopped.');
@@ -107,11 +111,13 @@ export class PluginCompositionHandoff {
         if (state.active.generation!==journal.startup.expectedGeneration+1||state.pending||!same(state.active,committed(journal))) throw new Error('An unrelated plugin selection changed during recovery. Keep dispatch stopped and inspect the handoff.');
         await this.selections.restoreIfExact(state,journal.previous);
       } else if (state.pending?.id === journal.startup.pendingId) await this.selections.cancel(state.active.generation);
-      if(journal.previousDesktop&&desktop.active.releaseDigest===journal.startup.targetReleaseDigest)await desktopSelections.restoreIfExact(desktop,journal.previousDesktop);
+      if(journal.previousDesktop&&desktop.active.releaseDigest===journal.startup.targetReleaseDigest&&!same(desktop.active,journal.previousDesktop))await desktopSelections.restoreIfExact(desktop,journal.previousDesktop);
       await atomicJson(this.file(id), { ...journal, phase: 'restored', ...(error ? { error } : {}) });
     });
   }
   private async requireRestoreState(journal: Journal) {
+    await restorePluginInputs(this.directory, 'plugins', journal.previous.packages.filter(item => item.enabled).map(item => item.package));
+    if (journal.previousDesktop) await restorePluginInputs(this.directory, 'desktop-plugins', journal.previousDesktop.packages.filter(item => item.enabled).map(item => item.package));
     await requirePluginSelectionStateCompatibility(this.directory, 'plugins', new PluginPackages(this.directory), journal.previous.packages);
     if (journal.previousDesktop) await requirePluginSelectionStateCompatibility(this.directory, 'desktop-plugins', new PluginPackages(this.directory, { namespace: 'desktop-plugins' }), journal.previousDesktop.packages);
   }

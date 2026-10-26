@@ -73,6 +73,9 @@ try {
   assert.equal(await library.getByRole('button', { name: 'Patches', exact: true }).getAttribute('aria-pressed'), 'true', 'Arrow navigation starts from the focused filter.');
   await page.keyboard.press('Home');
   assert.equal(await library.getByRole('button', { name: 'All', exact: true }).getAttribute('aria-pressed'), 'true');
+  const originalPlugin = plugins.library.installed.find(item => item.reference.id === 'ada.discord');
+  plugins.library.installed.push({ ...originalPlugin, reference: { ...originalPlugin.reference, version: '1.0.0', digest: 'a'.repeat(64) } });
+  await until(async () => await library.locator('.plugin-name').filter({ hasText: /^Discord$/ }).count() === 1);
   const typography = [];
   for (const width of [460, 760]) {
     await desktop.evaluate(({ BrowserWindow }, width) => { const view = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'ada://app/index.html'); view.emit('will-resize'); view.setSize(width, 680); view.emit('resized'); }, width);
@@ -162,6 +165,19 @@ try {
   assert.equal(await operations.locator('.plugin-job progress').count(), 0);
   await operations.getByRole('button', { name: 'Dismiss', exact: true }).click(); await until(() => plugins.library.jobs.length === 0);
   await page.keyboard.press('Escape'); await operations.waitFor({ state: 'detached' });
+  const pendingId = randomUUID(), pendingJob = randomUUID();
+  plugins.library.state.pending = { id: pendingId, expectedGeneration: plugins.library.state.active.generation, desired: plugins.library.state.active.packages, kind: 'build', status: 'preparing', createdAt: new Date().toISOString() };
+  plugins.library.progress = [{ id: pendingId, phase: 'checking', at: new Date().toISOString(), detail: 'Checking plugin compatibility' }];
+  plugins.library.jobs.push({ id: pendingJob, pendingId, kind: 'select', status: 'running', acceptedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), progress: plugins.library.progress[0] });
+  await library.locator('.plugin-operation-slot').getByRole('button', { name: 'Details', exact: true }).click();
+  await operations.getByText('Checking plugin compatibility', { exact: true }).waitFor();
+  assert.equal(await operations.getByRole('progressbar').count(), 1, 'A pending composition and its job render as one operation.');
+  for (const width of [460, 760]) {
+    await desktop.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html').setSize(width, 720), width);
+    await page.waitForTimeout(250); await operations.screenshot({ path: join(evidence, 'single-operation-' + width + '.png') });
+  }
+  plugins.library.state.pending = null; plugins.library.progress = []; plugins.library.jobs = [];
+  await page.keyboard.press('Escape'); await operations.waitFor({ state: 'detached' });
   for (const ref of ['', 'release/demo']) {
     await library.getByRole('button', { name: 'Install', exact: true }).click();
     const install = page.getByRole('dialog', { name: 'Install a plugin', exact: true });
@@ -217,7 +233,7 @@ try {
   const paperAudit = await new AxeBuilder({ page }).include('.plugin-library').withTags(['wcag2a', 'wcag2aa']).setLegacyMode().analyze();
   assert.deepEqual(paperAudit.violations.map(item => item.id), []);
   const paletteRoot = join(directory, 'mixed-palette'); await mkdir(paletteRoot);
-  const palette = JSON.parse(await readFile('apps/server/src/plugins/builtin/theme-orchid/ada-plugin.json', 'utf8'));
+  const palette = JSON.parse(await readFile('resources/bundled-plugins/theme-orchid/ada-plugin.json', 'utf8'));
   const entry = Buffer.from("throw new Error('Theme selection must not load this module');");
   const mixed = { ...palette, hosts: ['server', 'desktop'], id: 'example.palette-code', name: 'Palette with executable features', version: '1.0.0', entries: { server: 'entry.mjs' }, grants: ['state.write'], files: [{ path: 'entry.mjs', bytes: entry.length, sha256: createHash('sha256').update(entry).digest('hex') }] };
   await writeFile(join(paletteRoot, 'entry.mjs'), entry); await writeFile(join(paletteRoot, 'ada-plugin.json'), JSON.stringify(mixed));

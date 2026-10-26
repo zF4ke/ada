@@ -1,5 +1,6 @@
 import type { KnowledgeRevision } from './knowledge.ts';
 import type { KnowledgeCandidates } from './retrieval.ts';
+import type { RecallReceipt } from './retrieval.ts';
 
 export type KnowledgeOffer = {
   id: string; taskId: string; taskRevision: number; goal: string; through: number;
@@ -17,4 +18,5 @@ export type KnowledgeActivation = {
   id: string; taskId: string; taskRevision: number; reviewedSequence: number; decision: KnowledgeDecision;
   records: KnowledgeRevision[]; evidence: KnowledgeRevision[]; ready: boolean;
   passages?: import('./retrieval.ts').KnowledgePassage[];
+  recall?: Pick<RecallReceipt, 'id' | 'gaps' | 'unreadDependencies'>;
 };

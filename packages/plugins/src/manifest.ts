@@ -59,7 +59,7 @@ export function validateManifest(raw: unknown): PluginManifest {
   const filePath = (v: unknown) => { const path = packagePath(v); if (!files.some(file => file.path === path)) throw new Error('Contribution path is not inventoried.'); return path; };
   if (raw.entries !== undefined) {
     if (!plainObject(raw.entries)) throw new Error('Invalid plugin entries.'); keys(raw.entries, ['server', 'desktop', 'desktopStyles']);
-    for (const host of ['server', 'desktop']) if (raw.entries[host] !== undefined && (!raw.hosts.includes(host) || !/\.(?:mjs|cjs|js)$/.test(filePath(raw.entries[host])))) throw new Error('Invalid plugin executable entry.');
+    for (const entry of ['server', 'desktop']) if (raw.entries[entry] !== undefined && !/\.(?:mjs|cjs|js)$/.test(filePath(raw.entries[entry]))) throw new Error('Invalid plugin executable entry.');
     if (raw.entries.desktopStyles !== undefined) { if (!raw.entries.desktop || !strings(raw.entries.desktopStyles)) throw new Error('Desktop styles require a compiled desktop entry.'); for (const path of raw.entries.desktopStyles) if (!filePath(path).endsWith('.css')) throw new Error('Desktop style entries must be inventoried CSS files.'); }
   }
   if (!plainObject(raw.contributes)) throw new Error('Missing plugin contributions.');

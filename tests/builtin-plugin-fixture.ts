@@ -1,4 +1,3 @@
-import { build } from 'esbuild';
 import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -16,21 +15,21 @@ import { pluginImportBroker } from '../apps/server/src/work/plugin-imports.ts';
 import type { Persistence } from '../apps/server/src/persistence.ts';
 import type { startServer } from '../apps/server/src/http.ts';
 
-const bundles = new Map<string, Promise<Buffer>>();
 const nativeImport = new Function('url', 'return import(url)') as (url: string) => Promise<{ default: PluginModule }>;
-async function bundle(folder: string) {
-  if (!bundles.has(folder)) bundles.set(folder, build({ entryPoints: [resolve('apps/server/src/plugins/builtin', folder, 'module.ts')], platform: 'node', target: 'node24', format: 'esm', bundle: true, write: false, logLevel: 'silent' }).then(result => Buffer.from(result.outputFiles[0]!.contents)));
-  return bundles.get(folder)!;
+async function bundle(folder: string) { return readFile(resolve('resources/bundled-plugins', folder, 'server.mjs')); }
+async function fixtureAssets(source: string, manifest: PluginManifest, bytes: Map<string, Buffer>) {
+  for (const guide of manifest.contributes.guidance ?? []) bytes.set(guide.path, await readFile(join(source, guide.path)));
+  for (const view of manifest.contributes.views ?? []) if (view.brand?.icon) bytes.set(view.brand.icon, await readFile(join(source, view.brand.icon)));
+  if (manifest.entries?.desktopStyles) delete manifest.entries.desktopStyles;
 }
 
 /** HTTP tests select their server dependency explicitly, without requiring its desktop view in the build. */
 export async function installBuiltinServerFixture(directory: string, server: Pick<Awaited<ReturnType<typeof startServer>>, 'pluginManager'>, folder: 'google-calendar' | 'discord') {
-  const source = resolve('apps/server/src/plugins/builtin', folder), manifest = JSON.parse(await readFile(join(source, 'ada-plugin.json'), 'utf8')) as PluginManifest;
+  const source = resolve('resources/bundled-plugins', folder), manifest = JSON.parse(await readFile(join(source, 'ada-plugin.json'), 'utf8')) as PluginManifest;
   manifest.version += '-http-fixture'; manifest.hosts = ['server']; manifest.entries = { server: 'server.mjs' }; manifest.enabledByDefault = false;
   delete manifest.contributes.views;
   const bytes = new Map<string, Buffer>([['server.mjs', await bundle(folder)]]);
-  bytes.set('guidance.md', await readFile(join('resources/prompts/integrations', folder === 'google-calendar' ? 'google.md' : 'discord.md')));
-  for (const path of ['brand.svg', 'BRAND-LICENSE']) bytes.set(path, await readFile(join(source, path)));
+  await fixtureAssets(source, manifest, bytes);
   manifest.files = [...bytes].map(([path, value]) => ({ path, bytes: value.length, sha256: digest(value) }));
   const signal = new AbortController().signal, installed = await new PluginPackages(directory).publish(manifest, bytes, { kind: 'local', path: source }, signal);
   const library = await server.pluginManager.library(), prior = library.state.active.packages.find(item => item.package.id === manifest.id);
@@ -46,10 +45,9 @@ export async function installBuiltinServerFixture(directory: string, server: Pic
 
 /** Runs the actual package bytes through the real registry and brokers, with fake provider transport. */
 export async function builtinPluginFixture(directory: string, folder: 'google-calendar' | 'discord', options: { persistence?: Persistence; fetcher?: typeof fetch } = {}) {
-  const source = resolve('apps/server/src/plugins/builtin', folder), manifest = JSON.parse(await readFile(join(source, 'ada-plugin.json'), 'utf8')) as PluginManifest;
+  const source = resolve('resources/bundled-plugins', folder), manifest = JSON.parse(await readFile(join(source, 'ada-plugin.json'), 'utf8')) as PluginManifest;
   const bytes = new Map<string, Buffer>([['server.mjs', await bundle(folder)], ['desktop.js', Buffer.from('export default function FixtureView() {}')]]);
-  bytes.set('guidance.md', await readFile(join('resources/prompts/integrations', folder === 'google-calendar' ? 'google.md' : 'discord.md')));
-  for (const path of ['brand.svg', 'BRAND-LICENSE']) bytes.set(path, await readFile(join(source, path)));
+  await fixtureAssets(source, manifest, bytes);
   manifest.files = [...bytes].map(([path, value]) => ({ path, bytes: value.length, sha256: digest(value) }));
   const packages = new PluginPackages(directory), releaseDigest = digest('builtin-fixture-release');
   const installed = await packages.publish(manifest, bytes, { kind: 'bundled', release: releaseDigest }, new AbortController().signal);

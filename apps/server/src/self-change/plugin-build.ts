@@ -21,13 +21,14 @@ import { incomingCompiledInputs, retainedCompiledInputs } from './compiled-input
 import { reuseBuildDependencies } from './build-dependencies.ts';
 import { prepareOfflineElectron } from './offline-electron.ts';
 
-export const pluginBuildEvaluator = `import{readFile,readdir}from'node:fs/promises';import{spawnSync}from'node:child_process';import{join}from'node:path';
+export function pluginBuildEvaluatorFor(fullRegression: boolean) { return `import{readFile,readdir}from'node:fs/promises';import{spawnSync}from'node:child_process';import{join}from'node:path';
 let input='';for await(const chunk of process.stdin)input+=chunk;const request=JSON.parse(input),checks=[],artifacts=[];
 function check(id,args){const r=spawnSync(process.execPath,args,{cwd:process.cwd(),encoding:'utf8',windowsHide:true,maxBuffer:8000000,env:{...process.env,ADA_EVALUATION:'plugin-composition'}}),passed=r.status===0&&!r.error;checks.push({id,passed,detail:(r.error?.message?.trim()||r.stderr?.trim()||r.stdout?.trim()||(passed?'Passed.':'Exited with status '+r.status+'.')).slice(-12000)});return passed;}
 check('types',['node_modules/typescript/bin/tsc','--noEmit']);const built=check('build',['scripts/build.mjs']);
-if(built){const names=(await readdir('dist/tests')).filter(n=>n.endsWith('.test.cjs'));check('tests',['--test','--test-concurrency=1',...names.map(n=>join('dist/tests',n))]);let passed=false;try{const s=JSON.parse(await readFile('dist/server/runtime.json','utf8')),d=JSON.parse(await readFile('dist/desktop/desktop.json','utf8'));passed=s.build.sourceHash===d.build.sourceHash&&s.protocol===d.protocol&&s.composition?.digest===d.composition?.digest;artifacts.push({name:'contracts',value:{server:s,desktop:d}});}catch{}checks.push({id:'contracts',passed,detail:passed?'Matching server and desktop source/composition contracts.':'Built component contracts differ.'});}
+if(built){let composition;try{composition=JSON.parse(await readFile('resources/plugin-composition.json','utf8'));}catch{}const full=${fullRegression}||!composition||Boolean(composition.patches?.length);const focused=['plugin-core.test.cjs','plugin-runtime.test.cjs','plugin-state-contract.test.cjs','plugin-worker.test.cjs','plugin-example.test.cjs','plugin-source-guidance.test.cjs','builtin-plugins.test.cjs'];const names=(await readdir('dist/tests')).filter(n=>n.endsWith('.test.cjs')&&(full||focused.includes(n)));if(!full&&focused.some(n=>!names.includes(n)))throw Error('Required plugin compatibility tests are missing.');artifacts.push({name:'test-scope',value:full?'full regression':'plugin compatibility'});check('tests',['--test','--test-concurrency=1',...names.map(n=>join('dist/tests',n))]);let passed=false;try{const s=JSON.parse(await readFile('dist/server/runtime.json','utf8')),d=JSON.parse(await readFile('dist/desktop/desktop.json','utf8'));passed=s.build.sourceHash===d.build.sourceHash&&s.protocol===d.protocol&&s.composition?.digest===d.composition?.digest;artifacts.push({name:'contracts',value:{server:s,desktop:d}});}catch{}checks.push({id:'contracts',passed,detail:passed?'Matching server and desktop source/composition contracts.':'Built component contracts differ.'});}
 else for(const id of['tests','contracts'])checks.push({id,passed:false,detail:'Build did not pass.'});
-process.stdout.write(JSON.stringify({checks,artifacts}));`;
+process.stdout.write(JSON.stringify({checks,artifacts}));`; }
+export const pluginBuildEvaluator = pluginBuildEvaluatorFor(true);
 
 export type PluginBuildOptions = { repository?: string; upstreamCommit?: string; currentUpstreamCommit?:string; baselineCommit?:string; developmentBundle?:string; incomingPluginHost?:string; namespace?:'plugins'|'desktop-plugins'; nodeExecutable?:string; /** Tests can replace execution, never the default checks. */ processes?: WindowsProcess };
 export type PluginBuildContext={taskId?:string;stageOnly?:boolean;recordProcess?:(id:string)=>Promise<void>;worker?:boolean};
@@ -73,12 +74,15 @@ export class PluginBuildCoordinator {
     if (!nodeModules?.isDirectory()&&!await lstat(npm).catch(()=>null)) throw new Error('Cached build dependencies and the offline npm tool are missing. Prepare the locked build kit before stopping Ada.');
     const taskId = randomUUID(), proposalId = randomUUID(), workspace = join(this.directory, 'workspaces', taskId);
     await mkdir(workspace, { recursive: true });
-    const saved = await new WorkspaceFiles(workspace).write('plugin-evaluator.mjs', pluginBuildEvaluator, null, signal);
+    const policyStore = new PluginPackages(this.directory, { namespace: this.options.namespace ?? 'plugins' });
+    const activePackages = await Promise.all(snapshot.active.packages.filter(item => item.enabled).map(item => policyStore.inspect(item.package)));
+    let fullRegression = currentUpstream !== upstreamCommit || [...activePackages, ...plan.packages].some(item => Boolean(item.manifest.contributes.patches?.length));
+    const saved = await new WorkspaceFiles(workspace).write('plugin-evaluator.mjs', pluginBuildEvaluatorFor(fullRegression), null, signal);
     const candidates = new ChangeCandidates(this.directory, processes,this.options.baselineCommit??buildIdentity.commit,nodeExecutable), prepared = await candidates.create(taskId, proposalId, { repository, assemblyBaseCommit: upstreamCommit,...(this.options.baselineCommit?{evaluationBaselineCommit:this.options.baselineCommit}:this.options.namespace==='desktop-plugins'?{evaluationBaselineCommit:buildIdentity.commit??undefined}:{}),
       benefit: 'Apply the selected exact plugin packages while preserving current owner data.', affectedBehavior: ['Selected plugin tools, views and source patches'],
       uncertainty: 'Arbitrary patches can conflict or fail evaluation. The current release remains available until verified startup.', evaluator: { path: 'plugin-evaluator.mjs', hash: saved.hash },
       criteria: [{ id: 'types', description: 'Type checks pass.', required: true }, { id: 'build', description: 'Both components build.', required: true },
-        { id: 'tests', description: 'Repository regression tests pass with fake services.', required: true }, { id: 'contracts', description: 'Component source and composition contracts match.', required: true }] }, signal, authorize);
+        { id: 'tests', description: 'Applicable plugin compatibility or full source regression tests pass with fake services.', required: true }, { id: 'contracts', description: 'Component source and composition contracts match.', required: true }] }, signal, authorize);
     const namespace=this.options.namespace??'plugins',store=new PluginPackages(this.directory,{namespace});
     const companionNamespace=namespace==='desktop-plugins'?'plugins':'desktop-plugins';
     const companionState=await new PluginSelections(this.directory,buildIdentity.sourceHash,companionNamespace).read();
@@ -99,6 +103,7 @@ export class PluginBuildCoordinator {
     const previousTree=(await compositionGit(previousAssembly,['write-tree'],signal)).trim();
     const legacy=await retainSourceDifference(store,repository,previousTree,prepared.proposal.baselineCommit,activePlan,prepared.proposal,currentUpstream,signal);
     if(legacy){
+      fullRegression = true;
       const desired=[...pending.desired,{package:legacy.reference,enabled:true,grants:[],grantRevision:1}];
       const updated=await selections.updatePending(pending.expectedGeneration,pending.id,desired);pending.desired=updated.pending!.desired;
     }
@@ -123,7 +128,7 @@ export class PluginBuildCoordinator {
       await prepareOfflineElectron(root, { directory: this.directory, nodeExecutable, processes, signal, authorize });
     }
     for (const side of ['baseline', 'candidate'] as const) {
-      progress({ id: pending.id, phase: 'checking', at: new Date().toISOString(), detail: `Checking the ${side} source in disposable data.` });
+      progress({ id: pending.id, phase: 'checking', at: new Date().toISOString(), detail: fullRegression ? `Checking the ${side} source in disposable data.` : `Checking ${side} plugin compatibility in disposable data.` });
       const result = await candidates.evaluate(proposalId, randomUUID(), side, signal, authorize);
       if (side === 'candidate' && result.outcome !== 'passed') throw new Error(`The plugin composition failed evaluation. The working version is unchanged. Inspect ${prepared.proposal.workspace}.`);
     }

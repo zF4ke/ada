@@ -507,7 +507,7 @@ export class WorkCoordinator extends EventEmitter {
       const currentEvidence = await this.persistence.context('current', task.id);
       const candidates = await adaptiveRecall(this.persistence, this.retrieval).prepare({ question: task.goal, scope: { taskId: task.id }, existing: currentEvidence?.records.map(({ recordId, revisionId }) => ({ recordId, revisionId })) }, signal);
       const offer = await this.persistence.context('offer', task.id, task.revision, undefined, candidates);
-      if (!offer.candidates.guidance.length && !offer.candidates.candidates.length && !offer.changes.length) {
+      if (!offer.candidates.guidance.length && !offer.candidates.candidates.length && !offer.changes.length && !offer.candidates.recall?.gaps.some(gap => gap.kind === 'required-evidence')) {
         await this.persistence.context('accept', task.id, { offerId: offer.id, selections: [], exclusions: [], reviews: [], gaps: [] });
       }
       await this.advance(claim, 'ready', { ...state, offerId: offer.id }); return;

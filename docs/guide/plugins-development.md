@@ -6,6 +6,20 @@ This guide covers package and host contracts. For Ada's development environment,
 
 Executable plugins run with the owner's Windows account authority. The worker owns process lifetime and cancellation. It is not an OS sandbox. The HTML view has a separate, restricted document host.
 
+## Build independent integration source
+
+Discord and Google Calendar are maintained in [ada-plugins/src](https://github.com/zF4ke/ada-plugins/tree/main/src). Their clients, types, settings, guidance and artwork belong to those packages. Ada bundles sealed package copies under `resources/bundled-plugins`; its host does not register integrations by ID.
+
+The source SDK is in `packages/plugin-sdk`. It is not a published npm package. A package source folder contains `ada-plugin.template.json`, `build.json`, and its own files. Compile it into a fresh folder with:
+
+```powershell
+node scripts/compile-plugin-source.mjs C:/path/to/package-source C:/path/to/output
+```
+
+`build.json` names source entry points, such as `{ "format": 1, "server": "server/module.ts", "desktop": "desktop/index.tsx" }`. The compiler bundles JavaScript dependencies, retains package source, inventories output and validates the manifest. Use `@ada/plugin-sdk/server` for handler types and invocation helpers, `@ada/plugin-sdk/ui` for shared controls and external links, and `@ada/plugin-sdk/security` only for explicit legacy local-storage compatibility. Normal account access uses the credential broker.
+
+`hosts` names installation destinations. `entries.server` is the Node worker module on a declared host; `entries.desktop` is compiled client UI for that package. A server-only integration can supply client settings without a second installed desktop copy. Neither entry grants another destination or permission.
+
 ## Build the counter example
 
 From a checkout with Ada's dependencies installed, run:
@@ -57,7 +71,7 @@ Paths use `/`, stay inside the package and cannot contain `..`, absolute paths, 
 
 The current limits are 4,096 files, 32,000,000 bytes per file, 128,000,000 package bytes and 1,000,000 manifest bytes. See [manifest.ts](../../packages/plugins/src/manifest.ts) for the validator and exact limits.
 
-The source package helpers live in `packages/plugins/src`. This repository does not publish an installable `@ada/plugin-sdk` package. External packages can use ordinary JavaScript modules and JSON. TypeScript authors can reference the protocol types while developing in a checkout.
+The source package helpers live in `packages/plugins/src`. The source SDK is available through the aliases above; it is not published as an installable npm package. External packages can use ordinary JavaScript modules and JSON. TypeScript authors can reference the protocol types while developing in a checkout.
 
 ### Distribution
 

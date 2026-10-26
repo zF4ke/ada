@@ -1,3 +1,4 @@
+import { readStoredFile } from '../../../packages/security/src/files.ts';
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { access, mkdir, readFile } from 'node:fs/promises';
 import { watch } from 'node:fs';
@@ -51,6 +52,7 @@ export async function registerPluginManagement(options: DesktopPluginOptions) {
   const hostId = randomUUID();
   const documents = sandboxDocuments(parent);
   const manager = new PluginManager({ packages, selections, runtime, adaVersion: metadata.build.version, availableCompiledRefs: metadata.availableCompiledRefs ?? [],
+    retainedPackages: async () => { try { const theme = JSON.parse((await readStoredFile(join(directory, 'desktop/theme.json'))).toString()); return theme.selection?.package ? [theme.selection.package] : []; } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; } },
     host: { kind: 'desktop', id: hostId, local: true }, buildCompositionDigest: metadata.composition?.digest ?? null, buildComposition: metadata.composition, prepareBuild: new PluginBuildCoordinator(directory, { namespace: 'desktop-plugins', nodeExecutable: options.nodeExecutable }).prepareBuild });
   await manager.initialize();
   try { await manager.importBundled(runtimeDirectory, lifetime.signal); }

@@ -310,3 +310,28 @@ test('application-scoped receipts ignore other application instructions during f
   assert.equal(store.recall.inspect(result.recall!.id)!.freshness, 'current');
   assert.equal(store.recall.list({ application: 'tablet' }).items.length, 0); assert.equal(store.recall.list({ application: 'desktop' }).items.length, 1);
 }));
+
+
+for (const changed of [false, true]) test(`bounded task recall reaches review and retains exact unread obligations, changed=${changed}`, async () => fixture(async (store, recall) => {
+  const instruction = withheldInstruction(store), taskId = randomUUID();
+  store.work.apply({ kind: 'start', taskId, commandId: randomUUID(), goal: 'Hello.', model: 'fixture' });
+  const claim = store.work.claim()!;
+  const prepared = await recall.prepare({ question: 'Hello.', scope: { taskId }, budget: { maximumInputTokens: 600, maximumQueries: 1, maximumRounds: 1 } }, signal());
+  assert.equal(prepared.recall!.freshness, 'current');
+  assert.ok(prepared.recall!.gaps.some(gap => gap.kind === 'required-evidence' && gap.references?.some(item => item.recordId === instruction.recordId)));
+  assert.ok(!prepared.recall!.evidence.some(item => item.recordId === instruction.recordId));
+  const offer = store.context.offer(taskId, claim.revision, undefined, prepared);
+  const activation = store.context.accept(taskId, { offerId: offer.id, selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Independent retrieved evidence.' })), exclusions: [], reviews: offer.changes.map(change => ({ sequence: change.sequence, disposition: 'irrelevant', reason: 'Unrelated fixture change.' })), gaps: ['The typography instruction and its qualification remain unread. This greeting does not rely on them.'] });
+  assert.equal(activation.ready, true);
+  assert.deepEqual(activation.recall?.unreadDependencies, prepared.recall!.unreadDependencies);
+  assert.deepEqual(activation.recall?.gaps, prepared.recall!.gaps);
+  store.context.assert(taskId, activation.id);
+  if (changed) {
+    reviseInstruction(store, instruction, 'instruction');
+    assert.throws(() => store.context.assert(taskId, activation.id), /changed|review|accessible|current/);
+    assert.throws(() => store.context.offer(taskId, claim.revision, undefined, prepared), /changed|current|guidance|recall/);
+  } else {
+    const admitted = store.work.admit(claim, { id: randomUUID(), adapter: 'finish_task', effectKey: 'finish', request: { summary: 'Hello.' }, resources: [], activationId: activation.id }, randomUUID());
+    assert.equal(admitted.attempt.adapter, 'finish_task');
+  }
+}));

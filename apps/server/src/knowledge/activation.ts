@@ -34,6 +34,17 @@ export class KnowledgeContext {
   currentReference(taskId: string) {
     return this.db.prepare('SELECT activation_id AS id FROM active_knowledge WHERE task_id=?').get(taskId) as { id: string } | undefined;
   }
+  private unreadObligations(candidates: KnowledgeCandidates) {
+    const receipt = candidates.recall, known = new Set(receipt?.gaps.filter(gap => gap.kind === 'required-evidence').flatMap(gap => gap.references ?? []).map(ref => `${ref.recordId}:${ref.revisionId}`));
+    const unread = new Map<string, string>();
+    for (const ref of receipt?.unreadDependencies ?? []) {
+      if (!known.has(`${ref.recordId}:${ref.revisionId}`)) continue;
+      const current = this.knowledge.reference(ref.recordId, ref.revisionId);
+      if (!current?.current) conflict('Unread required context changed or is no longer accessible.');
+      unread.set(ref.recordId, ref.revisionId);
+    }
+    return unread;
+  }
   private reviewSeedMatcher(taskId: string) {
     const row = this.db.prepare('SELECT seeds FROM memory_review_job WHERE task_id=?').get(taskId) as { seeds: string } | undefined;
     const seeds = new Set<string>((row ? JSON.parse(row.seeds) as { recordId: string }[] : []).map(seed => seed.recordId));
@@ -99,7 +110,8 @@ export class KnowledgeContext {
         if (prepared.recall?.scope.taskId !== taskId || prepared.recall.freshness !== 'current') throw new CommandError('context_stale', 'Prepared recall belongs to another task or changed before offering.');
         const required = this.search.references(taskId, [...prepared.guidance, ...prepared.candidates].map(item => item.record.recordId));
         const supplied = new Map([...prepared.guidance, ...prepared.candidates].map(item => [item.record.recordId, item.record.revisionId]));
-        if (required.some(item => supplied.get(item.record.recordId) !== item.record.revisionId)) throw new CommandError('context_stale', 'Required guidance or qualifications need another recall page.');
+        const unread = this.unreadObligations(prepared);
+        if (required.some(item => supplied.get(item.record.recordId) !== item.record.revisionId && (unread.get(item.record.recordId) !== item.record.revisionId || item.requiredBy.some(root => supplied.has(root))))) throw new CommandError('context_stale', 'Required guidance or qualifications need another recall page.');
       }
       const pending = this.db.prepare(`SELECT change_sequence AS sequence FROM knowledge_delivery WHERE task_id=? AND
         (change_sequence>? OR state='pending') AND change_sequence<=? ORDER BY change_sequence LIMIT 65`)
@@ -128,6 +140,7 @@ export class KnowledgeContext {
     if (!stored) return conflict('Unknown context offer.');
     const { inspectionExposure: _exposure, ...offer } = JSON.parse(readContextJson(this.db, stored.value)) as KnowledgeOffer & { inspectionExposure?: unknown };
     if (!offer.candidates) return conflict('This context offer was erased.');
+    this.unreadObligations(offer.candidates);
     for (const record of [...[...offer.candidates.guidance, ...offer.candidates.candidates].map(item => item.record), ...(offer.previous?.records ?? []), ...(offer.previous?.evidence ?? [])]) {
       if (!this.knowledge.reference(record.recordId, record.revisionId)) return conflict('An offered source is no longer accessible.');
     }
@@ -232,7 +245,8 @@ export class KnowledgeContext {
     const offeredPassages = new Map([...(offer?.candidates?.guidance ?? []), ...(offer?.candidates?.candidates ?? [])].map(candidate => [candidate.record.revisionId, candidate.passages ?? []]));
     const passages = [...new Map([...records, ...evidence].filter(record => record.kind === 'source').map(record => [record.revisionId, record])).values()]
       .flatMap(record => sourcePassages(record, goal, citations, offeredPassages.get(record.revisionId) ?? []));
-    return { ...row, id, decision, records, evidence, passages, ready: records.length === decision.selections.length && !records.some(record => record.needsReview) };
+    const recall = offer?.candidates?.recall;
+    return { ...row, id, decision, records, evidence, passages, ...(recall ? { recall: { id: recall.id, gaps: recall.gaps, unreadDependencies: recall.unreadDependencies } } : {}), ready: records.length === decision.selections.length && !records.some(record => record.needsReview) };
   }
   changeEvidence(offerId: string) {
     const offer = this.offered(offerId);
@@ -261,10 +275,12 @@ export class KnowledgeContext {
     if (pending) conflict('New knowledge requires relevance review before this action.');
     const current = this.search.references(taskId, activation.decision.selections.map(record => record.recordId));
     const offer = this.offered(activation.decision.offerId);
+    const unread = this.unreadObligations(offer.candidates);
     const reviewed = new Map([...offer.candidates.guidance, ...offer.candidates.candidates].map(item => [item.record.recordId, item.record.revisionId]));
     const selected = new Set(activation.decision.selections.map(record => record.recordId));
     const decided = new Set([...selected, ...activation.decision.exclusions.map(item => item.recordId)]);
     for (const item of current) {
+      if (unread.get(item.record.recordId) === item.record.revisionId && !selected.has(item.record.recordId) && !item.requiredBy.some(id => selected.has(id))) continue;
       if ((item.reasons.includes('instruction') || item.requiredBy.some(id => selected.has(id))) &&
         (!decided.has(item.record.recordId) || reviewed.get(item.record.recordId) !== item.record.revisionId)) {
         conflict('Newly applicable guidance requires context review before dispatch.');

@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import type { PluginRef } from '../../protocol/src/plugins.ts';
 
 export const digest = (value: Buffer | string) => createHash('sha256').update(value).digest('hex');
 export const validDigest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -12,7 +11,7 @@ export function canonical(value: unknown): string {
   if (typeof value === 'object' && value) return '{' + Object.entries(value).filter(([, item]) => item !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, item]) => JSON.stringify(key) + ':' + canonical(item)).join(',') + '}';
   throw new Error('Plugin metadata must be JSON.');
 }
-export const samePlugin = (a: PluginRef, b: PluginRef) => a.id === b.id && a.version === b.version && a.digest === b.digest;
+export { samePlugin } from '../../protocol/src/plugins.ts';
 export function isBase64(value: string) {
   if (value.length % 4 !== 0 || /[^A-Za-z0-9+/=]/.test(value)) return false;
   const padding = value.indexOf('='); return padding === -1 || value.length - padding <= 2 && value.slice(padding) === '='.repeat(value.length - padding);

@@ -14,7 +14,7 @@ A Windows assistant that remembers your notes, sees what you share and works wit
 
 Previews use example data in the current desktop interface.
 
-This branch documents the experimental 0.16.6 interface. The [stable download](https://github.com/zF4ke/ada/releases/latest) remains separate from [experimental releases](https://github.com/zF4ke/ada/releases).
+This branch documents the experimental 0.16.7 interface. The [stable download](https://github.com/zF4ke/ada/releases/latest) remains separate from [experimental releases](https://github.com/zF4ke/ada/releases).
 
 ## Start using it
 

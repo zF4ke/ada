@@ -1,7 +1,11 @@
 {
   "compilerOptions": {
     "target": "ES2024",
-    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2024",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "allowImportingTsExtensions": true,
@@ -14,7 +18,26 @@
     "skipLibCheck": true,
     "jsx": "react-jsx",
     "esModuleInterop": true,
-    "types": ["node"]
+    "types": [
+      "node"
+    ],
+    "paths": {
+      "@ada/plugin-sdk/server": [
+        "./packages/plugin-sdk/src/server.ts"
+      ],
+      "@ada/plugin-sdk/security": [
+        "./packages/plugin-sdk/src/security.ts"
+      ],
+      "@ada/plugin-sdk/ui": [
+        "./packages/plugin-sdk/src/ui.tsx"
+      ]
+    }
   },
-  "include": ["apps/**/*.ts", "apps/**/*.tsx", "packages/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts"]
+  "include": [
+    "apps/**/*.ts",
+    "apps/**/*.tsx",
+    "packages/**/*.ts",
+    "tests/**/*.ts",
+    "scripts/**/*.ts"
+  ]
 }

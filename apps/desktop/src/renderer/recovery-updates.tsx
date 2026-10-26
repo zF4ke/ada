@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { groupPluginUpdates, pluginUpdateLocations, type PluginUpdateBatchReview, type UpdateSettings, type UpdateState } from '../../../../packages/protocol/src/updates.ts';
+import { groupPluginUpdates, pluginUpdateLocations, type PluginUpdateBatchReview, type UpdateSettings, type UpdateState, type PluginUpdateProgress } from '../../../../packages/protocol/src/updates.ts';
 import { Icon, InlineNotice, Spinner, TextButton } from './design-system/components.tsx';
 import { Dialog } from './design-system/dialog.tsx';
 import { Markdown } from './markdown.tsx';
@@ -36,10 +36,11 @@ export function RecoveryUpdates() {
       {groups.map(group => {
         const item = group[0]!;
         const downloaded = state.pluginBatchReview?.items.some(review => group.some(update => review.update.id === update.id));
-        return <div className="update-row" key={item.id}><div><h3>{item.name}</h3><p>{item.current.version} → {item.version} / {pluginUpdateLocations(group)}</p></div><TextButton disabled={pending || state.checking} icon="puzzle" onClick={() => downloaded ? setReviewing(true) : void run(item.id, async () => { await window.ada.preparePluginUpdates(group.map(update => update.id)); setReviewing(true); })}>{downloaded ? 'Review downloaded update' : 'Download and review'}</TextButton></div>;
+        const progress = state.pluginProgress?.filter(value => group.some(update => update.id === value.id));
+        return <div className="update-row" key={item.id}><div><h3>{item.name}</h3><p>{item.current.version} → {item.version} / {pluginUpdateLocations(group)}</p></div><TextButton disabled={pending || state.checking} icon="puzzle" onClick={() => downloaded ? setReviewing(true) : void run(item.id, async () => { await window.ada.preparePluginUpdates(group.map(update => update.id)); setReviewing(true); })}>{downloaded ? 'Review downloaded update' : 'Download and review'}</TextButton><PluginDownloadProgress name={item.name} progress={progress} /></div>;
       })}
-      {state.activity?.kind === 'plugins-download' && <p className="update-description" role="status"><Spinner />Downloading plugin updates{state.activity.total ? ` ${state.activity.completed ?? 0} of ${state.activity.total}` : ''}…</p>}
-      {state.activity?.kind === 'plugins-apply' && <p className="update-description" role="status"><Spinner />Requesting plugin updates…</p>}
+      {state.activity?.kind === 'plugins-download' && <p className="update-description update-status" role="status"><Spinner /><span>Downloading plugin updates{state.activity.total ? ` ${state.activity.completed ?? 0} of ${state.activity.total}` : ''}…</span></p>}
+      {state.activity?.kind === 'plugins-apply' && <p className="update-description update-status" role="status"><Spinner /><span>Requesting plugin updates…</span></p>}
       {!state.checking && !state.ada && !state.plugins.length && !state.pluginBatchReview && state.checkedAt && !state.errors.length && <p className="update-description">No newer versions found.</p>}
       {state.errors.map(message => <InlineNotice key={message} tone="warning">{message}</InlineNotice>)}
       {!state.checkedAt && !state.checking && <p className="update-description">Choose Check now to look for available versions.</p>}
@@ -68,4 +69,14 @@ function PluginReviews({ review }: { review: PluginUpdateBatchReview }) {
       {Boolean(first.manifest.network?.origins.length) && <><h4>Connected sites</h4><ul>{first.manifest.network!.origins.map(origin => <li key={origin}>{origin}</li>)}</ul></>}
     </section>;
   });
+}
+
+function PluginDownloadProgress({ name, progress }: { name: string; progress?: PluginUpdateProgress[] }) {
+  if (!progress?.length) return null;
+  const ready = progress.every(item => item.status === 'ready'), queued = progress.every(item => item.status === 'queued');
+  const failed = progress.some(item => item.status === 'failed'), stopped = progress.some(item => item.status === 'cancelled');
+  const known = progress.every(item => item.total !== undefined && item.bytes !== undefined);
+  const total = progress.reduce((sum, item) => sum + (item.total ?? 0), 0), bytes = progress.reduce((sum, item) => sum + (item.bytes ?? 0), 0);
+  const label = failed ? 'Download failed' : stopped ? 'Not downloaded' : ready ? 'Downloaded' : queued ? 'Queued' : progress.some(item => item.status === 'checking') ? 'Verifying' : 'Downloading';
+  return <div className="update-plugin-progress" data-failed={failed || undefined} role="status"><progress aria-label={`${name} update progress`} {...(ready ? { value: 1, max: 1 } : queued || failed || stopped ? { value: bytes, max: total || 1 } : known && total ? { value: bytes, max: total } : {})} /><span>{label}{!ready && !failed && !stopped && known && total ? ` ${Math.floor(bytes / total * 100)}%` : ''}</span></div>;
 }

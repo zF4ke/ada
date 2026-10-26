@@ -16,7 +16,7 @@ Private Ada releases use your existing GitHub CLI sign-in on this PC. If access 
 
 Matching desktop and local server parts appear in one plugin row. The Recovery count follows those rows. Themes appear only for the desktop library.
 
-Choose **Update all** to download the available plugin updates for one review, or **Download and review** beside a single plugin. Read the requested access and connected sites, then choose **Apply updates**. A disabled plugin stays disabled. Each library receives one combined selection. Follow preparation and any **Review and apply** action in **Settings > Plugins**. The working version stays active while a required build runs. Ada's application update keeps its separate Setup review.
+Choose **Update all** to download the available plugin updates for one review, or **Download and review** beside a single plugin. Each plugin shows its transfer progress. Read the requested access and connected sites, then choose **Apply updates**. A disabled plugin stays disabled. Each library receives one combined selection. Follow preparation and any **Review and apply** action in **Settings > Plugins**. The working version stays active while a required build runs. Superseded installed versions are removed after replacement succeeds. Ada's application update keeps its separate Setup review.
 
 Automatic plugin discovery covers installed catalog packages and bundled packages in the official catalog. Git, folder and archive installations keep their manual **Update** action in Plugins. A failed check appears in Recovery with **Check now** available for retry.
 

@@ -4,7 +4,7 @@ The owner requested a complete interaction and visual redesign on 25 October 202
 
 ## Direction
 
-Use a stronger native type hierarchy, quieter structure and continuous, purposeful movement. Segoe UI remains the family. Reading text starts at 14px with a medium weight; controls use 14px semibold, supporting text 13px and incidental metadata 12px. Group titles use 16px semibold. Icons have consistent boxes and a stronger stroke. Do not simulate weight with shadows or move glyphs on hover.
+Use a stronger native type hierarchy, quieter structure and continuous, purposeful movement. Segoe UI remains the family. Reading text starts at 14px with regular weight; controls use 14px semibold, supporting text 13px and incidental metadata 12px. Group titles use 16px semibold. Icons have consistent boxes and a stronger stroke. Do not simulate weight with shadows or move glyphs on hover.
 
 The owner rejected the first palette's green cast. The revised default restores the neutral T3-style canvas `#0a0a0a`, fields and sections `#111111`, primary text `#f5f5f5`, muted text `#a3a3a3` and aqua actions `#b6e0da`. Themes replace interaction roles throughout the app. Warning, error and real provider artwork keep their own meaning.
 
