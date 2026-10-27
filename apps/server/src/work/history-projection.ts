@@ -82,10 +82,18 @@ export function omittedTaskReceipt(value: Record<string, unknown>, sourcePreview
   return receipt;
 }
 
-function previewReceipt(value: Record<string, unknown>, message: ChatMessage) {
-  const receipt = omittedTaskReceipt(value, 12 * 1024);
+function previewReceipt(value: Record<string, unknown>, message: ChatMessage, maximumBytes = taskHistoryPolicy.maximumResultBytes) {
+  let receipt = omittedTaskReceipt(value);
   if (!receipt) return undefined;
   const result = object(value.result);
+  if (Array.isArray(result?.sources)) {
+    let low = 512, high = maximumBytes;
+    while (low <= high) {
+      const middle = Math.floor((low + high) / 2), candidate = omittedTaskReceipt(value, middle)!;
+      if (bytes({ ...message, content: JSON.stringify({ ...candidate, resultPreview: true }) }) <= maximumBytes) { receipt = candidate; low = middle + 1; }
+      else high = middle - 1;
+    }
+  }
   const preview: Record<string, unknown> = {};
   let remaining = taskHistoryPolicy.previewCharacters;
   for (const key of ['error', 'stderr', 'text', 'stdout']) {
@@ -93,7 +101,7 @@ function previewReceipt(value: Record<string, unknown>, message: ChatMessage) {
     const text = result[key] as string;
     let end = Math.min(remaining, text.length);
     if (/[\uD800-\uDBFF]/.test(text[end - 1] ?? '') && /[\uDC00-\uDFFF]/.test(text[end] ?? '')) end--;
-    const fits = (length: number) => bytes({ ...message, content: JSON.stringify({ ...receipt, result: { ...receipt.result, ...preview, [key]: text.slice(0, length) }, resultPreview: true }) }) <= taskHistoryPolicy.maximumResultBytes;
+    const fits = (length: number) => bytes({ ...message, content: JSON.stringify({ ...receipt, result: { ...receipt.result, ...preview, [key]: text.slice(0, length) }, resultPreview: true }) }) <= maximumBytes;
     if (!fits(end)) {
       let low = 0, high = end;
       while (low < high) { const middle = Math.ceil((low + high) / 2); if (fits(middle)) low = middle; else high = middle - 1; }
@@ -135,7 +143,7 @@ export function projectTaskHistory<T extends { messages: ChatMessage[]; tools: T
     if (!receipt) continue;
     const originalBytes = bytes(message);
     if (originalBytes > taskHistoryPolicy.maximumResultBytes) {
-      const preview = previewReceipt(value, message);
+      const preview = previewReceipt(value, message, group.index >= groupCount - taskHistoryPolicy.recentNativeGroups ? taskHistoryPolicy.maximumResultBytes : 12 * 1024);
       if (preview) {
         const projected = { ...message, content: JSON.stringify(preview) };
         messages[index] = projected; reclaimedBytes += originalBytes - bytes(projected);

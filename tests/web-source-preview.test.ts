@@ -27,7 +27,8 @@ test('a fresh oversized batch keeps every ordinary source identity and useful ex
   const sources = Array.from({ length: 6 }, (_, index) => source(index)), input = request(sources), original = JSON.stringify(input);
   const result = receipt(projectTaskHistory(input));
   assert.equal(result.resultOmitted, true); assert.equal(result.result.sourceCount, 6); assert.equal(result.result.sourcesOmitted, 0);
-  assert.ok(Buffer.byteLength(JSON.stringify(result)) < 16 * 1024);
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) < 32 * 1024);
+  assert.ok(result.result.sources.reduce((total: number, visible: { text: string }) => total + visible.text.length, 0) > 20000);
   for (const [index, visible] of result.result.sources.entries()) {
     assert.equal(visible.url, sources[index]!.url); assert.equal(visible.status, 200); assert.equal(visible.hash, sources[index]!.hash);
     assert.deepEqual(visible.retained, sources[index]!.retained); assert.ok(visible.text.length >= 64);
@@ -84,18 +85,37 @@ test('a shared byte limit omits entire oversized identities and reports the rema
 
 test('reduced find excerpts include the actual hit and preserve Unicode-safe shifted ranges', () => {
   const matches = ['Participants', 'Results', 'Limitations'].map(query => {
-    const text = 'x'.repeat(414) + '🧠' + 'x'.repeat(84) + query + ' Actual finding.'.repeat(100);
-    return { query, found: true, matchedAt: 500, text, range: { start: 0, end: text.length, total: 10000, next: text.length } };
+    const text = 'x'.repeat(4914) + '🧠' + 'x'.repeat(84) + query + ' Actual finding.'.repeat(1000);
+    return { query, found: true, matchedAt: 5000, text, range: { start: 0, end: text.length, total: 50000, next: text.length } };
   });
   const result = previewSourceBatch({ sources: [{ url: 'https://fixture.test/paper', ok: true, matches }] }, 8000)!;
   for (const [index, value] of (result.sources[0]!.matches as Record<string, any>[]).entries()) {
-    assert.ok(value.text.includes(value.query)); assert.equal(value.matchedAt, 500);
+    assert.ok(value.text.includes(value.query)); assert.equal(value.matchedAt, 5000);
     assert.ok(value.range.start > 0 && value.range.start <= value.matchedAt && value.range.end > value.matchedAt);
     assert.equal(value.text, matches[index]!.text.slice(value.range.start, value.range.end));
     assert.doesNotMatch(value.text, /^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/u);
     assert.equal(value.nextOffset, value.range.end); assert.equal(value.textTruncated, true);
   }
   assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 8000);
+});
+
+test('a fresh two-source 16k batch uses the actual 32KiB model receipt budget instead of clipping both pages to 1k', () => {
+  const sources = [source(1, 'First source evidence. '.repeat(1000).slice(0, 16000)), source(2, 'Second source evidence. '.repeat(1000).slice(0, 16000))];
+  const input = request(sources), canonical = JSON.stringify(input);
+  for (const limits of [undefined, { contextLength: 1048576 }]) {
+    const fitted = fitTaskContext(input, limits), value = receipt(fitted);
+    assert.equal(value.result.sources.length, 2); assert.equal(value.result.sourcesOmitted, 0);
+    assert.ok(value.result.sources.reduce((total: number, item: { text: string }) => total + item.text.length, 0) >= 28000);
+    const message = fitted.messages.find(message => message.tool_call_id === 'sources')!;
+    assert.ok(Buffer.byteLength(JSON.stringify(message)) <= 32 * 1024);
+    for (const [index, visible] of value.result.sources.entries()) {
+      assert.deepEqual(visible.retained, sources[index]!.retained); assert.equal(visible.hash, sources[index]!.hash);
+      assert.equal(visible.text, sources[index]!.text.slice(visible.range.start, visible.range.end));
+      assert.equal(visible.nextOffset, visible.range.end); assert.equal(visible.range.total, 16000);
+    }
+    assert.deepEqual(receipt(fitTaskContext(fitted, limits)), value);
+  }
+  assert.equal(JSON.stringify(input), canonical);
 });
 
 test('smaller generic context projections keep source evidence and continuation handles instead of wiping a prior preview', () => {

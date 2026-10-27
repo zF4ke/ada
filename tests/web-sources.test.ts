@@ -3,6 +3,23 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {WebSourceReader} from '../apps/server/src/work/web-sources.ts';
 
+test('HTML extraction prefers main over an earlier article and retains independent article sections without main', async () => {
+  const read = async (html: string, selector?: string) => {
+    const reader = new WebSourceReader(async () => new Response(html, { headers: { 'Content-Type': 'text/html' } }));
+    return (await reader.read([{ url: 'https://fixture.test/document', selector }], new AbortController().signal) as { sources: any[] }).sources[0];
+  };
+  const main = await read('<html><body><article>Earlier unrelated article</article><main><p>Primary evidence</p><article>Nested findings</article></main></body></html>');
+  assert.match(main.text, /Primary evidence/); assert.match(main.text, /Nested findings/); assert.doesNotMatch(main.text, /Earlier unrelated/);
+  const independent = '<html><body><article id="contents">Contents only</article><article>Study design and sample</article><article id="review">Review process and eligibility</article><section>Important qualification outside articles</section></body></html>';
+  const full = await read(independent);
+  assert.match(full.text, /Study design and sample/); assert.match(full.text, /Review process and eligibility/); assert.match(full.text, /Important qualification outside articles/);
+  assert.equal(full.range.next, null);
+  const exact = await read(independent, '#review');
+  assert.equal(exact.text, 'Review process and eligibility'); assert.doesNotMatch(exact.text, /Contents|Study design|Important qualification/);
+  const single = await read('<html><body><article>A venue card</article><section>Primary content outside the card</section></body></html>');
+  assert.match(single.text, /Primary content outside the card/);
+});
+
 test('source extraction preserves table boundaries, resolved links and declared character encoding', async () => {
  const reader = new WebSourceReader(async () => new Response(Buffer.from('<html><body><main><table><tr><th>Person</th><th>Year</th></tr><tr><td>Fran\xe7ois</td><td>2025</td></tr></table><a href="/award">Official award</a></main></body></html>', 'latin1'), { headers: { 'Content-Type': 'text/html; charset=iso-8859-1' } }));
  const result = await reader.read([{url:'https://fixture.test/physics'}],new AbortController().signal) as {sources:any[]};

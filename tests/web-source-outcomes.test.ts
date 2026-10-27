@@ -86,7 +86,10 @@ test('projected mixed source receipts keep exact failed routes, status and error
   assert.ok(Buffer.byteLength(JSON.stringify(receipt.result.failedSources)) <= 2048);
   assert.ok(Buffer.byteLength(JSON.stringify(receipt)) <= 16 * 1024); assert.equal(JSON.stringify(messages), canonical);
   assert.equal(receipt.retrieval.operationId, value.operationId);
-  assert.deepEqual(omittedTaskReceipt(receipt)!.result, receipt.result, 'Reconstructing projected context must keep failed routes.');
+  const compacted = omittedTaskReceipt(receipt)!;
+  assert.deepEqual(compacted.result.failedSources, receipt.result.failedSources, 'A smaller aged preview must keep failed routes.');
+  assert.equal(compacted.result.failedSourceCount, 1); assert.equal(compacted.result.failedSourcesOmitted, 0);
+  assert.deepEqual(omittedTaskReceipt(compacted)!.result, compacted.result, 'Repeating the same smaller projection is stable.');
 });
 
 test('failed-source summaries are bounded, disclose omissions and never truncate a URL into a different route', () => {

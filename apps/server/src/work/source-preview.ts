@@ -14,7 +14,7 @@ function excerpt(value: Record<string, unknown>, text: string, limit: number, fo
   return { text: visible, textTruncated: value.textTruncated === true || from > 0 || end < total,
     range: { start: from, end, total, next: end < total ? end : null }, nextOffset: end < total ? end : null };
 }
-function sourcePreview(source: Record<string, unknown>, limit: number) {
+function sourcePreview(source: Record<string, unknown>, limit: number, structuredText?: string) {
   const result: Record<string, unknown> = {};
   for (const key of ['url', 'requestedUrl', 'status', 'hash', 'bytes', 'contentType', 'retrievedAt', 'ok', 'retained', 'missingFields', 'format', 'readable', 'untrusted', 'textFormat', 'dataOmitted', 'jsonFragment']) {
     if (Object.hasOwn(source, key) && (key !== 'requestedUrl' || source.requestedUrl !== source.url)) result[key] = source[key];
@@ -28,7 +28,7 @@ function sourcePreview(source: Record<string, unknown>, limit: number) {
     if (source.textFormat === 'json') result.jsonFragment = visible.range.start !== 0 || visible.range.next !== null;
   }
   else if (Object.hasOwn(source, 'data')) {
-    const text = JSON.stringify(source.data, null, 2);
+    const text = structuredText;
     if (typeof text === 'string') {
       const visible = excerpt(source, text, limit);
       Object.assign(result, visible, { textFormat: 'json', dataOmitted: true, jsonFragment: visible.range.start !== 0 || visible.range.next !== null });
@@ -58,16 +58,26 @@ export function previewSourceBatch(value: Record<string, unknown>, maximumBytes:
     const unchanged = envelope(sources);
     if (bytes(unchanged) <= maximumBytes) return unchanged;
   }
-  let projected: Record<string, unknown>[] = [];
-  for (const limit of [1024, 512, 256, 128, 64]) {
-    projected = sources.map(source => sourcePreview(source, limit));
-    const candidate = envelope(projected);
-    if (bytes(candidate) <= maximumBytes) return candidate;
+  const prepared = sources.map(source => ({ source, structuredText: Object.hasOwn(source, 'data') ? JSON.stringify(source.data, null, 2) : undefined }));
+  let selected = prepared;
+  const preview = (limit: number) => envelope(selected.map(({ source, structuredText }) => sourcePreview(source, limit, structuredText)));
+  if (bytes(preview(64)) > maximumBytes) {
+    selected = [];
+    for (const item of [...prepared.filter(item => item.source.ok === true), ...prepared.filter(item => item.source.ok !== true)]) {
+      selected.push(item);
+      if (bytes(preview(64)) > maximumBytes) selected.pop();
+    }
   }
-  const retained: Record<string, unknown>[] = [];
-  for (const source of [...projected.filter(source => source.ok === true), ...projected.filter(source => source.ok !== true)]) {
-    retained.push(source);
-    if (bytes(envelope(retained)) > maximumBytes) retained.pop();
+  const longest = selected.reduce((maximum, { source, structuredText }) => {
+    const matches = Array.isArray(source.matches) ? source.matches.map(object).filter((match): match is Record<string, unknown> => Boolean(match) && typeof match?.text === 'string') : [];
+    return Math.max(maximum, typeof source.text === 'string' ? source.text.length : structuredText?.length ?? 0,
+      ...matches.map(match => String(match.text).length * matches.length));
+  }, 0);
+  let low = 0, high = longest, result = preview(Math.min(64, longest));
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2), candidate = preview(middle);
+    if (bytes(candidate) <= maximumBytes) { result = candidate; low = middle + 1; }
+    else high = middle - 1;
   }
-  return envelope(retained);
+  return result;
 }

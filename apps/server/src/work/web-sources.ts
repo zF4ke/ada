@@ -8,7 +8,8 @@ const address=(value:string)=>{const url=new URL(value);if(!['http:','https:'].i
 function readableHtml(raw: string, url: URL, selector?: string) {
   const { document } = parseHTML(raw), title = document.title ?? '';
   for (const node of document.querySelectorAll('script,style,noscript,template,[hidden],[aria-hidden="true"]')) node.remove();
-  const root = selector ? document.querySelector(selector) : document.querySelector('main,article') ?? document.body;
+  const mains = document.querySelectorAll('main');
+  const root = selector ? document.querySelector(selector) : mains.length === 1 ? mains[0] : document.body;
   if (!root) throw new Error('The requested page section was not found.');
   for (const link of root.querySelectorAll('a[href]')) {
     try {
