@@ -85,24 +85,13 @@ function projectInspectionBatch<T extends Request>(request: T, maximumBytes: num
 /** Keep native call groups and durable evidence exact; project only model-facing results. */
 export function fitTaskContext<T extends Request>(request: T, limits: ModelContextLimits | undefined, fraction = 1, messageRatio?: number,
   preferredInputTokens?: number): T {
-  const inputBytes = limits?.contextLength ? conversationInputBytes(limits.contextLength, modelOutputReserve(limits, request.generation?.maxOutputTokens)) : 0;
-  const recentResultBytes = Math.min(64 * 1024, Math.max(taskHistoryPolicy.maximumResultBytes, Math.floor(inputBytes / 8)));
-  try { return fitTaskContextWithResultBudget(request, limits, fraction, messageRatio, preferredInputTokens, recentResultBytes); }
-  catch (error) {
-    if (recentResultBytes === taskHistoryPolicy.maximumResultBytes || !(error instanceof ModelError) || error.code !== 'input_limit') throw error;
-    return fitTaskContextWithResultBudget(request, limits, fraction, messageRatio, preferredInputTokens, taskHistoryPolicy.maximumResultBytes);
-  }
-}
-
-function fitTaskContextWithResultBudget<T extends Request>(request: T, limits: ModelContextLimits | undefined, fraction: number, messageRatio: number | undefined,
-  preferredInputTokens: number | undefined, recentResultBytes: number): T {
   // Recovered pages need continuity across context-only calls. Scale their working
   // set to actual capacity; small or unknown models retain a smaller allowance.
   const recoveredBudget = limits?.contextLength ? Math.floor(conversationInputBytes(limits.contextLength, modelOutputReserve(limits, request.generation?.maxOutputTokens)) / 8) : 16 * 1024;
   const inspectionBudget = limits?.contextLength ? Math.min(64 * 1024,
     Math.floor(conversationInputBytes(limits.contextLength, modelOutputReserve(limits, request.generation?.maxOutputTokens)) / 2)) : 32 * 1024;
   request = projectInspectionBatch(request, inspectionBudget);
-  request = projectTaskKnowledge(projectTaskHistory(request, recoveredBudget, recentResultBytes));
+  request = projectTaskKnowledge(projectTaskHistory(request, recoveredBudget));
   const recoveringUnknownCapacity = !limits?.contextLength && !preferredInputTokens && fraction < 1;
   if (!limits?.contextLength && !preferredInputTokens && !recoveringUnknownCapacity) return request;
   const contextLength = limits?.contextLength ?? Number.POSITIVE_INFINITY;
@@ -122,7 +111,7 @@ function fitTaskContextWithResultBudget<T extends Request>(request: T, limits: M
   const { groups, count } = taskToolGroups(request.messages);
   const recovered = retainedTaskEvidence(request.messages, recoveredBudget);
   const required = request.messages.map((message, i) => parsed[i] && requiredTaskResult(message, parsed[i]!,
-    groups.get(message.tool_call_id ?? ''), count, recentResultBytes, recovered));
+    groups.get(message.tool_call_id ?? ''), count, taskHistoryPolicy.maximumResultBytes, recovered));
   const skeleton = request.messages.map((message, i) => {
     const value = parsed[i];
     if (!value || required[i]) return message;
